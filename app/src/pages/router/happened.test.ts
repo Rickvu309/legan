@@ -89,3 +89,17 @@ test('a job that was asked to stop before contact was lost says when it stops, a
   assert.deepEqual(says([{ ...desk, status: 'online' }]), ['Lost contact', false, false])
   assert.deepEqual(says([]), ['Lost contact', false, false])
 })
+
+test('What happened offers Stop job for running and queued chats and keeps the chat destination', () => {
+  const rows = shown([
+    run('active', 5, { state: 'running' }),
+    run('waiting', 4, { state: 'queued', machine: null }),
+    run('ending', 3, { state: 'stopping' }),
+    run('finished', 2),
+    run('stopped', 1, { state: 'stopped' }),
+  ])
+  assert.deepEqual(rows.filter(row => row.stops).map(row => [row.run, row.to]), [
+    ['active', '/workbench/ses-active'],
+    ['waiting', '/workbench/ses-waiting'],
+  ])
+})

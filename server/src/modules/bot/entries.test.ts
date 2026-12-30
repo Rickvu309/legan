@@ -208,3 +208,10 @@ for (const [first, then] of [['a reply', 'a sentence'], ['a sentence', 'a reply'
   assert.deepEqual(await kept(then), { apart: then === 'a sentence', version: 2 })
   assert.deepEqual(await kept(then), { apart: then === 'a sentence', version: 2 })
 })
+
+test('the history shown to the person stays as it is', async t => {
+  const { db, accountId, handle, read } = await setup(t)
+  const id = await handle.record(db, accountId, asked('q1', null))
+  await db.query(`update bot_entries set content = content || '{"usedWeb":true}' where id = $1`, [id])
+  assert.deepEqual((await read()).entries[0]?.content, { answers: null })
+})

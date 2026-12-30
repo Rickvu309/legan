@@ -16,6 +16,7 @@ export type PromptInput = {
   document: PromptDocument | null
   project: PromptProject | null
   sources: PromptSources
+  shown?: { documents: Set<string>; issues: Set<string> }
   inFolder?: ReadonlySet<string>
   leftOut?: number
   omitted?: boolean
@@ -158,7 +159,7 @@ function room(limit: number) {
 
 const UNREAD = 'Legan left one or more documents out of this work, because there was too much text. You can not see which. Do not guess what they say. If your answer may depend on them, say so.'
 
-function contextParts({ issue, project, sources, inFolder, leftOut = 0, tooLong = [], attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
+function contextParts({ shown, issue, project, sources, inFolder, leftOut = 0, tooLong = [], attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
   const piece = versioned(resuming ? held : [], outside)
   const item = (i: PromptIssue) => piece(i.id, `${i.id}: ${i.title}`, textLines(i.description))
   const work = issue && item(issue)
@@ -172,6 +173,11 @@ function contextParts({ issue, project, sources, inFolder, leftOut = 0, tooLong 
   const workText = work && unread(work) ? [work.label, work.wrap ? fit(work.body, work.wrap) : text(issue?.description)].filter(Boolean).join('\n\n') : null
   const aboutText = about && unread(about) && [about.label, text(project?.description)].filter(Boolean).join('\n')
   const [toUse, items, ofProject] = [keep(documents), keep(issues), keep(notes)]
+  const included = new Set(toUse.filter(unread).map(part => part.id))
+  for (const doc of sources.documents) if (included.has(doc.id) && doc.lines.some(line => line.trim())) shown?.documents.add(doc.id)
+  if (workText && issue?.description?.trim()) shown?.issues.add(issue.id)
+  const described = new Set(items.filter(unread).map(part => part.id))
+  for (const other of sources.issues) if (described.has(other.id) && other.description?.trim()) shown?.issues.add(other.id)
   return {
     versions: [work, about, ...toUse, ...items, ...ofProject].some(p => p && unread(p)),
     work: workText,
