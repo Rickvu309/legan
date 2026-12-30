@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 const server = join(import.meta.dirname, '../../../..')
 const told = (line: string) => {
-  console.log(line)
+  process.stdout.write(`${line}\n`)
   if (process.env['REMOTE_OUT']) appendFileSync(`${process.env['REMOTE_OUT']}/breaks.txt`, `${line}\n`)
 }
 const SCOPE = 'modules/mcp/scope.ts', CALL = 'modules/mcp/call.ts', ANSWERS = 'modules/mcp/answers.ts', LINKS = 'modules/mcp/links.ts', RUNS = 'modules/runs/store.ts', WATCHED = 'modules/workspace/watched.ts', PEOPLE = 'modules/grants/people.ts'
@@ -21,7 +21,7 @@ export const breaks: Break[] = [
   ['what was written is judged', SCOPE, 'await judge(named)\n', ''],
   ['places of other records are judged', SCOPE, "names.push(placeOf(collection, state))", 'placeOf(collection, state)'],
   ['places before the write are judged', SCOPE, 'for (const state of [data, before]) if', 'for (const state of [data]) if'],
-  ['new links are judged', SCOPE, 'if (!links.every(await linksOpen(links))) throw new ToolRefused(MISSING)', ''],
+  ['new links are judged', SCOPE, 'if (links.length && !links.every(await linksOpen(links))) throw new ToolRefused(MISSING)', ''],
   ['links that were there can stay', SCOPE, '.filter(link => !earlier.has(keyOf(...link)))', ''],
   ['a change that does nothing is a fault', SCOPE, 'if (!named.size && judged.size === earlier) throw', 'if (false) throw'],
   ['named before is asked first', SCOPE, 'if (named.size) await require([before])', ''],
@@ -43,8 +43,8 @@ export const breaks: Break[] = [
   ['equal keys', ANSWERS, 'if (ordered.some(({ place }, at) => at && !compare(place, ordered[at - 1]!.place))) throw', 'if (false) throw'],
   ['room for the cursor', ANSWERS, 'size + seal(place, about).length > MOST', 'size > MOST'],
   ['refusal length', ANSWERS, "refused(fitted(text, MOST - lengthOf(refused(''))))", 'refused(text)'],
-  ['erase tokens', PEOPLE, '      grants_tokens: ofGrant,\n', '', people],
-  ['erase codes', PEOPLE, '      grants_codes: ofGrant,\n', '', people],
+  ['erase tokens', PEOPLE, '      grants_' + 'tokens: ofGrant,\n', '', people],
+  ['erase codes', PEOPLE, '      grants_' + 'codes: ofGrant,\n', '', people],
 ]
 
 type Result = { code: unknown; pass: string | undefined; fail: string | undefined; red: string[] }
