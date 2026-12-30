@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, test } from 'node:test'
 import { Hono } from 'hono'
-import { startModules, type Env } from './platform/index.ts'
+import { startModules, type Env, type ModuleHandle } from './platform/index.ts'
 import { testPlatform } from './platform/testing/index.ts'
 import { modules } from './modules.ts'
 
@@ -17,6 +17,7 @@ const CODE = /\.(ts|mts|cts|js|mjs|cjs)$/
 const OWNED_PATHS: Record<string, readonly string[]> = {
   identity: ['/auth'],
   workspace: ['/issues', '/sync'],
+  grants: ['/grants'],
   files: ['/files'],
   machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
@@ -25,7 +26,13 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   factory: ['/factory'],
   needs: ['/needs'],
   bot: ['/bot'],
+  mcp: ['/mcp'],
   channels: ['/channels'],
+}
+
+const OWNED_DIRECT: Record<string, readonly string[]> = {
+  grants: ['/.well-known', '/oauth'],
+  mcp: ['/mcp'],
 }
 
 const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
@@ -131,19 +138,31 @@ test('every test that starts the runner says which Grok Build it has, so none lo
 const platform = await testPlatform()
 after(() => platform.close())
 
+function strays(name: string, handle: ModuleHandle): string[] {
+  const served = (add: ((app: Hono<Env>) => void) | undefined, owned: readonly string[] = [], before = '') => {
+    const app = new Hono<Env>()
+    add?.(app)
+    return app.routes
+      .filter(route => !owned.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`)))
+      .map(route => `${name} serves ${route.method} ${before}${route.path}`)
+  }
+  return [...served(handle.routes?.bind(handle), OWNED_PATHS[name], '/api'), ...served(handle.direct?.bind(handle), OWNED_DIRECT[name], 'MCP_HOST')]
+}
+
 test('each module serves only the paths it owns', () => {
   const handles = startModules(modules, platform)
   assert.deepEqual(Object.keys(OWNED_PATHS), modules.map(module => module.name))
-  const found = handles.flatMap((handle, i) => {
-    const name = modules[i]?.name ?? ''
-    const api = new Hono<Env>()
-    handle.routes?.(api)
-    const owned = OWNED_PATHS[name] ?? []
-    return api.routes
-      .filter(route => !owned.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`)))
-      .map(route => `${name} serves ${route.method} /api${route.path}`)
-  })
-  assert.deepEqual(found, [], 'Serve a path from the module that owns its behaviour, and record a new prefix in OWNED_PATHS.')
+  const found = handles.flatMap((handle, i) => strays(modules[i]?.name ?? '', handle))
+  assert.deepEqual(found, [], 'Serve a path from the module that owns its behaviour, and record a new prefix in OWNED_PATHS, or in OWNED_DIRECT for one at MCP_HOST.')
+})
+
+test('a stray path is found at both names, whichever way a module adds it', () => {
+  const handle: ModuleHandle = {
+    routes: app => void app.get('/grants/list', c => c.body(null)).get('/oauth/token', c => c.body(null)),
+    direct: app => void app.post('/oauth/token', c => c.body(null)).get('/issues/stolen', c => c.body(null)).get('/grants/list', c => c.body(null)),
+  }
+  assert.deepEqual(strays('grants', handle), ['grants serves GET /api/oauth/token', 'grants serves GET MCP_HOST/issues/stolen', 'grants serves GET MCP_HOST/grants/list'])
+  assert.deepEqual(strays('workspace', { direct: app => void app.get('/issues/stolen', c => c.body(null)) }), ['workspace serves GET MCP_HOST/issues/stolen'])
 })
 
 test('server has no pack_todo.yml files and no enforce_*: false in pack.yml', () => {

@@ -7,7 +7,9 @@ import { serve } from '@hono/node-server'
 import { modules } from './modules.ts'
 import { testSignIn } from './modules/identity/index.ts'
 import { setPollHold } from './modules/machines/index.ts'
-import { testApp } from './platform/testing/index.ts'
+import type { Module } from './platform/index.ts'
+import { NO_MIGRATIONS, testApp } from './platform/testing/index.ts'
+import { AGENTS_HOST, standInAgents } from './testing/standInAgents.ts'
 
 const { app, platform } = await testApp(modules, { hub: { mode: 'on' } })
 after(() => platform.close())
@@ -105,6 +107,38 @@ test('every route that takes a request has a size limit, and a limit other than 
   }
 })
 
+const SIGNING_IN: Limit = { bytes: 64 * 1024, code: 'too_large' }
+const DIRECT: Readonly<Record<string, Limit>> = {
+  'POST /mcp': MESSAGE,
+  'DELETE /mcp': MESSAGE,
+  'POST /oauth/register': SIGNING_IN,
+  'POST /oauth/token': SIGNING_IN,
+  'POST /oauth/revoke': SIGNING_IN,
+}
+
+test('every address for outside agents that takes a request has its size limit named here', async t => {
+  const found = new Set<string>()
+  const look: Module = {
+    name: 'look',
+    migrations: NO_MIGRATIONS,
+    start: () => ({
+      direct(at) {
+        for (const { method, path } of at.routes) if (!READS_NO_BODY.has(method) && !path.endsWith('*')) found.add(`${method} ${path}`)
+      },
+    }),
+  }
+  const agents = await testApp([...modules, standInAgents(), look], { mcp: { mode: 'on', host: AGENTS_HOST } })
+  t.after(() => agents.platform.close())
+  assert.deepEqual([...found].toSorted(), Object.keys(DIRECT).toSorted())
+  for (const [route, { bytes, code }] of Object.entries(DIRECT)) {
+    const { method, path } = parts(route)
+    const sized = (size: number) => agents.app.request(path, { method, headers: { host: AGENTS_HOST, 'content-type': 'application/json', 'content-length': String(size) }, body: '{}' })
+    const over = await sized(bytes + 1)
+    assert.deepEqual([route, over.status, await codeOf(over)], [route, 413, code])
+    assert.notEqual((await sized(bytes)).status, 413, route)
+  }
+})
+
 const inPieces = (text: string) => {
   const bytes = new TextEncoder().encode(text)
   const taken = { bytes: 0 }
@@ -145,7 +179,7 @@ const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: 
   ['POST /api/factory/feedback', '/factory/feedback', made, 200],
   ['POST /api/factory/attempts/:id/review', '/factory/attempts/none/review', { requestId: 'review-1', after: null, decision: 'accepted', changesShown: true }, 404],
   ['POST /api/factory/feedback/many', '/factory/feedback/many', { requestId: 'many-1', project: 'portal', items: [{ title: 'A reminder' }] }, 200],
-  ['POST /api/factory/specs/:id/restore', '/factory/specs/none/restore', { requestId: 'restore-1', mark: 'm', version: 1 }, 404],
+  ['POST /api/factory/specs/:id/restore', '/factory/specs/none/restore', { requestId: 'restore-1', mark: 'm', version: 1, versionMark: 'm' }, 404],
   ['POST /api/factory/suggestions/decide', '/factory/suggestions/decide', { requestId: 'decide-1', decision: 'accept', items: [{ suggestion: 'sug_none' }] }, 200],
   ['POST /api/bot/search', '/bot/search', { words: 'reminder' }, 200],
   ['POST /api/channels/app/messages', '/channels/app/messages', { id: 'message-1', text: 'Hello' }, 403],

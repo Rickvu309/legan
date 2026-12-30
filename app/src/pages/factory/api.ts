@@ -4,7 +4,7 @@ import { getState, insert, patch, uid } from '../../lib/store.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
 import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
 import { createCalls, type Access } from './calls.ts'
-import { freeze, missing, nextKey, refusal } from './demoStore.ts'
+import { freeze, missing, nextKey, refusal, restoreSpec, savedSpecs, specVersions } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
 import { linkProblem } from './work-orders/relations.ts'
@@ -120,6 +120,19 @@ const standIns = {
     patch('blueprints', id, { approved })
     return { ...blueprint, approved }
   }),
+  versions: async (id, options) => {
+    if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
+    if (!standIn.reachable) throw refusal(0, 'network', 'Couldn’t load saved versions.')
+    return specVersions(id, options?.before)
+  },
+  version: async (id, n) => {
+    if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
+    if (!standIn.reachable) throw refusal(0, 'network', 'Couldn’t load this version.')
+    const version = savedSpecs.get(id)?.find(v => v.n === n)
+    if (!version) throw missing()
+    return version
+  },
+  restoreSpec: (id, { requestId, mark, ...place }) => once(requestId, () => restoreSpec(id, mark, place)),
   revision: async (id, n) => {
     if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
     const kept = getState().factoryRevisions?.find(r => r.of === id && r.n === n)

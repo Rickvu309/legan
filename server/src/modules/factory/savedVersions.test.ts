@@ -95,7 +95,8 @@ test('approval, suggestion and restore start new groups while preserving the pre
   assert.equal((await t.decide('accept', [{ suggestion: suggestion.id }])).body.results[0]?.outcome, 'accepted')
   await t.type({ title: 'After suggestion' })
   const path = `/factory/specs/${t.requirementId}/restore`
-  const restored = await t.call(person, 'POST', path, { requestId: 'restore-group', mark: markOf(await t.readRequirement()), version: 1 })
+  const kept = (await t.call<{ version: SpecVersionContent }>(person, 'GET', `/factory/versions/${t.requirementId}/1`)).body.version
+  const restored = await t.call(person, 'POST', path, { requestId: 'restore-group', mark: markOf(await t.readRequirement()), version: 1, versionMark: kept.mark })
   assert.equal(restored.status, 200)
   await t.type({ title: 'After restore' })
   assert.deepEqual((await list(t.requirementId)).map(row => [row.reason, row.title]), [
@@ -115,9 +116,32 @@ test('the earlier text keeps its reason when a revision hides the following save
   assert.equal((await t.approve(who, draft.id)).status, 200)
   assert.deepEqual(await list(), [[1, 'Earlier text', 'before']])
 
-  const restored = await t.call(who, 'POST', `/factory/specs/${draft.id}/restore`, { requestId: 'earlier', mark: markOf({ ...draft, title }), version: 1 })
+  const kept = (await t.call<{ version: SpecVersionContent }>(who, 'GET', `${path}/1`)).body.version
+  const restored = await t.call(who, 'POST', `/factory/specs/${draft.id}/restore`, { requestId: 'earlier', mark: markOf({ ...draft, title }), version: 1, versionMark: kept.mark })
   assert.equal(restored.status, 200)
   assert.equal((await t.approve(who, draft.id, 'approve-earlier')).status, 200)
   assert.deepEqual(await list(), [[3, 'Earlier text', 'restore']])
   assert.equal((await t.call<{ version: SpecVersionContent }>(who, 'GET', `${path}/1`)).body.version.reason, 'before')
+})
+
+test('restoring a grouped autosave uses the text shown to the reader', async () => {
+  const t = await setupAgent()
+  const { person } = t
+  await t.type({ title: 'Shown autosave' })
+  const rows = await t.call<SpecVersionPage>(person, 'GET', `/factory/versions/${t.requirementId}`)
+  assert.equal(rows.body.versions[0]?.reason, 'saved')
+  const path = `/factory/versions/${t.requirementId}/${rows.body.versions[0]!.n}`
+  const shown = (await t.call<{ version: SpecVersionContent }>(person, 'GET', path)).body.version
+  await t.type({ title: 'Newer autosave' })
+  const newer = (await t.call<{ version: SpecVersionContent }>(person, 'GET', path)).body.version
+  assert.equal(newer.n, shown.n)
+  assert.notEqual(newer.mark, shown.mark)
+  const current = await t.readRequirement()
+  const answered = await t.call<{ error: { code: string; message: string } }>(person, 'POST', `/factory/specs/${t.requirementId}/restore`, {
+    requestId: 'shown-autosave', mark: markOf(current), version: shown.n, versionMark: shown.mark,
+  })
+  assert.equal(answered.status, 409)
+  assert.equal(answered.body.error.code, 'spec_changed')
+  assert.equal(answered.body.error.message, 'This version changed since you opened it. Read it again, then restore.')
+  assert.deepEqual(await t.readRequirement(), current)
 })

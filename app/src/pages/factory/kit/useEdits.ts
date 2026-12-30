@@ -3,6 +3,7 @@ import { ApiError, currentSaveState, remote, useSaveState } from '../../../lib/r
 import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, patch, subscribe, useStore } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
+import { keepSpecChange } from '../demoStore.ts'
 import { createEdits, editKey, type EditView, type Fields } from './edits.ts'
 import { lateEdits } from './lateEdits.ts'
 import { byKey, type DraftCollection, type DraftOf } from './kinds.ts'
@@ -20,7 +21,13 @@ const edits = createEdits({
     return client ? client.copy(collection, id)?.data ?? null : inStore(collection, id)
   },
   write: (collection, id, fields) => {
-    if (!remote() && standIn.refusesEdits) return
+    if (!remote()) {
+      if (standIn.refusesEdits) return
+      if (collection === 'blueprints' || collection === 'requirements') {
+        const before = getState()[collection]?.find(one => one.id === id)
+        if (before) keepSpecChange(before, { ...before, ...fields }, 'saved')
+      }
+    }
     patch(collection, id, { ...fields, updatedAt: nowISO() })
   },
   settled: () => remote()?.idle() ?? new Promise(resolve => setTimeout(resolve, standIn.waitMs)),

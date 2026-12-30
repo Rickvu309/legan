@@ -11,6 +11,7 @@ import { runs, type RunsHandle } from '../modules/runs/index.ts'
 import type { Env, Module } from '../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../platform/testing/index.ts'
 import table from './addresses.json' with { type: 'json' }
+import { AGENTS_HOST } from './standInAgents.ts'
 
 export type Line = { route: string; who: string; answers: string; group: string }
 
@@ -31,16 +32,19 @@ function addressesOf(app: Hono<Env>): string[] {
   return [...found].toSorted()
 }
 
-export function assertSameAddresses(app: Hono<Env>): void {
-  const [served, written] = [addressesOf(app), LINES.map(({ route }) => route)]
+export const isDirect = (route: string): boolean => !route.includes(' /api/')
+
+export function assertSameAddresses(app: Hono<Env>, direct?: Hono<Env>): void {
+  const served = [...addressesOf(app), ...(direct ? addressesOf(direct) : [])]
+  const written = LINES.map(({ route }) => route).filter(route => direct || !isDirect(route))
   const unlisted = served.filter(route => !written.includes(route))
   const gone = written.filter(route => !served.includes(route))
   const told = [
     ...(unlisted.length ? [
       'These addresses have no line in server/src/testing/addresses.json:',
       ...unlisted.map(route => `  ${route}`),
-      'Add one line for each, with three fields: "METHOD /api/path": ["who may call it", "what it answers with", "group"]',
-      '  1. who may call it: everybody, signed-in, computer (a computer’s token), run (a run’s token) or service (a signature)',
+      'Add one line for each, with three fields: "METHOD /api/path": ["who may call it", "what it answers with", "group"]. An address at MCP_HOST has no /api',
+      '  1. who may call it: everybody, signed-in, computer (a computer’s token), run (a run’s token), service (a signature) or agent (an outside agent’s token)',
       '  2. what it answers with, in a few plain words',
       `  3. group, only for signed-in: ${Object.entries(WALKS).map(([group, file]) => `${group} (${file})`).join(', ')}`,
       'A signed-in address also needs its request, way(…), in the test file of its group. That test shows that another account gets the same answer as for an id that does not exist.',
@@ -62,22 +66,22 @@ const ULID = /\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}\b/g
 export const way = (route: string, ask: Way['ask']): Way => ({ route, ask })
 
 export async function twoAccounts(options: TestPlatformOptions = {}) {
-  const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle } = {}
+  const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle; direct?: Hono<Env> } = {}
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
       Object.assign(opened, { runs: use(runs), bot: use(bot), channels: use(channels) })
-      return {}
+      return { direct: app => void (opened.direct = app) }
     },
   }
   const { app, platform } = await testApp([...modules, probe], {
-    start: START, router: true, hub: { mode: 'on' }, ownSourcesFor: { mode: 'on' }, bot: { thread: 'on' }, ...options,
+    start: START, router: true, hub: { mode: 'on' }, ownSourcesFor: { mode: 'on' }, bot: { thread: 'on' }, mcp: { mode: 'on', host: AGENTS_HOST }, ...options,
   })
   after(() => platform.close())
   setPollHold(platform, 0)
-  const { runs: work, bot: talk, channels: mail } = opened
-  assert.ok(work && talk && mail)
+  const { runs: work, bot: talk, channels: mail, direct } = opened
+  assert.ok(work && talk && mail && direct)
 
   let asked = 0
   const fresh = () => `ask-${++asked}`
@@ -117,7 +121,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
     return { name, accountId, headers, ids, heard, ask, ok, all, put, at }
   }
 
-  return { app, platform, runs: work, bot: talk, channels: mail, fresh, send, first: await person('first'), second: await person('second') }
+  return { app, direct, platform, runs: work, bot: talk, channels: mail, fresh, send, first: await person('first'), second: await person('second') }
 }
 
 export type Two = Awaited<ReturnType<typeof twoAccounts>>

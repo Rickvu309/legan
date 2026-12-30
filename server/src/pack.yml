@@ -4,6 +4,7 @@ dependencies:
   - server/src/platform#testing
   - server/src/modules/identity
   - server/src/modules/workspace
+  - server/src/modules/grants
   - server/src/modules/files
   - server/src/modules/machines
   - server/src/modules/runs
@@ -13,5 +14,6 @@ dependencies:
   - server/src/modules/factory
   - server/src/modules/needs
   - server/src/modules/bot
+  - server/src/modules/mcp
   - server/src/modules/channels
 public: [modules.ts]

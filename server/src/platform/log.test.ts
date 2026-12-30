@@ -43,6 +43,15 @@ test('codes, tokens, cookies, bodies and prompts print as [redacted] at any dept
   assert.equal(line['level'], 'info')
 })
 
+test('the secrets of a sign-in for apps print as [redacted], and what only sounds like one stays', () => {
+  const { lines, log } = capture()
+  const held = { access_token: 'a', refresh_token: 'b', code_verifier: 'c', codeVerifier: 'd', client_secret: 'e', Authorization: 'f', 'proxy-authorization': 'g', 'set-cookie': 'h', device_code: 'i' }
+  const shown = { grant_type: 'refresh_token', client_id: 'one', code_challenge_method: 'S256', authorizations: 2, token_type: 'bearer' }
+  log.info('grants.asked', { asked: { ...held, ...shown } })
+  const { asked } = JSON.parse(lines[0] ?? '') as { asked: Record<string, unknown> }
+  assert.deepEqual(asked, { ...Object.fromEntries(Object.keys(held).map(name => [name, '[redacted]'])), ...shown })
+})
+
 test('a bad environment names every problem and no value', () => {
   assert.throws(() => loadConfig({ DATABASE_URL: '', SITE_ORIGIN: 'not a url', PORT: 'x' }), (error: Error) => {
     assert.match(error.message, /DATABASE_URL/)

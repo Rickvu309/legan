@@ -16,6 +16,7 @@ layers:
   - design
   - server-entry
   - server-channels
+  - server-mcp
   - server-bot
   - server-needs
   - server-factory
@@ -24,6 +25,7 @@ layers:
   - server-runs
   - server-machines
   - server-files
+  - server-grants
   - server-workspace
   - server-identity
   - server-platform
