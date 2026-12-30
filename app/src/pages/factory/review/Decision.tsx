@@ -102,7 +102,7 @@ function AcceptStep({ review }: { review: ReviewState }) {
 function DecidedHead({ decided, overtaken }: { decided: WorkReview; overtaken: boolean }) {
   const accepted = decided.decision === 'accepted'
   const said = !accepted ? 'asked for changes' : overtaken ? 'accepted this attempt before it was built again' : 'accepted this attempt'
-  const step = stepOf(decided)
+  const step = stepOf({ by: decided.by })
   return <p className="fac-rv-decided-head">{!(accepted && overtaken) && <StageMark stage={decided.decision} />}<b>{step ? <StepName step={step} /> : 'You'} {said}, {whenText(decided.at, { mid: true })}</b></p>
 }
 

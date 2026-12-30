@@ -24,7 +24,7 @@ export function useReviewStep(order: WorkOrder, attempts: readonly WorkAttempt[]
 export function ReviewSlot({ order, attempts, attempt }: AttemptProps) {
   const review = useReviews(order.id).find(item => item.id === attempt.review)
   if (!review) return null
-  const step = stepOf(review)
+  const step = stepOf({ by: review.by })
   const met = review.criteria.filter(item => item.verdict === 'met').length
   const open = review.criteria.filter(item => item.verdict !== 'met')
   return (
