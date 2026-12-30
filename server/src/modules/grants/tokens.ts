@@ -1,19 +1,17 @@
 import type { Context } from 'hono'
-import { DatabaseTimeout, type Env } from '../../platform/index.ts'
+import type { Env } from '../../platform/index.ts'
+import { bodyOf, refused, serve, type Answer } from './answer.ts'
 import type { Lane, Parts } from './parts.ts'
 import { ACCESS_MS, type Issued } from './store.ts'
 
 type Form = ReadonlyMap<string, string>
-type Answer = { status: 200 | 400 | 500 | 503; body: Record<string, string | number> }
-
-const refused = (error: string): Answer => ({ status: 400, body: { error } })
 
 const TOKEN_FIELDS = ['grant_type', 'client_id', 'code', 'code_verifier', 'redirect_uri', 'refresh_token', 'resource']
 const REVOKE_FIELDS = ['token']
 
-async function formOf(c: Context<Env>, fields: readonly string[]): Promise<Form | null> {
+const formOf = (fields: readonly string[]) => async (c: Context<Env>): Promise<Form | null> => {
   if (c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/x-www-form-urlencoded') return null
-  const sent = await c.req.text().catch(() => null)
+  const sent = await bodyOf(c)
   if (sent === null) return null
   const pairs = [...new URLSearchParams(sent)].filter(([name]) => fields.includes(name))
   return new Set(pairs.map(([name]) => name)).size === pairs.length ? new Map(pairs.filter(([, value]) => value)) : null
@@ -40,22 +38,11 @@ async function tokenAnswer({ store }: Parts, own: string, form: Form | null): Pr
   return isOwn(form.get('resource'), own) ? answerOf(await store.exchange({ code, verifier, clientId, redirectUri }, own)) : refused('invalid_target')
 }
 
-const serve = (fields: readonly string[], answer: (form: Form | null) => Promise<Answer>) => async (c: Context<Env>) => {
-  const form = await formOf(c, fields)
-  c.header('cache-control', 'no-store')
-  const { status, body } = await answer(form).catch((error: unknown): Answer => {
-    const isBusy = error instanceof DatabaseTimeout
-    c.get('log')[isBusy ? 'warn' : 'error']('grants.sign_in_failed', { path: c.req.path, error })
-    return isBusy ? { status: 503, body: { error: 'temporarily_unavailable' } } : { status: 500, body: { error: 'server_error' } }
-  })
-  return c.json(body, status)
-}
-
 export const tokens: Lane = (app, parts) => {
   const { address } = parts
   if (!address) return
-  app.post('/oauth/token', serve(TOKEN_FIELDS, form => tokenAnswer(parts, address, form)))
-  app.post('/oauth/revoke', serve(REVOKE_FIELDS, async form => {
+  app.post('/oauth/token', serve(formOf(TOKEN_FIELDS), form => tokenAnswer(parts, address, form)))
+  app.post('/oauth/revoke', serve(formOf(REVOKE_FIELDS), async form => {
     const token = form?.get('token')
     if (!token) return refused('invalid_request')
     await parts.store.revoke(token)
