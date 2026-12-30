@@ -14,7 +14,7 @@ const allNamed = () => {
 subscribe('legan.report.unnamed', path => unnamed.add(path))
 process.on('exit', allNamed)
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000, knownAgents = null, refusesAgent = null, answersHeld = false } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000, knownAgents = null, refusesAgent = null, answersHeld = false, onArtifact = () => {} } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
@@ -264,6 +264,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     }
 
     if (route === 'POST /api/runner/runs/:/artifacts') {
+      onArtifact(run)
       if (cutUploads > 0) {
         cutUploads--
         return send(res, 503, error('upload_cut_off', 'The file was cut off on its way here. Send it again.'))

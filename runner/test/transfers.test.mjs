@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { setImmediate as immediate } from 'node:timers/promises'
-import { changedFiles, copyDraft, inOrder, inside, sha256 } from '../files.mjs'
+import { changedFiles, inOrder, inside, readDraft, sha256 } from '../files.mjs'
 import { eventually, sleep } from './harness.mjs'
 import { REMOVE } from './remove.mjs'
 
@@ -80,7 +80,7 @@ let writes = 0
 for (const end = Date.now() + 2000; Date.now() < end || writes <= 100; writes++) try { fs.writeFileSync('report.md', '# Corrected') } catch (error) { failed[error.code] = (failed[error.code] ?? 0) + 1 }
 console.log(JSON.stringify({ failed, wrote: writes > 100 }))`
 
-test('the agent can write its report at any moment while the runner copies it, also on Windows', async t => {
+test('the agent can write its report at any moment while the runner reads it, also on Windows', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-copy-'))
   t.after(() => rmSync(dir, REMOVE))
   writeFileSync(join(dir, 'report.md'), '# Corrected')
@@ -88,14 +88,14 @@ test('the agent can write its report at any moment while the runner copies it, a
   let said = ''
   writer.stdout.on('data', chunk => { said += chunk })
   const closed = once(writer, 'close')
-  await eventually(async () => {
-    await copyDraft(dir, true)
+  await eventually(() => {
+    readDraft(dir, true)
     return writer.exitCode !== null || writer.signalCode !== null
   }, 'the program that writes the report to end', undefined, { pause: immediate }).finally(() => writer.kill('SIGKILL'))
   assert.deepEqual(await closed, [0, null], 'the program that writes the report ended by itself')
   assert.deepEqual(JSON.parse(said), { failed: {}, wrote: true })
-  const copy = await copyDraft(dir, true)
-  assert.deepEqual([copy.path, readFileSync(copy.full, 'utf8'), copy.sha], ['report.md', '# Corrected', sha256('# Corrected')])
+  const draft = readDraft(dir, true)
+  assert.deepEqual([draft.path, await draft.bytes.text(), draft.sha], ['report.md', '# Corrected', sha256('# Corrected')])
 })
 
 test('an input goes only into the task folder, and never under a name that starts with a dot', () => {

@@ -104,9 +104,9 @@ export async function startAgent({ agent, model, prompt, work, temp = null, home
   const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder, skills, temp, command: commands[agent] })], cwd: work, env: { ...buildEnv(agent), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
   const { child, stop } = kept
   child.stdin.end(prompt)
-  const exited = kept.ended.then(({ code, signal, error }) => {
+  const exited = kept.ended.then(({ code, signal, left, error }) => {
     if (error) throw missing()
-    return { code, signal }
+    return { code, signal, left }
   })
   exited.catch(() => {})
   return { stop, exited, out: reading(child.stdout, exited, stallMs), err: reading(child.stderr, exited, stallMs) }

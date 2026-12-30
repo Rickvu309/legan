@@ -1,5 +1,5 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { git } from './git.mjs'
 import { removeTree } from './place.mjs'
 import { secretInRepository } from './reach.mjs'
@@ -110,8 +110,10 @@ async function writeBatch(repo, batch, into, read, signal, missed) {
   for (const { reason } of ended) if (reason) throw reason
 }
 
+const partBeside = cwd => join(dirname(cwd), `${COPY_PART}-${basename(cwd)}`)
+
 export async function dropCopy(cwd) {
-  await Promise.all([COPY_FOLDER, COPY_PART].map(name => removeTree(join(cwd, name))))
+  await Promise.all([partBeside(cwd), join(cwd, COPY_FOLDER), join(cwd, COPY_PART)].map(removeTree))
 }
 
 export async function copyRepository(repo, cwd, { signal, log, fetched, limits = COPY_LIMITS, onIndex }) {
@@ -131,10 +133,10 @@ export async function copyRepository(repo, cwd, { signal, log, fetched, limits =
   if (tooMany) throw tooLarge()
   if (absent) throw new CopyError('failed', `${absent} files of ${repo.key} are not on this computer, because it has only a part of the repository.`)
   if (files.reduce((sum, file) => sum + file.size, 0) > limits.bytes) throw tooLarge()
-  const part = join(cwd, COPY_PART)
+  const part = partBeside(cwd)
   const missed = { clashed: 0, tooLong: 0 }
   try {
-    await mkdir(part, { recursive: true })
+    await mkdir(part)
     for (const batch of batches(files)) await writeBatch(repo, batch, part, read, signal, missed)
     await rename(part, join(cwd, COPY_FOLDER))
   } catch (error) {
