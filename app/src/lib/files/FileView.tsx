@@ -102,12 +102,13 @@ function useCurrent(file: ShownFile): ShownFile {
   return { ...file, text: read.status, lineCount: read.lines.length, truncated: read.truncated, damaged: read.damaged }
 }
 
-export function FileRow({ file: given, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {
+export function FileRow({ file: given, used = false, onOpen: open, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {
   const file = useCurrent(given)
   const note = fileNote(file)
-  const size = formatSize(file.size)
+  const size = file.closed ? null : formatSize(file.size)
+  const onOpen = file.closed ? undefined : open
   const subtitle = note ? <>{size}{size && <span className="file-row-sep">, </span>}<span className={`reslink-dot is-${note.tone}`} aria-hidden="true" />{note.text}</> : fileSubtitle(file, { used })
-  const canDownload = !!fileHref(file.fileId)
+  const canDownload = !file.closed && !!fileHref(file.fileId)
   const menu: MenuItems = [
     ...(onOpen ? [{ id: 'open', label: 'Preview', icon: 'file', onSelect: onOpen }] : []),
     ...(canDownload ? [{ id: 'download', label: 'Download', icon: 'fileDownload', onSelect: () => downloadFile(file) }] : []),

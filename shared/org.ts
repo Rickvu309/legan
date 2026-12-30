@@ -132,6 +132,7 @@ export type ProjectFile = {
   lineCount?: number | null
   truncated?: boolean
   damaged?: true
+  closed?: true
 }
 
 export type ProjectStatus = 'backlog' | 'planned' | 'active' | 'completed' | 'canceled'
