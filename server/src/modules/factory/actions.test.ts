@@ -4,9 +4,10 @@ import type { WorkOrder } from '../../../../shared/index.ts'
 import { HttpError, newId, type RunId, type Tx } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
-import { factory, type Actor, type FactoryHandle } from './index.ts'
+import type { Actor, FactoryHandle } from './index.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { setupBuilds } from './testing/builds.ts'
+import { withHandle } from './testing/handle.ts'
 
 const REPO = 'github.com/kestrel/client-portal'
 const REFUSED = { code: 'connection_ended' }
@@ -14,19 +15,6 @@ const spec = (requestId: string, title = 'Remind clients') => ({ requestId, proj
 
 const refuse = () => {
   throw new HttpError(403, 'connection_ended', 'This connection has ended.')
-}
-
-async function withHandle<T>(t: TestContext, make: () => Promise<T>): Promise<T & { handle: FactoryHandle }> {
-  let handle: FactoryHandle | undefined
-  const start = factory.start.bind(factory)
-  t.mock.method(factory, 'start', (...args: Parameters<typeof start>) => {
-    const started = start(...args)
-    handle = started
-    return started
-  })
-  const bench = await make()
-  assert.ok(handle)
-  return { ...bench, handle }
 }
 
 const still = async (tx: Tx) => {
