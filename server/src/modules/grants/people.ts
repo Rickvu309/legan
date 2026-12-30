@@ -10,8 +10,8 @@ type Connected = Grant & { redirectUri: string | null; connectedAt: Date; usedAt
 
 export type People = {
   list(reader: Reader): Promise<Connected[]>
-  change(reader: Reader, id: Grant['id'], choice: Choice, from: { seen: string; places: Places }): Promise<Grant | 'connection_gone' | 'connection_changed' | 'choice_gone'>
-  disconnect(reader: Reader, id: Grant['id']): Promise<boolean>
+  change(reader: Reader, id: string, choice: Choice, from: { seen: string; places: Places }): Promise<Grant | 'connection_gone' | 'connection_changed' | 'choice_gone'>
+  disconnect(reader: Reader, id: string): Promise<boolean>
   used(id: Grant['id']): Promise<void>
 }
 
