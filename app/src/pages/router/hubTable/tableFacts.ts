@@ -4,7 +4,7 @@ import { cutText } from '../../../lib/cutText.ts'
 import { whenText } from '../../../lib/when.ts'
 import { capital } from '../../../lib/hubs/hubs.ts'
 import { callerRows, servesLegan, type CallerRow } from '../hubFacts.ts'
-import { subscriptionName } from '../hubHeld.ts'
+import { hasPlan, signInsIn, subscriptionName } from '../hubHeld.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
 import type { Shape } from './tableLayout.ts'
@@ -159,10 +159,10 @@ function usedText({ tokens, requests }: Used): string {
   return requests === 0 ? 'Not used this week' : `${compact(requests)} request${requests === 1 ? '' : 's'} this week, tokens not counted`
 }
 
-export function accountTile(account: HeldAccount, used: Used | null, now: Date, unread = NOT_KNOWN): AccountTile {
+export function accountTile(account: HeldAccount, used: Used | null, now: Date, unread = NOT_KNOWN, own = account.kind !== 'subscription' && account.source === null): AccountTile {
   const { id, name, kind, agent, state, windows } = account
   const plan = kind === 'subscription' && account.plan ? `${account.plan.split('_').map(capital).join(' ')} subscription` : KINDS[kind]
-  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (kind !== 'subscription' || account.source !== null) && (state === 'ready' || state === 'limit'), shared: kind !== 'subscription' && account.source === null, unsure: state === 'unknown' }
+  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (own || account.source !== null) && (state === 'ready' || state === 'limit'), shared: own, unsure: state === 'unknown' }
   if (state === 'limit') {
     const full = windows.filter(window => window.leftPercent <= 0)
     if (full.length && full.every(window => isOver(window, now))) return { ...about, says: RESET }
@@ -184,9 +184,14 @@ const KNOWN: Record<AgentAccount['state'], HeldState> = { ready: 'unknown', sign
 
 const NOTHING_MORE = { who: null, plan: null, source: null, alsoOn: [], renews: 'key' as const, windows: [] }
 
+export const idsOf = ({ accounts }: Pick<Hub, 'accounts'>): ReadonlySet<string> => new Set(accounts.map(({ id }) => id))
+
 export function heldOn(hub: Hub, holds: HubHolds | null = null, signIns: readonly AgentAccount[] = []): HeldAccount[] {
-  const subscriptions = holds?.accounts.filter(({ kind }) => kind === 'subscription') ?? signIns.filter(({ machine }) => machine === hub.machine)
-    .map(({ id, agent, plan, source, state }): HeldAccount => ({ ...NOTHING_MORE, id, kind: 'subscription', renews: 'sign_in', agent, name: subscriptionName(agent), plan, source: source ?? null, state: KNOWN[state] ?? 'unknown' }))
+  const inPrograms = holds ? signInsIn(holds.accounts, idsOf(hub)) : signIns.filter(({ machine }) => machine === hub.machine).map((account): HeldAccount => {
+    const { id, agent, plan, source, state, label } = account
+    const about = { ...NOTHING_MORE, id, agent, plan, source: source ?? null, state: KNOWN[state] ?? 'unknown' }
+    return hasPlan(account) ? { ...about, kind: 'subscription', renews: 'sign_in', name: subscriptionName(agent) } : { ...about, kind: 'key', name: label }
+  })
   const own = hub.accounts.map((account): HeldAccount => {
     const { id, kind, label, on } = account
     const agent = servesLegan({ ...account, on: true }) ? 'claude' : null
@@ -194,7 +199,7 @@ export function heldOn(hub: Hub, holds: HubHolds | null = null, signIns: readonl
     const state = !on ? 'off' : !told || told.state === 'off' ? 'ready' : told.state
     return { ...NOTHING_MORE, ...told, id, kind, name: label, agent, state }
   })
-  return [...subscriptions, ...own]
+  return [...inPrograms, ...own]
 }
 
 export type TableAsk = {
@@ -217,6 +222,7 @@ const JOINING: Pick<OnTable, 'state' | 'says' | 'why' | 'act'> = { state: 'joini
 export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteries = {}, failed = {}, going = NOBODY, now }: TableAsk): HubTable {
   const holder = computers.find(({ id }) => id === hub.machine)
   const away = holder?.status !== 'online'
+  const own = idsOf(hub)
   const others = callerRows(hub, hubs, computers, now).filter(({ machine }) => machine !== hub.machine).map((row): OnTable => {
     const computer = computers.find(({ id }) => id === row.machine)!
     return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...(going.has(row.machine) ? JOINING : standing(computer, row, hub, failed[row.machine])) }
@@ -227,7 +233,7 @@ export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteri
     shape: shapeOf({ id: hub.machine, os: holder?.os ?? '' }, true, batteries),
     says: { tone: null, text: held.length ? 'Holds your AI accounts' : 'Hosts the network' },
     computers: others.map((one, i) => ({ one, i })).sort((a, b) => ORDER.indexOf(a.one.state) - ORDER.indexOf(b.one.state) || a.i - b.i).map(({ one }) => one),
-    accounts: held.map(account => accountTile(away && (account.state === 'ready' || account.state === 'limit') ? { ...account, state: 'unknown' } : account, used[account.id] ?? null, now, away ? 'Computer is offline' : unread)),
+    accounts: held.map(account => accountTile(away && (account.state === 'ready' || account.state === 'limit') ? { ...account, state: 'unknown' } : account, used[account.id] ?? null, now, away ? 'Computer is offline' : unread, own.has(account.id))),
   }
 }
 

@@ -2,7 +2,7 @@ import type { AgentRun, AgentSession, Computer, HeldAccount, Hub, WorkKind } fro
 import { whenText } from '../../../lib/when.ts'
 import { jobPath, jobTitle } from '../jobs.ts'
 import { spanText } from './onWeek.ts'
-import { accountTile, and, isOver, isToday, type HubTable, type Says } from './tableFacts.ts'
+import { accountTile, and, idsOf, isOver, isToday, type HubTable, type Says } from './tableFacts.ts'
 
 export type HubJob = { id: string; title: string; to: string | null; agent: string; computer: string | null; account: string | null; says: string; time: string | null; forHub: boolean }
 
@@ -30,8 +30,9 @@ const minutesText = (ms: number): string => ms < 60_000 ? 'Just started' : spanT
 
 export function workOn({ hub, held, runs, sessions, computers, factory, now }: WorkAsk): HubWork {
   const through = `claude/hub/${hub.machine}`
-  const signIns = new Map(held.flatMap(({ kind, source, id }) => kind === 'subscription' && source ? [[source, id] as const] : []))
-  const keys = held.filter(account => account.kind !== 'subscription' && accountTile(account, null, now).usable)
+  const own = idsOf(hub)
+  const signIns = new Map(held.flatMap(({ source, id }) => !own.has(id) && source ? [[source, id] as const] : []))
+  const keys = held.filter(account => own.has(account.id) && accountTile(account, null, now, undefined, true).usable)
   const onlyKey = keys.length === 1 ? keys[0]!.id : null
   const mine = runs.filter(({ choice, machine, requestedMachine }) => {
     const source = choice?.source

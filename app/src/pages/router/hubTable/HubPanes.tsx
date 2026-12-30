@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { HeldAccount, Hub, HubAccount } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, ModelLogo, SettingsSection, SidePane } from '../../../design-system/index.ts'
+import { AGENTS } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { windowRows } from '../../../lib/planWindows/planWindows.ts'
@@ -12,7 +13,7 @@ import { addHubAccount, askAboutAccount, chooseWork } from '../HubAccountDialog.
 import { isToConnect, removeAccount, signInWords } from '../hubAccountActs.ts'
 import { cancelJoin, stopUsing } from '../hubCallers.ts'
 import { connect } from '../hubConnect.ts'
-import { joiningTrusts, TRUST, callerRows, kindsUsing, logText, servesLegan, servesText, type HubView } from '../hubFacts.ts'
+import { joiningTrusts, TRUST, callerRows, kindsUsing, logText, refusalText, servesLegan, servesText, type HubView } from '../hubFacts.ts'
 import { Guests } from '../hubGuests.tsx'
 import { elsewhereText, helpOf, kindsHere, noteAnswer, titleOf, windowsOf, works, type SignIn } from '../hubHeld.ts'
 import type { HoldsRead } from '../hubHolds.ts'
@@ -22,9 +23,10 @@ import { useMyComputers, useMyHubs } from '../mine.ts'
 import { ROUTER, computerPath } from '../moved.ts'
 import { Dot, Meter } from './HubThings.tsx'
 import type { TableDoes } from './HubTable.tsx'
+import { useKeepsFocus } from './keepsFocus.ts'
 import { approvedOn, usedIn, type Pane } from './panes.ts'
 import type { Standing } from './stays.ts'
-import type { AccountTile, HubTable, Says } from './tableFacts.ts'
+import type { AccountTile, Failed, HubTable, Says } from './tableFacts.ts'
 
 export type HubNow = {
   hub: Hub
@@ -35,6 +37,8 @@ export type HubNow = {
   question: (account: SignIn) => string | null
   week: WeekRead
   standing: Standing
+  going: ReadonlySet<string>
+  failed: Failed
   startedAt: string | null
   now: Date
   does: TableDoes
@@ -142,11 +146,11 @@ function SignInPane({ account, tile, at }: { account: SignIn; tile: AccountTile;
           <p>{kinds ? `Set to use this account on ${name}: ${kinds}.` : `No kind of work is set to use this account on ${name}.`}</p>
         </Section>
       )}
-      {account.state !== 'missing' && account.state !== 'disconnected' && <Limits account={account} now={now} />}
+      {account.kind === 'subscription' && account.state !== 'missing' && account.state !== 'disconnected' && <Limits account={account} now={now} />}
       <Section title="Access">
         <Facts rows={[account.who && ['Signed in as', account.who], ['Who can use it', 'Only you'], account.alsoOn.length > 0 && ['Also signed in on', new Intl.ListFormat('en').format(account.alsoOn)]]} />
         {account.alsoOn.length > 0 && <p>It’s one account, and Legan can use it on each computer.</p>}
-        <p>{elsewhereText(account.agent, name)}</p>
+        <p>{account.kind === 'subscription' ? elsewhereText(account.agent, name) : `${AGENTS[account.agent].label} on ${name} uses this key or token itself. It stays there, and Legan never gets it.`}</p>
       </Section>
       {!isToConnect(account) && <div className="hubt-pane-end"><Button size="sm" aria-label={`Remove ${titleOf(account)} from the hub`} onClick={() => removeAccount(machine, name, account)}>Remove from the hub</Button></div>}
     </>
@@ -189,14 +193,15 @@ function AccountPane({ id, at }: { id: string; at: HubNow }) {
   return held.agent !== null && <SignInPane account={held as SignIn} tile={tile} at={at} />
 }
 
-function CallerActs({ id, name, at, act }: { id: string; name: string; at: HubNow; act: string | null }) {
+function CallerActs({ id, name, at, act, children }: { id: string; name: string; at: HubNow; act: string | null; children?: ReactNode }) {
   const [failed, setFailed] = useState<string | null>(null)
+  const keeps = useKeepsFocus<HTMLDivElement>()
   const { hub, table, does } = at
   const computers = useMyComputers()
   const hubs = useMyHubs()
   const row = callerRows(hub, hubs, computers, at.now).find(({ machine }) => machine === id)
-  const computer = table.computers.find(one => one.id === id)
-  const going = computer?.state === 'joining' || computer?.state === 'waits'
+  const state = table.computers.find(one => one.id === id)?.state
+  const going = at.going.has(id) || state === 'joining' || state === 'waits'
   const cancels = going || row?.actions.includes('cancel')
   const stops = !going && row?.actions.includes('stop')
   const uses = !going && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? 'Try again' : null
@@ -205,14 +210,15 @@ function CallerActs({ id, name, at, act }: { id: string; name: string; at: HubNo
     setFailed(await cancelJoin(id))
   }
   return (
-    <>
+    <div className="hubt-pane-way" role="group" aria-label={name} {...keeps}>
+      {children}
       {failed && <p role="alert" className="pc-problem">{failed}</p>}
       {(uses || cancels || stops) && <div className="hubt-pane-acts">
-        {uses && computer && <Button size="sm" kind="primary" disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act(computer)}>{uses}</Button>}
+        {uses && <Button size="sm" kind="primary" disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act({ id })}>{uses}</Button>}
         {cancels && <Button size="sm" disabledReason={row?.actions.includes('cancel') ? undefined : 'Joining…'} aria-label={`Cancel: ${name}`} onClick={cancel}>Cancel</Button>}
         {stops && <Button size="sm" aria-label={`Stop using: ${name}`} onClick={() => stopUsing(id, name)}>Stop using the hub</Button>}
       </div>}
-    </>
+    </div>
   )
 }
 
@@ -235,8 +241,7 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
     <>
       <Top mark={<Icon name="computer" size={20} />} title={title}>{os && <span>{os}</span>}</Top>
       {joined && view.state !== 'online' && <Callout tone="pending" size="sm">{name} can’t use your AI accounts until the hub on {table.name} is back.</Callout>}
-      {why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}
-      <CallerActs key={id} id={id} name={name} at={at} act={act} />
+      <CallerActs key={id} id={id} name={name} at={at} act={act}>{why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}</CallerActs>
       {!joined && state !== 'unable' && <p>{joiningTrusts()}</p>}
       {approved && <Section title="Access"><Facts rows={[['Approved', approved]]} /></Section>}
       {joined && Reach && <Reach at={REACH} id={id} />}
@@ -246,15 +251,16 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
 }
 
 function HubPane({ at }: { at: HubNow }) {
-  const { hub, view, table, held, read, week, standing, startedAt, now, allCounts, unnamed } = at
+  const { hub, view, table, held, read, week, standing, going, failed, startedAt, now, allCounts, unnamed } = at
   const { name } = table
   const time = useTime()
   const os = useMyComputers().find(({ id }) => id === hub.machine)?.os
   const { source } = hubPlaces([hub])[0]!
   const kinds = useStore(s => kindsUsing(source, s.computer?.routes))
-  const serves = hub.accounts.some(servesLegan) || held.some(account => account.kind === 'subscription' && works(account))
+  const serves = hub.accounts.some(servesLegan) || held.some(works)
   const local = hub.accounts.filter(({ kind, on }) => on && kind === 'local').map(({ label }) => label)
-  const self = hub.callers.some(({ machine }) => machine === hub.machine)
+  const self = hub.callers.find(({ machine }) => machine === hub.machine)
+  const problem = self && !going.has(hub.machine) ? failed[hub.machine]?.text ?? (self.refusal && refusalText(self.refusal, name, name)) : null
   return (
     <>
       <Top mark={<Icon name="server" size={20} />} title={<Dot tone={standing.on ? 'review' : 'pending'}>{time(standing.on ? 'On' : standing.since ?? 'Off')}</Dot>}>{os && <span>{os}</span>}</Top>
@@ -267,7 +273,7 @@ function HubPane({ at }: { at: HubNow }) {
       </Section>
       <Section title="Hub">
         <Facts rows={[startedAt && ['Started', time(whenText(startedAt, { now }))], ['Address', <code key="address">{hub.address}</code>], hub.version && ['Version', hub.version], local.length > 0 && ['Local models', new Intl.ListFormat('en').format(local)]]} />
-        {self && <CallerActs id={hub.machine} name={name} at={at} act={null} />}
+        {self && <CallerActs id={hub.machine} name={name} at={at} act={null}>{problem && <p className="pc-problem">{problem}</p>}</CallerActs>}
       </Section>
       <Section title="What goes where" actions={<Button size="sm" to={ROUTER}>Change</Button>}>
         <p>{kinds ? `Set to use this hub: ${kinds}.` : 'No kind of work is set to use only this hub.'}</p>
