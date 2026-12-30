@@ -161,6 +161,7 @@ const WAYS = [
   way('POST /api/runs/resolve', at => choice({ documentId: at('plan') })),
   way('POST /api/runs/resolve', at => choice({ projectId: at('portal') })),
   way('POST /api/runs/resolve', at => choice({ sessionId: at('session') })),
+  way('POST /api/runs/chats/:id/web', at => ({ path: `/runs/chats/${at('session')}/web`, body: { requestId: fresh(), allowed: false } })),
   way('POST /api/runs/resolve', at => choice({ sources: [at('issue')] })),
   way('POST /api/runs/resolve', at => choice({ files: [{ fileId: at('file') }] })),
   way('POST /api/runs/resolve', at => choice({ pick: chosen(at) })),
