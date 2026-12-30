@@ -64,23 +64,20 @@ function answerOf(url: URL, address: string, accept: string, signal: AbortSignal
   const lookup: LookupFunction = (_host, { all }, found) => (all ? found(null, [at]) : found(null, at.address, at.family))
   const headers = { accept, 'accept-encoding': 'identity', 'user-agent': 'Legan/1' }
   return new Promise((answered, failed) => {
-    net.request(url, { agent: false, headers, lookup, signal }, answered).on('error', failed).end()
+    const closed = () => failed(new Error('The server closed the connection without an answer.'))
+    net.request(url, { agent: false, headers, lookup, signal }, answered).on('error', failed).on('close', closed).end()
   })
 }
 
-export async function fetchPinned(url: URL, { accept, waitMs, maxBytes }: Limits, net: Net = INTERNET): Promise<Buffer | Refusal> {
-  const signal = AbortSignal.timeout(waitMs)
+async function read(url: URL, { accept, maxBytes }: Limits, net: Net, signal: AbortSignal): Promise<Buffer | Refusal> {
   try {
     const host = url.hostname.replace(/^\[(.*)\]$/, '$1')
     const found = isIP(host) ? [host] : await net.resolve(host, signal)
     const [address] = found
-    if (!address) return signal.aborted ? 'late' : 'unreachable'
+    if (!address) return 'unreachable'
     if (!found.every(isPublic)) return 'private'
     const answer = await answerOf(url, address, accept, signal, net)
-    if (answer.statusCode !== 200) {
-      answer.destroy()
-      return 'status'
-    }
+    if (answer.statusCode !== 200) return 'status'
     const pieces: Buffer[] = []
     let size = 0
     for await (const piece of answer as AsyncIterable<Buffer>) {
@@ -90,6 +87,21 @@ export async function fetchPinned(url: URL, { accept, waitMs, maxBytes }: Limits
     }
     return Buffer.concat(pieces)
   } catch {
-    return signal.aborted ? 'late' : 'unreachable'
+    return 'unreachable'
+  }
+}
+
+export async function fetchPinned(url: URL, limits: Limits, net: Net = INTERNET): Promise<Buffer | Refusal> {
+  const over = new AbortController()
+  const late = Promise.withResolvers<'late'>()
+  const timer = setTimeout(() => {
+    late.resolve('late')
+    over.abort()
+  }, limits.waitMs)
+  try {
+    return await Promise.race([late.promise, read(url, limits, net, over.signal)])
+  } finally {
+    clearTimeout(timer)
+    over.abort()
   }
 }
