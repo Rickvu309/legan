@@ -133,7 +133,7 @@ test('a run is inside only when every turn before it, and all that every turn wa
   await say('left second', { projectId: 'later' })
   about.items = Object.entries(turns).map(([name, id]) => ({ name, named: { runs: [id] } }))
   const inside = async (projects: string[]) => (await (await connect(owner, { projects })).use('beside')).content[0].text.split(',')
-  assert.deepEqual(await inside(['launch']), ['good first', 'good second', 'left first'])
+  assert.deepEqual(await inside(['launch']), ['good first', 'good second', 'about first', 'about second', 'left first'])
   assert.deepEqual(await inside(['launch', 'later']), Object.keys(turns).filter(name => !name.startsWith('bare')))
 })
 

@@ -6,6 +6,7 @@ import { untilWaiting } from '../../platform/testing/index.ts'
 import { factory, type FactoryHandle } from '../factory/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { refusal, type Sent } from './answers.ts'
+import { linksIn } from './links.ts'
 import { MISSING } from './scope.ts'
 import { bench } from './testing/bench.ts'
 import type { AgentTool, Outcome, ReadTool, WriteCall, WriteTool } from './types.ts'
@@ -126,9 +127,9 @@ test('a tool that names nothing is judged by what it wrote', async t => {
   assert.match(textOf(await use('quiet')), FAULT)
   assert.match(textOf(await use('write', { id: 'open', op: 'patch', data: { title: 'Else' } })), FAULT)
   assert.match(textOf(await use('write', { collection: 'teams', id: 'quiet', op: 'patch', data: { name: 'Else' } })), FAULT)
-  for (const project of ['later', null]) assert.deepEqual(await use('new', { data: { title: 'X', team: null, project } }), refusal(MISSING))
+  assert.deepEqual(await use('new', { data: { title: 'X', team: null, project: null } }), refusal(MISSING))
+  for (const project of ['later', 'launch']) assert.match(textOf(await use('new', { data: { title: 'X', team: null, project } })), FAULT)
   assert.deepEqual([await records.everyId(owner.workspace, 'issues'), (await stored('issues', 'open'))?.['title'], (await stored('teams', 'quiet'))?.['name']], [before, 'Open', 'Quiet'])
-  assert.ok(isOpen(await use('new', { data: { title: 'X', team: null, project: 'launch' } })))
 })
 
 test('a write outside the shared path is judged before it is noted as done', async t => {
@@ -145,15 +146,43 @@ test('a write outside the shared path is judged before it is noted as done', asy
   assert.equal((await stored('issues', 'far'))?.['title'], 'Far')
 })
 
-test('a link to a record outside can’t be written, and one that was there can stay', async t => {
-  const { owner, connect, put, stored } = await studio(t, plainly(({ id, data }) => ({ issues: [id, ...(data['parent'] === 'nowhere' ? ['nowhere'] : [])] })))
+test('a link to a record outside is answered like one to a missing record, and one that was there can stay', async t => {
+  const linked = (data: Data) => Object.fromEntries((['issues', 'documents'] as const).map(kind => [kind, linksIn('issues', data).flatMap(([of, id]) => (of === kind ? [id] : []))])) as Record<'issues' | 'documents', string[]>
+  const { owner, connect, put, stored } = await studio(t, plainly(({ id, data }) => {
+    const { issues, documents } = linked(data)
+    return { issues: [id, ...issues], documents }
+  }))
   await put(owner.workspace, [['issues', 'linked', { title: 'Linked', team: null, project: 'launch', parent: 'far' }]])
   const { use } = await connect(owner, { projects: ['launch'] })
-  const links: Data[] = [{ parent: 'far' }, { parent: 'nowhere' }, { document: 'shelf' }, { document: 'nowhere' }, { links: ['page', 'Shelf'] }]
+  const links: Data[] = [{ parent: 'far' }, { parent: 'nowhere' }, { document: 'shelf' }, { document: 'nowhere' }, { links: ['page', 'shelf'] }, { links: ['page', 'Nowhere'] }]
   for (const data of links) assert.deepEqual(await use('write', { id: 'open', op: 'patch', data }), refusal(MISSING), JSON.stringify(data))
   assert.ok(isOpen(await use('write', { id: 'open', op: 'patch', data: { document: 'page', links: ['page', 'https://example.com/brief'] } })))
   assert.ok(isOpen(await use('write', { id: 'linked', op: 'patch', data: { title: 'Renamed' } })))
   assert.equal((await stored('issues', 'linked'))?.['parent'], 'far')
+})
+
+test('a tool that links to a record without naming it first fails for every record, also for an open one', async t => {
+  const { owner, connect, stored } = await studio(t, plainly(({ id }) => ({ issues: [id] })))
+  const { use } = await connect(owner, { projects: ['launch'] })
+  const answers = new Set<string>()
+  for (const document of ['page', 'shelf', 'nowhere']) answers.add(numberless(await use('write', { id: 'open', op: 'patch', data: { document } })))
+  assert.equal(answers.size, 1)
+  assert.match([...answers].join(), /Something went wrong in Legan/)
+  assert.equal((await stored('issues', 'open'))?.['document'], undefined)
+})
+
+test('a link that the server writes in the change is asked about too', async t => {
+  const { owner, connect, stored } = await studio(t, ({ records, tx }) => [
+    tool('link', ({ data }, call) => tx(async now => {
+      const scope = await call.scopeIn(now)
+      await scope.change({ issues: ['open'] }, async () => records.mutate<string>(scope.grant.workspace, 'server:mcp', [{ mutationId: call.key, collection: 'issues', id: 'open', op: 'patch', data }], { tx: now }))
+      return NONE
+    })),
+  ])
+  const { use } = await connect(owner, { projects: ['launch'] })
+  assert.deepEqual(await use('link', { data: { document: 'shelf' } }), refusal(MISSING))
+  assert.ok(isOpen(await use('link', { data: { document: 'page' } })))
+  assert.equal((await stored('issues', 'open'))?.['document'], 'page')
 })
 
 test('a record that is handed out names nothing outside, and a link to something missing looks the same', async t => {
