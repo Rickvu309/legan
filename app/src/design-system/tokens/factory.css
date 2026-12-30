@@ -47,7 +47,8 @@
   --avatar-radius: var(--r-md);
   --unavailable: .62;
   --unavailable-cursor: help;
-  --focus-outline: 3px solid var(--focus-ring);
+  --focus-outline: 2px solid var(--focus-ring);
+  --tree-focus-outline: var(--focus-outline);
   --focus-offset: -2px;
 }
 :root[data-look="factory"] {
