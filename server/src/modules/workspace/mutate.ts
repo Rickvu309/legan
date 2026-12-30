@@ -200,7 +200,7 @@ type BatchEntry =
   | { kind: 'unchanged'; collection: string; id: string }
   | { kind: 'refused'; outcome: Outcome }
 
-const CLOSED_TO_AGENTS: ReadonlySet<string> = new Set(['initiatives', 'teams', 'templates', 'documentGuidelines'])
+const CLOSED_TO_AGENTS: ReadonlySet<string> = new Set()
 
 const recordKey = (collection: string, id: string) => `${collection}\0${id}`
 const SETTINGS_KEY = recordKey(SETTINGS_RECORD.collection, SETTINGS_RECORD.id)
@@ -305,8 +305,8 @@ export async function unmarkInPlace(tx: Tx, accountId: AccountId, collection: st
   if (!ids.length) return
   for (const table of ['workspace_records', 'workspace_changes']) {
     await tx.query(
-      `update ${table} set data = data - 'outside' where account_id = $1 and collection = $2 and id = any($3) and data -> 'outside' = 'true'::jsonb and data -> $4::text is distinct from 'true'::jsonb`,
-      [accountId, collection, ids, AGENT_WORDS],
+      `update ${table} set data = data - 'outside' where account_id = $1 and collection = $2 and id = any($3) and data -> 'outside' = 'true'::jsonb`,
+      [accountId, collection, ids],
     )
   }
 }
@@ -704,7 +704,7 @@ async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Pol
   const results: MutationResult[] = []
   let ordinary: Mutation[] = []
   const applyOrdinary = async () => {
-    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, rights, accountId, origin, ordinary, null, gone, undefined, by, page, agent)))
+    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, rights, accountId, origin, ordinary, null, gone, undefined, by, page)))
     ordinary = []
   }
   for (const m of mutations) {

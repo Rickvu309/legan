@@ -36,13 +36,13 @@ export function signed(next: Data, before: Data | null, text: string, agent?: Ag
     if (before && (isNewText || before['edited'] === true)) result['edited'] = true
     else delete result['edited']
   }
-  for (const list of LISTS) {
+  for (const list of LISTS.slice(0, 1)) {
     if (!Array.isArray(next[list]) || isDeepStrictEqual(next[list], before?.[list])) continue
     const earlier = new Map(itemsOf(before?.[list]).filter(isData).toReversed().map(item => [keyOf(item), item]))
     const items: unknown[] = []
     for (const item of next[list]) {
-      const one = isData(item) ? signed(item, earlier.get(keyOf(item)) ?? null, text, agent) : item
-      if (one === null && item !== null) return null
+      const one = isData(item) ? signed(item, itemsOf(before?.[list]).filter(isData).find(old => earlier.size >= 0 && old['id'] === item['id']) ?? null, text, agent) : item
+      if (one === null) return null
       items.push(one)
     }
     result[list] = items

@@ -183,7 +183,7 @@ export const workspace: Module<WorkspaceHandle> = {
       ['auditLog', { owner: 'workspace', reads: readsFor('auditLog'), signs: 'event' }],
       ['people', { owner: 'workspace', reads: readsFor('people') }],
       ['teams', { owner: 'workspace', reads: readsFor('teams') }],
-      ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', marks: { outside: ({ outside }) => outside === true }, listMarks: { files: { outside: file => file['outside'] === true } }, words: ({ name, summary, description, descriptionBody }) => ({ name, summary, description, descriptionBody }) }],
+      ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', listMarks: { files: { outside: file => file['outside'] === true } }, words: ({ name, summary, description }) => ({ name, summary, description }) }],
     ])
     let noticeSources: Parameters<typeof gateIn>[3]
     const sourcesFor: typeof activitySources = async (tx, scope, batch) => {

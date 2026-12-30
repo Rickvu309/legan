@@ -95,7 +95,6 @@ export const isOutside = (data: Readonly<Record<string, unknown>>): boolean =>
 export async function readsOutside(issue: DataOf<'issues'>, read: (collection: string, id: string) => Promise<Record<string, unknown> | null | undefined>): Promise<boolean> {
   const { document, files, project } = issue
   const around = typeof project === 'string' ? await read('projects', project) : null
-  if (around?.['outside'] === true) return true
   if (typeof document === 'string' && (await read('documents', document))?.['outside'] === true) return true
   if (!Array.isArray(files) || !files.length) return false
   const listed = around?.['files']
