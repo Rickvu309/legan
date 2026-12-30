@@ -1,11 +1,12 @@
 import { DatabaseTimeout, HttpError, newId, retryLocks, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import { tryEraseLock } from './eraseLock.ts'
 import { lockDeparture, membershipWork, type Effects, type Reader } from './memberships.ts'
 
 const ACCEPT_MS = 5000
 const busy = () => new HttpError(503, 'membership_busy', 'The membership is changing. Try joining again.')
 
-const isReservedName = (value: unknown) => typeof value === 'string' && value.isWellFormed() && value.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase() === 'legan'
+const isReservedName = (value: unknown) => typeof value === 'string' && value.isWellFormed() && nfc(value).replace(/\s+/g, ' ').trim().toLowerCase() === 'legan'
 const invalidName = (value?: unknown) => new HttpError(400, 'invalid_name', isReservedName(value) ? 'Choose a different name.' : 'Enter a name of 1 to 64 characters without @ or text direction controls.')
 
 const DAY = 86_400_000
