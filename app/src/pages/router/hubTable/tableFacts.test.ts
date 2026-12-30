@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Hub, HubCaller, HubRefusalReason } from '../../../../../shared/index.ts'
-import type { HeldAccount, HeldState } from './hubShapes.ts'
+import type { AgentAccount, HeldAccount, HeldState, Hub, HubCaller, HubRefusalReason } from '../../../../../shared/index.ts'
 import { SHOWN, accountTile, choicesOf, cutToFit, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, type Failed } from './tableFacts.ts'
 
 const NOW = new Date(2026, 11, 24, 13, 20)
@@ -13,7 +12,7 @@ const STUDIO = computer('studio', 'Debian 13')
 const MINI = computer('mini', 'macOS 16.2', 'offline')
 const caller = (machine: string, more: Partial<HubCaller> = {}): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null, ...more })
 const hub = (callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers, accounts: [], ...more })
-const held = (more: Partial<HeldAccount> = {}): HeldAccount => ({ id: 'a', kind: 'subscription', agent: 'claude', name: 'Claude', plan: 'max', source: null, state: 'ready', windows: [], ...more })
+const held = (more: Partial<HeldAccount> = {}): HeldAccount => ({ id: 'a', kind: 'subscription', agent: 'claude', name: 'Claude', who: null, plan: 'max', source: 'claude/mark/one', alsoOn: [], renews: 'sign_in', state: 'ready', windows: [], ...more })
 const table = (one: Hub, computers = [DESKTOP, LAPTOP, STUDIO, MINI], more: { held?: HeldAccount[]; failed?: Failed; hubs?: Hub[] } = {}) =>
   tableOf({ hub: one, hubs: more.hubs ?? [one], computers, held: more.held ?? heldOn(one), failed: more.failed ?? {}, now: NOW })
 const window = (leftPercent: number, resetsAt: string | null, reportedAt = at(0.5)) => ({ name: 'Week', leftPercent, resetsAt, reportedAt })
@@ -86,6 +85,7 @@ test('an account says how much is left, and when that was read', () => {
   assert.equal(says({ kind: 'key' }, 1_200_000), '1.2M tokens this week')
   assert.equal(says({ kind: 'key' }, 1), '1 token this week')
   assert.equal(says({ kind: 'key' }), 'Ready')
+  assert.equal(says({ kind: 'key' }, 0), 'Not used this week')
   assert.equal(says({ kind: 'key', agent: null }), 'Only for your own tools')
   assert.equal(accountTile(held(), null, NOW).kind, 'Max subscription')
 })
@@ -100,9 +100,10 @@ test('an account at its limit rests until the last full window starts again', ()
 })
 
 test('every state of an account has words, also one this page doesn’t know', () => {
-  const states: HeldState[] = ['ready', 'limit', 'ended', 'changed', 'refused', 'disconnected', 'off', 'missing', 'not_ready', 'unknown']
+  const states: HeldState[] = ['ready', 'limit', 'paused', 'ended', 'expired', 'changed', 'refused', 'disconnected', 'off', 'missing', 'not_ready', 'unknown']
   const words = states.map(state => accountTile(held({ state }), null, NOW))
   assert.equal(new Set(words.map(({ says }) => says.text)).size, states.length)
+  assert.equal(accountTile(held({ state: 'expired', renews: 'key' }), null, NOW).says.text, 'Its key has expired')
   assert.deepEqual(words.filter(({ usable }) => usable).length, 2)
   assert.equal(accountTile(held({ state: 'later' as HeldState }), null, NOW).says.text, 'Not checked yet')
 })
@@ -141,4 +142,20 @@ test('a long name is cut everywhere it stands in a sentence', () => {
   const long = { ...LAPTOP, name: 'The very old laptop from the meeting room on the third floor' }
   assert.ok(stepsOf(table(hub(), [DESKTOP, long]))[1]!.says.startsWith(`${shortName(long.name)} needs`))
   assert.ok(shortName(long.name).length <= 28)
+})
+
+test('the accounts are the ones the hub names, and until it has answered the ones Legan knows', () => {
+  const one = hub([], { accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }, { id: 'g', label: 'GPT key', kind: 'key', form: 'responses', on: true }] })
+  const signIn = { id: 'agac_1', machine: 'desktop', agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@k•••.com', person: null, source: 'claude/mark/one', state: 'expired', connectedAt: at(9), checkedAt: at(1), expiresAt: null } as AgentAccount
+  const before = heldOn(one, null, [signIn, { ...signIn, id: 'agac_2', machine: 'laptop' }])
+  assert.deepEqual(before.map(({ id, name, agent, state }) => [id, name, agent, state]), [['agac_1', 'Claude', 'claude', 'expired'], ['k', 'Studio key', 'claude', 'ready'], ['g', 'GPT key', null, 'ready']])
+  const answer = [held(), held({ id: 'k', kind: 'key', name: 'Studio key' }), held({ id: 'g', kind: 'key', name: 'GPT key', agent: 'codex' })]
+  assert.deepEqual(heldOn(one, { accounts: answer, shares: false }, [signIn]).map(({ id, agent }) => [id, agent]), [['a', 'claude'], ['k', 'claude'], ['g', null]])
+  const changed = { ...one, accounts: [{ ...one.accounts[0]!, on: false }, { ...one.accounts[0]!, id: 'new', label: 'New key' }] }
+  assert.deepEqual(heldOn(changed, { accounts: answer, shares: false }).map(({ id, state }) => [id, state]), [['a', 'ready'], ['k', 'off'], ['new', 'ready']])
+})
+
+test('a subscription that isn’t connected to Legan does no work', () => {
+  assert.deepEqual([accountTile(held({ source: null }), null, NOW).usable, accountTile(held(), null, NOW).usable, accountTile(held({ kind: 'key', source: null }), null, NOW).usable], [false, true, true])
+  assert.equal(accountTile(held({ plan: 'team_premium' }), null, NOW).kind, 'Team Premium subscription')
 })

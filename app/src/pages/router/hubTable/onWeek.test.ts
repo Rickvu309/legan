@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { OnStretch, Silence } from './hubShapes.ts'
-import { onFor, weekOf } from './onWeek.ts'
+import type { OnStretch, Silence } from '../../../../../shared/index.ts'
+import { lastingOf, onFor } from './onWeek.ts'
 
 const NOW = new Date(2026, 11, 16, 13, 31)
 const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString()
 const on = (from: string, to: string | null = null, ended: Silence | null = to === null ? null : 'not_heard'): OnStretch => ({ from, to, ended })
-const week = (computer: OnStretch[], since = at(1)) => weekOf({ since, computer, hub: [] }, 'Mini', NOW)
+const week = (computer: OnStretch[], since = at(1)) => lastingOf({ since, computer, hub: [] }, 'Mini', NOW)
 const days = (from: number, to: number, ended: Silence = 'not_heard') => Array.from({ length: 10 }, (_, i) => on(at(7 + i, from), 7 + i === 16 && to > 13 ? null : at(7 + i, to), 7 + i === 16 && to > 13 ? null : ended))
 
-test('42 boxes of four hours, the last one now, with a gap after each midnight', () => {
+test('42 boxes of four hours up to the end of today, with a gap after each midnight', () => {
   const { boxes, dayEnds } = week([on(at(1))]).week
   assert.equal(boxes.length, 42)
-  assert.ok(boxes.every(box => box === true))
-  assert.deepEqual(dayEnds.flatMap((ends, i) => ends ? [i] : []), [1, 7, 13, 19, 25, 31, 37])
+  assert.deepEqual(boxes, [...Array<boolean>(40).fill(true), null, null])
+  assert.deepEqual(dayEnds.flatMap((ends, i) => ends ? [i] : []), [5, 11, 17, 23, 29, 35, 41])
 })
 
 test('a computer that was never off', () => {
@@ -63,7 +63,7 @@ test('what Legan never saw stays empty and is never called off', () => {
 
 test('a computer that is silent now has its break up to now', () => {
   const { week: { boxes } } = week([on(at(1), at(16, 1))])
-  assert.deepEqual(boxes.slice(-4), [false, false, false, false])
+  assert.deepEqual(boxes.slice(-6), [false, false, false, false, null, null])
 })
 
 test('how long the hub has been on', () => {

@@ -5,12 +5,11 @@ import { Caption, Dot, Outline, Sprite, at, px } from './HubThings.tsx'
 import { shortName } from './tableFacts.ts'
 import { signInLayout, type Room, type Shape } from './tableLayout.ts'
 
-export type SignInWay = { by: 'command'; off: boolean } | { by: 'link'; open: () => void; opening: boolean; failed: string | null }
+export type SignInWay = { by: 'command' } | { by: 'link'; open: () => void; opening: boolean; failed: string | null }
 
 export const signInLead = (name: string, way: SignInWay): { title: string; text: string } => {
   if (way.by === 'link') return { title: 'Sign in to Tailscale', text: `The first sign-in makes your private network, with ${shortName(name)} on it. It belongs to you, not to Legan.` }
-  return way.off ? { title: 'Turn the hub back on', text: `The hub on ${shortName(name)} is off. No computer can use its accounts until it’s on again.` }
-    : { title: `Turn on the hub on ${shortName(name)}`, text: 'Your computers meet on your own Tailscale network. It belongs to you, not to Legan.' }
+  return { title: `Turn on the hub on ${shortName(name)}`, text: 'Your computers meet on your own Tailscale network. It belongs to you, not to Legan.' }
 }
 
 const PLAN = 'Tailscale’s free plan is for non-commercial use, so for work you need a paid one.'
