@@ -22,6 +22,7 @@ export const breaks: Break[] = [
   ['places of other records are judged', SCOPE, "names.push(placeOf(collection, state))", 'placeOf(collection, state)'],
   ['places before the write are judged', SCOPE, 'for (const state of [data, before]) if', 'for (const state of [data]) if'],
   ['new links are judged', SCOPE, 'if (links.length && !links.every(await linksOpen(links))) throw new ToolRefused(MISSING)', ''],
+  ['new links are named', SCOPE, 'if (unnamed) throw', 'if (false) throw'],
   ['links that were there can stay', SCOPE, '.filter(link => !earlier.has(keyOf(...link)))', ''],
   ['a change that does nothing is a fault', SCOPE, 'if (!named.size && judged.size === earlier) throw', 'if (false) throw'],
   ['named before is asked first', SCOPE, 'if (named.size) await require([before])', ''],
