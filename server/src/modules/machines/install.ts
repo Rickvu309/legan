@@ -1,6 +1,6 @@
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 
-export const LATEST_RUNNER_VERSION = '0.2.215'
+export const LATEST_RUNNER_VERSION = '0.2.216'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
@@ -22,6 +22,7 @@ export const CODEX_ADDRESS_FROM = '0.2.199'
 export const ADDRESS_FROM: Readonly<Record<AgentId, string | null>> = { claude: null, codex: CODEX_ADDRESS_FROM, grok: null }
 export const SOURCES_FROM = '0.2.59'
 export const CONNECT_FROM = '0.2.181'
+export const CODE_FROM = '0.2.216'
 
 export type InstallCommands = { unix: string; windows: string }
 
