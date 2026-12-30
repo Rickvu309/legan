@@ -127,7 +127,7 @@ test('a change to a setup that was ended elsewhere changes nothing, and the page
   await withCalls({ plan: refused('hub_plan_gone') }, async () => {
     assert.equal(await addTo(drawn, 'laptop'), 'gone')
     assert.equal(getState().hubPlanNews?.elsewhere, true)
-    assert.equal(await leaveOut(drawn, 'studio'), null)
+    assert.deepEqual(await leaveOut(drawn, 'studio'), { left: false, failed: null })
   })
 })
 
@@ -138,7 +138,7 @@ test('a press after the one that finished the setup starts no new one', async ()
     asked.push(named)
     return null
   } }, async () => {
-    assert.equal(await leaveOut(drawn, 'studio'), null)
+    assert.deepEqual(await leaveOut(drawn, 'studio'), { left: true, failed: null })
     assert.equal(await addTo(drawn, 'laptop'), 'settled')
     assert.deepEqual(asked, [['desktop', [], ['studio'], 'plan']])
     assert.equal(getState().hubPlanNews?.elsewhere, false)

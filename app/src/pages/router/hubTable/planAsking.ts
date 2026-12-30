@@ -69,12 +69,12 @@ export async function addTo(plan: HubPlan, machine: string): Promise<'added' | '
   }
 }
 
-export async function leaveOut(plan: HubPlan, machine: string): Promise<string | null> {
+export async function leaveOut(plan: HubPlan, machine: string): Promise<{ left: boolean; failed: string | null }> {
   try {
     await list.change(plan, machine, false)
-    return null
+    return { left: true, failed: null }
   } catch (error) {
-    return error instanceof Settled || isGone(error) ? null : askedText(error, 'Legan couldn’t leave it out. Try again.')
+    return { left: false, failed: error instanceof Settled || isGone(error) ? null : askedText(error, 'Legan couldn’t leave it out. Try again.') }
   }
 }
 
