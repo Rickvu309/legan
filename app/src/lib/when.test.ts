@@ -57,3 +57,11 @@ test('inside a sentence the day is lower case, and a month keeps its capital', (
   assert.equal(whenText(at(2026, 11, 19, 8, 0), { now, mid: true }), 'tomorrow, 8:00 AM')
   assert.equal(whenText(at(2026, 10, 2, 12, 0), { now, mid: true }), 'Nov 2, 12:00 PM')
 })
+
+test('adjacent days keep their relative labels across local New Year', () => {
+  const evening = new Date(2026, 11, 31, 23, 30)
+  const morning = new Date(2027, 0, 1, 9)
+  assert.equal(whenText(morning.toISOString(), { now: evening }), 'Tomorrow, 9:00 AM')
+  assert.equal(whenText(evening.toISOString(), { now: morning }), 'Yesterday, 11:30 PM')
+  assert.equal(whenText(at(2026, 11, 30, 23, 30), { now: morning, short: true }), 'Dec 30, 2026')
+})
