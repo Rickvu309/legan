@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { AppState } from '../../lib/store.ts'
 import { Input, Button, Icon, Menu, Text, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
 import { chooseAddress, productOf } from '../../lib/places/places.ts'
+import { workspaceAddress } from '../../lib/address.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
 import { available } from '../../lib/available.ts'
@@ -23,7 +24,22 @@ export function switchProduct() {
 
 const inFactory = () => !!actions.finding?.(getState(), getRoute().path)?.project
 
+function finishEdits() {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  flushOpenEdits(getState().documents.map(d => d.id))
+}
+
+function openWorkspace(slug: string) {
+  finishEdits()
+  location.assign(workspaceAddress(slug))
+}
+
 export function switchWorkspace(targetId: string) {
+  if (remote()) {
+    const target = getState().workspaces.find(w => w.id === targetId)
+    if (target?.slug && !target.current) openWorkspace(target.slug)
+    return
+  }
   const home = productOf(getRoute().path)?.home || '/workspace'
   const target = changeWorkspace(targetId)
   if (!target) return
@@ -31,20 +47,30 @@ export function switchWorkspace(targetId: string) {
   navigate(home)
 }
 
-function SwitchDialog({ close }: { close: () => void }) {
+function useWorkspaces() {
   const workspaces = useStore(s => s.workspaces)
-  const cur = useStore(s => s.session.workspace)
+  const local = useStore(s => s.session.workspace)
+  const cur = workspaces.find(w => w.current)?.id ?? local
   const workspace = useStore(s => s.workspace)
+  const list = workspaces.map(w => w.id === cur ? { ...w, name: workspace.name, initials: workspace.initials, color: workspace.color } : w)
+  return { cur, list }
+}
+
+function SwitchDialog({ close }: { close: () => void }) {
+  const { cur, list: workspaces } = useWorkspaces()
   const snapshots = useStore(s => s.workspaceSnapshots)
   const people = useStore(s => s.people)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(cur)
-  const note = (w: { id: string }) => {
+  const note = (w: typeof workspaces[number]) => {
+    if (w.role) return <>{w.id === cur && <>Current workspace<MetaGap /></>}{w.role}</>
     const count = w.id === cur ? people.length : snapshots[w.id]?.people.length ?? 1
     return <>{w.id === cur && <>Current workspace<MetaGap /></>}{count === 1 ? 'Only you' : count + ' people'}</>
   }
-  const list = workspaces.map(w => w.id === cur ? workspace : w).filter(w => w.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const list = workspaces.filter(w => w.name.toLowerCase().includes(q.trim().toLowerCase()))
   const selected = list.some(w => w.id === sel) ? sel : list[0]?.id
+  const active = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => { active.current?.scrollIntoView({ block: 'nearest' }) }, [selected])
   const canOpen = !!selected && selected !== cur
   const open = (id: string) => { close(); switchWorkspace(id) }
   return (
@@ -64,7 +90,7 @@ function SwitchDialog({ close }: { close: () => void }) {
         <label className="ws-sw-search"><Icon name="search16" /><Input bare autoFocus placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)} aria-label="Find a workspace" /></label>
         <div className="ws-sw-list" role="listbox" aria-label="Workspaces">
           {list.map(w => (
-            <button key={w.id} role="option" aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
+            <button key={w.id} ref={selected === w.id ? active : null} role="option" aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
               <WorkspaceAvatar size={32} label={w.initials} color={w.color} />
               <span className="wx-t"><b>{w.name}</b><small>{note(w)}</small></span>
               {w.id === cur && <Icon name="checkSel" />}
@@ -87,8 +113,7 @@ export function openSwitchWorkspace() {
 
 export function logOut() {
   if (remote()) {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    flushOpenEdits(getState().documents.map(d => d.id))
+    finishEdits()
     void signOut()
     return
   }
@@ -100,10 +125,7 @@ const MENU_WIDTH = 'max-content' as unknown as number
 
 function WorkspaceMenu({ popover }: { popover: Popover }) {
   const label = useNavigationLabel()
-  const workspaces = useStore(s => s.workspaces)
-  const workspace = useStore(s => s.workspace)
-  const cur = useStore(s => s.session.workspace)
-  const list = workspaces.map(w => w.id === cur ? workspace : w)
+  const { cur, list } = useWorkspaces()
   const theme = useStore(s => s.settings.preferences.theme)
   const setTheme = (theme: AppState['settings']['preferences']['theme']) => update(s => ({ settings: { ...s.settings, preferences: { ...s.settings.preferences, theme } } }))
   const items = [
@@ -115,11 +137,11 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
     { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },
     { separator: true },
     ...(list.length > 1 ? [{
-      id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: 220,
+      id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: list.some(w => w.role) ? 300 : 220,
       submenu: [
         ...list.map(w => ({
           id: w.id, label: w.name, searchText: w.name, iconNode: <WorkspaceAvatar size={16} label={w.initials} color={w.color} />,
-          checked: w.id === cur, radio: true, onSelect: () => { if (w.id !== cur) switchWorkspace(w.id) },
+          trail: w.role, checked: w.id === cur, radio: true, onSelect: () => { if (w.id !== cur) switchWorkspace(w.id) },
         })),
         { separator: true },
         { id: 'find', label: label('Find a workspace…'), onSelect: openSwitchWorkspace },
