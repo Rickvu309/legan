@@ -17,7 +17,7 @@ const unchanged = (block: Block): BlockEntry => ({ kind: 'same', block })
 const titleBlock = (text: string): Block => ({ id: 'title', type: 'h', text })
 const criterionBlock = ({ id, text }: Criterion): Block => ({ id, type: 'ol', text })
 
-const reworded = (before: string, block: Block, after: string): BlockEntry => before === after ? unchanged(block)
+const reworded = (before: string, block: Block, after: string): BlockEntry => before.normalize('NFC') === after.normalize('NFC') ? unchanged(block)
   : { kind: 'changed', block, parts: diffWords(before, after) }
 
 export function comparedWith(pick: RevisionPick, revisions: readonly RevisionEntry[], approved: number | null): number | null {

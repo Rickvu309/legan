@@ -31,6 +31,7 @@ export type IdentityHandle = {
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
+  workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -578,6 +579,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         await db.query(`delete from identity_sessions where account_id = $1`, [accountId])
       },
       signIn: 'select id as account_id, email as address from identity_accounts',
+      lockFirst: ["select pg_advisory_xact_lock(hashtextextended('identity:erasing:' || (select id from erasing), 0))"],
       rows: {
         identity_members: 'person_id = (select id from erasing)',
         identity_accounts: 'id = (select id from erasing)',
@@ -603,6 +605,15 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         [workspace, person],
       )
       return rows[0] ?? null
+    },
+    async workspaceToStore(tx, workspace) {
+      const { rows } = await tx.query<{ free: boolean }>("select pg_try_advisory_xact_lock_shared(hashtextextended('identity:erasing:' || $1, 0)) as free", [workspace])
+      if (!rows[0]?.free) return 'erased'
+      const { rows: [owner] } = await tx.query<{ workspace: AccountId | null }>(
+        'select w.account_id as workspace from identity_accounts a left join identity_workspaces w on w.account_id = a.id where a.id = $1',
+        [workspace],
+      )
+      return owner ? owner.workspace : 'erased'
     },
     connection: rules.connection,
     testSignIn,

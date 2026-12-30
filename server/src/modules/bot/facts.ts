@@ -3,8 +3,9 @@ import { z } from 'zod'
 import { HttpError, newId, ToolRefused, whole, type AccountId, type Env, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import type { Reader } from '../workspace/index.ts'
 import { lockReading } from './controls.ts'
-import { APP, couldBeSeen, lockConversation, record, type EntryFile, type Origin } from './entries.ts'
+import { APP, couldBeSeen, lockConversation, type EntryFile, type Origin, type RecordEntry } from './entries.ts'
 import { CAPS, factLine } from './prompt.ts'
 import { sentencesOf } from './sentences.ts'
 import type { Voice } from './voice.ts'
@@ -38,7 +39,7 @@ export type Facts = {
   hear(tx: Tx, accountId: AccountId, message: Written, writtenAt: Date | null): Promise<boolean>
   unsaved(tx: Tx, accountId: AccountId, message: Written, isOn: boolean): Promise<void>
   save(tx: Tx, accountId: AccountId, turnId: string, messageId: string, sentences: readonly number[] | undefined): Promise<string>
-  routes(app: Hono<Env>, requireAccount: IdentityHandle['requireAccount'], isOn: (accountId: AccountId) => boolean): void
+  routes(app: Hono<Env>, { requireAccount, requireReader }: Pick<IdentityHandle, 'requireAccount' | 'requireReader'>, isOn: (accountId: AccountId) => boolean): void
 }
 
 function plainIn(text: string | null): { is: 'fact' | 'unclear'; rest: string } | null {
@@ -119,7 +120,7 @@ async function takeBack(tx: Tx, accountId: AccountId, entryId: string): Promise<
   return fact.id === null ? 'All right, I’ve forgotten it.' : 'All right, I remember what I did before that change.'
 }
 
-export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice: Voice): Facts {
+export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, record: RecordEntry, voice: Voice): Facts {
   async function keep(tx: Tx, accountId: AccountId, message: Message, text: string, said = `Remembered: “${text}”\n\nSend “undo” to take it back.`): Promise<Fact> {
     const now = clock.now()
     const id = newId('fact', now.getTime())
@@ -129,7 +130,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
     return { id, text, savedAt: now.toISOString() }
   }
 
-  async function correct(tx: Tx, accountId: AccountId, factId: string, { id, text: typed }: z.infer<typeof correctBody>): Promise<{ fact: Fact; closed: ClosedFact }> {
+  async function correct(tx: Tx, { person: accountId, workspace }: Reader, factId: string, { id, text: typed }: z.infer<typeof correctBody>): Promise<{ fact: Fact; closed: ClosedFact }> {
     const text = typed.trim()
     const key = `${CORRECT}${id}`
     await lockConversation(tx, accountId)
@@ -145,7 +146,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
     const why = text ? await whyNot(tx, accountId, text, old.id) : 'nothing is written. Write what to remember.'
     if (why) throw new HttpError(why === PAUSED ? 409 : 422, why === PAUSED ? 'remembering_paused' : 'not_saved', `I didn’t change this, because ${why}`)
     const now = clock.now()
-    const message = await record(tx, accountId, { key, kind: 'message', author: 'person', origin: 'own', channel: APP, text, content: { files: [] }, at: now })
+    const message = await record(tx, accountId, { key, kind: 'message', author: 'person', origin: 'own', channel: APP, text, content: { files: [] }, workspace, at: now })
     const fact = await keep(tx, accountId, { id: message, channel: APP }, text, `Corrected: “${text}”\n\nSend “undo” to go back to what I remembered before.`)
     await tx.query('update bot_facts set closed_at = $2, replaced_by = $3 where id = $1', [old.id, now, fact.id])
     await tx.query('update bot_entries set apart = true where id = $1', [message])
@@ -223,7 +224,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
       return 'Remembered. Legan has told the person, so don’t repeat it.'
     },
 
-    routes(app, requireAccount, isOn) {
+    routes(app, { requireAccount, requireReader }, isOn) {
       app.get('/bot/facts', async c => {
         const accountId = await requireAccount(c)
         const [facts, closed, paused] = await Promise.all([factsOf(db, accountId), closedFactsOf(db, accountId), pausedSince(db, accountId)])
@@ -240,10 +241,10 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
         return c.json({ pausedSince: paused })
       })
       app.post('/bot/facts/:id/correct', async c => {
-        const accountId = await requireAccount(c)
-        if (!isOn(accountId)) throw new HttpError(403, 'conversation_off', 'Legan can’t remember things for this account yet.')
+        const reader = await requireReader(c)
+        if (!isOn(reader.person)) throw new HttpError(403, 'conversation_off', 'Legan can’t remember things for this account yet.')
         const wanted = correctBody.parse(await c.req.json())
-        return c.json(await db.tx(tx => correct(tx, accountId, c.req.param('id'), wanted)), 201)
+        return c.json(await db.tx(tx => correct(tx, reader, c.req.param('id'), wanted)), 201)
       })
       app.delete('/bot/facts/:id', async c => {
         const accountId = await requireAccount(c)

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import type { AgentRun } from '../../../../shared/index.ts'
-import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, useHotkey } from '../../design-system/index.ts'
+import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, hasOpenLayer, useHotkey } from '../../design-system/index.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { docsUrl } from '../../lib/docs/docs.ts'
@@ -19,7 +19,7 @@ import { thisWeek } from './hubTokens.ts'
 import { Tokens, useHubWeek } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
-import { jobsOn, runningNow, type Job } from './jobs.ts'
+import { jobFocus, jobsOn, runningNow, type Job } from './jobs.ts'
 import { useMyComputers } from './mine.ts'
 import { MODELS, ROUTER, computerPath, hubPath, movedTo, usedHubPath } from './moved.ts'
 import { RouterSidebar } from './RouterSidebar.tsx'
@@ -39,25 +39,39 @@ const stop = ({ run, title }: Pick<Job, 'run' | 'title'>) => confirmDialog({
   }),
 })
 
+function restoreJobFocus(control: HTMLElement) {
+  const row = control.closest('.pc-row')
+  const card = row?.closest<HTMLElement>('.setlist-card')
+  const link = row?.querySelector<HTMLElement>('.pc-link')
+  const links = card && link ? [...card.querySelectorAll<HTMLElement>('.pc-link')] : []
+  const heading = card?.closest('.setlist-section')?.querySelector<HTMLElement>('h2')
+  const page = card?.closest('.setlist-page')?.querySelector<HTMLElement>('h1')
+  return () => requestAnimationFrame(() => {
+    if (control === link && row?.isConnected) return
+    if (hasOpenLayer() || document.activeElement !== document.body && document.activeElement !== control) return
+    const target = link?.isConnected ? link : link ? jobFocus(links, link, heading, page) : card
+    if (!target?.isConnected) return
+    if (!target.matches('a')) target.tabIndex = -1
+    target.focus({ preventScroll: true })
+  })
+}
+
+function watchJobLink(link: HTMLAnchorElement | null) {
+  if (!link) return
+  return () => {
+    if (document.activeElement === link && !hasOpenLayer()) restoreJobFocus(link)()
+  }
+}
+
 const StopButton = ({ job }: { job: Pick<Job, 'run' | 'title'> }) => (
   <Button size="sm" kind="danger" aria-label={`Stop ${job.title}`} onClick={async ({ currentTarget }) => {
-    const row = currentTarget.closest('.pc-row')
-    const card = row?.closest<HTMLElement>('.setlist-card')
-    if (!await stop(job)) return
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body && document.activeElement !== currentTarget) return
-      const target = row?.isConnected ? row.querySelector<HTMLElement>('.pc-link') : null
-      if (target) target.focus({ preventScroll: true })
-      else if (card?.isConnected) {
-        card.tabIndex = -1
-        card.focus({ preventScroll: true })
-      }
-    })
+    const restore = restoreJobFocus(currentTarget)
+    if (await stop(job)) restore()
   }}>Stop</Button>
 )
 
 const JobRow = ({ job }: { job: Job }) => (
-  <SettingsRow className="pc-row" label={job.to ? <a className="pc-link" href={hrefTo(job.to)}>{job.title}</a> : job.title} description={job.says}>
+  <SettingsRow className="pc-row" label={job.to ? <a ref={watchJobLink} className="pc-link" href={hrefTo(job.to)}>{job.title}</a> : job.title} description={job.says}>
     {job.stops && <StopButton job={job} />}
   </SettingsRow>
 )

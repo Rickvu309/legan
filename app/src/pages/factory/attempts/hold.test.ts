@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { act, createElement, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { buildAnswer, createAccess } from '../target/mayBuild.ts'
+import { explain } from '../target/target.ts'
 import { NOT_KNOWN, NOT_OPEN } from '../target/notOpen.ts'
 import { buildGate, CHECKING, MOVED, createHold, useHold } from './hold.ts'
 
@@ -66,8 +67,17 @@ test('a press waits ten seconds at most, and a press that went has no limit left
 
 type Told = { mayBuild?: boolean }
 
-const READY = { checking: false, mayWait: false, ready: true }
-const LOOKING = { checking: true, mayWait: true, ready: false }
+test('Build and Build again give the reason on the button while the fix stays a separate choice', () => {
+  const access = { mayBuild: true, failed: false }
+  for (const reason of ['no_accounts', 'machine_offline', 'unchecked', 'no_repository', 'account_removed'] as const) {
+    const blocked = explain(reason)
+    const gate = buildGate(access, { checking: false, mayWait: false, ready: false, state: { blocked } })
+    assert.equal(gate.reason, blocked.says, reason)
+  }
+})
+
+const READY = { checking: false, mayWait: false, ready: true, state: { blocked: null } }
+const LOOKING = { checking: true, mayWait: true, ready: false, state: { blocked: null } }
 
 async function open(t: TestContext, first = READY) {
   t.mock.timers.enable({ apis: ['setTimeout'] })

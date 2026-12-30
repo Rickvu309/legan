@@ -63,7 +63,7 @@ function Words({ state, before, after }: { state: State; before: Run[]; after: R
     if (part.kind === 'del') return <Edge key={i} text={part.text} runs={sliceRuns(before, at.old, at.old += length)} draw={runs => <del><RunText runs={runs} /></del>} />
     const runs = sliceRuns(after, at.now, at.now += length)
     if (part.kind === 'ins') return <Edge key={i} text={part.text} runs={runs} draw={own => <ins><RunText runs={own} /></ins>} />
-    at.old += length
+    at.old += part.before?.length ?? length
     return <RunText key={i} runs={runs} />
   })
 }

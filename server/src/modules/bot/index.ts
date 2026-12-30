@@ -1,5 +1,5 @@
 import type { AgentId, BotAnswering, BotState } from '../../../../shared/index.ts'
-import { HttpError, whole, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type Db, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -15,7 +15,7 @@ import { answersWhen, readiness, toTalk } from './computers.ts'
 import { conversationFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, readsOf, zoneIn, type ZoneShown } from './controls.ts'
-import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
+import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page, type RecordEntry } from './entries.ts'
 import { isAboutStopped, isQuestion, restartOf } from './asking.ts'
 import { createWording, shownBy } from './documentIds.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
@@ -42,7 +42,7 @@ type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; partly: Par
 type Route = 'command' | 'turn' | 'question' | 'needs_claude' | 'work'
 
 export type BotHandle = {
-  record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string>
+  record(tx: Db | Tx, accountId: AccountId, entry: NewEntry): Promise<string>
   join(tx: Queryable, accountId: AccountId, key: string, more: { text: string | null; files: EntryFile[]; refs: string[]; origin: 'own' | 'outside'; at: Date }): Promise<void>
   card(tx: Queryable, accountId: AccountId, card: NewCard): Promise<{ id: string; version: number }>
   place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void>
@@ -106,7 +106,8 @@ export const bot: Module<BotHandle> = {
     }
     const showChoice: ShowChoice = async asked => parts.showChoice?.({ ...asked, text: (await shown(asked.accountId, [asked.text]))(asked.text) })
     const buttons = createButtons(platform, records, () => (parts.showChoice ? showChoice : null))
-    const voice: Voice = createVoice(platform, records, () => (parts.speak ? speak : null), () => parts.partly ?? null, () => parts.dropRest ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
+    const recordEntry: RecordEntry = (tx, accountId, entry) => record(signedIn, tx, accountId, entry)
+    const voice: Voice = createVoice(platform, recordEntry, records, () => (parts.speak ? speak : null), () => parts.partly ?? null, () => parts.dropRest ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
@@ -114,7 +115,7 @@ export const bot: Module<BotHandle> = {
       if (channel !== APP) parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
     const reader = createReader({ db, records, documents: written, decks: use(decks), files: use(files), work })
-    const facts = createFacts(platform, voice)
+    const facts = createFacts(platform, recordEntry, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, written, voice, () => parts.takeWork ?? null, over, work)
     const tools = createTools(platform, work, records, reader, steps, facts)
@@ -128,7 +129,7 @@ export const bot: Module<BotHandle> = {
     const live = createLive(platform, signedIn, answering, visible)
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
-    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
+    const notices = createNotices({ platform, identity: signedIn, record: recordEntry, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
     const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
@@ -153,21 +154,23 @@ export const bot: Module<BotHandle> = {
       }
     })
 
+    const recordAny: RecordEntry = async (tx, accountId, entry) => {
+      if (entry.author !== 'legan' || entry.origin !== 'legan' || entry.kind !== 'message') return recordEntry(tx, accountId, entry)
+      const about = [...(entry.content.behind ?? []), ...(entry.itemId ? [entry.itemId] : []), ...(await reader.named(tx, accountId, entry.text ?? ''))]
+      const ownOnly = entry.ownOnly ?? (entry.itemId ? await isOwnNow({ records, documents: written }, tx, accountId, entry.itemId) : undefined)
+      return recordEntry(tx, accountId, { ...entry, ...(ownOnly !== undefined && { ownOnly }), content: { ...entry.content, behind: await records.withOrigins(accountId, about, { tx }) } })
+    }
     return {
       erase: {
         lock: ERASE_LOCK,
+        empties: [{ table: 'bot_entries', where: 'workspace_id = (select id from erasing)', set: { workspace_id: 'erased' } }],
         keeps: { bot_notice_start: 'when this server began to tell notices, one time for all accounts' },
         async stop(accountId) {
           await db.tx(tx => turns.close(tx, accountId))
           await turns.endStopped(accountId)
         },
       },
-      async record(tx, accountId, entry) {
-        if (entry.author !== 'legan' || entry.origin !== 'legan' || entry.kind !== 'message') return record(tx, accountId, entry)
-        const about = [...(entry.content.behind ?? []), ...(entry.itemId ? [entry.itemId] : []), ...(await reader.named(tx, accountId, entry.text ?? ''))]
-        const ownOnly = entry.ownOnly ?? (entry.itemId ? await isOwnNow({ records, documents: written }, tx, accountId, entry.itemId) : undefined)
-        return record(tx, accountId, { ...entry, ...(ownOnly !== undefined && { ownOnly }), content: { ...entry.content, behind: await records.withOrigins(accountId, about, { tx }) } })
-      },
+      record: (q, accountId, entry) => ('tx' in q ? q.tx(tx => recordAny(tx, accountId, entry)) : recordAny(q, accountId, entry)),
       join,
       card,
       place,
@@ -240,7 +243,7 @@ export const bot: Module<BotHandle> = {
       agreedTitle: (tx = db, accountId, key, words) => agreedTitle({ records, documents: written, shown }, tx, accountId, key, words),
       routes(app) {
         tools.routes(app)
-        facts.routes(app, signedIn.requireAccount, isOn)
+        facts.routes(app, signedIn, isOn)
         exportRoute(app, platform, signedIn.requireAccount, zoneShown, shown)
         searchRoute(app, db, signedIn.requireAccount, shown)
         notices.routes(app)

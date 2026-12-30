@@ -29,6 +29,13 @@ test('internal workspace reads have a known set of callers', () => {
   assert.deepEqual(calls, [])
 })
 
+test('only the erase empties rows that stay', () => {
+  const sources = serverPacks(root).flatMap(module => module.sources).filter(source => !source.file.endsWith('.test.ts'))
+  const naming = (name: RegExp) => sources.flatMap(({ file, text }) => [...text.matchAll(name)].map(() => file))
+  assert.deepEqual([...new Set(naming(/\bemptyRows\b/g))].toSorted(), ['server/src/platform/erase.ts', 'server/src/platform/testing/index.ts'])
+  assert.deepEqual(naming(/\bemptyRows\s*\(/g), ['server/src/platform/erase.ts', 'server/src/platform/erase.ts'])
+})
+
 test('a clean pair of modules passes', () => {
   assert.deepEqual(tableProblems([alpha(["db.query('select id from alpha_items')"]), beta]), [])
 })

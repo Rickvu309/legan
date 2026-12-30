@@ -450,12 +450,12 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { ...result, note: `\n\n${PDF_LINES.cantOpen(namesInSentence(broken.map(file => fileOf(file).name)), rest)}${result.note}`, ...(instead && { onlyWith: instead }) }
   }
 
-  async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {
+  async function threads(accountId: AccountId, workItemId: string, asking: string[], workspace?: AccountId | null): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {
     const row = await readThread(db, accountId, workItemId)
     if (!row) return []
     return asking.map(channel => {
       const { adapter } = channels.of(channel)
-      return { accountId, workItemId, channel, address: adapter.address(row.columns), confirmsEveryMessage: adapter.confirmsEveryMessage, chats: adapter.chats, repliesByMessage: adapter.repliesByMessage }
+      return { accountId, workItemId, channel, address: adapter.address(row.columns), workspace, confirmsEveryMessage: adapter.confirmsEveryMessage, chats: adapter.chats, repliesByMessage: adapter.repliesByMessage }
     })
   }
 
@@ -505,7 +505,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const isDeleted = async () => !(await records.issue(accountId, workItemId))
     const isListed = run.state === 'stopped' && !!rows[0]?.stopped_by && ((!run.unchecked && !held) || (await isDeleted()))
-    const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
+    const to = (await threads(accountId, workItemId, asking, accountId)).filter(t => !(isListed && t.chats))
     if (!to.length) return
     const isHidden = async () => (await isDeleted()) || (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const read = async () => ({
@@ -532,7 +532,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
 
   async function notice(n: Notice): Promise<void> {
     const from = await db.query<{ channel: string; notes: string[]; why: string | null }>("select channel, coalesce(outcome->'notes', '[]') as notes, outcome->>'why' as why from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
-    const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
+    const run = n.runId ? await work.get(n.accountId, n.runId as RunView['id']) : null
+    const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel), run ? n.accountId : n.runId ? null : undefined)
     if (!t) return
     const key = keyOfNotice(n)
     const asNew = n.joined === 'newest' ? ' To make this a new issue instead, send /new and your request.' : ''
@@ -542,7 +543,6 @@ export function createReplies({ platform, records, work, sender, steps, channels
       await sender.send(key, t, { text: text + (await home(t)), files: [], closed: true }, 'legan')
       return
     }
-    const run = n.runId ? await work.get(n.accountId, n.runId as RunView['id']) : null
     const item = await label(n.accountId, n.workItemId)
     const open = await opener(t, n.workItemId)
     const line = await waitingLine(n.accountId, run)
@@ -589,7 +589,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const line = await waitingLine(w.accountId, run)
     if (!run || !line) return
     if (w.gone && !(await records.issue(w.accountId, workItemId))) return
-    const [t] = await threads(w.accountId, workItemId, await channelsAsking(db, w.runId))
+    const [t] = await threads(w.accountId, workItemId, await channelsAsking(db, w.runId), w.accountId)
     if (!t) return
     const key = w.gone ? goneKey(w.runId) : waitingKey(w.runId)
     if (!(await (w.gone ? tellGoneOnce : tellWaitingOnce)(w.accountId, run, key))) return

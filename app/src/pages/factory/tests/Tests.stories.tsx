@@ -958,3 +958,29 @@ export const EndedByALongNameNarrow: Story = {
     await expect(win.getComputedStyle(lost).color, 'it stands out from the text beside it').not.toBe(win.getComputedStyle(ended).color)
   },
 }
+
+const LONG_RUN_TITLE = LONG + ' ' + ONE_WORD
+
+export const LongRunTitle: Story = {
+  ...page('/test-run/TR-2', { setup: () => patch('testRuns', 'trn-2', { title: LONG_RUN_TITLE }) }),
+  name: 'A test run with a long title',
+}
+
+export const LongRunTitleOnAPhone: Story = {
+  ...inFrame('pages-factory-tests--long-run-title', 390, 'Test run at 390 px'),
+  name: 'Results stay visible while editing a long run title on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-factory-tests--long-run-title', found => found.querySelector('.rt-row'))
+    const title = within(doc.body).getByRole<HTMLTextAreaElement>('textbox', { name: 'Test run title' })
+    const user = userEvent.setup({ document: doc })
+    await user.click(title)
+    title.setSelectionRange(title.value.length, title.value.length)
+    await user.keyboard('!')
+    await expect(title).toHaveValue(LONG_RUN_TITLE + '!')
+    await expect(title.clientHeight).toBeLessThanOrEqual(Math.ceil(5 * parseFloat(win.getComputedStyle(title).lineHeight)))
+    await expect(title.scrollHeight).toBeGreaterThan(title.clientHeight)
+    const row = within(doc.body).getByRole('table', { name: 'Results' }).querySelector('.rt-row')!
+    await expect(row).toBeVisible()
+    await expect(row.getBoundingClientRect().bottom).toBeLessThanOrEqual(win.innerHeight)
+  },
+}

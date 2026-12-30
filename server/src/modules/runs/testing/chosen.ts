@@ -1,7 +1,12 @@
-import type { Db } from '../../../platform/index.ts'
+import type { Db, Tx } from '../../../platform/index.ts'
 
 export async function advanceRunRevision(db: Db, runId: string): Promise<void> {
   await db.query('update runs_runs set rev = rev + 1 where id = $1', [runId])
+}
+
+export async function holdRuns(tx: Tx, accountId: string): Promise<void> {
+  const { rowCount } = await tx.query('select 1 from runs_runs where account_id = $1 order by n for update', [accountId])
+  if (!rowCount) throw new Error('There is no run to hold.')
 }
 
 export async function markRun(db: Db, runId: string, marks: { chosen: readonly string[] | null } | { startedBy: string | null }): Promise<void> {

@@ -82,3 +82,8 @@ test('numbered lines count on from the number their list starts with', () => {
 test('a numbered line taken out of the text leaves the numbers of the others as they are', () => {
   assert.deepEqual(numbersOf([{ kind: 'same', block: ol('1', 'One') }, { kind: 'removed', block: ol('2', 'Gone') }, { kind: 'same', block: ol('3', 'Two') }]), [1, undefined, 2])
 })
+
+test('titles and criteria count canonically equivalent letters as unchanged', () => {
+  const version = (text: string) => content([{ id: 'a', text }], text)
+  assert.equal(compareRevisions(version('Ghế'.normalize('NFD')), version('Ghế')).total, 0)
+})

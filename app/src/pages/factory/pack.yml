@@ -13,8 +13,10 @@ dependencies:
   - app/src/lib/files
   - app/src/lib/hubs
   - app/src/lib/importText
+  - app/src/lib/keptField
   - app/src/lib/notYet
   - app/src/lib/pastedLines
+  - app/src/lib/phaseNames
   - app/src/lib/places
   - app/src/lib/remote
   - app/src/lib/remote#testing

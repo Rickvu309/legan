@@ -47,7 +47,7 @@ export function createCopy({ db, log }: Platform, conversation: BotHandle, chann
     )
     for (const row of rows) {
       const said = readOld(row.base, () => channels.of(row.channel).adapter.saidBefore(row.payloads))
-      if (said) await conversation.record(tx, row.account_id, { ...said, key: row.base, channel: row.channel, itemId: row.work_item_id, author: 'legan', origin: 'outside', at: row.at })
+      if (said) await conversation.record(tx, row.account_id, { ...said, key: row.base, channel: row.channel, itemId: row.work_item_id, author: 'legan', origin: 'outside', workspace: null, at: row.at })
     }
     await tx.query('update channels_sends set recorded = true where key = any($1)', [rows.flatMap(row => row.keys)])
     return rows.length

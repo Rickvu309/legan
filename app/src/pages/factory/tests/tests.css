@@ -38,6 +38,7 @@
 @container (max-width: 560px) {
   .tst-run-top { flex-wrap: wrap; }
   .tst-run-title { flex-basis: 100%; }
+  .tst-run-title > .tst-title { max-height: 5lh; }
 }
 
 .tst-short { display: none; }
@@ -80,7 +81,7 @@
   .tst-main > .tst-activity { order: 4; }
   .tst-past { order: 3; align-self: stretch; margin-top: var(--space-9); padding: 0; border: 0; }
 }
-.tst-title { width: 100%; font: var(--type-title); color: var(--heading); overflow-wrap: anywhere; text-wrap: pretty; resize: none; }
+.tst-title { width: 100%; color: var(--heading); overflow-wrap: anywhere; text-wrap: pretty; resize: none; }
 .tst-proves { display: inline-block; max-width: 100%; margin-top: var(--space-1); font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
 .tst-proves:hover > span { text-decoration: underline; text-underline-offset: 2px; }
 .tst-proves > .ico { margin-inline-end: var(--space-1-5); vertical-align: middle; }

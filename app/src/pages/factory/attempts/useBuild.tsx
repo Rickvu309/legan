@@ -60,10 +60,6 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const start = () => {
     if (shut) return void toast(shut, { tone: 'error' })
     if (closed) return void toast(closed, { tone: 'error' })
-    if (blocked && blocked.reason !== 'no_repository') {
-      const { action } = blocked.fix
-      return action ? target.act(action.does, target.about, action.at) : target.open(machine ? 'account' : 'computer')
-    }
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? CHECKING, { tone: 'error' })
     const source = target.touched && shown?.account.source
     const answer = unsentAnswer(latest)
@@ -89,18 +85,20 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     else start()
   }
   const targetNote = blocked || price || sends || warning ? <TargetNote target={target} /> : null
+  const reason = shut ?? gate.reason
+  const accessNote = access.mayBuild === false ? NOT_OPEN : <AccessUnknown access={access} />
   const build = (label: string): Step => {
     if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
-    const button = <ReasonButton kind={access.mayBuild === false ? 'secondary' : 'primary'} loading={waiting} reason={closed ?? (target.ready || gate.waits ? null : blocked?.says ?? 'Legan is still checking your computers.')} onClick={press}>{label}</ReasonButton>
-    const note = (
+    const button = <ReasonButton kind={access.mayBuild === false ? 'secondary' : 'primary'} loading={waiting} reason={reason} onClick={press}>{label}</ReasonButton>
+    const note = access.mayBuild === false ? accessNote : (
       <>
-        <AccessUnknown access={access} />
+        {accessNote}
         {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
         {targetNote}
         {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
       </>
     )
-    return step(access.mayBuild === false ? NOT_OPEN : note, <>{button}<CheckSetup order={order} target={target} access={access} build={button} /></>)
+    return step(note, <>{button}<CheckSetup order={order} target={target} access={access} build={button} /></>)
   }
   const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
   const name = latest?.target.machineName ?? 'your computer'
@@ -113,7 +111,11 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? `${HELD}.` : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)
     case 'running': return step(latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, stopButton)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
-    case 'delivery_failed': return { primary: null, note: targetNote, buildAgain: { press, busy: waiting } }
+    case 'delivery_failed': return {
+      primary: null,
+      note: reason ? null : targetNote,
+      buildAgain: { press, busy: waiting, reason, note: shut ?? (closed ? accessNote : blocked ? targetNote : null) },
+    }
     default: return null
   }
 }
