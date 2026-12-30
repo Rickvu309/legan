@@ -1384,7 +1384,8 @@ test('a missing record asks again and only confirmed removal stops an open page 
   fresh()
   let removed = false
   let lists = 0
-  const storage = memoryStorage()
+  const other = 'legan.workspace.last.acct_10'
+  const storage = memoryStorage({ [other]: 'acct_3' })
   const left: string[] = []
   const server = backend()
   const result = await startRemote({
@@ -1414,6 +1415,33 @@ test('a missing record asks again and only confirmed removal stops an open page 
     assert.ok(!namesIn(storage).some(name => name?.includes('acct_1~acct_2')))
   } finally {
     page.stop()
+  }
+  fresh()
+  const browser = at(left[0]!)
+  const home = await startRemote({ ...browser, storage, fetch: server.fetch, EventSource: server.EventSource })
+  assert.equal(home.state, 'signed-in')
+  try {
+    assert.deepEqual(browser.moves, ['/linh-law'])
+    assert.equal(currentWorkspace()?.slug, LINH.slug)
+    assert.equal(storage.getItem('legan.workspace.last.acct_1'), 'acct_1')
+    assert.equal(storage.getItem(other), 'acct_3')
+  } finally {
+    clientOf(home).stop()
+  }
+  const restored = await joinedPage('/', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, LINH.slug)
+    assert.equal(getState().workspaces.find(w => w.id === 'acct_2')?.current, false)
+  } finally {
+    restored.stop()
+  }
+  const reentered = await joinedPage('/shared-law', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, 'shared-law')
+    assert.equal(getState().composerDrafts['work'], undefined)
+    assert.equal(storage.getItem(other), 'acct_3')
+  } finally {
+    reentered.stop()
   }
 })
 
