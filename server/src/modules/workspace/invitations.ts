@@ -4,7 +4,6 @@ import { membershipWrite } from './changeRights.ts'
 import type { Mutation, Reader, WorkspaceHandle } from './index.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
 import { lockAccount } from './mutate.ts'
-import { readLastData } from './read.ts'
 
 export function connectInvitations(identity: IdentityHandle, records: WorkspaceHandle, clock: Clock) {
   async function write(tx: Tx, reader: Reader, change: Pick<Mutation, 'op' | 'data'>) {
@@ -22,13 +21,11 @@ export function connectInvitations(identity: IdentityHandle, records: WorkspaceH
     async joined(tx, reader, role, name) {
       if (!name) throw new Error('Joining a workspace requires a name.')
       const id = records.storedPerson(reader)
-      const last = (await readLastData(tx, reader.workspace, PEOPLE_COLLECTION, [id])).get(id)
       const words = name.split(' ')
       const initials = words.slice(0, 2).map(word => [...word][0]).join('').toUpperCase()
       const data = {
         id, name, first: words[0], initials, role, teams: [], online: false, lastSeen: '', localTime: '',
-        title: last?.['title'] ?? '', color: last?.['color'] ?? '#647572',
-        ...(typeof last?.['username'] === 'string' && !last['username'].includes('@') && { username: last['username'] }),
+        title: '', color: '#647572', joined: clock.now().toISOString().slice(0, 10),
       }
       await write(tx, reader, { op: 'put', data })
     },
