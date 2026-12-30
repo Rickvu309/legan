@@ -391,21 +391,14 @@ export const RefreshAcrossPages: Story = {
   } }),
   play: async () => {
     await screen.findByRole('textbox', { name: 'Requirement title' })
-    openRevisions(request(), { initial: 'v45' })
+    openRevisions(request(), { initial: 'v1' })
     const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-1' }))
-    await waitFor(() => expect(dialog.getByRole('heading', { name: /Earlier text 45$/ })).toBeVisible())
-    for (let page = 0; page < 3; page++) await userEvent.click(dialog.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(dialog.getByRole('heading', { name: /Earlier text 1$/ })).toBeVisible())
     await waitFor(() => expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ })).toHaveLength(60))
     for (let n = 61; n <= 115; n++) keepSpec({ ...request(), title: `Earlier text ${n}` }, 'suggestion', { at: new Date(Date.parse(AT) + n * 60_000).toISOString() })
     patch('requirements', request().id, { title: 'Edited while reading older pages' })
-    await waitFor(() => expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ }).length).toBeGreaterThan(60))
-    for (let page = 0; page < 4; page++) {
-      const more = dialog.queryByRole('button', { name: 'Show more' })
-      if (!more) break
-      await userEvent.click(more)
-    }
-    await expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ })).toHaveLength(115)
-    await expect(dialog.getByRole('heading', { name: /Earlier text 45$/ })).toBeVisible()
+    await waitFor(() => expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ })).toHaveLength(115))
+    await expect(dialog.getByRole('heading', { name: /Earlier text 1$/ })).toBeVisible()
   },
 }
 
