@@ -39,6 +39,11 @@ test('places each document in the run that made or changed it', () => {
   assert.deepEqual(byRun.get('run-2')!.map(x => [x.id, x.kind, x.n, x.created]), [['doc-a', 'document', 3, false], ['deck-b', 'deck', 1, true]])
 })
 
+test('only version 1 of a document was created, also when the list begins later', () => {
+  const made = (n: number) => runDocuments([report], [{ document: 'doc-a', n, run: 'run-1' }, { document: 'doc-a', n: 4, run: null }]).get('run-1')![0]!.created
+  assert.deepEqual([made(1), made(2)], [true, false])
+})
+
 test('says when Legan kept its result as a separate version', () => {
   const byRun = runDocuments([report], [{ document: 'doc-a', n: 4, run: 'run-3', applied: false }, { document: 'doc-a', n: 2, run: null }])
   assert.deepEqual(byRun.get('run-3'), [{ id: 'doc-a', title: 'Q1 review', kind: 'document', n: 4, created: false, applied: false }])

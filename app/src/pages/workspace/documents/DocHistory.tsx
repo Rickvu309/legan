@@ -126,6 +126,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const rev = found || versions.find(v => v.n === current) || versions[0]
   const gone = selected !== null && !!rev && !found
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
+  const isFirst = (rev?.from ?? rev?.n) === 1
   const mine = useBody(doc, rev, local, kind)
   const before = useBody(doc, prev, local, kind)
   const failed = mine.status === 'error' ? mine : before.status === 'error' ? before : null
@@ -137,9 +138,9 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const entries = useMemo(() => {
     if (!ready) return []
     const history = !local && !deck && rev ? { documentId: doc.id, before: mode === 'previous' ? prev?.n : undefined, after: rev.n } : undefined
-    const list = diff(mode === 'current' ? now : prev ? before.body! : NOTHING, mine.body!, history)
+    const list = diff(mode === 'current' ? now : prev ? before.body! : isFirst ? NOTHING : mine.body!, mine.body!, history)
     return highlight ? list : list.filter(e => e.kind !== 'removed')
-  }, [ready, mode, now, mine.body, before.body, prev, highlight, diff, local, deck, doc.id, rev])
+  }, [ready, mode, now, mine.body, before.body, prev, highlight, diff, local, deck, doc.id, rev, isFirst])
   const nameOf = (id: string) => people.find(p => p.id === id)?.name
   const named = (v: Row) => versionName(v, whenOf(v).time)
 
@@ -201,7 +202,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
     <Button kind="primary" size="sm" disabled={rev.n === current || restoring || !ready} onClick={restore}
       aria-describedby={saysId} title={rev.n === current ? 'This is the current version' : undefined}>Restore version</Button>
   </>
-  const says = !ready ? '' : mode === 'current' ? restoreSentence(named(rev), effectOf(diff(now, mine.body!)), deck ? 'slide' : 'block') : changedSentence(named(rev), prev && named(prev))
+  const says = !ready ? '' : mode === 'current' ? restoreSentence(named(rev), effectOf(diff(now, mine.body!)), deck ? 'slide' : 'block') : changedSentence(named(rev), prev && named(prev), isFirst)
   const head = (
     <div className="ws-vh-top">
       <div className="ws-vh-says">

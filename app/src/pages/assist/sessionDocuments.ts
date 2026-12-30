@@ -72,10 +72,9 @@ export function runDocuments(docs: readonly DocRef[], versions: Versions): Map<s
   }
   for (const doc of docs) {
     const mine = byDocument.get(doc.id)!.versions
-    const first = Math.min(...mine.map(v => v.n))
     for (const v of mine) {
       if (!v.run) continue
-      const made: RunDoc = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }), ...(v.unchecked && { unchecked: true }), ...(v.checks && { checks: v.checks }), ...(v.proposals?.length && { proposals: v.proposals }) }
+      const made: RunDoc = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === 1, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }), ...(v.unchecked && { unchecked: true }), ...(v.checks && { checks: v.checks }), ...(v.proposals?.length && { proposals: v.proposals }) }
       const list = byRun.get(v.run) ?? []
       const at = list.findIndex(x => x.id === doc.id)
       if (at < 0) list.push(made)
