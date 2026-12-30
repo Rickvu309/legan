@@ -7,6 +7,7 @@ const REFUSED = {
   too_many_asks: [429, 'Too many requests to connect. Try again later.'],
   log_in_first: [429, 'Many apps are asking to connect right now. Log in to Legan first.'],
   agents_not_open: [403, 'Connecting agents to Legan isn’t open yet.'],
+  agents_closed: [403, 'Connecting agents to Legan isn’t open now, so nothing was changed.'],
   workspace_missing: [409, 'Create your workspace first.'],
   workspace_gone: [409, 'You can’t connect an agent to this workspace now. Reload the page and choose again.'],
   ask_gone: [410, 'This request has expired, or someone else opened it. Go back to the app and connect again.'],
