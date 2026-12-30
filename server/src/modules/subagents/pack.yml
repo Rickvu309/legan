@@ -5,6 +5,7 @@ dependencies:
   - server/src/platform#testing
   - server/src/modules/identity
   - server/src/modules/workspace
+  - server/src/modules/files
   - server/src/modules/machines
   - server/src/modules/runs
 public: [index.ts]

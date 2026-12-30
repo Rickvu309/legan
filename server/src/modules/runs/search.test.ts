@@ -336,8 +336,6 @@ test('the longest message with every word different is stored and found', async 
   await s.ask('ses-1', words.join(' '))
   assert.deepEqual([await s.chats(words[0]!), await s.chats(words.at(-1)!)], [['ses-1'], ['ses-1']])
 })
-  assert.deepEqual(await s.chats(korean.at(-1)!), ['ses-1'])
-})
 
 test('erasing a workspace or a person takes their rows out of the search', async t => {
   const s = await desk()

@@ -230,9 +230,9 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
   async function search(reader: Reader, words: readonly string[], most: number): Promise<Hit[]> {
     const { workspace, person } = reader
     const { rows: sample } = await db.query<{ word: string; texts: number; size: number; own: number }>(HOW_COMMON, [workspace, person, words])
-    const texts = new Map(sample.map(row => [row.word, row.size < SAMPLE ? 0 : row.texts]))
-    const { size, own } = sample[0] ?? { size: SAMPLE, own: 0 }
-    const enough = own < READ * 2 ? Math.max(ENOUGH, (READ * size) / own) : ENOUGH
+    const texts = new Map(sample.map(row => [row.word, row.own < SAMPLE ? 0 : (row.texts * SAMPLE) / row.size]))
+    const own = sample[0]?.own ?? 0
+    const enough = own < READ * 2 ? Math.max(ENOUGH, (READ * SAMPLE) / own) : ENOUGH
     let read = 0
     const telling = words.map(word => ({ word, texts: texts.get(word) ?? 0 })).toSorted((a, b) => a.texts - b.texts).filter((one, place) => (read += one.texts) <= (place ? enough : Math.max(enough, COMMON))).map(one => one.word)
     const exact = await withAll(reader, words, most, !telling.length)
