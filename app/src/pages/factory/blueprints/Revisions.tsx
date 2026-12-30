@@ -54,7 +54,7 @@ const shortTitle = (title: string) => title.trim() || 'Untitled'
 
 export function versionNote(version: SpecVersion, versions: readonly SpecVersion[], revisions: readonly Entry[], person: (id: string) => string, time: (at: string) => string): string {
   const at = time(version.at)
-  if (version.reason === 'suggestion') return `Accepted by ${person(version.by)}, ${at}`
+  if (version.reason === 'suggestion') return version.by === 'legan' ? `Accepted, ${at}` : `Accepted by ${person(version.by)}, ${at}`
   if (version.reason === 'restore') {
     const from = version.restoredFrom
     const source = from && ('version' in from ? versions.find(v => v.n === from.version) : revisions.find(r => r.n === from.revision))

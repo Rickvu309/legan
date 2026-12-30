@@ -1,7 +1,7 @@
 import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactorySuggestion, Blueprint, Requirement } from '../../../../../shared/index.ts'
 import { getState, patch, remove } from '../../../lib/store.ts'
 import { outdated } from '../caseLinks.ts'
-import { keepSpec, refusal } from '../demoStore.ts'
+import { keepSpecChange, refusal } from '../demoStore.ts'
 import { contentMark } from '../mark.ts'
 import { applyChange } from './changes.ts'
 import { COLLECTION } from './useSuggestions.ts'
@@ -41,8 +41,11 @@ function decideOne(decision: 'accept' | 'reject', { suggestion: id, changes: onl
     return { ...change, state, decidedAt: at }
   })
   if (decision === 'accept' && results.some(result => result.outcome === 'accepted')) {
-    if (suggestion.kind === 'requirement' || suggestion.kind === 'blueprint') keepSpec(record as Requirement | Blueprint, 'suggestion')
-    patch(COLLECTION[suggestion.kind], record.id, { title: value.title, body: value.body, ...('criteria' in record && { criteria: value.criteria }), updatedAt: at })
+    const fields = { title: value.title, body: value.body, ...('criteria' in record && { criteria: value.criteria }), updatedAt: at }
+    if (suggestion.kind === 'requirement' || suggestion.kind === 'blueprint') {
+      keepSpecChange(record as Requirement | Blueprint, { ...record, ...fields } as Requirement | Blueprint, 'suggestion', null, suggestion.session)
+    }
+    patch(COLLECTION[suggestion.kind], record.id, fields)
   }
   patch('factorySuggestions', id, { changes, state: changes.some(change => change.state === 'open') ? 'open' : changes.some(change => change.state === 'accepted') ? 'accepted' : 'rejected', updatedAt: at })
   return results
@@ -74,7 +77,7 @@ export function undoSuggestions(id: string): void {
   if (!kept) return
   if ([...kept.texts, ...kept.made].some(item => recordAt(item.collection, item.id) !== item.after)) throw refusal(409, 'undo_too_late', 'This can’t be undone, because the text changed since. Your newer text is kept.')
   for (const { collection, id: one, before, after } of kept.texts) {
-    if (after && after !== before && (collection === 'requirements' || collection === 'blueprints')) keepSpec(after as Requirement | Blueprint, 'undo')
+    if (after && after !== before && (collection === 'requirements' || collection === 'blueprints')) keepSpecChange(after as Requirement | Blueprint, before as Requirement | Blueprint, 'undo', null, kept.suggestions.find(s => s.of === one)?.session ?? null)
     patch(collection, one, before)
   }
   for (const { collection, id: one } of kept.made) remove(collection, one)

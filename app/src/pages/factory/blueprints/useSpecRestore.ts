@@ -68,8 +68,8 @@ export function useSpecRestore(record: Spec, close: () => void) {
         }
       }
       const { input, expected } = pending.current!
-      const { status } = await factoryApi().restoreSpec(id, input)
-      if (status === 'restored' && !await untilText(() => getState()[collection]?.find(one => one.id === id), expected)) {
+      const { status, version } = await factoryApi().restoreSpec(id, input)
+      if (status === 'restored' && !await untilText(() => getState()[collection]?.find(one => one.id === id), version?.mark ?? expected)) {
         setProblem(WAITING)
         return
       }

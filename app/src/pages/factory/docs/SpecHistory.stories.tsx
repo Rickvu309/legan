@@ -17,6 +17,7 @@ const dark = (story: Story): Story => ({ ...story, globals: { theme: 'dark' } })
 const NOW = 'Send a reminder before 8:00'
 const BEFORE = 'Send a reminder each morning'
 const NAME = /^Restore version, Legan’s suggestion/
+const AUTOSAVE = /^Restore version, Autosaved/
 const REQ = '/requirement/REQ-1'
 const AT = '2026-12-15T10:00:00Z'
 
@@ -51,7 +52,7 @@ const pane = async (root: Pick<typeof screen, 'findByRole'> = screen) => {
   return within(await root.findByRole('complementary', { name: 'History' }))
 }
 
-const read = async (root: Pick<typeof screen, 'findByRole'> = screen, label: RegExp = /^Legan’s suggestion/) => {
+const read = async (root: Pick<typeof screen, 'findByRole'> = screen, label: RegExp = /^Autosaved/) => {
   const history = await pane(root)
   await userEvent.click(await history.findByRole('button', { name: label }))
   return within(await root.findByRole('dialog', { name: /^(Revisions of|History for)/ }))
@@ -68,7 +69,7 @@ export const EarlierText: Story = {
     await suggested()
     const dialog = await read()
     await expect(await dialog.findByRole('heading', { name: /Send a reminder/ })).toBeVisible()
-    await userEvent.click(await dialog.findByRole('button', { name: NAME }))
+    await userEvent.click(await dialog.findByRole('button', { name: AUTOSAVE }))
     await screen.findByText('Version restored')
     await expect(request().title).toBe(BEFORE)
     await expect(request().revision).toBeNull()
@@ -83,7 +84,7 @@ export const SaveFirst: Story = {
   play: async () => {
     await suggested()
     const dialog = await read()
-    const restore = await dialog.findByRole('button', { name: NAME })
+    const restore = await dialog.findByRole('button', { name: AUTOSAVE })
     standIn.waitMs = 350
     editRecord('requirements', request().id, { title: 'My latest edit' })
     await userEvent.dblClick(restore)
@@ -92,7 +93,7 @@ export const SaveFirst: Story = {
     await screen.findByText('Version restored')
     const { versions } = await factoryApi().versions(request().id)
     await expect(versions.filter(v => v.reason === 'restore')).toHaveLength(1)
-    await expect(versions[0]?.title).toBe('My latest edit')
+    await expect(versions.find(v => v.reason === 'saved' && v.title === 'My latest edit')).toBeDefined()
   },
 }
 export const SaveFirstDark = dark(SaveFirst)
@@ -102,13 +103,13 @@ export const SaveRefused: Story = {
   play: async () => {
     await suggested()
     const dialog = await read()
-    const restore = await dialog.findByRole('button', { name: NAME })
+    const restore = await dialog.findByRole('button', { name: AUTOSAVE })
     standIn.refusesEdits = true
     editRecord('requirements', request().id, { title: 'My unsaved edit' })
     await userEvent.click(restore)
     await expect(await dialog.findByText('Save your latest edits before restoring.')).toBeVisible()
     await expect(request().title).toBe(NOW)
-    await expect(savedSpecs.get(request().id)?.map(v => v.reason)).toEqual(['suggestion'])
+    await expect(savedSpecs.get(request().id)?.map(v => v.reason)).toEqual(['suggestion', 'saved'])
   },
 }
 export const SaveRefusedDark = dark(SaveRefused)
@@ -118,7 +119,7 @@ export const TextChanged: Story = {
   play: async () => {
     await suggested()
     const dialog = await read()
-    const restore = await dialog.findByRole('button', { name: NAME })
+    const restore = await dialog.findByRole('button', { name: AUTOSAVE })
     standIn.waitMs = 400
     await userEvent.click(restore)
     patch('requirements', request().id, { title: 'Edited elsewhere' })
@@ -135,7 +136,7 @@ export const AnswerLost: Story = {
   play: async () => {
     await suggested()
     const dialog = await read()
-    const restore = await dialog.findByRole('button', { name: NAME })
+    const restore = await dialog.findByRole('button', { name: AUTOSAVE })
     standIn.losesAnswers = true
     await userEvent.click(restore)
     await expect(await dialog.findByText('No answer from Legan. Try again.')).toBeVisible()
@@ -186,7 +187,7 @@ export const SameTextAfterUndo: Story = {
     const decision = await suggested()
     await factoryApi().undoSuggestions({ decision, requestId: newRequestId() })
     const dialog = await read()
-    await expect(await dialog.findByRole('button', { name: NAME })).toBeDisabled()
+    await expect(await dialog.findByRole('button', { name: AUTOSAVE })).toBeDisabled()
     await expect(dialog.getByText('This version has the same text as now.')).toBeVisible()
     await expect(dialog.getByRole('option', { name: /^Suggestion undone/ })).toBeVisible()
   },
@@ -212,7 +213,7 @@ export const Untitled: Story = {
     keepSpec({ ...record, title: '', body: [] }, 'suggestion')
   } }),
   play: async () => {
-    const dialog = await read()
+    const dialog = await read(screen, /^Legan’s suggestion/)
     await expect(await dialog.findByRole('heading', { name: 'Untitled' })).toBeVisible()
     await userEvent.click(await dialog.findByRole('button', { name: NAME }))
     await screen.findByText('Version restored')
@@ -278,7 +279,7 @@ export const Keyboard: Story = {
     keepSpec({ ...request(), title: 'a'.repeat(400) }, 'suggestion')
   } }),
   play: async () => {
-    const dialog = await read()
+    const dialog = await read(screen, /^Legan’s suggestion/)
     const version = await dialog.findByRole('option', { name: /^Legan’s suggestion/ })
     version.focus()
     await userEvent.keyboard('{ArrowUp}')

@@ -168,9 +168,10 @@ server requirements has each morning before 8:00
 reload
 drawn
 click button History
-click button ~Legan’s suggestion
+find button ~Legan’s suggestion
+click button ~Autosaved
 find dialog Revisions of REQ-1
-in dialog Revisions of REQ-1: click button ~Restore version, Legan’s suggestion
+in dialog Revisions of REQ-1: click button ~Restore version, Autosaved
 find-no dialog Revisions of REQ-1
 see Version restored
 server requirements has no before 8:00
