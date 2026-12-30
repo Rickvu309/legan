@@ -17,6 +17,15 @@ test('an Owner or Admin can see open invitations while the workspace is shared',
   }
 })
 
+test('pending invitations remain visible to managers when sending closes before anyone joins', () => {
+  for (const role of ['Owner', 'Admin', 'Member', 'Guest']) {
+    const state = { workspaceInvites: false, workspace: { role }, people: [{}] }
+    assert.equal(canSeeInvitations(state, true), role === 'Owner' || role === 'Admin')
+    assert.equal(canSeeInvitations(state, false), false)
+    assert.equal(available('invites', state), false)
+  }
+})
+
 test('each distinct address gets its own answer and only unsent ones stay in the field', async () => {
   const list = addresses('A@example.test, a@example.test; b c d e')
   const calls: string[] = []

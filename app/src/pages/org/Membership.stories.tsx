@@ -192,6 +192,25 @@ export const NameRequested: Story = {
 
 export const Pending: Story = page('/members', { setup, beforeEach: standIn })
 
+export const WithdrawWhenClosed: Story = {
+  ...page('/members', { beforeEach: standIn, setup: () => {
+    setup()
+    update(() => ({ workspaceInvites: false }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await screen.findByRole('link', { name: 'design@example.test' })
+    await expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull()
+    for (const address of ['design@example.test', 'product@example.test']) {
+      const row = (await screen.findByRole('link', { name: address })).closest<HTMLElement>('.invitation-row')!
+      await userEvent.click(within(row).getByRole('button', { name: 'Withdraw' }))
+      await waitFor(() => expect(screen.queryByRole('link', { name: address })).toBeNull())
+    }
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Pending' })).toBeNull())
+    await expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull()
+  },
+}
+
 export const MixedAnswers: Story = {
   ...page('/members?invite=1', { setup, beforeEach: standIn }),
   play: async ({ canvasElement }) => {
