@@ -9,6 +9,7 @@ import type { RestorePlace } from '../calls.ts'
 import { factoryApi } from '../api.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { markOf } from '../kit/spec.ts'
+import { approvalOf } from '../kit/steps.ts'
 import { blueprintState, type LinkedRequirement } from './state.ts'
 import { actorOf, authorWords, newestFirst, specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
 import { useSpecRestore } from './useSpecRestore.ts'
@@ -18,11 +19,11 @@ type Entry = { n: number; at: string; note: string }
 type Facts = { person: (id: string) => string | undefined; revisions: readonly SpecRevision[]; orders: readonly Pick<WorkOrder, 'key' | 'pins'>[] }
 
 function causeOf(revision: SpecRevision, { revisions, orders, person }: Facts): string {
-  if (revision.kind === 'blueprint' && revision.cause === 'approved') {
-    const by = actorOf(revision, person)
-    return by ? `Approved by ${by}` : 'Approved'
-  }
-  if (revision.cause === 'proposal') return 'From a review'
+  const approval = revision.kind === 'blueprint' ? approvalOf(revision) : undefined
+  const by = approval && actorOf(approval, person)
+  const approved = approval && (by ? `Approved by ${by}` : 'Approved')
+  if (revision.cause === 'proposal') return approved ? `From a review. ${approved}` : 'From a review'
+  if (approved) return approved
   const has = (pins: readonly SpecPin[]) => pins.some(pin => pin.id === revision.of && pin.revision === revision.n)
   const user = revision.cause === 'approved'
     ? revisions.filter(r => r.kind === 'blueprint' && has(r.requirements)).toSorted((a, b) => a.at.localeCompare(b.at))[0]
