@@ -80,7 +80,7 @@ export function createPages(secret: string | undefined) {
       const { rows, from } = placed()
       const items: Shown[] = []
       let size = 0
-      for (const row of rows.slice(from, from + most)) {
+      for (const row of rows.slice(from, from + most * 2)) {
         const one = await show(row)
         size += lengthOf(one.text) + lengthOf(one.data) + 2
         if (items.length && size > ROOM) break

@@ -48,7 +48,7 @@ export function pieceOf(whole: Whole, from: string | null): Piece {
     const start = n ? 0 : offset
     const rest = part.text.slice(start)
     const around = lengthOf(part.line) + lengthOf(part.data) + JOINTS
-    const isWhole = size + around + 2 * lengthOf(rest) <= ROOM
+    const isWhole = size + around + 2 * lengthOf(rest) <= 9 * ROOM
     const room = Math.floor((ROOM - size - around) / 2)
     if (!isWhole && shown.length && room < LEAST) {
       next = placeOf(rev, part, start)

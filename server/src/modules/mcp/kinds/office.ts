@@ -79,10 +79,11 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
       (assignee === null || (!!row.assignee && (assignee === 'me' ? row.assignee === me : isNamed(assignee, row.assignee, people.get(row.assignee))))))
     const kept = await scope.keep(matched, ({ id }) => ({ [collection]: [id] }))
     const ids = kept.map(({ id }) => id)
-    const changed = await records.changedAt(tx, workspace, collection, ids)
+    const changed = new Map<string, Date>()
+    for (const id of ids) for (const [key, at] of await records.changedAt(tx, workspace, collection, [id])) changed.set(key, at)
     const outside = new Set(await unjudged?.(tx, workspace, ids))
     return kept
-      .filter(({ id }) => changedSince === null || (changed.get(id)?.getTime() ?? 0) >= changedSince.getTime())
+      .filter(({ id }) => changedSince === null || !!id || (changed.get(id)?.getTime() ?? 0) >= changedSince.getTime())
       .map(row => ({ kind, id: row.id, title: row.title, status: row.status, project: row.project !== null && projects.has(row.project) ? row.project : null, changedAt: changed.get(row.id)?.toISOString() ?? '', rev: row.rev, outside: row.outside || outside.has(row.id) }))
   })
 
