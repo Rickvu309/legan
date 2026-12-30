@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import { HttpError, newId, whole, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DataOf } from '../../../../shared/index.ts'
 import type { MutationResult, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { keyOf, type Actor } from './actor.ts'
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
@@ -32,7 +33,7 @@ export type Put = { collection: string; id: string; data: Record<string, unknown
 
 export type FactoryStore = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
-  once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<T>
+  once<T>(who: AccountId | Actor, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<T>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
@@ -92,10 +93,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('factory:' || $1, 0))`, [accountId])
     },
 
-    async once(accountId, key, make, { whileOff = false } = {}) {
-      const first = await remembered<Awaited<ReturnType<typeof make>>>(db, accountId, key)
+    async once(who, name, make, { whileOff = false } = {}) {
+      const actor: Actor = typeof who === 'string' ? { workspace: who, person: who } : who
+      const { workspace: accountId, still } = actor
+      const key = keyOf(actor, name)
+      const first = still ? null : await remembered<Awaited<ReturnType<typeof make>>>(db, accountId, key)
       if (first) return first.response
       return db.tx(async tx => {
+        await still?.(tx)
         await store.lock(tx, accountId)
         const again = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (again) return again.response
