@@ -3360,12 +3360,16 @@ const useLegans = async (n: number, body: string) => {
 }
 
 export const DocumentKeptUse = keptPage('doc-run-1', 'Document page, Use Legan’s version makes the kept text current', async () => {
-  await useLegans(2, 'The current text stays in version history as version 1.')
+  await useLegans(2, 'Restoring this version changes the title to “Land rent report”.')
   const doc = docOf('doc-run-1')!
+  await expect(doc.title).toBe('Land rent report')
   await expect(doc.body!.map(textOf)).toEqual(['Land rights memo', 'Land rent of 248 million VND is due on Jan 15.', 'Ask the client for the 2024 rent receipt.'])
   await expect(doc.revisions![0]).toMatchObject({ n: 3, reason: 'restore', restoredFrom: 2 })
   await waitFor(() => expect(screen.getByText('Ask the client for the 2024 rent receipt.')).toBeVisible())
   await waitFor(() => expect(screen.getByText('Version 3 saved')).toBeVisible())
+}, () => {
+  editDoc('doc-run-1', d => ({ revisions: d.revisions!.map(r => ({ ...r, title: r.n === 2 ? 'Land rent report' : d.title })) }))
+  update(s => ({ documentVersions: s.documentVersions!.map(v => v.id === 'ver_doc-run-1_2' ? { ...v, title: 'Land rent report' } : v) }))
 })
 
 export const DocumentKeptUseSavesFirst = keptPage('doc-run-1', 'Document page, Use Legan’s version saves unsaved edits as a version first', async () => {

@@ -141,8 +141,9 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const create = (t: string, body: Block[]) => {
     if (idRef.current) return idRef.current
     const nid = documentId
-    const history = firstRevision(getState().session.me, cloneBlocks(body), timeNow())
-    insert('documents', { id: nid, title: t.trim() || 'Untitled', owner: getState().session.me, pinned: false, ...scope, body, ...history, ...touch() }, true)
+    const title = t.trim() || 'Untitled'
+    const history = firstRevision(getState().session.me, title, cloneBlocks(body), timeNow())
+    insert('documents', { id: nid, title, owner: getState().session.me, pinned: false, ...scope, body, ...history, ...touch() }, true)
     idRef.current = nid
     setNewId(nid)
     return nid

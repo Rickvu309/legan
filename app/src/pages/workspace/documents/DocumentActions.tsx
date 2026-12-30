@@ -84,7 +84,7 @@ export function addDocumentPage(parentId: string, open: (to: string) => void = n
   const src = documents.find(d => d.id === parentId)
   const nid = slug('untitled', documentIds())
   const body: Block[] = [{ id: uid('b'), type: 'p', text: '' }]
-  insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, ...firstRevision(me, cloneBlocks(body), timeNow()), ...touch() }, true)
+  insert('documents', { id: nid, title: 'Untitled', owner: me, pinned: false, visibility: src?.visibility || 'Restricted', parent: parentId, team: src?.team, project: src?.project, draft: true, body, ...firstRevision(me, 'Untitled', cloneBlocks(body), timeNow()), ...touch() }, true)
   open('/document/' + nid)
 }
 
@@ -98,7 +98,7 @@ export function duplicateDocument(id: string): ReturnType<typeof toast> | void {
     duplicateDeck(doc, { id: nid, title, place: { visibility: 'Restricted', draft: true, team: undefined, project: undefined, access: undefined, ...touch() } })
     return toast('Deck duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
   }
-  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, ...(doc.outside && { outside: true }), ...issuesBehind(doc), body: cloneBlocks(doc.body || []), ...firstRevision(me, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
+  insert('documents', { id: nid, title, pinned: false, owner: me, visibility: 'Restricted', draft: true, ...(doc.outside && { outside: true }), ...issuesBehind(doc), body: cloneBlocks(doc.body || []), ...firstRevision(me, title, cloneBlocks(doc.body || []), timeNow()), ...touch() }, true)
   toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
 }
 

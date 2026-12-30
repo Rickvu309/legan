@@ -152,10 +152,12 @@ const oneDesign = async () => (await s.platform.db.query<{ design: string }>('se
 
 test('restoring an old version shows its slides, and the newer design stays in the history as it was', async () => {
   await older('old-back', SLIDES)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'rename-old-back', collection: 'documents', id: 'old-back', op: 'patch', data: { title: 'Mới' } }])
   assert.deepEqual(await titles('old-back'), ['Nine', '2'])
   const said = await restore('old-back', 1)
   assert.deepEqual([said.status, said.version.n, said.version.reason, said.version.restoredFrom], ['restored', 3, 'restore', 1])
   assert.deepEqual(await titles('old-back'), SLIDES.map(({ title }) => title))
+  assert.equal((await s.records.get(accountId, 'documents', 'old-back'))?.data?.['title'], 'Cũ')
   assert.match((await wordsOf((await s.documents.exportFor(accountId, 'old-back'))!.bytes)).words, /Quý 2/)
   const [before, now] = await designs('old-back')
   assert.deepEqual([before!.n, before!.design, now!.n], [2, await oneDesign(), 3])
@@ -168,6 +170,7 @@ test('restoring an old version shows its slides, and the newer design stays in t
   assert.equal((await edit('old-back', { kind: 'text', node: title!.node, was: title!.text, text: 'Mới' })).body.status, 'saved')
   await restore('old-back', 2)
   assert.deepEqual(await titles('old-back'), ['Nine', '2'])
+  assert.equal((await s.records.get(accountId, 'documents', 'old-back'))?.data?.['title'], 'Mới')
 })
 
 test('slides that cannot be kept whole are restored as they are stored, and the newer design can be restored again', async () => {

@@ -1,4 +1,5 @@
 import type { AgentSession, Doc } from '../../../../shared/index.ts'
+import { ApiError } from '../../lib/remote/index.ts'
 import type { AppState } from '../../lib/store.ts'
 
 export type Saved = { status?: string; version?: { n?: number } } | null | undefined
@@ -12,7 +13,7 @@ const named = (doc: Named): string => `“${doc.title?.trim() || 'Untitled'}”`
 
 export function saveAll(docs: readonly Named[], save: SaveDocument): Promise<unknown> | null {
   const saves = docs.flatMap(doc => save(doc.id)?.then(
-    result => { if (result?.status === 'conflict') throw unsaved(doc, `Your edits to ${named(doc)} were kept as version ${result.version?.n ?? 'a new version'}.`) },
+    result => { if (result?.status === 'conflict') throw ApiError.editsKept(doc, result.version?.n) },
     error => { throw error?.network || error?.code === 'still_checking' ? error : unsaved(doc, `Your edits to ${named(doc)} weren’t saved.`) },
   ) ?? [])
   return saves.length ? Promise.all(saves) : null

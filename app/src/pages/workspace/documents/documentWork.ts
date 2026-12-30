@@ -38,11 +38,12 @@ export function createTemplatedDocument({ template, ...where }: Where & { templa
   if (!tpl) return null
   const me = s.session.me
   const id = uid('doc')
+  const title = cutTitle(tpl.name)
   const body = templateBlocks(tpl)
   const fields = Object.fromEntries((tpl.fields || []).map(f => [f.id, f.id === 'date' ? today() : '']))
   insert('documents', {
-    id, title: cutTitle(tpl.name), owner: me, pinned: false, template: tpl.id, fields, guidelines: [...(tpl.guidelines || [])],
-    ...placement(where), body, ...firstRevision(me, fresh(body)), ...touch(),
+    id, title, owner: me, pinned: false, template: tpl.id, fields, guidelines: [...(tpl.guidelines || [])],
+    ...placement(where), body, ...firstRevision(me, title, fresh(body)), ...touch(),
   }, true)
   return id
 }
@@ -51,7 +52,7 @@ export function createBlankDocument(where: Where): string {
   const me = getState().session.me
   const id = uid('doc')
   const body: Block[] = [{ id: uid('b'), type: 'p', text: '' }]
-  insert('documents', { id, title: 'Untitled', owner: me, pinned: false, ...placement(where), body, ...firstRevision(me, fresh(body)), ...touch() }, true)
+  insert('documents', { id, title: 'Untitled', owner: me, pinned: false, ...placement(where), body, ...firstRevision(me, 'Untitled', fresh(body)), ...touch() }, true)
   return id
 }
 

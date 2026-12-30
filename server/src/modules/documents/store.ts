@@ -94,7 +94,7 @@ export type Store = {
   remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
   commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; usedWeb?: boolean | null; behind?: string[] }): Promise<Commit>
   save(accountId: AccountId, documentId: string, by: string, input: SaveInput): Promise<SaveResult>
-  restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string): Promise<RestoreResult>
+  restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string, keepTitle?: boolean, rev?: number): Promise<RestoreResult>
   allowWeb(accountId: AccountId, documentId: string, answer: { requestId: string; allowed: boolean; seen: number }): Promise<void>
 }
 
@@ -203,7 +203,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     })
   }
 
-  const restore: Store['restore'] = async (accountId, documentId, n, by, requestId) => {
+  const restore: Store['restore'] = async (accountId, documentId, n, by, requestId, keepTitle, rev) => {
     const key = `restore:${requestId}`
     const first = await remembered<RestoreResult>(db, accountId, key)
     if (first) return first
@@ -222,9 +222,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       const doc = await read(accountId, documentId, { tx })
       const chosen = doc && (await versions.one(tx, accountId, documentId, n))
       if (!doc || !chosen || chosen.kind !== doc.kind) throw notFound()
-      if (!isSame(contentOf(chosen), wanted)) throw changed()
+      if ((rev !== undefined && chosen.rev !== rev) || !isSame(contentOf(chosen), wanted)) throw changed()
       if (converting && (doc.title !== converting.title || !isSame(doc.content, converting.content))) throw changed()
-      const done = await commit(tx, accountId, doc, content, { seen: before, origin: 'browser', by, reason: 'restore', restoredFrom: n, unchecked: chosen.unchecked, outside: written || shown, usedWeb: origin?.usedWeb ?? null, behind: [...made, ...(await behindThen(records, accountId, documentId, chosen.rev, tx))] })
+      const title = keepTitle ? undefined : records.fittedTitle(whole(chosen.title ?? '').trim(), doc.title).trim() || undefined
+      const done = await commit(tx, accountId, doc, content, { seen: before, origin: 'browser', by, reason: 'restore', title, restoredFrom: n, unchecked: chosen.unchecked, outside: written || shown, usedWeb: origin?.usedWeb ?? null, behind: [...made, ...(await behindThen(records, accountId, documentId, chosen.rev, tx))] })
       if (done.status === 'conflict') throw changed()
       const result: RestoreResult = { status: 'restored', rev: done.rev, version: done.version }
       await remember(tx, accountId, key, result)
