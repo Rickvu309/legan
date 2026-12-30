@@ -93,3 +93,28 @@ export const GrokBuildHasNoShare: Story = {
     await expect(within(row).queryByRole('progressbar')).toBeNull()
   },
 }
+
+export const ReturningToRouter: Story = {
+  ...shows({}, [CLAUDE]),
+  name: 'Router keeps the newest plan report when returning to the tab',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByText('What is left: not reported.')
+    const page = canvasElement.ownerDocument
+    const before = planCalls.left
+    const earlier = Promise.withResolvers<Awaited<ReturnType<typeof planCalls.left>>>()
+    try {
+      planCalls.left = () => earlier.promise
+      page.dispatchEvent(new Event('visibilitychange'))
+      planCalls.left = async () => ({ plans: [{ source: CLAUDE.source!, windows: [left('five_hour', 80, 90, -1)] }] })
+      page.dispatchEvent(new Event('visibilitychange'))
+      await c.findByText(/^20% of the five-hour window left/)
+      earlier.resolve({ plans: [] })
+      await earlier.promise
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      await expect(c.getByText(/^20% of the five-hour window left/)).toBeVisible()
+    } finally {
+      planCalls.left = before
+    }
+  },
+}
