@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, AgentId, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { identity } from '../identity/index.ts'
@@ -12,6 +12,7 @@ import { createAddressing, type AddressAsk } from './addresses.ts'
 import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { buildEntries, followed, idsIn, type Named } from './entries.ts'
+import { createCodeGrants, type CodeGrants } from './code.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
@@ -19,7 +20,7 @@ import { createHubs } from './hubs.ts'
 import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
-import { createLeft } from './left.ts'
+import { createLeft, createPlansLeft } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
@@ -102,8 +103,10 @@ export type MachinesHandle = {
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   hubs: HubPlaces
   addresses: Addresses
+  left(accountId: AccountId, person: AccountId): Promise<PlansLeft>
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
+  code: CodeGrants
   sweep(): Promise<number>
 }
 
@@ -191,12 +194,14 @@ export const machines: Module<MachinesHandle> = {
     const signIns = createAccounts(context)
     const ownSources = createOwnSources(context)
     const permits = createGrants(context, signIns.now)
+    const codeGrants = createCodeGrants(context)
     const hubs = createHubs(context)
     const hubPlaces = createHubPlaces(hubs.open, platform.clock)
     const addressing = createAddressing(context, ownSources.inUse)
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, pageFor), permits.part, networks.part, addressing.part, connecting.part]
+    const plansLeft = createPlansLeft(platform)
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -408,8 +413,10 @@ export const machines: Module<MachinesHandle> = {
       sources: sourceFacts,
       hubs: hubPlaces,
       addresses: ownSources,
+      left: (accountId, person) => plansLeft(accountId, person),
       account: signIns.now,
       grants: permits.grants,
+      code: codeGrants.code,
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),

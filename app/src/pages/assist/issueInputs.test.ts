@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildInputs, issueInputs } from './buildInputs.ts'
@@ -52,4 +53,10 @@ test('tools, Factory and work without an issue keep their own inputs', () => {
   assert.deepEqual(issueInputs(state, { issue, includeIssueInputs: true, tool: { id: 'report' } }), empty)
   assert.deepEqual(issueInputs(state, { issue, includeIssueInputs: true, factory: { record: null } }), empty)
   assert.deepEqual(issueInputs(state, { issue: null }), empty)
+})
+
+const table = JSON.parse(readFileSync(new URL('../../../../server/src/modules/runs/issueInputs.json', import.meta.url), 'utf8')) as { name: string; state: object; sources: string[]; files: string[] }[]
+
+for (const { name, state: stored, sources, files } of table) test(`the page chooses as the server does: ${name}`, () => {
+  assert.deepEqual(buildInputs({ settings: {}, ...stored } as unknown as typeof state, 'ADV-1'), { sources, files: files.map(fileId => ({ fileId })) })
 })

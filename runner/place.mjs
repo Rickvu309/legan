@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import { devNull } from 'node:os'
 import { join } from 'node:path'
-import { quiet } from './agents.mjs'
 import { capture } from './checks.mjs'
 import { namesOf } from './facts.mjs'
 import { validFolder } from './files.mjs'
+import { removeReal } from './real-files.mjs'
 
 const MAX_COPIES = 50
 const TIDY_MS = 5 * 60 * 1000
@@ -32,10 +31,7 @@ export function isFolder(path) {
   }
 }
 
-export async function removeTree(dir) {
-  if (isFolder(dir)) await quiet('chmod', ['-R', 'u+rwX', dir], undefined, 60000)
-  await rm(dir, { recursive: true, force: true })
-}
+export const removeTree = removeReal
 
 function freshFolder(root, id) {
   mkdirSync(root, { recursive: true, mode: 0o700 })

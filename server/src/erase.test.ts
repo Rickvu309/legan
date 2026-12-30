@@ -35,6 +35,7 @@ async function columnsOf({ db }: TestPlatform): Promise<Column[]> {
 
 function valueOf({ type, name }: Column, accountId: string, n: number): unknown {
   if (type === 'text') return name.endsWith('_key') ? `${accountId}-file` : accountId
+  if (type === 'tsvector') return `'${accountId}'`
   if (type === 'jsonb') return JSON.stringify({ accountId, address: accountId, parsed: { from: { address: accountId } } })
   if (type === 'bytea') return Buffer.from(accountId)
   if (type === 'boolean') return false

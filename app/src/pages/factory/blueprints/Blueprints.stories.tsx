@@ -96,6 +96,15 @@ export const BlueprintNamesFilesDark: Story = { ...page('/blueprint/BP-1', { now
 export const BlueprintNamesFilesNarrow: Story = { ...inFrame('pages-factory--blueprint-names-files-dark', 390, 'The files that a blueprint names at 390 px'), name: 'Blueprint, the files it names, 390 px' }
 
 export const BlueprintDraftDark: Story = { ...page('/blueprint/BP-1', { now, setup: draft() }), name: 'Blueprint, draft, dark', globals: dark }
+export const BlueprintDraftHistory: Story = {
+  ...page('/blueprint/BP-1', { now, setup: draft() }),
+  play: async ({ canvasElement }) => {
+    await expect(saved('BP-1').revision).toBeNull()
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Blueprint options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'See history' }))
+    await seen(() => screen.getByRole('dialog', { name: 'History for BP-1' }))
+  },
+}
 export const BlueprintDraftNarrow: Story = { ...inFrame('pages-factory--blueprint-draft', 390, 'A draft blueprint at 390 px'), name: 'Blueprint, draft, 390 px' }
 
 export const BlueprintApprove: Story = {

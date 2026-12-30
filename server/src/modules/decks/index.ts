@@ -7,6 +7,7 @@ import { runs, type RunView } from '../runs/index.ts'
 import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
 import { mayFit, type OldSlides } from './legacyReader.ts'
 import { DECK_FONT } from './look.ts'
+import toolList from './toolList.json' with { type: 'json' }
 import { asksForDeck } from './wants.ts'
 import { MAX_DECK_BYTES } from './wire.ts'
 
@@ -166,7 +167,7 @@ export const decks: Module<DecksHandle> = {
       engine.close(run.runId)
       engine.warm(run.accountId, run.runId)
       return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
-    })
+    }, { path: TOOLS_PATH, ...toolList })
 
     agentRuns.slidesReady(async (accountId, runId) => {
       await db.query('update decks_drafts set complete_rev = rev where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])

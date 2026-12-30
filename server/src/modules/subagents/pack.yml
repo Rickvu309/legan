@@ -1,0 +1,13 @@
+layer: server-subagents
+dependencies:
+  - server/src/platform#runtime
+  - server/src/platform/agents
+  - server/src/platform#testing
+  - server/src/modules/identity
+  - server/src/modules/workspace
+  - server/src/modules/files
+  - server/src/modules/machines
+  - server/src/modules/runs
+public: [index.ts]
+enforce_public_types: true
+max_public_names: 1

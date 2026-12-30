@@ -461,7 +461,7 @@ const STEPS = {
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [
     ...(!only?.startsWith('tests') ? [atRoot('install:check', `node runner/install/check.mjs${only ? ` --part ${only}` : ''}`)] : []),
-    ...(only?.startsWith('tests') || (!only && process.platform === 'darwin') ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'keeper', 'proxy', 'real-gh', 'run-machine', 'wiring'].filter(name => !only || (only === 'tests-builds') === (name === 'builds')).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
+    ...(only?.startsWith('tests') || (!only && process.platform === 'darwin') ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'code', 'copy', 'deliver', 'hub-job', 'hub-run', 'keeper', 'proxy', 'real-files', 'real-gh', 'run-machine', 'transfers', 'wiring'].filter(name => !only || (only === 'tests-builds') === (name === 'builds')).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [
     atRoot('runner:test', shard ? `node ci/runner-tests.mjs ${shard}` : 'bun run --cwd runner test'),

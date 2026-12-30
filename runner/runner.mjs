@@ -1,5 +1,5 @@
 import { rmSync, rmdirSync, statSync } from 'node:fs'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -9,7 +9,7 @@ import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probe
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
-import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
+import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
 import { clearLeft, clearOwnRuns, removeUnused } from './grok-home.mjs'
@@ -23,6 +23,7 @@ import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
+import { removeReal } from './real-files.mjs'
 import { errorLine, hiding, redact, redactAll, shownError } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
@@ -627,8 +628,7 @@ export function createRunner({
 
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
-    const lent = host.working()
-    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(lent ? `${lent} using an account here from another computer` : [])
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(host.doing())
   }
 
   function jobEnded(run, event) {
@@ -664,11 +664,11 @@ export function createRunner({
       const got = await inOrder([...targets], transfers, async ([target, input]) => {
         const name = relative(run.cwd, target).split(sep).join('/')
         const expected = promised(input)
-        if (expected && await holds(target, expected)) {
+        if (expected && await holds(run.cwd, name, expected)) {
           known(run.folder)[name] = expected.sha
           return { name, size: expected.size, kept: true }
         }
-        const saved = await retrying(run, async () => writeInput(await api.input(run.id, input.fileId, run.work.signal), target, expected))
+        const saved = await retrying(run, async () => writeInput(await api.input(run.id, input.fileId, run.work.signal), run.cwd, name, expected))
         if (!preparing(run)) return null
         known(run.folder)[name] = saved.sha
         return { name, size: saved.size }
@@ -769,7 +769,7 @@ export function createRunner({
       source?.close()
       outer?.close()
       if (reach.close) return reach.close()
-      return temp && rm(temp, { recursive: true, force: true }).catch(error => log(`run ${run.id}: ${error.message}`))
+      return temp && removeReal(temp).catch(error => log(`run ${run.id}: ${error.message}`))
     }
     if (!going()) return drop()
     const refusal = runProblem({ agent: run.agent, version, cwd: run.cwd, chat: run.chat, ...reach })
@@ -1056,7 +1056,7 @@ export function createRunner({
       kill(run)
     }, checkMs)
     const save = async report => {
-      const copy = await copyDraft(run.cwd, report)
+      const copy = readDraft(run.cwd, report)
       const { fileId } = await retrying(run, () => sendFile(run, copy, true))
       return { fileId, path: copy.path }
     }
@@ -1086,14 +1086,16 @@ export function createRunner({
     return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || checkWords(run).unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
   }
 
-  const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
+  const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.bytes ?? file.full ?? file, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
+
+  const sendResult = (run, { path, sha }) => withResult(run.cwd, path, file => sendFile(run, { ...file, path, sha }))
 
   async function uploadEarly(run) {
     const sent = new Map()
     try {
       const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       await inOrder(changed, transfers, async file => {
-        const { fileId, sha256 } = await sendFile(run, file)
+        const { fileId, sha256 } = await sendResult(run, file)
         sent.set(file.path, { sha: sha256 ?? file.sha, fileId })
       }, run.work.signal)
     } catch (error) {
@@ -1123,7 +1125,7 @@ export function createRunner({
       const read = await filesNamed(run)
       if (run.state !== 'uploading') return
       if (run.outcome.type === 'question') return dispatch(run, { type: 'uploaded', event: { ...run.outcome, ...read } })
-      const { changed, skipped, cache } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
+      const { changed, skipped, notReal, cache } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       state.folders[run.folder].stat = cache
       let reused = 0
       const files = await inOrder(changed, transfers, async file => {
@@ -1133,13 +1135,14 @@ export function createRunner({
           run.sent[file.path] = file.sha
           return first.fileId
         }
-        const sent = await retrying(run, () => sendFile(run, file))
+        const sent = await retrying(run, () => sendResult(run, file))
         if (run.state === 'uploading') run.sent[file.path] = sent.sha256 ?? file.sha
         return sent.fileId
       }, run.work.signal)
       if (run.state !== 'uploading') return
       for (const file of changed) log(`run ${run.id}: sent ${file.path} (${file.size} bytes)`)
       for (const path of skipped) log(`run ${run.id}: ${path} is over 50 MB, so it stays on this computer.`)
+      for (const path of notReal) log(`run ${run.id}: ${path} is not a plain file of its own, so it stays on this computer.`)
       if (reused) log(`run ${run.id}: ${reused} of ${changed.length} files went up before the agent had closed.`)
       run.names = changed.map(({ path }) => path)
       if (run.unwritten && !changed.length && !skipped.length) {

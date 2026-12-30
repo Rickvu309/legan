@@ -123,3 +123,31 @@ for (const where of ['A', 'B'] as const) for (const when of MOMENTS) for (const 
   assert.equal(view?.state, 'waiting_input')
   assert.match(view.question ?? '', /write the whole request in one sentence/)
 })
+
+test('a message that the person did not write takes up no work the person agreed to', async () => {
+  for (const by of ['person', 'agent', 'legan'] as const) {
+    const { runs, account, send, cancel, follow, platform } = await conversation('A')
+    const writer = await send('Compare', { sessionId: 'ses-writer' })
+    await runs.stop(account, writer.id)
+    await cancel('before pickup', YES, { requestId: REQUESTS.first })
+    const { run, view } = await follow(AGAIN, by === 'person' ? {} : { writtenBy: by === 'agent' ? { by, run: writer.id } : { by } })
+    const heard = !!run?.prompt.includes(FIRST)
+    assert.equal(heard, by === 'person', by)
+    if (by !== 'person') assert.equal(view?.state, 'waiting_input', by)
+    await platform.close()
+  }
+})
+
+test('a message that the person did not write goes on with no agreed work, also where the agent still knows it', async () => {
+  for (const by of ['person', 'agent', 'legan'] as const) {
+    const { runs, account, send, report, follow, platform } = await conversation('A')
+    const writer = await send('Compare', { sessionId: 'ses-writer' })
+    await runs.stop(account, writer.id)
+    await send(YES, { requestId: REQUESTS.first })
+    await report([{ type: 'started', sessionId: 'agent-notes' }, { type: 'text', text: 'I read the rules' }, { type: 'failed', error: 'No network' }])
+    const { run, view } = await follow(AGAIN, by === 'person' ? {} : { writtenBy: by === 'agent' ? { by, run: writer.id } : { by } })
+    assert.equal(!!run?.resumeSessionId, by === 'person', by)
+    assert.equal(view?.state, by === 'person' ? 'running' : 'waiting_input', by)
+    await platform.close()
+  }
+})

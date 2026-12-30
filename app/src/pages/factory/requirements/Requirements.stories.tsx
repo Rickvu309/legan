@@ -149,6 +149,16 @@ export const FactoryRequirementSmallest: Story = { ...framed('pages--factory-req
 
 export const FactoryRequirementNew: Story = { ...page('/requirement/REQ-3', { now }), name: 'Requirement, only a title' }
 
+export const FactoryRequirementDraftHistory: Story = {
+  ...page('/requirement/REQ-3', { now }),
+  play: async ({ canvasElement }) => {
+    await expect(getState().requirements!.find(r => r.key === 'REQ-3')?.revision).toBeNull()
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Requirement options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'See history' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'History for REQ-3' })).toBeVisible())
+  },
+}
+
 export const FactoryRequirementLong: Story = {
   ...page('/requirement/REQ-1', { now, setup: () => change('REQ-1', { title: LONG, criteria: [{ id: 'a', text: 'x'.repeat(400) }, { id: 'b', text: LONG }] }) }),
   name: 'Requirement, long unbroken text',
