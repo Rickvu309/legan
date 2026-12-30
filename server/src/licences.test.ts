@@ -16,7 +16,7 @@ test('every font in the server lies beside its licence, and THIRD_PARTY_NOTICES.
   for (const font of fonts) assert.ok(licences.some(l => dirname(l) === dirname(font) && basename(font).startsWith(basename(l, '-OFL.txt'))), font)
 })
 
-test('PDFKit and every package it brings is in THIRD_PARTY_NOTICES.md with its version', () => {
+test('PDFKit, the library of the Model Context Protocol and every package they bring are in THIRD_PARTY_NOTICES.md with their version', () => {
   const seen = new Set<string>()
   const add = (name: string) => {
     if (seen.has(name)) return
@@ -26,4 +26,5 @@ test('PDFKit and every package it brings is in THIRD_PARTY_NOTICES.md with its v
     Object.keys(dependencies).forEach(add)
   }
   add('pdfkit')
+  add('@modelcontextprotocol/server')
 })
