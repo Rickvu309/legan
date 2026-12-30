@@ -1,0 +1,56 @@
+import { Button, Dialog, SettingsCard, SettingsRow } from '../../../design-system/index.ts'
+import { Dot } from './HubThings.tsx'
+import type { Choice, HubTable } from './tableFacts.ts'
+import type { TableDoes } from './HubTable.tsx'
+
+export function ChoicesDialog({ choices, chosen, onChoose, onClose }: { choices: readonly Choice[]; chosen: string | null; onChoose: (id: string) => void; onClose: () => void }) {
+  return (
+    <Dialog title="Choose a computer" onClose={onClose}>
+      <div className="hubt-all">
+        <SettingsCard flush>
+          {choices.map(({ id, name, able, says, tells }) => (
+            <SettingsRow key={id} className="pc-row" label={name} description={says}>
+              {id === chosen ? <Dot tone="review">Chosen</Dot> : <Button size="sm" disabledReason={able ? undefined : tells} aria-label={`Choose ${name}`} onClick={() => onChoose(id)}>Choose</Button>}
+            </SettingsRow>
+          ))}
+        </SettingsCard>
+      </div>
+    </Dialog>
+  )
+}
+
+export function ComputersDialog({ table, does, onClose }: { table: HubTable; does: TableDoes; onClose: () => void }) {
+  return (
+    <Dialog title="Your other computers" onClose={onClose}>
+      <div className="hubt-all">
+        <SettingsCard flush>
+          {table.computers.map(computer => {
+            const { id, name, says, why, act } = computer
+            return (
+              <SettingsRow key={id} className="pc-row" label={name} description={why}>
+                {says?.tone && <span role="status"><Dot tone={says.tone}>{says.text}</Dot></span>}
+                {act && <Button size="sm" disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
+              </SettingsRow>
+            )
+          })}
+        </SettingsCard>
+      </div>
+    </Dialog>
+  )
+}
+
+export function AccountsDialog({ table, addTo, onClose }: { table: HubTable; addTo: string; onClose: () => void }) {
+  return (
+    <Dialog title={`AI accounts on ${table.name}`} onClose={onClose} footer={<Button to={addTo}>Add AI account</Button>}>
+      <div className="hubt-all">
+        <SettingsCard flush>
+          {table.accounts.map(({ id, name, kind, says }) => (
+            <SettingsRow key={id} className="pc-row" label={name} description={kind}>
+              {says.tone ? <Dot tone={says.tone}>{says.text}</Dot> : <span className="hubt-says">{says.text}</span>}
+            </SettingsRow>
+          ))}
+        </SettingsCard>
+      </div>
+    </Dialog>
+  )
+}

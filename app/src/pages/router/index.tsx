@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
+import { Suspense, lazy, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import type { AgentRun } from '../../../../shared/index.ts'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, hasOpenLayer, useHotkey } from '../../design-system/index.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
@@ -24,11 +24,13 @@ import { useMyComputers } from './mine.ts'
 import { MODELS, ROUTER, computerPath, hubPath, movedTo, usedHubPath } from './moved.ts'
 import { RouterSidebar } from './RouterSidebar.tsx'
 
-type Route = { params: Record<string, string>; path: string }
+type Route = { params: Record<string, string>; query: Record<string, string>; path: string }
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
 actions.sidebars['router'] = RouterSidebar
+
+const HubSetup = lazy(() => import('./hubTable/HubSetup.tsx').then(module => ({ default: module.HubSetup })))
 
 const NONE: never[] = []
 
@@ -184,7 +186,19 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
   )
 }
 
-function Router({ params, path }: Route) {
+function HubSetupPage({ query: { computer } }: Pick<Route, 'query'>) {
+  const synced = useStore(s => computersOf(s).synced)
+  const name = useStore(s => s.computers?.find(({ id }) => id === computer)?.name)
+  useHotkey('escape', () => navigate(ROUTER))
+  const waiting = <div aria-busy="true" />
+  return (
+    <Panel title={<Crumbs items={[{ label: 'Router', to: ROUTER }, { label: name ? crumbLabel(name) : 'Set up a hub' }]} />}>
+      {synced ? <Suspense fallback={waiting}><HubSetup /></Suspense> : waiting}
+    </Panel>
+  )
+}
+
+function Router({ params, path }: Omit<Route, 'query'>) {
   const { id } = params
   const synced = useStore(s => computersOf(s).synced)
   const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
@@ -208,7 +222,7 @@ function Router({ params, path }: Route) {
   )
 }
 
-function Moved({ params }: Route) {
+function Moved({ params }: Pick<Route, 'params'>) {
   const to = movedTo(params)
   useLayoutEffect(() => navigate(to, { replace: true }), [to])
   return <Panel title="Router" aria-busy="true" />
@@ -218,6 +232,7 @@ export const routes = [
   { path: '/router', area: 'router', layout: 'router', Component: Router },
   { path: '/router/models', area: 'router', layout: 'router', Component: Router },
   { path: '/router/computer/:id', area: 'router', layout: 'router', Component: Router },
+  { path: '/router/hub', area: 'router', layout: 'router', Component: HubSetupPage },
   { path: '/router/hub/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/router/used-hub/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/settings/agents/computer', area: 'router', Component: Moved },
