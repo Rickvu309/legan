@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { connections, EVERYWHERE } from './testing/connections.ts'
 
 const HOUR = 60 * 60_000
@@ -128,4 +129,43 @@ test('a person who leaves during a write does not undo it, and the next write is
   await c.leave(reader)
   await write.end()
   assert.deepEqual([await c.grants.check(access), await c.hold(id)], [null, null])
+})
+
+test('a person who became a guest is refused, and works again as a full member unless they left in between', async t => {
+  const c = await connections(t)
+  const [owner, guest] = [await c.person(), await c.person('Workshop')]
+  const shared = await c.join(owner, guest)
+  const [{ access, id }, own] = [await c.connect(shared), await c.connect(guest)]
+  const { setRole } = membersFor(c.db, owner.workspace)
+  const opens = async () => [(await c.grants.check(access)) !== null, (await c.hold(id)) !== null]
+  for (const role of ['Admin', 'Member'] as const) {
+    await setRole(guest.person, role)
+    assert.deepEqual(await opens(), [true, true], role)
+    await setRole(guest.person, 'Guest')
+    assert.deepEqual(await opens(), [false, false], role)
+    assert.equal((await c.grants.check(own.access))?.id, own.id)
+  }
+  await setRole(guest.person, 'Member')
+  assert.deepEqual(await opens(), [true, true])
+  await setRole(guest.person, 'Guest')
+  assert.equal(await c.remove(owner, shared), 200)
+  await c.join(owner, guest)
+  assert.deepEqual(await opens(), [false, false])
+})
+
+test('a role that changes while a write waits for its connection counts for that write', async t => {
+  const c = await connections(t)
+  const [owner, guest] = [await c.person(), await c.person('Workshop')]
+  const shared = await c.join(owner, guest)
+  const { id } = await c.connect(shared)
+  const { setRole } = membersFor(c.db, owner.workspace)
+  for (const [before, after, isHeld] of [['Member', 'Guest', false], ['Guest', 'Member', true]] as const) {
+    await setRole(guest.person, before)
+    const write = await c.write(id)
+    const waiting = c.hold(id)
+    await untilWaiting(c.platform, 1)
+    await setRole(guest.person, after)
+    await write.end()
+    assert.equal((await waiting) !== null, isHeld, `${before} to ${after}`)
+  }
 })
