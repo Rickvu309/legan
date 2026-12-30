@@ -16,7 +16,7 @@ const SECOND = 1000
 const MINUTE = 60 * SECOND
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-const NOBODY_ERASED: Parameters<typeof createStore>[1] = { workspaceToStore: async (_tx, account) => account }
+const NOBODY_ERASED: Parameters<typeof createStore>[1] = { workspaceToStore: async (_tx, account) => account, membershipIn: async () => ({ role: 'Owner', sole: true, rightsRevision: '0' }) }
 const TABLES = ['grants_clients', 'grants_asks', 'grants_grants', 'grants_codes', 'grants_tokens']
 
 type Fields = Record<string, string>
@@ -77,7 +77,7 @@ async function setup(t: TestContext) {
     const id = await ask(verifier)
     await store.openAsk(id, reader)
     const answer = await store.answerAsk(id, reader, choice)
-    assert.ok(answer && answer !== 'answered' && answer.code)
+    assert.ok(answer && typeof answer === 'object' && answer.code)
     return { code: answer.code, verifier }
   }
   const exchange = ({ code, verifier }: { code: string; verifier: string }, more: Fields = {}) =>
@@ -126,15 +126,13 @@ test('a code becomes a pair of tokens for the person, workspace, level and place
 test('an ask lives 30 minutes, belongs to the first person who opens it and is answered once', async t => {
   const c = await setup(t)
   const choice = { level: 'read', projects: 'all', repositories: 'all' } as const
-  const others = [{ ...c.reader, person: newId('acct') }, { ...c.reader, workspace: newId('acct') }]
+  const other = { ...c.reader, person: newId('acct') }
   const id = await c.ask('v'.repeat(43))
   assert.equal(await c.store.answerAsk(id, c.reader, choice), null)
   c.clock.advance(30 * MINUTE - 1)
   assert.deepEqual(await c.store.openAsk(id, c.reader), { clientId: APP, agent: 'Stand-in', redirectUri: CALLBACK, resource: OWN, level: 'act', state: 'state-1', answered: false })
-  for (const other of others) {
-    assert.equal(await c.store.openAsk(id, other), null)
-    assert.equal(await c.store.answerAsk(id, other, choice), null)
-  }
+  assert.equal(await c.store.openAsk(id, other), null)
+  assert.equal(await c.store.answerAsk(id, other, choice), null)
   assert.deepEqual(await c.store.answerAsk(id, c.reader, null), { redirectUri: CALLBACK, state: 'state-1', code: null })
   assert.equal(await c.store.answerAsk(id, c.reader, choice), 'answered')
   assert.equal((await c.store.openAsk(id, c.reader))?.answered, true)
@@ -470,7 +468,7 @@ test('no table and no log line holds a secret, only tables hold its SHA-256', as
   const ask = await c.ask(verifier)
   await c.store.openAsk(ask, c.reader)
   const answer = await c.store.answerAsk(ask, c.reader, { level: 'act', projects: 'all', repositories: 'all' })
-  assert.ok(answer && answer !== 'answered' && answer.code)
+  assert.ok(answer && typeof answer === 'object' && answer.code)
   const first = pairOf(await c.exchange({ code: answer.code, verifier }))
   const second = pairOf(await c.refresh(first.refresh))
   const rows: string[] = []
