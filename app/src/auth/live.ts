@@ -19,7 +19,7 @@ export type SignInAuth = {
   start(email: string, goal?: Goal): Promise<AuthResult>
   openLink(token: string): Promise<AuthResult>
   verify(proof: { token?: string; email?: string; code?: string }): Promise<AuthResult>
-  workspace(details: { name: string; slug?: string }): Promise<AuthResult>
+  workspace(details: { name: string; slug?: string }, account?: string): Promise<AuthResult>
 }
 
 export type SignInPlace = { pathname: string; search: string; hash: string; origin: string }
@@ -130,6 +130,7 @@ type SignIn = {
   linkBusy: boolean
   join?: StepProps['join']
   workspaceNotice?: string
+  accountId?: string
   accountEmail: string
   name: string
   slug: string
@@ -247,12 +248,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     return () => clearInterval(timer)
   }, [counting])
 
-  const toEmail = (emailError = '') => refocus({ ...FREE, step: 'email', join: undefined, emailError, wait: 0 })
-
-  const toWorkspace = (email: string, workspaceNotice = ''): void => refocus({
-    ...FREE,
-    step: 'workspace', join: undefined, workspaceNotice, accountEmail: email, name: '', slug: '', editing: false, nameError: '', slugError: '', wait: 0,
-  })
+  const toEmail = (emailError = '') => refocus({ ...FREE, step: 'email', join: undefined, accountId: undefined, emailError, wait: 0 })
 
   const looking = useRef(false)
   const changeAccount = () => env.leave('/logout')
@@ -260,7 +256,11 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   const setup = async (answer: SessionData) => {
     const email = answer?.account?.email || current.current.address
     const id = answer?.account?.id
-    if (!id || !env.auth.invitations) return toWorkspace(email)
+    const toWorkspace = (workspaceNotice = '') => refocus({
+      ...FREE, step: 'workspace', join: undefined, workspaceNotice, accountId: id, accountEmail: email,
+      name: '', slug: '', editing: false, nameError: '', slugError: '', wait: 0,
+    })
+    if (!id || !env.auth.invitations) return toWorkspace()
     if (looking.current) return
     looking.current = true
     set({ emailBusy: true, linkBusy: true, codeBusy: true })
@@ -269,10 +269,10 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     looking.current = false
     if (left.current) return
     if (inbox === 'expired') return expired()
-    if (!inbox?.invitations.length) return toWorkspace(email)
+    if (!inbox?.invitations.length) return toWorkspace()
     refocus({ ...FREE, step: 'join', join: {
       inbox, email, answer: respond, leave: env.leave, onChangeEmail: changeAccount,
-      onExpired: expired, onCreate: message => toWorkspace(email, message),
+      onExpired: expired, onCreate: toWorkspace,
     } })
   }
 
@@ -404,7 +404,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const slug = s.slug.trim()
     if (s.editing && !slugShaped(slug)) return refocus({ slugError: COPY.slugShape })
     set({ workspaceBusy: true, nameError: '', slugError: '' })
-    const result = await env.auth.workspace(s.editing ? { name, slug } : { name })
+    const result = await env.auth.workspace(s.editing ? { name, slug } : { name }, s.accountId)
     if (result.ok) return enter(result.data as SessionData)
     if (SLUG_REFUSALS.includes(result.code)) {
       const fallback = s.editing ? slug : slugFromName(name, s.accountEmail)
@@ -412,7 +412,12 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     }
     if (result.code === 'workspace_exists') {
       const session = await env.auth.session()
-      if (session.ok) return enter(session.data as SessionData)
+      if (session.ok) {
+        const data = session.data as SessionData
+        if (s.accountId && data?.account?.id !== s.accountId) return expired()
+        return enter(data)
+      }
+      if (session.status === 401) return expired()
     }
     if (result.status === 401) return toEmail(COPY.sessionExpired)
     const message = result.code === 'invalid_request' ? COPY.nameLong : UNREACHABLE

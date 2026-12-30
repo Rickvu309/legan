@@ -177,7 +177,8 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
       await new Promise(resolve => setTimeout(resolve, pauseMs))
       return resolve(await send())
     },
-    workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
+    workspace: (details: { name: string; slug?: string }, account?: string) =>
+      call('POST', '/auth/workspace', details, account ? { 'x-legan-account': account } : {}),
     async factory() {
       const beside = asking && call('GET', '/factory')
       await asking?.catch(() => {})

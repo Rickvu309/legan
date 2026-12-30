@@ -12,7 +12,7 @@ export function decision(answer: Answer) {
   let busy = false
   return (id: string, accept: boolean, value: string) => {
     if (busy) return
-    const name = value.trim().replace(/\s+/g, ' ')
+    const name = value.normalize('NFC').trim().replace(/\s+/g, ' ')
     const message = accept && problem(name)
     if (message) return { message }
     busy = true
