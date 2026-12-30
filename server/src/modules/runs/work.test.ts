@@ -259,6 +259,24 @@ test('what was left out of a result and which tests could not be read are kept, 
   }
 })
 
+test('what is new since the earlier attempt is kept with the build, a wrong value costs only that field, and a file nobody sent ends it', async () => {
+  const s = await bench()
+  const cases = [
+    [1, { patch: null, files: 2 }, 'done', { patch: null, files: 2 }],
+    [2, { patch: null, files: 2, cut: true }, 'done', { patch: null, files: 2, cut: true }],
+    [3, { patch: null, files: 'two' }, 'done', undefined],
+    [4, 'all of it', 'done', undefined],
+    [5, { patch: 'fil_of_another_run', files: 2 }, 'failed', undefined],
+  ] as const
+  for (const [attempt, since, state, kept] of cases) {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: { ...evidence({ branch: branchOf(attempt) }), since } }])
+    const done = await s.runs.get(s.accountId, run.id)
+    assert.deepEqual([done?.state, done?.evidence?.since], [state, kept], String(attempt))
+  }
+})
+
 test('two results that the runner shortened are kept as it sent them, and no list lost anything without a count', async () => {
   const results = JSON.parse(readFileSync(new URL('../../../../runner/fixtures/short-results.json', import.meta.url), 'utf8')) as { evidence: WorkEvidence; said: SaidByNumber }[]
   const s = await bench()

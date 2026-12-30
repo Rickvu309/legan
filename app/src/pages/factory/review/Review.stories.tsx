@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { WorkEvidence } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
@@ -24,6 +25,10 @@ const story = (setup: () => string) => page(PATH, { setup, beforeEach: online })
 
 const clean = () => showReview({ attempts: [attempt(1, { evidence: textOnly() })] })
 const second = () => showReview({ attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2' }) })], reviews: [review(1, 'changes_requested')] })
+const goesOn = (since: WorkEvidence['since']) => () => showReview({
+  attempts: [attempt(1, { review: 'rvw-1' }), attempt(2, { builtOn: { attempt: 1, how: 'commit' }, evidence: evidence({ checks: PASSED, branch: 'legan/wo-7-attempt-2', ...(since && { since }) }) })],
+  reviews: [review(1, 'changes_requested')],
+})
 const worst = () => {
   const { files, patch } = manyFiles(300)
   const path = showReview({ attempts: [attempt(1, {
@@ -87,6 +92,40 @@ export const SummaryOfSeveralLines: Story = {
 export const SummaryOfSeveralLinesDark: Story = { ...SummaryOfSeveralLines, name: 'A summary of several lines, dark', globals: { theme: 'dark' } }
 
 export const Second: Story = { ...story(second), name: 'Second attempt' }
+
+export const NewSince: Story = {
+  ...story(goesOn({ patch: 'text-since', files: 2 })),
+  name: 'What is new since attempt 1',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    const changed = c.getByRole('region', { name: 'Changed files' })
+    const files = within(changed)
+    await expect(files.getByRole('radio', { name: 'All changes' })).toBeChecked()
+    await expect(await files.findByRole('heading', { name: '4 files changed' })).toBeVisible()
+    await waitFor(() => expect(files.getAllByText('New changes')).toHaveLength(2))
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    await expect(await files.findByRole('heading', { name: '2 files changed' })).toBeVisible()
+    await expect(files.getAllByRole('button', { expanded: true })).toHaveLength(2)
+    await expect(changed).toHaveTextContent('Accepting takes all changes, not only these.')
+    await expect(changed).not.toHaveTextContent('didn’t list this file')
+    await expect(files.queryByText('New changes')).toBeNull()
+    await expect(decision.getByRole('button', { name: 'Accept' })).toBeVisible()
+  },
+}
+
+export const NewSinceCut: Story = {
+  ...story(goesOn({ patch: 'text-since', files: 40, cut: true })),
+  name: 'What is new was too large to send in full',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const files = within(c.getByRole('region', { name: 'Changed files' }))
+    await expect(await files.findByRole('heading', { name: '4 files changed' })).toBeVisible()
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    await expect(await files.findByText(/^The changes were too large to send in full\./)).toBeVisible()
+    await userEvent.click(files.getByRole('radio', { name: 'All changes' }))
+    await expect(files.queryByText('New changes')).toBeNull()
+  },
+}
 
 export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'No result came back' }
 
@@ -241,6 +280,21 @@ export const SecondAt320: Story = {
     await expect(c.getByRole('radio', { name: 'Criteria' })).toBeVisible()
     const order = c.getByRole('link', { name: 'WO-7' })
     await expect(order.scrollWidth, 'the work order’s key is whole').toBeLessThanOrEqual(order.clientWidth)
+  },
+}
+
+export const NewSinceAt320: Story = {
+  ...inFrame('pages-factory-review--new-since', 320, 'What is new since attempt 1 on a small phone'),
+  name: 'What is new since attempt 1, at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--new-since', found => found.querySelector('.fac-rv-switch'))
+    const c = within(doc.body)
+    await userEvent.click(c.getByRole('radio', { name: 'Files' }))
+    const group = await c.findByRole('radiogroup', { name: 'Changes shown' })
+    await waitFor(() => expect(group).toBeVisible())
+    await expect(inside(group, doc.body)).toBe(true)
+    for (const choice of within(group).getAllByRole('radio')) await expect(choice.scrollWidth, 'no choice is cut').toBeLessThanOrEqual(choice.clientWidth)
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
   },
 }
 

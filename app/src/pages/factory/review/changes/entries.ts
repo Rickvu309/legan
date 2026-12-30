@@ -51,7 +51,7 @@ function emptyNotes(section: PatchFile): string[] {
   return mode.length ? mode : ['The diff shows no text change for this file.']
 }
 
-function bodyOf(file: ChangedFile, sections: PatchFile[], cutPatch: boolean): Body {
+function bodyOf(file: ChangedFile, sections: PatchFile[], cutPatch: boolean, isListed: boolean): Body {
   if (!sections.length) return { ...EMPTY, notes: [cutPatch ? NOT_HERE : 'The diff has no text for this file.'] }
   const hunks = sections.flatMap(section => section.hunks)
   const cut = sections.some(section => section.cut)
@@ -65,7 +65,7 @@ function bodyOf(file: ChangedFile, sections: PatchFile[], cutPatch: boolean): Bo
   if (sections.length > 1) notes.push('The diff lists this file more than once. Every part is shown.')
   if (binary) notes.push(NO_TEXT)
   if (sections.some(section => section.broken)) return { shown: 'part', hunks, cut, notes: [...notes, 'Part of this file’s diff couldn’t be read, so not all of it is shown.'] }
-  if (cut && hunks.length && (differs || file.added == null)) return { shown: 'part', hunks, cut, notes: [...notes, 'The diff was cut short, so only the start of this file’s change is shown.'] }
+  if (cut && hunks.length && (differs || file.added == null || !isListed)) return { shown: 'part', hunks, cut, notes: [...notes, 'The diff was cut short, so only the start of this file’s change is shown.'] }
   if (!binary && differs) {
     if (cutPatch && !hunks.length) return { ...EMPTY, notes: [NOT_HERE] }
     return { shown: 'part', hunks, cut: false, notes: [...notes, `The computer reported ${signed(file.added!, file.removed!)}, but this diff has ${signed(added, removed)}.`] }
@@ -135,7 +135,7 @@ export function buildEntries(files: readonly ChangedFile[], patch: Patch | null,
   let room = ALL_ROWS
   const entry = (file: ChangedFile, times: number): ChangeEntry => {
     const found = sections.get(file.path) ?? []
-    const body: Body = patch ? bodyOf(file, found, patch.cut) : { ...EMPTY, shown: 'waiting', notes: [] }
+    const body: Body = patch ? bodyOf(file, found, patch.cut, times > 0) : { ...EMPTY, shown: 'waiting', notes: [] }
     const { hunks, rows, hidden } = capped(body.hunks, Math.min(FILE_ROWS, room))
     room -= rows
     const notes = [

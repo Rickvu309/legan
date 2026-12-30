@@ -44,6 +44,8 @@ test('a second build on another computer goes on from the files of the first one
   assert.deepEqual([done.evidence.base, done.evidence.files.map(({ path }) => path), done.evidence.checks[0].status], [b.first, ['first.js', 'second.js'], 'passed'])
   assert.deepEqual(b.events(task, 'code').map(({ how, from }) => [how, from]), [['commit', 'computer']])
   assert.ok(b.events(task, 'stepDone').some(({ label, ok }) => label === 'Getting the code of attempt 1' && ok))
+  assert.equal(done.evidence.since.files, 1)
+  assert.doesNotMatch(b.fileOf(done.evidence.since.patch), /first\.js/)
   assert.equal(run(b.folder, 'rev-parse', BRANCH), b.head)
   assert.equal(run(b.folder, 'status', '--porcelain'), '')
 

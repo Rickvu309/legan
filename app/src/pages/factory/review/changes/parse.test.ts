@@ -76,6 +76,18 @@ test('real git: every kind of file change is read with its path, modes and lines
   }
 }))
 
+test('real git: a file that only the diff names is shown in part when the diff ends inside it', () => inRepo(repo => {
+  repo.write('a.txt', 'a\n')
+  repo.write('b.txt', 'one\ntwo\n')
+  repo.commit()
+  repo.write('a.txt', 'A\n')
+  repo.write('b.txt', 'ONE\nTWO\n')
+  const text = repo.diff()
+  const shown = (diff: string, cut: boolean) => buildEntries([], parsePatch(diff, cut), 2).map(entry => [entry.path, entry.shown, entry.notes.length])
+  assert.deepEqual(shown(text, false), [['a.txt', 'whole', 0], ['b.txt', 'whole', 0]])
+  assert.deepEqual(shown(text.slice(0, text.indexOf('+TWO')), true), [['a.txt', 'whole', 0], ['b.txt', 'part', 1]])
+}))
+
 test('real git: content that looks like diff headers stays content', () => inRepo(repo => {
   repo.write('notes.sql', '-- a/old\nkeep\n')
   repo.commit()
