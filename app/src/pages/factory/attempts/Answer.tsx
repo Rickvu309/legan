@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { WorkAttempt } from '../../../../../shared/index.ts'
-import { Button, Callout, Composer } from '../../../design-system/index.ts'
+import { Button, Callout, Composer, toast } from '../../../design-system/index.ts'
 import { useDraft } from '../../../lib/drafts.ts'
 import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { answerBuild } from './runApi.ts'
@@ -32,11 +32,15 @@ export function Answer({ attempt, run, question }: { attempt: WorkAttempt; run: 
 export function UnsentAnswer({ attempt }: { attempt: WorkAttempt }) {
   const text = useUnsentAnswer(attempt)
   if (!text) return null
+  const discard = () => {
+    const undo = dropAnswer(attempt.id, text, 'discard')
+    if (undo) toast('Answer discarded', { action: 'Undo', onAction: undo })
+  }
   return (
     <div className="fac-at-asked fac-at-unsent" role="group" aria-label="Your answer">
       <p className="fac-at-caption">Your answer may not have arrived. If it didn’t, it goes with the next build.</p>
       <p className="fac-at-typed">{text}</p>
-      <Button size="sm" kind="ghost" onClick={() => dropAnswer(attempt.id, text)}>Discard answer</Button>
+      <Button size="sm" kind="ghost" onClick={discard}>Discard answer</Button>
     </div>
   )
 }

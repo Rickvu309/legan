@@ -62,6 +62,12 @@ export function useEditSaving(): void {
   }, [])
 }
 
+export function currentRecord<C extends DraftCollection>(collection: C, id: string): DraftOf<C> | undefined {
+  const records = getState()[collection] as DraftOf<C>[] | undefined
+  const record = records?.find(row => row.id === id)
+  return record && { ...record, ...edits.view(collection, id).mine }
+}
+
 export const editRecord = (collection: DraftCollection, id: string, fields: Fields): void => edits.edit(collection, id, fields)
 
 export async function recordSaved(collection: DraftCollection, id: string): Promise<void> {

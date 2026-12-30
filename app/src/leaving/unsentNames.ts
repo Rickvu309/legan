@@ -1,7 +1,8 @@
 import type { AppState } from '../lib/store.ts'
 
+type Named = { id: string; name: string }
 type Unsaved = NonNullable<AppState['leaving']>['left'][number]
-export type Known = Pick<AppState, 'documents' | 'issues' | 'projects'> & Partial<Record<(typeof FACTORY)[number], readonly { id: string; key: string }[]>>
+export type Known = Pick<AppState, 'documents' | 'issues'> & { projects: readonly Named[]; initiatives?: readonly Named[] } & Partial<Record<(typeof FACTORY)[number], readonly { id: string; key: string }[]>>
 
 const FACTORY = ['requirements', 'blueprints', 'workOrders', 'testCases', 'testRuns', 'feedback', 'feedbackThemes'] as const
 
@@ -15,6 +16,11 @@ const keyIn = (state: Known, id: string): string => FACTORY.flatMap(collection =
 
 function draftName(id: string, state: Known): string {
   const [first = '', kind = '', part = '', record = ''] = id.split(':')
+  if (first === 'activity') {
+    const label = kind === 'comment' ? 'Comment (draft)' : 'Update (draft)'
+    const name = (part === 'project' ? state.projects : state.initiatives)?.find(item => item.id === record)?.name
+    return name ? `${label} ${quoted(name)}` : label
+  }
   if (first === 'issue') return 'A new issue'
   if (first === 'comment') return part === 'tool' ? `Inputs for a tool on ${kind}` : `An unfinished comment on ${kind}`
   if (first === 'reply') return 'An unfinished reply to a comment'

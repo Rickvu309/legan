@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import { getState, update, useStore } from '../../lib/store.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft } from '../../lib/drafts.ts'
+import { pendingUndos } from '../../lib/undo/index.ts'
 import type { Touched } from './pick.ts'
 import { withQuote } from './kit/quote.ts'
 import { offline } from './online.ts'
@@ -74,6 +75,8 @@ const FINAL: ReadonlySet<unknown> = new Set(['refused', 'newer'])
 
 export const isFinal = ({ reason }: Pick<Reply, 'reason'>): boolean => FINAL.has(reason)
 
+const discarded = pendingUndos<string>()
+
 const calls = new Map<string, ReplyCall>()
 
 const flights = new Map<string, Flight>()
@@ -141,6 +144,7 @@ function dropSlot(id: string, requestId: string): void {
 }
 
 export function forgetReply(id: string, requestId: string): void {
+  discarded.cancel(key => key === requestId)
   dropSlot(id, requestId)
   dropOlder(id, requestId)
 }
@@ -269,9 +273,18 @@ function dropReply(id: string, requestId: string): void {
   forgetReply(id, requestId)
 }
 
-export function discardReply(id: string, requestId: string): void {
-  dropQuote(id, unsentReply(id, requestId)?.quote)
+export function discardReply(id: string, requestId: string): (() => void) | undefined {
+  const reply = unsentReply(id, requestId)
+  if (!reply) return
+  const call = calls.get(requestId)
+  dropQuote(id, reply.quote)
   dropReply(id, requestId)
+  return discarded.keep(requestId, () => {
+    const session = getState().agentSessions?.find(item => item.id === id)
+    if ((session && arrived(session, reply)) || slotOf(id)?.requestId === requestId || unsentReply(id, requestId)) return
+    if (call) calls.set(requestId, call)
+    keepOlder(id, reply)
+  })
 }
 
 export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { documentId: carried?.documentId, sources: carried?.sources, ...picked(carried?.sources, carried?.addedByHand), files: carried?.files, past: carried?.answers, instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })

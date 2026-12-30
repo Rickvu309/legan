@@ -755,7 +755,7 @@ function addresses() {
 }
 
 const OF_THE_FACTORY = { 'factory:edit:requirements:REQ-1': edit('Mine'), 'factory:new:work:p': '{"title":"New"}', 'factory:comment:requirement:REQ-1': 'A comment', 'factory:reply:c-1': 'A reply', 'factory:review:a-1': '{"text":"x"}', 'factory:result:run:case': '{"note":"x"}', 'attempt:a-1:answer': 'Yes', 'factory:p': 'Ask', 'factory:p:sources': 'd-1', 'factory:p:files:unsent': '[]', 'factory:p:extras:unsent': '{"quote":null}', 'factory-chat:p': 'To the agents' }
-const OF_TASK = { work: 'A message', bot: 'Hi', 'bot:msg-1': '{"text":"x"}', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
+const OF_TASK = { 'activity:update:initiative:i': '{"version":2,"by":null,"author":null,"lines":["First"],"links":[],"health":"On track"}', 'activity:comment:project:p': 'First', work: 'A message', bot: 'Hi', 'bot:msg-1': '{"text":"x"}', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
 
 test('the frame and the app agree on which keys are the Factory’s', () => {
   assert.ok(page.includes(`  const REST = '${REST}'\n  const OWNERS = ${JSON.stringify(OWNERS)}\n`))
@@ -772,7 +772,7 @@ test('once Bot is open its text is its own, the message being written and the on
 })
 
 type First<K> = K extends `${infer P}:${string}` ? P : K
-const WORDS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', bot: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
+const WORDS: Record<First<Parameters<typeof saveDraft>[0]>, 'factory' | 'task'> = { activity: 'task', factory: 'factory', 'factory-chat': 'factory', attempt: 'factory', work: 'task', bot: 'task', session: 'task', start: 'task', comment: 'task', reply: 'task', issue: 'task' }
 
 test('every draft key the type of saveDraft allows has an owner, and the app and the frame agree', () => {
   for (const [first, owner] of Object.entries(WORDS)) assert.equal(ownerOf(`${first}:x`), owner, first)
@@ -1109,6 +1109,9 @@ test('text a page reads only when it opens never comes into a running app, where
   const live = { 'factory:new:feedback:p': 'Read live', 'factory-chat:p': 'To the agents' }
   for (const [key, text] of Object.entries({ ...once, ...live })) type(NEW, key, text)
   boxes[OLD]!.setItem(KEY, JSON.stringify({ issueDrafts: { eng: { title: 'B', description: '', links: [], subs: [] } } }))
+  const update = { 'activity:update:project:p': '{"version":2,"by":null,"author":null,"lines":["Half"],"links":[]}' }
+  const comment = { 'activity:comment:project:p': 'Half' }
+  for (const [key, text] of Object.entries({ ...update, ...comment })) type(OLD, key, text)
   for (const origin of [FACTORY, NEW]) {
     const { store, stop } = running(boxes, origin)
     const other = there(origin, 'split')
@@ -1119,10 +1122,10 @@ test('text a page reads only when it opens never comes into a running app, where
     stop()
     assert.deepEqual(store.getState().issueDrafts, {})
   }
-  assert.deepEqual([textsAt(FACTORY), textsAt(NEW)], [live, once])
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), textsAt(OLD)], [live, { ...once, ...comment }, update])
   await start(FACTORY, 'split')
   await start(NEW, 'split')
-  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), issues(boxes[NEW]!)['eng']!.title], [{ ...live, ...once }, {}, 'B'])
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), issues(boxes[NEW]!)['eng']!.title], [{ ...live, ...once }, { ...comment, ...update }, 'B'])
 })
 
 test('logging out deletes at another address only what the question could name', async () => {

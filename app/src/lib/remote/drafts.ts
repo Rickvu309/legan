@@ -35,6 +35,7 @@ const COMMENTED: Record<string, string> = { requirement: 'requirements', bluepri
 
 export function draftedOn(key: string): [collection: string, id: string] | null {
   const [first, second = '', third = '', id = ''] = key.split(':')
+  if (first === 'activity' && (second === 'comment' || second === 'update') && id && (third === 'project' || third === 'initiative')) return [third + 's', id]
   if (first === 'comment' && second) return ['issues', second]
   if (first !== 'factory' || !id) return null
   if (second === 'edit') return Object.values(COMMENTED).includes(third) ? [third, id] : null

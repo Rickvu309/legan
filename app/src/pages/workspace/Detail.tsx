@@ -1,3 +1,4 @@
+import { removeActivityDrafts } from './activityDrafts.ts'
 import { useMemo, useState } from 'react'
 import type { ActivityNote, HealthLabel, Initiative, Person, ProjectCounts, Update } from '../../../../shared/index.ts'
 import { confirmDialog, copyWithToast, HealthBadge, Avatar, Button, Crumbs, EmptyState, Icon, IconButton, Panel, PropertyList, Tabs, toast, useHotkey } from '../../design-system/index.ts'
@@ -102,6 +103,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
     onConfirm: remove,
   })
   const remove = () => {
+    removeActivityDrafts('initiative', ini.id)
     update(s => ({ initiatives: s.initiatives.filter(i => i.id !== ini.id), projects: s.projects.map(p => (p.initiative === ini.id ? { ...p, initiative: null } : p)), updates: s.updates.filter(u => !(u.kind === 'initiative' && u.target === ini.id)) }))
     toast('Initiative deleted')
     navigate('/initiatives')

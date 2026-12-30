@@ -7,7 +7,7 @@ import { fold } from '../../foundations/fold.ts'
 import { DURATION, EASE, reduced } from '../../foundations/motion.ts'
 import { composing } from '../../hooks/composing.ts'
 import { Icon, registerIcons } from '../../icons/Icon.tsx'
-import { isViaKey } from '../modality.ts'
+import { isViaKey, isViaTouch } from '../modality.ts'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { filterIcons } from './filter-icons.ts'
 import './FilterPanel.css'
@@ -257,7 +257,7 @@ export function FilterPanel({ anchor, onClose, view, display = [], filters = [],
 
   const items = () => [...body.current?.querySelectorAll<HTMLElement>('[data-item]') ?? []]
   const focusStart = () => {
-    const touch = !isViaKey() && matchMedia('(pointer: coarse)').matches
+    const touch = isViaTouch()
     const target = touch ? box.current : field.current ?? items().find(el => el.tabIndex === 0) ?? box.current
     target?.focus({ preventScroll: true })
   }

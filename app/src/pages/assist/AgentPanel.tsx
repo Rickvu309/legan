@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, confirmDialog, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
@@ -9,6 +9,7 @@ import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { useFollow } from './kit/follow.tsx'
 import { newRun, patchRun } from './runs.ts'
+import { deleteChat } from './deleteChat.ts'
 import { MODELS } from './data.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
@@ -39,7 +40,7 @@ import { documentMark } from '../../lib/documentMark.ts'
 import { RecordLinks } from './kit/RecordText.tsx'
 import { actions } from '../../shell/actions.ts'
 import { PanelTalk } from './PanelTalk.tsx'
-import { takesQuote, talkFor, withWords, type Typed } from './talkPlace.ts'
+import { chatPlace, takesQuote, talkFor, withWords, type Typed } from './talkPlace.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { AgentChat, AgentId } from '../../../../shared/index.ts'
 
@@ -82,7 +83,7 @@ export function openAgentPanel(prompt?: string, context?: Context) {
   }
   if (open && !prompt && !context?.quote) return closeAgentPanel()
   const state = getState()
-  const place = actions.factoryAgent?.place(getRoute().path, state)
+  const place = chatPlace(context?.type, getRoute().path, state, actions.factoryAgent)
   if (place) return openInFactory(place, prompt, context)
   return openTalk(prompt, context) || openChat(prompt, context)
 }
@@ -105,7 +106,7 @@ function openChat(prompt?: string, context?: Context, typed?: Typed) {
   }
   const session = match('/work/:id', getRoute().path) ? undefined : (documentRun(state, doc?.id) ?? documentSession(state.agentSessions, doc?.id))?.id ?? (item ? sessionOfIssue(state, item.id)?.id : undefined)
   showChat({
-    session,
+    session, context,
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
     title: context?.title, issue, project, team: team ?? undefined, document: doc ? doc.id : undefined,
     sources: doc ? [] : context?.sources || [],
@@ -532,7 +533,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const [dropped, setDropped] = useState(false)
   const [toldHeld, setToldHeld] = useState(false)
   const factory = actions.factoryAgent
-  const placed = useStore(s => JSON.stringify(factory?.place(st.path, s) ?? null))
+  const placed = useStore(s => JSON.stringify(chatPlace(st.context?.type, st.path, s, factory)))
   const place = useMemo(() => JSON.parse(placed) as Place | null, [placed])
   const pageProject = useStore(s => !st.issue && !st.document && st.project ? s.projects.find(p => p.id === st.project) : null) || null
   const item = dropped ? null
@@ -597,7 +598,12 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const inWork = place ? { label: 'Open in Agents', icon: 'chat', path: place.chats } : { label: 'Open in Work', icon: 'railWork', path: '/work' }
   const workPath = shown ? inWork.path + '/' + shown.id : inWork.path
   const rename = () => openDialog(close => <RenameChat title={title} onSave={(title: string) => chat ? patchRun(chat.id, { title }) : update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, title } }))} close={close} />)
-  const del = () => { remove('runs', chat!.id); if (onOpen) onOpen(null); else closeAgentPanel(); toast('Chat deleted') }
+  const del = () => chat && deleteChat(confirmDialog, () => {
+    remove('runs', chat.id)
+    if (onOpen) onOpen(null)
+    else closeAgentPanel()
+    toast('Chat deleted')
+  })
   const openInWork = (e: ReactMouseEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
