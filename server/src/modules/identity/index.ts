@@ -88,6 +88,7 @@ export type IdentityHandle = {
   hasAutomaticName(q: Queryable, person: AccountId, name: string): Promise<boolean>
   isShared(tx: Queryable, accountId: AccountId): Promise<boolean>
   requireAccount(c: Context<Env>): Promise<AccountId>
+  workspacesOf(person: AccountId): Promise<{ id: AccountId; slug: string; name: string; role: Membership['role']; old: string[] | null }[]>
   openAgents(reader: Reader, q?: Queryable): Promise<(agent: string) => boolean>
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
   canBeSeen(text: string): boolean
@@ -525,9 +526,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return (await readerFor(db, await requireAccount(c), claimOf(c))).reader
   }
 
-  async function workspaces(c: Context<Env>) {
-    const person = await requireAccount(c)
-    const { rows } = await db.query<{ id: AccountId; slug: string; name: string; role: Membership['role']; old: string[] | null }>(
+  async function workspacesOf(person: AccountId) {
+    return (await db.query<Awaited<ReturnType<IdentityHandle['workspacesOf']>>[number]>(
       `select w.account_id as id, w.slug, w.name, m.role,
          case when w.account_id = $1 then array(
            select slug from identity_slugs where account_id = $1 and slug <> w.slug order by slug
@@ -536,8 +536,12 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
        join identity_workspaces w on w.account_id = m.account_id
        where m.person_id = $1 and m.role <> 'Guest' order by w.name, w.account_id`,
       [person],
-    )
-    const entries = rows.map(({ old, ...row }) => row.id === person ? { ...row, own: true, oldSlugs: old } : row)
+    )).rows
+  }
+
+  async function workspaces(c: Context<Env>) {
+    const person = await requireAccount(c)
+    const entries = (await workspacesOf(person)).map(({ old, ...row }) => row.id === person ? { ...row, own: true, oldSlugs: old } : row)
     return c.json({ person, workspaces: entries }, 200, { 'cache-control': 'no-store' })
   }
 
@@ -769,6 +773,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
+    workspacesOf,
     async hasAutomaticName(q, person, name) {
       const [account] = (await q.query<{ email: string }>('select email from identity_accounts where id = $1', [person])).rows
       return !!account && automaticName(name, account.email)
