@@ -67,3 +67,13 @@ test('a try whose install failed says what to do, with the command only when the
   assert.equal(advice('timed_out')?.command, undefined)
   assert.deepEqual([advice('passed', 0), advice('not_run'), triedInstall(tried(), desk)], [null, null, null])
 })
+
+test('a computer reports one unknown state when it is the only check', () => {
+  assert.deepEqual(said(tried({ checks: [check('Lint', 'newer_state' as never)] })), ['open', '1 unknown state'])
+})
+
+test('a computer counts unknown states alongside failed and passed checks', () => {
+  const known = [check('Lint', 'failed'), check('Tests', 'passed')]
+  assert.equal(saysOf(known), 'Lint failed, 1 passed')
+  assert.equal(saysOf([...known, check('Types', 'newer_state' as never), check('Build', 'other_state' as never)]), 'Lint failed, 1 passed, 2 unknown states')
+})
