@@ -144,7 +144,9 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     next[field] = value
   }
   const data = shared ? ownSettings(next, shared) : next
-  if (!takingOut && recordTooLarge(data, current)) return { outcome: refused('too_large') }
+  const roleCopy = origin === 'server:workspace' && m.collection === PEOPLE_COLLECTION && m.op === 'patch' &&
+    Object.keys(m.data).length === 1 && (m.data['role'] === 'Admin' || m.data['role'] === 'Member')
+  if (!takingOut && !roleCopy && recordTooLarge(data, current)) return { outcome: refused('too_large') }
   return { data }
 }
 
@@ -636,7 +638,7 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
   return results
 }
 
-async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, people: readonly string[]): Promise<void> {
+export async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, people: readonly string[]): Promise<void> {
   const changes = (await readWithout(tx, accountId, people)).map(({ collection, id, data }): Mutation => ({ mutationId: `workspace:left:${newId('mut', clock.now().getTime())}`, op: 'patch', collection, id, data }))
   for (let at = 0; at < changes.length; at += LIMITS.mutationsPerBatch) {
     const results = await applyBatch(tx, clock, rules, rights, accountId, 'server:workspace', changes.slice(at, at + LIMITS.mutationsPerBatch), 'workspace', undefined, 'takeOut')

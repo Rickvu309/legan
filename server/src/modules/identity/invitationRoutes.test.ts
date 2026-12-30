@@ -15,18 +15,18 @@ async function reply(res: Response) {
   return { status: res.status, headers: Object.fromEntries(headers), body: await res.json() }
 }
 
-async function setup(t: TestContext, connect = true, alone = false) {
+async function setup(t: TestContext, connect = true, alone = false, profile?: { local: string; name: string }) {
   const started = t.mock.method(identity, 'start')
   const { app, platform } = await testApp([identity])
   t.after(() => platform.close())
   const service = started.mock.calls[0]!.result!
   const { db, clock, mail, config } = platform
   config.invitesOpenFor = 'all'
-  const owner = await testSignIn(app, platform, 'owner@example.test')
+  const owner = await testSignIn(app, platform, profile ? profile.local + '@example.test' : 'owner@example.test')
   const admin = await testSignIn(app, platform, 'admin@example.test')
   const member = await testSignIn(app, platform, 'member@example.test')
   const person = await testSignIn(app, platform, address)
-  const other = await testSignIn(app, platform, 'other@example.test')
+  const other = await testSignIn(app, platform, profile ? profile.local + '@other.test' : 'other@example.test')
   const workspace = owner.accountId
   const call = (who: TestSignIn, method: string, route: string, data?: unknown, where?: string) => app.request('/api' + route, {
     method, headers: { ...who.headers, ...(where && { 'x-legan-workspace': where }) }, ...(data !== undefined && { body: JSON.stringify(data) }),
@@ -50,7 +50,7 @@ async function setup(t: TestContext, connect = true, alone = false) {
     async joined() {},
     async leaving() {},
     async wake() {},
-  }, async (_tx, who) => who.person === workspace ? 'Taylor' : 'Morgan')
+  }, async (_tx, who) => profile?.name ?? (who.person === workspace ? 'Taylor' : 'Morgan'), async () => {})
   const send = (to = address, who = owner, role = 'Member', where = workspace) => call(who, 'POST', path, { address: to, role }, where)
   const withdraw = (id: string, who = owner) => call(who, 'DELETE', path + '/' + id, undefined, workspace)
   const received = (who = person) => call(who, 'GET', inbox)
@@ -311,3 +311,25 @@ test('only the page session signals an invitation the person can open now', asyn
     await compare(false)
   }
 })
+
+const invitationNames = [
+  ['rene.fox', 'Rene.fox', null],
+  ['rene.fox', 'Rene Fox', null],
+  ['alex2.jo-smith_7', 'Alex2.jo-smith_7', null],
+  ['alex2.jo-smith_7', 'ALEX2 Jo Smith 7', null],
+  ['alex2.jo-smith_7', 'Alex2.Jones', 'Alex2.Jones'],
+  ['alex2.jo-smith_7', 'Alex Jo-Smith', 'Alex Jo-Smith'],
+] as const
+
+for (const [local, name, shown] of invitationNames) {
+  test(`both invitation lists display the chosen name or null for ${name}`, async t => {
+    const { send, received, call, owner, other, answer } = await setup(t, true, false, { local, name })
+    assert.equal((await send(local + '@other.test')).status, 200)
+    const inboxBody = await (await received(other)).json() as { name: string | null; invitations: { id: string; inviter: string | null }[] }
+    assert.equal(inboxBody.name, shown)
+    assert.deepEqual(inboxBody.invitations.map(one => one.inviter), [shown])
+    const managed = await (await call(owner, 'GET', path, undefined, owner.accountId)).json() as { invitations: { inviter: string | null }[] }
+    assert.deepEqual(managed.invitations.map(one => one.inviter), [shown])
+    assert.equal((await answer(inboxBody.invitations[0]!.id, true, other, name)).status, 200)
+  })
+}

@@ -354,7 +354,7 @@ export const workspace: Module<WorkspaceHandle> = {
         })
       },
     }
-    connectInvitations(signedIn, handle, platform.clock)
+    connectInvitations(signedIn, handle, platform.clock, rules)
     return { ...handle, routes: app => workspaceRoutes(app, handle, platform, signedIn, whenRead) }
   },
 }
