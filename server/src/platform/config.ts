@@ -145,6 +145,8 @@ const schema = z.object({
   MCP: z.enum(['off', 'list', 'on']).default('off'),
   MCP_ACCOUNTS: workspaceIds,
   MCP_HOST: hostName('mcp.legan.app'),
+  SUBAGENTS: z.enum(['off', 'list', 'on']).default('off'),
+  SUBAGENTS_ACCOUNTS: workspaceIds,
   BACKEND_ORIGIN: optionalText.pipe(origin.optional()),
   LEGAN_LOOPBACK_PROXIES: z.enum(['on', 'off', '']).default('off').transform(value => value === 'on'),
   RAILWAY_GIT_COMMIT_SHA: optionalText,
@@ -161,6 +163,7 @@ const schema = z.object({
   .refine(e => !e.RUNNER_HOST_TOLD || Boolean(e.RUNNER_HOST), { path: ['RUNNER_HOST_TOLD'], message: 'needs RUNNER_HOST' })
   .refine(e => !e.RUNNER_HOST || Boolean(e.BACKEND_ORIGIN), { path: ['RUNNER_HOST'], message: 'needs BACKEND_ORIGIN, the address the site calls this server at' })
   .refine(e => e.MCP !== 'list' || e.MCP_ACCOUNTS.size > 0, { path: ['MCP_ACCOUNTS'], message: 'required when MCP is list' })
+  .refine(e => e.SUBAGENTS !== 'list' || e.SUBAGENTS_ACCOUNTS.size > 0, { path: ['SUBAGENTS_ACCOUNTS'], message: 'required when SUBAGENTS is list' })
   .refine(e => !e.MCP_HOST || Boolean(e.BACKEND_ORIGIN), { path: ['MCP_HOST'], message: 'needs BACKEND_ORIGIN, the address the site calls this server at' })
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
@@ -191,6 +194,10 @@ export type DecksConfig = { on: boolean; working: number; awake: number; memoryM
 export type HubConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
 
 export type McpConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; host: string | null }
+
+export type SubagentsConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; on(workspace: string): boolean }
+
+export const subagentsSwitch = (mode: SubagentsConfig['mode'], accounts: ReadonlySet<string>): SubagentsConfig => ({ mode, accounts, on: workspace => mode === 'on' || (mode === 'list' && accounts.has(workspace)) })
 
 export type OwnSourcesConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
 
@@ -225,6 +232,7 @@ export type Config = {
   router: boolean
   runnerHost: { name: string; told: boolean } | null
   mcp: McpConfig
+  subagents: SubagentsConfig
   hub: HubConfig
   openAgents(workspace: string, createdSince: (since: Date) => Promise<boolean>): Promise<(agent: string) => boolean>
   ownSourcesFor: OwnSourcesConfig
@@ -288,6 +296,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     router: e.ROUTER === 'on',
     runnerHost: e.RUNNER_HOST ? { name: e.RUNNER_HOST, told: e.RUNNER_HOST_TOLD } : null,
     mcp: { mode: e.MCP, accounts: e.MCP_ACCOUNTS, host: e.MCP_HOST ?? null },
+    subagents: subagentsSwitch(e.SUBAGENTS, e.SUBAGENTS_ACCOUNTS),
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },
     async openAgents(workspace, createdSince) {
       const listed = e.GROK_BUILD !== 'off' && e.GROK_BUILD_ACCOUNTS.has(workspace)
