@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { Hub, HubCaller, HubRefusalReason } from '../../../../../shared/index.ts'
+import type { HeldAccount, HeldState } from './hubShapes.ts'
+import { SHOWN, accountTile, choicesOf, cutToFit, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, type Failed } from './tableFacts.ts'
+
+const NOW = new Date(2026, 11, 24, 13, 20)
+const at = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString()
+const computer = (id: string, os = 'macOS 16.2', status: 'online' | 'offline' = 'online') => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1), os, status, lastSeenAt: at(status === 'online' ? 0 : 5) })
+const DESKTOP = computer('desktop', 'Ubuntu 24.04')
+const LAPTOP = computer('laptop')
+const STUDIO = computer('studio', 'Debian 13')
+const MINI = computer('mini', 'macOS 16.2', 'offline')
+const caller = (machine: string, more: Partial<HubCaller> = {}): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null, ...more })
+const hub = (callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: null, version: null, callers, accounts: [], ...more })
+const held = (more: Partial<HeldAccount> = {}): HeldAccount => ({ id: 'a', kind: 'subscription', agent: 'claude', name: 'Claude', plan: 'max', source: null, state: 'ready', windows: [], ...more })
+const table = (one: Hub, computers = [DESKTOP, LAPTOP, STUDIO, MINI], more: { held?: HeldAccount[]; failed?: Failed; hubs?: Hub[] } = {}) =>
+  tableOf({ hub: one, hubs: more.hubs ?? [one], computers, held: more.held ?? heldOn(one), failed: more.failed ?? {}, now: NOW })
+const window = (leftPercent: number, resetsAt: string | null, reportedAt = at(0.5)) => ({ name: 'Week', leftPercent, resetsAt, reportedAt })
+
+test('a computer is drawn by its system, and by its battery once that is known', () => {
+  assert.equal(shapeOf(LAPTOP, false), 'laptop')
+  assert.equal(shapeOf(LAPTOP, false, { laptop: false }), 'mini')
+  assert.equal(shapeOf(STUDIO, false), 'display')
+  assert.equal(shapeOf(STUDIO, true), 'tower')
+  assert.equal(shapeOf(STUDIO, true, { studio: true }), 'laptop')
+})
+
+test('the first choice is the computer that stayed on, then one that is online, and Windows comes last', () => {
+  const all = (from: number) => ({ since: at(200), computer: [{ from: at(from), to: null, ended: null }], hub: [] })
+  const windows = computer('tall', 'Windows 11')
+  const without = choicesOf([windows, MINI, LAPTOP, STUDIO], {}, {}, NOW)
+  assert.deepEqual(without.map(({ id, says, able }) => [id, says, able]), [['laptop', 'Online', true], ['studio', 'Online', true], ['mini', 'Offline', true], ['tall', 'Runs Windows', false]])
+  const known = choicesOf([LAPTOP, STUDIO], { studio: all(200), laptop: { since: at(200), computer: [{ from: at(200), to: at(100), ended: 'asleep' }, { from: at(20), to: null, ended: null }], hub: [] } }, {}, NOW)
+  assert.deepEqual(known.map(({ id, shape, says }) => [id, shape, says]), [['studio', 'tower', 'On all week'], ['laptop', 'laptop', known[1]!.says]])
+  assert.match(known[1]!.tells, /no computer can use your accounts/)
+  assert.deepEqual(choicesOf([], {}, {}, NOW), [])
+})
+
+test('five fit, the rest wait behind one place, and the one that was picked is always shown', () => {
+  const list = Array.from({ length: 9 }, (_, i) => ({ id: `${i}` }))
+  assert.deepEqual(cutToFit(list.slice(0, SHOWN)).rest, [])
+  assert.deepEqual(cutToFit(list).shown.map(({ id }) => id), ['0', '1', '2', '3', '4'])
+  assert.deepEqual(cutToFit(list, '7').shown.map(({ id }) => id), ['0', '1', '2', '3', '7'])
+  assert.deepEqual(cutToFit(list, '7').rest.map(({ id }) => id), ['4', '5', '6', '8'])
+})
+
+test('joined computers stand first, and each other one says what it needs', () => {
+  const one = hub([caller('mini', { state: 'offered' }), caller('studio')])
+  assert.deepEqual(table(one).computers.map(({ id, state, says, act }) => [id, state, says?.text ?? null, act]), [
+    ['studio', 'joined', 'Connected', null], ['laptop', 'asks', null, 'Approve'], ['mini', 'waits', 'Joins when it’s back', null],
+  ])
+})
+
+test('a computer that can’t take part stands with its reason and no button', () => {
+  const tall = computer('tall', 'Windows 11')
+  const failed = { laptop: { text: 'Legan on Laptop is too old.', old: true }, studio: { text: 'Try again.', old: false } }
+  const shown = table(hub(), [DESKTOP, LAPTOP, STUDIO, tall], { failed }).computers
+  assert.deepEqual(shown.map(({ id, state, says, act }) => [id, state, says?.text, act]), [
+    ['studio', 'refused', 'Couldn’t connect', 'Try again'], ['laptop', 'unable', 'Legan is too old', null], ['tall', 'unable', 'Runs Windows', null],
+  ])
+})
+
+test('every reason for a refusal has short words and a full sentence', () => {
+  const reasons: HubRefusalReason[] = ['other_user', 'tagged', 'subnet_router', 'not_found', 'tailscale_off', 'other_device', 'removed_on_hub', 'too_old', 'windows_hub']
+  for (const reason of reasons) {
+    const [row] = table(hub([caller('laptop', { state: 'refused', refusal: { by: 'hub', reason } })]), [DESKTOP, LAPTOP]).computers
+    assert.equal(row!.state, 'refused')
+    assert.ok(row!.says!.text.length < 32 && row!.says!.text !== 'Refused', reason)
+    assert.match(row!.why, /\.$/)
+  }
+})
+
+test('a computer on another hub says so before it is moved', () => {
+  const other = hub([caller('laptop')], { id: 'studio', machine: 'studio' })
+  const [row] = table(hub(), [DESKTOP, LAPTOP], { hubs: [hub(), other] }).computers
+  assert.deepEqual([row!.says?.text, row!.act], ['Uses another hub', 'Use this hub'])
+})
+
+test('an account says how much is left, and when that was read', () => {
+  const says = (more: Partial<HeldAccount>, tokens: number | null = null) => accountTile(held(more), tokens, NOW).says.text
+  assert.equal(says({ windows: [window(71, at(-90)), window(62, at(-3))] }), '62% left at 12:50 PM')
+  assert.equal(says({ windows: [window(62, at(-3), at(30))] }), '62% left yesterday')
+  assert.equal(says({ windows: [window(62, at(-3), at(80))] }), '62% left on Dec 21')
+  assert.equal(says({ windows: [window(4, at(1))] }), 'Limit has reset')
+  assert.equal(says({ kind: 'key' }, 1_200_000), '1.2M tokens this week')
+  assert.equal(says({ kind: 'key' }, 1), '1 token this week')
+  assert.equal(says({ kind: 'key' }), 'Ready')
+  assert.equal(says({ kind: 'key', agent: null }), 'Only for your own tools')
+  assert.equal(accountTile(held(), null, NOW).kind, 'Max subscription')
+})
+
+test('an account at its limit rests until the last full window starts again', () => {
+  const tile = (...windows: HeldAccount['windows']) => accountTile(held({ state: 'limit', windows }), null, NOW)
+  assert.deepEqual([tile(window(0, at(-3)), window(40, at(-90))).says.text, tile(window(0, at(-3))).rests], ['Rests until 4:20 PM', true])
+  assert.equal(tile(window(0, at(-3)), window(0, at(-20))).says.text, 'Rests until tomorrow, 9:20 AM')
+  assert.equal(tile(window(0, null)).says.text, 'Limit reached')
+  assert.equal(tile().says.text, 'Limit reached')
+  assert.deepEqual([tile(window(0, at(1))).says.text, tile(window(0, at(1))).rests], ['Limit has reset', false])
+})
+
+test('every state of an account has words, also one this page doesn’t know', () => {
+  const states: HeldState[] = ['ready', 'limit', 'ended', 'changed', 'refused', 'disconnected', 'off', 'missing', 'not_ready', 'unknown']
+  const words = states.map(state => accountTile(held({ state }), null, NOW))
+  assert.equal(new Set(words.map(({ says }) => says.text)).size, states.length)
+  assert.deepEqual(words.filter(({ usable }) => usable).length, 2)
+  assert.equal(accountTile(held({ state: 'later' as HeldState }), null, NOW).says.text, 'Not checked yet')
+})
+
+test('the steps follow what is there', () => {
+  const key = { id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true } as const
+  const steps = (one: Hub, computers?: (typeof DESKTOP)[]) => stepsOf(table(one, computers)).map(({ ok, says, act }) => [ok, says, act?.label ?? null])
+  assert.deepEqual(steps(hub(), [DESKTOP])[1], [false, 'Add another computer, and it shows here', 'Add computer'])
+  assert.deepEqual(steps(hub(), [DESKTOP, LAPTOP])[1], [false, 'Laptop needs your approval', 'Approve Laptop'])
+  assert.deepEqual(steps(hub([caller('laptop')], { accounts: [key] }), [DESKTOP, LAPTOP]), [
+    [true, 'Desktop is on it, through Tailscale', null], [true, 'Laptop joined', null], [true, 'Studio key, kept on Desktop', 'Add another'],
+  ])
+  assert.deepEqual(steps(hub([], { accounts: [{ ...key, form: 'responses' }] }))[2]!.slice(0, 2), [false, 'None of the accounts on the hub can do Legan’s work now'])
+  assert.equal(readyLine(table(hub([caller('laptop')], { accounts: [key] }))), 'Laptop can use Studio key now.')
+  assert.equal(readyLine(table(hub([caller('laptop')]))), null)
+})
+
+test('a long name is cut everywhere it stands in a sentence', () => {
+  const long = { ...LAPTOP, name: 'The very old laptop from the meeting room on the third floor' }
+  assert.ok(stepsOf(table(hub(), [DESKTOP, long]))[1]!.says.startsWith(`${shortName(long.name)} needs`))
+  assert.ok(shortName(long.name).length <= 28)
+})
