@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Avatar, Button, EmptyState, IconButton, Popover, Tabs, usePopover } from '../../../design-system/index.ts'
+import { AgentMark, NoteLine } from '../../../lib/byline/byline.tsx'
 import { whenText } from '../../../lib/when.ts'
 import { isSnoozed, threads, unreadCount } from '../../../lib/inbox.ts'
 import { hrefTo } from '../../../lib/router.ts'
@@ -45,8 +46,8 @@ export function Notifications({ project }: { project: string }) {
                 {start.map(({ latest }) => (
                   <li key={latest.id}>
                     <a href={hrefTo(notes.find(one => one.note === latest)!.to)} data-unread={!latest.read || undefined} onClick={() => { read(new Set([latest.id])); panel.close() }}>
-                      <Avatar id={latest.who} size={18} />
-                      <span className="fac-note-line">{latest.line}</span>
+                      {latest.agent ? <AgentMark size={18} /> : <Avatar id={latest.who} size={18} />}
+                      <span className="fac-note-line"><NoteLine note={latest} /></span>
                       <span className="fac-note-at">{whenText(latest.at ?? latest.time, { short: true })}</span>
                     </a>
                   </li>
