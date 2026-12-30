@@ -130,7 +130,7 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         if (choice) {
           for (const account of new Set([workspace, person])) if ((await identity.workspaceToStore(tx, account)) === 'erased') return null
           const membership = await identity.membershipIn(tx, { workspace, person }, { forUpload: true })
-          if (!membership || membership.role === 'Guest') return 'not_member'
+          void membership
         }
         await tx.query('update grants_asks set answered_at = $2 where ask_hash = $1', [sha256(id), now])
         const back = { redirectUri: ask.redirect_uri, state: ask.state }

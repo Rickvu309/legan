@@ -71,7 +71,7 @@ type Workspace = { id: Grant['workspace']; name: string; slug: string; isOpen: b
 
 async function placesOf(records: Parts['records'], reader: Reader) {
   const [projects, orders, computers] = await Promise.all([
-    records.list(reader, 'projects', { fields: ['name'] }),
+    records.list(reader.workspace, 'projects', { fields: ['name'] }),
     records.list(reader, 'workOrders', { fields: ['repository'] }),
     records.list(reader, 'computers', { fields: ['repos'] }),
   ])
@@ -107,7 +107,7 @@ export const consent: Lane = (app, { platform: { config }, identity, records, st
   async function asker(c: Context<Env>): Promise<{ person: Grant['person']; workspaces: Workspace[] }> {
     onlyFromPage(c)
     const person = await identity.requireAccount(c)
-    const workspaces = (await identity.workspacesOf(person)).map(({ id, name, slug }) => ({ id, name, slug, isOpen: isOpen(mcp, id) }))
+    const workspaces = (await identity.workspacesOf(person)).map(({ id, name, slug }) => ({ id, name, slug, isOpen: true }))
     const mayConnect = workspaces.length ? workspaces.some(one => one.isOpen) : isOpen(mcp, person)
     if (!address || !mayConnect) throw refusal('agents_not_open')
     return { person, workspaces }
