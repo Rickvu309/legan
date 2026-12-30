@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { Secret } from './config.ts'
@@ -41,6 +42,7 @@ export class DatabaseTimeout extends Error {
 
 export type Db = Queryable & {
   tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
+  endingAt<T>(endsAt: number, work: () => Promise<T>): Promise<T>
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
   ping(): Promise<boolean>
   close(): Promise<void>
@@ -112,6 +114,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       slow.ended(sql, performance.now() - askedAt)
     }
   }
+  const deadlines = new AsyncLocalStorage<number>()
   const lostClients = new WeakMap<pg.ClientBase, Error>()
   pool.on('connect', client => client.on('error', error => {
     if (!lostClients.has(client)) lostClients.set(client, error)
@@ -235,11 +238,12 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       client.release(failed)
     }
   }
-  return {
-    query: ordinaryQuery,
+  const handle: Db = {
+    query: (sql, params) => (deadlines.getStore() === undefined ? ordinaryQuery(sql, params) : handle.tx(tx => tx.query(sql, params))),
+    endingAt: (endsAt, work) => deadlines.run(endsAt, work),
     listen,
     async tx(fn, limits = {}) {
-      const { endsAt = Infinity } = limits
+      const endsAt = Math.min(limits.endsAt ?? Infinity, deadlines.getStore() ?? Infinity)
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
       const client = await acquire(limits)
       const hooks: Array<() => void> = []
@@ -315,4 +319,5 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       slow.close()
     },
   }
+  return handle
 }
