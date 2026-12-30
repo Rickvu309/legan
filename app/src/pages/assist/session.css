@@ -48,6 +48,14 @@
 .ses-request-via { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 85%; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
 .ses-request-via .ico { flex: none; }
 .ses-request-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.ses-written .ses-request-via { align-items: flex-start; }
+.ses-written-from { min-width: 0; overflow-wrap: anywhere; }
+.ses-written-link { color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
+.ses-written-link:hover { color: var(--heading); }
+.ses-written .as-bubble { background: none; box-shadow: inset 0 0 0 1px var(--rule); }
+:is(.ses-card, .ses-threaded) .ses-written { align-items: flex-start; }
+.ses-written .ses-prompt-row { flex-basis: auto; max-width: 100%; }
+.ses-went-on { display: flex; flex-direction: column; gap: var(--space-1); }
 .ses-work { display: flex; flex-direction: column; gap: var(--space-2); position: relative; }
 .ses-work:empty { display: none; }
 .ses-work > .exit-ghost { position: absolute; top: calc(100% + var(--space-2)); inset-inline-start: 0; }
