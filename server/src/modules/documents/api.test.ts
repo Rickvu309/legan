@@ -208,6 +208,28 @@ test('saves by one person within ten minutes update one version, later saves add
   assert.equal((await s.call(browser, 'POST', '/api/documents/doc-1/versions/99/restore', { requestId: 'restore-2' })).status, 404)
 })
 
+test('restore checks the revision of an autosave before restoring it', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Draft', body: BODY })
+  const saved = await s.save(browser, 'doc-1', { requestId: 'first', baseRev: 1, body: TAB_A })
+  const shown = await s.version(browser, 'doc-1', saved.version.n)
+  const later = await s.save(browser, 'doc-1', { requestId: 'second', baseRev: saved.rev, title: 'New title', body: TAB_B })
+  assert.equal(later.version.n, shown.n)
+  assert.notEqual(later.version.rev, shown.rev)
+  const path = `/api/documents/doc-1/versions/${shown.n}/restore`
+  const before = await s.doc(browser.accountId, 'doc-1')
+  const versions = await s.versions(browser, 'doc-1')
+  const refused = await s.call(browser, 'POST', path, { requestId: 'restore-old', rev: shown.rev })
+  assert.equal(refused.status, 409)
+  assert.equal((await refused.json() as { error: { code: string } }).error.code, 'document_changed')
+  assert.deepEqual(await s.doc(browser.accountId, 'doc-1'), before)
+  assert.deepEqual(await s.versions(browser, 'doc-1'), versions)
+  const restored = await s.ok<{ version: VersionSummary }>(browser, 'POST', path, { requestId: 'restore-shown', rev: later.version.rev })
+  assert.deepEqual([restored.version.title, restored.version.restoredFrom], ['New title', shown.n])
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], TAB_B)
+})
+
 test('restoring previous text can keep the title the person gave the document', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

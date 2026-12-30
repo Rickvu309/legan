@@ -68,7 +68,7 @@ const saveBody = z.object({
   newVersion: z.boolean().optional(),
 })
 const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']), person: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/) })
-const restoreBody = z.object({ requestId, keepTitle: z.boolean().optional() })
+const restoreBody = z.object({ requestId, keepTitle: z.boolean().optional(), rev: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() })
 const webBody = z.object({ requestId, allowed: z.boolean(), seen: z.number().int().min(0).max(MAX_VERSION) })
 const askBody = z.object({
   requestId,
@@ -213,7 +213,7 @@ export const documents: Module<DocumentsHandle> = {
           const id = documentParam(c)
           const n = versionParam(c)
           const body = restoreBody.parse(await c.req.json())
-          return c.json(await store.restore(accountId, id, n, accountId, body.requestId, body.keepTitle))
+          return c.json(await store.restore(accountId, id, n, accountId, body.requestId, body.keepTitle, body.rev))
         })
         app.post('/documents/:id/web', async c => {
           const accountId = await accounts.requireAccount(c)

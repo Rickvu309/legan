@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Block, DeckVersion, DocRevision, DocumentVersion } from '../../../../../shared/index.ts'
-import { api, flushDocument, newRequestId, remote } from '../../../lib/remote/index.ts'
+import type { Block, DeckVersion, Doc, DocRevision, DocumentVersion } from '../../../../../shared/index.ts'
+import { api, ApiError, flushDocument, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { available } from '../../../lib/available.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { versionsOf } from './deckSlides.ts'
@@ -72,9 +72,43 @@ export function useVersionContent(documentId: string | null | undefined, v: Want
   return { status: current.status, version: current.version, error: current.error, retry: () => setAttempt(n => n + 1) } as Loading & { retry: () => void }
 }
 
-export async function restoreServerVersion(documentId: string, n: number, keepTitle?: true) {
-  await flushDocument(documentId, { until: 'stored' })
-  const result = await api().documents.restore(documentId, n, { requestId: newRequestId('restore'), keepTitle })
-  await Promise.race([remote()?.reached('documents', documentId, result['rev'] as number), new Promise(resolve => setTimeout(resolve, 10_000))])
+const RESTORE_WAIT_MS = 10_000
+
+export async function waitForRestoreSave<T>(save: () => Promise<T> | null, signal?: AbortSignal): Promise<T | null> {
+  signal?.throwIfAborted()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel: (() => void) | undefined
+  const stopped = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The latest edits aren’t saved yet. Try again.')), RESTORE_WAIT_MS)
+    cancel = () => reject(signal?.reason)
+    signal?.addEventListener('abort', cancel, { once: true })
+  })
+  try {
+    const result = await Promise.race([save(), stopped])
+    signal?.throwIfAborted()
+    return result
+  } finally {
+    clearTimeout(timer)
+    if (cancel) signal?.removeEventListener('abort', cancel)
+  }
+}
+
+export async function restoreServerVersion(
+  doc: Pick<Doc, 'id' | 'title'>, { n, rev }: Pick<DocumentVersion, 'n' | 'rev'>,
+  { keepTitle, signal }: { keepTitle?: true; signal?: AbortSignal | undefined } = {},
+) {
+  const saved = await waitForRestoreSave(() => flushDocument(doc.id, { until: 'stored' }), signal)
+  if (saved?.status === 'conflict') throw ApiError.editsKept(doc, saved.version?.n)
+  signal?.throwIfAborted()
+  const result = await api().documents.restore(doc.id, n, { requestId: newRequestId('restore'), rev: rev ?? undefined, keepTitle })
+  const arrived = remote()?.reached('documents', doc.id, result['rev'] as number)
+  if (arrived) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([arrived, new Promise(resolve => { timer = setTimeout(resolve, RESTORE_WAIT_MS) })])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   return result
 }

@@ -9,6 +9,7 @@ test('the history of one document is its own synced versions, newest first', () 
   const records = [v(1), v(3), { ...v(2), document: 'deck-2' }, v(2), { id: 'bad', document: 'deck-1' } as DocumentVersion]
   assert.deepEqual(versionsFor(records, 'deck-1').map(x => x.n), [3, 2, 1])
   assert.deepEqual(versionsFor(undefined, 'deck-1'), [])
+  assert.notEqual(versionKey('deck-1', v(1)), versionKey('deck-1', v(1, { rev: 2 })))
   assert.notEqual(versionKey('deck-1', v(1)), versionKey('deck-1', { ...v(1), at: '2026-12-17T09:00:00.000Z' }))
 })
 
@@ -39,7 +40,7 @@ test('a save answer and a refusal say what happened', () => {
   assert.equal(savedText({ status: 'saved', rev: 4, version: v(3) }, 'deck'), 'Saved version 3')
   assert.equal(savedText({ status: 'conflict', rev: 5, version: v(4, { reason: 'conflict' }) }, 'deck'), 'This deck changed while you saved. Your copy is kept as version 4, not applied.')
   assert.match(refusalText({ code: 'network' }, 'save'), /can’t be reached.*save again/)
-  assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'restore'), 'The document changed just now. Try to restore again.')
+  assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'restore'), 'The document changed just now. Review the version before restoring again.')
   assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'use Legan’s version'), 'The document changed just now. Try to use Legan’s version again.')
   assert.equal(refusalText({ code: 'not_found', message: 'Nothing is here.' }, 'save'), 'Legan couldn’t find this. It may be deleted. Copy your text before you leave this page.')
   assert.equal(refusalText({ code: 'not_found', message: 'Nothing is here.' }, 'restore'), 'Legan couldn’t find this. It may be deleted. Reload the page to see what is there now.')

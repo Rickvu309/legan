@@ -15,7 +15,7 @@ import { keptHere, type AnySlide, type ShownDoc } from './anySlide.ts'
 import { insertedSpans, reviewSteps } from './runChanges.ts'
 import { diffTables } from './tableChange.ts'
 import { markReviewed, useRunChanges } from './runReview.ts'
-import { restoreServerVersion } from './serverVersions.ts'
+import { restoreServerVersion, waitForRestoreSave } from './serverVersions.ts'
 import { adoptKept, localDocumentHeader, refusalText } from './versionHistory.ts'
 import './RunReview.css'
 
@@ -36,10 +36,11 @@ type Recorded = Pick<DocumentVersion, 'reason'> & Partial<Pick<DocumentVersion, 
 const LABEL = 'Review changes'
 const HIGHLIGHT = 'ws-review-ins'
 
-async function restoreBefore(doc: ShownDoc, changes: Changes, me: string) {
-  const n = changes.span!.before!.n
+async function restoreBefore(doc: ShownDoc, changes: Changes, me: string, signal: AbortSignal) {
+  const version = changes.span!.before!
+  const n = version.n
   if (!keptHere(doc)) {
-    await restoreServerVersion(doc.id, n, true)
+    await restoreServerVersion(doc, version, { keepTitle: true, signal })
     return
   }
   if (changes.kind === 'deck') {
@@ -68,9 +69,10 @@ async function saveCurrent(doc: ShownDoc, deck: boolean) {
   return { status: 'saved', version: { n } }
 }
 
-async function restoreKept(doc: ShownDoc, n: number, content: Changes['afterContent'], deck: boolean, me: string, title: string) {
+async function restoreKept(doc: ShownDoc, version: DocumentVersion, content: Changes['afterContent'], deck: boolean, me: string, title: string, signal: AbortSignal) {
+  const { n } = version
   if (!keptHere(doc)) {
-    await restoreServerVersion(doc.id, n)
+    await restoreServerVersion(doc, version, { signal })
     return
   }
   if (deck) {
@@ -219,6 +221,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
   const dock = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState(-1)
   const [restoring, setRestoring] = useState(false)
+  const restoringWork = useRef<AbortController | null>(null)
   const { span, entries, failed } = changes
   const kept = !!span?.kept
   const content = kept ? changes.afterContent : deck ? doc?.slides : doc?.body
@@ -229,9 +232,11 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
   useHotkey('escape', () => onClose(true), { enabled: !!reviewing, within: dock })
   useLayoutEffect(() => {
     if (!reviewing) return
+    setRestoring(false)
     setAt(-1)
     dock.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
-  }, [reviewing])
+    return () => restoringWork.current?.abort()
+  }, [reviewing, doc?.id])
   useLayoutEffect(() => {
     if (!ready || at >= 0 || !steps.length || !col.current) return
     setAt(0)
@@ -271,13 +276,17 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
     if (target) bringIntoView(target, dock.current)
   }
   const restore = async () => {
+    const work = new AbortController()
+    restoringWork.current = work
     setRestoring(true)
     try {
-      await restoreBefore(doc!, changes, me)
+      await restoreBefore(doc!, changes, me, work.signal)
+      if (work.signal.aborted) return
       finish()
       toast(`Restored version ${span!.before!.n}`)
       onClose(true)
     } catch (error) {
+      if (work.signal.aborted) return
       toast(refusalText(error, 'restore'), { tone: 'error' })
       setRestoring(false)
     }
@@ -298,12 +307,24 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
     const version = local ? versions?.find(v => v.n === n && v.title) ?? span!.after : span!.after
     const title = titleOnRestore(version, currentTitle)
     const preserved = edited ? `The current text is saved as version ${next} first, so you can go back to it.` : `The current text stays in version history as version ${keptAs}.`
+    const work = new AbortController()
+    restoringWork.current = work
     confirmDialog({
       title: `Replace the current text with Legan’s version ${n}?`,
       body: title === currentTitle ? preserved : `${preserved} Restoring this version changes the title to “${title}”.`,
       confirm: 'Use Legan’s version',
       onConfirm: async () => {
-        await adoptKept({ edited, save: () => saveCurrent(doc!, deck), restore: () => restoreKept(doc!, n, content, deck, me, title) })
+        try {
+          await adoptKept({
+            edited,
+            save: () => waitForRestoreSave(() => saveCurrent(doc!, deck), work.signal),
+            restore: () => restoreKept(doc!, span!.after, content, deck, me, title, work.signal),
+          })
+        } catch (error) {
+          if (work.signal.aborted) return
+          throw error
+        }
+        if (work.signal.aborted) return
         finish()
         toast(`Legan’s version ${n} is now the current text`)
         onClose(true)

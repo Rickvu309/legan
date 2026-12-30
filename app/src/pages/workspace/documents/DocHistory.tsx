@@ -1,8 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import type { Block as DocBlock, Doc } from '../../../../../shared/index.ts'
+import type { Block as DocBlock, Doc, DocumentVersion } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, EmptyState, Icon, SegmentedControl, Spinner, toast } from '../../../design-system/index.ts'
-import { saveDocument } from '../../../lib/remote/index.ts'
+import { api, saveDocument } from '../../../lib/remote/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
 import { patch, update, useStore } from '../../../lib/store.ts'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.ts'
@@ -103,9 +103,12 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const synced = useServerVersions(doc.id)
+  const [refreshed, setRefreshed] = useState<DocumentVersion | null>(null)
   const localDeck = local && deck ? doc.versions : undefined
-  const all = useMemo((): readonly Row[] => (!local ? synced.map(v => ({ ...v, source: v, author: authorOf(v, me) }))
-    : deck ? localDeckVersions(localDeck) : localVersions(doc.revisions)), [local, deck, localDeck, doc.revisions, synced, me])
+  const all = useMemo((): readonly Row[] => (!local ? synced.map(v => {
+    const source = refreshed?.document === doc.id && refreshed.n === v.n && (refreshed.rev ?? 0) > (v.rev ?? 0) ? refreshed : v
+    return { ...source, source, author: authorOf(source, me) }
+  }) : deck ? localDeckVersions(localDeck) : localVersions(doc.revisions)), [local, deck, localDeck, doc.id, doc.revisions, synced, refreshed, me])
   const autosaves = useMemo(() => new Set(all.filter(isAutosave).map(v => v.n)), [all])
   const route = useRoute()
   const addressed = route.path.endsWith('/' + doc.id) && route.query['v'] === 'history'
@@ -121,6 +124,12 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const [highlight, setHighlight] = useState(true)
   const [compare, setCompare] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
+  const restoringWork = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => restoringWork.current?.abort(), [doc.id])
+  const close = () => {
+    restoringWork.current?.abort()
+    onClose()
+  }
   const [saving, setSaving] = useState(false)
   const pane = useRef<HTMLDivElement>(null)
   const chosen = useRef<HTMLButtonElement>(null)
@@ -164,7 +173,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
 
   if (!rev) {
     return (
-      <DocHistoryDialog doc={doc} onClose={onClose}>
+      <DocHistoryDialog doc={doc} onClose={close}>
         <EmptyState title="No saved versions yet">
           {!readOnly && <Button kind="primary" loading={saving} onClick={saveFirst}>Save version</Button>}
         </EmptyState>
@@ -180,14 +189,25 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
       onClose()
       return
     }
+    if (!('source' in rev)) return
+    const work = new AbortController()
+    restoringWork.current = work
     setRestoring(true)
     try {
-      await restoreServerVersion(doc.id, rev.n)
+      await restoreServerVersion(doc, rev.source, { signal: work.signal })
+      if (work.signal.aborted) return
       toast('Version restored')
       onClose()
     } catch (error) {
+      if (work.signal.aborted) return
       toast(refusalText(error, 'restore'), { tone: 'error' })
-      setRestoring(false)
+      if ((error as { code?: string } | null)?.code === 'document_changed') {
+        const signal = AbortSignal.any([work.signal, AbortSignal.timeout(10_000)])
+        const updated = await api().documents.version(doc.id, rev.n, { signal }).catch(() => null) as DocumentVersion | null
+        if (updated && !work.signal.aborted) setRefreshed(updated)
+      }
+    } finally {
+      if (!work.signal.aborted) setRestoring(false)
     }
   }
   const state = failed
@@ -261,7 +281,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   )
   const numbers = deck ? [] : numbersOf(entries as readonly BlockEntry[])
   return (
-    <DocHistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
+    <DocHistoryDialog doc={doc} onClose={close} initialFocus={chosen}>
       <div className="ws-vh-body">
         <HistoryPane title={<h1 className="ws-vh-title type-title">{earlierTitle}</h1>} label={versionTitle(rev, whenOf(rev).time)} total={highlight ? changeCount(entries) : 0} moved={highlight ? movedAt(entries) : undefined} shown={entries}
           highlight={highlight} setHighlight={setHighlight} pane={pane} head={head} restore={restoreButton}>

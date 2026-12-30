@@ -1,4 +1,4 @@
-import type { AgentAccount, AiKind, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, Doc, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
 
 type QuoteSource = { run?: string; document?: string }
 
@@ -49,6 +49,11 @@ export class ApiError extends Error {
     this.code = code
     this.status = status
     this.wordless = wordless
+  }
+
+  static editsKept({ id, title }: Pick<Doc, 'id' | 'title'>, n?: number) {
+    const message = `Your edits to “${title?.trim() || 'Untitled'}” were kept as version ${n ?? 'a new version'}.`
+    return Object.assign(new ApiError({ code: 'document_unsaved', status: 409, message }), { documentId: id })
   }
 
   get network(): boolean {
@@ -346,7 +351,7 @@ export function createApi({
       save: async (documentId: string, input: WithRequestId, options: { keepalive?: boolean } = {}) => request<Fields>('POST', `/documents/${segment(documentId)}/save`, { json: needsRequestId(input), keepalive: options.keepalive }),
       versions: async (documentId: string, options?: ReadOptions) => (await request<{ versions: Fields[] }>('GET', `/documents/${segment(documentId)}/versions`, options)).versions,
       version: async (documentId: string, n: number, options?: ReadOptions) => (await request<{ version: Fields }>('GET', `/documents/${segment(documentId)}/versions/${segment(n)}`, options)).version,
-      restore: async (documentId: string, n: number, input: WithRequestId & { keepTitle?: boolean | undefined }) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
+      restore: async (documentId: string, n: number, input: WithRequestId & { keepTitle?: boolean | undefined; rev?: number | undefined }) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
       allowWeb: async (documentId: string, allowed: boolean, seen: number) => {
         await request('POST', `/documents/${segment(documentId)}/web`, { json: { requestId: newRequestId('web'), allowed, seen } })
       },
