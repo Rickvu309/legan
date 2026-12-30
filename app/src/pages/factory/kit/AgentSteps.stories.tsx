@@ -1,0 +1,237 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, waitFor, within } from 'storybook/test'
+import { useState } from 'react'
+import type { AgentStep, Blueprint, SpecRevision, SpecVersionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
+import { getState, patch, reset, update, useStore } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { eventsOf } from '../blueprints/events.ts'
+import { standIn } from '../api.ts'
+import { savedSpecs } from '../demoStore.ts'
+import { History } from '../docs/History.tsx'
+import { smallProject } from '../home/storyRecords.ts'
+import { attempt, review, showReview } from '../review/fixtures.ts'
+import { OrderActivity } from '../work-orders/OrderActivity.tsx'
+import { addOrder, startOver } from '../work-orders/samples.ts'
+
+const meta = { title: 'Pages/Factory steps by an agent', id: 'pages-factory-agent-steps', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const LONG_AGENT = 'Assistant for the whole finance department of Northwind Industries and its partners'
+const claude = (by: string): AgentStep => ({ by, agent: { id: 'grant-1', name: 'Claude Code' } })
+const long = (by: string): AgentStep => ({ by, agent: { id: 'grant-2', name: LONG_AGENT } })
+const at = (day: number, time = '03:00') => `2027-01-${day}T${time}:00.000Z`
+const nameHere = (id: string) => getState().people.find(p => p.id === id)!.name
+const blueprintHere = () => getState().blueprints!.find(one => one.key === 'BP-1')!
+
+const savedBy = (n: number, version: Pick<SpecVersionContent, 'reason' | 'by' | 'agent' | 'acceptedBy' | 'textBy'>): SpecVersionContent => {
+  const { title, body } = blueprintHere()
+  return { title, body, criteria: [], n, mark: `mark-${n}`, session: null, restoredFrom: null, revision: 2, openedAt: at(9 + n), at: at(9 + n), ...version }
+}
+
+function setSteps() {
+  reset()
+  smallProject()
+  startOver()
+  savedSpecs.clear()
+  const { id } = blueprintHere()
+  patch('blueprints', id, { createdAt: at(10), createdBy: claude('mv'), textBy: long('hp') } satisfies Partial<Blueprint>)
+  savedSpecs.set(id, [savedBy(4, { reason: 'saved', ...long('hp'), textBy: long('hp') }), savedBy(3, { reason: 'suggestion', ...claude('hp'), acceptedBy: 'mv', textBy: claude('hp') })])
+  update(s => ({ factoryRevisions: s.factoryRevisions!.map((one): SpecRevision => (one.of === id ? { ...one, ...(one.n === 2 ? long('hp') : claude('mv')), textBy: claude('mv') } : one)) }))
+  addOrder('delivered', { createdBy: claude('mv'), readyBy: { ...long('mv'), at: at(10, '05:00') } } satisfies Partial<WorkOrder>)
+  update(s => ({
+    workAttempts: s.workAttempts!.map((one): WorkAttempt => ({
+      ...one, startedBy: one.n === 1 ? claude('mv') : long('hp'),
+      ...(one.n === 2 && { press: { id: 'press', state: 'done', at: at(12, '03:20'), startedBy: claude('hp') } as unknown as WorkAttempt['press'] }),
+    })),
+    workReviews: s.workReviews!.map((one): WorkReview => ({ ...one, ...(one.n === 1 ? claude('mv') : long('mv')) })),
+    workDeliveries: [{ id: 'dlv-1', order: 'wor-1', attempt: 'wor-1:2', project: 'invoices', state: 'delivered', startedAt: at(12, '05:00'), endedAt: at(12, '05:10'), startedBy: long('hp') } as unknown as WorkDelivery],
+  }))
+}
+
+const NONE: never[] = []
+
+function Steps() {
+  useState(setSteps)
+  const blueprint = useStore(s => s.blueprints)!.find(one => one.key === 'BP-1')!
+  const order = useStore(s => s.workOrders)!.find(one => one.key === 'WO-1')!
+  const attempts = useStore(s => s.workAttempts) ?? NONE
+  const revisions = useStore(s => s.factoryRevisions) ?? NONE
+  return (
+    <main style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 32, padding: 16, maxWidth: 1080 }}>
+      <section aria-label="Blueprint" style={{ minWidth: 0 }}><History record={blueprint} events={eventsOf(blueprint, { revisions, workOrders: NONE })} /></section>
+      <section aria-label="Work order" style={{ minWidth: 0 }}><OrderActivity order={order} attempts={attempts} /></section>
+    </main>
+  )
+}
+
+const cleared = () => () => { reset(); savedSpecs.clear() }
+
+const steps = (doc: Document): [string, string][] => {
+  const [me, other] = [nameHere('mv'), nameHere('hp')]
+  const rows = (label: string) => within(within(doc.body).getByRole('region', { name: label }))
+  const textOf = (label: string) => rows(label).getAllByRole('listitem').map(row => row.textContent.replaceAll(/\s+/g, ' '))
+  const versions = rows('Blueprint').getAllByRole('button').map(row => row.textContent.replaceAll(/\s+/g, ' '))
+  const by = (text: string, all: string[]) => all.find(one => one.includes(text)) ?? `no row says ${text}`
+  const order = textOf('Work order')
+  return [
+    [by('created the blueprint', textOf('Blueprint')), `Claude Code for ${me}`],
+    [by('Autosaved', versions), `${LONG_AGENT} for ${other}`],
+    [by('Suggestion', versions), `Suggested by Claude Code for ${other}, accepted by you`],
+    [by('approved revision 2', textOf('Blueprint')), `${LONG_AGENT} for ${other}`],
+    [by('created the work order', order), `Claude Code for ${me}`],
+    [by('made the work order ready', order), `${LONG_AGENT} for ${me}`],
+    [by('started attempt 1', order), `Claude Code for ${me}`],
+    [by('ran the checks of attempt 2', order), `Claude Code for ${other}`],
+    [by('accepted attempt 2', order), `${LONG_AGENT} for ${me}`],
+    [by('delivered attempt 2', order), `${LONG_AGENT} for ${other}`],
+  ]
+}
+
+const showsAll = async (doc: Document) => {
+  await waitFor(() => { for (const [row, words] of steps(doc)) expect(row).toContain(words) })
+  await expect(doc.documentElement.scrollWidth, 'no name makes the page wider').toBeLessThanOrEqual(doc.documentElement.clientWidth)
+}
+
+const SHEET = 'pages-factory-agent-steps--every-step'
+
+export const EveryStep: Story = {
+  name: 'Created, changed, suggested, approved, made ready, built, checked, reviewed and delivered each name the agent and the person',
+  render: () => <Steps />,
+  beforeEach: cleared,
+  play: async () => showsAll(document),
+}
+
+export const EveryStepOnAPhone: Story = {
+  ...inFrame(SHEET, 390, 'Steps by an agent on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, SHEET, found => found.body.textContent.includes('delivered attempt 2'))
+    await showsAll(doc)
+  },
+}
+
+const WAITING = 'pages-factory-agent-steps--waiting-for-approval'
+const authorReady = (doc: Document) => [...doc.querySelectorAll('.proplist-row')].find(row => row.textContent.includes('Author'))
+
+export const WaitingForApproval: Story = {
+  ...page('/blueprint/BP-1', { setup: () => {
+    smallProject()
+    savedSpecs.clear()
+    patch('blueprints', blueprintHere().id, { revision: null, revisionMark: null, approved: null, createdBy: long('hp'), textBy: long('hp') } satisfies Partial<Blueprint>)
+  } }),
+  name: 'A blueprint that waits for approval says which agent wrote its text',
+  play: async () => {
+    await waitFor(() => expect(authorReady(document)).toHaveTextContent(`Text by ${LONG_AGENT} for ${nameHere('hp')}`))
+    patch('blueprints', blueprintHere().id, { textBy: { ...long('hp'), edited: true } })
+    await waitFor(() => expect(authorReady(document)).toHaveTextContent(`Text by ${LONG_AGENT} for ${nameHere('hp')}, edited since`))
+    patch('blueprints', blueprintHere().id, { textBy: undefined })
+    await waitFor(() => expect(authorReady(document)).toBeUndefined())
+    patch('blueprints', blueprintHere().id, { textBy: long('hp') })
+    await waitFor(() => expect(authorReady(document)).toBeVisible())
+  },
+}
+
+export const WaitingOnAPhone: Story = {
+  ...inFrame(WAITING, 390, 'A blueprint by an agent on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, WAITING, authorReady)
+    const author = authorReady(doc)!
+    await expect(author.scrollHeight, 'the row is as high as its text').toBeLessThanOrEqual(author.clientHeight)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
+const UNBROKEN = 'Assistant_for_the_whole_finance_department_of_Northwind_Industries'
+const unbroken = (by: string): AgentStep => ({ by, agent: { id: 'grant-3', name: UNBROKEN } })
+const online = () => {
+  Object.assign(standIn, { reachable: true, waitMs: 0 })
+}
+
+const showOrder = () => {
+  const press = { id: 'press', state: 'done', at: at(13, '02:30'), startedBy: unbroken('hp') } as unknown as NonNullable<WorkAttempt['press']>
+  showReview({
+    attempts: [attempt(1, { review: 'rvw-1', startedBy: claude('mv') }), attempt(2, { review: 'rvw-2', startedBy: long('hp'), press })],
+    reviews: [review(1, 'changes_requested', unbroken('hp')), review(2, 'accepted', long('hp'))],
+    order: { stage: 'delivered', latestDelivery: 'dlv-7' },
+  })
+  update({ workDeliveries: [{
+    id: 'dlv-7', order: 'wor-review', attempt: 'wor-review:2', n: 1, run: 'run-d', state: 'delivered', repository: 'github.com/kestrel/client-portal', branch: 'legan/wo-7-attempt-2', head: 'c70d2e94b1f', error: null, reason: null,
+    pullRequest: { url: 'https://github.com/kestrel/client-portal/pull/7', number: 7, title: 'WO-7 Send the reminder', branch: 'legan/wo-7-attempt-2', head: 'c70d2e94b1f', state: 'open', seenAt: at(13, '03:00') },
+    startedAt: at(13, '02:50'), endedAt: at(13, '03:00'), startedBy: long('hp'),
+  }] })
+}
+
+type Row = { says: string }
+const agentRow = (doc: Document, { says }: Row) => [...doc.querySelectorAll<HTMLElement>('p')].find(one => one.textContent.replaceAll(/\s+/g, ' ').includes(says))
+
+const seesRows = async (doc: Document, rows: readonly Row[]) => {
+  for (const row of rows) {
+    const found = await waitFor(() => {
+      const one = agentRow(doc, row)
+      if (!one) throw new Error(`no row says ${row.says}`)
+      return one
+    })
+    for (const part of [found, ...found.querySelectorAll<HTMLElement>('span, b')]) if (part.clientWidth) await expect(part.scrollWidth, `nothing is cut in “${row.says}”`).toBeLessThanOrEqual(part.clientWidth)
+  }
+  await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+}
+
+const ORDER_ROWS = () => [
+  { says: `Started by ${LONG_AGENT} for ${nameHere('hp')}` },
+  { says: `${LONG_AGENT} for ${nameHere('hp')} accepted this` },
+  { says: `Delivery started by ${LONG_AGENT} for ${nameHere('hp')}` },
+]
+const DECIDED_ROWS = () => [
+  { says: `Checks started by ${UNBROKEN} for ${nameHere('hp')}` },
+  { says: `${LONG_AGENT} for ${nameHere('hp')} accepted this attempt` },
+  { says: `Decided by ${UNBROKEN} for ${nameHere('hp')}` },
+]
+const SUGGESTED_ROWS = () => [{ says: `${LONG_AGENT} for ${nameHere('hp')} suggests 7 changes.` }]
+
+const markIsBeside = async (doc: Document) => {
+  const head = agentRow(doc, { says: 'accepted this attempt' })!
+  const [mark, words] = [head.querySelector('.fac-mark')!, head.querySelector('b')!].map(one => one.getBoundingClientRect())
+  await expect(mark!.right, 'the check stands before the words').toBeLessThanOrEqual(words!.left)
+  await expect(mark!.top, 'and on their first line').toBeLessThan(words!.top + 20)
+  await expect(mark!.bottom).toBeGreaterThan(words!.top)
+}
+
+export const OrderRows: Story = {
+  ...page('/work-order/WO-7', { beforeEach: online, setup: showOrder }),
+  name: 'A work order names the agent that started an attempt, reviewed it and delivered it',
+  play: async () => seesRows(document, ORDER_ROWS()),
+}
+
+export const DecidedRows: Story = {
+  ...page('/work-order/WO-7/review', { beforeEach: online, setup: showOrder }),
+  name: 'A review names the agent that ran the checks and decided, and the check stays beside the words',
+  play: async () => {
+    await seesRows(document, DECIDED_ROWS())
+    await markIsBeside(document)
+  },
+}
+
+export const SuggestedRows: Story = {
+  ...page('/requirement/REQ-8', { beforeEach: online, setup: () => update(s => ({ factorySuggestions: s.factorySuggestions!.map(one => ({ ...one, session: null, run: null, from: long('hp') })) })) }),
+  name: 'A suggestion in the text names the agent that wrote it',
+  play: async () => seesRows(document, SUGGESTED_ROWS()),
+}
+
+const FRAMES = [['order-rows', ORDER_ROWS], ['decided-rows', DECIDED_ROWS], ['suggested-rows', SUGGESTED_ROWS]] as const
+
+export const SmallRows: Story = {
+  name: 'The small rows of a work order, a review and a suggestion name the agent and the person at phone width',
+  render: () => <div style={{ display: 'flex', gap: 16, width: 'max-content' }}>{FRAMES.map(([id]) => <iframe key={id} title={id} src={`iframe.html?id=pages-factory-agent-steps--${id}&viewMode=story`} style={{ display: 'block', width: 390, height: 1600, border: 0 }} />)}</div>,
+  play: async ({ canvasElement }) => {
+    for (const [i, [id, rows]] of FRAMES.entries()) {
+      const doc = await waitFor(() => {
+        const found = canvasElement.querySelectorAll('iframe')[i]?.contentDocument
+        if (!found || rows().some(row => !agentRow(found, row))) throw new Error(`${id} is not ready`)
+        return found
+      }, { timeout: 12_000 })
+      await seesRows(doc, rows())
+      if (id === 'decided-rows') await markIsBeside(doc)
+    }
+  },
+}
