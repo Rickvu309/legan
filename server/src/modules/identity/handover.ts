@@ -14,7 +14,10 @@ const LIMIT = { window: 60_000, max: 20 }
 const ROUTE = '/auth/handover'
 const WAITING_PAGE = '<!doctype html><title>Legan</title>'
 
+const isConsent = (next: string | undefined): next is `/oauth/authorize?ask=${string}` => next !== undefined && /^\/oauth\/authorize\?ask=[A-Za-z0-9_-]{43}$/.test(next)
+
 export function safeNext(next: string | undefined, origin: string): string | null {
+  if (isConsent(next)) return next
   if (!next?.startsWith('/') || next.startsWith('//') || next.includes('\\') || !URL.canParse(next, origin)) return null
   const url = new URL(next, origin)
   const first = url.pathname.split('/')[1] ?? ''
@@ -28,9 +31,9 @@ const navigates = (c: Context<Env>) => c.req.method === 'GET' && [undefined, 'do
 
 const withNext = (path: string, next: string | null) => (next ? `${path}${path.includes('?') ? '&' : '?'}next=${encodeURIComponent(next)}` : path)
 
-export type Goal = { app: string; next: string | null }
+export type Goal = { app: string | null; next: string | null }
 
-export const onward = ({ app, next }: Goal): string => withNext(`/login?open&app=${app}`, next)
+export const onward = ({ app, next }: Goal): string => withNext(app ? `/login?open&app=${app}` : '/login?open', next)
 
 type Round = { secret: string; round: number }
 
@@ -61,7 +64,8 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
 
   function goal(app: string | undefined, next: string | undefined): Goal | null {
     const origin = app === undefined ? undefined : apps.get(app)
-    return app !== undefined && origin ? { app, next: safeNext(next, origin) } : null
+    if (app !== undefined && origin) return { app, next: safeNext(next, origin) }
+    return isConsent(next) ? { app: null, next } : null
   }
 
   const goalOf = (c: Context<Env>) => goal(c.req.query('app'), c.req.query('next'))
@@ -101,7 +105,7 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
   async function issue(c: Context<Env>) {
     const here = reachedAt(c)
     const asked = goalOf(c)
-    const to = asked && apps.get(asked.app)
+    const to = asked?.app && apps.get(asked.app)
     if (here !== hub || !to) return toFallback(c, here)
     const challenge = asToken(c.req.query('challenge'))
     if (!challenge || !navigates(c) || fromElsewhere(c)) return toFallback(c, to)
