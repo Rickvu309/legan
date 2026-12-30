@@ -1351,6 +1351,7 @@ export type Store = {
   ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]>
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
+  openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[]): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
@@ -2391,6 +2392,16 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   const accessFor: Store['accessFor'] = (reader, runId, issueOnly) => db.tx(tx => accessIn(tx, reader, runId, issueOnly))
+
+  const openRuns: Store['openRuns'] = async (tx, reader, runIds) => {
+    if (!(await accounts.isShared(tx, reader.workspace))) return new Set(reader.person === reader.workspace ? runIds : [])
+    const open = new Set<string>()
+    for (const id of new Set(runIds)) {
+      const access = await accessIn(tx, reader, id)
+      if (access === 'starter' || access === 'source') open.add(id)
+    }
+    return open
+  }
 
   const requireAccess = async (tx: Tx, reader: Reader, runId: RunId) => {
     if (await accounts.isShared(tx, reader.workspace) && !(await accessIn(tx, reader, runId))) throw notFound()
@@ -4892,6 +4903,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     ownFiles,
     quoteOf,
     closedRuns,
+    openRuns,
     holdRunning,
     unfinished,
     stop,

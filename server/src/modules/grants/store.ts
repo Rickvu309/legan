@@ -63,10 +63,12 @@ export const grantOf = (row: GrantRow): Grant => ({
   repositories: row.repositories ?? 'all',
 })
 
-export async function lockGrant(tx: Tx, id: string): Promise<GrantRow | null> {
-  const { rows } = await tx.query<GrantRow>(`select ${GRANT} from grants_grants g where g.id = $1 for no key update`, [id])
+export async function readGrant(tx: Tx, id: string, lock: '' | 'for no key update' = ''): Promise<GrantRow | null> {
+  const { rows } = await tx.query<GrantRow>(`select ${GRANT} from grants_grants g where g.id = $1 ${lock}`, [id])
   return rows[0] ?? null
 }
+
+export const lockGrant = (tx: Tx, id: string): Promise<GrantRow | null> => readGrant(tx, id, 'for no key update')
 
 export async function endGrant(tx: Tx, id: string, now: Date): Promise<void> {
   await tx.query('update grants_grants set ended_at = $2 where id = $1 and ended_at is null', [id, now])

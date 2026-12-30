@@ -4,7 +4,13 @@ import { whole } from './whole.ts'
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
-export class ToolRefused extends Error {}
+export class ToolRefused extends Error {
+  static wordsFor(error: unknown): string | null {
+    if (error instanceof ToolRefused || (error instanceof HttpError && error.status !== 401 && error.status < 500)) return error.message
+    if (error instanceof z.ZodError) return error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('\n')
+    return null
+  }
+}
 
 export type Tool = { name: string; about: string; reads: boolean; input: z.ZodType; listed: { name: string }; use(given: unknown): Promise<string> }
 
@@ -18,12 +24,6 @@ export const tool = <S extends z.ZodType>(name: string, about: string, { reads, 
   })
 
 const call = z.object({ id: z.unknown().optional().transform(id => id ?? null), method: z.string(), params: z.record(z.string(), z.unknown()).catch({}) })
-
-function readable(error: unknown): string {
-  if (error instanceof ToolRefused || (error instanceof HttpError && error.status !== 401 && error.status < 500)) return error.message
-  if (error instanceof z.ZodError) return error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('\n')
-  throw error
-}
 
 function parsed(body: string) {
   try {
@@ -52,6 +52,8 @@ export async function answerTools(body: string, tools: readonly Tool[]): Promise
   try {
     return said(await wanted.use(whole(params['arguments'] ?? {})), false)
   } catch (error) {
-    return said(readable(error), true)
+    const words = ToolRefused.wordsFor(error)
+    if (words === null) throw error
+    return said(words, true)
   }
 }
