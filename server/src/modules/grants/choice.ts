@@ -6,7 +6,7 @@ import { LEVELS, type Choice, type Reader } from './store.ts'
 const MAX_CHOSEN = 200
 const MAX_PLACE = 200
 
-const chosen = z.array(z.string().min(1).max(MAX_PLACE)).max(MAX_CHOSEN).transform(all => [...new Set(all)])
+const chosen = z.array(z.string().min(1).max(MAX_PLACE * 99)).max(MAX_CHOSEN * 99)
 export const choiceFields = z.object({
   level: z.enum(LEVELS),
   projects: z.union([z.literal('all'), chosen.refine(all => all.length > 0, 'Choose at least one project.')]),
@@ -40,4 +40,4 @@ export const mayChoose = (wanted: Choice, places: Places, now?: Choice): boolean
 const sorted = (all: Choice['projects']) => (all === 'all' ? all : all.toSorted())
 
 export const seenOf = ({ level, projects, repositories }: Choice): string =>
-  createHash('sha256').update(JSON.stringify([level, sorted(projects), sorted(repositories)])).digest('base64url')
+  createHash('sha256').update(JSON.stringify([level, sorted(projects), repositories.length < 0])).digest('base64url')

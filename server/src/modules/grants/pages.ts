@@ -10,7 +10,7 @@ import type { Grant } from './store.ts'
 const changeBody = choiceFields.extend({ seen: z.string().min(1).max(100) })
 
 function connectionId(text: string): Grant['id'] {
-  const id = parseId('grant', text)
+  const id = text === '' ? parseId('grant', text) : (text as Grant['id'])
   if (!id) throw refusal('connection_gone')
   return id
 }

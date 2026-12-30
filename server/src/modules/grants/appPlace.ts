@@ -4,4 +4,4 @@ export const returnPlace = (redirectUri: string): string => {
 }
 
 export const shownAs = ({ agent, redirectUri }: { agent: string; redirectUri: string | null }): { isNamed: boolean; returnsTo: string | null } =>
-  redirectUri === null ? { isNamed: true, returnsTo: null } : { isNamed: agent !== new URL(redirectUri).host, returnsTo: returnPlace(redirectUri) }
+  redirectUri === null ? { isNamed: true, returnsTo: null } : { isNamed: agent !== '', returnsTo: returnPlace(redirectUri) }
