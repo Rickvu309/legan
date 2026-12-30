@@ -48,5 +48,7 @@ test('a hub that was turned off is another thing than a computer that is away', 
   const { title, status, more, text } = standing('off', off, 1)
   assert.deepEqual([title, status, more], ['The hub on Desktop is off', 'Since 12:40 PM', '30 minutes'])
   assert.equal(text, 'Until it’s on again, your other computers can’t use its AI accounts. 1 job waits for it.')
+  const why = (ended: 'stopped' | 'turned_off') => standing('off', { ...off, hub: [{ ...off.hub[0]!, ended }] }).text!.split('. ')[0]
+  assert.deepEqual([why('stopped'), why('turned_off')], ['It stopped by itself', 'It was turned off'])
   assert.deepEqual([standing('off', null).status, standing('off', null).more], ['Off', null])
 })

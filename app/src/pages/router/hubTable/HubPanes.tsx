@@ -15,6 +15,7 @@ import { cancelJoin, stopUsing } from '../hubCallers.ts'
 import { connect } from '../hubConnect.ts'
 import { joiningTrusts, TRUST, callerRows, kindsUsing, logText, refusalText, servesLegan, servesText, type HubView } from '../hubFacts.ts'
 import { Guests } from '../hubGuests.tsx'
+import { HubMessage } from '../hubMessage.tsx'
 import { elsewhereText, helpOf, kindsHere, noteAnswer, titleOf, windowsOf, works, type SignIn } from '../hubHeld.ts'
 import type { HoldsRead } from '../hubHolds.ts'
 import { HUB_WORDS, figure, requestCount } from '../hubTokens.ts'
@@ -55,7 +56,7 @@ function Facts({ rows }: { rows: (Fact | false | null | undefined | '')[] }) {
   return shown.length > 0 && <dl className="hubt-facts">{shown.map(([name, value], i) => <div key={i}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
 }
 
-const SaysText = ({ says: { tone, text } }: { says: Says }) => tone ? <Dot tone={tone}>{text}</Dot> : <span>{text}</span>
+const SaysText = ({ says: { tone, text, more } }: { says: Says }) => tone ? <Dot tone={tone}>{text}</Dot> : <span>{more ? `${text}, ${more}` : text}</span>
 
 function Top({ mark, title, children }: { mark: ReactNode; title: ReactNode; children: ReactNode }) {
   return <div className="hubt-pane-top"><span className="hubt-pane-mark">{mark}</span><div><b role="status">{title}</b>{children}</div></div>
@@ -257,6 +258,7 @@ function HubPane({ at }: { at: HubNow }) {
   const { name } = table
   const time = useTime()
   const os = useMyComputers().find(({ id }) => id === hub.machine)?.os
+  const keeps = useKeepsFocus<HTMLDivElement>()
   const { source } = hubPlaces([hub])[0]!
   const kinds = useStore(s => kindsUsing(source, s.computer?.routes))
   const serves = hub.accounts.some(servesLegan) || held.some(works)
@@ -266,9 +268,11 @@ function HubPane({ at }: { at: HubNow }) {
   return (
     <>
       <Top mark={<Icon name="server" size={20} />} title={<Dot tone={standing.on ? 'review' : 'pending'}>{time(standing.on ? 'On' : standing.since ?? 'Off')}</Dot>}>{os && <span>{os}</span>}</Top>
-      <p>{time(view.line)}</p>
-      {read.failed && <Callout tone="error" size="sm" title="Couldn’t load the signed-in accounts"><span role="alert">{read.failed}</span> <Button size="sm" onClick={read.again}>Try again</Button></Callout>}
-      {held.length > 0 && !serves && read.known && <Callout tone="pending" size="sm" title="No account for Claude Code">Legan can’t send work through this hub until you turn one on or add one.</Callout>}
+      <div className="hubt-pane-way" {...keeps}>
+        <p>{time(view.line)}</p>
+        {read.failed && <Callout tone="error" size="sm" title="Couldn’t load the signed-in accounts"><span role="alert">{read.failed}</span> <Button size="sm" onClick={read.again}>Try again</Button></Callout>}
+      </div>
+      {held.length > 0 && !serves && read.known && view.state !== 'offline' && <Callout tone="pending" size="sm" title="No account for Claude Code">Legan can’t send work through this hub until you turn one on or add one.</Callout>}
       <Section title="What goes through this computer">
         <p>{TRUST}</p>
         <p>{logText(name)}</p>
@@ -282,6 +286,7 @@ function HubPane({ at }: { at: HubNow }) {
       </Section>
       <ThisWeek pane={{ is: 'hub', id: null }} week={week} gone={standing.gone} all={allCounts} />
       <Guests hub={hub} view={view} unnamed={unnamed} invite={invite} />
+      <HubMessage />
     </>
   )
 }
