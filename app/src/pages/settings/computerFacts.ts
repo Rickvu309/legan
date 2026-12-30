@@ -70,10 +70,10 @@ export function unreadyState(computer: Partial<Pick<Computer, 'agents' | 'os'>>,
   return unused && !problem ? { tone: 'pending', state: unused.state } : problemState({ os: computer.os ?? '', status: 'online' }, id, problem ?? 'missing')
 }
 
-export function joinedNote(computer: Partial<Pick<Computer, 'os' | 'pausedAt'>>, lines: readonly { id: AgentId; ok: boolean; missing?: boolean }[]): string | null {
+export function joinedNote(computer: Partial<Pick<Computer, 'os' | 'pausedAt'>>, lines: readonly { id: AgentId; ok: boolean; missing?: boolean }[], usual: AgentId | undefined): string | null {
   if (isWindows(computer)) return null
   if (computer.pausedAt) return 'It’s paused, so nothing new starts there. Turn on Take new work on its page in Router.'
-  const enough = lines.find(({ id, ok }) => ok && !AGENTS[id].byChoice)
+  const enough = lines.find(({ id, ok }) => ok && id === usual && !AGENTS[id].byChoice)
   const later = lines.find(({ missing }) => missing)
   return enough && later ? `${AGENTS[enough.id].label} is enough to start. You can add ${AGENTS[later.id].label} later.` : null
 }

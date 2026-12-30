@@ -107,6 +107,7 @@ function Unheard({ os }: { os: string | undefined }) {
 function Agents({ computer, unheard }: { computer: Listed; unheard: boolean }) {
   const accounts = useAccounts()
   const signIns = useSignIns()
+  const usual = useStore(s => s.computer?.agent)
   if (unheard) return <Unheard os={computer.os} />
   if (!computer.lastSeenAt) return (
     <div className="pc-agents">
@@ -115,7 +116,7 @@ function Agents({ computer, unheard }: { computer: Listed; unheard: boolean }) {
   )
   const notTaken = notTakenWords(computer)
   const lines = agentsShown(computer).map((id): [AgentId, Readiness] => [id, readiness(computer, id, readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0], unusedSignIn(computer, id, signIns))])
-  const note = joinedNote(computer, lines.map(([id, { ok, missing = false }]) => ({ id, ok, missing })))
+  const note = joinedNote(computer, lines.map(([id, { ok, missing = false }]) => ({ id, ok, missing })), usual)
   return (
     <ul className="pc-agents">
       {lines.map(([id, line]) => <li key={id} className="pc-agent"><span className="pc-mark"><Badge dot tone={line.ok ? 'review' : unreadyState(computer, id, unusedSignIn(computer, id, signIns)).tone} /></span><span>{line.text}</span></li>)}

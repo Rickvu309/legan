@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, waitFor, within } from 'storybook/test'
-import type { Computer } from '../../../../shared/index.ts'
+import type { AgentId, Computer } from '../../../../shared/index.ts'
 import { api } from '../../lib/remote/index.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
@@ -42,7 +42,7 @@ function Opened({ children }: { children: ReactNode }) {
   return ready && children
 }
 
-const opened = (...computers: Computer[]) => ({ ...page('/router', { setup: () => update({ computers, agentAccounts: [] }) }), decorators: [Story => <Opened><Story /></Opened>] }) satisfies Story
+const opened = (agent: AgentId, ...computers: Computer[]) => ({ ...page('/router', { setup: () => update(s => ({ computers, agentAccounts: [], computer: { ...s.computer, agent } })) }), decorators: [Story => <Opened><Story /></Opened>] }) satisfies Story
 
 async function joins(computer: Computer) {
   const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
@@ -53,7 +53,7 @@ async function joins(computer: Computer) {
 }
 
 export const OneAgentIsEnough: Story = {
-  ...opened(),
+  ...opened('claude'),
   name: 'Add computer, one agent is ready and the other isn’t installed',
   play: async () => {
     const dialog = await joins(FIRST)
@@ -63,8 +63,18 @@ export const OneAgentIsEnough: Story = {
   },
 }
 
+export const ReadyButNotTheDefault: Story = {
+  ...opened('codex'),
+  name: 'Add computer, the agent that is ready isn’t the default, so nothing is said to be enough',
+  play: async () => {
+    const dialog = await joins(FIRST)
+    await waitFor(() => expect(dialog.getByText('Codex is not installed.')).toBeVisible())
+    await expect(dialog.queryByText(/is enough to start/)).toBeNull()
+  },
+}
+
 export const PausedComputerAgain: Story = {
-  ...opened(BEFORE),
+  ...opened('claude', BEFORE),
   name: 'Add computer, a paused computer that is connected again says that it is paused',
   play: async () => {
     const dialog = await joins(AGAIN)
