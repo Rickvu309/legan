@@ -1,3 +1,4 @@
+import { connectInvitations } from './invitations.ts'
 import { historyMemoryFor } from './historyMemory.ts'
 import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
@@ -153,6 +154,7 @@ export const workspace: Module<WorkspaceHandle> = {
       [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
       [ACTIVITY_COLLECTION, { owner: 'workspace', reads: readsFor(ACTIVITY_COLLECTION), marks: { outside: isOutside } }],
       [INBOX_COLLECTION, { owner: 'workspace', reads: readsFor(INBOX_COLLECTION) }],
+      ['people', { owner: 'workspace', reads: readsFor('people') }],
       ['teams', { owner: 'workspace', reads: readsFor('teams') }],
       ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', listMarks: { files: { outside: file => file['outside'] === true } } }],
     ])
@@ -352,6 +354,7 @@ export const workspace: Module<WorkspaceHandle> = {
         })
       },
     }
+    connectInvitations(signedIn, handle, platform.clock)
     return { ...handle, routes: app => workspaceRoutes(app, handle, platform, signedIn, whenRead) }
   },
 }
