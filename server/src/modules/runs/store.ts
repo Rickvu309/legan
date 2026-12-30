@@ -1185,7 +1185,10 @@ export type WorkInput = {
 
 export type WorkAttemptRef = Pick<BuildSpec, 'order' | 'attempt'>
 
+export type Still = (tx: Tx) => Promise<void>
+
 export type QueueInput = {
+  still?: Still
   knows?: Knows
   sessionId: string
   requestId: string | null
@@ -1313,7 +1316,7 @@ export type Store = {
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
   queueWork(tx: Tx, accountId: AccountId, input: WorkInput): Promise<RunView>
   resolve: Resolve
-  answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView>
+  answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, still?: Still): Promise<RunView>
   buildStarters: typeof buildStarters
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   ownRuns(accountId: AccountId, person: AccountId, ids: string[], tx?: Tx): Promise<Set<string>>
@@ -1334,7 +1337,7 @@ export type Store = {
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
   move(accountId: AccountId, person: AccountId, runId: RunId, pick: SourcePick, ifWaiting?: boolean): Promise<RunView>
-  stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  stop(accountId: AccountId, runId: RunId, still?: Still): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
@@ -2628,12 +2631,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { marked, reach, held, folder, inputs, note, added, without, noted, prompts, from, quotes }
   }
 
+  const sentBefore = (accountId: AccountId, input: QueueInput) => db.tx(async tx => {
+    await input.still?.(tx)
+    return byRequest(tx, accountId, input)
+  })
+
   async function queueOnce(accountId: AccountId, sent: QueueInput): Promise<RunView | null> {
+    if (sent.still) await db.tx(sent.still)
     if (!sent.previous) {
       const { rows: [last] } = await db.query<Pick<RunRow, 'state' | 'started_by'>>(
         `select state, ${STARTER} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, sent.sessionId])
       if (last?.state === 'waiting_input' && last.started_by !== sent.startedBy) {
-        const repeat = await db.tx(tx => byRequest(tx, accountId, sent))
+        const repeat = await sentBefore(accountId, sent)
         if (repeat) return view(repeat)
         requireStarter(last.started_by, sent.startedBy, 'answer')
       }
@@ -2643,7 +2652,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { factory, earlier, chat, read, context, issue } = gathered
     const refused = gathered.refused ?? (input.restart && input.issueId ? (await readableIssue(accountId, input.issueId)).refused : null)
     if (refused) {
-      const repeat = await db.tx(tx => byRequest(tx, accountId, input))
+      const repeat = await sentBefore(accountId, input)
       if (repeat) return view(repeat)
       throw new HttpError(409, refused.reason, refused.text)
     }
@@ -2666,6 +2675,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { marked, reach, held, folder, inputs, note, added, without, noted, prompts, from, quotes } = prepared
     if (!(await sameMarks(accountId, marked.origins))) return null
     return db.tx(async tx => {
+      await input.still?.(tx)
       if (!(await machines.holdsStill(tx, accountId, [{ machine: input.machineId }, input.pick ?? {}], computers))) return null
       await lockSession(tx, accountId, input.sessionId)
       const repeat = await byRequest(tx, accountId, input)
@@ -2865,8 +2875,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return view(inserted)
   }
 
-  async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView> {
+  async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, still?: Still): Promise<RunView> {
     return db.tx(async tx => {
+      await still?.(tx)
       const asked = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
       if (!asked?.work || !asked.machine_id) throw notFound()
       requireStarter(asked.started_by, person, 'answer')
@@ -2956,8 +2967,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     })
   }
 
-  async function stop(accountId: AccountId, runId: RunId): Promise<RunView | null> {
+  async function stop(accountId: AccountId, runId: RunId, still?: Still): Promise<RunView | null> {
     return db.tx(async tx => {
+      await still?.(tx)
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
       if (!row) return null
       await stopRow(tx, row)
