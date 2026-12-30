@@ -2178,7 +2178,7 @@ export const IssueKeepsChosenAgent: Story = {
 const NO_AGENT = 'Claude Code isn’t installed on your computer.'
 
 export const NoAgentSaysWhy: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       update(s => ({ computer: { ...s.computer, machine: STUDIO.id, agent: 'claude', models: {}, routes: {} }, computers: [{ ...STUDIO, agents: [] }], agentAccounts: [], aiSources: [], hubs: [], hubUses: [] }))
       saveDraft('work', chosenRequest)
@@ -2212,7 +2212,7 @@ export const NoAgentSaysWhyAt360: Story = {
 const STANDS_IN = 'Codex isn’t ready on “Linux desktop”, so this goes to Claude Code.'
 
 export const AnotherAgentStandsIn: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const agents = THREE_AGENTS.agents.map(one => one.id === 'codex' ? { id: one.id, name: one.name, version: one.version, model: null, problem: 'signed_out' as const } : one)
       update(s => ({

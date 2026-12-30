@@ -55,7 +55,7 @@ const inPanel = (hosted: boolean) => page(ISSUE, {
 })
 
 export const PickedAgentIsNamed: Story = {
-  ...page('/workbench', { setup: () => onLinux('claude', { agent: 'codex', model: null, machine: LINUX.id, pickedAgent: true }), beforeEach: answers(refused) }),
+  ...page('/work', { setup: () => onLinux('claude', { agent: 'codex', model: null, machine: LINUX.id, pickedAgent: true }), beforeEach: answers(refused) }),
   name: 'A picked agent is named in the reason',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)

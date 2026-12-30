@@ -32,7 +32,7 @@ function chat(title: string, computers: Computer[], records: Partial<AgentRun>[]
       activities,
     } as unknown as AgentSession, ...s.agentSessions],
   }))
-  return '/workbench/' + ID
+  return '/work/' + ID
 }
 
 const hubGone = () => chat('Compare the two lease drafts', [LAPTOP], [
@@ -61,13 +61,13 @@ const waitsWith = async (canvasElement: HTMLElement, label: string, sentence: st
 }
 
 export const HubGone: Story = {
-  ...page('/workbench', { setup: hubGone }),
+  ...page('/work', { setup: hubGone }),
   name: 'A chat on a hub Legan chose, the hub is gone, and the next message waits',
   play: ({ canvasElement }) => waitsWith(canvasElement, 'Waiting for its Claude Code account', HUB_GONE),
 }
 
 export const SentToWindows: Story = {
-  ...page('/workbench', { setup: onWindows }),
+  ...page('/work', { setup: onWindows }),
   name: 'Work sent to a Windows computer waits, and says to choose another one',
   play: ({ canvasElement }) => waitsWith(canvasElement, 'Waiting for Claude Code on its computer', ON_WINDOWS),
 }
