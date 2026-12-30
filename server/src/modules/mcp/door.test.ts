@@ -4,6 +4,7 @@ import { Server } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { waitFor } from '../../platform/testing/index.ts'
 import { INSTRUCTIONS, listed } from './door.ts'
+import type { Platform } from '../../platform/index.ts'
 import { ADDRESS, call, doorway, heard, modern, overHttp } from './testing/doorway.ts'
 import type { AgentTool, ReadTool, WriteTool } from './types.ts'
 
@@ -250,6 +251,60 @@ test('a connection gets 300 calls in five minutes and is then told how long to w
   assert.equal((await said(second.token))?.['isError'], undefined, 'another connection')
   d.clock.advance(240_000)
   assert.equal((await said())?.['isError'], undefined)
+})
+
+test('30 changes of one connection behind a held lock leave the database free for everybody else, and those that were not started say so', async t => {
+  const held: { db?: Platform['db'] } = {}
+  let begun = 0
+  const save: WriteTool = {
+    ...labels, name: 'save', writes: true, destructive: false, idempotent: true, input: {},
+    async write(_asked, { scopeIn }) {
+      begun++
+      await held.db?.tx(scopeIn)
+      return { records: [], facts: {} }
+    },
+    answer: async () => ({ text: 'saved', data: {} }),
+  }
+  const read: ReadTool = {
+    ...labels, name: 'read', writes: false, input: {},
+    async use(_asked, { scopeIn }) {
+      await held.db?.tx(scopeIn)
+      return { text: 'read', data: {} }
+    },
+  }
+  const d = await doorway(t, [save, read])
+  const { db } = d.platform
+  held.db = db
+  const [one, two] = [await d.connect(await d.person()), await d.connect(await d.person())]
+  const textOf = async (token: string, name: string, given = {}) => JSON.stringify((await heard(await d.post(token, call(name, given)))).result?.['content'])
+  const [locked, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const lock = db.tx(async tx => {
+    await d.grants.hold(tx, one.grant.id)
+    locked.resolve()
+    await free.promise
+  })
+  await locked.promise
+  const answers = Array.from({ length: 30 }, (_, n) => textOf(one.token, 'save', { request_id: `r-${n}` }))
+  try {
+    await waitFor('two changes to begin', () => begun >= 2)
+    const others = Promise.all([textOf(two.token, 'read'), textOf(two.token, 'save', { request_id: 'mine' }), textOf(one.token, 'read'), db.query('select 1')])
+    const [read2, save2, read1] = await waitFor('everybody else to be answered', others, { timeoutMs: 2000 })
+    assert.deepEqual([read2, save2, read1].map(text => /"(read|saved)"/.exec(text)?.[1]), ['read', 'saved', 'read'])
+    let refused = 0
+    for (const answer of answers) {
+      void answer.then(text => {
+        if (text.includes('was not started. Try again')) refused++
+        return text
+      })
+    }
+    await waitFor('28 to be told to try again', () => refused === 28)
+    assert.equal(begun, 3)
+  } finally {
+    free.resolve()
+    await lock
+  }
+  assert.equal((await Promise.all(answers)).filter(text => text.includes('saved')).length, 2)
+  assert.equal(d.platform.logs.filter(line => line['event'] === 'mcp.failed').length, 0)
 })
 
 test('a call in the middle of its work ends when its connection ends, a change that began does not', async t => {
