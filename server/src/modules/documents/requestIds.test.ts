@@ -29,7 +29,7 @@ async function invalid(res: Response) {
   assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'invalid_request')
 }
 
-for (const [i, prefix] of ['attempt:', 'test:', 'press:', 'try:', 'deliver:', 'refresh:', 'timer:', 'channels:', 'tap:', 'subagents:', 'turn_', 'req_'].entries()) {
+for (const [i, prefix] of ['attempt:', 'test:', 'press:', 'try:', 'deliver:', 'refresh:', 'timer:', 'channels:', 'tap:', 'subagents:', 'mcp:', 'turn_', 'req_'].entries()) {
   test(`a page uses its own request ids for questions, answers and retries (${i + 1})`, async () => {
     const s = await page()
     const run = await s.sent(start, 'req-first', 'ses-first')
