@@ -9,6 +9,7 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
 import { memberContact, useMemberTable } from '../org/Members.tsx'
+import { personRole } from '../org/personFacts.ts'
 import { actions } from '../../shell/actions.ts'
 import { TeamPeople, changeVisibility, staysOpen } from './teamPeople.tsx'
 import { teamNumbers } from './teamNumbers.ts'
@@ -122,7 +123,7 @@ export function MemberAccess({ id }: { id: string }) {
         <SettingsCard>
           <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={localRoles
             ? <Select variant="field" align="end" value={role} options={opts(['Admin', 'Member'])} onChange={v => setRole(toRole(v))} ariaLabel="Workspace role" width={160} />
-            : <Val>{shared && person.id === 'mv' ? 'Owner' : role}</Val>
+            : <Val>{personRole(person, shared)}</Val>
           } />
         </SettingsCard>
       </SettingsSection>

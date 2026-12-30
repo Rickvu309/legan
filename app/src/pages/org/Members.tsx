@@ -17,7 +17,7 @@ import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
 import { invitationWarning, saysWhatTheySee } from './firstInvite.ts'
-import { joinedDate, personFacts } from './personFacts.ts'
+import { joinedDate, personFacts, personRole } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
 import './members.css'
 
@@ -99,7 +99,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   const { live, teamsOf } = useMemo(() => teamMemberships(teams), [teams])
   const joinedOf = useCallback((p: PersonRecord) => p.joined ?? meta?.[p.id]?.joined ?? (available('demoCalendar') ? 'Jan 2027' : ''), [meta])
 
-  const roleOf = useCallback((p: PersonRecord) => shared && p.id === 'mv' ? 'Owner' : p.role, [shared])
+  const roleOf = useCallback((p: PersonRecord) => personRole(p, shared), [shared])
   const rows = useMemo(() => {
     if (role === 'Agent' || role === 'Pending') return []
     const val = (p: PersonRecord) => {
@@ -211,7 +211,7 @@ function MemberRole({ person, editable, renderMenu }: { person: PersonRecord; ed
   const pop = usePopover<HTMLButtonElement>()
   const roles = useStore(s => available('roles', s))
   const server = useStore(s => s.workspaceInvites !== undefined)
-  if (roles && server && person.id === 'mv') return <Badge tone="accent">Owner</Badge>
+  if (personRole(person, roles && server) === 'Owner') return <Badge tone="accent">Owner</Badge>
   if (!roles || (server && !editable)) return person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="mem-muted">{person.role}</span>
   return (
     <>
@@ -333,7 +333,7 @@ export function Person({ params }: { params: { id: string } }) {
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', height: 20, marginBottom: 8 }}>Details</div>
           <div className="ofact"><span className="k">Role</span>
             <span>
-              {!localRoles ? shared && p.id === 'mv' ? 'Owner' : p.role : <button ref={roleMenu.ref} disabled={me.role !== 'Admin'} onClick={roleMenu.toggle} style={{ fontWeight: 500, cursor: me.role === 'Admin' ? 'pointer' : 'default' }}>{p.role}</button>}
+              {!localRoles ? personRole(p, shared) : <button ref={roleMenu.ref} disabled={me.role !== 'Admin'} onClick={roleMenu.toggle} style={{ fontWeight: 500, cursor: me.role === 'Admin' ? 'pointer' : 'default' }}>{p.role}</button>}
               {roleMenu.open && <Menu anchor={roleMenu.anchor} onClose={roleMenu.close} items={ROLES.map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => {
                 if (p.role === 'Admin' && people.filter(x => x.role === 'Admin').length === 1 && r !== 'Admin') { toast('Keep at least one admin'); return }
                 patch('people', p.id, { role: r }); toast(`${p.name} is now ${r === 'Admin' ? 'an' : 'a'} ${r.toLowerCase()}`)

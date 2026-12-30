@@ -1,5 +1,9 @@
 import type { OrgPerson, Person } from '../../../../shared/index.ts'
 
+export function personRole(person: Pick<Person, 'id' | 'role'>, shared: boolean) {
+  return shared && person.id === 'mv' ? 'Owner' : person.role
+}
+
 const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
 export function joinedDate(value: string) {

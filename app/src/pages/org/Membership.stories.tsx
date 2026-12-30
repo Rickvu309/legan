@@ -172,6 +172,13 @@ export const ColleagueProfile: Story = {
   },
 }
 
+export const OwnerProfile: Story = {
+  ...page('/settings/account', { setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Owner')).toBeVisible()
+  },
+}
+
 export const ColleagueAccess: Story = {
   ...page('/settings/members/colleague', { beforeEach: standIn, setup: withColleague }),
   play: async ({ canvasElement }) => {
