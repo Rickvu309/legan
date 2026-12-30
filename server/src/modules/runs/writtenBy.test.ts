@@ -69,6 +69,7 @@ test('an agent’s message to a chat that asked is not the person’s answer', a
   assert.ok(persons.includes(ANSWER_DECIDES))
   assert.match(persons, /This earlier request was cancelled before you began/)
   assert.doesNotMatch(persons, /The person cancelled/)
+  assert.match(persons, /If the new request only tells you to go on, such as “Continue”, it means this one/)
 })
 
 test('words of a chat that holds text from someone else stand between marks, also when the work is tried again', async () => {
@@ -91,10 +92,15 @@ test('words of a chat that holds text from someone else stand between marks, als
   assert.deepEqual(row!.quote.at(-1), { run: mail.id, document: null, wrote: { by: 'agent', chat: 'mail' } })
 })
 
-test('words of a clean chat stand without marks and keep the web', async () => {
-  const { byAgent } = await setup()
-  const run = await byAgent()
+test('words of a clean chat stand without marks and keep the web, also when the work is tried again', async () => {
+  const { s, me, main, byAgent } = await setup()
+  const run = await byAgent({ message: '> **The list**\n> one\n\nREAD-IT' })
   assert.deepEqual([run.mode, run.web], ['work', true])
+  await s.runs.stop(me, run.id)
+  const again = await s.runs.rerun(me, run.id)
+  const { rows: [row] } = await s.platform.db.query<{ prompt: string; quote: object[] }>('select prompt, quote from runs_runs where id = $1', [again.id])
+  assert.doesNotMatch(row!.prompt, new RegExp(MARK))
+  assert.deepEqual(row!.quote, [{ run: main.id, document: null, wrote: AGENT }])
 })
 
 for (const withdrawn of [false, true]) test(`a message of Legan itself is left out of later turns${withdrawn ? ', also when it was withdrawn before a computer took it' : ''}`, async () => {
