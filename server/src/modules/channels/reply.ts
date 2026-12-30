@@ -64,11 +64,11 @@ const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> =
   agent_not_ready: agent => `${agent} is not ready on any online computer, so it starts by itself once it is ready on one.`,
 }
 
-export function untilItStarts(run: RunView | null): string | null {
+export function untilItStarts(run: RunView | null, holders?: string): string | null {
   if (run?.state !== 'queued' || !run.queuedCause) return null
   if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') {
     const name = nameOf(run.agent)
-    const names = listed(run.agent)?.byChoice ? agentsWith('outsideText') : name
+    const names = holders ?? (listed(run.agent)?.byChoice ? agentsWith('outsideText') : name)
     const step = names === name ? 'Set it up' : `Set up ${name}`
     return `${name} is not ready on any online computer. Only ${names} may do this work for now, because it includes a file or text from someone else. ${step} on a computer, and the work starts by itself.`
   }
@@ -200,7 +200,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   const { isPrivate } = steps
 
   async function waitingLine(accountId: AccountId, run: RunView | null): Promise<string | null> {
-    const line = untilItStarts(run)
+    const line = untilItStarts(run, run?.mode === 'outside' ? work.outsideFor(accountId).names(run.agent) : undefined)
     if (!line || run?.queuedCause !== 'no_computer') return line
     const add = await links.page(accountId, COMPUTERS_PAGE)
     return add ? `${line}\n\nAdd a computer: ${add}` : line

@@ -1,5 +1,5 @@
 import { HttpError, type AccountId, type FileId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
-import { can, firstAble, isAgent } from '../../platform/agents/agentList.ts'
+import { firstAble, isAgent } from '../../platform/agents/agentList.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
@@ -186,7 +186,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     const settings = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data
     const models = settings?.['models'] as Record<string, unknown> | undefined
     const usual = settings?.['agent']
-    const agent = isAgent(usual) && can(usual, 'outsideText') ? usual : firstAble('outsideText')
+    const agent = isAgent(usual) && work.outsideFor(accountId).holds(usual) ? usual : firstAble('outsideText')
     return { agent, model: modelName.nullable().catch(null).parse(models?.[agent] ?? null) }
   }
 

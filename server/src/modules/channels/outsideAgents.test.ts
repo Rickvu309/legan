@@ -52,7 +52,7 @@ for (const agent of OTHERS) for (const router of [false, true]) {
     const { can: abilities } = AGENTS[agent]
     t.after(() => Object.assign(abilities, { outsideText: false }))
     Object.assign(abilities, { outsideText: true })
-    const s = await setup(t, { router, grokBuild: 'open' })
+    const s = await setup(t, { router, grokBuild: 'open', codexOutside: 'open' })
     const { accountId } = await signIn(s, 'an@khachhang.vn')
     await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent, models: { [agent]: 'own-model', claude: 'claude-opus-5-6' } } }])
     const run = await mailed(s, accountId)

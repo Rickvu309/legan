@@ -24,6 +24,11 @@ test('only Grok Build needs a sign-in that names its account and a certain Legan
   assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].needsFingerprint, AGENTS[id].runsFrom, AGENTS[id].buildsFrom, can(id, 'addresses')]), [[false, '0.2.30', null, true], [false, '0.2.34', null, true], [true, AGENTS.grok.runsFrom, AGENTS.grok.runsFrom, false]])
 })
 
+test('an agent may have text from others only where its proof has passed on a system', () => {
+  assert.deepEqual(AGENT_IDS.filter(id => can(id, 'outsideText') && AGENTS[id].outsideFrom?.systems.length === 0), [])
+  assert.deepEqual([can('codex', 'outsideText'), AGENTS.codex.outsideFrom?.systems], [false, []])
+})
+
 test('an agent that answers a Factory chat may also have text from others', () => {
   assert.deepEqual(AGENT_IDS.filter(id => can(id, 'factoryChat') && !can(id, 'outsideText')), [])
 })

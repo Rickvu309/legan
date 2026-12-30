@@ -18,7 +18,7 @@ test('a mail from someone else does not go to an agent that a person has to choo
   })
   Object.assign(AGENTS.claude, { byChoice: true })
   Object.assign(AGENTS.codex.can, { outsideText: true })
-  const s = await setup(t, { router: false })
+  const s = await setup(t, { router: false, codexOutside: 'open' })
   const { accountId } = await signIn(s, 'an@khachhang.vn')
   await (await runner(s, accountId, [CLAUDE])).claim()
   assert.equal((await sendEmail(s, fixture('1-new-request.eml'))).status, 202)

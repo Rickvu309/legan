@@ -132,6 +132,8 @@ const schema = z.object({
   GROK_BUILD: z.enum(['off', 'list', 'on']).default('off'),
   GROK_BUILD_ACCOUNTS: workspaceIds,
   GROK_BUILD_OPENS: optionalText.pipe(z.iso.datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value)) && !/\.\d{4}/.test(value), 'must be a time with a zone and at most milliseconds').optional()),
+  CODEX_OUTSIDE_TEXT: z.enum(['off', 'list', 'on']).default('off'),
+  CODEX_OUTSIDE_TEXT_ACCOUNTS: workspaceIds,
   OWN_SOURCES: z.enum(['off', 'list', 'on']).default('off'),
   OWN_SOURCES_ACCOUNTS: workspaceIds,
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(2),
@@ -235,6 +237,7 @@ export type Config = {
   subagents: SubagentsConfig
   hub: HubConfig
   openAgents(workspace: string, createdSince: (since: Date) => Promise<boolean>): Promise<(agent: string) => boolean>
+  outsideAgents(workspace: string): (agent: string) => boolean
   ownSourcesFor: OwnSourcesConfig
   s3: S3Config | null
   loopbackProxies: boolean
@@ -302,6 +305,10 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
       const listed = e.GROK_BUILD !== 'off' && e.GROK_BUILD_ACCOUNTS.has(workspace)
       const open = listed || (e.GROK_BUILD === 'on' && !!e.GROK_BUILD_OPENS && await createdSince(new Date(e.GROK_BUILD_OPENS)))
       return agent => agent !== 'grok' || open
+    },
+    outsideAgents(workspace) {
+      const open = e.CODEX_OUTSIDE_TEXT === 'on' || (e.CODEX_OUTSIDE_TEXT === 'list' && e.CODEX_OUTSIDE_TEXT_ACCOUNTS.has(workspace))
+      return agent => agent !== 'codex' || open
     },
     ownSourcesFor: { mode: e.OWN_SOURCES, accounts: e.OWN_SOURCES_ACCOUNTS },
     s3:

@@ -18,6 +18,7 @@ import { issueInputs, readIssueInputs } from './issueInputs.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
 import { closedChoice } from './closedChoice.ts'
+import { holdersBeside, holdsFor } from './holders.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
@@ -107,6 +108,7 @@ export type RunsHandle = {
   issueInputs(accountId: AccountId, issueId: string, options?: { person?: AccountId; projects?: readonly string[] }): Promise<{ sources: string[]; inputs: RunFile[]; leftOut: number } | null>
   resolve: Resolve
   choices: Store['choices']
+  outsideFor(accountId: AccountId): { holds(agent: string): boolean; names(agent: string): string }
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
   answer(accountId: AccountId, runId: RunId, input: AnswerInput, options?: { still?: Still }): Promise<RunView>
@@ -518,7 +520,7 @@ export const runs: Module<RunsHandle> = {
       }
       const sameAgent = !input.agent || input.agent === run.agent
       const named = !platform.config.router || input.pick || input.agent || input.model !== undefined
-      const since = named ? null : await pickedSince(platform.db, { accountId, person, settings: (await records.get(accountId, 'settings', 'computer'))?.data ?? null }, { id: run.id, sessionId: run.sessionId, kind: kindOf(run), outside: run.mode === 'outside' })
+      const since = named ? null : await pickedSince(platform.db, { accountId, person, settings: (await records.get(accountId, 'settings', 'computer'))?.data ?? null }, { id: run.id, sessionId: run.sessionId, kind: kindOf(run), outside: run.mode === 'outside' ? holdsFor(platform.config, accountId) : null })
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
@@ -600,6 +602,10 @@ export const runs: Module<RunsHandle> = {
       chats,
       resolve: store.resolve,
       choices: store.choices,
+      outsideFor(accountId) {
+        const holds = holdsFor(platform.config, accountId)
+        return { holds, names: id => holdersBeside(id, holds) }
+      },
       readPick,
       async checkStart(accountId, { requestId: id, sessionId }) {
         pageRequest.parse(id)

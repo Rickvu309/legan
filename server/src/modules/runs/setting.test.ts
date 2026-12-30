@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readPick } from './choose.ts'
+import { holdsByList } from './holders.ts'
 import { defaultComputer, settingFor } from './setting.ts'
 
 const SOURCE = 'codex/mark/one'
@@ -34,7 +35,7 @@ test('a record that is missing, old or wrong gives Claude Code with its own mode
 test('an agent the server doesn’t know stays the agent of a setting, so nobody is sent to Claude Code instead', () => {
   const later = { agent: 'later-agent', source: 'later-agent/mark/one', model: null }
   assert.deepEqual(settingFor('message', { agent: 'later-agent', models: { claude: 'opus' } }), { agent: 'later-agent', source: null, model: null })
-  assert.deepEqual(settingFor('message', { agent: 'later-agent' }, true), { agent: 'later-agent', source: null, model: null }, 'also for text from someone else')
+  assert.deepEqual(settingFor('message', { agent: 'later-agent' }, holdsByList), { agent: 'later-agent', source: null, model: null }, 'also for text from someone else')
   assert.deepEqual(settingFor('chat', { agent: 'codex', routes: { chat: later } }), later)
   assert.deepEqual(settingFor('thread', { agent: 'later-agent', models: { claude: 'opus' } }), { agent: 'claude', source: null, model: 'opus' }, 'work that only Claude Code does stays with it')
 })

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import type { SourceAnswer, SourcePick, WorkKind } from '../../../../shared/index.ts'
 import { AGENT_IDS, AGENTS, can, nameOf } from '../../platform/agents/agentList.ts'
+import { holdsByList } from './holders.ts'
 import { NOT_HELD } from './reach.ts'
 import { settingFor } from './setting.ts'
 import { MARK as CLAUDES, SHARED, account, bench } from './testing/router.ts'
@@ -60,7 +61,7 @@ for (const { agent, name } of OTHERS) {
     for (const kind of KINDS) {
       const settings = { agent, models: { ...MODELS, [agent]: 'own-model' } }
       assert.deepEqual(settingFor(kind, settings), { agent, source: null, model: 'own-model' }, kind)
-      assert.deepEqual(settingFor(kind, settings, true), { agent: 'claude', source: null, model: 'opus' }, kind)
+      assert.deepEqual(settingFor(kind, settings, holdsByList), { agent: 'claude', source: null, model: 'opus' }, kind)
     }
   })
 

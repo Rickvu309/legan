@@ -110,6 +110,16 @@ test('nobody uses an AI address with a key until OWN_SOURCES says so, its list h
   for (const wrong of ['yes', 'On', '']) assert.throws(() => ownSources({ OWN_SOURCES: wrong }), /OWN_SOURCES/)
 })
 
+test('nobody gives Codex a text from someone else until CODEX_OUTSIDE_TEXT says so, for the workspaces on its list or for all, and Claude Code always gets it', () => {
+  const [mine, other] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  const open = (env: Record<string, string>) => [mine, other].map(workspace => ['claude', 'codex'].filter(loadConfig({ ...base, ...env }).outsideAgents(workspace)))
+  assert.deepEqual(open({}), [['claude'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT_ACCOUNTS: mine }), [['claude'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT: 'list', CODEX_OUTSIDE_TEXT_ACCOUNTS: mine }), [['claude', 'codex'], ['claude']])
+  assert.deepEqual(open({ CODEX_OUTSIDE_TEXT: 'on' }), [['claude', 'codex'], ['claude', 'codex']])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => open({ CODEX_OUTSIDE_TEXT: wrong }), /CODEX_OUTSIDE_TEXT/)
+})
+
 test('new decks come from the new engine unless the setting says off, and a misspelt value is refused', () => {
   assert.equal(loadConfig(base).decks.on, true)
   assert.equal(loadConfig({ ...base, DECK_ENGINE: 'on' }).decks.on, true)
