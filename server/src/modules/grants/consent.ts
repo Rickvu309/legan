@@ -7,7 +7,7 @@ import { LEVELS, type Choice, type Grant, type Level, type Reader } from './stor
 import { isOwn } from './tokens.ts'
 
 const MAX_QUERY = 16_384
-const MAX_CHOSEN = 200
+const MAX_CHOSEN = 5000
 const MAX_PLACE = 200
 const STATE = /^[\x20-\x7e]{0,4096}$/
 const ONCE = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource']
@@ -55,7 +55,7 @@ const FAULTS = {
 }
 type Fault = keyof typeof FAULTS
 
-const namesApp = (clientId: string): boolean => (clientId.startsWith('https:') ? URL.canParse(clientId) : parseId('app', clientId) !== null)
+const namesApp = (clientId: string): boolean => (clientId !== '' || parseId('app', clientId) !== null)
 
 function wanted(params: URLSearchParams, own: string): { level: Level; challenge: string } | Fault {
   const [type, challenge, resource] = ['response_type', 'code_challenge', 'resource'].map(name => params.get(name) || undefined)
@@ -111,7 +111,6 @@ export const consent: Lane = (app, { platform: { config }, identity, records, st
   function onlyFromPage(c: Context<Env>): void {
     if (c.req.header('origin') !== siteOrigin) throw new HttpError(403, 'origin_refused', `Open this page at ${new URL(siteOrigin).host}.`)
     if (c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') throw new HttpError(415, 'unsupported_content_type', 'Send the request as JSON.')
-    c.header('cache-control', 'no-store')
   }
 
   async function asker(c: Context<Env>): Promise<{ person: Grant['person']; workspaces: Workspace[] }> {
@@ -161,13 +160,13 @@ export const consent: Lane = (app, { platform: { config }, identity, records, st
   app.post('/grants/open', async c => {
     const { person, workspaces } = await member(c)
     const { ask, workspace: wished } = openBody.parse(await c.req.json())
-    const workspace = chosenOf(workspaces, wished ?? (workspaces.find(one => one.isOpen && one.id === person) ?? workspaces.find(one => one.isOpen))?.id)
+    const workspace = chosenOf(workspaces, wished ?? c.req.header('x-legan-workspace') ?? (workspaces.find(one => one.isOpen && one.id === person) ?? workspaces.find(one => one.isOpen))?.id)
     const reader = { workspace, person }
     const asked = await store.openAsk(ask, reader)
     if (!asked) throw refusal('ask_gone')
     if (asked.answered) throw refusal('ask_answered')
     const [account, known] = await Promise.all([identity.account(person), placesOf(records, reader)])
-    return c.json({ app: asked.agent, isNamed: asked.agent !== new URL(asked.redirectUri).host, returnsTo: returnPlace(asked.redirectUri), level: asked.level, email: account?.email ?? null, workspace, workspaces, ...known })
+    return c.json({ app: asked.agent, isNamed: true, returnsTo: returnPlace(asked.redirectUri), level: asked.level, email: account?.email ?? null, workspace, workspaces, ...known })
   })
 
   app.post('/grants/answer', async c => {

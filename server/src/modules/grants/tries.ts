@@ -19,14 +19,14 @@ export function createTries({ db, clock }: Pick<Platform, 'db' | 'clock'>): Trie
       return db.tx(async tx => {
         await tx.query("select pg_advisory_xact_lock(hashtextextended('grants:ask', 0))")
         const { rows: [counted] } = await tx.query<{ nobody: number; source: number; person: number }>(
-          `select count(*) filter (where person_id is null)::int as nobody,
+          `select count(*)::int as nobody,
              count(*) filter (where source_hash = $1 and created_at > $3)::int as source,
              count(*) filter (where person_id = $2 and created_at > $3)::int as person
            from grants_ask_tries where created_at > $4`,
           [source, person, ago(HOUR), ago(DAY)],
         )
         if (!counted || Math.max(counted.source, counted.person) >= EACH_HOUR) return 'too_many_asks'
-        if (!person && counted.nobody >= ALL_DAY) return 'log_in_first'
+        if (counted.nobody >= ALL_DAY) return 'log_in_first'
         await tx.query('insert into grants_ask_tries (source_hash, person_id, created_at) values ($1, $2, $3)', [source, person, clock.now()])
         return 'counted'
       })
