@@ -170,14 +170,15 @@ export const CompareWithCurrent: Story = {
   },
 }
 
-function addPlan(now: Block[], before: Block[]) {
+function addPlan(now: Block[], before: Block[], title?: string) {
+  const earlier = { n: 1, date: 'Jan 15, 2027', time: '8:06 PM', body: before, title }
   const me = getState().session.me
   update(s => ({
     documents: [{
       id: ID, title: TITLE, owner: me, pinned: false, body: now, team: 'mkt', visibility: 'Advisory', revision: 2,
       revisions: [
         { n: 2, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: now },
-        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: before },
+        { ...earlier, who: me },
       ],
       updated: 'Jan 15', group: 'week', touched: Date.now(),
     }, ...s.documents],
@@ -188,11 +189,13 @@ export const VietnameseWords: Story = {
   ...page(`/document/${ID}?v=history&n=1`, { setup: () => addPlan(
     [{ id: 'a', type: 'h', text: 'Ghế gỗ'.normalize('NFD') }, { id: 'b', type: 'p', text: 'Cửa hàng bán bốn chiếc ghế.'.normalize('NFD') }],
     [{ id: 'a', type: 'h', text: 'Ghế gỗ' }, { id: 'b', type: 'p', text: 'Cửa hàng bán sáu chiếc ghế.' }],
+    'Riverside kiosk draft',
   ) }),
   name: 'Only the changed Vietnamese word is marked',
   play: async () => {
     const d = within(await dialog())
-    await waitFor(() => expect(d.getByText('Restoring version 1 rewrites 1 block.')).toBeVisible())
+    await waitFor(() => expect(d.getByText('Restoring version 1 changes the title and rewrites 1 block.')).toBeVisible())
+    await expect(d.getByRole('heading', { name: 'Riverside kiosk draft' })).toBeVisible()
     await expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled()
     await expect([...document.querySelectorAll('.ws-vh-b :is(del, ins)')].map(el => el.textContent)).toEqual(['bốn'.normalize('NFD'), 'sáu'])
   },
