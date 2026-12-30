@@ -4,7 +4,7 @@ import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx }
 import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
-import type { Factory, Lane } from './context.ts'
+import type { Factory, Lane, WithActions } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
@@ -252,7 +252,7 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
 const MAX_PINS_REQUEST = 1_000_000
 const repository = z.string().trim().min(1).max(300)
 
-const createBody = z.object({
+export const workOrderInput = z.object({
   requestId,
   project: recordId,
   blueprint: recordId.nullish(),
@@ -274,9 +274,9 @@ const createBody = z.object({
 
 const LIVE: ReadonlySet<RunState> = new Set(['queued', 'running', 'waiting_input'])
 
-const actionBody = z.object({ requestId })
-const linksBody = z.object({ requestId, parent: recordId.nullable().optional(), blockedBy: links.optional() })
-const pinsBody = z.object({ requestId, blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
+export const moveInput = z.object({ requestId })
+export const linksInput = z.object({ requestId, parent: recordId.nullable().optional(), blockedBy: links.optional() })
+export const pinsInput = z.object({ requestId, blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
 
 const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>, at: string): WorkPins => {
   if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)
@@ -295,7 +295,7 @@ async function requireFinding({ store }: Pick<Factory, 'store'>, tx: Tx, account
   if (!found?.data.said?.alsoFound[finding]) throw new HttpError(422, 'finding_not_found', 'What the agent found isn’t there any more. Make the work order without it.')
 }
 
-type NewWorkOrder = Omit<z.infer<typeof createBody>, 'requestId'> & { tests?: KnownCases | undefined }
+type NewWorkOrder = Omit<z.infer<typeof workOrderInput>, 'requestId'> & { tests?: KnownCases | undefined }
 
 export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
@@ -342,89 +342,70 @@ export async function linkOrder(factory: Factory, tx: Tx, accountId: AccountId, 
   return settle(tx, accountId, order, { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy: [...new Set(blockedBy)] }) })
 }
 
-export function createWorkOrders(factory: Factory): Lane {
-  const { requireReader, platform, records, store } = factory
-  const { read, lock, settle } = createFacts(factory)
-  const now = () => platform.clock.now().toISOString()
+type PinsMove = Omit<z.infer<typeof pinsInput>, 'requestId'>
 
-  const stopWork = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
-    const attempt = await platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
-    const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
-    if (run) await factory.runs.stop(accountId, run)
-    await stopDelivery(factory, accountId, order.id)
-    await stopPresses(factory, accountId, order.id)
-  }
+export async function pinOrder(factory: Factory, tx: Tx, accountId: AccountId, id: string, { blueprint, revision, criteria: listed }: PinsMove): Promise<WorkOrder> {
+  const { lock, settle } = createFacts(factory)
+  const order = await lock(tx, accountId, id)
+  allow(order, MOVE)
+  const source = blueprint ?? order.pins?.blueprint.id
+  if (!source) throw new HttpError(422, 'pins_required', `${order.key} has no blueprint yet. Pick an approved one first.`)
+  if (source !== order.pins?.blueprint.id && order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built from its blueprint. Make a new work order for another one.`)
+  const pins = await pinsOf(factory, tx, accountId, order.project, source)
+  if (pins.blueprint.revision !== revision) throw new HttpError(409, 'revision_changed', `Revision ${pins.blueprint.revision} was approved meanwhile. Read what changed, then try again.`)
+  if (order.pins && source === order.pins.blueprint.id && pins.blueprint.revision === order.pins.blueprint.revision) return order
+  return settle(tx, accountId, order, { pins, ...(listed && { criteria: listed }) })
+}
 
-  const ACTIONS: Record<'ready' | 'draft' | 'cancel' | 'reopen', (order: WorkOrder) => Partial<WorkOrder>> = {
-    ready(order) {
-      if (order.canceledAt) allow(order, { canceled })
-      readyOf(order)
-      return { ready: true }
-    },
-    draft(order) {
-      if (order.canceledAt) allow(order, { canceled })
-      if (order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built once, so it can’t go back to draft.`)
-      return { ready: false }
-    },
-    cancel(order) {
-      if (order.canceledAt) return {}
-      allow(order, CANCEL)
-      return { canceledAt: now() }
-    },
-    reopen: () => ({ canceledAt: null }),
-  }
+const ORDER_MOVES = ['ready', 'draft', 'cancel', 'reopen'] as const
 
+export type OrderMove = (typeof ORDER_MOVES)[number]
+
+const MOVED: Record<OrderMove, (order: WorkOrder, now: () => string) => Partial<WorkOrder>> = {
+  ready(order) {
+    if (order.canceledAt) allow(order, { canceled })
+    readyOf(order)
+    return { ready: true }
+  },
+  draft(order) {
+    if (order.canceledAt) allow(order, { canceled })
+    if (order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built once, so it can’t go back to draft.`)
+    return { ready: false }
+  },
+  cancel(order, now) {
+    if (order.canceledAt) return {}
+    allow(order, CANCEL)
+    return { canceledAt: now() }
+  },
+  reopen: () => ({ canceledAt: null }),
+}
+
+export async function moveOrder(factory: Factory, tx: Tx, accountId: AccountId, id: string, move: OrderMove): Promise<WorkOrder> {
+  const { lock, settle } = createFacts(factory)
+  const order = await lock(tx, accountId, id)
+  return settle(tx, accountId, order, MOVED[move](order, () => factory.platform.clock.now().toISOString()))
+}
+
+export async function stopWork(factory: Factory, accountId: AccountId, order: WorkOrder): Promise<void> {
+  const { read } = createFacts(factory)
+  const attempt = await factory.platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
+  const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
+  if (run) await factory.runs.stop(accountId, run)
+  await stopDelivery(factory, accountId, order.id)
+  await stopPresses(factory, accountId, order.id)
+}
+
+export function createWorkOrders({ requireReader, actions: { plan } }: WithActions): Lane {
   return {
     routes(app) {
-      app.post('/factory/work-orders', oneRecord, async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const { requestId: request, ...input } = createBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
-        return c.json({ workOrder })
-      })
+      app.post('/factory/work-orders', oneRecord, async c => c.json({ workOrder: await plan.createWorkOrder(await requireReader(c), await c.req.json()) }))
 
-      app.post('/factory/work-orders/:id/links', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const id = idIn(c)
-        const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
-        return c.json({ workOrder })
-      })
+      app.post('/factory/work-orders/:id/links', async c => c.json({ workOrder: await plan.linkWorkOrder(await requireReader(c), idIn(c), await c.req.json()) }))
 
-      app.post('/factory/work-orders/:id/pins', takesUpTo(MAX_PINS_REQUEST), async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const id = idIn(c)
-        const input = pinsBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
-          const order = await lock(tx, accountId, id)
-          allow(order, MOVE)
-          const source = input.blueprint ?? order.pins?.blueprint.id
-          if (!source) throw new HttpError(422, 'pins_required', `${order.key} has no blueprint yet. Pick an approved one first.`)
-          if (source !== order.pins?.blueprint.id && order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built from its blueprint. Make a new work order for another one.`)
-          const pins = await pinsOf(factory, tx, accountId, order.project, source)
-          if (pins.blueprint.revision !== input.revision) throw new HttpError(409, 'revision_changed', `Revision ${pins.blueprint.revision} was approved meanwhile. Read what changed, then try again.`)
-          if (order.pins && source === order.pins.blueprint.id && pins.blueprint.revision === order.pins.blueprint.revision) return order
-          return settle(tx, accountId, order, { pins, ...(input.criteria && { criteria: input.criteria }) })
-        })
-        return c.json({ workOrder })
-      })
+      app.post('/factory/work-orders/:id/pins', takesUpTo(MAX_PINS_REQUEST), async c => c.json({ workOrder: await plan.pinWorkOrder(await requireReader(c), idIn(c), await c.req.json()) }))
 
-      for (const [action, change] of Object.entries(ACTIONS)) {
-        app.post(`/factory/work-orders/:id/${action}`, async c => {
-          const reader = await requireReader(c)
-          const accountId = reader.workspace
-          const id = idIn(c)
-          const { requestId: request } = actionBody.parse(await c.req.json())
-          const workOrder = await store.once(accountId, `${action}:${id}:${records.replayKey(reader, request)}`, async tx => {
-            const order = await lock(tx, accountId, id)
-            return settle(tx, accountId, order, change(order))
-          })
-          if (action === 'cancel') await stopWork(accountId, workOrder)
-          return c.json({ workOrder })
-        })
+      for (const move of ORDER_MOVES) {
+        app.post(`/factory/work-orders/:id/${move}`, async c => c.json({ workOrder: await plan.moveWorkOrder(await requireReader(c), idIn(c), move, await c.req.json()) }))
       }
     },
   }
