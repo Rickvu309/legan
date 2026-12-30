@@ -47,6 +47,10 @@ export const Caption = ({ x, y, icon, children }: { x: number; y: number; icon: 
 
 export const Dot = ({ tone, children }: { tone: 'neutral' | 'review' | 'pending' | 'error'; children: ReactNode }) => <span className="hubt-dot"><Badge dot tone={tone} /><span>{children}</span></span>
 
+export function Meter({ left }: { left: number }) {
+  return <span className="hubt-meter" data-low={left < 15 || undefined} aria-hidden="true"><i style={{ transform: `scaleX(${Math.max(0, Math.min(100, left)) / 100})` }} /></span>
+}
+
 export const WeekStrip = ({ week: { boxes, dayEnds } }: { week: Week }) => (
   <span className="hubt-week" aria-hidden="true">
     {boxes.map((on, i) => <i key={i} data-on={on || undefined} data-unknown={on === null || undefined} data-day={dayEnds[i] || undefined} />)}

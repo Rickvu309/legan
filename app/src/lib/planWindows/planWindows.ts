@@ -33,3 +33,12 @@ const rank = ({ window }: PlanWindow): number => (SHOWN_FIRST.includes(window) ?
 
 export const windowLines = (windows: readonly PlanWindow[], now: Date): string[] =>
   windows.length ? windows.toSorted((a, b) => rank(a) - rank(b)).map(window => lineOf(window, now)) : ['What is left: not reported.']
+
+type WindowRow = { id: string; name: string; left: number | null; says: string; asOf: string }
+
+export const windowRows = (windows: readonly PlanWindow[], now: Date): WindowRow[] => windows.toSorted((a, b) => rank(a) - rank(b)).map(({ window, used, resetsAt, reportedAt }) => {
+  const name = nameOf(window).replace(/^the /, '')
+  const row = { id: window, name: `${name.charAt(0).toUpperCase()}${name.slice(1)}`, asOf: moment(reportedAt, now, 'on ') }
+  if (resetsAt && new Date(resetsAt) <= now) return { ...row, left: null, says: `Has reset since the last report. It had ${Math.round(100 - used)}% left.` }
+  return { ...row, left: Math.round(100 - used), says: resetsAt ? `Resets ${moment(resetsAt, now, 'on ')}` : 'No reset time reported' }
+})

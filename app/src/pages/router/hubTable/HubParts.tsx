@@ -3,7 +3,7 @@ import type { Computer, HubHours, OnTimes } from '../../../../../shared/index.ts
 import { Badge, Button, Icon, ModelLogo, Tooltip } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
-import { ROUTER, hubDetailsPath } from '../moved.ts'
+import { ROUTER } from '../moved.ts'
 import { figure } from '../hubTokens.ts'
 import { clockAt, dayOf, offToday, type Bar } from './dayHours.ts'
 import { WeekStrip } from './HubThings.tsx'
@@ -95,11 +95,11 @@ export function DayPart({ hours: { answer, busy, failed, again }, times, on, now
   )
 }
 
-export function StaysPart({ id, name, stays }: { id: string; name: string; stays: readonly Stay[] }) {
+export function StaysPart({ name, stays, onDetails }: { name: string; stays: readonly Stay[]; onDetails: () => void }) {
   const time = useTime()
   const short = shortName(name)
   return (
-    <Part id="stays" title="Stays on 24/7" end={<Button size="sm" kind="ghost" to={hubDetailsPath(id)}>Details</Button>}>
+    <Part id="stays" title="Stays on 24/7" end={<Button size="sm" kind="ghost" onClick={onDetails}>Details</Button>}>
       <ul className="hubt-checks">
         {stays.map(({ id: key, ok, name: what, says, week }) => (
           <li key={key} data-ok={ok || undefined} data-late={ok === false || undefined}>

@@ -40,6 +40,7 @@ test('a computer that is silent says since when, and what waits', () => {
   assert.match(standing('offline', null).text!, /^Legan hasn’t heard from Desktop yet\. /)
   assert.deepEqual([standing('offline', null, 0, at(14, 9)).status, standing('offline', null, 0, at(14, 9)).more], ['Since Dec 14, 9:00 AM', '2 days'])
   assert.deepEqual([standing('offline', null).status, standing('offline', null).more], ['Not seen yet', null])
+  assert.deepEqual([standingOf(view('offline'), gone, null, 0, NOW).gone, standingOf(view('offline'), null, null, 0, NOW).gone, standingOf(view('online'), whole, null, 0, NOW).gone], ['2:10 AM', null, null])
 })
 
 test('a hub that was turned off is another thing than a computer that is away', () => {

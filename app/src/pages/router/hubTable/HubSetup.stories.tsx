@@ -271,7 +271,7 @@ function WithAmounts() {
   const small = !!room && tableLayout({ room, hub: 'tower', joined: 2, waiting: 1, tiles: 6, news: false, reasons: false }).small
   return (
     <main ref={ref} className="hubt" style={{ height: '100dvh' }}>
-      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on does={{ act: () => {}, blocked: undefined, more: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} /></div>}
+      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on does={{ act: () => {}, blocked: undefined, more: () => {}, open: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} picked={null} /></div>}
     </main>
   )
 }

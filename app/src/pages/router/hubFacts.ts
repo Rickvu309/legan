@@ -1,6 +1,6 @@
 import type { AgentAccount, AiKind, Computer, Hub, HubAccount, HubCaller, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
 import { howItUpdates } from '../../lib/updates/updates.ts'
-import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, isWindows } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { agentServed, capital, hubPlaces } from '../../lib/hubs/hubs.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
@@ -164,8 +164,15 @@ const servesWhom = (form: HubServes['form']): string => {
   return agent ? AGENTS[agent].label : 'other tools'
 }
 
-export const accountLine = ({ kind, form }: Pick<HubAccount, 'kind' | 'form'>): string =>
-  `${kind === 'local' ? 'Local model' : 'API key'} for ${servesWhom(form)}`
+export const servesText = ({ form }: Pick<HubAccount, 'form'>): string => servesWhom(form)
+
+export const accountLine = (account: Pick<HubAccount, 'kind' | 'form'>): string => `${account.kind === 'local' ? 'Local model' : 'API key'} for ${servesText(account)}`
+
+export const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
+
+export const logText = (name: string): string => `The log on ${name} names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day.`
+
+export const joiningTrusts = (): string => `Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends work with ${anyAgent('hub')} through a hub, from a Mac or a Linux computer.`
 
 export const servesLegan = ({ on, form }: Pick<HubAccount, 'on' | 'form'>): boolean => on && agentServed(form) !== null
 

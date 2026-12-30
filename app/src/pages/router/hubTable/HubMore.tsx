@@ -23,7 +23,7 @@ export function ChoicesDialog({ choices, chosen, onChoose, onClose }: { choices:
 
 const RowActs = ({ children }: { children: ReactNode }) => <span className="hubt-row-acts" {...useKeepsFocus<HTMLSpanElement>()}>{children}</span>
 
-export function ComputersDialog({ table, does, onClose }: { table: HubTable; does: TableDoes; onClose: () => void }) {
+export function ComputersDialog({ table, does, onOpen, onClose }: { table: HubTable; does: TableDoes; onOpen: (id: string) => void; onClose: () => void }) {
   return (
     <Dialog title="Your other computers" onClose={onClose}>
       <div className="hubt-all">
@@ -35,6 +35,7 @@ export function ComputersDialog({ table, does, onClose }: { table: HubTable; doe
                 <RowActs>
                   {says?.tone && <span role="status"><Dot tone={says.tone}>{says.text}</Dot></span>}
                   {act && <Button size="sm" disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
+                  <Button size="sm" aria-label={`Open ${name}`} onClick={() => onOpen(id)}>Open</Button>
                 </RowActs>
               </SettingsRow>
             )
@@ -45,7 +46,7 @@ export function ComputersDialog({ table, does, onClose }: { table: HubTable; doe
   )
 }
 
-export function AccountsDialog({ table, onAdd, onClose }: { table: HubTable; onAdd: () => void; onClose: () => void }) {
+export function AccountsDialog({ table, onOpen, onAdd, onClose }: { table: HubTable; onOpen: (id: string) => void; onAdd: () => void; onClose: () => void }) {
   return (
     <Dialog title={`AI accounts on ${table.name}`} onClose={onClose} footer={<Button onClick={onAdd}>Add AI account</Button>}>
       <div className="hubt-all">
@@ -53,6 +54,7 @@ export function AccountsDialog({ table, onAdd, onClose }: { table: HubTable; onA
           {table.accounts.map(({ id, name, kind, says }) => (
             <SettingsRow key={id} className="pc-row" label={name} description={kind}>
               {says.tone ? <Dot tone={says.tone}>{says.text}</Dot> : <span className="hubt-says">{says.text}</span>}
+              <Button size="sm" aria-label={`Open ${name}`} onClick={() => onOpen(id)}>Open</Button>
             </SettingsRow>
           ))}
         </SettingsCard>
