@@ -21,6 +21,11 @@ test('board cards keep the project and show due dates and reviewers as selected'
     const page = drive(card.type, { ...card.props, issue: row, project, props })
     const chips = [...items(page.shown())].find(item => item.type === BoardCard)!.props!['chips']
     page.leave()
+    if (props['due'] && row.due) {
+      const date = [...items(chips)].find(item => item.props?.['children'] === row.due)
+      assert.equal(date?.props?.['aria-label'], `Due date ${row.due}`)
+      assert.equal(date?.props?.['aria-description'], undefined)
+    }
     return [...items(chips)].map(item => item.type === AvatarStack ? item.props?.['ids'] : item.props?.['children'])
   }
   const defaults = defaultPrefs('my').props

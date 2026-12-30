@@ -74,7 +74,7 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
   const chips = [
     props.priority && issue.priority && issue.priority !== 'none' && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
     project && <Chip key="pr" as="button" icon="project" className="il-bproj" onClick={prop('project')}>{project.name}</Chip>,
-    due && <Chip key="due" as="button" icon="calendar" aria-label="Due date" aria-description={due} onClick={prop('due')}>{due}</Chip>,
+    due && <Chip key="due" as="button" icon="calendar" aria-label={`Due date ${due}`} onClick={prop('due')}>{due}</Chip>,
     props.reviewer && !!issue.reviewers?.length && <AvatarStack key="reviewers" ids={issue.reviewers.map(r => r.person)} size={16} />,
     kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill />,
     ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}>{l.name}</Chip>),
