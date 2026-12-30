@@ -3,7 +3,7 @@ import { mayChoose, seenOf, type Places } from './choice.ts'
 import { endGrant, GRANT, grantOf, listed, type Choice, type Grant, type GrantRow, type Reader } from './store.ts'
 
 const USED_EVERY_MS = 60_000
-const OF_READER = 'g.account_id = $1 and g.person_id = $2 and g.connected_at is not null'
+const OF_READER = '$1::text is not null and $2::text is not null and g.connected_at is not null'
 const ERASED = '(select id from erasing)'
 
 type Connected = Grant & { connectedAt: Date; usedAt: Date | null; endedAt: Date | null }
