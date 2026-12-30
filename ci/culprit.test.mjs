@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { MAX_COMMITS, SEARCH_MARK, between, blame, failingStories, find, lanesOf, prOf, report, settle, spread, storiesIn } from './culprit.mjs'
+import { DAILY, MAX_COMMITS, SEARCH_MARK, between, blame, daily, failingStories, find, lanesOf, prOf, report, settle, spread, storiesIn } from './culprit.mjs'
 
 const recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'not-yours', 'runs.json'), 'utf8'))
 const sha = n => String(n).repeat(40).slice(0, 40)
@@ -281,4 +281,36 @@ test('a red main run with one merge since green names it with no runs, and with 
   assert.match(result.body, /^Culprit search for run 3\n\nCulprit for static only: 2222222 \(#102\)/)
   assert.match(result.body, /Not run on single commits: comments, so their break may be anywhere in the range, even before the culprit above\./)
   assert.match(result.body, /\| 3333333 \(#103\) \| fail \| the red run on main \|/)
+})
+
+test('a red daily run opens one issue, the next red one adds to it, and a green one closes it', () => {
+  const routes = (open, conclusion) => ({
+    'runs/9/jobs': { jobs: [{ name: 'Codex latest', conclusion }, { name: 'Codex 0.177.3', conclusion: 'success' }, { name: 'Tell when the daily run is red', conclusion: null }] },
+    'runs/9': { html_url: 'https://gh.test/runs/9' },
+    'issues?state=open': open ? `${JSON.stringify({ number: 4, title: DAILY })}\n` : '',
+    'POST repos/{owner}/{repo}/issues/4/comments': {},
+    'POST repos/{owner}/{repo}/issues': { number: 4 },
+    'PATCH repos/{owner}/{repo}/issues/4': {},
+  })
+  const made = (open, conclusion) => {
+    const gh = fakeGh(routes(open, conclusion))
+    daily(gh.api, { run: 9, out: quiet })
+    return [...gh.made('POST'), ...gh.made('PATCH')].map(({ method, route, fields }) => [method, route.split('/').slice(3).join('/'), fields.title ?? fields.state ?? fields.body])
+  }
+  const [[method, route, title]] = made(false, 'failure')
+  assert.deepEqual([method, route, title], ['POST', 'issues', DAILY])
+  const [[, more, body]] = made(true, 'timed_out')
+  assert.equal(more, 'issues/4/comments')
+  assert.match(body, /- Codex latest\n\nRun: https:\/\/gh\.test\/runs\/9/)
+  assert.deepEqual(made(true, 'success').map(one => one[1]), ['issues/4/comments', 'issues/4'])
+  assert.deepEqual(made(false, 'success'), [])
+})
+
+test('the daily Codex check tells somebody after a scheduled run, whatever its jobs ended with', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/codex.yml'), 'utf8')
+  const job = workflow.slice(workflow.indexOf('\n  tell:'))
+  assert.match(job, /if: always\(\) && github\.event_name == 'schedule'/)
+  assert.match(job, /issues: write/)
+  assert.match(job, /node ci\/culprit\.mjs daily/)
+  assert.doesNotMatch(workflow.slice(0, workflow.indexOf('\n  tell:')), /: write/)
 })

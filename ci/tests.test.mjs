@@ -125,7 +125,7 @@ test('a period after quoted text does not name the folder of every importing tes
 })
 
 test('workflow and action edits select every CI test even alongside mapped files', () => {
-  const workflows = ['ci', 'description', 'live', 'metrics', 'nx-fresh', 'red-main', 'remote', 'shaky'].map(name => `.github/workflows/${name}.yml`)
+  const workflows = ['ci', 'codex', 'description', 'live', 'metrics', 'nx-fresh', 'red-main', 'remote', 'shaky'].map(name => `.github/workflows/${name}.yml`)
   const checks = ['ci/checks/checkout-retry.mjs', 'ci/checks/checkout-retry.test.mjs']
   const all = map.find(group => group.name === 'ci').tests.map(t => t.test).sort()
   for (const paths of [[workflows[2]], [...workflows, ...checks], ['.github/actions/setup-app/action.yml'], ['.github/actions/setup-app/README.md']]) {
