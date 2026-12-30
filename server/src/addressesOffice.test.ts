@@ -149,6 +149,7 @@ test('each address of a run answers the computer that has the run', async () => 
     ['GET', of => ({ path: `/runner/runs/${of}/inputs/${first.at('file')}` })],
     ...[{}, { leaseToken: lease.leaseToken }].flatMap((held): Array<[string, (run: string) => Ask]> => [
       ['POST', of => ({ path: `/runner/runs/${of}/names`, body: held })],
+      ['POST', of => ({ path: `/runner/runs/${of}/code`, body: held })],
       ['POST', of => ({ path: `/runner/runs/${of}/events`, body: { ...held, events: [{ seq: 1000, type: 'text', text: 'Hello' }] } })],
       ['POST', of => {
         const body = notes('Another text')
