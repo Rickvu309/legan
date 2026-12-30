@@ -1,5 +1,5 @@
 metadata:
-  purpose: What the page that connects an app asks the server - keep a request, open it, answer it.
+  purpose: What the browser asks the server about outside agents - keep, open and answer a request to connect, and list, change and end the connections.
 layer: platform
 public: [grants.ts]
 dependencies: []
