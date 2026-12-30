@@ -243,15 +243,16 @@ const many = (b, count, folders = 100) => {
   run(b.folder, 'push', '-q', 'origin', 'main')
 }
 
-test('a copy that is stopped halfway, or can’t write a file, has no write left running and leaves nothing', async t => {
+test('a copy that is stopped halfway, or can’t write a file, comes into the task folder only whole, has no write left running and leaves nothing', async t => {
   const b = bench(t)
   many(b, 1200)
-  const part = join(b.cwd, '.legan-repository/many')
+  const part = join(b.dir, '.legan-repository-task/many')
   const halfway = copying => eventually(() => existsSync(join(part, '0/0.md')), 'the first file of the copy', undefined, { during: copying, pause: immediate })
   const stop = new AbortController()
   const stopping = b.copy({ signal: stop.signal })
-  await halfway(stopping).finally(() => stop.abort())
+  await halfway(stopping).then(() => assert.deepEqual(readdirSync(b.cwd), [])).finally(() => stop.abort())
   await assert.rejects(stopping, { name: 'AbortError' })
+  assert.ok(!existsSync(join(part, '..')))
   assert.deepEqual(readdirSync(b.cwd), [])
   const failing = b.copy()
   await halfway(failing)
