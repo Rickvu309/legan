@@ -40,3 +40,12 @@ test('a day of another year says its year', () => {
   assert.equal(dayText(local(2026, 12, 31, 23, 59), now), 'Dec 31, 2026')
   assert.equal(dayText(new Date(local(2023, 3, 3)), now), 'Mar 3, 2023')
 })
+
+test('a document edited on New Year’s Eve moves from Today to Earlier in January', () => {
+  const edited = local(2026, 12, 31, 23, 30)
+  const morning = local(2027, 1, 1, 9)
+  assert.equal(dayGroup(edited, edited), 'Today')
+  assert.equal(dayGroup(edited, morning), 'Earlier')
+  assert.equal(whenText(edited, morning), 'Yesterday, 11:30 PM')
+  assert.equal(dayText(edited, morning), 'Dec 31, 2026')
+})
