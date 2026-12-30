@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { fstatSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { basename, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { Readable } from 'node:stream'
@@ -135,12 +136,17 @@ function readResult(dir, path, as = path) {
   return { path: as, bytes: new Blob([bytes]), sha: sha256(bytes) }
 }
 
+async function* unchanged(file) {
+  yield* chunksOf(file)
+  if (!sameStat(file.stat, fstatSync(file.fd))) throw new Error('The file changed while it was sent.')
+}
+
 export async function withResult(dir, path, send) {
   const file = openReal(dir, path)
   try {
     const { size } = file.stat
     if (size > MAX_FILE) throw new Error(`${path} is too large.`)
-    return await send({ size, chunks: () => chunksOf(file) })
+    return await send({ size, chunks: () => unchanged(file) })
   } finally {
     await file.close()
   }

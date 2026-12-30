@@ -1,7 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import files from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
@@ -206,7 +206,7 @@ test('a result can’t be read any more once its sending has ended', async t => 
   await assert.rejects(async () => { for (let i = 0; i < 3; i++) await chunks.next() }, /already closed/)
 })
 
-test('a result goes out in pieces, with its own name and every byte, and one that becomes shorter is not taken', async t => {
+test('a result goes out in pieces, with its own name and every byte, and one that changes meanwhile is not taken', async t => {
   const p = place(t)
   const got = []
   const server = createServer(async (request, response) => {
@@ -234,11 +234,16 @@ test('a result goes out in pieces, with its own name and every byte, and one tha
     assert.deepEqual(pieces, [path, sha256(bytes), null, path.split('/').at(-1), sha256(bytes)])
     assert.deepEqual(pieces, whole)
   }
-  writeFileSync(p.at('short.md'), Buffer.alloc(3_000_000))
-  await assert.rejects(withResult(p.task, 'short.md', file => {
-    truncateSync(p.at('short.md'), 1000)
-    return api.artifact('run_1', 'made-up', 'short.md', file, null, AbortSignal.timeout(30_000))
-  }), Unreachable)
+  const path = p.at('changed.md')
+  const changes = { shorter: () => truncateSync(path, 1000), 'written again': () => writeFileSync(path, Buffer.alloc(3_000_000, 'b')), longer: () => appendFileSync(path, 'more') }
+  for (const [name, change] of Object.entries(changes)) {
+    writeFileSync(path, Buffer.alloc(3_000_000, 'a'))
+    utimesSync(path, 1, 1)
+    await assert.rejects(withResult(p.task, 'changed.md', file => {
+      change()
+      return api.artifact('run_1', 'made-up', 'changed.md', file, null, AbortSignal.timeout(30_000))
+    }), Unreachable, name)
+  }
   assert.deepEqual(got, [])
 })
 
