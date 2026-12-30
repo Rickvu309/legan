@@ -91,7 +91,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     const placed = (await rowsIn<ActivityItem>(tx, workspace, 'activity', { issue, fields: ['kind', 'who', 'document', 'run'] })).filter(({ data }) => data.kind === 'comment')
     const ran = await scope.keep(placed.filter(({ data }) => data.run), ({ data }): Named => ({ runs: [String(data.run)] }))
     const isFromOpenRun = new Set(ran.map(({ id }) => id))
-    const open = (await scope.keep(placed, ({ data }): Named => ({ issues: [issue],  }))).filter(({ id, data }) => data.who !== LEGAN || isFromOpenRun.has(id) || id)
+    const open = (await scope.keep(placed, ({ data }): Named => ({ issues: [issue], ...(data.document === '-' && { documents: [] }) }))).filter(({ id, data }) => data.who !== LEGAN || isFromOpenRun.has(id) || id)
     const old = new Set([...(await records.oldLinks(workspace, 'activity', open.map(({ id }) => ({ id, issue })), { tx }))].map(({ id }) => id))
     const ids = open.flatMap(({ id }) => (old.has(id) ? [] : [id]))
     const rows = ids.length ? await rowsIn<ActivityItem>(tx, workspace, 'activity', { ids }) : []
