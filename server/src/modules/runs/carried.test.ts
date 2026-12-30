@@ -47,6 +47,14 @@ for (const { name, main, has, gives } of MAINS) test(`work that carries words of
   assert.deepEqual(await reach(s, (await s.start({ sessionId: 'part', pick: { agent: 'claude' } })).id), gives)
 })
 
+test('work that may not use the web gives none to what carries it', async () => {
+  const s = await outsideBench('claude')
+  const main = await s.start({ sessionId: 'main', pick: { agent: 'claude' } })
+  await s.platform.db.query('update runs_runs set web = false where id = $1', [main.id])
+  assert.deepEqual([...await s.runs.chats.holdOutside(s.platform.db, s.person.accountId, ['main'])], ['main'])
+  assert.deepEqual(await reach(s, (await s.start({ sessionId: 'part', pick: { agent: 'claude' }, carries: [main.id] })).id), HELD)
+})
+
 test('one run from outside among several is enough, and a clean chat that carries it later is held from then on', async () => {
   const s = await outsideBench('claude')
   await s.issue('MAIL', { outside: true })

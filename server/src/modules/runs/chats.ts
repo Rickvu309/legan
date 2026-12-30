@@ -24,7 +24,7 @@ export const chats: Chats = {
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand'> & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean }>(
       `select coalesce(r.started_by, r.account_id) as person, r.session_id, r.request_id, r.project_id, r.message, r.source, coalesce(r.chosen, '[]') as chosen,
-         r.state = 'running' and r.stop_requested_at is null as works,
+         r.state = 'running' as works,
          not exists (select 1 from runs_runs e where e.account_id = r.account_id and e.session_id = r.session_id
            and (e.kind is null or e.kind not in ('chat', 'document') or e.work is not null or e.factory is not null or e.mode = 'chat')) as by_hand
        from runs_runs r where r.account_id = $1 and r.id = $2 and r.turn is null`,
