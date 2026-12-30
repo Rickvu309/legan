@@ -379,13 +379,16 @@ export const DialogActions: Story = {
       }
     }
     return (
-      <Dialog title="Rows">
-        {rows.map(row => <Text key={row}>{row}</Text>)}
-        {rows.length > 0 && <Button onClick={remove}>Remove rows</Button>}
-        <Button ref={menu.ref} onClick={menu.toggle}>Options</Button>
-        {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} items={[{ id: 'add', label: 'Add row' }]} />}
-        <Button onClick={() => setRows(['First row', 'Second row'])}>Reset rows</Button>
-      </Dialog>
+      <Stack align="center">
+        <Text>Rows are edited in the dialog</Text>
+        <Dialog title="Rows">
+          {rows.map(row => <Text key={row}>{row}</Text>)}
+          {rows.length > 0 && <Button onClick={remove}>Remove rows</Button>}
+          <Button ref={menu.ref} onClick={menu.toggle}>Options</Button>
+          {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} items={[{ id: 'add', label: 'Add row' }]} />}
+          <Button onClick={() => setRows(['First row', 'Second row'])}>Reset rows</Button>
+        </Dialog>
+      </Stack>
     )
   },
   play: async () => {
