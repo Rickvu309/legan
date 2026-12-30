@@ -22,8 +22,8 @@ export const grants: Module<GrantsHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const parts = createParts({ platform, identity: use(identity), records: use(workspace) })
-    const { store, apps } = parts
-    platform.every(SWEEP_EVERY_MS, () => Promise.all([store.sweep(), apps.sweep()]))
+    const { store, apps, tries } = parts
+    platform.every(SWEEP_EVERY_MS, () => Promise.all([store.sweep(), apps.sweep(), tries.sweep()]))
     return {
       ...createCheck(parts),
       ...createPeople(platform),

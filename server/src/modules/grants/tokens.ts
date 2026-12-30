@@ -17,7 +17,7 @@ const formOf = (fields: readonly string[]) => async (c: Context<Env>): Promise<F
   return new Set(pairs.map(([name]) => name)).size === pairs.length ? new Map(pairs.filter(([, value]) => value)) : null
 }
 
-const isOwn = (given: string | undefined, own: string): boolean => given === undefined || URL.parse(given)?.href === own
+export const isOwn = (given: string | undefined, own: string): boolean => given === undefined || URL.parse(given)?.href === own
 
 const answerOf = (issued: Issued | null): Answer =>
   issued

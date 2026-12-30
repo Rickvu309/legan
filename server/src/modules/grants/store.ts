@@ -3,7 +3,8 @@ import { HttpError, newId, type AccountId, type Id, type Platform, type Tx } fro
 import type { IdentityHandle } from '../identity/index.ts'
 import { accessHolds, codeTurn, GRACE_MS, refreshTurn } from './turns.ts'
 
-export type Level = 'read' | 'suggest' | 'act' | 'full'
+export const LEVELS = ['read', 'suggest', 'act', 'full'] as const
+export type Level = (typeof LEVELS)[number]
 
 export type Grant = {
   id: Id<'grant'>
