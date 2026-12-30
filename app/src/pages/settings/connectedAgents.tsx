@@ -46,7 +46,7 @@ function ChangeDialog({ connection, known, close, onSave }: ChangeProps) {
       footer={<>
         {problem && <Text as="p" role="alert" size="sm" weight="regular" tone="error" className="s-agent-problem">{problem.text}</Text>}
         <Button kind="ghost" disabled={isSaving} onClick={close}>Cancel</Button>
-        <Button form={form} type="submit" kind="primary" loading={isSaving} disabled={cannotSave} onKeyDown={unlessHeld}>Save changes</Button>
+        <Button form={form} type="submit" kind="primary" loading={isSaving} disabled={cannotSave} onKeyDown={() => unlessHeld({ repeat: false, preventDefault: () => {} })}>Save changes</Button>
       </>}>
       <Stack as="form" id={form} className="dialog-body" gap={6} noValidate onSubmit={event => {
         event.preventDefault()
@@ -106,7 +106,7 @@ export function ConnectedAgents({ address, panel, onClosed }: { address: string;
   const section = useRef<HTMLDivElement>(null)
   const keepFocus = useCallback(() => requestAnimationFrame(() => {
     if (document.activeElement !== document.body) return
-    const place = section.current ?? panel.current?.querySelector<HTMLElement>('a[href], button')
+    const place = section.current
     place?.focus({ preventScroll: true })
   }), [panel])
   const read = useCallback(async () => {
@@ -121,7 +121,7 @@ export function ConnectedAgents({ address, panel, onClosed }: { address: string;
       if (error instanceof Refused && error.isClosed) {
         const wasHere = panel.current?.contains(document.activeElement)
         flushSync(onClosed)
-        if (wasHere) keepFocus()
+        if (wasHere) section.current?.focus()
       } else setShown(before => (before.load === 'ready' ? before : { load: 'failed' }))
     }
   }, [turn, keepFocus, panel, onClosed])

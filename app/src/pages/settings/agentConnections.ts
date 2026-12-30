@@ -43,7 +43,7 @@ export function useReturn(look: () => void, isAsked = true) {
     let isAway = document.hidden
     const left = () => { isAway = true }
     const back = () => {
-      if (!isAway || document.hidden) return
+      if (document.hidden) return
       isAway = false
       look()
     }
