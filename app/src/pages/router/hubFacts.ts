@@ -53,8 +53,8 @@ export function refusalText({ by, reason }: HubRefusal, caller: string, hub: str
   }
 }
 
-export function hubView(hub: Hub, computers: readonly Known[], now = new Date(), signIns = 0): HubView {
-  const held = hub.accounts.length + signIns
+export function hubView(hub: Hub, computers: readonly Known[], now = new Date(), signIns: number | null = 0): HubView {
+  const held = hub.accounts.length + (signIns ?? 0)
   const holder = computers.find(computer => computer.id === hub.machine)
   const name = holder?.name ?? 'a computer'
   const shown = { id: hub.machine, name, next: howItUpdates('next_version', holder) }
@@ -62,7 +62,7 @@ export function hubView(hub: Hub, computers: readonly Known[], now = new Date(),
   if (holder?.status !== 'online') return { ...shown, state: 'offline', tone: 'neutral', label: 'Offline', line: holder?.lastSeenAt ? `Last seen ${agoText(holder.lastSeenAt, now)}.` : 'Not connected yet.' }
   return {
     ...shown, state: 'online', tone: 'review', label: 'Online',
-    line: `${held ? counted(held, 'account', 'accounts') : 'No account yet'}. ${whoUses(hub, computers)}.`,
+    line: [held ? counted(held, 'account', 'accounts') : signIns !== null && 'No account yet', whoUses(hub, computers)].filter(Boolean).map(part => `${part}.`).join(' '),
   }
 }
 

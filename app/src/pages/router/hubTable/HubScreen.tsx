@@ -29,7 +29,7 @@ import { HubTable, placesFor, type TableDoes } from './HubTable.tsx'
 import { Dot } from './HubThings.tsx'
 import { useJoining } from './joining.ts'
 import { useHours, useNow, useOnTimes, useSignInEnd, useWeeks } from './live.ts'
-import { actionOf, dialogAt, openOf, paneAt, type Pane, type Shows } from './panes.ts'
+import { actionOf, dialogAt, openOf, paneAt, questionOf, type Pane, type Shows } from './panes.ts'
 import { useRoom } from './room.ts'
 import { standingOf, staysOf } from './stays.ts'
 import { choicesOf, heldOn, idsOf, readyLine, shortName, tableOf, usedByAccount } from './tableFacts.ts'
@@ -74,7 +74,8 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const [list, setList] = useState<'computers' | 'accounts' | null>(null)
   const [lit, setLit] = useState<Flow | null>(null)
   const [settingUp, setSettingUp] = useState(false)
-  const view = hubView(hub, computers, now, signInsIn(held, idsOf(hub)).filter(({ state: at }) => at !== 'disconnected').length)
+  const signIns = signInsIn(held, idsOf(hub)).filter(({ state: at }) => at !== 'disconnected').length
+  const view = hubView(hub, computers, now, signIns || read.known ? signIns : null)
   const { id, name, state } = view
   const holder = computers.find(computer => computer.id === id)
   const [unnamed, setUnnamed] = useState(0)
@@ -96,7 +97,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const standing = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
   const { on, title, status, more, since, text } = standing
   const table = withWork(tableOf({ hub, hubs, computers, held, used: week.answer?.week ? usedByAccount(week.answer.week) : {}, unread, going, failed, now }), work, since)
-  const unfinished = on && isSettingUp(table, isUsed(hub, work))
+  const unfinished = on && (held.length > 0 || !read.failed) && isSettingUp(table, isUsed(hub, work))
   if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
   const setup = unfinished || (on && settingUp)
   const ready = setup && !unfinished ? readyLine(table) ?? `The hub on ${shortName(name)} is ready.` : null
@@ -129,9 +130,9 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   return (
     <>
       <div className="hubt-top" data-small={layout.small || undefined} data-off={!on || undefined}>
-        <Intro title={title} width={layout.intro}>
+        <Intro title={title} follows={turning} width={layout.intro}>
           <p className="hubt-status"><span role="status"><Dot tone={turning || !on ? 'pending' : 'review'}>{turning ? HUB_ACTIONS[turning].mark : time(status)}</Dot></span>{more && !turning && <span>{more}</span>}</p>
-          {on && problem && <News alert text={problem}>{unturned && <Button onClick={() => { void ask(unturned) }}>Try again</Button>}</News>}
+          {on && problem && <News alert text={problem}>{unturned && <Button onClick={() => show({ ...kept, show: questionOf(unturned) })}>Try again</Button>}</News>}
           {ready && !problem && <News text={ready}><Button kind="primary" onClick={() => setSettingUp(false)}>Open the hub</Button></News>}
           {unreadNews && <News text={unreadNews}><Button onClick={read.again}>Try again</Button></News>}
           {limit && <News text={time(limit.text)}><Button onClick={() => open({ is: 'account', id: limit.account })}>See the limits of {shortName(limit.name)}</Button></News>}

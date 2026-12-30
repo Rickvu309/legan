@@ -8,6 +8,7 @@ import { getState, update, type AppState } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { cut } from './cutText.ts'
 import { hubCalls } from './hubCalls.ts'
+import { refusalText } from './hubFacts.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -149,8 +150,20 @@ export const Full: Story = {
     await expect(hub.getByText('3 accounts. 2 computers use it.')).toBeVisible()
     await expect(hub.getByText('Qwen 3')).toBeVisible()
     await waitFor(() => expect(list(canvasElement, COMPUTERS)).toEqual(['LaptopConnected', 'StudioConnected', 'TravelRuns Windows']))
-    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE).slice(0, 3).map(text => /Studio key|Qwen 3|Old key/.exec(text)?.[0])).toEqual(['Studio key', 'Qwen 3', 'Old key']))
+    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE).slice(0, 3).map(text => /^(Studio key|Qwen 3|Old key).*?(tokens this week|Only for your own tools|Turned off)$/.exec(text)?.slice(1))).toEqual([['Studio key', 'tokens this week'], ['Qwen 3', 'Only for your own tools'], ['Old key', 'Turned off']]))
     await expect(within(canvasElement).queryByText(/Not reported|Disconnect|\$/)).toBeNull()
+    for (const [id, name, used] of [['laptop', 'Laptop', 'Last used 2 hours ago.'], ['studio', 'Studio', 'Last used 21 hours ago.']] as const) {
+      openPane(`computer:${id}`)
+      await expect(await (await pane(canvasElement, name)).findByText(used)).toBeVisible()
+    }
+    openPane('computer:travel')
+    await expect(await (await pane(canvasElement, 'Travel')).findByText('Runs Windows. Legan can’t send its work through a hub yet.')).toBeVisible()
+    for (const [id, name, turns] of [['key', 'Studio key', 'off'], ['old', 'Old key', 'on']] as const) {
+      openPane(`account:${id}`)
+      await expect((await pane(canvasElement, name)).getByText(turns, { selector: 'code' })).toBeVisible()
+    }
+    openPane('hub')
+    await pane(canvasElement, 'Desktop')
   },
 }
 export const Dark: Story = { ...shows([FULL]), globals: { theme: 'dark' } }
@@ -317,14 +330,17 @@ export const Joining: Story = {
   play: async ({ canvasElement }) => {
     asked.length = 0
     const laptop = await pane(canvasElement, 'Laptop')
-    await userEvent.click(laptop.getByRole('button', { name: 'Approve: Laptop' }))
+    laptop.getByRole('button', { name: 'Approve: Laptop' }).focus()
+    await userEvent.keyboard('{Enter}')
     await expect(await laptop.findByText('Checking both computers with Tailscale.')).toBeVisible()
     await expect(laptop.getByRole('button', { name: 'Cancel: Laptop' })).toHaveAttribute('aria-disabled', 'true')
     put([caller('laptop', { state: 'asked' }), caller('studio', { state: 'offered' })])
     await waitFor(() => expect(laptop.getByRole('button', { name: 'Cancel: Laptop' })).not.toHaveAttribute('aria-disabled'))
+    await expect(laptop.getByRole('button', { name: 'Cancel: Laptop' })).toHaveFocus()
     put([caller('laptop'), caller('studio', { state: 'offered' })])
     await expect(await laptop.findByText('Not used yet.')).toBeVisible()
     await expect(laptop.getByRole('button', { name: 'Stop using: Laptop' })).toBeEnabled()
+    await expect(laptop.getByRole('button', { name: 'Stop using: Laptop' })).toHaveFocus()
     openPane('computer:studio')
     const studio = await pane(canvasElement, 'Studio')
     await userEvent.click(studio.getByRole('button', { name: 'Cancel: Studio' }))
@@ -461,11 +477,16 @@ export const Unreachable: Story = {
   ...shows([hubOn('desktop', [caller('laptop'), caller('studio', { state: 'offered' })])], { path: '/router/hub/desktop?open=computer:studio', computers: FLEET.map(one => one === DESKTOP ? { ...one, ...AWAY } : one) }),
   play: async ({ canvasElement }) => {
     await expect(await (await pane(canvasElement, 'Studio')).findByText('Waiting for Desktop to come back.')).toBeVisible()
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'More for the hub' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Turn off the hub' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Turn off the hub on Desktop?' }))
-    await expect(await dialog.findByText(/^Desktop is offline, so Legan can’t change its hub now\./)).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Turn off' })).toHaveAttribute('aria-disabled', 'true')
+    openPane('hub')
+    await expect(await (await pane(canvasElement, 'Desktop')).findByText('Last seen 1 hour ago.')).toBeVisible()
+    for (const name of ['Restart', 'Turn off']) {
+      await menu(canvasElement, `${name} the hub`)
+      const dialog = within(await screen.findByRole('dialog', { name: `${name} the hub on Desktop?` }))
+      await expect(await dialog.findByText(/^Desktop is offline, so Legan can’t change its hub now\./)).toBeVisible()
+      await expect(dialog.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true')
+      await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
   },
 }
 
@@ -703,7 +724,25 @@ const phone = (id: string, title: string, ready: RegExp): Story => ({
 export const FullOnAPhone: Story = phone('pages-router-hub--full', 'The hub on a phone', /The log on Desktop/)
 export const OnlyForYourTerminalOnAPhone: Story = phone('pages-router-hub--only-for-your-terminal', 'A hub with only an account for other tools on a phone', /No account for Claude Code/)
 export const TokensOnAPhone: Story = phone('pages-router-hub--tokens-by-account', 'Tokens on a phone', /Last year’s key/)
-export const RefusedOnAPhone: Story = phone('pages-router-hub--refused', 'Refused computers on a phone', /more/)
+export const RefusedOnAPhone: Story = {
+  ...inFrame('pages-router-hub--refused', 320, 'Refused computers on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-router-hub--refused', found => /more/.test(found.body.textContent))
+    const page = within(doc.body)
+    if (!page.queryByRole('dialog')) page.getByRole('button', { name: /^Show \d more computers$/ }).click()
+    const dialog = await page.findByRole('dialog', { name: COMPUTERS })
+    const reasons = REFUSED.map(([name, by, reason]) => within(dialog).getByText(refusalText({ by, reason }, name, 'Desktop')))
+    await expect(reasons).toHaveLength(REFUSED.length)
+    for (const sentence of reasons) {
+      const { left, right, height } = sentence.getBoundingClientRect()
+      await expect(height, sentence.textContent).toBeGreaterThan(0)
+      await expect(left, sentence.textContent).toBeGreaterThanOrEqual(0)
+      await expect(right, sentence.textContent).toBeLessThanOrEqual(320)
+      await expect(sentence.scrollWidth, sentence.textContent).toBeLessThanOrEqual(sentence.clientWidth)
+    }
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+  },
+}
 export const RefusedSameNameOnAPhone: Story = phone('pages-router-hub--refused-same-name', 'Refused computers with the same name on a phone', /MacBook Pro \(the hub\)/)
 export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /What the numbers mean/)
 export const WorkOffOnAPhone: Story = phone('pages-router-hub--work-hub-off', 'What goes where with a hub that is off on a phone', /The hub on Desktop is off/)
@@ -886,6 +925,7 @@ export const TurnOff: Story = {
     road.requests = [asks('hub_off', 'done')]
     turned(false)
     await heading(canvasElement, 'The hub on Desktop is off')
+    await expect(within(canvasElement).getByRole('button', { name: 'More for the hub' })).toHaveFocus()
     await expect(pressed).toEqual(['hub_off'])
     fresh()
   },
@@ -929,15 +969,38 @@ export const FirstNoTailscale: Story = {
 
 export const NoAnswer: Story = {
   ...shows([FULL], { calls: { ...answering, asking: async () => ({ not: null, requests: road.requests.length ? road.requests : [asks('hub_restart', 'failed', 'no_answer')] }) } }),
-  name: 'The computer didn’t answer, and Try again asks once more',
+  name: 'The computer didn’t answer, and Try again asks the question once more',
   play: async ({ canvasElement }) => {
     fresh()
     const c = within(canvasElement)
     await expect(await c.findByRole('alert')).toHaveTextContent(/^Desktop didn’t answer\./)
     await userEvent.click(within(c.getByRole('alert')).getByRole('button', { name: 'Try again' }))
+    const box = within(await screen.findByRole('dialog', { name: 'Restart the hub on Desktop?' }))
+    await expect(pressed).toEqual([])
+    await userEvent.click(box.getByRole('button', { name: 'Restart' }))
     await expect(await c.findByText('Restarting…')).toBeVisible()
     await expect(c.queryByRole('alert')).toBeNull()
+    await waitFor(() => expect(c.getByRole('heading', { level: 1 })).toHaveFocus())
     await expect(pressed).toEqual(['hub_restart'])
+    fresh()
+  },
+}
+
+export const NoTurnOff: Story = {
+  ...shows([FULL], { calls: { ...answering, asking: async () => ({ not: null, requests: road.requests.length ? road.requests : [asks('hub_off', 'failed', 'no_answer')] }) } }),
+  name: 'The hub didn’t turn off, and Try again names the jobs that use it now',
+  play: async ({ canvasElement }) => {
+    fresh()
+    const c = within(canvasElement)
+    const alert = within(await c.findByRole('alert'))
+    update({ agentRuns: ONE_JOB, agentSessions: TITLED })
+    await userEvent.click(alert.getByRole('button', { name: 'Try again' }))
+    const box = within(await screen.findByRole('dialog', { name: TURNS_OFF }))
+    await expect(await box.findByText('This job uses it now: “Q3 plan for Kestrel Co.”. Open answers get up to 30 seconds to finish.')).toBeVisible()
+    await expect(pressed).toEqual([])
+    await userEvent.click(box.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(alert.getByRole('button', { name: 'Try again' })).toHaveFocus())
+    await expect(pressed).toEqual([])
     fresh()
   },
 }

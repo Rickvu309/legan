@@ -190,8 +190,11 @@ export const ListFails: Story = {
   name: 'The list of accounts could not be loaded',
   play: async ({ canvasElement }) => {
     answers = false
+    update({ agentAccounts: [] })
     const hub = await pane(canvasElement, 'Desktop')
     await expect(await hub.findByRole('alert')).toHaveTextContent('Legan couldn’t load the accounts that are signed in on this computer. Try again.')
+    await expect(within(canvasElement).queryByText(/No account/)).toBeNull()
+    await expect(within(canvasElement).queryByRole('region', { name: 'Finish setting up' })).toBeNull()
     answers = true
     await userEvent.click(hub.getByRole('button', { name: 'Try again' }))
     await expect(await within(canvasElement).findByRole('button', { name: 'Open Claude' })).toBeVisible()
