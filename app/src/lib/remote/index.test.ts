@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import type { Project } from '../../../../shared/index.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
+import { choosePlace, naming, placesOf, rememberPlace } from './workspaces.ts'
 import type { TabLocks } from './tabs.ts'
 
 interface FakeUpload {
@@ -1223,7 +1224,19 @@ async function joinedPage(path: string, storage: ReturnType<typeof memoryStorage
   return { ...browser, sent, left, client: clientOf(started), stop: () => clientOf(started).stop() }
 }
 
-test('a joined page keeps its drafts separate from the old own drafts and remembers the last joined place', async () => {
+test('a named page lists memberships with the role and current workspace for this tab', async () => {
+  const page = await joinedPage('/shared-law', memoryStorage())
+  try {
+    assert.deepEqual(getState().workspaces.map(w => [w.id, w.name, w.slug, w.role, !!w.own, !!w.current]), [
+      ['acct_1', LINH.name, LINH.slug, 'Owner', true, false],
+      ['acct_2', 'Shared Law', 'shared-law', 'Member', false, true],
+    ])
+  } finally {
+    page.stop()
+  }
+})
+
+test('own and joined pages keep separate drafts and reopen the last workspace', async () => {
   const storage = memoryStorage(TEXT)
   const other = await joinedPage('/shared-law', storage)
   try {
@@ -1234,13 +1247,25 @@ test('a joined page keeps its drafts separate from the old own drafts and rememb
   } finally {
     other.stop()
   }
+  const again = await joinedPage('/', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, 'shared-law')
+  } finally {
+    again.stop()
+  }
   const own = await joinedPage('/linh-law', storage)
   try {
     assert.equal(getState().composerDrafts['work'], 'typed')
   } finally {
     own.stop()
   }
-  const back = await joinedPage('/', storage, [{ id: 'acct_3', slug: 'first', name: 'First', role: 'Member' }, joinedPlaces[1]!])
+  const home = await joinedPage('/', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, 'linh-law')
+  } finally {
+    home.stop()
+  }
+  const back = await joinedPage('/shared-law', storage)
   try {
     assert.equal(currentWorkspace()?.slug, 'shared-law')
     assert.equal(getState().composerDrafts['work'], 'for the shared place')
@@ -1248,6 +1273,30 @@ test('a joined page keeps its drafts separate from the old own drafts and rememb
     await endPage()
     back.stop()
   }
+})
+
+test('each tab keeps naming its own workspace as the last choice changes', async () => {
+  const storage = memoryStorage()
+  const places = placesOf({ person: 'acct_1', workspaces: joinedPlaces })!
+  const tab = (slug: string) => {
+    const { place } = choosePlace(places, slug, storage)
+    assert.ok(place)
+    rememberPlace(storage, places.person, place.id)
+    return naming({ person: places.person, workspace: place.id }, async (_url, init) => response(200, new Headers(init.headers).get('x-legan-workspace')))
+  }
+  const shared = tab('shared-law')
+  const own = tab('old-name')
+  assert.equal(await (await shared('/sync/snapshot')).json(), 'acct_2')
+  assert.equal(await (await own('/sync/snapshot')).json(), 'acct_1')
+  assert.equal(choosePlace(places, '', storage).place?.id, 'acct_1')
+})
+
+test('a past choice outside the list falls back quietly to home or the first membership', () => {
+  const storage = memoryStorage()
+  const places = placesOf({ person: 'acct_1', workspaces: [...joinedPlaces].reverse() })!
+  rememberPlace(storage, places.person, 'acct_3')
+  assert.deepEqual(choosePlace(places, '', storage), { place: joinedPlaces[0], missed: false })
+  assert.deepEqual(choosePlace({ ...places, workspaces: places.workspaces.slice(0, 1) }, 'app', storage), { place: joinedPlaces[1], missed: false })
 })
 
 test('an inaccessible workspace never opens the linked document in a different workspace', async () => {
