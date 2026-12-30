@@ -130,6 +130,7 @@
   "POST /api/factory/suggestions/undo": ["signed-in", "nothing ({})", "factory"],
   "ALL /api/factory/tools": ["run", "answers of the factory tools"],
   "GET /api/needs": ["signed-in", "what needs the person", "office"],
+  "POST /api/needs/page-error": ["signed-in", "nothing (204)", "office"],
   "ALL /api/bot/tools": ["run", "answers of the conversation's tools"],
   "GET /api/bot/stream": ["signed-in", "an open stream of messages", "chat"],
   "GET /api/bot/state": ["signed-in", "own account's id, whether it is on, who answers", "chat"],

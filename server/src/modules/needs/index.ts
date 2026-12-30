@@ -6,6 +6,7 @@ import { identity } from '../identity/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { calendarIn, knownZone } from './day.ts'
+import { pageErrors } from './pageError.ts'
 import { officeNeeds, readKnown, waitsForComputer, zoneIn } from './office.ts'
 
 export type NeedsHandle = {
@@ -37,6 +38,7 @@ export const needs: Module<NeedsHandle> = {
       list,
       zone,
       routes(app) {
+        pageErrors(app, platform, requireAccount)
         app.get('/needs', async c => c.json({ needs: await list(await requireAccount(c)) }, 200, { 'cache-control': 'no-store' }))
       },
     }

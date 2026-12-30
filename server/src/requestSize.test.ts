@@ -69,6 +69,7 @@ const NAMED: Readonly<Record<string, Limit>> = {
   'ALL /api/factory/tools': MESSAGE,
   'ALL /api/decks/tools': { bytes: 4_000_000, code: 'too_large' },
   'POST /api/bot/search': { bytes: 4096, code: 'invalid_search' },
+  'POST /api/needs/page-error': { bytes: 512, code: 'too_large' },
   'POST /api/bot/unsubscribe': PAGE,
   'POST /api/bot/again': PAGE,
   'POST /api/runner/poll': { bytes: 8_000_000, code: 'too_large' },

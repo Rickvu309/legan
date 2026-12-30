@@ -7,6 +7,7 @@ import { AGENT_IDS } from '../agent/computer.ts'
 import { LOGIN, workspaceAddress } from '../address.ts'
 import { nameFromAddress } from '../names/index.ts'
 import { createClient } from './client.ts'
+import { reportPageError } from './pageError.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { cameWithoutWords, createApi, refusedForNow } from './api.ts'
 import { createSaver, stillChecking } from './documents.ts'
@@ -674,7 +675,7 @@ export const saveWorkspace = (changes: WorkspaceChanges) => saveNow(changes)
 
 export const remote = () => client
 
-let shared: ReturnType<typeof createApi> | null = null
+let shared: ReturnType<typeof createSharedApi> | null = null
 function createSharedApi() {
   const made = createApi({
     fetch: held(naming((url, init) => globalThis.fetch(url, init))),
@@ -685,7 +686,7 @@ function createSharedApi() {
   const { editSlide } = made.documents
   made.runs.stop = runId => counted({ collection: 'stops', id: runId }, stop(runId), answer => 'value' in answer || !refusedForNow(answer.error))
   made.documents.editSlide = (id, edit, options) => counted({ collection: 'documents', id }, editSlide(id, edit, options), answer => 'value' in answer && answer.value.status === 'saved')
-  return made
+  return { ...made, reportPageError }
 }
 export const api = () => (shared ??= createSharedApi())
 
