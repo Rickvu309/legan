@@ -11,9 +11,12 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { TLSSocket } from 'node:tls'
 import { gzipSync } from 'node:zlib'
-import { createLog } from '../../platform/index.ts'
-import { fixedClock, waitFor } from '../../platform/testing/index.ts'
+import { createLog, startModules, type Module } from '../../platform/index.ts'
+import { fixedClock, NO_MIGRATIONS, testPlatform, waitFor } from '../../platform/testing/index.ts'
+import { identity } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { createDocuments } from './cimd.ts'
+import { createParts, type Parts } from './parts.ts'
 import { fetchPinned, type Net } from './pinnedNet.ts'
 
 const HOST = 'agent.example.com'
@@ -72,7 +75,7 @@ async function setup(t: TestContext, page: Page = json(DOCUMENT), names: readonl
     const { event, host, why: told } = logs.at(-1) ?? {}
     assert.deepEqual([event, host, told], ['grants.app_document_refused', new URL(id).host, why])
   }
-  return { server, reached, resolved, now, clock, documents, whys, refuses }
+  return { server, reached, resolved, now, clock, net, documents, whys, refuses }
 }
 
 test('a document gives the name and the return addresses of its app, asked once at the address its name has', async t => {
@@ -340,6 +343,26 @@ test('a document has to name its own address, an app, a way to sign in without a
     assert.deepEqual([await documents.read(ID), whys()], [null, ['document']], what)
   }
   await (await setup(t, res => res.end('<html></html>'))).refuses('document')
+})
+
+test('the name in a document has to be one that can be seen, by the rule for the names of workspaces', async t => {
+  const { net, now, reached } = await setup(t, json({ ...DOCUMENT, client_name: '\u3164' }))
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const made: { parts?: Parts } = {}
+  const probe: Module = {
+    name: 'probe',
+    migrations: NO_MIGRATIONS,
+    start(_platform, use) {
+      made.parts = createParts({ platform, identity: use(identity), records: use(workspace) }, net)
+      return {}
+    },
+  }
+  startModules([identity, workspace, probe], platform)
+  assert.equal(await made.parts?.apps.known(ID, CALLBACK), 'unknown_app')
+  now.page = json({ ...DOCUMENT, client_name: 'My\u3164 agent' })
+  assert.deepEqual(await made.parts?.apps.known(ID, CALLBACK), { agent: 'My agent' })
+  assert.equal(reached.length, 2)
 })
 
 test('a document that prefers a key but also signs in without one is read, and its bad return addresses are dropped', async t => {
