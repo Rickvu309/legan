@@ -69,6 +69,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/guidance/:id/keep': () => ({ path: '/factory/guidance/gdn_1/keep', body: request }),
   'POST /factory/guidance/:id/dismiss': () => ({ path: '/factory/guidance/gdn_1/dismiss', body: request }),
   'POST /factory/suggestions/decide': () => ({ body: { ...request, decision: 'accept', items: [{ suggestion: 'sug_1' }] } }),
+  'POST /factory/specs/:id/restore': t => ({ path: `/factory/specs/${t.blueprint.id}/restore`, body: { ...request, mark: 'm', revision: 1 } }),
   'POST /factory/suggestions/undo': () => ({ body: { ...request, decision: 'd1' } }),
   'POST /runs/:id/answer': t => ({ path: `/runs/${t.builtBy}/answer`, body: { ...request, text: 'In UTC.' } }),
   'POST /runs in a new Factory chat': t => ({ path: '/runs', body: chatBody(t, 'new', request) }),
@@ -224,6 +225,9 @@ test('a build that runs when the switch goes off finishes, and its result is kep
   const [run] = await s.desk.claim()
   assert.ok(run)
   await s.desk.report(run, [{ seq: 1, type: 'started' }])
+  const id = s.blueprint.id
+  assert.equal((await s.sync(s.person, { mutationId: 'edit-blueprint', collection: 'blueprints', id, op: 'patch', data: { title: 'Another title' } }))?.status, 'applied')
+  assert.equal((await s.call(s.person, 'POST', `/factory/specs/${id}/restore`, { requestId: 'restore', mark: (await s.marks(s.person, id))[id], revision: 1 })).status, 200)
   await s.turn(s.person, false)
   await s.runs.sweep()
   assert.deepEqual(await s.desk.claim([run.id]), [])
@@ -232,7 +236,7 @@ test('a build that runs when the switch goes off finishes, and its result is kep
   assert.equal(await s.desk.report(run, [{ seq: 2, type: 'done', text: 'Added it.', evidence: evidence() }]), 200)
   const done = await s.attempt(1)
   assert.deepEqual([done.state, done.evidence?.head, (await s.order()).stage], ['done', evidence().head, 'review'])
-  for (const path of [`/factory/revisions/${s.blueprint.id}/1`, '/machines/targets', `/runs/${run.id}`]) assert.equal((await s.call(s.person, 'GET', path)).status, 200, path)
+  for (const path of [`/factory/revisions/${id}/1`, `/factory/versions/${id}`, `/factory/versions/${id}/1`, '/machines/targets', `/runs/${run.id}`]) assert.equal((await s.call(s.person, 'GET', path)).status, 200, path)
 })
 
 for (const [how, notice] of [['its computer asks for work', (s: Builds) => s.desk.claim()], ['its computer stays away', (s: Builds) => s.runs.sweep()]] as const) {
