@@ -114,6 +114,22 @@
     ]
   },
   {
+    "name": "a project with an empty team: the team of the document counts",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "invite", "access": "invite", "joined": false}],
+      "projects": [{"id": "launch", "team": ""}],
+      "issues": [{"id": "ADV-1", "project": "launch"}],
+      "documents": [
+        {"id": "plan", "project": "launch", "team": "open"},
+        {"id": "closed", "project": "launch", "team": "invite"}
+      ]
+    },
+    "sources": ["plan"],
+    "files": []
+  },
+  {
     "name": "a guest gives no documents",
     "state": {
       "session": {"me": "me", "alone": false},

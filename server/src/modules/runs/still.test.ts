@@ -49,7 +49,7 @@ const build = (accountId: AccountId, machineId: MachineId, account: string) => (
   work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add the job', repository: REPO, from: null, account, proxy: null } satisfies WorkSpec,
 } satisfies StartInput)
 
-test('a refused start leaves no run and no trace, also with a file and also when the request came before', async () => {
+test('a start refused at once leaves nothing, also with a file and also when the request came before', async () => {
   const s = await bench()
   const { id } = await s.files.put(s.accountId, { name: 'plan.docx', body: readFileSync(new URL('./fixtures/report.docx', import.meta.url)), source: 'upload' })
   await waitFor('the text of the file', async () => (await s.files.meta(s.accountId, id))?.text.status === 'ok')
@@ -132,4 +132,59 @@ test('what ends after the check waits until the run is written', async () => {
   const run = await s.runs.start(s.accountId, { sessionId: 'talk', startedBy: s.accountId, message: 'Go' }, { still })
   assert.equal(run.state, 'queued')
   assert.equal(await closing, 1)
+})
+
+test('a repeated request for an issue that closed since is refused, and does not give the earlier run back', async () => {
+  const s = await bench()
+  const issue = (mutationId: string, data: object) => s.records.mutate<string>(s.accountId, 'browser', [{ mutationId, collection: 'issues', id: 'ADV-1', op: 'put', data: { title: 'Report', ...data } }])
+  await issue('made', {})
+  const input = { sessionId: 'talk', requestId: 'one', startedBy: s.accountId, issueId: 'ADV-1', message: 'Go' } satisfies StartInput
+  const run = await s.runs.start(s.accountId, input)
+  await issue('closed', { importedPrivate: true })
+  const again = async (refusedAt: number) => {
+    let looks = 0
+    const { id } = await s.runs.start(s.accountId, input, { still: async () => (++looks === refusedAt ? ended() : undefined) })
+    return { id, looks }
+  }
+  assert.deepEqual(await again(0), { id: run.id, looks: 2 })
+  await s.leavesNothing(() => again(2))
+})
+
+test('the check comes before every other statement of its transaction, so its lock is taken before any lock of Runs', async t => {
+  const s = await bench()
+  const { db } = s.platform
+  await db.query('create table connection (open boolean not null)')
+  await db.query('insert into connection values (true)')
+  const CHECK = 'select open from connection for share'
+  const still = async (tx: Tx) => void await tx.query(CHECK)
+  const work = build(s.accountId, s.desk.machineId, s.account)
+  const chat = await s.asks({ sessionId: 'asked' })
+  const built = await s.asks({ ...work, sessionId: 'wo-2', requestId: 'attempt-2', work: { ...work.work, order: 'wor_2' } })
+  const real = db.tx
+  let said: string[][] = []
+  t.mock.method(db, 'tx', (fn: (tx: Tx) => Promise<unknown>, ...limits: []) => real.call(db, tx => {
+    const statements: string[] = []
+    said.push(statements)
+    const query: Tx['query'] = (sql, params) => {
+      statements.push(sql)
+      return tx.query(sql, params)
+    }
+    return fn({ ...tx, query })
+  }, ...limits))
+  let started = ''
+  const acts: Record<string, () => Promise<unknown>> = {
+    'start a chat': async () => started = (await s.runs.start(s.accountId, { sessionId: 'talk', startedBy: s.accountId, message: 'Go', machineId: s.desk.machineId }, { still })).id,
+    'start a build': () => s.runs.start(s.accountId, work, { still }),
+    'answer a chat': () => s.runs.answer(s.accountId, chat.id, { text: 'The third' }, { still }),
+    'answer a build': () => s.runs.answer(s.accountId, built.id, { text: 'The third' }, { still }),
+    stop: () => s.runs.stop(s.accountId, started as typeof chat.id, { still }),
+  }
+  for (const [name, act] of Object.entries(acts)) {
+    said = []
+    await act()
+    const writes = said.filter(statements => statements.some(sql => /^\s*(insert into|update) runs_runs/.test(sql)))
+    assert.equal(writes.length, 1, name)
+    assert.ok(writes[0]!.length > 1, name)
+    for (const statements of said.filter(one => one.includes(CHECK) || writes.includes(one))) assert.equal(statements.indexOf(CHECK), 0, name)
+  }
 })
