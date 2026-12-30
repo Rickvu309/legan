@@ -14,6 +14,7 @@ import { createClient } from './client.ts'
 import { reportPageError } from './pageError.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { cameWithoutWords, createApi, refusedForNow } from './api.ts'
+import { createGrantsApi } from './grants/grants.ts'
 import { createSaver, stillChecking } from './documents.ts'
 import type { SaveEvent, Saver } from './documents.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
@@ -833,7 +834,12 @@ function createSharedApi(page?: Page, source?: StreamSourceClass) {
   const { editSlide } = made.documents
   made.runs.stop = runId => counted({ collection: 'stops', id: runId }, stop(runId), answer => 'value' in answer || !refusedForNow(answer.error))
   made.documents.editSlide = (id, edit, options) => counted({ collection: 'documents', id }, editSlide(id, edit, options), answer => 'value' in answer && answer.value.status === 'saved')
-  return { ...made, reportPageError, members: createMembers(fetch, onSignedOut) }
+  const grants = createGrantsApi(async (url, init) => {
+    const res = await fetch(url, init)
+    if (res.status === 401) onSignedOut()
+    return res
+  })
+  return { ...made, reportPageError, members: createMembers(fetch, onSignedOut), grants }
 }
 export const api = () => (shared ??= createSharedApi())
 
