@@ -806,6 +806,7 @@ async function startBackend() {
   const signOuts = []
   const records = new Map()
   const streams = new Set()
+  const consent = { returnsTo: '' }
   let seq = 0
   const changeEvent = change => `event: change\ndata: ${JSON.stringify(change)}\n\n`
   const mutate = m => {
@@ -874,6 +875,14 @@ async function startBackend() {
       req.on('close', () => streams.delete(res))
       return
     }
+    if (req.url === '/api/grants/ask') {
+      const asks = new URLSearchParams(body.query).get('client_id')
+      if (asks === 'closed') return refuse(res, 403, 'agents_not_open')
+      if (asks === 'faulty') return json(res, 200, { to: `${consent.returnsTo}?error=invalid_request&state=two` })
+      return json(res, 200, { ask: 'Ab0_-'.padEnd(43, 'x') })
+    }
+    if (req.url === '/api/grants/open') return json(res, 200, { app: 'Agent', returnsTo: 'https://agent.example.com', level: 'act', workspace: 'Kestrel Co', email: 'mai@kestrel.example', projects: [{ id: 'portal', name: 'Client portal' }], repositories: [] })
+    if (req.url === '/api/grants/answer') return json(res, 200, { to: `${consent.returnsTo}?${body.choice ? 'code=one' : 'error=access_denied'}&state=two` })
     if (req.url === '/api/auth/sign-out') {
       if (session) signOuts.push(session)
       sessions.delete(session)
@@ -886,6 +895,7 @@ async function startBackend() {
     origin: `http://127.0.0.1:${stub.address().port}`,
     sent,
     signOuts,
+    consent,
     close: () => {
       for (const stream of streams) stream.end()
       stub.closeAllConnections()
@@ -1198,18 +1208,81 @@ async function checkTheme() {
 }
 
 async function checkConnectAgent() {
-  for (const [width, scheme] of [[390, 'light'], [1440, 'dark']]) {
-    const where = `/oauth/authorize at ${width}px with a ${scheme} system theme`
+  const heading = title => `document.querySelector('h1')?.textContent === ${JSON.stringify(title)}`
+  const NOT_YET = 'Connecting agents to Legan isn’t open yet'
+  const QUESTION = 'Connect this app to Legan?'
+  backendOrigin = backend.origin
+  for (const [width, scheme] of [[390, 'light'], [1440, 'dark']]) for (const [query, title] of [['?client_id=closed&state=two', NOT_YET], ['?client_id=web&state=two', QUESTION]]) {
+    const where = `/oauth/authorize that shows “${title}” at ${width}px with a ${scheme} system theme`
     await cdp.open('about:blank', { width, height: 900 })
-    asked.length = 0
-    await cdp.open(origin + '/oauth/authorize?client_id=one&state=two', { width, height: 900 }, [{ name: 'prefers-color-scheme', value: scheme }])
-    if (!await until(where, `document.querySelector('h1')?.textContent === 'Connecting agents to Legan isn’t open yet'`)) continue
+    await cdp.open(origin + '/oauth/authorize' + query, { width, height: 900 }, [{ name: 'prefers-color-scheme', value: scheme }])
+    if (!await until(where, heading(title))) continue
     if (!await cdp.evaluate(`document.scripts[0].getAttribute('src') === '/assets/app/recover.js'`)) fail(where, 'does not load the recovery script first, so a deploy can leave it blank')
     await layout(where)
     await axe(where)
     for (const error of pageErrors()) fail(where, error)
-    const calls = asked.filter(path => path.startsWith('/api'))
-    if (calls.length) fail(where, `asks the server for ${calls.join(', ')}`)
+  }
+  await checkWaysBack(heading(QUESTION))
+  backendOrigin = ''
+}
+
+async function checkWaysBack(isAsked) {
+  const page = body => `<!doctype html><meta charset="utf-8"><title>Agent</title><script>${body}</script>`
+  const agent = createServer((req, res) => {
+    const { pathname } = new URL(req.url, 'http://x')
+    res.writeHead(200, { 'content-type': types['.html'] })
+    res.end(pathname === '/start' ? page(`
+      const heard = new BroadcastChannel('agent')
+      heard.onmessage = ({ data }) => { window.back = data }
+      window.connect = address => { window.popup = window.open(address, 'connect', 'popup,width=600,height=700'); return !!window.popup }
+    `) : page(`new BroadcastChannel('agent').postMessage({ query: location.search, hasOpener: !!window.opener })`))
+  })
+  await new Promise(ok => agent.listen(0, '127.0.0.1', ok))
+  const loopback = `http://127.0.0.1:${agent.address().port}`
+  const https = 'https://agent.example.com'
+  const requested = []
+  const tab = currentTab()
+  tab.tells(({ method, params }) => {
+    if (method === 'Page.frameRequestedNavigation') requested.push(params.url)
+    if (method === 'Fetch.requestPaused') tab.send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html' }], body: Buffer.from('<!doctype html><title>Agent</title>').toString('base64') }).catch(() => {})
+  })
+  const size = { width: 1000, height: 900 }
+  try {
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: `${https}/*` }] })
+    for (const [name, button, base] of [['https', 'Allow', `${https}/callback`], ['https', 'Deny', `${https}/callback`], ['loopback', 'Allow', `${loopback}/callback`], ['cursor:', 'Allow', 'cursor://agent.example/callback']]) {
+      const where = `${button} on /oauth/authorize for an app that returns to ${name}`
+      backend.consent.returnsTo = base
+      requested.length = 0
+      await cdp.open(origin + '/oauth/authorize?client_id=web&state=two', size)
+      if (!await until(where, isAsked)) continue
+      const pressed = button === 'Deny' ? 1 : 2
+      await cdp.press(`.consent-answer button:nth-of-type(${pressed})`)
+      const to = `${base}?${button === 'Allow' ? 'code=one' : 'error=access_denied'}&state=two`
+      if (name === 'cursor:') {
+        await until(where, `document.querySelector('h1')?.textContent === 'You allowed this app'`)
+        const end = Date.now() + 5000
+        while (!requested.includes(to) && Date.now() < end) await new Promise(ok => setTimeout(ok, 50))
+        if (!requested.includes(to)) fail(where, `asks the browser to go to ${requested.join(', ') || 'nothing'} instead of ${to}`)
+      } else await until(where, `location.href === ${JSON.stringify(to)}`)
+      for (const error of pageErrors()) if (!/Failed to launch 'cursor:/.test(error)) fail(where, error)
+    }
+    await cdp.send('Fetch.disable')
+
+    const where = 'an app that opens /oauth/authorize in a popup'
+    backend.consent.returnsTo = `${loopback}/callback`
+    await cdp.open(`${loopback}/start`, size)
+    const { result } = await cdp.send('Runtime.evaluate', { expression: `connect(${JSON.stringify(origin + '/oauth/authorize?client_id=faulty&state=two')})`, userGesture: true, returnByValue: true })
+    if (!result.value) fail(where, 'could not open the popup')
+    else if (await until(where, `!!window.back`, 15000)) {
+      const seen = await cdp.evaluate(`({ ...window.back, looksClosed: window.popup.closed })`)
+      console.log(`${where}: ${JSON.stringify(seen)}`)
+      if (seen.query !== '?error=invalid_request&state=two') fail(where, `comes back with ${seen.query}`)
+    }
+    for (const error of pageErrors()) fail(where, error)
+  } finally {
+    tab.tells(null)
+    await cdp.send('Fetch.disable')
+    agent.close()
   }
 }
 
@@ -1549,7 +1622,8 @@ async function launch() {
       for (const waiter of state.waiters) waiter.done()
       state.waiters.clear()
     }
-    if (m.method === 'Fetch.requestPaused') state.fonts.hold(m.params.requestId)
+    state.tell?.(m)
+    if (m.method === 'Fetch.requestPaused' && m.params.request.url.endsWith('.woff2')) state.fonts.hold(m.params.requestId)
     if (m.method === 'Page.lifecycleEvent' && m.params.name === 'firstContentfulPaint' && m.params.frameId === state.page) state.fonts.shown(m.params.loaderId)
     if (m.method === 'Runtime.exceptionThrown') state.errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') state.errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
@@ -1671,6 +1745,7 @@ async function launch() {
         return r.result?.value
       },
       send: tabSend,
+      tells: listener => { state.tell = listener },
       async holdFonts(on) {
         await tabSend('Page.setLifecycleEventsEnabled', { enabled: on })
         if (on) return tabSend('Fetch.enable', { patterns: [{ urlPattern: '*.woff2' }] })
