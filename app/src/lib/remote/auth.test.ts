@@ -220,3 +220,35 @@ test('Factory is asked beside the session, and once more only when a workspace h
     assert.deepEqual(asked, slug === 'studio' ? [undefined, 'acct_2'] : [undefined])
   }
 })
+
+test('fresh verification follows the last joined choice and only asks for the list when needed', async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const account = { id: 'acct_1' }
+  const home = { id: account.id, name: 'Home', slug: 'home', own: true, oldSlugs: [], role: 'Owner' }
+  const joined = { id: 'acct_2', name: 'Studio', slug: 'studio', role: 'Member' }
+  const key = 'legan.workspace.last.' + account.id
+  const saved = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    get length() { return saved.size },
+    key: (i: number) => [...saved.keys()][i] ?? null,
+    getItem: (k: string) => saved.get(k) ?? null,
+    setItem: (k: string, value: string) => saved.set(k, value),
+    removeItem: (k: string) => saved.delete(k),
+  } })
+  try {
+    for (const last of [null, home.id, joined.id]) {
+      if (last) saved.set(key, last)
+      const { calls, fetch } = recorder((url, init) => {
+        if (url.endsWith('/auth/workspaces')) return reply(200, { person: account.id, workspaces: [home, joined] })
+        return reply(200, { account, workspace: init.headers['x-legan-workspace'] === joined.id ? joined : home })
+      })
+      const result = await createAuthApi({ fetch, slug: () => '' }).verify({ token: 't' })
+      assert.ok(result.ok)
+      assert.deepEqual(result.data, { account, workspace: last === joined.id ? joined : home })
+      assert.deepEqual(calls.map(c => c.url), last === joined.id ? ['/api/auth/verify', '/api/auth/workspaces', '/api/auth/session'] : ['/api/auth/verify'])
+    }
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+})

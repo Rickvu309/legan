@@ -10,11 +10,13 @@ const account = (id: unknown): id is string => typeof id === 'string' && /^acct_
 export function placesOf(data: unknown): Places | null {
   const list = data as Partial<Places> | null
   if (!account(list?.person) || !Array.isArray(list.workspaces)) return null
+  const workspaces: Place[] = []
   for (const entry of list.workspaces) {
-    if (!account(entry?.id) || !slugShaped(entry.slug) || typeof entry.name !== 'string' || !['Owner', 'Admin', 'Member'].includes(entry.role)) return null
+    if (!account(entry?.id) || !slugShaped(entry.slug) || typeof entry.name !== 'string' || typeof entry.role !== 'string') return null
     if (entry.id === list.person ? entry.own !== true || !Array.isArray(entry.oldSlugs) || !entry.oldSlugs.every(slugShaped) : entry.own !== undefined || entry.oldSlugs !== undefined) return null
+    if (['Owner', 'Admin', 'Member'].includes(entry.role)) workspaces.push(entry)
   }
-  return { person: list.person, workspaces: list.workspaces }
+  return { person: list.person, workspaces }
 }
 
 export const OWN_KEYS: readonly SyncedKey[] = [
@@ -27,9 +29,12 @@ export const staysHere = ({ collection, id }: { collection: string; id: string }
 
 const lastKey = (person: string) => 'legan.workspace.last.' + person
 
+export function lastPlace(storage: DeviceStorage | null, person: string) {
+  try { return storage?.getItem(lastKey(person)) ?? null } catch { return null }
+}
+
 export function choosePlace({ person, workspaces }: Places, slug: string, storage: DeviceStorage | null) {
-  let last: string | null = null
-  try { last = storage?.getItem(lastKey(person)) ?? null } catch {}
+  const last = lastPlace(storage, person)
   const target = workspaces.find(entry => entry.slug === slug || entry.oldSlugs?.includes(slug))
   const place = target ?? workspaces.find(entry => entry.id === last) ?? workspaces.find(entry => entry.own) ?? workspaces[0]
   return { place, missed: !!slug && slug !== 'app' && !target }

@@ -1647,3 +1647,12 @@ test('an own page still sends what a new workspace starts with', async () => {
     page.stop()
   }
 })
+
+test('the list keeps known roles and checks the shape of every membership', () => {
+  const extra = { id: 'acct_3', name: 'Garden', slug: 'garden', role: 'Guest' }
+  const list = (entry: unknown) => placesOf({ person: 'acct_1', workspaces: [...joinedPlaces, entry] })
+  assert.deepEqual(list(extra), { person: 'acct_1', workspaces: joinedPlaces })
+  assert.equal(list({ ...extra, slug: '/' }), null)
+  assert.equal(list({ ...extra, role: null }), null)
+  assert.equal(list({ ...extra, own: true }), null)
+})
