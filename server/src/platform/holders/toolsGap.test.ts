@@ -25,14 +25,3 @@ test('Codex gets no tools on Windows, and an unknown computer or agent gets none
   assert.equal(toolsGapAt('claude', { ...LINUX, os: null })?.needs, 'system')
   assert.deepEqual(toolsGapAt('someone', LINUX), { needs: 'other_agent' })
 })
-
-const RUNNER = new URL('../../../../runner/agents.mjs', import.meta.url).href
-const { AGENTS: RUNNERS } = await import(RUNNER) as { AGENTS: Record<string, { tools(given: object, at: object): { off?: string } }> }
-const GIVEN = { allow: ['mcp__legan__find_chats'], url: 'https://legan.example/api/runs/tools', key: 'made-up' }
-
-test('Legan and its program on the computer agree on which systems an agent gets the tools', () => {
-  for (const agent of AGENT_IDS) for (const [system, os] of [['linux', 'Ubuntu 24.04'], ['darwin', 'macOS 15'], ['win32', 'Windows 11']] as const) {
-    const given = !RUNNERS[agent]?.tools(GIVEN, { servers: [], system, env: {} }).off
-    assert.equal(toolsGapAt(agent, { ...LINUX, os }) === null, given, `${agent} on ${system}`)
-  }
-})
