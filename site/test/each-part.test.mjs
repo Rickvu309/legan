@@ -64,6 +64,7 @@ async function release(t, server, site, value) {
     const post = (origin, path, body, headers = {}) => send(origin + path, { method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
     return {
       timeAt: origin => jar(origin).get('__Host-legan_signed_out'),
+      losesSession: origin => jar(origin).delete('__Host-legan_session'),
       holdsTime: (origin, time) => jar(origin).set('__Host-legan_signed_out', time),
       leadsTo: async address => (await send(address, { headers: NAVIGATES })).headers.get('location'),
       asks: address => send(address, { headers: { ...NAVIGATES, referer: new URL(address).origin + '/' } }),
@@ -79,13 +80,15 @@ async function release(t, server, site, value) {
         assert.ok(link, address)
         return new URL(link, address).href
       },
-      async signIn(email, atTheSameTime, at = HUB) {
+      async signIn(email, atTheSameTime, at = HUB, next) {
         platform.clock.advance(721_000)
-        assert.equal((await post(at, '/api/auth/start', { email })).status, 204)
+        assert.equal((await post(at, '/api/auth/start', { email, next })).status, 204)
         const code = platform.mail.sent.findLast(sent => sent.to === email)?.text.match(/^(\d{6})$/m)?.[1]
         await atTheSameTime?.()
-        assert.equal((await post(at, '/api/auth/verify', { email, code })).status, 200)
+        const res = await post(at, '/api/auth/verify', { email, code })
+        assert.equal(res.status, 200)
         await post(at, '/api/auth/workspace', { name: `Studio of ${email.split('@')[0]}` })
+        return (await res.json()).onward
       },
       async account(origin) {
         const res = await send(origin + '/api/auth/session')
@@ -454,4 +457,22 @@ test('with the real server, a hand-over of the first person that was on its way 
   await person.leadsTo(step)
   await person.logOut(`${FACTORY}/logout?by=${MARK}`)
   assert.deepEqual(await at(HUB, OFFICE, FACTORY), [SECOND, undefined, undefined])
+})
+
+for (const name of NAMED) test(`with the real server, and site at ${name}, a person signed in at an app and not at the hub signs in there and ends at the consent page`, async t => {
+  const { browser } = await release(t, name, name)
+  const [app, key] = name === NAMED[1] ? [OFFICE, 'office'] : [TASK, 'task']
+  const asked = `/oauth/authorize?ask=${'Ab0_-'.padEnd(43, 'x')}`
+  const login = `${HUB}/login?next=${encodeURIComponent(asked)}`
+  const email = 'ada@example.com'
+  const person = browser()
+  await person.signIn(email)
+  await person.open(`${HUB}/login?open&app=${key}&next=${encodeURIComponent('/acme/inbox')}`)
+  person.losesSession(HUB)
+  assert.deepEqual([(await person.account(app))?.email, await person.account(HUB)], [email, null])
+
+  assert.equal(await person.open(login), login)
+  const onward = await person.signIn(email, undefined, HUB, asked)
+  assert.equal((await person.open(HUB + onward)).replace(/#$/, ''), HUB + asked)
+  assert.equal((await person.account(HUB))?.email, email)
 })

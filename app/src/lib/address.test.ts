@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { safeNext, slugFromName, slugShaped, workspaceAddress } from './address.ts'
 
@@ -22,4 +23,10 @@ test('slugText turns any name into lower-case words joined by one hyphen', async
   assert.equal(slugText('UI'), 'ui')
   assert.equal(slugText('  Q3 -- Launch!! '), 'q3-launch')
   assert.equal(slugText('!!!'), '')
+})
+
+test('the consent page is a page to come back to with exactly one ask, and nothing that only looks like it is', () => {
+  const cases = JSON.parse(readFileSync(new URL('../../../server/src/modules/identity/next.json', import.meta.url), 'utf8')) as { accepted: string[]; refused: string[] }
+  for (const next of cases.accepted) assert.equal(safeNext(next, 'https://legan.test'), next, next)
+  for (const next of cases.refused) assert.equal(safeNext(next, 'https://legan.test'), null, next)
 })
