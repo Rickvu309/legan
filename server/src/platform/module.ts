@@ -35,8 +35,14 @@ export type ModuleHandle = {
     addresses?: string
     lockFirst?: readonly string[]
     lock?: string
-    files?: { table: string; column: string; lock(tx: Tx, key: string): Promise<unknown> }
+    files?: {
+      table: string
+      column: string
+      remember(tx: Tx, rows: readonly { id: string; key: string | null }[]): Promise<{ topic: string; messageKey: string; key: string }[]>
+      remove(key: string): Promise<boolean>
+    }
     rows?: Readonly<Record<string, string>>
+    empties?: readonly { table: string; where: string; set: Readonly<Record<string, string | null>> }[]
     keeps?: Readonly<Record<string, string>>
   }
 }

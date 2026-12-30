@@ -49,6 +49,17 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
   return { file: files[0] ?? null }
 }
 
+export async function rememberRawFiles(tx: Tx, outbox: Platform['outbox'], rows: readonly { id: string; key: string | null }[]) {
+  const files = new Map<string, string>()
+  for (const { id, key } of rows) if (key !== null) files.set(key, id)
+  const removals = [...files].map(([key, inboundId]) => ({
+    key: inboundId,
+    payload: { order: 'none', key, inboundId } satisfies RawFile & { order: 'none' },
+  }))
+  await outbox.addAll(tx, RAW_FILE_TOPIC, removals)
+  return removals.map(({ key, payload }) => ({ topic: RAW_FILE_TOPIC, messageKey: key, key: payload.key }))
+}
+
 export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { key }: Pick<RawFile, 'key'>): Promise<boolean> =>
   db.tx(async tx => {
     await lockRawFile(tx, key)

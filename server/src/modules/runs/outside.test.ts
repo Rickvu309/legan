@@ -505,6 +505,7 @@ test('the text copy of a Word file carries the mark of the file, and the copy of
   ] as const
   for (const [from, mark, mode] of cases) {
     const word = await s.files.put(accountId, { name: 'report.docx', body, ...from })
+    assert.equal((await s.files.text(accountId, word.id))?.status, 'ok')
     const { spec } = await run({ inputs: [{ fileId: word.id, path: 'inputs/report.docx' }] })
     await finish(spec)
     const copy = spec.inputs.find(i => i.path === 'inputs/report.docx.txt')

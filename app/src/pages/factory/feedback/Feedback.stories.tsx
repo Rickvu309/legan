@@ -303,6 +303,18 @@ export const AddMany: Story = {
   },
 }
 
+export const CalendarDays: Story = {
+  ...page('/factory/onboarding/feedback', { now }),
+  name: 'Add many, calendar dates in the preview',
+  play: async ({ canvasElement }) => {
+    const dialog = await openAdd(canvasElement)
+    await userEvent.click(dialog.getByRole('radio', { name: 'Many' }))
+    await userEvent.click(dialog.getByRole('textbox', { name: 'Feedback' }))
+    await userEvent.paste('text,date\nExport stops,2027-02-29\nSearch is slow,2028-02-29')
+    await expect(await dialog.findByRole('region', { name: 'Preview' })).toBeVisible()
+  },
+}
+
 export const AddManyUnreadableFile: Story = {
   ...page('/factory/onboarding/feedback', { now }),
   name: 'Add many, an unreadable file leaves the typed feedback in place',

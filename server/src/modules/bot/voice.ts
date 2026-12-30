@@ -1,5 +1,5 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
-import { APP, holdBack, keepInApp, lockConversation, record, type Choice } from './entries.ts'
+import { APP, holdBack, keepInApp, lockConversation, type Choice, type EntryWorkspace, type RecordEntry } from './entries.ts'
 import type { Button, Buttons } from './buttons.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
@@ -23,7 +23,7 @@ export type Partly = (spoken: Spoken) => Promise<boolean>
 
 export type Speak = (spoken: Spoken) => Promise<'may_have_arrived' | 'cut' | void>
 
-type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; behind?: string[] | null; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; usedWeb?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
+type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; workspace?: EntryWorkspace; answers?: string[]; quotes?: string[]; items?: string[]; behind?: string[] | null; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; usedWeb?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
 
 export type Voice = { say(tx: Tx, accountId: AccountId, say: Say): Promise<string> }
 
@@ -31,7 +31,7 @@ type Asked = { accountId: AccountId; key: string; markdown?: boolean; unasked?: 
 
 type CloseUnsent = (tx: Tx, accountId: AccountId, question: string) => Promise<void>
 
-export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, dropRest: () => DropRest | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
+export function createVoice(platform: Platform, record: RecordEntry, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, dropRest: () => DropRest | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
   const { db, clock, outbox, config } = platform
 
   const tell = async (asked: Asked, cut = false): Promise<void> => {
@@ -74,10 +74,10 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
   outbox.on<Asked>(SAY_TOPIC, endsItsSend(({ payload }) => tell(payload), ({ key }) => [key], dropRest), ({ markdown }) => (markdown ? ['chat'] : []))
 
   return {
-    async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, usedWeb, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
+    async say(tx, accountId, { key, channel, text, belongsTo = null, workspace, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, usedWeb, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {
       const all = madeFrom && await records.withOrigins(accountId, madeFrom, { tx })
       const behind = all && all.length > MOST_BEHIND ? [records.unknownOrigin] : all
-      const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now() }
+      const said = { key, channel, text, belongsTo, author: 'legan' as const, origin, ownOnly, at: clock.now(), ...(workspace !== undefined && { workspace }) }
       const details = { ...(quotes.length > 0 && { quotes }), ...(items && { items }), ...(behind && { behind }), ...(given && { given }), ...(usedWeb && { usedWeb }) }
       const id = question
         ? await record(tx, accountId, { ...said, kind: 'question', reason: question.reason, content: { answers: question.answers, replies: answers, ...details }, expiresAt: question.expiresAt })

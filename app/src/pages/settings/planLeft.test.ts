@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, PlanWindow } from '../../../../shared/index.ts'
-import { hasPlan, leftLines } from './planLeft.ts'
+import type { AgentAccount, PlanWindow, PlansLeft } from '../../../../shared/index.ts'
+import { followLeft, hasPlan, leftLines, planCalls } from './planLeft.ts'
 
 const now = new Date(2026, 11, 24, 13, 30)
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString()
@@ -33,4 +33,29 @@ test('only a sign-in that can have a plan has a line', () => {
 test('a sign-in without a report says so, and nothing is said before Legan has answered', () => {
   const nobody = { plans: [{ source: 'other', windows: [] }] }
   assert.deepEqual([leftLines(nobody, 'one', now), leftLines(nobody, null, now), leftLines(null, 'one', now)], [['What is left: not reported.'], ['What is left: not reported.'], []])
+})
+
+test('Router keeps the newest plan report when returning to the tab', async t => {
+  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: page })
+  const pending: ((report: PlansLeft) => void)[] = []
+  t.mock.method(planCalls, 'left', () => new Promise<PlansLeft>(resolve => pending.push(resolve)))
+  const shown: (PlansLeft | null)[] = []
+  const stop = followLeft(report => shown.push(report))
+  t.after(() => {
+    stop()
+    if (before) Object.defineProperty(globalThis, 'document', before)
+    else Reflect.deleteProperty(globalThis, 'document')
+  })
+  for (const state of ['hidden', 'visible']) {
+    page.visibilityState = state
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  const latest = { plans: [{ source: 'one', windows: [{ window: 'five_hour', used: 80, reportedAt: at(24, 13), resetsAt: null }] }] }
+  pending[1]!(latest)
+  await Promise.resolve()
+  pending[0]!({ plans: [] })
+  await Promise.resolve()
+  assert.deepEqual(shown, [latest])
 })

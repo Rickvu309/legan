@@ -109,7 +109,7 @@ test('a token nothing uses is named, and one used by another token or by a compu
   ])
 })
 
-test('line numbers, carets, step marks and hints are read in both themes, faded or not', () => {
+test('line numbers, carets, step marks, hints and waiting button edges are read in both themes, faded or not', () => {
   const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
   const { roles, shared } = readThemes(read('design-system/tokens/tokens.css'))
   const paper = readThemes(read('design-system/tokens/paper.css')).shared
@@ -135,6 +135,13 @@ test('line numbers, carets, step marks and hints are read in both themes, faded 
       if (mixed) return over(colorOf(mixed[1]), colorOf(mixed[3]), mixed[2] / 100)
       const [, name, fallback] = value.match(/^var\((--[\w-]+)(?:, (.+))?\)$/) ?? []
       return name ? colorOf(tokens.get(name) ?? fallback) : value
+    }
+    const tint = read('design-system/components/feedback/Callout/Callout.css').match(/\.callout\.tone-pending { background: color-mix\(in srgb, var\(--pending\) (\d+)%, transparent\)/)[1]
+    const edge = read('pages/assist/session.css').match(/\.ses-waiting \.ses-callout-actions \.btn { border-color: ([^;]+);/)?.[1]
+    for (const surface of ['--panel', '--raised', '--shell']) {
+      const card = over(colorOf('var(--pending)'), colorOf(tokens.get(surface)), Number(tint) / 100)
+      const ratio = contrastRatio(colorOf(edge ?? 'var(--raised)'), card)
+      if (ratio < 3) faint.push(`${theme} waiting button edge on ${surface} has ${ratio.toFixed(2)}:1, below 3:1`)
     }
     for (const [file, selector, surfaces, least] of marks) {
       const css = read(file)
@@ -175,4 +182,29 @@ test('Factory test cases, runs and results share the record title typography', (
   assert.deepEqual(missing, [])
   const layout = read('tests/tests.css').match(/\.tst-title \{([^}]+)\}/)[1]
   assert.doesNotMatch(layout, /font(?:-[\w-]+)?:|letter-spacing:/)
+})
+
+test('Factory keyboard outlines reach 3:1 on cards, rows, chips and filled controls in both themes', () => {
+  const read = path => readFileSync(new URL('../src/design-system/' + path, import.meta.url), 'utf8')
+  const hover = read('components/data-display/Chip/Chip.css').match(/button\.chip\[aria-pressed=true\]:hover \{ background: ([^;]+);/)[1]
+  const css = laidOver(read('tokens/tokens.css'), read('tokens/factory.css') + ` :root { --pressed-hover: ${hover}; }`)
+  const base = read('foundations/base.css')
+  const outline = selector => base.split('\n').find(line => line.includes(selector) && line.includes(':focus-visible { --focus-outline:'))?.match(/--focus-outline: 2px solid var\((--[\w-]+)\)/)?.[1] ?? '--focus-ring'
+  const pairs = [
+    ['--focus-ring', ['--panel', '--raised', '--group-surface', '--shell', '--accent-tint', '--pressed', '--hover-raised', '--pressed-hover']],
+    [outline('.btn.primary'), ['--accent', '--accent-hover']],
+    [outline('.btn.danger'), ['--destructive', '--destructive-hover']],
+  ]
+  const problems = pairs.flatMap(([ring, surfaces]) => checkContrast(css, { [ring]: surfaces }, 3).problems)
+  assert.deepEqual(problems, [])
+})
+
+test('Factory keeps a two-pixel ring inside rows and outside bare links', () => {
+  const read = path => readFileSync(new URL('../src/design-system/' + path, import.meta.url), 'utf8')
+  const { shared } = readThemes(read('tokens/factory.css'))
+  assert.equal(shared.get('--focus-outline'), '2px solid var(--focus-ring)')
+  assert.equal(shared.get('--focus-offset'), '-2px')
+  const base = read('foundations/base.css')
+  const link = base.split('\n').find(line => line.includes('a[href]') && line.includes('--focus-offset'))
+  assert.ok(parseFloat(readThemes(link).shared.get('--focus-offset')) > 0)
 })

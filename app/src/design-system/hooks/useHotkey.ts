@@ -49,12 +49,14 @@ function norm(e: KeyboardEvent) {
 }
 
 if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
+  const prefix = pending
+  pending = null
   if (e.defaultPrevented || e.isComposing) return
   if (['Enter', ' '].includes(e.key) && !e.metaKey && !e.ctrlKey && (e.target as Element).closest?.('button, a[href], [role=button]')) return
   const typing = e.target instanceof Element && (e.target.closest('input,textarea,select') || e.target instanceof HTMLElement && e.target.isContentEditable)
   const modal = hasOpenLayer()
   const k = norm(e)
-  const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
+  const seq = prefix && Date.now() - pendingAt < 1200 ? prefix + ' ' + k : null
   const list = [...handlers].reverse().filter(h => (!typing || h.allowInInput) && (!modal || h.inOverlay || h.global))
   const find = (key: string) => {
     const hits = list.filter(h => h.keys.includes(key))
@@ -63,11 +65,10 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   const hit = (seq && find(seq)) || find(k)
   if (hit) {
     e.preventDefault()
-    pending = null
     hit.run(e)
     return
   }
-  if (!modal && !typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() } else pending = null
+  if (!modal && !typing && /^[a-z]$/.test(k)) { pending = k; pendingAt = Date.now() }
 })
 
 export function isShortcutKey(key: string): boolean {

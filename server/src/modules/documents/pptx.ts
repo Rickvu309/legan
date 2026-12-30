@@ -242,24 +242,24 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
       s.addText(label || ' ', { ...base, x: PAD.x, y: ctx.top, w: plotW, h: 0.3, fontSize: pt(1.2), color: C.caption })
       if (!chart?.series.length) {
         s.addShape('line', { x: PAD.x, y: ctx.bottom - cq(2), w: plotW, h: 0, line: { color: C.ink, width: 0.75 } })
-        return
+      } else {
+        const formats = chart.series.map(p => chartValueFormat(p.value, clean(chart.unit)))
+        ctx.labels.push(formats)
+        s.addChart(pptx.ChartType.bar, [{
+          name: label || 'Series 1',
+          labels: chart.series.map(p => clean(p.label)),
+          values: chart.series.map(p => p.value),
+        }], {
+          x: PAD.x, y: ctx.top + 0.3, w: plotW, h: ctx.bottom - ctx.top - 0.3,
+          barDir: 'col', barGapWidthPct: 60,
+          chartColors: barColors(chart.series),
+          showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
+          dataLabelFormatCode: chartValueFormat(0, clean(chart.unit)),
+          catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
+          valAxisHidden: true, valGridLine: { style: 'none' }, ...(chart.series.every(p => p.value >= 0) ? { valAxisMinVal: 0 } : {}),
+          showLegend: false, lang: LANG,
+        })
       }
-      const formats = chart.series.map(p => chartValueFormat(p.value, clean(chart.unit)))
-      ctx.labels.push(formats)
-      s.addChart(pptx.ChartType.bar, [{
-        name: label || 'Series 1',
-        labels: chart.series.map(p => clean(p.label)),
-        values: chart.series.map(p => p.value),
-      }], {
-        x: PAD.x, y: ctx.top + 0.3, w: plotW, h: ctx.bottom - ctx.top - 0.3,
-        barDir: 'col', barGapWidthPct: 60,
-        chartColors: barColors(chart.series),
-        showValue: true, dataLabelPosition: 'outEnd', dataLabelFontFace: FONT, dataLabelFontSize: pt(1.45), dataLabelFontBold: true, dataLabelColor: C.ink,
-        dataLabelFormatCode: chartValueFormat(0, clean(chart.unit)),
-        catAxisLabelFontFace: FONT, catAxisLabelFontSize: pt(1.25), catAxisLabelColor: C.caption, catAxisLineShow: true, catAxisLineColor: C.ink,
-        valAxisHidden: true, valGridLine: { style: 'none' }, ...(chart.series.every(p => p.value >= 0) ? { valAxisMinVal: 0 } : {}),
-        showLegend: false, lang: LANG,
-      })
       const takeaway = lines(slide.body)
       if (!takeaway.length) return
       const x = PAD.x + plotW + cq(4)

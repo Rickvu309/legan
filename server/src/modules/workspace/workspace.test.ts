@@ -687,14 +687,15 @@ test('a list of named or due issues reads only the matching live rows of that ac
     put('issues', 'due', { dueDate: today }), put('issues', 'earlier', { dueDate: '2026-01-02' }),
     put('issues', 'future', { dueDate: '2026-01-04' }), put('issues', 'named', { dueDate: '2026-01-04' }),
     put('issues', 'undated', {}), put('issues', 'none', { dueDate: null }), put('issues', 'gone', { dueDate: today }),
+    put('issues', 'open', { dueDate: today, status: 'todo' }), put('issues', 'closed', { dueDate: today, status: 'done' }), put('issues', 'named closed', { dueDate: today, status: 'done' }),
     del('issues', 'gone'), put('projects', 'project', { dueDate: today }),
   ])
   await ws.mutate(account(), 'browser', [put('issues', 'other', { dueDate: today })])
-  const read = async (ids: string[]) => (await ws.issueCandidates(a, { ids, dueBy: today, fields: ['title'] })).map(row => row.id)
+  const read = async (ids: string[]) => (await ws.issueCandidates(a, { ids, dueBy: today, closed: new Set(['done']), fields: ['title'] })).map(row => row.id)
   assert.deepEqual(await ws.list(a, 'issues', { ids: [] }), [])
   assert.deepEqual((await ws.list(a, 'issues', { ids: ['named'] })).map(row => row.id), ['named'])
-  assert.deepEqual(await read([]), ['due', 'earlier'])
-  assert.deepEqual(await read(['due', 'named', 'gone', 'undated', 'other']), ['due', 'earlier', 'named', 'undated'])
+  assert.deepEqual(await read([]), ['due', 'earlier', 'open'])
+  assert.deepEqual(await read(['due', 'named', 'named closed', 'gone', 'undated', 'other']), ['due', 'earlier', 'named', 'named closed', 'open', 'undated'])
 })
 
 test('the versions of a collection are counted up to a limit, with those of deleted records and without other accounts and collections', async () => {

@@ -66,16 +66,20 @@ const fieldOf = (head: string): Field | null => {
 
 const dayOf = (text: string): string | null => {
   const day = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(text)
-  const at = new Date(day && !/T\d/.test(text) ? `${day[1]}-${day[2]!.padStart(2, '0')}-${day[3]!.padStart(2, '0')}T12:00:00Z` : /T\d/.test(text) ? text.trim() : NaN)
+  if (!day) return null
+  const date = `${day[1]}-${day[2]!.padStart(2, '0')}-${day[3]!.padStart(2, '0')}`
+  const noon = new Date(`${date}T12:00:00Z`)
+  if (noon.getUTCDate() !== Number(day[3])) return null
+  const at = /T\d/.test(text) ? new Date(text.trim()) : noon
   return Number.isNaN(at.getTime()) ? null : at.toISOString()
 }
 
-function problemOf({ text, from, source }: PastedItem, received: string): string | null {
+function problemOf({ text, from, source, receivedAt }: PastedItem, received: string): string | null {
   if (!text) return 'No text'
   if (text.length > MAX_WORDS) return `Over ${MAX_WORDS.toLocaleString('en-US')} characters`
   if (from.length > MAX_FROM) return 'The name or email is too long'
   if (source.length > MAX_SOURCE) return 'The source is too long'
-  return received.trim() && !dayOf(received) ? 'Write the date as 2027-01-31' : null
+  return received.trim() && !receivedAt ? 'Write the date as 2027-01-31' : null
 }
 
 function separatorOf(text: string): { separator: string; fields: (Field | null)[] } | null {

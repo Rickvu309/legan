@@ -184,6 +184,20 @@ function addPlan(now: Block[], before: Block[]) {
   }))
 }
 
+export const VietnameseWords: Story = {
+  ...page(`/document/${ID}?v=history&n=1`, { setup: () => addPlan(
+    [{ id: 'a', type: 'h', text: 'Ghế gỗ'.normalize('NFD') }, { id: 'b', type: 'p', text: 'Cửa hàng bán bốn chiếc ghế.'.normalize('NFD') }],
+    [{ id: 'a', type: 'h', text: 'Ghế gỗ' }, { id: 'b', type: 'p', text: 'Cửa hàng bán sáu chiếc ghế.' }],
+  ) }),
+  name: 'Only the changed Vietnamese word is marked',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 1 rewrites 1 block.')).toBeVisible())
+    await expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled()
+    await expect([...document.querySelectorAll('.ws-vh-b :is(del, ins)')].map(el => el.textContent)).toEqual(['bốn'.normalize('NFD'), 'sáu'])
+  },
+}
+
 const costs = (chairs: string): Block => ({ id: 'c-t', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', chairs], ['Đèn', '900.000 đ']] })
 
 export const TableAmountChanged: Story = {

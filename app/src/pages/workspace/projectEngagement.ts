@@ -23,7 +23,7 @@ export const WORK_ROWS = 5
 export const LINK_ROWS = 6
 
 const OPEN_ORDER = ['triage', 'in-review', 'in-progress', 'todo', 'backlog']
-const readable = (f: ProjectFile): boolean => f.usedByLegan && fileNote(f)?.tone !== 'error' && (f.text !== 'none' || f.kind === 'img')
+const readable = (f: ProjectFile): boolean => f.usedByLegan && f.text !== 'waiting' && fileNote(f)?.tone !== 'error' && (f.text !== 'none' || f.kind === 'img')
 const due = (i: Issue): number => dv(i.dueDate || i.due) || Infinity
 
 const editedAt = (d: Doc): number => d.touched || Date.parse(d.updatedAt ?? d.createdAt ?? '') || 0

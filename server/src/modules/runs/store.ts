@@ -17,9 +17,9 @@ import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, type PromptMessage } from './prompt.ts'
+import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
-import { quoteSpans, withoutQuotes } from './outsideText.ts'
+import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, unreadWithoutNames, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
@@ -270,6 +270,8 @@ const HELD_AFTER_MS = 40_000
 const UNREAD_GIVE_UP_MS = 10 * 60_000
 const REWRITE_PAUSE_MS = 10_000
 const MAX_PREPARATIONS = 60
+const TEXTS_WAIT_MS = 10 * 60_000
+const TEXTS_LOOK_MS = 1000
 const knewWhat = ({ agreed }: Pick<RunRow, 'agreed'>): boolean => agreed === 'own' || agreed === 'held'
 const NOT_SURE_WHAT = { question: 'I’m not sure what we agreed for this. Please write the whole request in one sentence.' }
 const MATERIAL_NOT_READ = { reason: 'material_not_read', error: 'Legan couldn’t read what you agreed to, so this did not start. Send it again.' }
@@ -313,6 +315,7 @@ function sameHash(stored: string | null, token: string): boolean {
 }
 
 const FRESH_NOTE = 'Legan started fresh here, because this chat used something that is private now.'
+const LEFT_BEHIND = 'Something attached to this work was deleted or is private now, so Legan worked without it.'
 const FILES_NOTE = ' Attach your earlier files again if you need them.'
 
 export const folderWithout = (sessionId: string, without: readonly string[]): string => folderFor(without.length ? `${sessionId} without ${without.toSorted().join(' ')}` : sessionId)
@@ -569,7 +572,7 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
 const templateFile = ({ result_files: files }: RunRow): RunFile | null => (files.some(file => file.path === 'report.md') && files.find(file => file.path === 'template.json')) || null
 const shownFiles = (row: RunRow): RunFile[] => {
   const template = templateFile(row)
-  return row.result_files.filter(file => !file.aside && file !== template)
+  return row.result_files.filter(file => !file.aside && !file.textLater && file !== template)
 }
 
 function view(row: RunRow): RunView {
@@ -591,8 +594,8 @@ function view(row: RunRow): RunView {
     message: row.message,
     sources: row.sources ?? [],
     chosen: row.chosen ?? [],
-    inputs: row.inputs.map(shownInput),
-    queuedReason: row.state === 'queued' ? row.queued_reason : null,
+    inputs: row.inputs.filter(f => !f.textLater).map(shownInput),
+    queuedReason: row.state === 'queued' ? row.queued_reason ?? (row.inputs.some(file => file.text === 'waiting') ? 'Reading files.' : null) : null,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
     stopRequested: row.stop_requested_at !== null,
     interrupted: row.state === 'stopped' && (row.stop_requested_at === null || endedByIssue(row)),
@@ -1151,6 +1154,7 @@ type Requested = { accountId: AccountId; runId: RunId; requestId: string }
 export type Material = (tx: Tx, run: Requested) => Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null>
 export type StartedIn = (tx: Tx, run: Requested) => Promise<string | null>
 export type Agreement = { id: RunId; agreed: boolean }
+export type DeletedMessages = (tx: Tx, accountId: AccountId, runs: readonly RunId[]) => Promise<ReadonlySet<RunId>>
 export type Standing = (tx: Tx, accountId: AccountId, runs: readonly Agreement[]) => Promise<boolean>
 export type ToolsProvider = (tx: Tx, run: ToolsRun) => Promise<RunTools | null>
 
@@ -1225,7 +1229,7 @@ const NOT_SHARED = { reason: 'issue_private', text: 'Share it with Legan first.'
 const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Legan can’t work on it.' }
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
 const ISSUE_GONE_SINCE = { ...ISSUE_GONE, error: 'Its issue was deleted, so this work ended.' }
-const endedByIssue = (row: RunRow): boolean => row.state === 'stopped' && row.reason === ISSUE_GONE.reason
+const endedByIssue = (row: Pick<RunRow, 'state' | 'reason'>): boolean => row.state === 'stopped' && row.reason === ISSUE_GONE.reason
 
 const MISSING_MENTION = 'Legan couldn’t open something you mentioned, so this work went ahead without it.'
 
@@ -1385,18 +1389,36 @@ function isPassageOf(quote: string, own: string | null): boolean {
   return [label, lines.join('\n')].every(part => wordsIn(own).includes(wordsIn(part)))
 }
 
-async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'sessionId' | 'ask' | 'message' | 'quoted' | 'answer'>, { without, groundless, clean, notes }: { without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null; notes: ReadonlyMap<string, string | null> }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
+type Attempt = Pick<RunRow, 'id' | 'repeats' | 'state' | 'stop_requested_at' | 'reason'> & { began: boolean; never: boolean }
+
+function beforeStart(runs: readonly Attempt[]) {
+  const latest = new Map<string, Attempt>()
+  for (const run of runs) {
+    const id = run.repeats ?? run.id
+    if (!latest.get(id)?.began) latest.set(id, run)
+  }
+  return (id: string | undefined): PromptMessage['unstarted'] => {
+    const run = id && latest.get(id)
+    if (!run || run.began || !ENDED_UNDONE.has(run.state)) return
+    if (run.state === 'lost') return run.stop_requested_at ? 'lost' : run.never ? 'other' : undefined
+    return run.stop_requested_at && !endedByIssue(run) ? 'stopped' : 'other'
+  }
+}
+
+async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'sessionId' | 'ask' | 'message' | 'quoted' | 'answer'>, { without, groundless, clean, notes, run, include, attempts }: { attempts: readonly Attempt[]; include: (activity: Activity) => boolean; without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null; notes: ReadonlyMap<string, string | null>; run?: RunRow | undefined }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
+  const status = beforeStart(attempts)
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
-  const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && a.body === input.message)
+  const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && (run ? a.runId === (run.repeats ?? run.id) : a.body === input.message))
   let dropped = 0
   const earlier = (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
-    if (!a.body?.trim() || a.signal || a.about === 'result') return []
+    if (!a.body?.trim() || a.signal || a.about === 'result' || !include(a)) return []
     const isLeftOut = !!a.runId && without.includes(a.runId)
     if (a.type === 'prompt') {
       const { text, quoted } = isLeftOut ? withoutQuotes(a.body, a.quoted) : { text: a.body, quoted: a.quoted }
-      return text.trim() ? [{ from: 'person', text, ...(quoted && { quoted }) }] : []
+      const unstarted = status(a.runId)
+      return text.trim() ? [{ from: 'person', text, ...(unstarted && { unstarted }), ...(quoted && { quoted }) }] : []
     }
     if (isLeftOut) return []
     const asks = a.type === 'elicitation'
@@ -1411,8 +1433,9 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 
     const text = !asks && a.runId && questions.has(a.runId) ? lastPart(body, MESSAGE_CHARS) : body
     return [{ from: 'legan', text, asks, ...((own === null || (clean && !(a.runId && clean.has(a.runId)))) && { quoted: [[0, text.length]] }) }]
   })
-  const quoted = input.quoted ?? activities[asked]?.quoted
-  const answer = input.answer ?? activities[asked]?.answer
+  const isCut = !!run && input.message.length > 0 && activities[asked]?.body !== input.message
+  const quoted = isCut ? [[0, input.message.length] satisfies Span] : input.quoted ?? activities[asked]?.quoted
+  const answer = isCut ? null : input.answer ?? activities[asked]?.answer
   return { earlier, groundless: dropped, ...(quoted && { quoted }), ...(answer && { answer }) }
 }
 
@@ -1438,25 +1461,14 @@ function basedOn(runs: readonly Based[], gone: ReadonlySet<RunId>): Set<string> 
   return based
 }
 
+const notRead = ({ text }: RunFile): boolean => text === 'waiting' || text === 'unread'
+
 function documentPaths(inputs: readonly RunFile[], removed?: readonly string[]) {
   return new Set(inputs.flatMap(({ document, path }) => document && (!removed || removed.includes(document)) ? [path, path + '.txt'] : []))
 }
 
-async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[]; without: readonly string[] }): Promise<RunFile[]> {
-  const { rows } = await q.query<{ result_files: RunFile[]; inputs: RunFile[] }>(
-    `select result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3)) order by n desc`,
-    [run.accountId, run.sessionId, run.before, run.without],
-  )
-  const found = new Map<string, RunFile>()
-  const given = new Set(run.inputs.map(f => f.path))
-  for (const row of rows) {
-    const handed = documentPaths(row.inputs)
-    for (const file of [...row.result_files, ...row.inputs]) {
-      if (!handed.has(file.path) && !file.document && !file.aside && !given.has(file.path) && !found.has(file.path)) found.set(file.path, file)
-    }
-  }
-  return [...found.values()].slice(0, MOVED_FILES)
-}
+const BEGAN = "claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started') or coalesce(late ? 'session' or late ? 'began' or late->'end'->>'type' in ('done', 'question'), false))"
+const NEVER_BEGAN = "coalesce((late->>'seq')::int = 1 and late->'end'->>'type' in ('failed', 'stopped'), false)"
 
 type SessionRow = { activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }
 
@@ -1496,13 +1508,6 @@ async function sessionHadFiles(q: Queryable, accountId: AccountId, sessionId: st
     [accountId, sessionId],
   )
   return !!rowCount
-}
-
-async function movedFiles(q: Queryable, row: RunRow): Promise<RunFile[]> {
-  const last = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3)
-    and claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started')) order by n desc limit 1`, [row.account_id, row.session_id, row.id])
-  if (last?.claimed_by === row.claimed_by && last.folder === row.folder) return []
-  return earlierFiles(q, { accountId: row.account_id, sessionId: row.session_id, before: row.id, inputs: row.inputs, without: row.without })
 }
 
 async function continuesThere(tx: Tx, row: RunRow, machineId: MachineId): Promise<boolean> {
@@ -1786,7 +1791,7 @@ const cannotConverse = ({ mode, agent }: Pick<RunRow, 'mode' | 'agent'>): { reas
 
 const talksWith = ({ settings }: { settings: unknown }): AgentId => settingFor('thread', settings).agent
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null }, door: Door): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null }, door: Door): Store {
   const { db, clock } = platform
   const buildHolds = createHolds(platform, rules)
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
@@ -2052,7 +2057,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at'> & Based & { inputs: RunFile[] | null; marked: boolean }>(`select id, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean }>(`select id, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2094,13 +2099,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return now.length === judged.size && now.every(({ id, outside }) => judged.get(id)?.outside === outside)
   }
 
-  async function withText(accountId: AccountId, inputs: RunFile[], limit: () => AbortSignal): Promise<{ inputs: RunFile[]; damaged: string[]; cutShort: string[] }> {
+  async function withText(accountId: AccountId, inputs: readonly RunFile[], isLast = false): Promise<{ inputs: RunFile[]; damaged: string[]; cutShort: string[] }> {
     const taken = new Set(inputs.map(f => f.path))
     const isCopy = ({ path }: RunFile) => path.endsWith('.txt') && taken.has(path.slice(0, -4))
     const ready = inputs.length > 1 ? await stored.readyUploads(accountId, inputs.map(input => input.fileId)) : null
+    const first = await stored.firstRead(accountId, inputs.flatMap(input => (ready?.has(input.fileId) ? [] : input.fileId)))
     const asked = await Promise.all(inputs.map(async input => ({
       input,
-      known: ready?.get(input.fileId) ?? await stored.meta(accountId, input.fileId, isCopy(input) ? {} : { until: limit() }),
+      known: ready?.get(input.fileId) ?? await stored.meta(accountId, input.fileId),
     })))
     const added: RunFile[] = []
     const sent: RunFile[] = []
@@ -2115,7 +2121,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const text = isRead ? await stored.text(accountId, input.fileId) : null
       const meta = isRead && !text ? null : known
       const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
-      sent.push(meta && !copy ? { ...file, ...bytes, text: text?.status ?? meta.text.status } : { ...file, ...bytes })
+      const status = text?.status ?? meta?.text.status
+      const shown = status !== 'waiting' ? status : isCopied ? (first.get(input.fileId) && !isLast ? 'waiting' : 'unread') : undefined
+      sent.push({ ...file, ...bytes, ...(shown && !copy && { text: shown }) })
       const read = text ?? meta?.text
       if (read?.damaged && read.status !== 'failed') damaged.push(input.path)
       if (read?.truncated) cutShort.push(input.path)
@@ -2124,7 +2132,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const outside = meta.source === 'upload' ? null : ((await stored.origins(accountId, [input.fileId]))[0]?.outside ?? meta.outside)
       const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside, idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)
-      added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size })
+      added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size, ...(input.project && { project: true }), ...(input.textLater && { textLater: true, textFrom: input.textFrom }) })
     }
     return { inputs: [...sent, ...added], damaged, cutShort }
   }
@@ -2356,22 +2364,132 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (newer.rowCount) throw superseded()
   }
 
-  function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
-    let counting: AbortSignal | null = null
-    const limit = () => (counting ??= AbortSignal.timeout(stored.limits.answerMs))
-    return retryRun(() => queueOnce(accountId, input, limit))
-  }
+  const queue = (accountId: AccountId, input: QueueInput): Promise<RunView> => retryRun(() => queueOnce(accountId, input))
 
   async function whereNow(accountId: AccountId, { startedBy, pick, machineId, previous }: QueueInput, computers: readonly Computer[]): Promise<Pick<QueueInput, 'pick' | 'machineId'>> {
     const follow = <T extends { machine?: string | null; source?: string | null }>(asked: T) => machines.followed(db, accountId, startedBy, asked, computers)
     return { pick: pick && await follow(pick), machineId: previous ? machineId : (await follow({ machine: machineId })).machine }
   }
 
+  async function earlierFiles(tx: Tx, run: { accountId: AccountId; sessionId: string; before: RunId | null; after?: RunId; inputs: readonly RunFile[]; without: readonly string[] }, origins = new Map<RunFile, RunId>()): Promise<RunFile[]> {
+    const { rows } = await tx.query<{ id: RunId; began: boolean; result_files: RunFile[]; inputs: RunFile[] }>(
+      `select id, ${BEGAN} as began, result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3))
+         and ($5::text is null or n > (select n from runs_runs where id = $5)) order by n desc`,
+      [run.accountId, run.sessionId, run.before, run.without, run.after ?? null],
+    )
+    const found = new Map<string, RunFile>()
+    const given = new Set(run.inputs.map(f => f.path))
+    for (const row of rows) {
+      const handed = documentPaths(row.inputs)
+      const here = new Set([...row.result_files, ...row.inputs].map(file => file.path))
+      const isOfAnother = ({ path, textLater }: RunFile): boolean => {
+        const original = path.endsWith('.txt') ? path.slice(0, -4) : ''
+        const newer = found.get(original)
+        return (textLater || here.has(original)) && (given.has(original) || (!!newer && origins.get(newer) !== row.id))
+      }
+      for (const file of [...row.result_files, ...row.inputs]) {
+        if (isOfAnother(file)) continue
+        if (file.textLater && (!row.began || !file.textFrom || run.without.includes(file.textFrom))) continue
+        if (handed.has(file.path) || file.document || file.aside || given.has(file.path) || found.has(file.path)) continue
+        found.set(file.path, file)
+        origins.set(file, row.id)
+      }
+    }
+    const files = [...found.values()].slice(0, MOVED_FILES)
+    const { deletedMessages } = rules
+    if (!deletedMessages) return files
+    const source = (file: RunFile) => file.textFrom ?? origins.get(file)!
+    const candidates = files.filter(file => file.textLater || (!file.project && notRead(file)))
+    if (!candidates.length) return files
+    const reading = await stored.firstRead(run.accountId, candidates.filter(notRead).map(file => file.fileId), tx)
+    const check = candidates.filter(file => !reading.has(file.fileId))
+    if (!check.length) return files
+    const deleted = await deletedMessages(tx, run.accountId, [...new Set(check.map(source))])
+    return files.filter(file => !deleted.has(source(file)) || (!file.textLater && !notRead(file)))
+  }
+
+  async function movedFiles(tx: Tx, row: RunRow) {
+    const { rows: [last] } = await tx.query<Pick<RunRow, 'id' | 'claimed_by' | 'folder'>>(
+      `select id, claimed_by, folder from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3)
+       and ${BEGAN} order by n desc limit 1`, [row.account_id, row.session_id, row.id])
+    const after = last?.claimed_by === row.claimed_by && last.folder === row.folder ? last.id : undefined
+    const moved = await earlierFiles(tx, { accountId: row.account_id, sessionId: row.session_id, before: row.id, after, inputs: row.inputs, without: row.without })
+    const files = await stillThere(tx, row.account_id, moved)
+    return { files, missing: files.length < moved.length }
+  }
+
+  async function stillThere(tx: Tx, accountId: AccountId, files: readonly RunFile[]): Promise<RunFile[]> {
+    const there = await stored.present(tx, accountId, files.map(f => f.fileId))
+    const gone = new Set(files.flatMap(f => (there.has(f.fileId) ? [] : [f.path, `${f.path}.txt`])))
+    return files.filter(f => !gone.has(f.path))
+  }
+
+  async function retainedTexts(tx: Tx, accountId: AccountId, files: readonly RunFile[]): Promise<RunFile[]> {
+    const from = [...new Set(files.flatMap(file => file.textFrom ?? []))]
+    const deleted = await rules.deletedMessages?.(tx, accountId, from)
+    return stillThere(tx, accountId, files.filter(file => file.textFrom && !deleted?.has(file.textFrom)))
+  }
+
+  async function deletedBefore(tx: Tx, account: AccountId, runs: readonly Pick<RunRow, 'id'>[]): Promise<ReadonlySet<string>> {
+    const messages = runs.map(run => run.id)
+    return messages.length && rules.deletedMessages ? rules.deletedMessages(tx, account, messages) : new Set()
+  }
+
+  async function stoppedWords(tx: Tx, row: RunRow): Promise<PromptMessage[]> {
+    const { rows } = await tx.query<Attempt & { elsewhere: boolean }>(
+      `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${BEGAN} as began,
+         state = 'lost' and agent_session_id is null and coalesce(late->>'session', resume_session_id) is distinct from $4 as elsewhere from runs_runs
+       where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n`,
+      [row.account_id, row.session_id, row.repeats ?? row.id, row.resume_session_id],
+    )
+    const stopped = rows.slice(rows.findLastIndex(run => run.began && !run.elsewhere) + 1)
+    if (!stopped.length) return []
+    const deleted = await deletedBefore(tx, row.account_id, stopped)
+    const keep = new Set<string>(stopped.filter(run => !deleted.has(run.id)).map(run => run.id))
+    const { earlier } = await saidBefore(tx, row.account_id, { sessionId: row.session_id, ask: true, message: row.message, quoted: null }, {
+      attempts: rows, without: row.without, groundless: new Set(), clean: null, notes: new Map(),
+      include: activity => activity.type === 'prompt' && !!activity.runId && keep.has(activity.runId),
+    })
+    return earlier
+  }
+
+  async function handOver(tx: Tx, row: RunRow, proposed: boolean): Promise<RunFile[]> {
+    const { files, missing } = await movedFiles(tx, row)
+    if (proposed) row.prompt = withoutGoingOn(row.prompt, row.message)
+    if (row.resume_session_id) {
+      if (files.length) row.prompt = withEarlierFiles(row.prompt, files.map(file => file.path))
+      const words = await stoppedWords(tx, row)
+      if (words.length) row.prompt = withEarlierMessages(row.prompt, words, row.message, proposed)
+    }
+    if (!missing) return files
+    if (!row.prompt.includes(OMITTED)) row.prompt = row.prompt.replace(PROMPT_BREAK, () => `${PROMPT_BREAK}${OMITTED}\n\n`)
+    const { rowCount: heard } = await tx.query("select 1 from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) and state = 'done' and position($4 in note) > 0 limit 1", [row.account_id, row.session_id, row.id, LEFT_BEHIND])
+    if (!heard && !row.note?.includes(LEFT_BEHIND)) {
+      row.note = [row.note, LEFT_BEHIND].filter(Boolean).join('\n\n')
+      await tx.query('update runs_runs set note = $2 where id = $1', [row.id, row.note])
+    }
+    return files
+  }
+
+  async function readSince(accountId: AccountId, run: Pick<Parameters<typeof earlierFiles>[1], 'sessionId' | 'inputs' | 'without'>, repeats?: RunId): Promise<RunFile[]> {
+    const origins = new Map<RunFile, RunId>()
+    const before = await db.tx(tx => earlierFiles(tx, { accountId, before: null, ...run }, origins))
+    const paths = new Set([...before, ...run.inputs].map(f => f.path))
+    const found = await Promise.all(before.map(async file => {
+      const from = origins.get(file)
+      const retry = file.textLater && from === repeats && !file.path.endsWith('.txt')
+      if (!retry && (!notRead(file) || file.project || paths.has(`${file.path}.txt`))) return []
+      if ((await stored.meta(accountId, file.fileId))?.text.status !== 'ok') return []
+      return [{ ...file, textLater: true as const, textFrom: file.textFrom ?? from }]
+    }))
+    return found.flat()
+  }
+
   async function ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]> {
     const { rows } = await db.query<{ inputs: RunFile[]; noted: boolean }>('select inputs, given is not null as noted from runs_runs where account_id = $1 and id = $2', [accountId, runId])
     const { inputs, noted } = rows[0] ?? { inputs: [], noted: true }
     const handed = documentPaths(inputs)
-    return inputs.filter(({ path }) => !handed.has(path) && (noted || path.startsWith(INPUT_FOLDER)))
+    return inputs.filter(({ path, project, textLater }) => !textLater && !project && !handed.has(path) && (noted || path.startsWith(INPUT_FOLDER)))
   }
 
   async function quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null> {
@@ -2391,7 +2509,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   type PrepareInput = About & Pick<QueueInput, 'replyToRun' | 'startedBy' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
 
-  async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>, limit: () => AbortSignal) {
+  async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>) {
     const { factory, earlier, chat, read, context, issue } = gathered
     const { rewrite } = input
     const revisions = new Map<string, number>()
@@ -2402,8 +2520,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const closed = rewrite ? new Set(rewrite.without) : await closedRuns(accountId, earlier.map(run => run.id), { asked: input.documentId })
     const without = earlier.slice(0, earlier.findLastIndex(run => closed.has(run.id)) + 1).map(run => run.id)
     const folder = folderWithout(input.sessionId, without)
-    const asked = rewrite ? input.inputs : [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
-    const given = new Set(asked.map(f => f.path))
+    const attached = rewrite ? input.inputs : [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
+    const asked = rewrite || !earlier.length ? attached : [...attached, ...await readSince(accountId, { sessionId: input.sessionId, inputs: attached, without }, input.repeats)]
+    const given = new Set(asked.flatMap(f => (f.project ? [] : f.path)))
     const omitQuote = rewrite && input.quote?.some(place => (place.document && (rewrite.removed.includes(place.document) || !rewrite.row.given?.includes(place.document))) || (place.run && without.some(runId => runId === place.run)))
     const from = omitQuote ? [] : input.quote ?? []
     const quotes = from.length > 0 ? quoteSpans(input.message, from.some(({ run, document }) => run || document)) : []
@@ -2423,14 +2542,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const isFresh = without.length > 0 && !heard(earlier.slice(without.length)).some(text => text.startsWith(FRESH_NOTE))
     const hadFiles = isFresh && (await attachedBefore(accountId, input.sessionId, without))
     const omitted = !!rewrite && (rewrite.removed.length > 0 || rewrite.without.length > rewrite.row.without.length || rewrite.row.prompt.includes(OMITTED))
-    const leftBehind = omitted ? 'Something attached to this work was deleted or is private now, so Legan worked without it.' : null
+    const leftBehind = omitted ? LEFT_BEHIND : null
     const news = [told, added?.note, leftBehind].filter(text => text && !heard(earlier).includes(text))
     const missing = rewrite ? !!rewrite.row.note?.split('\n\n').includes(MISSING_MENTION) : !chat && missingMention(input, factory?.record ?? null, read, context.projectId, added?.opened)
     const shut = await records.closedDocuments(accountId, (input.tooLong ?? []).map(({ id: long }) => long))
     const tooLong = (input.tooLong ?? []).filter(({ id: long }) => !shut.has(long) && !read.some(record => record.id === long))
     const unread = unreadWithoutNames(rewrite ? rewrite.row.note : unfinishedOf(input, earlier)?.note ?? null)
     const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, unread, notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
-    const { inputs, damaged, cutShort } = rewrite ? { inputs: input.inputs, damaged: [], cutShort: [] } : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)], limit)
+    const listed = new Set(context.projectFiles.flatMap(f => (leftOut.includes(f) ? [] : f.fileId)))
+    const dropped = new Set(asked.flatMap(f => (f.project && !listed.has(f.fileId) && !asked.some(of => `${of.path}.txt` === f.path) ? [f.path, `${f.path}.txt`] : [])))
+    const selected = rewrite ? asked.filter(f => !f.project || !dropped.has(f.path)) : [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }): RunFile => ({ ...file, project: true }))]
+    const { inputs, damaged, cutShort } = await withText(accountId, selected, !!rewrite)
+    const textLater = inputs.filter(f => f.textLater && !f.path.endsWith('.txt')).map(f => f.path)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
     const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
@@ -2452,9 +2575,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       const plain = single && !pages.outside && (wrote ? await isOwn(wrote) : pages.ids.length > 0)
       const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
-      const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null, notes })
+      const skip = await deletedBefore(tx, accountId, earlier.filter(run => !run.began))
+      const said = await saidBefore(tx, accountId, asking, {
+        attempts: earlier, without, groundless, clean: outsideRules.on ? clean : null, notes, run: rewrite?.row,
+        include: activity => !activity.runId || !skip.has(activity.runId),
+      })
       const message = omitQuote ? withoutQuotes(input.message, said.quoted) : { text: input.message, quoted: said.quoted }
       const shown = { documents: new Set<string>(), issues: new Set<string>() }
+      const used = await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: rewrite?.row.id ?? null, inputs, without })
+      const before = await stillThere(tx, accountId, used)
+      const inFolder = new Set([...inputs, ...before].map(f => f.path))
       const promptFor = async (session: string | null) => buildPrompt({
         shown,
         issue: context.issue,
@@ -2465,14 +2595,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         leftOut: gathered.leftOut,
         tooLong,
         unreadWithoutNames: !!unread,
-        omitted,
+        omitted: omitted || (!session && before.length < used.length),
         attached: input.sources,
         held: session ? (await runsRead(tx, accountId, input.sessionId, session)).map(run => run.prompt) : [],
         earlier: session ? [] : said.earlier,
         groundless: said.groundless,
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
-        earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: rewrite?.row.id ?? null, inputs, without })).map(f => f.path),
-        notReadNow: inputs.filter(f => f.text === 'waiting' || f.text === 'unread').map(f => f.path),
+        textLater,
+        earlierFiles: session ? [] : before.map(f => f.path),
+        notReadNow: inputs.filter(notRead).map(f => f.path),
+        earlierNotRead: before.filter(f => notRead(f) && !inFolder.has(`${f.path}.txt`)).map(f => f.path),
         damaged,
         cutShort,
         message: message.text,
@@ -2496,7 +2628,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { marked, reach, held, folder, inputs, note, added, without, noted, prompts, from, quotes }
   }
 
-  async function queueOnce(accountId: AccountId, sent: QueueInput, limit: () => AbortSignal): Promise<RunView | null> {
+  async function queueOnce(accountId: AccountId, sent: QueueInput): Promise<RunView | null> {
     if (!sent.previous) {
       const { rows: [last] } = await db.query<Pick<RunRow, 'state' | 'started_by'>>(
         `select state, ${STARTER} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, sent.sessionId])
@@ -2530,7 +2662,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const handedOn = isList(input.chosen) ? [] : [...(input.stillChosen ?? []), ...(isLeft ? left : [])].filter(chosenId => earlier.at(-1)?.chosen?.includes(chosenId))
     const still = handedOn.length > 0 && (await db.tx(tx => agreementStands(tx, accountId, input.sessionId))) ? handedOn : []
     const mayChange = [...new Set([...still, ...chosenNow(input, read)])]
-    const prepared = await prepare(accountId, id, input, gathered, mayChange, hasSources, groundless, limit)
+    const prepared = await prepare(accountId, id, input, gathered, mayChange, hasSources, groundless)
     const { marked, reach, held, folder, inputs, note, added, without, noted, prompts, from, quotes } = prepared
     if (!(await sameMarks(accountId, marked.origins))) return null
     return db.tx(async tx => {
@@ -2564,7 +2696,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (input.unlessMoved && latest) await stillToDo(tx, latest)
       if (latest && LIVE.includes(latest.state)) throw busy()
       if (input.requestId && await one(tx, `select id from runs_runs where account_id = $1 and session_id = $2 and $3 = any(instead_of) and coalesce(started_by, account_id) = $4 limit 1`, [accountId, input.sessionId, input.requestId, input.startedBy])) throw arrivedBefore()
-      if (latest?.id !== earlier.at(-1)?.id || (isLeft && latest && !canContinue(latest, input.replyToRun))) return null
+      if (latest?.id !== earlier.at(-1)?.id || latest?.state !== earlier.at(-1)?.state || (isLeft && latest && !canContinue(latest, input.replyToRun))) return null
       if (input.replyToRun) {
         if (latest?.id !== input.replyToRun || !input.issueId || (await newestOn(tx, accountId, input.issueId, input.startedBy))?.id !== latest.id) throw movedOn()
         await stillToDo(tx, latest, true)
@@ -3090,7 +3222,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   type Agreed = { text: string | null; given: string[] }
   type Left = { rewrites: Rewrite[]; unsure: RunRow[]; sessions: string[]; retryAt: number; paused?: boolean }
   type Heard = { knows: boolean; lost: boolean }
-  type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { anew?: boolean }
+  type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { decides?: boolean; anew?: boolean }
 
   async function agreedIn(tx: Tx, row: RunRow, ask: Material): Promise<Agreed & { own: boolean; held: boolean; alone: boolean }> {
     const first = row.repeats ? await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]) : row
@@ -3103,11 +3235,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function agreedFor(tx: Tx, row: RunRow, machineId: MachineId, ask: Material, heard: Heard): Promise<Begins> {
     const own = await agreedIn(tx, row, ask)
-    if (own.text !== null) return { ...own, agreed: 'own', agreed_from: null }
+    if (own.text !== null) return { ...own, agreed: 'own', agreed_from: null, decides: true }
     const asked: Begins = { text: null, given: [], agreed: 'asked', agreed_from: null }
     if (own.own) return asked
     const { before, read } = (await unfinishedBefore(tx, row, machineId)) ?? { before: null, read: false }
-    const without = { text: before?.agreed === 'asked' ? AGREED_UNKNOWN : null, given: [], agreed: null, agreed_from: null }
+    const isUnknown = before?.agreed === 'asked'
+    const without = { text: isUnknown ? AGREED_UNKNOWN : null, given: [], agreed: null, agreed_from: null, decides: isUnknown }
     if (own.alone) return { ...without, anew: heard.knows }
     if (read && before && knewWhat(before)) {
       const from = before.agreed === 'held' ? before.agreed_from : (before.repeats ?? before.id)
@@ -3132,18 +3265,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { knows: false, lost: agreements.some(({ open }) => open) }
   }
 
-  async function materialFor(tx: Tx, row: RunRow, machineId: MachineId, left: Left, checking = false): Promise<{ text: string | null } | null> {
-    if (row.work || row.turn || !rules.material) return { text: null }
+  async function materialFor(tx: Tx, row: RunRow, machineId: MachineId, left: Left, checking = false): Promise<{ text: string | null; decides: boolean } | null> {
+    if (row.work || row.turn || !rules.material) return { text: null, decides: false }
     await tx.query('savepoint material')
     try {
       const heard = await heardIn(tx, row, machineId)
-      const { text, given, agreed, agreed_from, anew } = await agreedFor(tx, row, machineId, rules.material, heard)
+      const { text, given, agreed, agreed_from, decides = false, anew } = await agreedFor(tx, row, machineId, rules.material, heard)
       if (!checking && given.length) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, await records.withOrigins(row.account_id, given, { tx })])
       if (!checking && anew) await startAnew(tx, records, row)
       await tx.query(checking || agreed === 'asked' ? 'rollback to savepoint material' : 'release savepoint material')
       unreadSince.delete(row.id)
       Object.assign(row, { agreed, agreed_from })
-      if (agreed !== 'asked') return { text }
+      if (agreed !== 'asked') return { text, decides }
       left.unsure.push(row)
       return null
     } catch (error) {
@@ -3365,7 +3498,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
-        commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
         logFor(row).info('runs.redelivered', {})
       }
       const stopping = await tx.query<{ id: RunId }>(
@@ -3466,7 +3599,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
-          commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }
@@ -3546,6 +3679,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const started = heard.find(e => e.type === 'started')
     const session = str(started?.['sessionId'], 64)
     if (session && AGENT_SESSION.test(session)) next.session = session
+    else if (started) next.began = true
     const read = heardRead(row.read, started?.['read'])
     if (read) next.read = read
     row.late = next
@@ -3674,7 +3808,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function inputFile(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, fileId: FileId) {
     const row = await claimedRun(machine, runId)
     if (!row || FINAL.has(row.state)) throw notFound()
-    if (![...row.inputs, ...await movedFiles(db, row)].some(i => i.fileId === fileId)) throw notFound()
+    if (!row.inputs.some(i => i.fileId === fileId) && !(await db.tx(tx => movedFiles(tx, row))).files.some(i => i.fileId === fileId)) throw notFound()
     const opened = await stored.open(row.account_id, fileId)
     if (!opened) throw notFound()
     logFor(row).info('runs.input_sent', { fileId, size: opened.meta.size })
@@ -3899,8 +4033,27 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function checkAtTake(tx: Tx, row: WaitingRow, machineId: MachineId, left: Left): Promise<boolean> {
     if (left.rewrites.some(change => change.row.id === row.id)) return true
-    if (row.turn || row.work || row.factory) return endForIssue(tx, row, await closedInSession(tx, row))
     const account = row.account_id
+    const time = clock.now().getTime()
+    const unready = row.inputs.filter(notRead)
+    const reading = await stored.firstRead(account, unready.map(file => file.fileId), tx)
+    const until = row.created_at.getTime() + TEXTS_WAIT_MS
+    if (time < until && unready.some(file => file.text === 'waiting' && reading.get(file.fileId))) {
+      preparations.set(row.id, { tries: preparations.get(row.id)?.tries ?? 0, retryAt: Math.min(until, time + TEXTS_LOOK_MS), paused: true })
+      left.paused = true
+      if (row.state === 'running') {
+        row.lease_hash = null
+        await requeue(tx, row)
+      }
+      return true
+    }
+    const later = row.inputs.filter(file => file.textLater)
+    const lost = later.length > 0 && (await retainedTexts(tx, account, later)).length !== later.length
+    const isRead = lost || unready.some(file => file.text === 'waiting' || !reading.has(file.fileId))
+    if (row.turn || row.work || row.factory) {
+      if (await endForIssue(tx, row, await closedInSession(tx, row))) return true
+      return isRead && prepareAgain(tx, row, machineId, left, { removed: [], without: row.without, outside: (row.mode ?? 'outside') === 'outside', web: row.web })
+    }
     const { rows } = await tx.query<Pick<WaitingRow, 'id' | 'issue_id' | 'document_id' | 'project_id' | 'given' | 'created_at' | 'inputs' | 'sources' | 'quote'>>(
       `select id, issue_id, document_id, project_id, given, created_at, inputs, sources, quote from runs_runs
        where account_id = $1 and session_id = $2 and n <= (select n from runs_runs where id = $3) order by n`,
@@ -3956,10 +4109,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       : !!row.document_id && !!webFor(row, rows.slice(0, -1), await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
     const web = row.web && (!outside || await isAllowed())
     const isOutdated = !web && !!row.document_id && advisesNewChat(row.prompt) && !isAllowedInNewChat(await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
-    if (!removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
+    if (!isRead && !removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
       preparations.delete(row.id)
       return false
     }
+    return prepareAgain(tx, row, machineId, left, { removed: [...removed], without, outside, web })
+  }
+
+  async function prepareAgain(tx: Tx, row: WaitingRow, machineId: MachineId, left: Left, { removed, without, outside, web }: Omit<Rewrite, 'row'>): Promise<boolean> {
     const pending: RunRow = { ...row, without, mode: outside ? 'outside' : row.mode, web, resume_session_id: without === row.without ? row.resume_session_id : null }
     if (!(await materialFor(tx, pending, machineId, left, true))) return true
     const time = clock.now().getTime()
@@ -3983,7 +4140,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       row.lease_hash = null
       await requeue(tx, row)
     }
-    left.rewrites.push({ row, removed: [...removed], without, outside, web })
+    left.rewrites.push({ row, removed, without, outside, web })
     return true
   }
 
@@ -3993,7 +4150,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const account = row.account_id
     const keep = (id: string) => !removed.includes(id)
     const paths = documentPaths(row.inputs, removed)
-    const inputs = row.inputs.filter(file => !paths.has(file.path))
+    const later = row.inputs.filter(file => file.textFrom && !without.includes(file.textFrom))
+    const retained = later.length ? await db.tx(tx => retainedTexts(tx, account, later)) : []
+    const inputs = row.inputs.filter(file => !paths.has(file.path) && (!file.textLater || retained.includes(file)))
     const sources = row.sources.filter(keep)
     const chosen = (row.chosen ?? []).filter(keep)
     const input: PrepareInput = {
@@ -4006,8 +4165,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (gathered.refused) return false
       const groundless = await groundlessOf(account, gathered.earlier)
       const hasSources = inputs.length > 0 || gathered.context.sources.documents.length > 0 || await sessionHadFiles(db, account, row.session_id)
-      const { added, prompts, folder, reach, noted, note } = await prepare(account, row.id, input, gathered, chosen, hasSources, groundless, () => AbortSignal.timeout(stored.limits.answerMs))
-      const written = await db.tx(async tx => {
+      const { added, prompts, folder, reach, noted, note, marked, inputs: ready } = await prepare(account, row.id, input, gathered, chosen, hasSources, groundless)
+      const written = (await sameMarks(account, marked.origins)) && await db.tx(async tx => {
         await lockSession(tx, account, row.session_id)
         if (!(await tx.query("select id from runs_runs where id = $1 and state = 'queued' and rev = $2 for update", [row.id, row.rev])).rowCount) return
         const issues = [...gathered.earlier, row].flatMap(run => run.issue_id ? [{ id: run.issue_id, at: run.created_at }] : [])
@@ -4017,7 +4176,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const updated = await one(tx,
           `update runs_runs set prompt = $2, fresh_prompt = $3, inputs = $4, mode = $5, web = $6, sources = $7, chosen = $8,
            given = $9, without = $10, folder = $11, resume_session_id = $12, check_rules = $13, slides_check = $14, note = $15, used_web = coalesce($16, used_web) where id = $1 returning ${COLUMNS}`,
-          [row.id, prompt, freshPrompt, JSON.stringify(inputs), reach.mode, reach.web && row.web, JSON.stringify(sources), JSON.stringify(chosen),
+          [row.id, prompt, freshPrompt, JSON.stringify(ready), reach.mode, reach.web && row.web, JSON.stringify(sources), JSON.stringify(chosen),
             noted.filter(keep), without, folder, resume, added?.check ?? null, added?.slidesCheck ?? null, note, snapshot])
         if (!updated) return
         await added?.narrow?.(tx)

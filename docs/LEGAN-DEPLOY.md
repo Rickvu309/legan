@@ -336,13 +336,19 @@ The steps:
 4. Erase: `node ci/ops.mjs erase <account id> --confirm <sign-in address>`. It refuses without a rehearsal in the last 24 hours, or when the account does not sign in with that address. An address the person only sends mail from does not count. There is no way back but a restore of the whole database.
 5. The next day, on the date step 4 prints: `node ci/ops.mjs erase --again`. It must find 0 rows. This removes what a request wrote that was already past its session check when step 4 began, such as a slow upload. When it finds rows, it prints the date to run it again.
 
-What step 4 does, in order: signs the person out, tells Telegram to forget their bot, stops their runs and waits up to 30 seconds for their computers to say so, cuts the computers off, deletes the raw mail files, deletes every row in one transaction, looks again after 10 seconds, and deletes the account's folder. Raw mail files of the account that already wait for their removal go before any row is deleted, and the printed count of raw mail files leaves them out. When one can't be removed, the erase stops there and the rows stay. When it stops half way, run the same command again. A line that starts with `not done` names what the erase could not do and what the person can do about it, such as a bot that Telegram was not told to forget.
+Step 4 signs the person out, tells Telegram to forget their bot, stops their runs and waits up to 30 seconds for their computers to say so, then cuts the computers off. It first removes raw mail files already waiting for removal. The printed count leaves these out. If one cannot be removed, the erase stops and the rows stay.
+
+The erase deletes the account's rows and queues each raw mail file for removal in one transaction. After that transaction commits, it checks each file under its lock and removes it only if no row still names it. It removes the account's folder, waits 10 seconds and looks again for late writes. If the transaction rolls back, the erase leaves the files of that pass alone. When it stops half way, run the same command again.
+
+If a raw mail file cannot be removed after the commit, the erase continues. A line starting with `not done` gives the number of files the server will keep trying to remove. The same prefix marks other unfinished work, such as a bot that Telegram was not told to forget.
 
 When a run fails, it names the step it was in and the cause, says whether a deploy replaced the server meanwhile, and says whether it is safe to run again. It hides what may be a key, an address or a person's text, and counts the lines it does not show. It never tries again by itself. A failed rehearsal drops the scratch database. When the command itself is stopped, the scratch database stays, with a copy of all data, until the next rehearsal replaces and drops it: rehearse again at once.
 
 `~/legan-backups/erased.json` keeps the ids of erased accounts and times, no address. The privacy page promises 30 days, so an entry goes after 25, and only when no copy from before the erasure is left here or on the volume. Entries go only in the daily database run: in the files run the server names no oldest dump. `node ci/ops.mjs backup check` says how many entries are older than 30 days, without their ids, and fails. When `--again` finds rows, the days start again. When the file is damaged, every run stops before it copies or deletes anything. Without this file `--again` fails.
 
 A new table without an `account_id` column stops this command and fails `server/src/erase.test.ts` until its module says what the table holds: `rows` or `keeps` in the `erase` part of what the module's `index.ts` returns.
+
+The existing `channels.raw_file` messages must survive the erase so the server can finish removing files. They carry only the file key, an inbound row id and the ordering flag.
 
 A new outbox topic must carry the account id, or an address in `address`, in its payload. Otherwise the erase does not find its messages, and no test catches that.
 

@@ -238,3 +238,43 @@ test('of two looks the last one counts, and the latest message wins over a look 
   await Promise.all([store.find(all[20]!.id), store.latest()])
   assert.equal(ids(store).at(-1), all[299]!.id)
 })
+
+test('Latest reaches the newest message while a later page is loading', async () => {
+  const all = talk(300)
+  const source = scripted({ entries: all })
+  const slow = held(after => source.newer(after!))
+  const { store } = opened({ ...source, newer: slow.page })
+  const close = store.start()
+  await settle()
+  await store.find(all[40]!.id)
+  slow.hold()
+  const loading = store.loadNewer()
+  await settle()
+  const latest = store.latest()
+  slow.release()
+  await Promise.all([loading, latest])
+  assert.equal(ids(store).at(-1), all.at(-1)!.id)
+  assert.equal(store.get().after, null)
+  assert.equal(store.get().found, null)
+  close()
+})
+
+test('the newest successful computer check sets when Legan can answer', async () => {
+  const source = scripted()
+  const ready = await source.state()
+  const offline = { ...ready, until: 'your computer is on' }
+  const { store } = opened({ ...source, state: () => source.state() })
+  const close = store.start()
+  await settle()
+  for (const fails of [true, false]) {
+    const older = Promise.withResolvers<typeof ready>()
+    source.state = () => older.promise
+    const checking = store.readState()
+    source.state = () => fails ? Promise.reject(new TypeError('offline')) : Promise.resolve(ready)
+    await store.readState()
+    older.resolve(offline)
+    await checking
+    assert.equal(store.get().state?.until, fails ? offline.until : null)
+  }
+  close()
+})

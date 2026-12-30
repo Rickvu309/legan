@@ -10,7 +10,7 @@ import { allowReading, change, changeBody, enrol, keyOf, less, lessText, lockPer
 import { createDailyNote } from './dailyNote.ts'
 import { EVENING, inQuiet, isMorning, localAt, nextLook, NOTE_MINUTES, noteDay, restWaitsFor, type Local } from './day.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
-import { APP, holdBack, keepInApp, record } from './entries.ts'
+import { APP, holdBack, keepInApp, type RecordEntry } from './entries.ts'
 import { dueText, HAS_ENDED, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, stoppedByPerson, ZONE_TEXT, type Told } from './noticeWords.ts'
 import { behindNeeds, closedAmong, type Behind, type FullReader, type Records } from './needs.ts'
 import { pressPage } from './pages.ts'
@@ -46,6 +46,7 @@ type Send = { accountId: AccountId; key: string; needId: string; runId: RunId; s
 type Deps = {
   platform: Platform
   identity: Pick<IdentityHandle, 'account' | 'accountIds' | 'requireAccount'>
+  record: RecordEntry
   work: Pick<RunsHandle, 'get' | 'latest' | 'newestOn' | 'closedRuns' | 'rerun' | 'startedBy'>
   records: Pick<WorkspaceHandle, 'get' | 'issue'> & Records
   voice: Voice
@@ -100,7 +101,7 @@ async function isKnown(tx: Tx, accountId: AccountId, fact: string): Promise<bool
 const toldLost = async (tx: Tx, accountId: AccountId, need: Need, since: Date): Promise<Date | null> =>
   (await tx.query<{ at: Date }>('select at from bot_notice_told where account_id = $1 and at > $3 and starts_with(fact, $2) order by at desc limit 1', [accountId, lossesOf(need), since])).rows[0]?.at ?? null
 
-export function createNotices({ platform, identity, work, records, voice, stops, buttons, showChoice, needs, readable, tells, reach, begun, speak, dropRest }: Deps): Notices {
+export function createNotices({ platform, identity, record, work, records, voice, stops, buttons, showChoice, needs, readable, tells, reach, begun, speak, dropRest }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
 
   const retryUrl = async (accountId: AccountId, entryId: string) => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entryId)}`
@@ -125,8 +126,8 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   const tellOnce = (tx: Tx, accountId: AccountId, fact: string, entryId: string | null, kind: Kind) =>
     tx.query('insert into bot_notice_told (account_id, fact, entry_id, kind, at) values ($1, $2, $3, $4, $5)', [accountId, fact, entryId, kind, clock.now()])
 
-  async function write(tx: Tx, accountId: AccountId, { kind, need, hidden }: Told, fact: string, text: string, { channel, heldBack, until }: Verdict, { retry = null, about }: { retry?: RunId | null; about?: Behind } = {}): Promise<string> {
-    const id = await record(tx, accountId, { key: keyOf(accountId, fact), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: hidden ? null : need.issue, text, reason: need.reason, heldBack, content: { path: hidden ? '' : need.path, product: need.product, ...(retry && !hidden && { retry }), ...(about && { about }) }, at: clock.now() })
+  async function write(tx: Tx, accountId: AccountId, { kind, need, hidden }: Told, fact: string, text: string, { channel, heldBack, until }: Verdict, { retry = null, about, workspace = null }: { retry?: RunId | null; about?: Behind; workspace?: AccountId | null } = {}): Promise<string> {
+    const id = await record(tx, accountId, { key: keyOf(accountId, fact), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: hidden ? null : need.issue, text, reason: need.reason, heldBack, content: { path: hidden ? '' : need.path, product: need.product, ...(retry && !hidden && { retry }), ...(about && { about }) }, workspace, at: clock.now() })
     await tellOnce(tx, accountId, fact, id, kind)
     if (until) await wait(tx, accountId, id, need.id, until)
     return id
@@ -165,7 +166,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
 
   const dueNow = async (accountId: AccountId): Promise<string[]> => (await needs.list(accountId)).flatMap(need => (need.reason === 'due' ? [need.id] : []))
 
-  const dailyNote = createDailyNote({ platform, isSilent, records, work, needs: readable, dueNow, stops, reached, begun, speak, dropRest, openLine, askZone })
+  const dailyNote = createDailyNote({ platform, record, isSilent, records, work, needs: readable, dueNow, stops, reached, begun, speak, dropRest, openLine, askZone })
 
   async function tell(accountId: AccountId, runId: RunId): Promise<void> {
     const run = await work.get(accountId, runId)
@@ -189,7 +190,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       }
       const local = localAt(now, zoneFor(person, zone))
       const verdict = verdictOn(kind, person, reachable, local, now, { silent: isSilent() })
-      await write(tx, accountId, { kind, need, hidden }, fact, hidden ? hiddenText(kind) : noticeText(kind, need, run), verdict, { retry: kind === 'failed' && !run.work && !run.factory ? runId : null, about: hidden ? NOTHING : about })
+      await write(tx, accountId, { kind, need, hidden }, fact, hidden ? hiddenText(kind) : noticeText(kind, need, run), verdict, { retry: kind === 'failed' && !run.work && !run.factory ? runId : null, about: hidden ? NOTHING : about, workspace: (await work.get(accountId, runId, { tx })) ? accountId : null })
       if (verdict.heldBack === null) {
         if (verdict.channel !== APP) {
           await tx.query('update bot_notice_people set sent_on = $2, sent = $3 where account_id = $1', [accountId, local.day, sentToday(person, local.day) + 1])
