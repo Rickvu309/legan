@@ -9,7 +9,7 @@ const inbox = (invitations: unknown[], name: string | null = null) => ({ name, i
 
 function server(status: number, data?: unknown) {
   const calls: unknown[] = []
-  const api = createAuthApi({ fetch: async (url, init) => {
+  const api = createAuthApi({ base: '', fetch: async (url, init) => {
     calls.push([init.method, url, init.headers['x-legan-account'], init.headers['x-legan-workspace'], init.body])
     if (!status) throw new Error()
     return { status, ok: status === 200, json: async () => data, headers: { get: () => null } }
@@ -21,7 +21,7 @@ test('setup reads no invitations, one or several for the signed-in person', asyn
   for (const data of [inbox([]), inbox([invitation]), inbox([invitation, other], 'Jo')]) {
     const { calls, api } = server(200, data)
     assert.deepEqual(await api.list(), data)
-    assert.deepEqual(calls, [['GET', '/api/auth/invitations', 'acct_1', undefined, undefined]])
+    assert.deepEqual(calls, [['GET', '/auth/invitations', 'acct_1', undefined, undefined]])
   }
 })
 
@@ -33,10 +33,10 @@ test('setup can continue when invitations are closed or unreachable', async () =
 test('joining and declining name the invitation and signed-in person', async () => {
   const join = server(200, { status: 'accepted', workspace: { slug: 'studio' } })
   assert.deepEqual(await join.api.answer('open', { accept: true, name: 'Jo' }), { status: 'accepted', slug: 'studio' })
-  assert.deepEqual(join.calls, [['POST', '/api/auth/invitations/open', 'acct_1', undefined, '{"accept":true,"name":"Jo"}']])
+  assert.deepEqual(join.calls, [['POST', '/auth/invitations/open', 'acct_1', undefined, '{"accept":true,"name":"Jo"}']])
   const decline = server(200, { status: 'declined' })
   assert.deepEqual(await decline.api.answer('other', { accept: false }), { status: 'declined' })
-  assert.deepEqual(decline.calls, [['POST', '/api/auth/invitations/other', 'acct_1', undefined, '{"accept":false}']])
+  assert.deepEqual(decline.calls, [['POST', '/auth/invitations/other', 'acct_1', undefined, '{"accept":false}']])
 })
 
 test('an ended invitation has one answer and a name refusal keeps its message', async () => {
@@ -67,7 +67,7 @@ test('the name is required, checked and cleaned before sending one decision', as
   assert.equal(send('open', false, ''), undefined)
   assert.deepEqual(await first, { status: 'accepted', slug: 'studio' })
   assert.equal(send('open', true, 'Jo'), undefined)
-  assert.deepEqual(calls, [['POST', '/api/auth/invitations/open', 'acct_1', undefined, '{"accept":true,"name":"Jo Tran"}']])
+  assert.deepEqual(calls, [['POST', '/auth/invitations/open', 'acct_1', undefined, '{"accept":true,"name":"Jo Tran"}']])
 })
 
 test('declining needs no name and leaves the next invitation available', async () => {

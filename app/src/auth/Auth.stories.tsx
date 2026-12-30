@@ -6,7 +6,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
 import { Login } from './Login.tsx'
-import { Invitations } from '../pages/invitations/Invitations.tsx'
+import { Invitations } from '../pages/invitations/index.tsx'
 import { invitationNotice } from '../pages/invitations/notice.ts'
 import { Button, OverlayHost } from '../design-system/index.ts'
 import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
@@ -728,6 +728,10 @@ export const LogInSetupOffline = setupAlone('Workspace setup while invitations a
 
 const signedIn = (name: string, inbox: Awaited<ReturnType<Invites['list']>> | undefined): Story => ({
   name,
+  beforeEach: () => {
+    reply.mockReset().mockResolvedValue({ status: 'declined' })
+    go.mockReset()
+  },
   render: () => <Invitations email="linh@tranadvisory.example" answer={reply} inbox={inbox} onChangeEmail={noop} onRetry={noop} leave={go} />,
 })
 export const InvitationsEmpty = signedIn('No invitations', { name: null, invitations: [] })
@@ -755,11 +759,48 @@ export const LogInJoinRetry: Story = {
 }
 export const LogInJoinExpired: Story = {
   ...offered('Sign in again to join'),
+  render: () => <Login env={{ ...onTheWayEnv, leave: go, auth: {
+    ...onTheWayEnv.auth,
+    verify: async () => reached({ account: { id: 'acct_1', email: 'linh@tranadvisory.example' }, workspace: null }),
+    invitations: () => ({ list: async () => openInvitations, answer: reply }),
+  } }} />,
   play: async ({ canvasElement }) => {
     reply.mockResolvedValueOnce({ status: 'expired' })
     const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'linh@tranadvisory.example{Enter}')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Sign-in code' }), '123456')
     await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
     await expect(await c.findByText(COPY.sessionExpired)).toBeVisible()
     await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+  },
+}
+export const LogInJoinEnded: Story = {
+  ...LogInInvitations, name: 'Ask for another invitation and continue',
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'ended' })
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /Studio/ }))
+    await userEvent.click(c.getByRole('button', { name: 'Join' }))
+    await expect(await c.findByRole('alert')).toHaveTextContent('Ask for a new one.')
+    await expect(c.getByRole('heading', { name: 'Join Library' })).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Your name' })).toHaveFocus()
+  },
+}
+export const LogInDeclined: Story = {
+  ...offered('Workspace setup after declining'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'declined' })
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Decline' }))
+    await expect(await c.findByRole('textbox', { name: 'Workspace name' })).toHaveFocus()
+    await expect(c.queryByRole('alert')).toBeNull()
+  },
+}
+export const InvitationsDeclined: Story = {
+  ...InvitationsJoin, name: 'No more invitations',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Decline' }))
+    await expect(await c.findByRole('heading', { name: 'No invitations' })).toHaveFocus()
   },
 }

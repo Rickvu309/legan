@@ -247,7 +247,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     return () => clearInterval(timer)
   }, [counting])
 
-  const toEmail = (emailError = '') => refocus({ ...FREE, step: 'email', emailError, wait: 0 })
+  const toEmail = (emailError = '') => refocus({ ...FREE, step: 'email', join: undefined, emailError, wait: 0 })
 
   const toWorkspace = (email: string, workspaceNotice = ''): void => refocus({
     ...FREE,
