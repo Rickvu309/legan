@@ -71,7 +71,7 @@ function doorCount() {
 
 export function createProxyHost({
   home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {}, hears = () => () => {},
-  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tempForRuns(), sessionMs = SESSION_MS, vouchMs = VOUCH_MS, gitMs,
+  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tempForRuns(), sessionMs = SESSION_MS, vouchMs = VOUCH_MS, codeMs, gitMs,
 }) {
   const log = line => write(plain(line, 2000, home.secrets()))
   const turned = proxySwitch(home)
@@ -90,7 +90,7 @@ export function createProxyHost({
   let closing = null
   let closed = false
 
-  const code = createCodeHost({ home, api, log, times, turned, door: builds, refuse, accept: (socket, proof) => accept(socket, proof), hangUp, listening: () => !closed && !!server, gitMs })
+  const code = createCodeHost({ home, api, log, times, turned, door: builds, refuse, accept: (socket, proof) => accept(socket, proof), hangUp, listening: () => !closed && !!server, longestMs: codeMs, gitMs })
 
   const say = line => {
     if (line !== said) log(line)
@@ -391,11 +391,10 @@ export function createProxyHost({
     server = null
     bound = null
     old?.close()
-    await code.stop(why)
-    await Promise.all([...sessions].map(async ([session, { stop, done }]) => {
+    await Promise.all([code.stop(why), ...[...sessions].map(async ([session, { stop, done }]) => {
       stop(await reasonFrom(session) ?? why)
       await done
-    }))
+    })])
     old?.closeAllConnections()
     turned.live(null)
   }
@@ -449,6 +448,7 @@ export function createProxyHost({
     check,
     reported: () => (bound ? { address: withPort(bound.host, bound.port), name: null } : null),
     working: () => sessions.size + joining + code.working(),
+    doing: () => [[sessions.size + joining, 'using an account here from another computer'], [code.working(), 'sending the code of a build to another computer']].flatMap(([many, what]) => many ? [`${many} ${what}`] : []),
     close() {
       closed = true
       clearInterval(timer)

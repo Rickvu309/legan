@@ -7,9 +7,10 @@ import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import test from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused } from '../api.mjs'
 import { getCommit } from '../code-get.mjs'
-import { packCommit, receiveCommit } from '../code.mjs'
+import { baseIn, failureFrom, packCommit, receiveCommit } from '../code.mjs'
 import { legan } from '../home.mjs'
 import { createProxyHost } from '../proxy.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
@@ -39,6 +40,7 @@ function cloned(bare, folder, ...options) {
 }
 
 const objects = folder => git(folder, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)').split('\n').sort()
+const files = folder => readdirSync(join(folder, '.git'), { recursive: true }).map(name => String(name).replaceAll('\\', '/')).filter(name => name !== 'index').sort()
 const kept = (folder, hash) => {
   try {
     git(folder, 'cat-file', '-e', hash)
@@ -48,8 +50,8 @@ const kept = (folder, hash) => {
   }
 }
 const stateOf = folder => ({
-  refs: git(folder, 'for-each-ref'), head: git(folder, 'rev-parse', 'HEAD'), status: git(folder, 'status', '--porcelain'), objects: objects(folder),
-  config: readFileSync(join(folder, '.git/config'), 'utf8'), git: readdirSync(join(folder, '.git')).sort(), packs: readdirSync(join(folder, '.git/objects/pack')).filter(name => name.startsWith('tmp_')),
+  refs: git(folder, 'for-each-ref'), head: git(folder, 'rev-parse', 'HEAD'), status: git(folder, '--no-optional-locks', 'status', '--porcelain'), objects: objects(folder),
+  config: readFileSync(join(folder, '.git/config'), 'utf8'), files: files(folder), shallow: existsSync(join(folder, '.git/shallow')) && readFileSync(join(folder, '.git/shallow'), 'utf8'),
 })
 
 function permits() {
@@ -80,7 +82,7 @@ function permits() {
   }
 }
 
-async function desks(t, { files, secrets = [], host: hostOptions = {}, holder, receiver } = {}) {
+async function desks(t, { files, secrets = [], host: hostOptions = {}, holder, receiver, grants = {}, redeem } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-code-test-')))
   const temp = join(dir, 'temp')
   mkdirSync(temp)
@@ -90,10 +92,11 @@ async function desks(t, { files, secrets = [], host: hostOptions = {}, holder, r
   const home = { ...legan(join(dir, 'home')), readRepos: () => [{ key: source.key, path: laptop }], secrets: () => secrets }
   proxySwitch(home).turn(true)
   const legan1 = permits()
+  let waiting = 0
   const lines = []
   let host = null
   const api = legan1.api(() => host.reported().address)
-  host = createProxyHost({ home, api: { ...api, grants: {} }, signedIn: async () => [], commands: {}, log: line => lines.push(line), address: async () => '127.0.0.1', allowed: () => true, port: 0, times: quick, ...hostOptions })
+  host = createProxyHost({ home, api: { code: { ...api.code, ...(redeem && { redeem: body => { waiting++; return redeem(body, api.code.redeem, home) } }) }, grants }, signedIn: async () => [], commands: {}, log: line => lines.push(line), address: async () => '127.0.0.1', allowed: () => true, port: 0, times: quick, ...hostOptions })
   t.after(async () => {
     await host.close()
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
@@ -102,9 +105,9 @@ async function desks(t, { files, secrets = [], host: hostOptions = {}, holder, r
   const repo = { key: source.key, path: desktop, remote: 'origin', defaultBranch: 'main' }
   const get = (hash, { grant = grantOf('a'), give = true, ...options } = {}) => {
     if (give) legan1.give(grant, { repository: source.key, commit: hash })
-    return getCommit({ api, code: { grant }, repo, commit: hash, tip: git(desktop, 'rev-parse', 'refs/remotes/origin/main'), temp, address: async () => '127.0.0.1', allowed: () => true, times: quick, ...options })
+    return getCommit({ api, code: { grant }, repo, commit: hash, tip: options.tip ?? git(desktop, 'rev-parse', 'refs/remotes/origin/main'), temp, address: async () => '127.0.0.1', allowed: () => true, times: quick, ...options })
   }
-  return { ...source, dir, temp, laptop, desktop, home, host, lines, repo, get, permits: legan1 }
+  return { ...source, dir, temp, laptop, desktop, home, host, lines, repo, get, permits: legan1, waiting: () => waiting }
 }
 
 const refused = (reason, pattern = /./) => error => {
@@ -156,7 +159,9 @@ test('a commit crosses to another computer with its exact hash, and nothing besi
   const after = stateOf(desktop)
   const wanted = git(laptop, 'rev-list', '--objects', '--no-object-names', head, `^${first}`).split('\n')
   assert.deepEqual(after.objects, [...before.objects, ...wanted].sort())
-  assert.deepEqual({ ...after, objects: null }, { ...before, objects: null })
+  const added = after.files.filter(name => !before.files.includes(name))
+  assert.ok(added.length >= 2 && added.every(name => /^objects\/pack\/pack-[0-9a-f]+\.(?:pack|idx|rev)$/.test(name)), added.join())
+  assert.deepEqual({ ...after, objects: null, files: null }, { ...before, objects: null, files: null })
   assert.equal(git(desktop, 'rev-parse', `${head}^`), first)
   assert.equal(git(desktop, 'show', `${head}:src/sum.js`), 'export const sum = (a, b) => a + b')
   assert.equal(kept(desktop, other), false)
@@ -196,7 +201,7 @@ test('a commit that holds a saved key stays where it is, and a key the default b
   const attempts = [
     [{ 'src/key.txt': `one\n${STORED}\n` }, 'Add it', /^The file src\/key\.txt holds a key/],
     [{ 'image.bin': Buffer.concat([Buffer.from([0, 1, 255]), Buffer.from(STORED), Buffer.alloc(200_000)]) }, 'Add it', /^The file image\.bin holds a key/],
-    [{ [`${STORED}.txt`]: 'b' }, 'Add it', /^The name of a file holds a key/],
+    [{ [`${STORED}.txt`]: 'b' }, 'Add it', /^The name of a file or folder holds a key/],
     [{ 'b.txt': 'b' }, `Use ${STORED}`, /^The message of the commit holds a key/],
   ]
   for (const [index, [files, message, words]] of attempts.entries()) {
@@ -330,22 +335,180 @@ test('Tailscale that is off, a proxy that is off and a computer that doesn’t a
   await leavesNothing(desk, () => desk.get(head, { api: off, grant: grantOf('c') }), refused('proxy_unreachable'))
 })
 
+async function dial(host, path, letter, localAddress) {
+  const [name, port] = host.reported().address.split(':')
+  const req = request({ host: name, port, path, localAddress, headers: { connection: 'Upgrade', upgrade: 'legan-proxy', 'x-legan-proxy': '1', authorization: `Bearer ${grantOf(letter)}` } })
+  return new Promise((ok, no) => {
+    req.once('upgrade', (_, socket) => ok({ status: 101, socket: socket.on('error', () => {}) }))
+    req.once('response', res => { res.resume(); ok({ status: res.statusCode }) })
+    req.once('error', no).end()
+  })
+}
+
+async function hold(t, desk, head, letter) {
+  desk.permits.give(grantOf(letter), { repository: desk.key, commit: head, from: '127.0.0.1' })
+  const { status, socket } = await dial(desk.host, '/code', letter)
+  assert.equal(status, 101)
+  t.after(() => socket.destroy())
+  return socket
+}
+
+test('turning the proxy off ends a lent run at once, also beside a transfer that nobody reads', async t => {
+  const grants = { check: async () => ({ ok: true }), redeem: async () => ({ run: 'run_1', agent: 'claude', proof: PROOF }), beat: async () => ({ ok: true }), finish: async () => {} }
+  const desk = await desks(t, { grants, host: { times: TIMES } })
+  const head = build(desk.laptop, { 'big.bin': randomBytes(40_000_000) })
+  const { socket: run } = await dial(desk.host, '/run', 'r')
+  t.after(() => run.destroy())
+  run.resume()
+  const stalled = await hold(t, desk, head, '1')
+  await eventually(() => stalled.readableLength > 10_000, 'the packed code to arrive')
+  await sleep(1000)
+  assert.deepEqual(desk.host.doing(), ['1 using an account here from another computer', '1 sending the code of a build to another computer'])
+  const gone = new Promise(ok => run.once('close', ok))
+  const started = performance.now()
+  proxySwitch(desk.home).turn(false)
+  const checked = desk.host.check()
+  await gone
+  const took = performance.now() - started
+  stalled.destroy()
+  await checked
+  assert.ok(took < TIMES.pingMs / 2, `${Math.round(took)} ms`)
+})
+
+test('a transfer ends when the other computer leaves, and when it takes too long', async t => {
+  const desk = await desks(t, { host: { codeMs: 700, times: { ...quick, idleMs: 60_000 } } })
+  const head = build(desk.laptop, { 'big.bin': randomBytes(12_000_000) })
+  const left = await hold(t, desk, head, '1')
+  left.destroy()
+  await eventually(() => desk.host.working() === 0, 'the transfer to end')
+  assert.ok(!desk.lines.join('\n').includes('timed_out'), desk.lines.join('\n'))
+  await hold(t, desk, head, '2')
+  await eventually(() => desk.host.working() === 0, 'the transfer to end')
+  assert.match(desk.lines.join('\n'), /timed_out/)
+})
+
+test('a proxy turned off while Legan is asked sends nothing', async t => {
+  const desk = await desks(t, { redeem: async (body, ask, home) => { const said = await ask(body); proxySwitch(home).turn(false); return said } })
+  const head = build(desk.laptop, { 'a.txt': 'a\n' })
+  await leavesNothing(desk, () => desk.get(head), refused('proxy_off', /turned off on the computer with the code/))
+})
+
+test('requests without permission take no place from a good one, and ten of them shut the door for that computer', { skip: process.platform === 'darwin' && 'It needs a second local address' }, async t => {
+  const [asked, both] = [Promise.withResolvers(), Promise.withResolvers()]
+  const waits = new Map([...'xyz'].map(letter => [grantOf(letter), asked.promise]).concat([...'hi'].map(letter => [grantOf(letter), both.promise])))
+  const desk = await desks(t, { redeem: async (body, ask) => { await waits.get(body.grant); return ask(body) } })
+  const head = build(desk.laptop, { 'big.bin': randomBytes(12_000_000) })
+  const bad = ['x', 'y'].map(letter => dial(desk.host, '/code', letter, '127.0.0.2'))
+  await eventually(() => desk.waiting() === 2, 'two requests that wait for Legan')
+  await hold(t, desk, head, 'g')
+  asked.resolve()
+  assert.deepEqual((await Promise.all(bad)).map(({ status }) => status), [403, 403])
+  const tries = []
+  for (let n = 0; n < 9; n++) tries.push((await dial(desk.host, '/code', 'z', '127.0.0.2')).status)
+  assert.deepEqual(tries, [...Array(8).fill(403), 429])
+  const good = [...'hi'].map(letter => {
+    desk.permits.give(grantOf(letter), { repository: desk.key, commit: head, from: '127.0.0.1' })
+    return dial(desk.host, '/code', letter)
+  })
+  await eventually(() => desk.waiting() === 13, 'two good requests that wait for Legan')
+  both.resolve()
+  const answers = await Promise.all(good)
+  for (const { socket } of answers) if (socket) t.after(() => socket.destroy())
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [101, 503])
+})
+
+test('only an address inside Tailscale is asked for code', async t => {
+  const desk = await desks(t)
+  const head = build(desk.laptop, { 'a.txt': 'a\n' })
+  const outside = { code: { open: async () => ({ proof: PROOF, address: desk.host.reported().address, computer: 'Laptop' }) } }
+  await leavesNothing(desk, () => desk.get(head, { api: outside, allowed: undefined }), refused('proxy_unreachable', /no Tailscale address/))
+  assert.deepEqual(desk.permits.asked, [])
+})
+
+const write = (folder, type, input) => execFileSync('git', ['hash-object', '-w', '--literally', '-t', type, '--stdin'], { cwd: folder, input, encoding: 'utf8' }).trim()
+
+test('old features of Git add nothing to what is sent, and hide no saved key', async t => {
+  const desk = await desks(t, { secrets: [STORED] })
+  const { laptop, first } = desk
+  git(laptop, 'checkout', '-q', '--orphan', 'own')
+  const own = commit(laptop, { 'own.txt': `${STORED}\n` })
+  git(laptop, 'checkout', '-q', 'main')
+  const head = build(laptop, { 'a.txt': 'a\n' })
+  const wanted = git(laptop, 'rev-list', '--objects', '--no-object-names', head, `^${first}`).split('\n').sort()
+  mkdirSync(join(laptop, '.git/info'), { recursive: true })
+  writeFileSync(join(laptop, '.git/info/grafts'), `${head} ${first} ${own}\n`)
+  const { chunks } = await packCommit(laptop, head, { secrets: [STORED] })
+  git(desk.dir, 'init', '-q', '--bare', 'look')
+  const look = join(desk.dir, 'look')
+  execFileSync('git', ['index-pack', '--stdin'], { cwd: look, input: Buffer.concat(await Array.fromAsync(chunks)), stdio: ['pipe', 'ignore', 'pipe'] })
+  assert.deepEqual(git(look, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)').split('\n').sort(), wanted)
+  rmSync(join(laptop, '.git/info/grafts'))
+  const hidden = build(laptop, { 'key.txt': `${STORED}\n` }, { branch: 'legan/wo-2-attempt-1-abcdef' })
+  git(laptop, 'replace', git(laptop, 'rev-parse', `${hidden}:key.txt`), write(laptop, 'blob', 'nothing\n'))
+  await leavesNothing(desk, () => desk.get(hidden), refused('change_holds_key', /^The file key\.txt holds a key/))
+})
+
+test('the name of an empty folder is looked at too', async t => {
+  const desk = await desks(t, { secrets: [STORED] })
+  const { laptop, first } = desk
+  const inner = write(laptop, 'tree', '')
+  const outer = write(laptop, 'tree', Buffer.concat([Buffer.from(`40000 ${STORED}\0`), Buffer.from(inner, 'hex')]))
+  const head = git(laptop, 'commit-tree', outer, '-p', first, '-m', 'made')
+  git(laptop, 'update-ref', `refs/heads/${BRANCH}`, head)
+  await leavesNothing(desk, () => desk.get(head), refused('change_holds_key', /^The name of a file or folder/))
+})
+
+test('a parent counts only where Git reads it', async t => {
+  const { laptop, first } = await desks(t)
+  const tree = git(laptop, 'rev-parse', `${first}^{tree}`)
+  const [author, committer] = ['author', 'committer'].map(who => `${who} Lan <lan@kestrel.example> 1 +0000`)
+  const lines = (...head) => write(laptop, 'commit', `${head.join('\n')}\n\nmade\n`)
+  const late = lines(`tree ${tree}`, author, committer, `parent ${first}`)
+  assert.equal(git(laptop, 'rev-list', '--parents', '-1', late), late)
+  assert.throws(() => baseIn(rawOf(laptop, late), late), refused('commit_missing'))
+  const good = lines(`tree ${tree}`, `parent ${first}`, author, committer)
+  assert.equal(baseIn(rawOf(laptop, good), good), first)
+})
+
+test('a full disk is known by the words of each system', () => {
+  for (const words of ['fatal: write error: No space left on device', 'fatal: sha1 file error: Disk quota exceeded', 'fatal: sha1 file error: Disc quota exceeded', 'There is not enough space on the disk.', 'fatal: sha1 file \'pack\' write error. Out of diskspace']) assert.equal(failureFrom(new Error(words)).reason, 'disk_full', words)
+  for (const code of ['ENOSPC', 'EDQUOT']) assert.equal(failureFrom(Object.assign(new Error('write'), { code })).reason, 'disk_full', code)
+  assert.match(failureFrom(new Error('fatal: bad object')).message, /arrived damaged/)
+  assert.match(failureFrom(Object.assign(new Error('no'), { code: 'EACCES', syscall: 'open' })).message, /couldn’t be kept on this computer/)
+})
+
+test('a repository that Git opens for the person works on both sides, and one that it refuses doesn’t', POSIX, async t => {
+  const desk = await desks(t)
+  const head = build(desk.laptop, { 'a.txt': 'a\n' })
+  const { HOME, XDG_CONFIG_HOME } = process.env
+  const home = join(desk.dir, 'person')
+  mkdirSync(home)
+  const back = gitInstead(t, desk.dir, real => `export GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_NOSYSTEM=1\nexec '${real}' "$@"`)
+  t.after(() => { process.env.HOME = HOME; if (XDG_CONFIG_HOME !== undefined) process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME })
+  const allow = (...folders) => writeFileSync(join(home, '.gitconfig'), folders.map(folder => `[safe]\n\tdirectory = ${folder}\n`).join(''))
+  for (const [index, folders] of [[], [desk.laptop], [desk.desktop]].entries()) {
+    const tip = desk.first
+    process.env.HOME = home
+    delete process.env.XDG_CONFIG_HOME
+    allow(...folders)
+    await assert.rejects(desk.get(head, { grant: grantOf(String(index)), tip }), error => ['commit_missing', 'proxy_cut'].includes(error.reason))
+    assert.deepEqual(readdirSync(desk.temp), [])
+  }
+  allow(desk.laptop, desk.desktop)
+  await desk.get(head, { tip: desk.first })
+  back()
+  assert.equal(git(desk.desktop, 'show', `${head}:a.txt`), 'a')
+})
+
 test('turning the proxy off ends a transfer, and only two run at once', async t => {
   const desk = await desks(t)
   const head = build(desk.laptop, { 'big.bin': randomBytes(12_000_000) })
   const { host } = desk
-  const [name, port] = host.reported().address.split(':')
-  const hold = async letter => {
-    desk.permits.give(grantOf(letter), { repository: desk.key, commit: head, from: '127.0.0.1' })
-    const req = request({ host: name, port, path: '/code', headers: { connection: 'Upgrade', upgrade: 'legan-proxy', 'x-legan-proxy': '1', authorization: `Bearer ${grantOf(letter)}` } })
-    const socket = await new Promise((ok, no) => req.once('upgrade', (_, socket) => ok(socket)).once('response', no).once('error', no).end())
-    socket.on('error', () => {})
-    t.after(() => socket.destroy())
-    return socket
-  }
-  const held = [await hold('1'), await hold('2')]
+  const held = [await hold(t, desk, head, '1'), await hold(t, desk, head, '2')]
   assert.equal(host.working(), 2)
+  assert.deepEqual(host.doing(), ['2 sending the code of a build to another computer'])
   await leavesNothing(desk, () => desk.get(head), refused('proxy_busy'))
+  assert.deepEqual(desk.permits.asked, ['redeem', 'redeem', 'open'])
   const gone = held.map(socket => new Promise(ok => { socket.once('close', ok); socket.resume() }))
   proxySwitch(desk.home).turn(false)
   await host.check()
@@ -409,43 +572,133 @@ test('a repository with long hashes works too, and a hash of the wrong length is
   const head = build(laptop, { 'a.txt': 'b\n' })
   const { base, chunks } = await packCommit(laptop, head)
   assert.deepEqual([base, head.length], [first, 64])
-  const received = await receiveCommit({ path: desktop }, head, base, { temp: dir })
+  const received = await receiveCommit({ path: desktop }, head, base, { temp: dir, tip: first })
   for await (const chunk of chunks) await received.write(chunk)
   await received.finish()
   await received.drop()
   assert.equal(git(desktop, 'show', `${head}:a.txt`), 'b')
-  await assert.rejects(receiveCommit({ path: desktop }, 'a'.repeat(40), base, { temp: dir }), refused('proxy_cut'))
+  await assert.rejects(receiveCommit({ path: desktop }, 'a'.repeat(40), base, { temp: dir, tip: first }), refused('proxy_cut'))
   assert.deepEqual(readdirSync(dir).sort(), ['desktop', 'laptop'])
 })
+
+const failing = (at, words) => real => `case " $* " in *'${at}'*) echo '${words}' >&2; exit 128;; esac\nexec '${real}' "$@"`
+
+function gitInstead(t, dir, script) {
+  const bin = join(dir, 'bin')
+  mkdirSync(bin, { recursive: true })
+  const path = process.env.PATH
+  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n${script(real)}\n`)
+  chmodSync(join(bin, 'git'), 0o755)
+  process.env.PATH = `${bin}${delimiter}${path}`
+  const back = () => { process.env.PATH = path }
+  t.after(back)
+  return back
+}
 
 test('a full disk has its own reason and leaves nothing, wherever Git meets it', POSIX, async t => {
   const desk = await desks(t)
   const head = build(desk.laptop, { 'a.txt': 'a\n' })
-  const bin = join(desk.dir, 'bin')
-  mkdirSync(bin)
-  const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
-  const path = process.env.PATH
-  t.after(() => { process.env.PATH = path })
-  for (const [at, letter] of [['init', 'b'], ['index-pack', 'c'], ['fetch', 'd']]) {
-    writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor word in "$@"; do\n  [ "$word" = ${at} ] && { echo 'fatal: write error: No space left on device' >&2; exit 128; }\ndone\nexec '${real}' "$@"\n`)
-    chmodSync(join(bin, 'git'), 0o755)
-    const before = stateOf(desk.desktop)
-    process.env.PATH = `${bin}${delimiter}${path}`
-    await assert.rejects(desk.get(head, { grant: grantOf(letter) }), refused('disk_full', /disk of this computer is full/), at)
-    process.env.PATH = path
+  const before = stateOf(desk.desktop)
+  for (const [at, letter] of [[' init ', 'b'], [' index-pack ', 'c'], ['/keep/pack ', 'd']]) {
+    const back = gitInstead(t, desk.dir, failing(at, 'fatal: write error: No space left on device'))
+    await assert.rejects(desk.get(head, { grant: grantOf(letter), tip: desk.first }), refused('disk_full', /disk of this computer is full/), at)
+    back()
     assert.deepEqual(stateOf(desk.desktop), before)
     assert.deepEqual(readdirSync(desk.temp), [])
   }
   await desk.get(head)
 })
 
-test('a disk that is really full leaves nothing behind', { skip: !(process.env.CI && process.platform === 'linux') && 'It mounts a tiny disk, so only a Linux runner of CI does it' }, async t => {
+const withoutStart = {
+  receiver({ bare, folder, first }, to) {
+    commit(folder, { 'later.txt': 'later\n' })
+    git(folder, 'push', '-q', 'origin', 'main')
+    for (const n of [1, 2]) {
+      git(folder, 'checkout', '-q', '-b', `legan/wo-${n}-attempt-1-shallow`, first)
+      commit(folder, { [`new-${n}.txt`]: `${n}\n` })
+    }
+    git(folder, 'checkout', '-q', 'main')
+    const desktop = cloned(`file://${bare}`, to, '--depth=1')
+    assert.equal(kept(desktop, first), false)
+    return desktop
+  },
+}
+const shallowBuild = (desk, n) => git(desk.laptop, 'rev-parse', `legan/wo-${n}-attempt-1-shallow`)
+
+test('two builds reach a shallow clone at once, also when it lacks the commit they start from', async t => {
+  const desk = await desks(t, withoutStart)
+  const lines = () => readFileSync(join(desk.desktop, '.git/shallow'), 'utf8').trim().split('\n')
+  const before = lines()
+  await Promise.all([1, 2].map(n => desk.get(shallowBuild(desk, n), { grant: grantOf(String(n)) })))
+  for (const n of [1, 2]) assert.equal(git(desk.desktop, 'show', `${shallowBuild(desk, n)}:new-${n}.txt`), String(n))
+  assert.deepEqual(lines().sort(), [...before, desk.first].sort())
+  assert.equal(git(desk.desktop, 'log', '--format=%H', shallowBuild(desk, 1)), `${shallowBuild(desk, 1)}\n${desk.first}`)
+  git(desk.desktop, 'fsck', '--strict', shallowBuild(desk, 1), shallowBuild(desk, 2))
+})
+
+test('a shallow clone stays as it was when the code is refused or the start can’t be fetched', async t => {
+  const desk = await desks(t, withoutStart)
+  const head = shallowBuild(desk, 1)
+  const bad = await stranger(t, desk, sends(rawOf(desk.laptop, head), Buffer.from('PACK but not really')))
+  await leavesNothing(desk, () => bad(head), refused('proxy_cut'))
+  const { remote } = desk.repo
+  desk.repo.remote = `file://${desk.dir}/nowhere.git`
+  await leavesNothing(desk, () => desk.get(head, { grant: grantOf('b') }), refused('base_missing', /Git couldn’t get it: fatal/))
+  desk.repo.remote = remote
+  if (POSIX.skip) return
+  const before = stateOf(desk.desktop)
+  const tip = git(desk.desktop, 'rev-parse', 'HEAD')
+  const back = gitInstead(t, desk.dir, failing(' fetch ', 'fatal: write error: No space left on device'))
+  await assert.rejects(desk.get(head, { grant: grantOf('c'), tip }), refused('disk_full'))
+  back()
+  assert.deepEqual(stateOf(desk.desktop), before)
+  await desk.get(head, { grant: grantOf('d') })
+})
+
+const TINY = { skip: !(process.env.CI && process.platform === 'linux') && 'It mounts a tiny disk, so only a Linux runner of CI does it' }
+const mount = (folder, size) => {
+  execFileSync('sudo', ['-n', 'mount', '-t', 'tmpfs', '-o', `size=${size},mode=0700,uid=${process.getuid()},gid=${process.getgid()}`, 'tmpfs', folder])
+  return () => execFileSync('sudo', ['-n', 'umount', folder])
+}
+
+test('a disk that is really full leaves nothing behind', TINY, async t => {
   const desk = await desks(t)
   const head = build(desk.laptop, { 'big.bin': randomBytes(6_000_000) })
-  execFileSync('sudo', ['-n', 'mount', '-t', 'tmpfs', '-o', `size=2m,mode=0700,uid=${process.getuid()},gid=${process.getgid()}`, 'tmpfs', desk.temp])
+  const unmount = mount(desk.temp, '2m')
   try {
     await leavesNothing(desk, () => desk.get(head), refused('disk_full'))
   } finally {
-    execFileSync('sudo', ['-n', 'umount', desk.temp])
+    unmount()
+  }
+})
+
+test('a repository whose own disk is really full stays exactly as it was', TINY, async t => {
+  let unmount = null
+  const onTiny = make => (source, to) => {
+    mkdirSync(to)
+    unmount = mount(to, '3m')
+    return make(source, to)
+  }
+  try {
+    const desk = await desks(t, { receiver: onTiny(({ bare }, to) => cloned(bare, to)) })
+    for (const [index, many] of [1, 60, 150].entries()) {
+      const files = Object.fromEntries(Array.from({ length: many }, (_, n) => [`n/${n}.bin`, randomBytes(6_000_000 / many)]))
+      const head = build(desk.laptop, files, { branch: `legan/wo-${index + 1}-attempt-1-abcdef` })
+      await leavesNothing(desk, () => desk.get(head, { grant: grantOf(String(index)) }), refused('disk_full'))
+    }
+    await desk.get(build(desk.laptop, { 'a.txt': 'a\n' }, { branch: 'legan/wo-9-attempt-1-abcdef' }))
+  } finally {
+    unmount?.()
+    unmount = null
+  }
+  try {
+    const desk = await desks(t, { receiver: onTiny(withoutStart.receiver) })
+    assert.throws(() => writeFileSync(join(desk.desktop, '.git/filler'), Buffer.alloc(8_000_000)), { code: 'ENOSPC' })
+    await leavesNothing(desk, () => desk.get(shallowBuild(desk, 1)), refused('disk_full'))
+    rmSync(join(desk.desktop, '.git/filler'))
+    await desk.get(shallowBuild(desk, 2), { grant: grantOf('b') })
+  } finally {
+    unmount?.()
   }
 })

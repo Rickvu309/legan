@@ -627,8 +627,7 @@ export function createRunner({
 
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
-    const lent = host.working()
-    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(lent ? `${lent} using an account here from another computer` : [])
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(host.doing())
   }
 
   function jobEnded(run, event) {

@@ -113,6 +113,7 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
 
   const code: CodeGrants = {
     async issue(tx, { run, owner, person, caller, holder, repository, commit }) {
+      await tx.query("select pg_advisory_xact_lock(hashtextextended('grant:' || $1, 0))", [run])
       const found = await standing(tx, { account_id: owner, person_id: person, caller_id: caller, holder_id: holder })
       if (found.refusal) return found.refusal
       await code.end(tx, run)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { WorkFailure } from '../../../../shared/index.ts'
 import { newId, type AccountId, type MachineId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
@@ -141,6 +142,51 @@ test('a permission runs out ten minutes after it was given, and one minute after
   platform.clock.advance(MINUTE - 1)
   await awake()
   assert.equal((await redeem(soon)).status, 200)
+})
+
+test('one run has one permission that works, and none after it has ended', async t => {
+  const { platform, computers, awake, issue, granted, open, redeem } = await setup(t)
+  const live = async (run: string) => (await platform.db.query('select id from machines_code_grants where run_id = $1 and ended_at is null', [run])).rows.length
+  for (let n = 0; n < 5; n++) {
+    const run = newId('run')
+    await Promise.all([issue({ run }), issue({ run }), issue({ run })])
+    assert.equal(await live(run), 1)
+  }
+  const run = newId('run')
+  const [older, newer] = [await granted({ run }), await granted({ run })]
+  denied(await open(older), 'grant_refused', /used already/)
+  assert.equal((await open(newer)).status, 200)
+  await platform.db.tx(tx => computers.code.end(tx, run))
+  denied(await redeem(newer), 'grant_refused', /the build has ended/)
+  const again = newId('run')
+  const grant = await granted({ run: again })
+  await open(grant)
+  const session = randomUUID()
+  assert.equal((await redeem(grant, { session })).status, 200)
+  await platform.db.tx(tx => computers.code.end(tx, again))
+  denied(await redeem(grant, { session }), 'grant_refused', /the build has ended/)
+  const soon = await granted()
+  await open(soon)
+  platform.clock.advance(MINUTE - 1)
+  await awake()
+  assert.equal((await open(soon)).status, 200)
+  platform.clock.advance(1)
+  denied(await redeem(soon), 'grant_refused', /ran out/)
+})
+
+test('a permission that is being ended waits for that, and is refused', async t => {
+  const { platform, computers, granted, open, redeem } = await setup(t)
+  const run = newId('run')
+  const grant = await granted({ run })
+  await open(grant)
+  let answer: Promise<Answer> | undefined
+  await platform.db.tx(async tx => {
+    await computers.code.end(tx, run)
+    answer = redeem(grant)
+    await Promise.race([answer, sleep(500)])
+  })
+  assert.ok(answer)
+  denied(await answer, 'grant_refused', /the build has ended/)
 })
 
 test('both computers belong to the same person, when the permission is given and each time it is used', async t => {

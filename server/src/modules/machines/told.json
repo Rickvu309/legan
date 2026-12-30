@@ -54,18 +54,18 @@
   "code.ts openBody": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "grant": "the one-time permission Legan gave for the code",
+      "grant": "the one-time permission Legan gave for the build",
       "address": "From the computer that builds, its own Tailscale address",
-      "repository": "the repository and the commit it asks for",
-      "commit": "the repository and the commit it asks for"
+      "repository": "The repository's address",
+      "commit": "the branch and its commits"
     }
   },
   "code.ts redeemBody": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "grant": "the one-time permission Legan gave for the code",
-      "address": "From the computer with the code, the address the request came from",
-      "session": "a random id for the transfer"
+      "grant": "the one-time permission Legan gave for the build",
+      "address": "the address the request came from",
+      "session": "a random id for the build"
     }
   },
   "connections.ts startBody": {

@@ -13,14 +13,15 @@ const missing = () => new ProxyFailure('commit_missing', 'The commit of this bui
 
 export function createCodeHost({ home, api, log, times, turned, door, refuse, accept, hangUp, listening, limits = LIMITS, longestMs = LONGEST_MS, gitMs }) {
   const sending = new Map()
-  let joining = 0
+
+  const full = () => sending.size >= MOST_AT_ONCE
+  const busy = socket => [socket, 503, 'proxy_busy', 'The computer with the code is already sending code to other computers.']
 
   async function welcome({ socket, head, from, grant }) {
-    if (sending.size + joining >= MOST_AT_ONCE) return refuse(socket, 503, 'proxy_busy', 'The computer with the code is already sending code to other computers.')
+    if (full()) return refuse(...busy(socket))
     const session = randomUUID()
     const caller = hangUp(socket)
     let granted = null
-    joining++
     door.asks(from, 1)
     try {
       granted = await askLegan(() => api.code.redeem({ grant, session, address: from }), caller.signal, true)
@@ -30,11 +31,11 @@ export function createCodeHost({ home, api, log, times, turned, door, refuse, ac
       return refuse(socket, 403, error.reason ?? 'grant_refused', error.reason ? error.message : 'The computer with the code couldn’t check this request.')
     } finally {
       door.asks(from, -1)
-      joining--
       caller.off()
     }
     if (!listening() || socket.destroyed || caller.signal.aborted) return socket.destroy()
     if (!turned.on()) return refuse(socket, 403, 'proxy_off', 'The proxy was turned off on the computer with the code.')
+    if (full()) return refuse(...busy(socket))
     accept(socket, granted.proof)
     const over = new AbortController()
     const done = send(granted, createWire(socket, times), head, over)
@@ -45,7 +46,6 @@ export function createCodeHost({ home, api, log, times, turned, door, refuse, ac
   async function send({ repository, commit }, wire, head, over) {
     const stop = failure => over.abort(failure)
     const tooLong = setTimeout(() => stop(new ProxyFailure('timed_out', 'Sending the code took too long.')), longestMs)
-    wire.gone.addEventListener('abort', () => stop(cut()), { once: true })
     const stopped = new Promise((_, no) => {
       if (over.signal.aborted) no(over.signal.reason)
       over.signal.addEventListener('abort', () => no(over.signal.reason), { once: true })
@@ -88,7 +88,7 @@ export function createCodeHost({ home, api, log, times, turned, door, refuse, ac
 
   return {
     welcome,
-    working: () => sending.size + joining,
+    working: () => sending.size,
     async stop(why) {
       await Promise.all([...sending].map(([over, done]) => {
         over.abort(why)

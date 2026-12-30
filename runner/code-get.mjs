@@ -1,4 +1,4 @@
-import { baseIn, failureFrom, findBase, receiveCommit } from './code.mjs'
+import { baseIn, failureFrom, receiveCommit } from './code.mjs'
 import { CODE_PATH } from './code-host.mjs'
 import { connect } from './proxy.mjs'
 import { askLegan } from './proxy-grant.mjs'
@@ -25,9 +25,7 @@ export async function getCommit({ api, code, repo, commit, tip, temp, signal, se
     over.throwIfAborted()
     for await (const { type, payload } of wire.frames(head)) {
       if (type === 'settings' && !received) {
-        const base = baseIn(payload, commit)
-        await findBase(repo, base, tip, { signal: over, gitMs })
-        received = await receiveCommit(repo, commit, base, { temp, limits, signal: over, gitMs })
+        received = await receiveCommit(repo, commit, baseIn(payload, commit), { temp, tip, limits, signal: over, gitMs })
       } else if (type === 'pack' && received && payload.length) await received.write(payload)
       else if (type === 'sent' && received) {
         await received.finish()
