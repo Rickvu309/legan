@@ -6,18 +6,19 @@ import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
-import { cut, HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
+import { cut, HttpError, newId, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
 import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
 import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
-import { chats, type Chats } from './chats.ts'
+import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, type Chats } from './chats.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
-import type { HeldText } from './reach.ts'
+import { whoMay, type HeldText, type WhoMay } from './reach.ts'
 import { readPick } from './choose.ts'
 import { closedChoice } from './closedChoice.ts'
+import { holdsFor } from '../../platform/holders/holders.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
@@ -108,6 +109,7 @@ export type RunsHandle = {
   issueInputs(accountId: AccountId, issueId: string, options?: { person?: AccountId; projects?: readonly string[] }): Promise<{ sources: string[]; inputs: RunFile[]; leftOut: number } | null>
   resolve: Resolve
   choices: Store['choices']
+  outsideFor(accountId: AccountId): { holds(agent: string): boolean; who(agent: string): WhoMay }
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
   answer(accountId: AccountId, runId: RunId, input: AnswerInput, options?: { still?: Still }): Promise<RunView>
@@ -265,7 +267,7 @@ const startBody = z.object({
   ...about,
   addedByHand: sources,
   title: z.string().transform(title => cut(title, WORKSPACE_LIMITS.titleChars)).nullish(),
-  message: z.string().max(100_000).nullish(),
+  message: z.string().max(MESSAGE_LIMIT).nullish(),
   quote,
   pick,
   agent: agent.optional(),
@@ -274,7 +276,7 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(100_000), ...carried, addedByHand: sources })
+const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(MESSAGE_LIMIT), ...carried, addedByHand: sources })
 const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
@@ -301,7 +303,7 @@ function validInputs(inputs: readonly RunFile[]): RunFile[] {
     const ok = path.safeParse(input.path)
     if (!id || !ok.success || seen.has(input.path)) throw new HttpError(400, 'invalid_input', 'Each input needs a file id and a distinct path inside the task folder.')
     seen.add(input.path)
-    return { fileId: id, path: input.path }
+    return { fileId: id, path: input.path, ...(input.document && { document: input.document }) }
   })
 }
 
@@ -329,7 +331,11 @@ export const runs: Module<RunsHandle> = {
     const written: Written[] = []
     const search = createSearch(platform, records)
     records.policy(SESSIONS_COLLECTION, {
-      written: search.changed, removed: search.removed,
+      written: search.changed,
+      async removed(tx, accountId, ids) {
+        await search.removed(tx, accountId, ids)
+        for (const sessionId of ids) await platform.outbox.add(tx, CHAT_REMOVED_TOPIC, newId('req'), { accountId, sessionId })
+      },
       owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
@@ -525,7 +531,7 @@ export const runs: Module<RunsHandle> = {
       }
       const sameAgent = !input.agent || input.agent === run.agent
       const named = !platform.config.router || input.pick || input.agent || input.model !== undefined
-      const since = named ? null : await pickedSince(platform.db, { accountId, person, settings: (await records.get(accountId, 'settings', 'computer'))?.data ?? null }, { id: run.id, sessionId: run.sessionId, kind: kindOf(run), outside: run.mode === 'outside' })
+      const since = named ? null : await pickedSince(platform.db, { accountId, person, settings: (await records.get(accountId, 'settings', 'computer'))?.data ?? null }, { id: run.id, sessionId: run.sessionId, kind: kindOf(run), outside: run.mode === 'outside' ? holdsFor(platform.config, accountId) : null })
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
@@ -607,6 +613,10 @@ export const runs: Module<RunsHandle> = {
       chats,
       resolve: store.resolve,
       choices: store.choices,
+      outsideFor(accountId) {
+        const holds = holdsFor(platform.config, accountId)
+        return { holds, who: id => whoMay(id, holds) }
+      },
       readPick,
       async checkStart(accountId, { requestId: id, sessionId }) {
         pageRequest.parse(id)

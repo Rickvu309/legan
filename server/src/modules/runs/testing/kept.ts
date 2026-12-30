@@ -23,3 +23,7 @@ export const keptRuns = async (db: Queryable): Promise<{ row: string }[]> =>
 export const setStarter = async (db: Queryable, account: AccountId, person: AccountId | null, match: { build?: boolean; order?: string; id?: RunId } = {}): Promise<void> => {
   await db.query("update runs_runs set started_by = $2 where account_id = $1 and (not $3 or work->>'action' = 'build') and ($4::text is null or work->>'order' = $4) and ($5::text is null or id = $5)", [account, person, !!match.build, match.order ?? null, match.id ?? null])
 }
+
+export const loseRun = async (db: Queryable, run: RunId): Promise<void> => {
+  await db.query("update runs_runs set state = 'lost', lost_while = 'running', lease_hash = 'x', stop_requested_at = null where id = $1", [run])
+}

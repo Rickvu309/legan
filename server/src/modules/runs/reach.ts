@@ -1,7 +1,8 @@
-import { can, namesOf } from '../../platform/agents/agentList.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { FileMeta } from '../files/index.ts'
 import type { RunFile } from './context.ts'
+import { nameOf } from '../../platform/agents/agentList.ts'
+import { holdersBeside, type Holds } from '../../platform/holders/holders.ts'
 
 export type RunMode = 'chat' | 'outside' | 'work'
 
@@ -28,8 +29,8 @@ export const heldReach = (reach: Reach): Reach => (outsideRules.on || reach.mode
 export const needsClaude = (run: { work: unknown; mode: RunMode | null }): boolean =>
   outsideRules.on && !run.work && (run.mode ?? 'outside') === 'outside'
 
-export const refusesOutside = (run: { work: unknown; mode: RunMode | null; agent: string }): boolean =>
-  needsClaude(run) && !can(run.agent, 'outsideText')
+export const refusesOutside = (run: { work: unknown; mode: RunMode | null; agent: string }, holds: Holds): boolean =>
+  needsClaude(run) && !holds(run.agent)
 
 export const needsModes = (run: { work: unknown; mode: RunMode | null }): boolean =>
   !run.work && (run.mode === 'chat' || (outsideRules.on && run.mode !== 'work'))
@@ -79,9 +80,18 @@ export function notReadNote(names: readonly string[]): string | null {
 
 export const CHAT_NOTE = 'Legan did not use the web, because this chat includes a file or text from someone else.'
 
-const HELD_BY = namesOf('outsideText')
+const SOMEONE_ELSE = 'because it includes a file or text from someone else'
 
-export const NOT_HELD = {
-  reason: 'not_held',
-  error: `This work includes a file or text from someone else, and Legan gives such work only to ${HELD_BY} for now. Choose ${HELD_BY} for this work, then run it again.`,
+export type WhoMay = { why: string; step: string | null }
+
+export function whoMay(agent: string, holds: Holds): WhoMay {
+  const name = nameOf(agent)
+  if (!holds(agent)) return { why: `${name} can’t do this work now, ${SOMEONE_ELSE}. Send it again with ${holdersBeside(null, holds)}.`, step: null }
+  const names = holdersBeside(agent, holds)
+  return { why: `Only ${names} may do this work for now, ${SOMEONE_ELSE}.`, step: names === name ? 'Set it up' : `Set up ${name}` }
+}
+
+export function notHeldBy(holds: Holds): { reason: 'not_held'; error: string } {
+  const names = holdersBeside(null, holds)
+  return { reason: 'not_held', error: `This work includes a file or text from someone else, and Legan gives such work only to ${names} for now. Choose ${names} for this work, then run it again.` }
 }

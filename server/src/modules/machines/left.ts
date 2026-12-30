@@ -2,7 +2,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AgentId, DetectedAccount, PlansLeft } from '../../../../shared/index.ts'
 import { AGENT_IDS, can } from '../../platform/agents/agentList.ts'
-import type { AccountId, Env, Platform } from '../../platform/index.ts'
+import type { AccountId, Env, Platform, Queryable } from '../../platform/index.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { Part, PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
@@ -37,6 +37,22 @@ type SignIn = { id: string; version: number; agent: AgentId; facts: Facts }
 type Row = SignIn & { source: string; window_name: string; used: number; resets_at: Date | null; reported_at: Date }
 
 const keyOf = ({ facts, ...signIn }: SignIn) => sourceKey({ ...signIn, mark: facts.mark })
+
+const OF_ONE_MODEL = /^(?:five_hour|seven_day)_([a-z]+)$/
+
+const limits = (window: string, model: string | null): boolean => {
+  const only = OF_ONE_MODEL.exec(window)?.[1]
+  return !only || !!model?.toLowerCase().includes(only)
+}
+
+export async function fullUntil(q: Queryable, accountId: AccountId, { source, model }: { source: string; model: string | null }, now: Date): Promise<Date | null> {
+  const { rows } = await q.query<{ window_name: string; resets_at: Date }>(
+    `select w.window_name, w.resets_at from machines_plan_windows w join machines_accounts a on a.id = w.sign_in_id
+     where w.account_id = $1 and w.source = $2 and a.choice <> 'off' and w.used >= 100 and w.resets_at > $3 order by w.resets_at desc, w.window_name`,
+    [accountId, source, now],
+  )
+  return rows.find(row => limits(row.window_name, model))?.resets_at ?? null
+}
 
 export const createPlansLeft = ({ db, clock }: Pick<Platform, 'db' | 'clock'>) =>
   async function list(accountId: AccountId, person: AccountId, knows: PageAgents['knows'] = () => true): Promise<PlansLeft> {

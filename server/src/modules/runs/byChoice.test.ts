@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import type { AgentId, SourceAnswer, SourceComputer, SourcePlace, WorkKind } from '../../../../shared/index.ts'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import type { Computer } from '../machines/index.ts'
+import { holdsByList } from '../../platform/holders/holders.ts'
 import { readElsewhere } from './read.ts'
 import { settingFor } from './setting.ts'
 import { account, AGENTS, bench, MARK, REPO } from './testing/router.ts'
@@ -41,7 +42,7 @@ test('settings: a test, and text from someone else, never go to an agent that a 
   }
   Object.assign(LIST.claude.can, { outsideText: false })
   t.after(() => Object.assign(LIST.claude.can, { outsideText: true }))
-  assert.equal(settingFor('message', { agent: 'claude' }, true).agent, 'codex')
+  assert.equal(settingFor('message', { agent: 'claude' }, holdsByList).agent, 'codex')
 })
 
 test('a turn: a computer is ready for the Bot’s conversation when it has the agent that this conversation uses', () => {

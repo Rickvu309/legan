@@ -9,7 +9,7 @@ export type Holder = { runId: RunId; workspace: AccountId; person: AccountId; ou
 
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the run that used them has ended.')
 
-export const listComputers = (work: Pick<RunsHandle, 'choices' | 'get'>, clock: Clock, holder: () => Holder): Tool =>
+export const listComputers = (work: Pick<RunsHandle, 'choices' | 'get' | 'outsideFor'>, clock: Clock, holder: () => Holder): Tool =>
   tool('list_computers', 'See the computers of this person, and the AI agents and models on each: which are online, how many places are free, what each agent works with, how much of a plan is used, and what this chat may not use and why. Call it only when you have to choose. If you know the agent, model or computer already, use its name.', {
     reads: true,
     input: z.strictObject({
@@ -23,6 +23,6 @@ export const listComputers = (work: Pick<RunsHandle, 'choices' | 'get'>, clock: 
       const choices = await work.choices(workspace, person, outside)
       const run = await work.get(workspace, runId)
       if (run?.state !== 'running') throw closed()
-      return computersText(choices, { wanted: { agent: wanted, computer: computer ?? null }, ownSource: run.choice?.source ?? null, now: clock.now() })
+      return computersText(choices, { wanted: { agent: wanted, computer: computer ?? null }, ownSource: run.choice?.source ?? null, now: clock.now(), holds: work.outsideFor(workspace).holds })
     },
   })

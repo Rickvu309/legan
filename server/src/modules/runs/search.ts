@@ -124,6 +124,7 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
   let accounts: 'all' | ReadonlySet<string> = new Set()
   let filling = false
   let isLookedThrough = false
+  let isMeasured = false
   const paused = new Map<string, { ms: number; until: number }>()
   const isOpen = (workspace: string) => accounts === 'all' || accounts.has(workspace)
 
@@ -170,7 +171,7 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
 
   const holdChats = (tx: Tx, workspace: AccountId) => records.mutate(workspace, 'server:runs', [], { tx })
 
-  async function removeGone(): Promise<void> {
+  async function lookThrough(): Promise<void> {
     const { rows } = await db.query<{ account_id: AccountId; chats: string[] }>(
       `select account_id, array_agg(session_id) as chats from (
          select account_id, session_id, row_number() over (partition by account_id order by session_id) / ${LOOKED_AT} as part from runs_search where run_id = '' and kind = 'title'
@@ -179,12 +180,23 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
     for (const { account_id: workspace, chats } of rows) {
       await db.tx(async tx => {
         await holdChats(tx, workspace)
-        const live = new Set((await records.list(workspace, CHATS, { tx, ids: chats, fields: [] })).map(chat => chat.id))
-        const gone = chats.filter(id => !live.has(id))
+        const titles = new Map((await records.list(workspace, CHATS, { tx, ids: chats, fields: ['title'] })).map(chat => [chat.id, titleIn(chat.data)]))
+        const gone = chats.filter(id => !titles.has(id))
         if (gone.length) await remove(tx, workspace, gone)
+        const { rows: left } = await tx.query<{ session_id: string; person_id: AccountId }>(`select session_id, person_id from runs_search where account_id = $1 and session_id = any($2) and run_id = '' and kind = 'title'`, [workspace, [...titles.keys()]])
+        await tx.query(
+          `update runs_search s set words = now.words from (select id, array_to_tsvector(string_to_array(words, ' ')) as words from unnest($2::text[], $3::text[]) as one(id, words)) now
+           where s.account_id = $1 and s.session_id = now.id and s.run_id = '' and s.kind = 'title' and s.words <> now.words`,
+          [workspace, left.map(row => row.session_id), left.map(row => storedTitle({ workspace, person: row.person_id }, titles.get(row.session_id)!))],
+        )
       })
     }
     isLookedThrough = true
+  }
+
+  async function measure(): Promise<void> {
+    isMeasured = true
+    await db.query('analyze runs_search').catch((error: unknown) => log.warn('runs.search_not_measured', { error }))
   }
 
   const fillChat = (workspace: AccountId, session: string): Promise<number> => db.tx(async tx => {
@@ -198,7 +210,7 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
   })
 
   async function fillSome(): Promise<number> {
-    if (!isLookedThrough) await removeGone().catch((error: unknown) => log.warn('runs.search_not_looked_through', { error }))
+    if (!isLookedThrough) await lookThrough().catch((error: unknown) => log.warn('runs.search_not_looked_through', { error }))
     const now = clock.now().getTime()
     const tried = [...paused].flatMap(([key, { until }]) => (until > now ? [key] : []))
     let filled = 0
@@ -209,7 +221,10 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
          order by account_id desc, n desc limit 1`,
         [accounts === 'all' ? null : [...accounts], tried],
       )
-      if (!next) break
+      if (!next) {
+        if (!isMeasured) await measure()
+        break
+      }
       const key = `${next.account_id} ${next.session_id}`
       tried.push(key)
       try {

@@ -10,7 +10,7 @@ type State = AgentChoice['state']
 type OfTheAgent = 'agent_not_open' | 'agent_not_chosen' | 'outside_text'
 
 export type Wanted = { agent: AgentId | null; computer: string | null }
-type Asked = { wanted: Wanted; ownSource: string | null; now: Date }
+type Asked = { wanted: Wanted; ownSource: string | null; now: Date; holds(agent: string): boolean }
 
 const ROOM = 8_000
 const IN_FULL = 5
@@ -160,7 +160,7 @@ export function computersText(all: Choices, asked: Asked): string {
   const never = new Map(chosen.flatMap(({ agents }) => agents.flatMap(({ agent, state }) => (isOfTheAgent(state) ? [[agent, state] as const] : []))))
   const able = [...new Set(inFull.flatMap(({ agents }) => agents.flatMap(choice => (whyNot(choice, asked) === null ? [choice.agent] : []))))]
   const count = sorted.filter(usable).length
-  const ways = able.map(agent => `${nameOf(agent)}: ${Object.entries(CAN).flatMap(([ability, words]) => (can(agent, ability as AgentAbility) ? [words] : [])).join(', ')}.`)
+  const ways = able.map(agent => `${nameOf(agent)}: ${Object.entries(CAN).flatMap(([ability, words]) => (can(agent, ability as AgentAbility) && (ability !== 'outsideText' || asked.holds(agent)) ? [words] : [])).join(', ')}.`)
 
   const parts = [
     `${count} of ${sorted.length} ${sorted.length === 1 ? 'computer' : 'computers'} can take work from this chat now. Legan chooses a free one unless you name one.`,
