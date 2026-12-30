@@ -192,6 +192,83 @@ export const IssueLongReplyHeadAt320: Story = {
   },
 }
 
+const LONG_AGENT = 'Assistant for the whole finance department of Northwind Industries and its partners'
+const RIGHT_TO_LEFT = 'עוזר'
+const agentLine = (id: string, name: string, who = 'mv') => ({ who, agent: { id: `grant-${id}`, name }, time: 'Mar 5, 2024' })
+
+const withAgents = () => update(s => {
+  const mine = s.people.find(p => p.id === 'mv')!.name
+  return {
+    people: [...s.people, { id: 'wc-long', name: LONG_PERSON, first: 'Thảo', initials: 'NW', color: '#68628B', email: 'thao@northwind.example', title: 'Kế toán trưởng', role: 'Member', teams: ['mkt'], online: false } as Person],
+    activity: {
+      ...s.activity,
+      'ADV-1': [
+        { id: 'ag-old', kind: 'comment', who: 'mv', text: 'A comment from before.', time: 'Mar 1, 2024', replies: [{ id: 'ag-old-r', who: 'hp', text: 'A reply from before.', time: 'Mar 1, 2024' }] },
+        { id: 'ag-e', kind: 'event', ...agentLine('1', 'Claude'), text: 'changed status to In Progress' },
+        { id: 'ag-c', kind: 'comment', ...agentLine('1', 'Claude'), text: 'The figures are checked.', replies: [{ id: 'ag-r', ...agentLine('1', 'Claude'), text: 'One figure was corrected.' }] },
+        { id: 'ag-legan', kind: 'comment', ...agentLine('2', 'Legan'), text: 'An agent with the name of Legan.' },
+        { id: 'ag-person', kind: 'comment', ...agentLine('3', mine), text: 'An agent with the name of the person.' },
+        { id: 'ag-rtl', kind: 'comment', ...agentLine('4', RIGHT_TO_LEFT), text: 'A name from right to left.' },
+        { id: 'ag-long', kind: 'comment', ...agentLine('5', LONG_AGENT, 'wc-long'), text: 'Two long names.', replies: [{ id: 'ag-long-r', ...agentLine('5', LONG_AGENT, 'wc-long'), text: 'Two long names in a reply.' }] },
+        { id: 'ag-long-short', kind: 'comment', ...agentLine('5', LONG_AGENT), text: 'A long name for a person.', replies: [{ id: 'ag-ls-r', ...agentLine('5', LONG_AGENT), text: 'A long name in a reply for a person.' }] },
+      ],
+    },
+  }
+})
+
+const AGENTS = 'pages--issue-by-agent'
+const agentsReady = (found: Document) => [...found.querySelectorAll('.actfeed-card')].some(el => el.textContent.includes('A long name in a reply for a person'))
+const nameHere = (id: string) => getState().people.find(p => p.id === id)!.name
+
+export const IssueByAgent: Story = {
+  ...page('/issue/ADV-1', { setup: withAgents }),
+  name: 'Comments, replies and history by an agent name the agent and the person, whatever name the agent has',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(agentsReady(document)).toBe(true))
+    const mine = nameHere('mv')
+    for (const [name, text] of [['Claude', 'The figures are checked'], ['Legan', 'with the name of Legan'], [mine, 'name of the person'], [RIGHT_TO_LEFT, 'right to left']] as const) {
+      const card = cardWith(document, text)
+      await expect(card).toHaveAccessibleName(`Comment by ${name} for ${mine}`)
+      const { actor, action, glyph } = headParts(card)
+      await expect([actor!.textContent, action!.textContent]).toEqual([name, `for ${mine}`])
+      await expect(glyph!.querySelector('.avatar')).toBeNull()
+      if (!isStacked(headParts(card))) await expect(box(action!).left, 'the person comes after the agent').toBeGreaterThan(box(actor!).right)
+    }
+    await expect(c.getByRole('group', { name: `Reply by Claude for ${mine}` })).toHaveTextContent(`Claudefor ${mine}`)
+    const event = [...document.querySelectorAll('.actfeed-event')].find(el => el.textContent.includes('Claude'))!
+    await expect(event).toHaveTextContent(`Claude for ${mine} changed status to In Progress`)
+    const old = cardWith(document, 'A comment from before')
+    await expect(old).toHaveAccessibleName(`Comment by ${mine}`)
+    await expect(headParts(old).action).toBeNull()
+    await expect(old.querySelectorAll('.actfeed-glyph .avatar, .rp .avatar')).toHaveLength(2)
+    cardWith(document, 'The figures are checked').scrollIntoView({ block: 'center' })
+  },
+}
+
+export const IssueByAgentAt320: Story = {
+  ...inFrame(AGENTS, 320, 'Names of agents at 320px'),
+  name: 'At 320px a long name of an agent never pushes out the person it writes for',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, AGENTS, agentsReady)
+    const mine = nameHere('mv')
+    await waitFor(() => {
+      const card = cardWith(doc, 'A long name for a person')
+      const { action, time } = headParts(card)
+      expect(action!.textContent).toBe(`for ${mine}`)
+      expect(isCut(action!), 'the person shows whole').toBe(false)
+      expect(box(time!).right).toBeLessThanOrEqual(box(card).right + .5)
+      const head = card.querySelector('.rp .cm-head')!
+      const person = head.querySelector('.cm-for')!
+      expect(isCut(person), 'the person shows whole in a reply').toBe(false)
+      for (const text of ['A long name for a person', 'Two long names']) {
+        const around = cardWith(doc, text)
+        for (const el of around.querySelectorAll('.cm-head > *, .actfeed-card-meta > *')) expect(box(el).right, `${text}: ${el.className}`).toBeLessThanOrEqual(box(around).right + .5)
+      }
+    })
+  },
+}
+
 let looks = 0
 
 const withComments = (count: number) => update(s => ({

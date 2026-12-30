@@ -1,0 +1,8 @@
+metadata:
+  purpose: How a line names the agent that wrote it and the person it wrote for, as text, as an element and with one icon, the same on every page.
+layer: platform
+public: [byline.tsx]
+dependencies:
+  - app/src/lib
+  - shared
+max_public_names: 4

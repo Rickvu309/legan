@@ -25,6 +25,7 @@ import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime, useSessionOrPending } from '../assist/SessionView.tsx'
 import { Markdown } from '../assist/kit/Markdown.tsx'
 import { canAgentRead } from '../../lib/issueFields.ts'
+import { AGENT_ICON, byline } from '../../lib/byline/byline.tsx'
 import { feedTime, placeByTime } from '../../lib/feed.ts'
 import { sourceOf } from '../../lib/triage.ts'
 import { api } from '../../lib/remote/index.ts'
@@ -836,9 +837,9 @@ const Event = memo(function Event({ a }: { a: FeedItem; day: string }) {
   const status = statusOfEvent(a.text ?? '')
   const delivery = a.delivery && <Icon name={deliveryIcon(a.delivery)} className={'ev-delivery is-' + a.delivery.outcome} />
   return (
-    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : nameOf(a.who)}
-      icon={gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
-      action={<>{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
+    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={a.agent ? a.agent.name : gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : nameOf(a.who)}
+      icon={a.agent ? AGENT_ICON : gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
+      action={<>{a.agent && `for ${nameOf(a.who)} `}{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {!!a.attach?.length && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 })
@@ -917,7 +918,7 @@ const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside
     </>
   )
   return (
-    <ActivityItem actor={c.who as string | undefined} actorName={sent ? sent.sender : nameOf(c.who)} icon={sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
+    <ActivityItem {...(c.agent && { label: `Comment by ${byline(nameOf(c.who), c.agent)}` })} actor={c.who as string | undefined} actorName={c.agent ? c.agent.name : sent ? sent.sender : nameOf(c.who)} icon={c.agent ? AGENT_ICON : sent?.icon} action={c.agent ? `for ${nameOf(c.who)}` : sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
       reactions={Object.values(c.reactions || {}).some(w => w.length) && <ReactionChips reactions={c.reactions} onToggle={react} />}
       footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {editing != null
@@ -934,8 +935,8 @@ const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside
       {(replies.length > 0 || session) && (
         <div className="cm-replies">
           {replies.map(r => (
-            <div key={r.id} className="rp" role="group" aria-label={'Reply by ' + nameOf(r.who)}>
-              <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}><Avatar id={r.who} size={18} /></span><ReplyName name={nameOf(r.who)} /><span>{time(feedTime(r))}</span></div>
+            <div key={r.id} className="rp" role="group" aria-label={'Reply by ' + byline(nameOf(r.who), r.agent)}>
+              <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}>{r.agent ? <Icon name={AGENT_ICON} size={18} /> : <Avatar id={r.who} size={18} />}</span><ReplyName name={r.agent ? r.agent.name : nameOf(r.who)} />{r.agent && <span className="cm-for">for {nameOf(r.who)}</span>}<span>{time(feedTime(r))}</span></div>
               <div className="cm-body" data-comment={r.id}>{r.text}</div>
               {!!r.attach?.length && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (

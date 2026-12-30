@@ -222,6 +222,8 @@
 .s-audit-row { display: grid; grid-template-columns: 109px 198px 1fr; align-items: center; height: 54px; padding: 0 16px; border-bottom: .5px solid var(--separator); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
 .s-audit-row .tm { color: var(--heading); }
 .s-audit-row .who { display: flex; align-items: center; gap: 10px; }
+.s-audit-row .who > .ico { flex: none; }
+.s-audit-row .who > .ico + span { min-width: 0; padding-inline-end: var(--space-2); }
 .s-audit-row .who .gi { width: 18px; display: inline-flex; justify-content: center; }
 .s-audit-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 24px; padding: 0 0 0 16px; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
 .s-audit-foot .s-meta-gap { margin: 0 9px; }
