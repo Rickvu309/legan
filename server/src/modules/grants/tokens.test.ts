@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import { Hono } from 'hono'
 import { DatabaseTimeout, migrate, newId, startModules, type Db, type Env } from '../../platform/index.ts'
-import { inThisOrder, testPlatform } from '../../platform/testing/index.ts'
+import { eraseAccount, inThisOrder, testPlatform, untilWaiting } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { grants } from './index.ts'
@@ -58,15 +58,15 @@ async function setup(t: TestContext) {
     c.set('log', platform.log)
     return next()
   })
-  const handle = startModules([identity, workspace, grants], started).at(-1)
-  handle?.direct?.(app)
+  const handles = startModules([identity, workspace, grants], started)
+  handles.at(-1)?.direct?.(app)
   const askedAtStart = [...asked]
 
   const { clock } = platform
   const store = createStore(platform)
   const reader = { workspace: newId('acct'), person: newId('acct') }
-  const post = async (path: string, body: string, type = 'application/x-www-form-urlencoded'): Promise<Said> => {
-    const res = await app.request(path, { method: 'POST', headers: { 'content-type': type }, body })
+  const post = async (path: string, body: string | ReadableStream<Uint8Array>, type = 'application/x-www-form-urlencoded'): Promise<Said> => {
+    const res = await app.request(path, { method: 'POST', headers: { 'content-type': type }, body, ...(typeof body !== 'string' && { duplex: 'half' }) } as RequestInit)
     return { status: res.status, body: (await res.json()) as Fields, headers: res.headers }
   }
   const send = (path: string, fields: Fields) => post(path, new URLSearchParams(fields).toString())
@@ -89,7 +89,27 @@ async function setup(t: TestContext) {
     inThisOrder(platform, tx => tx.query('select id from grants_grants order by id for update'), jobsInOrder) as Promise<Said[]>
   const count = async (table: string) => (await platform.db.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]?.n
   const connections = async () => (await platform.db.query<{ generation: number; ended: boolean }>('select generation, ended_at is not null as ended from grants_grants order by id')).rows
-  return { platform, clock, store, reader, broken, askedAtStart, jobs, post, send, ask, allowed, exchange, refresh, revoke, connect, works, holdConnections, count, connections }
+  const erase = (accountId: Grant['workspace'], within: Db = platform.db) => eraseAccount({ ...platform, db: within }, handles, accountId, { settleMs: 0, stopMs: 0 })
+  const logged = (event: string) => platform.logs.filter(line => line['event'] === event).length
+  return { platform, clock, store, reader, broken, askedAtStart, jobs, post, send, ask, allowed, exchange, refresh, revoke, connect, works, holdConnections, count, connections, erase, logged }
+}
+
+function during(db: Db, part: string, meanwhile: () => Promise<void>): Db {
+  let isFirst = true
+  return {
+    ...db,
+    tx: (work, limits) => db.tx(tx => work({
+      ...tx,
+      async query(sql, params) {
+        const answer = await tx.query(sql, params)
+        if (isFirst && sql.includes(part)) {
+          isFirst = false
+          await meanwhile()
+        }
+        return answer as never
+      },
+    }), limits),
+  }
 }
 
 test('a code becomes a pair of tokens for the person, workspace, level and places that were allowed', async t => {
@@ -105,13 +125,15 @@ test('a code becomes a pair of tokens for the person, workspace, level and place
 test('an ask lives 30 minutes, belongs to the first person who opens it and is answered once', async t => {
   const c = await setup(t)
   const choice = { level: 'read', projects: 'all', repositories: 'all' } as const
-  const other = { workspace: newId('acct'), person: newId('acct') }
+  const others = [{ ...c.reader, person: newId('acct') }, { ...c.reader, workspace: newId('acct') }]
   const id = await c.ask('v'.repeat(43))
   assert.equal(await c.store.answerAsk(id, c.reader, choice), null)
   c.clock.advance(30 * MINUTE - 1)
   assert.deepEqual(await c.store.openAsk(id, c.reader), { clientId: APP, agent: 'Stand-in', redirectUri: CALLBACK, resource: OWN, level: 'act', state: 'state-1', answered: false })
-  assert.equal(await c.store.openAsk(id, other), null)
-  assert.equal(await c.store.answerAsk(id, other, choice), null)
+  for (const other of others) {
+    assert.equal(await c.store.openAsk(id, other), null)
+    assert.equal(await c.store.answerAsk(id, other, choice), null)
+  }
   assert.deepEqual(await c.store.answerAsk(id, c.reader, null), { redirectUri: CALLBACK, state: 'state-1', code: null })
   assert.equal(await c.store.answerAsk(id, c.reader, choice), 'answered')
   assert.equal((await c.store.openAsk(id, c.reader))?.answered, true)
@@ -122,6 +144,52 @@ test('an ask lives 30 minutes, belongs to the first person who opens it and is a
   c.clock.advance(30 * MINUTE)
   assert.equal(await c.store.openAsk(late, c.reader), null)
   assert.equal(await c.store.answerAsk(late, c.reader, choice), null)
+})
+
+test('two answers to one ask at the same moment give one code, and one that waits past the 30 minutes gives none', async t => {
+  const c = await setup(t)
+  const choice = { level: 'read', projects: 'all', repositories: 'all' } as const
+  const opened = async () => {
+    const id = await c.ask('v'.repeat(43))
+    await c.store.openAsk(id, c.reader)
+    return id
+  }
+  const atOnce = (jobs: ReadonlyArray<() => Promise<unknown>>) => inThisOrder(c.platform, tx => tx.query('select 1 from grants_asks for update'), jobs)
+  const id = await opened()
+  const [first, second] = await atOnce([() => c.store.answerAsk(id, c.reader, choice), () => c.store.answerAsk(id, c.reader, choice)])
+  assert.ok(first && typeof first === 'object' && 'code' in first && first.code)
+  assert.equal(second, 'answered')
+  assert.equal(await c.count('grants_codes'), 1)
+
+  const late = await opened()
+  c.clock.advance(30 * MINUTE - 1)
+  const answers = await atOnce([() => c.store.answerAsk(late, c.reader, choice), () => {
+    c.clock.advance(1)
+    return c.store.answerAsk(late, c.reader, choice)
+  }])
+  assert.deepEqual(answers, [null, null])
+})
+
+test('an ask takes a challenge of exactly 43 URL-safe characters', async t => {
+  const c = await setup(t)
+  const send = (challenge: string) => c.store.ask({ clientId: APP, agent: 'Stand-in', redirectUri: CALLBACK, resource: OWN, level: 'act', state: null }, challenge)
+  for (const challenge of ['', 'a'.repeat(42), 'a'.repeat(44), `${'a'.repeat(42)}+`, `${'a'.repeat(43)}=`, `${'a'.repeat(43)}\n`]) await assert.rejects(send(challenge), { status: 400, code: 'invalid_request' })
+  assert.ok(await send(`${'a'.repeat(41)}-_`))
+})
+
+test('a code or a replaced refresh token whose 60 seconds end while it waits is too late', async t => {
+  const c = await setup(t)
+  const lateBoth = (job: () => Promise<Said>) => c.holdConnections([job, () => {
+    c.clock.advance(1)
+    return job()
+  }])
+  const allowed = await c.allowed()
+  c.clock.advance(MINUTE - 1)
+  for (const said of await lateBoth(() => c.exchange(allowed))) refusedWith(said, 'invalid_grant')
+  const { refresh } = await c.connect()
+  pairOf(await c.refresh(refresh))
+  c.clock.advance(MINUTE - 1)
+  for (const said of await lateBoth(() => c.refresh(refresh))) refusedWith(said, 'invalid_grant')
 })
 
 test('a code lives 60 seconds', async t => {
@@ -215,7 +283,72 @@ test('a refresh token is replaced at each use, the old one works 60 more seconds
   refusedWith(await c.refresh(second.refresh), 'invalid_grant')
 })
 
-test('two refreshes at the same moment both work, and both pairs go on', async t => {
+test('a refresh token works for 60 seconds after it was replaced, also when its follower was replaced since', async t => {
+  const c = await setup(t)
+  const first = await c.connect()
+  const second = pairOf(await c.refresh(first.refresh))
+  c.clock.advance(2 * SECOND)
+  const third = pairOf(await c.refresh(second.refresh))
+  const again = pairOf(await c.refresh(first.refresh))
+  assert.deepEqual(await Promise.all([first, second, third, again].map(pair => c.works(pair.access))), [true, true, true, true])
+  c.clock.advance(MINUTE - 2 * SECOND)
+  assert.deepEqual(await Promise.all([first, second, third, again].map(pair => c.works(pair.access))), [false, true, true, true])
+  pairOf(await c.refresh(second.refresh))
+  refusedWith(await c.refresh(first.refresh), 'invalid_grant')
+  assert.equal(await c.works(third.access), false)
+  assert.equal(c.logged('grants.refresh_used_again'), 1)
+})
+
+test('of two pairs of one app, a use of the older one 60 seconds after the other was renewed ends the connection, which is what exposes a stolen token', async t => {
+  const c = await setup(t)
+  const { refresh } = await c.connect()
+  const [older, newer] = [pairOf(await c.refresh(refresh)), pairOf(await c.refresh(refresh))]
+  c.clock.advance(HOUR)
+  const renewed = pairOf(await c.refresh(newer.refresh))
+  c.clock.advance(MINUTE)
+  assert.equal(await c.works(renewed.access), true)
+  refusedWith(await c.refresh(older.refresh), 'invalid_grant')
+  assert.equal(await c.works(renewed.access), false)
+  assert.deepEqual((await c.connections()).map(one => one.ended), [true])
+})
+
+test('an account erase and a revoke or a second use of a code go one after the other, whichever starts first', async t => {
+  const c = await setup(t)
+  for (const [name, job] of [['revoke', 'revoke'], ['second use', 'exchange']] as const) {
+    const start = async () => {
+      const allowed = await c.allowed()
+      const { refresh } = pairOf(await c.exchange(allowed))
+      return (within: Db) => {
+        const store = createStore({ ...c.platform, db: within })
+        return job === 'revoke' ? store.revoke(refresh) : store.exchange({ ...allowed, clientId: APP, redirectUri: CALLBACK }, OWN)
+      }
+    }
+    const none = async (order: string) => assert.deepEqual(await Promise.all(['grants_asks', 'grants_grants', 'grants_codes', 'grants_tokens'].map(c.count)), [0, 0, 0, 0], `${name}, ${order}`)
+
+    const inside = await start()
+    let waiting: Promise<unknown> | undefined
+    await c.erase(c.reader.workspace, during(c.platform.db, 'delete from grants_tokens ', async () => {
+      waiting = inside(c.platform.db)
+      await untilWaiting(c.platform, 1)
+    }))
+    assert.ok(waiting)
+    assert.equal((await waiting) ?? null, null)
+    await none('erase first')
+
+    const before = await start()
+    let erasing: Promise<unknown> | undefined
+    const ended = await before(during(c.platform.db, 'for no key update', async () => {
+      erasing = c.erase(c.reader.workspace)
+      await untilWaiting(c.platform, 1)
+    }))
+    assert.equal(ended ?? null, null)
+    assert.ok(erasing)
+    await erasing
+    await none('erase second')
+  }
+})
+
+test('two refreshes at the same moment both work, and both pairs go on for those 60 seconds', async t => {
   const c = await setup(t)
   const { refresh } = await c.connect()
   const answers = await c.holdConnections([() => c.refresh(refresh), () => c.refresh(refresh)])
@@ -260,9 +393,9 @@ test('a refresh by another app, with an access token or with an unknown one is r
 test('a resource must be the configured address, and a missing one means it', async t => {
   const c = await setup(t)
   const allowed = await c.allowed()
-  const others = [`${OWN}/`, 'https://mcp.legan.test', 'https://mcp.other.test/mcp', 'http://mcp.legan.test/mcp', 'https://mcp.legan.test:8443/mcp', `${OWN}?a=1`, 'mcp', '']
+  const others = [`${OWN}/`, 'https://mcp.legan.test', 'https://mcp.other.test/mcp', 'http://mcp.legan.test/mcp', 'https://mcp.legan.test:8443/mcp', `${OWN}?a=1`, 'mcp']
   for (const resource of others) refusedWith(await c.exchange(allowed, { resource }), 'invalid_target')
-  const { refresh } = pairOf(await c.exchange(allowed))
+  const { refresh } = pairOf(await c.exchange(allowed, { resource: '' }))
   for (const resource of others) refusedWith(await c.refresh(refresh, { resource }), 'invalid_target')
   const next = pairOf(await c.refresh(refresh, { resource: 'https://MCP.legan.test:443/mcp' }))
   assert.equal(await c.works(next.access), true)
@@ -271,18 +404,33 @@ test('a resource must be the configured address, and a missing one means it', as
 test('a request that is not a whole token request gets an OAuth error', async t => {
   const c = await setup(t)
   const { code, verifier } = await c.allowed()
-  const whole = { grant_type: 'authorization_code', code, code_verifier: verifier, client_id: APP, redirect_uri: CALLBACK }
+  const whole = { grant_type: 'authorization_code', code, code_verifier: verifier, client_id: APP }
   refusedWith(await c.send('/oauth/token', { ...whole, grant_type: 'password' }), 'unsupported_grant_type')
   for (const name of Object.keys(whole)) refusedWith(await c.send('/oauth/token', { ...whole, [name]: '' }), 'invalid_request')
   for (const fields of [{ grant_type: 'refresh_token', client_id: APP }, { grant_type: 'refresh_token', refresh_token: 'some' }] as Fields[]) refusedWith(await c.send('/oauth/token', fields), 'invalid_request')
   refusedWith(await c.post('/oauth/token', `${new URLSearchParams(whole)}&client_id=app-two`), 'invalid_request')
-  const asJson = await c.post('/oauth/token', JSON.stringify(whole), 'application/json')
-  refusedWith(asJson, 'invalid_request')
-  assert.equal(asJson.headers.get('cache-control'), 'no-store')
-  pairOf(await c.post('/oauth/token', new URLSearchParams(whole).toString(), 'application/x-www-form-urlencoded; charset=UTF-8'))
+  for (const type of ['application/json', 'text/plain', '']) refusedWith(await c.post('/oauth/token', new URLSearchParams(whole).toString(), type), 'invalid_request')
+  pairOf(await c.post('/oauth/token', `${new URLSearchParams(whole)}&audience=one&audience=two`, 'application/x-www-form-urlencoded; charset=UTF-8'))
 })
 
-test('revoking either token ends the connection, and anything else to revoke answers 200 too', async t => {
+test('a body that breaks off gets an OAuth error that is not kept', async t => {
+  const c = await setup(t)
+  for (const path of ['/oauth/token', '/oauth/revoke']) {
+    const broken = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('grant_type=refresh_token&token=some'))
+      },
+      pull(controller) {
+        controller.error(new Error('connection lost'))
+      },
+    })
+    const said = await c.post(path, broken)
+    refusedWith(said, 'invalid_request')
+    assert.equal(said.headers.get('cache-control'), 'no-store')
+  }
+})
+
+test('revoking either token ends the connection, an unknown or ended one answers 200 too, and a request that can’t be read 400', async t => {
   const c = await setup(t)
   const other = await c.connect()
   for (const kind of ['access', 'refresh'] as const) {
@@ -294,8 +442,13 @@ test('revoking either token ends the connection, and anything else to revoke ans
     assert.equal(await c.works(pair.access), false)
     refusedWith(await c.refresh(pair.refresh), 'invalid_grant')
   }
-  for (const said of [await c.revoke('unknown'), await c.send('/oauth/revoke', {}), await c.post('/oauth/revoke', '{"token":"some"}', 'application/json')]) assert.deepEqual([said.status, said.body], [200, {}])
+  const unknown = await c.revoke('unknown')
+  assert.deepEqual([unknown.status, unknown.body], [200, {}])
+  const token = `token=${other.refresh}`
+  for (const [body, type] of [['{"token":"some"}', 'application/json'], [token, 'application/json'], ['', undefined], ['token=', undefined], [`${token}&${token}`, undefined]] as const) refusedWith(await c.post('/oauth/revoke', body, type), 'invalid_request')
   assert.equal(await c.works(other.access), true)
+  assert.equal((await c.post('/oauth/revoke', `${token}&token_type_hint=refresh_token&hint=one&hint=two`)).status, 200)
+  assert.equal(await c.works(other.access), false)
 })
 
 test('a database that fails or is busy gives an OAuth error without its words', async t => {
@@ -358,4 +511,44 @@ test('starting asks the database nothing, and expired rows go at the hourly swee
   c.clock.advance(MINUTE)
   await sweep()
   assert.deepEqual(await c.connections(), [{ generation: 2, ended: true }])
+})
+
+test('the codes of an ended connection go a day after its end, and those of a live one stay', async t => {
+  const c = await setup(t)
+  const { refresh } = await c.connect()
+  await c.connect()
+  await c.revoke(refresh)
+  c.clock.advance(DAY - 1)
+  await c.store.sweep()
+  assert.equal(await c.count('grants_codes'), 2)
+  c.clock.advance(1)
+  await c.store.sweep()
+  assert.deepEqual([await c.count('grants_codes'), await c.count('grants_grants')], [1, 2])
+})
+
+test('the sweep passes over rows that somebody holds and takes them the next time', async t => {
+  const c = await setup(t)
+  const ended = [await c.connect(), await c.connect()]
+  for (const { refresh } of ended) await c.revoke(refresh)
+  await c.connect()
+  await c.connect()
+  c.clock.advance(61 * DAY)
+  await c.allowed()
+  await c.allowed()
+  c.clock.advance(30 * MINUTE)
+  const left = async () => [...(await Promise.all(['grants_asks', 'grants_grants', 'grants_tokens', 'grants_codes'].map(c.count))), (await c.connections()).filter(one => one.ended).length]
+  assert.deepEqual(await left(), [6, 6, 4, 6, 2])
+  await c.platform.db.tx(async tx => {
+    for (const held of [
+      'grants_asks',
+      'grants_tokens',
+      'grants_grants where connected_at is null',
+      'grants_grants where ended_at is not null',
+      'grants_grants where connected_at is not null and ended_at is null',
+    ]) await tx.query(`select 1 from ${held} limit 1 for update`)
+    await c.store.sweep()
+  })
+  assert.deepEqual(await left(), [1, 5, 1, 4, 3])
+  await c.store.sweep()
+  assert.deepEqual(await left(), [0, 4, 0, 2, 4])
 })
