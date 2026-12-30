@@ -66,7 +66,7 @@ note the first build runs on the second computer
 in region Build with: click button ~Computer:
 click menuitemradio ~Second computer
 in region Build with: click button ~Account:
-click menuitemradio ~On Second computer.
+click menuitemradio ~On Second computer
 see Starts attempt 1 on Second computer.
 click button Build
 wait run settled done
@@ -87,7 +87,7 @@ note the second build runs on the other computer and starts from the files of th
 in region Build with: click button ~Computer:
 click menuitemradio ~Verify computer
 in region Build with: click button ~Account:
-click menuitemradio ~On Verify computer.
+click menuitemradio ~On Verify computer
 click button Build attempt 2
 wait run settled done
 see Built on what attempt 1 changed.
@@ -107,7 +107,7 @@ note the computer with attempt 2 has its proxy off, so the third build starts fr
 in region Build with: click button ~Computer:
 click menuitemradio ~Second computer
 in region Build with: click button ~Account:
-click menuitemradio ~On Second computer.
+click menuitemradio ~On Second computer
 click button Build attempt 3
 wait run settled done
 see Started again from the default branch, with attempt 2’s report, because the proxy was off on Verify computer.
