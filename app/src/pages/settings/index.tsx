@@ -18,6 +18,8 @@ import { Labels, openLabel } from './labels.tsx'
 import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
+import { useAgentAddress } from './agentConnections.ts'
+import { ConnectedAgents } from './connectedAgents.tsx'
 import { ComputerRows, ComputerSettings, ComputerState, ModelsAndPermissions } from './computers.tsx'
 import { MySources } from './mySources.tsx'
 import { WhatGoesWhere } from './whatGoesWhere.tsx'
@@ -60,6 +62,8 @@ trackApp()
 onRoute(trackApp)
 const backToApp = () => navigate(lastApp || '/issues')
 
+const CONNECTED = 'connected-agents'
+
 const NAV: NavGroup[] = [
   { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings' }] },
   { group: 'Account', items: [
@@ -67,6 +71,7 @@ const NAV: NavGroup[] = [
     { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account' },
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications' },
     { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance' },
+    { id: CONNECTED, label: 'Connected agents', icon: 'sAgents', to: '/settings/' + CONNECTED },
     { id: 'router', label: 'Router', icon: 'computer', to: '/router' },
   ] },
   { group: 'Issues', items: [
@@ -125,6 +130,8 @@ const FEATURE_PAGES: Partial<Record<string, unknown>> = FEATURES
 const isFeature = (section: string): section is ComponentProps<typeof FeaturePage>['id'] => !!FEATURE_PAGES[section]
 const shownGroups = (groups: NavGroup[]): NavGroup[] => groups.map(g => ({ ...g, items: g.items.filter(i => mayOpen(i.id) && (!i.to || !hiddenPath(i.to))) })).filter(g => g.items.length)
 
+const without = (groups: NavGroup[], id: string): NavGroup[] => groups.map(g => ({ ...g, items: g.items.filter(i => i.id !== id) }))
+
 const filterGroups = (groups: NavGroup[], t: string, builds: boolean): NavGroup[] => !t ? shownGroups(groups) : shownGroups(groups)
   .map(g => ({ ...g, items: g.items.flatMap(i => {
     const hits = searchHits(i, findsIn(t), builds)
@@ -178,7 +185,7 @@ function NavGroups({ groups, current, query, onPick }: { groups: NavGroup[]; cur
   )
 }
 
-function SettingsSidebar({ section, id }: { section: string | undefined; id: string | undefined }) {
+function SettingsSidebar({ section, id, connects }: { section: string | undefined; id: string | undefined; connects: boolean }) {
   const teams = useStore(s => s.teams)
   const builds = useStore(factoryOn)
   const [q, setQ] = useState('')
@@ -190,7 +197,7 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
     ...teams.filter(x => x.joined !== false && !x.archived).map(x => ({ id: 'team-' + x.id, label: x.name, icon: x.icon || TEAM_ICON[x.id] || 'teamClient', color: x.color, to: '/settings/teams/' + x.id, words: 'team' })),
     { id: 'create-team', label: 'Create a team', icon: 'plus', onSelect: openCreateTeam, words: 'new team' },
   ], [teams])
-  const groups = useMemo(() => filterGroups([...NAV, { group: 'Your teams', items: teamItems }], t, builds), [t, teamItems, builds])
+  const groups = useMemo(() => filterGroups([...(connects ? NAV : without(NAV, CONNECTED)), { group: 'Your teams', items: teamItems }], t, builds), [t, teamItems, builds, connects])
   useLayoutEffect(() => {
     const list = nav.current, item = list?.querySelector<HTMLElement>('[aria-current=page]')
     if (!item || !list) return
@@ -212,16 +219,24 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
   )
 }
 
-function Body({ section, id, query }: { section: string | undefined; id: string | undefined; query: Record<string, string> }) {
+function ConnectedPage({ address, ask }: { address: string | undefined; ask: () => void }) {
+  if (address === undefined) return <div aria-busy="true" />
+  if (address !== 'failed') return <ConnectedAgents address={address} />
+  return <EmptyState title="Couldn’t load this page" text="Check your connection, then try again." action={<Button onClick={ask}>Try again</Button>} />
+}
+
+function Body({ section, id, query, agents }: { section: string | undefined; id: string | undefined; query: Record<string, string>; agents: ReturnType<typeof useAgentAddress> }) {
   const imports = useStore(s => mayOpen('import', s))
   const connects = useStore(s => mayOpen('connections', s))
   const factory = useStore(s => mayOpen('factory', s))
-  switch (section === 'import' && !imports ? 'none' : section) {
+  const isClosed = (section === 'import' && !imports) || (section === CONNECTED && agents.address === null)
+  switch (isClosed ? 'none' : section) {
     case undefined: return <Overview />
     case 'preferences': return <Preferences />
     case 'appearance': return <Appearance />
     case 'notifications': return <Notifications />
     case 'account': return <Account />
+    case CONNECTED: return <ConnectedPage address={agents.address ?? undefined} ask={agents.ask} />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
     case 'members': return id ? <MemberAccess id={id} /> : <Members />
     case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
@@ -250,13 +265,14 @@ function Settings({ params, query, path }: RouteProps) {
   const { section, id } = params
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
+  const agents = useAgentAddress()
   const up = parentOf(section, id)
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
   const { PageBoundary } = actions
   const at = path + '?' + new URLSearchParams(query).toString()
-  const body = <Body key={at} section={section} id={id} query={query} />
+  const body = <Body key={at} section={section} id={id} query={query} agents={agents} />
   return (
-    <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
+    <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} connects={!!agents.address && agents.address !== 'failed'} />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
         title={<a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a>}>
         {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}
