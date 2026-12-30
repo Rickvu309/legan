@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { api } from '../../lib/remote/index.ts'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
+import { ownerAlone } from './firstInvite.ts'
 
 const meta = {
   title: 'Pages/Membership',
@@ -14,10 +15,19 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 function standIn() {
+  return invitationFixture(false)
+}
+
+function emptyList() {
+  return invitationFixture(true)
+}
+
+function invitationFixture(empty: boolean) {
   const members = api().members
   const original = { ...members }
   const dates = { sent: '2027-01-01T12:00:00Z', ends: '2027-01-15T12:00:00Z' }
-  let pending: Awaited<ReturnType<typeof members.pending>> = [
+  let nextId = 1
+  let pending: Awaited<ReturnType<typeof members.pending>> = empty ? [] : [
     { id: 'one', address: 'design@example.test', role: 'Member', inviter: 'Mai', ...dates },
     { id: 'two', address: 'product@example.test', role: 'Admin', inviter: null, ...dates },
   ]
@@ -25,10 +35,20 @@ function standIn() {
   members.remove = async id => { update(s => ({ people: s.people.filter(p => p.id !== id) })) }
   members.pending = async () => pending
   members.withdraw = async id => { pending = pending.filter(i => i.id !== id) }
-  members.invite = async (address, role) => {
+  members.invite = async (address, role, name) => {
+    const { workspace, people, session } = getState()
+    const confirmName = !pending.length && ownerAlone(workspace, { people, me: session.me })
+    if (confirmName && !name) return { status: 'invalid_name', message: 'Enter your name.' }
     if (address.startsWith('team')) return { status: 'member' }
     if (address.startsWith('wait')) return { status: 'wait', retryAfter: 90 }
-    pending = [...pending, { ...dates, id: 'three', address, role, inviter: null }]
+    if (confirmName && name) {
+      update(s => ({ people: s.people.map(p => p.id === s.session.me ? { ...p, name } : p) }))
+    }
+    if (pending.some(item => item.address === address)) {
+      pending = pending.map(item => item.address === address ? { ...item, role } : item)
+    } else {
+      pending = [...pending, { ...dates, id: 'invite-' + nextId++, address, role, inviter: null }]
+    }
     return { status: 'sent' }
   }
   return () => { Object.assign(members, original) }
@@ -49,25 +69,6 @@ function first(name: string) {
       people: s.people.map(p => ({ ...p, name })),
     }))
   }
-}
-
-function emptyList() {
-  const restore = standIn()
-  const members = api().members
-  const invite = members.invite
-  const pending = members.pending
-  let sent = false
-  members.pending = async () => sent ? (await pending()).slice(2) : []
-  members.invite = async (address, role, name) => {
-    if (!name) return { status: 'invalid_name', message: 'Enter your name.' }
-    const result = await invite(address, role, name)
-    if (result.status === 'sent' && !sent) {
-      sent = true
-      update(s => ({ people: s.people.map(p => p.id === s.session.me ? { ...p, name } : p) }))
-    }
-    return result
-  }
-  return restore
 }
 
 export const FirstInvitation: Story = {
@@ -157,7 +158,7 @@ export const FirstInvitationRetry: Story = {
     await expect(calls).toEqual(['one@example.test', 'two@example.test', 'two@example.test'])
     await expect(field).toHaveValue('')
     await userEvent.click(screen.getByRole('button', { name: 'Done' }))
-    const row = (await screen.findByRole('link', { name: 'one@example.test' })).closest('.invitation-row')!
+    const row = (await screen.findByRole('link', { name: 'one@example.test' })).closest<HTMLElement>('.invitation-row')!
     await userEvent.click(within(row).getByRole('button', { name: 'Withdraw' }))
     await waitFor(() => expect(screen.queryByRole('link', { name: 'one@example.test' })).toBeNull())
     await expect(await screen.findByRole('link', { name: 'two@example.test' })).toBeVisible()
