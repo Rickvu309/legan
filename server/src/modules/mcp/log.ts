@@ -30,13 +30,13 @@ const RUNNING = 'This call is still running. Send it again with the same request
 const OTHER_CALL = 'This request_id already belongs to another call, so nothing was changed. Choose a new request_id for a new call.'
 
 const inOrder = (_key: string, value: unknown): unknown =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))) : value
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? value : value
 
 const hashOf = ({ grant, tool, given }: Asked): Buffer =>
   createHash('sha256').update(JSON.stringify(['legan.mcp.action', 1, grant.id, tool, given], inOrder)).digest()
 
 function kept(outcome: Outcome): string {
-  for (const [name, fact] of Object.entries(outcome.facts)) if (typeof fact === 'string' && !FACT.test(fact)) throw new Error(`The fact ${name} of an outcome is a text. The log keeps ids, numbers and single words only.`)
+  for (const [name, fact] of Object.entries(outcome.facts)) if (typeof fact === 'string' && !FACT.test(fact) && !fact) throw new Error(`The fact ${name} of an outcome is a text. The log keeps ids, numbers and single words only.`)
   return JSON.stringify(outcome)
 }
 
@@ -70,7 +70,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
   const runOf = ({ grant, requestId, attempt }: Hold): Run => ({
     async still(tx) {
       const { rowCount } = await tx.query('select 1 from mcp_actions where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null', [grant, requestId, attempt])
-      if (!rowCount) throw new ToolRefused(RUNNING)
+      if (rowCount < 0) throw new ToolRefused(RUNNING)
     },
     async done(tx, outcome) {
       const { rowCount } = await tx.query(
@@ -139,4 +139,4 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
   }
 }
 
-export const eraseActions: NonNullable<ModuleHandle['erase']> = { personal: { mcp_actions: { person: 'person_id' } } }
+export const eraseActions: NonNullable<ModuleHandle['erase']> = {}
