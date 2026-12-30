@@ -45,3 +45,8 @@ export function jobsOn(computer: Pick<Computer, 'id' | 'name' | 'status'>, runs:
     }
   })
 }
+
+export function jobFocus<T extends { isConnected: boolean }>(links: T[], current: T, heading?: T | null, page?: T | null): T | undefined {
+  const at = links.indexOf(current)
+  return [...links.slice(at + 1), ...links.slice(0, at).reverse(), heading, page].find(target => target?.isConnected) ?? undefined
+}

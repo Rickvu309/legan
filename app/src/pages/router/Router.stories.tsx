@@ -344,6 +344,28 @@ export const DisconnectOnOne: Story = {
   },
 }
 
+export const JobLinkFocus: Story = {
+  ...shows({ ...FLEET, jobs: [
+    [runOn('laptop', 'catalogue'), 'Spring catalogue'],
+    [runOn('laptop', 'leaflet'), 'Summer leaflet'],
+    [runOn('laptop', 'checklist'), 'Opening checklist'],
+  ] }),
+  name: 'Focus follows the running jobs as they finish',
+  play: async ({ canvasElement }) => {
+    const computers = await part(canvasElement, 'My computers')
+    const link = (name: string) => computers.getByRole('link', { name })
+    const finish = (id: string) => update(s => ({ agentRuns: s.agentRuns!.map(run => run.id === id ? { ...run, state: 'done' as const, endedAt: ago(0) } : run) }))
+    link('Summer leaflet').focus()
+    await expect(link('Summer leaflet')).toHaveFocus()
+    finish('leaflet')
+    await waitFor(() => expect(link('Opening checklist')).toHaveFocus())
+    finish('checklist')
+    await waitFor(() => expect(link('Spring catalogue')).toHaveFocus())
+    finish('catalogue')
+    await waitFor(() => expect(computers.getByRole('heading', { name: 'My computers' })).toHaveFocus())
+  },
+}
+
 export const StopJob: Story = {
   ...shows(FLEET),
   name: 'Stopping a job says when it could not',
