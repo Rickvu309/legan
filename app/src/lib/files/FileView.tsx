@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { ComponentProps } from 'react'
-import { ContextMenu, ResourceLink, openDialog, registerIcons } from '../../design-system/index.ts'
+import { ContextMenu, ResourceLink, openDialog, registerIcons, toast } from '../../design-system/index.ts'
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
+import { startDownload } from './download.ts'
 import { KINDS, fileNote, formatSize, kindOf } from './files.ts'
 import { knownText, rememberText } from './knownText.ts'
 import { FileDialog, type TextRead } from './FileDialog.tsx'
@@ -49,13 +50,16 @@ export const fileHref = (fileId: FileId, source?: FileSource): string | null => 
 
 export function downloadFile({ fileId, name }: { fileId?: FileId; name: string }): void {
   const href = fileHref(fileId)
-  if (!href) return
-  const link = document.createElement('a')
-  link.href = href
-  link.download = name
-  document.body.append(link)
-  link.click()
-  link.remove()
+  if (!fileId || !href) return
+  const save = (address: string) => {
+    const link = document.createElement('a')
+    link.href = address
+    link.download = name
+    document.body.append(link)
+    link.click()
+    link.remove()
+  }
+  void startDownload({ fileId, href }, { save, missing: () => toast('This file can’t be downloaded. It may have been deleted, or you may not have access to it.', { tone: 'error' }) })
 }
 
 function useStoredText(fileId: FileId, entry?: string): TextRead | null {
