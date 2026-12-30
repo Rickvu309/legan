@@ -46,3 +46,9 @@ test('an ended invitation has one answer and a name refusal keeps its message', 
   assert.deepEqual(await refused.api.answer('open', join), { status: 'invalid', message: 'Choose a name.' })
   assert.deepEqual(await server(0).api.answer('open', join), { status: 'failed' })
 })
+
+test('sign-in can resume when the session ends during an invitation', async () => {
+  const { api } = server(401)
+  assert.equal(await api.list(), 'expired')
+  assert.deepEqual(await api.answer('open', { accept: false }), { status: 'expired' })
+})

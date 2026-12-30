@@ -145,11 +145,11 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
   }
   return {
     notices,
-    invitations: (account: string | Parameters<typeof invitations>[0]) => invitations(typeof account === 'string' ? async (method, path, options) => {
+    invitations: (account: string) => invitations(async (method, path, options) => {
       const result = await call(method, path, options?.json, { 'x-legan-account': account })
       if (!result.ok) throw result
       return result.data
-    } : account),
+    }),
     async session() {
       const mine = askSession()
       asking = mine
@@ -193,3 +193,5 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
     leaving: async (options: Parameters<typeof import('./leaveHub.ts').leaveHub>[0]) => (await import('./leaveHub.ts')).leaveHub({ ...options, workspace: selected['x-legan-workspace'] }),
   }
 }
+
+createAuthApi.invitations = invitations

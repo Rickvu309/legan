@@ -14,13 +14,15 @@ function valid(item: Invitation) {
 
 export function invitations(request: Request) {
   return {
-    async list(): Promise<Inbox | null> {
+    async list(): Promise<Inbox | 'expired' | null> {
       try {
         const data = await request('GET', path) as Inbox | null
         if (!Array.isArray(data?.invitations) || !data.invitations.every(valid)) return null
         return { invitations: data.invitations, name: typeof data.name === 'string' ? data.name : null }
       } catch (error) {
-        return (error as { status?: number })?.status === 404 ? { name: null, invitations: [] } : null
+        const status = (error as { status?: number })?.status
+        if (status === 401) return 'expired'
+        return status === 404 ? { name: null, invitations: [] } : null
       }
     },
     async answer(id: string, json: Decision) {
@@ -30,6 +32,7 @@ export function invitations(request: Request) {
         if (json.accept && data?.status === 'accepted' && slugShaped(data.workspace?.slug)) return { status: 'accepted', slug: data.workspace.slug } as const
       } catch (error) {
         const refusal = error as { status?: number; code?: string; message?: string } | null
+        if (refusal?.status === 401) return { status: 'expired' } as const
         if (refusal?.status === 404) return { status: 'ended' } as const
         if (refusal?.code === 'invalid_name' && refusal.message) return { status: 'invalid', message: refusal.message } as const
       }
