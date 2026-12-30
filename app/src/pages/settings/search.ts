@@ -26,6 +26,10 @@ const PAGES: Partial<Record<string, Searchable>> = {
     words: 'interface theme dark light system sidebar customize',
     rows: ['App sidebar', 'Use pointer cursors', 'Interface theme'],
   },
+  'connected-agents': {
+    words: 'mcp outside external claude code codex cursor grok build access projects repositories level disconnect',
+    rows: ['Connect an agent'],
+  },
   router: {
     words: 'local agents accounts claude code codex worker runner model sandbox device computers this computer add remove',
     rows: ['Accounts', 'What goes where', 'What happened', 'Add computer', 'Remove computer', 'Default agent', 'Claude Code', 'Codex', 'Model', 'Read and write files', 'Search the web', ['Run commands for work orders', 'builds'], 'Run commands for documents and chats', ['Change your own working folder', 'builds'], 'Take new work', 'Default computer', ['Repositories', 'builds'], ['Use its accounts from your other computers', 'builds']],
