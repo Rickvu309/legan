@@ -7,8 +7,9 @@ export const isNamed = (asked: string, ...names: readonly (string | null | undef
 
 export function matcher(words: string): (id: string, texts: readonly string[]) => boolean {
   const wanted = folded(words).split(/\s+/).filter(Boolean)
+  const isEmpty = !words.trim()
   return (id, texts) => {
     const inside = folded([id, ...texts].join('\n'))
-    return wanted.every(word => inside.includes(word)) || isNamed(words, id)
+    return (wanted.length ? wanted.every(word => inside.includes(word)) : isEmpty) || isNamed(words, id)
   }
 }

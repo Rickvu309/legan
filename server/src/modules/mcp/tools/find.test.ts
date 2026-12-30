@@ -81,7 +81,6 @@ test('pages hold 25, and records that are made, changed or deleted between them 
   const first = await page()
   assert.deepEqual([first.ids, first.total], [names.toReversed().slice(0, 25), 70])
   assert.ok(first.text.includes(String(first.next)))
-  c.clock.advance(1_000)
   await drop(owner.workspace, 'issues', first.ids.at(-1)!)
   await drop(owner.workspace, 'issues', 'P-40')
   await put(owner.workspace, [['issues', 'P-99', issue('Paper, new')], ['issues', 'P-70', issue('Paper, seen before')], ['issues', 'P-5', issue('Paper, not seen yet')]])
@@ -96,6 +95,18 @@ test('pages hold 25, and records that are made, changed or deleted between them 
   assert.deepEqual(third.ids.slice(-4).toSorted(), ['P-3', 'P-5', 'P-70', 'P-99'])
   const there = [...names, 'P-99'].filter(id => id !== 'P-40')
   assert.deepEqual(there.filter(id => !first.ids.includes(id) && !rest.includes(id)), [])
+})
+
+test('words that are only an accent find nothing, and an empty filter or a time without its offset is refused with the reason', async t => {
+  const { owner, put, connect } = await desk(t)
+  await put(owner.workspace, [['issues', 'A-1', issue('Desk')]])
+  const { use } = await connect(owner)
+  assert.equal(totalOf(await use('find', { words: '\u0301' })), 0)
+  assert.equal(totalOf(await use('find', { words: ' ' })), totalOf(await use('find')))
+  for (const field of ['status', 'project', 'assignee']) for (const empty of ['', '  ']) assert.equal((await use('find', { [field]: empty })).isError, true, field)
+  const date = await use('find', { changed_since: '2026-12-30' })
+  assert.deepEqual([date.isError, /time with its offset, such as 2026-12-30T00:00:00\+07:00/.test(date.content[0].text)], [true, true])
+  assert.equal((await use('find', { changed_since: '2026-12-30T00:00:00' })).isError, true)
 })
 
 test('what is closed to the connection is neither found, nor counted, nor named', async t => {
@@ -126,7 +137,7 @@ test('what is closed to the connection is neither found, nor counted, nor named'
 })
 
 test('records of a kind that this connection is not offered are not counted', async t => {
-  const hit: Found = { kind: 'order', id: 'WO-1', title: 'Bolt order', status: null, project: null, changedAt: '2026-01-01T00:00:00.000Z', rev: 1, outside: false }
+  const hit: Found = { kind: 'order', id: 'WO-1', title: 'Bolt order', status: null, project: null, changedAt: '2026-01-01T00:00:00.000Z', change: 1, rev: 1, outside: false }
   const order: RecordKind = { kind: 'order', app: 'factory', find: async () => [hit], read: async () => ({ text: 'Bolt order', data: {}, rev: 1, outside: false }) }
   const { c, owner, connect } = await desk(t, [order])
   const member = await c.join(owner, await c.person('Workshop'))

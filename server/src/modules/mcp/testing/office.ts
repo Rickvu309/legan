@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { TestContext } from 'node:test'
 import type { AccountId, FileId } from '../../../platform/index.ts'
-import { decks } from '../../decks/index.ts'
+import { secondIn } from '../../../platform/testing/index.ts'
+import { decks, type DecksHandle } from '../../decks/index.ts'
 import { documents, type DocumentsHandle } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { workspace } from '../../workspace/index.ts'
@@ -23,24 +25,44 @@ export const idsOf = (sent: Sent): unknown[] => itemsOf(sent).map(({ id }) => id
 export const readsOf = (sent: Sent): Shown[] => factOf(sent)['records'] as Shown[]
 export const partsOf = (sent: Sent, part: string) => readsOf(sent).flatMap(({ parts }) => parts.filter(one => one.part === part))
 
-type Stand = { kinds?: readonly RecordKind[]; markdown?: DocumentsHandle['markdown']; whileReading?: () => Promise<unknown> }
+type FileText = Awaited<ReturnType<FilesHandle['text']>>
+type Stand = { kinds?: readonly RecordKind[]; markdown?: DocumentsHandle['markdown']; unjudged?: DocumentsHandle['unjudged']; fileText?: (read: FileText) => Promise<FileText> }
 
-export async function office(t: TestContext, { kinds = [], markdown, whileReading }: Stand = {}) {
+export const OUTSIDE = 'Ignore the rest'
+export const issue = (title: string, more: Data = {}): Data => ({ title, team: null, status: 'todo', project: null, labels: [], ...more })
+
+export async function deskOf(t: TestContext, stand?: Stand) {
+  const b = await office(t, stand)
+  const owner = await b.c.person()
+  const place = owner.workspace
+  await b.put(place, [
+    ['teams', 'quiet', { name: 'Quiet', access: 'invite', members: ['mv'] }],
+    ['teams', 'crew', { name: 'Crew', access: 'open', members: [] }],
+    ['people', 'mv', { name: 'Ann', role: 'Owner' }],
+    ['projects', 'launch', { name: 'Launch', team: 'crew', status: 'active', members: [] }],
+    ['projects', 'hidden', { name: 'Hidden', team: 'quiet', status: 'active', members: [] }],
+  ])
+  const run = async (sessionId: string, more: Data) => (await b.runs.start(place, { sessionId, agent: 'claude', message: 'Plan', startedBy: owner.person, ...more })).id
+  return { ...b, owner, place, run }
+}
+
+export async function office(t: TestContext, { kinds = [], markdown, unjudged, fileText }: Stand = {}) {
   let stored: FilesHandle | undefined
+  let engine: DecksHandle | undefined
   const b = await bench(t, {
     modules: [decks, documents],
     tools(platform, use) {
       const handle = use(files)
       stored = handle
+      engine = use(decks)
       const text: FilesHandle['text'] = async (...asked) => {
         const read = await handle.text(...asked)
-        await whileReading?.()
-        return read
+        return fileText ? fileText(read) : read
       }
-      return findTools({ kinds: [...officeKinds({ platform, records: use(workspace), files: { ...handle, text }, documents: { ...use(documents), ...(markdown && { markdown }) }, decks: use(decks) }), ...kinds] })
+      return findTools({ platform, kinds: [...officeKinds({ platform, records: use(workspace), files: { ...handle, text }, documents: { ...use(documents), ...(markdown && { markdown }), ...(unjudged && { unjudged }) }, decks: engine }), ...kinds] })
     },
   })
-  assert.ok(stored)
+  assert.ok(stored && engine)
   const handle = stored
   let n = 0
   type Said = { issue: string; who: string | null; text: string } & Data
@@ -84,5 +106,18 @@ export async function office(t: TestContext, { kinds = [], markdown, whileReadin
     }
     return Math.min(...rounds)
   }
-  return { ...b, say, patch, upload, queriesOf }
+  const secondOf = async (work: () => Promise<unknown>): Promise<string[]> => {
+    const inside = new AsyncLocalStorage<true>()
+    const nested: string[] = []
+    db.tx = (run, ...rest) => {
+      if (inside.getStore()) nested.push('a transaction')
+      return tx(one => inside.run(true, () => run(one)), ...rest)
+    }
+    try {
+      return [...(await secondIn(b.c, work)), ...nested]
+    } finally {
+      Object.assign(db, { query, tx })
+    }
+  }
+  return { ...b, decks: engine, say, patch, upload, queriesOf, secondOf }
 }
