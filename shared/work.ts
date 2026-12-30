@@ -72,9 +72,12 @@ export type Delivery = {
   reason: 'not_connected' | 'refused' | 'lost_contact' | 'held_back' | null
 }
 
+export type AgentSignature = { id: string; name: string }
+
 export type ActivityReply = {
   id: string
   who: string
+  agent?: AgentSignature
   text: string
   time: string
   at?: string
@@ -86,6 +89,7 @@ export type ActivityItem = {
   id: string
   kind: 'event' | 'comment' | 'session'
   who: string | null
+  agent?: AgentSignature
   text?: string
   time?: string
   at?: string
@@ -121,6 +125,7 @@ export type InboxItem = {
   id: string
   issue: string | null
   who: string
+  agent?: AgentSignature
   kind: 'mention' | 'agent' | 'assigned' | 'triage'
   line: string
   time?: string
