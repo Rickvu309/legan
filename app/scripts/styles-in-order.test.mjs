@@ -16,6 +16,7 @@ test('the product build may drop any unused part, and nothing that works by bein
   const at = path => '/repo/app/src/design-system/' + path
   assert.ok(unusedPart.test(at('layout/DataTable/DataTable.tsx')))
   assert.ok(unusedPart.test(at('overlays/exit.ts')))
+  assert.ok(unusedPart.test(at('hooks/useHotkey.ts')))
   for (const path of ['overlays/modality.ts', 'styles.ts', 'index.ts', 'icons/Icon.tsx', 'layout/DataTable/DataTable.css']) assert.ok(!unusedPart.test(at(path)), path)
 })
 
