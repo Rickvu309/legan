@@ -3,7 +3,7 @@ import { ROLES } from '../verify/core/roles.mjs'
 
 export const THEMES = ['light', 'dark']
 export const WIDTH = { min: 320, max: 2560, fallback: 1440 }
-export const HEIGHT = 900
+export const HEIGHT = 1700
 export const MAX_TARGETS = 12
 export const MAX_MARKS = 4
 export const AREA = 'area'
