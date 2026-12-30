@@ -213,10 +213,10 @@ test('a chat that is deleted while its texts are being filled in stays out of th
   let filling: Promise<unknown> = Promise.resolve()
   await s.platform.db.tx(async tx => {
     await s.records.mutate<string>(s.me, 'browser', [{ mutationId: 'gone', collection: 'agentSessions', id: 'ses-1', op: 'delete' }], { tx })
-    let isFilled = false
-    filling = s.fill().then(() => void (isFilled = true))
+    const filled = Promise.withResolvers<'filled'>()
+    filling = s.fill().then(() => filled.resolve('filled'))
     const waits = async () => (await s.platform.db.query(`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows.length > 0
-    while (!isFilled && !(await waits())) await setTimeout(10)
+    while (!(await waits()) && (await Promise.race([filled.promise, setTimeout(10)])) !== 'filled');
   })
   await filling
   await s.fill()
