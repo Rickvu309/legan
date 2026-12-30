@@ -32,6 +32,7 @@ export type ListedAgent = {
   updateCommand: string
   planSignIn: { method: string; label: string }
   models: 'any' | 'reported'
+  usualModels: readonly string[]
   tokens: 'by_model' | 'in_one_sum' | 'of_one_run'
   toolPrefix: string | null
   searchesTools: boolean

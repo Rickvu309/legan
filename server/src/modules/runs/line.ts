@@ -32,3 +32,12 @@ export function lineUp(queued: readonly Job[], started: readonly Job[], limitOf:
   }
   return line
 }
+
+export type Load = { taken: number; waiting: number }
+
+export function loadOf(queued: readonly Job[], started: readonly Job[], limitOf: (machine: string) => number): (machine: string) => Load {
+  const line = lineUp(queued, started, limitOf)
+  const taken = placesTaken([...started, ...queued.filter(job => !line.has(job.id))])
+  const full = [...line.values()]
+  return machine => ({ taken: taken.get(machine) ?? 0, waiting: full.filter(at => at.machine === machine).length })
+}

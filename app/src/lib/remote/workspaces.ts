@@ -1,4 +1,4 @@
-import { AGENT_IDS } from '../agent/computer.ts'
+import { AGENT_IDS } from '../agent/agentList.ts'
 import type { DeviceStorage } from './device.ts'
 import { slugShaped } from '../address.ts'
 import type { SyncedKey } from '../../../../shared/index.ts'

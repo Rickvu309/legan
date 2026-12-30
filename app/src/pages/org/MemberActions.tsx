@@ -52,7 +52,7 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
       else toast('Member removed')
     } catch (e) {
       setBusy(false)
-      throw new Error(membershipError(e))
+      throw new Error(membershipError(e), { cause: e })
     }
   }
   return (
