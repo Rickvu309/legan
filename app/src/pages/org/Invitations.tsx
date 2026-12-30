@@ -46,23 +46,33 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const [role, setRole] = useState<'Member' | 'Admin'>('Member')
   const [results, setResults] = useState<Results>([])
   const [busy, setBusy] = useState(false)
+  const batch = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => batch.current?.abort(), [])
+  const dismiss = () => {
+    batch.current?.abort()
+    close()
+  }
   const list = addresses(text)
   const sent = results.some(r => r.sent)
   const askName = !!nameRequest || (!sent && needsName(checkName, pending))
   const disabled = !list.length || busy || !allowed || (checkName && pending === null) || (askName && !proposed.trim())
   const send = async () => {
-    if (disabled) return
+    if (disabled || batch.current) return
+    const controller = new AbortController()
+    batch.current = controller
     setBusy(true)
-    const next = await sendInvitations(list, role, api().members.invite, askName ? proposed.trim() : undefined)
+    const next = await sendInvitations(list, role, api().members.invite, askName ? proposed.trim() : undefined, controller.signal)
+    batch.current = null
+    refresh()
+    if (controller.signal.aborted) return
     if (next.nameError) setNameRequest({ error: next.nameError })
     else if (next.results.some(r => r.sent)) setNameRequest(null)
     setResults(previous => [...previous.filter(r => r.sent && !list.includes(r.address)), ...next.results])
     setText(next.remaining)
     setBusy(false)
-    refresh()
   }
-  return <Dialog onClose={close} width={556} title="Invite people" className="oinvite" footer={<>
-    <Button kind="ghost" onClick={close}>{sent ? 'Done' : 'Cancel'}</Button>
+  return <Dialog onClose={dismiss} width={556} title="Invite people" className="oinvite" footer={<>
+    <Button kind="ghost" onClick={dismiss}>{sent && !busy ? 'Done' : 'Cancel'}</Button>
     <Button kind="primary" disabled={disabled} onClick={send}>{busy ? 'Sending…' : list.length > 1 ? 'Send ' + list.length + ' invitations' : 'Send invitation'}</Button>
   </>}>
     <div className="dialog-body">

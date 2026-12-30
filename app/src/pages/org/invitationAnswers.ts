@@ -26,10 +26,11 @@ function message(answer: Answer): string {
   }
 }
 
-export async function sendInvitations(list: string[], role: 'Member' | 'Admin', invite: Members['invite'], name?: string) {
+export async function sendInvitations(list: string[], role: 'Member' | 'Admin', invite: Members['invite'], name?: string, signal?: AbortSignal) {
   const results: Result[] = []
   let nameError = ''
   for (const address of list) {
+    if (signal?.aborted) break
     try {
       const answer = await invite(address, role, name)
       if (answer.status === 'invalid_name') {
