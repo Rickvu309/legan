@@ -194,7 +194,7 @@ test('a header that somebody else writes never gets past the door: only the ones
   assert.ok(names.has('x-legan-sign-in') && names.has('x-legan-client-ip') && names.has('sec-fetch-site') && names.has('idempotency-key'))
   const headers = Object.fromEntries([...names].filter(name => !['host', 'authorization', 'content-length', 'content-type', 'transfer-encoding', 'connection'].includes(name)).map(name => [name, 'forged']))
   assert.equal((await ask('GET', '/api/runner/me', { token, headers })).status, 200)
-  assert.deepEqual(seen.at(-1)?.toSorted(), ['accept-encoding', 'authorization', 'host', 'user-agent'])
+  assert.deepEqual(seen.at(-1)?.toSorted(), ['accept', 'accept-encoding', 'authorization', 'host', 'user-agent'])
 })
 
 test('the name is read from the Host header alone, and anything but an exact match meets the old guard', async t => {
