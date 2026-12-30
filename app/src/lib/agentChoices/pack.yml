@@ -1,0 +1,7 @@
+metadata:
+  purpose: The choice of what an outside agent may do - its level, projects and repositories, with the same words where a person connects it and where they change it later.
+layer: platform
+public: [AgentChoices.tsx]
+dependencies:
+  - app/src/design-system#signin
+max_public_names: 3

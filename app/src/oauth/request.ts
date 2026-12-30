@@ -25,7 +25,7 @@ export type Shown =
   | { state: 'unreachable' }
   | { state: 'left'; as: 'allowed' | 'denied' | 'faulty' }
 
-export type ConsentEnv = Api & {
+export type ConsentEnv = Pick<Api, 'ask' | 'open' | 'answer'> & {
   search: () => string
   show: (path: string) => void
   leave: (address: string) => void

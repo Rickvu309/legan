@@ -1,25 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Button, DesignSystemProvider, Inline, LeganLogo, SettingsCard, SettingsRow, Spinner, Stack, Text } from '../design-system/signin.ts'
-import { Choices, Places, type Place } from './Choices.tsx'
+import { AgentChoices, Choices, LEVELS } from '../lib/agentChoices/AgentChoices.tsx'
 import { answerRequest, browser, openRequest, readRequest, type Choice, type ConsentEnv, type Level, type Request, type Shown } from './request.ts'
 import type { Settled } from './settled.ts'
 import './consent.css'
-
-const LEVELS: readonly { id: Level; label: string; note: string }[] = [
-  { id: 'read', label: 'Read', note: 'Finds and reads your work. Changes nothing.' },
-  { id: 'suggest', label: 'Suggest', note: 'Everything in Read. Also comments, adds issues to triage and suggests changes in Factory.' },
-  { id: 'act', label: 'Act', note: 'Everything in Suggest. Also creates and changes issues, projects, documents and Factory records, runs agents and builds.' },
-  { id: 'full', label: 'Full control', note: 'Everything in Act. Also approves blueprints, reviews work, delivers pull requests and deletes things you can restore.' },
-]
 
 const LEFT = {
   allowed: 'You allowed this app',
   denied: 'You denied this app',
   faulty: 'This app’s request had a mistake',
 }
-
-const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
-const sorted = (places: readonly Place[]): Place[] => places.toSorted((a, b) => byName.compare(a.name, b.name))
 
 function placeOf(address: string): { name: string; note: string } {
   const { protocol, host } = new URL(address)
@@ -124,8 +114,7 @@ function Form({ given, settled, read, answer }: FormProps) {
   const { app, returnsTo, email, workspaces } = request
   const isLoading = loading !== null
   const workspace = loading ?? request.workspace
-  const projects = useMemo(() => (isLoading ? [] : sorted(request.projects)), [isLoading, request])
-  const repositories = useMemo(() => (isLoading ? [] : sorted(request.repositories.map(key => ({ id: key, name: key })))), [isLoading, request])
+  const places = useMemo(() => ({ projects: isLoading ? [] : request.projects, repositories: isLoading ? [] : request.repositories.map(key => ({ id: key, name: key })) }), [isLoading, request])
   const [level, setLevel] = useState<Level | null>(request.level === 'full' ? null : request.level)
   const [chosenProjects, setChosenProjects] = useState<Choice['projects']>('all')
   const [chosenRepositories, setChosenRepositories] = useState<Choice['repositories']>('all')
@@ -182,17 +171,9 @@ function Form({ given, settled, read, answer }: FormProps) {
         <Choices label="Workspace" lead={<>{person && <>{person}. </>}The app connects to the workspace you choose, and to no other.</>} value={workspace} onChange={next => void changeWorkspace(next)}
           options={workspaces.map(({ id, name, slug, isOpen }) => ({ id, label: name, note: isOpen ? slug : `${slug}. Connecting agents isn’t open yet for this workspace.`, disabled: !isOpen }))} />
       )}
-      <Choices label="What the app may do" options={LEVELS} value={level} onChange={setLevel}
-        lead={request.level === 'full' ? 'The app asks for Full control. Choose what you want to give it.' : `The app asks for ${LEVELS.find(({ id }) => id === request.level)!.label}.`}>
-        <Text as="p" size="sm" weight="regular" tone="muted">At no level can it merge, manage members, see passwords or keys, or delete for good.</Text>
-      </Choices>
-      <Places label="Projects" noun="project" isLoading={isLoading} places={projects} chosen={chosenProjects} onChange={chooseProjects}
-        all={{ label: 'All projects', note: 'Also projects added later.' }}
-        some={{ label: 'Only chosen projects', note: projects.length || isLoading ? 'It can’t see or change anything in other projects.' : 'This workspace has no projects yet.' }} />
-      <Places label="Repositories" noun="repository" isLoading={isLoading} places={repositories} chosen={chosenRepositories} onChange={setChosenRepositories}
-        all={{ label: 'All repositories', note: 'Also repositories added later.' }}
-        some={{ label: 'Only chosen repositories', note: 'It can’t build in other repositories.' }}
-        none={repositories.length ? 'Building needs a repository. With none chosen, this app can’t build.' : 'No repositories yet. Building needs one, so this app can’t build.'} />
+      <AgentChoices level={level} projects={chosenProjects} repositories={chosenRepositories} places={places} isLoading={isLoading}
+        onLevel={setLevel} onProjects={chooseProjects} onRepositories={setChosenRepositories}
+        lead={request.level === 'full' ? 'The app asks for Full control. Choose what you want to give it.' : `The app asks for ${LEVELS.find(({ id }) => id === request.level)!.label}.`} />
       <Stack gap={3} className="consent-answer">
         {problem && <Text as="p" role="alert" size="md" weight="regular" tone="error">{problem}</Text>}
         <Inline gap={3} fullWidth>
