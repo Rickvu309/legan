@@ -9,9 +9,10 @@ const element = (...classes) => ({ nodeType: 1, tagName: 'DIV', id: '', classLis
 beforeEach(t => {
   const clock = t.mock.timers
   clock.enable({ apis: ['Date', 'setTimeout', 'setInterval'] })
+  t.mock.method(performance, 'now', Date.now)
   const advance = () => {
     clock.tick(1)
-    if (Date.now() < 5000) next = setImmediate(advance)
+    if (performance.now() < 5000) next = setImmediate(advance)
   }
   let next = setImmediate(advance)
   t.after(() => clearImmediate(next))
@@ -61,6 +62,14 @@ test('a finite animation longer than 500ms is waited for', async () => {
   const slow = animate({ ms: 600 })
   assert.equal(await settleVisuals(), '')
   assert.equal(slow.playState, 'finished')
+})
+
+test('a story that moves the date ahead a day gives an animation the same time to settle', async t => {
+  animate()
+  const normal = await settleVisuals(200)
+  animate()
+  setTimeout(() => t.mock.method(Date, 'now', () => performance.now() + 86_400_000), 10)
+  assert.equal(await settleVisuals(200), normal)
 })
 
 test('an entrance chained off another is waited for', async () => {
