@@ -1344,7 +1344,7 @@ export type Store = {
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[]): Promise<ReadonlySet<string>>
-  sourcesOf(tx: Tx, accountId: AccountId, runIds: readonly string[]): Promise<ReadonlyMap<string, { given: readonly string[]; project: string | null }>>
+  sourcesOf(tx: Tx, accountId: AccountId, runIds: readonly string[]): Promise<ReadonlyMap<string, { given: readonly string[]; projects: readonly string[] }>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
@@ -2427,7 +2427,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const sourcesOf: Store['sourcesOf'] = async (tx, accountId, runIds) => {
     const rows = await givenIn(accountId, runIds, tx)
-    return new Map(rows.filter(({ id }) => runIds.includes(id)).map(row => [row.id, { given: [...new Set(upTo(rows, row.id).flatMap(({ given }) => given))], project: row.project_id }]))
+    const asked = new Set(runIds)
+    return new Map(rows.filter(({ id }) => asked.has(id)).map(({ id }) => {
+      const turns = upTo(rows, id)
+      return [id, { given: [...new Set(turns.flatMap(({ given }) => given))], projects: [...new Set(turns.flatMap(({ project_id: project }) => project ?? []))] }]
+    }))
   }
 
   async function closedRuns(accountId: AccountId, runIds: readonly string[], { asked = null, tx }: { asked?: string | null; tx?: Tx } = {}): Promise<ReadonlySet<string>> {
