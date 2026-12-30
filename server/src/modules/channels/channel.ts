@@ -63,7 +63,7 @@ export type ThreadColumns = {
 
 export type OutboundColumns = { botId?: number; chatId?: number; telegramMessageId?: number; emailMessageId?: string }
 
-export type Thread<A> = { accountId: AccountId; workItemId: string | null; channel: string; address: A }
+export type Thread<A> = { accountId: AccountId; workItemId: string | null; channel: string; address: A; workspace?: AccountId | null | undefined }
 
 export type Drawn = { quoted: string[]; blocks: Block[] }
 

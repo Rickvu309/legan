@@ -1,5 +1,6 @@
 import type { BotEntry, BotPage } from '../../../../shared/index.ts'
 import { newId, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import type { Shown } from './documentIds.ts'
 import { resting } from './resting.ts'
 
@@ -27,7 +28,9 @@ type Said =
 
 type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null; apart?: boolean }
 
-export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null; unsent?: boolean }
+export type EntryWorkspace = AccountId | 'erased' | null
+
+export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { workspace?: EntryWorkspace; ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null; unsent?: boolean }
 
 export type NewCard = Placed & { subkind: string; origin: 'legan' | 'outside'; content: Record<string, unknown> }
 
@@ -187,12 +190,35 @@ const TO_UNKNOWN = 'toUnknown'
 
 export const repliedTo = (entry: string, to: string): string => `coalesce(${to}, case when ${entry}.content ? '${TO_UNKNOWN}' then 'unknown' end)`
 
-export async function record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string> {
+export async function workspacesOf(db: Queryable, accountId: AccountId, ids: readonly string[]): Promise<Map<string, EntryWorkspace>> {
+  if (!ids.length) return new Map()
+  const { rows } = await db.query<{ id: string; workspace: EntryWorkspace }>('select id, workspace_id as workspace from bot_entries where account_id = $1 and id = any($2)', [accountId, ids])
+  return new Map(rows.map(row => [row.id, row.workspace]))
+}
+
+export async function sharedWorkspace(tx: Queryable, accountId: AccountId, ids: readonly string[]): Promise<EntryWorkspace> {
+  const known = await workspacesOf(tx, accountId, ids)
+  const places = new Set(ids.map(id => known.get(id) ?? null))
+  if (places.has('erased')) return 'erased'
+  return places.size === 1 ? [...places][0] ?? null : null
+}
+
+export async function turnWorkspace(tx: Queryable, accountId: AccountId, turnId: string, belongsTo: string | null = null): Promise<EntryWorkspace> {
+  const { rows } = await tx.query<{ entry_id: string }>('select entry_id from bot_turn_entries where turn_id = $1 union select unnest(carried) from bot_turns where id = $1', [turnId])
+  return sharedWorkspace(tx, accountId, [...rows.map(row => row.entry_id), ...(belongsTo ? [belongsTo] : [])])
+}
+
+export type RecordEntry = (tx: Tx, accountId: AccountId, entry: NewEntry) => Promise<string>
+
+export async function record(identity: Pick<IdentityHandle, 'workspaceToStore'>, tx: Tx, accountId: AccountId, entry: NewEntry): Promise<string> {
   const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
-  const content = { ...('content' in entry && entry.content), ...(entry.kind === 'notice' && { to: accountId }), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
+  const content: Pick<Words, 'replies' | 'quotes'> & Record<string, unknown> = { ...('content' in entry && entry.content), ...(entry.kind === 'notice' && { to: accountId }), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
+  const { replies = [], quotes = [] } = content
+  const workspace = entry.workspace !== undefined || entry.author === 'person' ? entry.workspace : await sharedWorkspace(tx, accountId, [...(belongsTo ? [belongsTo] : []), ...replies, ...quotes])
+  const stored = workspace && workspace !== 'erased' ? await identity.workspaceToStore(tx, workspace) : workspace ?? null
   const made = await tx.query<{ id: string }>(
-    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only, apart)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19)
+    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only, apart, workspace_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19, $20)
      on conflict (account_id, key) do nothing returning id`,
     [
       newId('ent', entry.at.getTime()),
@@ -214,6 +240,7 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
       entry.at,
       entry.ownOnly ?? null,
       entry.apart ?? false,
+      stored,
     ],
   )
   const id = made.rows[0]?.id ?? await idOf(tx, accountId, entry.key)

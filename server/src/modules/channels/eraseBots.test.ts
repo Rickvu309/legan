@@ -114,19 +114,45 @@ test('the bot of an erased account is disconnected and noted', async t => {
 })
 
 test('a bot is disconnected before the rows go', async t => {
-  const { s, connect, receive, erase, removed, notes } = await scene(t)
+  const { s, accountId, connect, receive, erase, removed, notes } = await scene(t)
   await receive()
-  let connected = false
-  await erase(undefined, {
-    async remove(key) {
-      if (!connected) {
-        connected = true
-        await connect()
-      }
-      await s.platform.files.remove(key)
-    },
+  const left: unknown[] = []
+  s.telegramAnswer.next = async call => {
+    if (call.method === 'deleteWebhook') {
+      const { rows } = await s.platform.db.query('select count(*)::int as mails from channels_inbound where account_id = $1', [accountId])
+      left.push(...rows)
+    }
+    return null
+  }
+  await erase(async () => {
+    assert.deepEqual(removed(), [])
+    await connect()
   })
-  assert.ok(connected)
+  assert.deepEqual(left, [{ mails: 1 }])
+  assert.deepEqual(removed(), [BOT_TOKEN])
+  assert.equal(s.webhooks.size, 0)
+  assert.deepEqual(notes, [])
+})
+
+test('a bot connected while raw mail is removed is disconnected by the next pass', async t => {
+  const { s, platform, accountId, connect, receive, erase, removed, notes } = await scene(t)
+  await receive()
+  const { files } = platform
+  const left: unknown[] = []
+  platform.files = {
+    ...files,
+    async remove(key) {
+      if (!left.length) {
+        const { rows } = await s.platform.db.query('select count(*)::int as mails from channels_inbound where account_id = $1', [accountId])
+        left.push(...rows)
+        await connect()
+        assert.equal(s.webhooks.size, 1)
+      }
+      await files.remove(key)
+    },
+  }
+  await erase()
+  assert.deepEqual(left, [{ mails: 0 }])
   assert.deepEqual(removed(), [BOT_TOKEN])
   assert.equal(s.webhooks.size, 0)
   assert.deepEqual(notes, [])

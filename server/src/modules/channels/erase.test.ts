@@ -22,14 +22,19 @@ async function eraser(t: TestContext, s: Setup, afterStop = async () => {}) {
   const handles: ModuleHandle[] = [{ erase: { stop: afterStop } }, ...startModules(MODULES, { ...platform, files: s.platform.files })]
   const own = { db: platform.db, log: platform.log, files: s.platform.files }
   return {
+    handles,
+    db: platform.db,
+    recordLocks: platform.recordLocks,
+    logs: platform.logs,
+    outbox: platform.outbox,
     count: (accountId: AccountId) => countAccount(own, handles, accountId),
-    erase: (accountId: AccountId, options: EraseOptions = {}, stored: Platform['files'] = own.files) => eraseAccount({ ...own, files: stored }, handles, accountId, { settleMs: 0, stopMs: 0, ...options }),
+    erase: (accountId: AccountId, options: EraseOptions = {}) => eraseAccount(own, handles, accountId, { settleMs: 0, stopMs: 0, ...options }),
     confirms: (accountId: AccountId, address: string) => ownsAddress(own, handles, accountId, createHash('sha256').update(address).digest('hex')),
   }
 }
 
 const inbound = async (s: Setup, where: string) =>
-  (await s.platform.db.query<{ source_id: string; raw_file_key: string | null }>(`select source_id, raw_file_key from channels_inbound where ${where} order by seq`)).rows
+  (await s.platform.db.query<{ id: string; source_id: string; raw_file_key: string | null }>(`select id, source_id, raw_file_key from channels_inbound where ${where} order by seq`)).rows
 const onDisk = (s: Setup, key: string | null | undefined) => key !== null && key !== undefined && existsSync(join(s.platform.config.filesDir, key))
 
 test('strangers’ messages to the erased account’s bot go, and those to another account’s bot stay', async t => {
@@ -134,6 +139,9 @@ test('raw mail goes with its account, except a file that another account’s mai
   assert.deepEqual([own, shared, unowned].map(row => onDisk(s, row?.raw_file_key)), [false, true, false])
   assert.equal((await inbound(s, 'true')).length, 1)
   assert.equal((await inbound(s, `account_id = '${binh.accountId}'`)).length, 1)
+  await erase(binh.accountId)
+  assert.equal(onDisk(s, shared?.raw_file_key), false)
+  assert.deepEqual((await outboxMessages(s.platform)).filter(row => row.topic === RAW_FILE_TOPIC), [])
 })
 
 test('raw mail cleared before the erase goes with its account while its removal still waits, and the other account’s waits on', async t => {
@@ -245,14 +253,11 @@ for (const change of ['confirmed', 'taken away']) test(`mail held for an address
   const [held] = await inbound(s, 'account_id is null')
   assert.ok(onDisk(s, held?.raw_file_key))
   let changed = 0
-  const { count, erase } = await eraser(t, s)
-  await erase(an.accountId, {}, {
-    ...s.platform.files,
-    async remove(key) {
-      await s.platform.files.remove(key)
-      if (!changed) changed = (await confirm(change === 'confirmed' ? 'created_at' : 'null')).rowCount
-    },
-  })
+  const { count, erase, handles } = await eraser(t, s)
+  handles.push({ erase: { async close(_, __, closing) {
+    if (closing?.again && !changed) changed = (await confirm(change === 'confirmed' ? 'created_at' : 'null')).rowCount
+  } } })
+  await erase(an.accountId)
   assert.equal(changed, 1)
   assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
   assert.deepEqual(await inbound(s, 'account_id is null'), [])
@@ -396,23 +401,20 @@ test('the sign-in address of another account does not confirm an erase, though i
   assert.equal(await confirms(binh.accountId, 'binh@khachhang.vn'), true)
 })
 
-test('mail that arrives while the raw files are removed leaves no file', async t => {
+test('mail that arrives just before the rows are deleted leaves no file', async t => {
   const s = await setup(t)
   const [an, binh] = [await signIn(s, 'an@khachhang.vn'), await signIn(s, 'binh@khachhang.vn')]
   await sendEmail(s, mailFrom('an@khachhang.vn'))
   await sendEmail(s, mailFrom('binh@khachhang.vn'))
-  const { erase } = await eraser(t, s)
-  let arrived = false
-  await erase(an.accountId, {}, {
-    ...s.platform.files,
-    async remove(key) {
-      if (!arrived) {
-        arrived = true
-        assert.equal((await sendEmail(s, mailFrom('an@khachhang.vn'))).status, 202)
-      }
-      await s.platform.files.remove(key)
-    },
-  })
+  const { erase, handles } = await eraser(t, s)
+  let arrived = 0
+  handles.push({ erase: { async close(_, __, closing) {
+    if (closing?.again && !arrived) {
+      arrived = (await sendEmail(s, mailFrom('an@khachhang.vn'))).status
+    }
+  } } })
+  await erase(an.accountId)
+  assert.equal(arrived, 202)
   const [kept] = await inbound(s, `account_id = '${binh.accountId}'`)
   assert.deepEqual(readdirSync(join(s.platform.config.filesDir, 'channels/email')).map(name => `channels/email/${name}`), [kept?.raw_file_key])
   assert.equal((await inbound(s, 'true')).length, 1)
@@ -434,4 +436,201 @@ test('when Telegram does not forget the bot, the erase ends and says what the pe
     assert.doesNotMatch(notes.join(), new RegExp(`${BOT_TOKEN.split(':')[0]}|${BOT_TOKEN.split(':')[1]}`))
     assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
   }
+})
+
+test('a raw mail goes once, after its rows are gone and its removal is queued', async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  await sendEmail(s, mailFrom('an@khachhang.vn'))
+  const [mail] = await inbound(s, 'true')
+  const { erase, recordLocks } = await eraser(t, s)
+  const stop = recordLocks([
+    { kind: 'delete', sql: /delete from channels_inbound/ },
+    { kind: 'file', sql: /pg_advisory_xact_lock\(hashtextextended\(\$1, 0\)\)/ },
+  ])
+  const seen: unknown[] = []
+  const remove = s.platform.files.remove
+  t.mock.method(s.platform.files, 'remove', async (key: string) => {
+    seen.push({ key, rows: (await inbound(s, 'true')).length, waiting: await s.platform.outbox.waiting([RAW_FILE_TOPIC]) })
+    await remove(key)
+  })
+  await erase(an.accountId)
+  assert.deepEqual(stop().map(tx => tx.kinds).filter(kinds => kinds.length), [['delete'], ['file']])
+  assert.deepEqual(seen, [{ key: mail?.raw_file_key, rows: 0, waiting: [{ order: 'none', key: mail?.raw_file_key, inboundId: mail?.id }] }])
+})
+
+test('receiving a cleared mail again leaves the original row without a file', async t => {
+  const s = await setup(t, { thread: 'on' })
+  const an = await signIn(s, 'an@khachhang.vn')
+  const body = mailFrom('an@khachhang.vn')
+  await sendEmail(s, body)
+  const [mail] = await inbound(s, 'true')
+  assert.ok(mail?.raw_file_key)
+  assert.equal((await s.app.request('/api/bot/entries', { method: 'DELETE', headers: an.headers })).status, 204)
+  await s.platform.outbox.drain()
+  assert.equal((await sendEmail(s, body)).status, 200)
+  assert.deepEqual(await inbound(s, 'true'), [{ ...mail, raw_file_key: null }])
+  assert.equal(onDisk(s, mail.raw_file_key), false)
+})
+
+const rawMessages = async (s: Setup) => (await outboxMessages(s.platform)).filter(row => row.topic === RAW_FILE_TOPIC)
+
+test('the server finishes a failed mail removal while the erase finishes the other files', async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  for (let i = 0; i < 3; i++) await sendEmail(s, mailFrom('an@khachhang.vn'))
+  const [first, second, last] = await inbound(s, 'true')
+  assert.ok(first && second && last)
+  await s.platform.db.query('update channels_inbound set raw_file_key = $1 where id = $2', [first.raw_file_key, second.id])
+  const { count, erase, logs } = await eraser(t, s)
+  const notes: string[] = []
+  const remove = s.platform.files.remove
+  const disk = t.mock.method(s.platform.files, 'remove', async (key: string) => {
+    if (key === first.raw_file_key) throw new Error(key)
+    await remove(key)
+  })
+  await erase(an.accountId, { tell: note => void notes.push(note) })
+  disk.mock.restore()
+  assert.deepEqual(logs.filter(line => line['event'] === 'account.file_not_removed'), [
+    { time: s.platform.clock.now().toISOString(), level: 'error', event: 'account.file_not_removed', error: 'Error' },
+  ])
+  assert.deepEqual(notes, ['1 raw mail file could not be removed yet. The server keeps trying.'])
+  assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
+  assert.equal(onDisk(s, last.raw_file_key), false)
+  assert.equal(onDisk(s, first.raw_file_key), true)
+  const messages = await rawMessages(s)
+  const id = messages[0]?.key
+  assert.ok(id === first.id || id === second.id)
+  assert.deepEqual(messages, [{ topic: RAW_FILE_TOPIC, key: id, delivered: false, payload: { order: 'none', key: first.raw_file_key, inboundId: id } }])
+  await s.platform.outbox.drain()
+  assert.equal(onDisk(s, first.raw_file_key), false)
+})
+
+const interrupt = { step(name: string) {
+  if (name === 'removing raw mail') throw new Error('interrupted')
+} }
+
+test('the server finishes mail removal when the erase ends immediately after the commit', async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  await sendEmail(s, mailFrom('an@khachhang.vn'))
+  const [mail] = await inbound(s, 'true')
+  const { erase, count } = await eraser(t, s)
+  await assert.rejects(erase(an.accountId, interrupt), /interrupted/)
+  assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
+  assert.equal(onDisk(s, mail?.raw_file_key), true)
+  await s.platform.outbox.drain()
+  assert.equal(onDisk(s, mail?.raw_file_key), false)
+})
+
+for (const together of [false, true]) test(together ? 'two concurrent erases each queue the shared mail' : 'a second erase queues shared mail even after the server handled the first message', async t => {
+  const s = await setup(t)
+  const people = [await signIn(s, 'an@khachhang.vn'), await signIn(s, 'binh@khachhang.vn')] as const
+  for (const address of ['an@khachhang.vn', 'binh@khachhang.vn']) await sendEmail(s, mailFrom(address))
+  const rows = await inbound(s, 'true')
+  const key = rows[0]?.raw_file_key
+  await s.platform.db.query('update channels_inbound set raw_file_key = $1', [key])
+  const { erase } = await eraser(t, s)
+  const stop = ({ accountId }: typeof people[number]) => assert.rejects(erase(accountId, interrupt), /interrupted/)
+  if (together) await Promise.all(people.map(stop))
+  else {
+    await stop(people[0])
+    await s.platform.outbox.drain()
+    assert.equal(onDisk(s, key), true)
+    assert.equal((await rawMessages(s))[0]?.delivered, true)
+    await stop(people[1])
+  }
+  assert.deepEqual((await rawMessages(s)).map(row => row.key).toSorted(), rows.map(row => row.id).toSorted())
+  await s.platform.outbox.drain()
+  assert.equal(onDisk(s, key), false)
+})
+
+test('a pass that cannot empty a held row keeps the raw mail, its row and the original queue', async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  await signIn(s, 'binh@khachhang.vn')
+  for (const address of ['an@khachhang.vn', 'binh@khachhang.vn']) await sendEmail(s, mailFrom(address))
+  const rows = await inbound(s, 'true')
+  const { erase, handles, outbox } = await eraser(t, s)
+  const queued = t.mock.method(outbox, 'addAll')
+  handles.push({ erase: { empties: [{ table: 'channels_inbound', where: 'true', set: { sender: null } }] } })
+  const removed = t.mock.method(s.platform.files, 'remove')
+  await s.platform.db.tx(async tx => {
+    await tx.query('select id from channels_inbound where id = $1 for update', [rows[1]?.id])
+    await assert.rejects(erase(an.accountId), /after 5 passes/)
+  })
+  assert.deepEqual(await inbound(s, 'true'), rows)
+  assert.deepEqual(await rawMessages(s), [])
+  assert.equal(queued.mock.calls.filter(call => call.arguments[1] === RAW_FILE_TOPIC && call.arguments[2].length === 1).length, 5)
+  assert.equal(removed.mock.callCount(), 0)
+  assert.equal(onDisk(s, rows[0]?.raw_file_key), true)
+})
+
+const waitingForFile = (s: Setup) => waitFor('the other transaction to wait for the raw file', async () =>
+  (await s.platform.db.query("select 1 from pg_locks where database = (select oid from pg_database where datname = current_database()) and locktype = 'advisory' and not granted")).rowCount > 0, { timeoutMs: 3000 })
+
+for (const before of [true, false]) test(before ? 'identical mail received after the commit keeps its file' : 'identical mail arriving during removal writes its file under the same lock', async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  const body = mailFrom('an@khachhang.vn')
+  await sendEmail(s, body)
+  const [mail] = await inbound(s, 'true')
+  const { erase, db } = await eraser(t, s)
+  let arriving: ReturnType<typeof sendEmail> | undefined
+  let ready = false
+  const tx = db.tx
+  const watched: Platform['db']['tx'] = async (work, limits) => {
+    if (ready && before && !arriving) {
+      arriving = sendEmail(s, body)
+      await arriving
+    }
+    return tx(work, limits)
+  }
+  t.mock.method(db, 'tx', watched)
+  const remove = s.platform.files.remove
+  let waited = false
+  t.mock.method(s.platform.files, 'remove', async (key: string) => {
+    if (!before && !arriving) {
+      arriving = sendEmail(s, body)
+      await waitingForFile(s)
+      waited = true
+    }
+    await remove(key)
+  })
+  await erase(an.accountId, { step: name => { ready = name === 'removing raw mail' } })
+  assert.equal((await arriving)?.status, 202)
+  assert.equal(waited, !before)
+  const left = await inbound(s, 'true')
+  assert.equal(left.length, 1)
+  assert.notEqual(left[0]?.id, mail?.id)
+  assert.equal(left[0]?.raw_file_key, mail?.raw_file_key)
+  assert.equal(onDisk(s, mail?.raw_file_key), true)
+  assert.deepEqual(await rawMessages(s), [])
+})
+
+test('the server and the erase can remove the same file together', async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  await sendEmail(s, mailFrom('an@khachhang.vn'))
+  const [mail] = await inbound(s, 'true')
+  const { erase, logs } = await eraser(t, s)
+  const remove = s.platform.files.remove
+  let drain: Promise<number> | undefined
+  const present: boolean[] = []
+  t.mock.method(s.platform.files, 'remove', async (key: string) => {
+    present.push(onDisk(s, key))
+    if (!drain) {
+      drain = s.platform.outbox.drain()
+      await waitingForFile(s)
+    }
+    await remove(key)
+  })
+  const notes: string[] = []
+  await erase(an.accountId, { tell: note => void notes.push(note) })
+  await drain
+  assert.deepEqual(notes, [])
+  assert.deepEqual([...logs, ...s.platform.logs].filter(line => line['level'] === 'error' || line['event'] === 'outbox.handler_failed'), [])
+  assert.deepEqual(present, [true, false])
+  assert.equal(onDisk(s, mail?.raw_file_key), false)
+  assert.deepEqual(await rawMessages(s), [])
 })

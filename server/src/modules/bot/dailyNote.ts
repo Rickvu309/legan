@@ -3,7 +3,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import { isPaused, lockPerson, quietOf, verdictOn, zoneFor, type Person, type Reached } from './controls.ts'
 import { localAt, MORNING, noteDay, takesOver, type Local } from './day.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
-import { APP, holdBack, keepInApp, record } from './entries.ts'
+import { APP, holdBack, keepInApp, type RecordEntry } from './entries.ts'
 import { behindNeeds, closedAmong, nowText, shownIn, type Behind, type FullNeed, type FullReader, type Records } from './needs.ts'
 import type { Stops } from './stops.ts'
 import type { Speak } from './voice.ts'
@@ -16,6 +16,7 @@ const WAITED_FOR_MS = 2 * 60 * 60_000
 type Late = { accountId: AccountId; key: string; day: string; at: number; due: string[]; about: Behind[] }
 
 type Deps = {
+  record: RecordEntry
   platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>
   isSilent(): boolean
   records: Records
@@ -52,7 +53,7 @@ async function told(tx: Tx, person: Person, note: Told): Promise<void> {
   if (at >= MORNING) await tx.query('update bot_notice_people set morning_on = $2 where account_id = $1', [accountId, day])
 }
 
-export function createDailyNote({ platform: { db, clock, outbox, log }, isSilent, records, work, needs, dueNow, stops, reached, begun, speak, dropRest, openLine, askZone }: Deps): DailyNote {
+export function createDailyNote({ platform: { db, clock, outbox, log }, record, isSilent, records, work, needs, dueNow, stops, reached, begun, speak, dropRest, openLine, askZone }: Deps): DailyNote {
   outbox.on<Late>(NOTE_TOPIC, endsItsSend(async ({ payload: { accountId, key, day, at, due, about } }) => {
     const read = async () => (await db.query<{ channel: string; text: string; at: Date; sent: boolean; held: string | null }>('select channel, text, at, sent_at is not null as sent, held_back as held from bot_entries where account_id = $1 and key = $2', [accountId, key])).rows[0]
     const entry = await read()

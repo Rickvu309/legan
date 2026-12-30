@@ -8,7 +8,7 @@ import { isOwnNow, outsideAmong } from './context.ts'
 import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
 import { titleOfProposal, type AgreedTitle } from './agreed.ts'
 import { readsOf, stillRecalled } from './controls.ts'
-import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries.ts'
+import { APP, lockConversation, repliedTo, saidLater, seenFrom, sharedWorkspace, turnWorkspace } from './entries.ts'
 import { readableDocuments } from './links.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
@@ -405,7 +405,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       log.info('bot.step', { stepId: step.id, turnId: step.turn_id, accountId, continues: step.item_id !== null, taken: why === null })
     }
     if (blocked && !started) await voice.say(tx, accountId, {
-      key: `turn:${place.turnId}:refused`, channel: place.channel, belongsTo: place.belongsTo, ownOnly: true,
+      key: `turn:${place.turnId}:refused`, channel: place.channel, belongsTo: place.belongsTo, workspace: await turnWorkspace(tx, accountId, place.turnId, place.belongsTo), ownOnly: true,
       text: 'I haven’t started anything yet. Please write the whole request in one sentence. Say what to do, and name the issue or document if there is one.',
     })
   }
@@ -489,7 +489,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     const items = steps.flatMap(step => step.item_id ?? [])
     await voice.say(tx, accountId, {
       behind: [...items, ...actions.flatMap(({ shown }) => shown)],
-      key: `turn:${place.turnId}:steps`, channel: place.channel, belongsTo: place.belongsTo, quotes: steps.flatMap(step => step.entries), origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }),
+      key: `turn:${place.turnId}:steps`, channel: place.channel, belongsTo: place.belongsTo, workspace: await turnWorkspace(tx, accountId, place.turnId, place.belongsTo), quotes: steps.flatMap(step => step.entries), origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }),
       text: `${actions.length === 1 ? `${actions[0]?.action}? ${lost}`.trim() : `Do this?\n${actions.map(({ action }) => `• ${action}`).join('\n')}\n${lost}`.trim()}\n\nI ask because I read text from someone else first. Answer yes or no.`,
       question: { reason: 'step', answers: [{ id: 'yes', label: 'Do it' }, { id: 'no', label: 'Leave it' }], expiresAt: new Date(clock.now().getTime() + DAY_MS) },
     })
@@ -541,7 +541,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         const leftOf = (actual: string[]) => rows.find(({ changes }) => !own.has(changes) && !actual.includes(changes))
         return { sources: [...sources, ...ids], chosen: chosen ?? (ids.length || leftOf([]) ? ids : null), tooLong, missing: async (q: Tx, actual: string[]) => {
           const left = leftOf(actual)
-          if (left) await voice.say(q, accountId, { key: `step:${step.id}:missing`, channel: step.channel, text: await whyLeft(q, accountId, left.item_id, left.changes), ownOnly: true })
+          if (left) await voice.say(q, accountId, { key: `step:${step.id}:missing`, channel: step.channel, text: await whyLeft(q, accountId, left.item_id, left.changes), workspace: await sharedWorkspace(q, accountId, rows.flatMap(row => row.entries)), ownOnly: true })
         } }
       })
     },
@@ -678,7 +678,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       const steps = await stepsOf(tx, accountId, turnId, 'asked')
       if (yes) return take(tx, accountId, { turnId, channel: message.channel, belongsTo: message.id }, steps)
       await close(tx, accountId, steps, 'dropped', over)
-      await voice.say(tx, accountId, { key: `turn:${turnId}:left`, channel: message.channel, text: 'All right, I’ll leave it.', belongsTo: message.id, ownOnly: true })
+      await voice.say(tx, accountId, { key: `turn:${turnId}:left`, channel: message.channel, text: 'All right, I’ll leave it.', belongsTo: message.id, workspace: await turnWorkspace(tx, accountId, turnId, message.id), ownOnly: true })
     },
   }
 }
