@@ -25,7 +25,7 @@ export function WrittenBy({ session, a, children }: { session: Pick<AgentSession
         <Icon name="agent" size={14} />
         <span className="ses-written-from">
           {starts ? 'Started by ' : 'From '}
-          {name === null ? 'a chat that was deleted' : <>{!starts && 'the chat '}<a className="ses-written-link" href={hrefTo('/work/' + chat)}>“{name}”</a></>}
+          {name === null ? 'another chat' : <>{!starts && 'the chat '}<a className="ses-written-link" href={hrefTo('/work/' + chat)}>“{name}”</a></>}
         </span>
       </p>
       <PromptBubble text={a.body ?? ''} files={a.files} />

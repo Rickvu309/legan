@@ -88,13 +88,13 @@ export const FromAnotherChatOnAPhone: Story = {
   },
 }
 
-export const FromADeletedChat: Story = {
+export const FromAChatWithoutALink: Story = {
   ...page('/work', { setup: open(SUB, sub) }),
-  name: 'A message from a chat that was deleted has no link',
+  name: 'A message from a chat that this person cannot open has no link',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelectorAll('.ses-written')).toHaveLength(2))
     const lines = [...canvasElement.querySelectorAll('.ses-written-from')].map(line => line.textContent)
-    await expect(lines).toEqual(['Started by a chat that was deleted', 'From a chat that was deleted'])
+    await expect(lines).toEqual(['Started by another chat', 'From another chat'])
     await expect(canvasElement.querySelector('.ses-written a')).toBeNull()
   },
 }
