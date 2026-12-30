@@ -22,7 +22,7 @@
       "/version.json", "/install.*", "/runner/*",
       "/fonts/*", "/*.webp", "/landing.*", "/documentWord.*", "/favicon.svg", "/og.png", "/robots.txt", "/sitemap.xml",
       "/assets/app", "/assets/app/", "/assets/app/*/", "/assets/app/*.html", "/assets/app/*.svg", "/assets/app/*.txt",
-      "/assets/app/index", "/assets/app/login", "/assets/app/kept", "/assets/app/choose", "/assets/app/unsent"
+      "/assets/app/index", "/assets/app/login", "/assets/app/kept", "/assets/app/choose", "/assets/app/unsent", "/assets/app/oauth"
     ]
   },
   "vars": {

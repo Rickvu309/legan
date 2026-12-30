@@ -109,8 +109,10 @@ const ASSETS = {
 const answer = serveSite(worker, ASSETS)
 let backendOrigin = ''
 let move = {}
+const asked = []
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname
+  asked.push(path)
   if (unreachable(path)) return req.socket.destroy()
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
@@ -221,7 +223,7 @@ try {
     ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
     ...[320, 390, 1440].map(width => [`opening-in-parts-${width}`, () => checkOpeningInParts(width)]),
     ['held-pages', checkHeld]]
-  const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
+  const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['connect-agent', checkConnectAgent], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   const checks = { public: publicChecks, app: appChecks }
   const publicSet = new Set(publicChecks)
   const FOREGROUND_ONLY = new Set(['landing-1440', 'home-demos-390', 'home-demos-1440'])
@@ -1193,6 +1195,22 @@ async function checkTheme() {
     await axe(where)
   }
   await cdp.open(origin + '/login', { width: 390, height: 900 }, [{ name: 'prefers-color-scheme', value: 'light' }])
+}
+
+async function checkConnectAgent() {
+  for (const [width, scheme] of [[390, 'light'], [1440, 'dark']]) {
+    const where = `/oauth/authorize at ${width}px with a ${scheme} system theme`
+    await cdp.open('about:blank', { width, height: 900 })
+    asked.length = 0
+    await cdp.open(origin + '/oauth/authorize?client_id=one&state=two', { width, height: 900 }, [{ name: 'prefers-color-scheme', value: scheme }])
+    if (!await until(where, `document.querySelector('h1')?.textContent === 'Connecting agents to Legan isn’t open yet'`)) continue
+    if (!await cdp.evaluate(`document.scripts[0].getAttribute('src') === '/assets/app/recover.js'`)) fail(where, 'does not load the recovery script first, so a deploy can leave it blank')
+    await layout(where)
+    await axe(where)
+    for (const error of pageErrors()) fail(where, error)
+    const calls = asked.filter(path => path.startsWith('/api'))
+    if (calls.length) fail(where, `asks the server for ${calls.join(', ')}`)
+  }
 }
 
 async function checkDeploySkew() {
