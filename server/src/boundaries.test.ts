@@ -15,7 +15,7 @@ const inside = (dir: string, path: string) => path === dir || path.startsWith(`$
 const CODE = /\.(ts|mts|cts|js|mjs|cjs)$/
 
 const OWNED_PATHS: Record<string, readonly string[]> = {
-  identity: ['/auth'],
+  identity: ['/auth', '/members'],
   workspace: ['/issues', '/sync'],
   files: ['/files'],
   machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
