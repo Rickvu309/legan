@@ -1,9 +1,11 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import type { AgentStep, Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
+import type { Actor } from './actor.ts'
+import { stepOf } from './agentSteps.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
@@ -245,6 +247,7 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   ...(attempt.answers && { answers: attempt.answers }),
   ...(attempt.startedBefore && { startedBefore: attempt.startedBefore }),
   checks: attempt.checks,
+  ...(attempt.startedBy && { startedBy: attempt.startedBy }),
   startedAt: attempt.startedAt,
 })
 
@@ -296,13 +299,13 @@ async function requireFinding({ store }: Pick<Factory, 'store'>, tx: Tx, account
 
 type NewWorkOrder = Omit<z.infer<typeof workOrderInput>, 'requestId'> & { tests?: KnownCases | undefined }
 
-export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
+export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder, made: { createdBy?: AgentStep } = {}): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   if (planning.from) await requireFinding(factory, tx, accountId, planning.from)
   const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
   await waitedFor(tx, accountId, factory.platform.clock.now(), planning.blockedBy ?? [])
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
-    ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
+    ...planning, ...made, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
     repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
   })
   return data as WorkOrder
@@ -360,29 +363,29 @@ export const orderMove = z.enum(['ready', 'draft', 'cancel', 'reopen'])
 
 export type OrderMove = z.infer<typeof orderMove>
 
-const MOVED: Record<OrderMove, (order: WorkOrder, now: () => string) => Partial<WorkOrder>> = {
-  ready(order) {
+const MOVED: Record<OrderMove, (order: WorkOrder, now: () => string, by?: AgentStep) => Partial<WorkOrder>> = {
+  ready(order, now, by) {
     if (order.canceledAt) allow(order, { canceled })
     readyOf(order)
-    return { ready: true }
+    return order.ready ? {} : { ready: true, readyBy: by && { ...by, at: now() } }
   },
   draft(order) {
     if (order.canceledAt) allow(order, { canceled })
     if (order.attempts) throw new HttpError(409, 'work_order_started', `${order.key} was already built once, so it can’t go back to draft.`)
-    return { ready: false }
+    return { ready: false, readyBy: undefined }
   },
-  cancel(order, now) {
+  cancel(order, now, by) {
     if (order.canceledAt) return {}
     allow(order, CANCEL)
-    return { canceledAt: now() }
+    return { canceledAt: now(), canceledBy: by }
   },
-  reopen: () => ({ canceledAt: null }),
+  reopen: () => ({ canceledAt: null, canceledBy: undefined }),
 }
 
-export async function moveOrder(factory: Factory, tx: Tx, accountId: AccountId, id: string, move: OrderMove): Promise<WorkOrder> {
+export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: string, move: OrderMove): Promise<WorkOrder> {
   const { lock, settle } = createFacts(factory)
-  const order = await lock(tx, accountId, id)
-  return settle(tx, accountId, order, MOVED[move](order, () => factory.platform.clock.now().toISOString()))
+  const order = await lock(tx, actor.workspace, id)
+  return settle(tx, actor.workspace, order, MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor)))
 }
 
 export async function stopWork(factory: Factory, accountId: AccountId, order: WorkOrder): Promise<void> {

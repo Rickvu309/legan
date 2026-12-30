@@ -2,7 +2,10 @@ import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Blueprint, BlueprintSection, SpecPin } from '../../../../shared/index.ts'
 import { body, criteria, oneRecord, place, recordId, requestId, title } from './content.ts'
+import { stepOf } from './agentSteps.ts'
+import type { Actor } from './actor.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
+import type { Made } from './requirements.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound, type Draft } from './store.ts'
 
@@ -32,14 +35,16 @@ async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: Acco
 
 type NewBlueprint = { project: string; title: string; body?: Block[] | undefined; requirements?: string[] | undefined; section?: BlueprintSection | undefined; parent?: string | null | undefined; order?: number | undefined }
 
-export async function createBlueprintIn(factory: Pick<Factory, 'store' | 'records'>, tx: Tx, accountId: AccountId, { body: text, requirements = [], section, parent, order, ...input }: NewBlueprint): Promise<Blueprint> {
+export async function createBlueprintIn(factory: Pick<Factory, 'store' | 'records'>, tx: Tx, accountId: AccountId, { body: text, requirements = [], section, parent, order, ...input }: NewBlueprint, made: Made = {}): Promise<Blueprint> {
   await factory.records.mutate(accountId, ORIGIN, [], { tx })
   await linked(factory, tx, accountId, input.project, requirements)
-  return (await factory.store.create(tx, accountId, 'blueprint', { ...input, body: text ?? [], requirements, revision: null, revisionMark: null, approved: null, section: section ?? 'features', parent: parent ?? null, ...(order !== undefined && { order }) })).data as Blueprint
+  return (await factory.store.create(tx, accountId, 'blueprint', { ...input, ...made, body: text ?? [], requirements, revision: null, revisionMark: null, approved: null, section: section ?? 'features', parent: parent ?? null, ...(order !== undefined && { order }) })).data as Blueprint
 }
 
-export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 'records' | 'store' | 'revisions'>, tx: Tx, accountId: AccountId, person: AccountId, id: string, marks: Readonly<Record<string, string>>): Promise<Blueprint> {
+export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 'records' | 'store' | 'revisions'>, tx: Tx, actor: Actor, id: string, marks: Readonly<Record<string, string>>): Promise<Blueprint> {
   const { platform, records, store, revisions } = factory
+  const { workspace: accountId, person } = actor
+  const signed = { by: person, agent: stepOf(records, actor)?.agent }
   await records.mutate(accountId, ORIGIN, [], { tx })
   const { data } = await store.require(accountId, 'blueprints', id, tx)
   if (marks[id] !== markOf(data)) throw changed(data.key)
@@ -56,11 +61,11 @@ export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 're
     if (marks[requirement.id] !== markOf(requirement.data)) throw changed(requirement.data.key)
     const listed = criteria.safeParse(requirement.data.criteria ?? [])
     if (listed.success && !listed.data.length) throw new HttpError(422, 'criteria_required', `${requirement.data.key} has no acceptance criteria yet.`)
-    pins.push({ id: requirement.id, revision: (await revisions.freeze(tx, accountId, 'requirement', requirement.id, { cause: 'approved' })).n })
+    pins.push({ id: requirement.id, revision: (await revisions.freeze(tx, accountId, 'requirement', requirement.id, { cause: 'approved', ...signed })).n })
   }
-  const revision = await revisions.freeze(tx, accountId, 'blueprint', id, { cause: 'approved', requirements: pins })
+  const revision = await revisions.freeze(tx, accountId, 'blueprint', id, { cause: 'approved', requirements: pins, ...signed })
   if (data.approved?.revision === revision.n && samePins(data.approved.requirements, pins)) return { ...data, id }
-  const approved = { revision: revision.n, at: platform.clock.now().toISOString(), by: person, requirements: pins }
+  const approved = { revision: revision.n, at: platform.clock.now().toISOString(), by: person, ...(signed.agent && { agent: signed.agent }), requirements: pins }
   return (await store.patch(tx, accountId, 'blueprints', id, { approved })).data as Blueprint
 }
 

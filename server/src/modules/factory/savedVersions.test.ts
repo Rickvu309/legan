@@ -56,7 +56,7 @@ test('browser batches keep the first earlier text and group a person’s writing
   t.platform.clock.advance(9 * 60_000)
   assert.deepEqual(await send(patch('still', { title: 'Still writing' })), ['applied'])
   assert.equal(queries.length, 2)
-  assert.match(queries[0]!, /^select n, title, mark, reason, by, revision, opened_at from factory_versions /)
+  assert.match(queries[0]!, /^select n, title, mark, reason, by, agent, revision, opened_at from factory_versions /)
   assert.match(queries[1]!, /^insert into factory_versions /)
   const grouped = await list()
   assert.deepEqual(grouped.map(row => row.n), [2, 1])

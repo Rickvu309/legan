@@ -1,5 +1,6 @@
 import { HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, SpecKind, SpecPin, SpecRevision, SpecRevisionContent } from '../../../../shared/index.ts'
+import type { AgentSignature, Block, Criterion, SpecKind, SpecPin, SpecRevision, SpecRevisionContent, TextAuthor } from '../../../../shared/index.ts'
+import { storedJson } from './agentSteps.ts'
 import { body as bodySchema, criteria as criteriaSchema, title as titleSchema } from './content.ts'
 import { contentMark } from './mark.ts'
 import type { FactoryStore } from './store.ts'
@@ -19,10 +20,12 @@ type Row = {
   mark: string
   cause: SpecRevision['cause']
   by: string
+  agent: AgentSignature | null
+  text_by: TextAuthor | null
   at: Date
 }
 
-const COLUMNS = 'object_id, n, kind, project, key, title, body, criteria, requirements, mark, cause, by, at'
+const COLUMNS = 'object_id, n, kind, project, key, title, body, criteria, requirements, mark, cause, by, agent, text_by, at'
 
 export const revisionId = (id: string, n: number): string => `${id}:${n}`
 
@@ -39,10 +42,12 @@ const view = (row: Row): SpecRevision => ({
   mark: row.mark,
   at: row.at.toISOString(),
   by: row.by,
+  ...(row.agent && { agent: row.agent }),
+  ...(row.text_by && { textBy: row.text_by }),
   cause: row.cause,
 })
 
-export type Freeze = { cause: SpecRevision['cause']; requirements?: SpecPin[] }
+export type Freeze = { cause: SpecRevision['cause']; requirements?: SpecPin[]; by?: AccountId; agent?: AgentSignature | undefined }
 
 export type Revisions = {
   freeze(tx: Tx, accountId: AccountId, kind: SpecKind, id: string, how: Freeze): Promise<SpecRevision>
@@ -77,9 +82,9 @@ export function createRevisions(platform: Platform, store: FactoryStore): Revisi
       const last = await latestRow(tx, accountId, id)
       if (last && last.mark === mark && samePins(last.requirements, requirements)) return view(last)
       const { rows } = await tx.query<Row>(
-        `insert into factory_revisions (account_id, object_id, n, kind, project, key, title, body, criteria, requirements, mark, cause, by, at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $1, $13) returning ${COLUMNS}`,
-        [accountId, id, (last?.n ?? 0) + 1, kind, draft.data.project, draft.data.key, title.data, JSON.stringify(body.data), JSON.stringify(criteria), JSON.stringify(requirements), mark, how.cause, clock.now()],
+        `insert into factory_revisions (account_id, object_id, n, kind, project, key, title, body, criteria, requirements, mark, cause, by, agent, text_by, at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) returning ${COLUMNS}`,
+        [accountId, id, (last?.n ?? 0) + 1, kind, draft.data.project, draft.data.key, title.data, JSON.stringify(body.data), JSON.stringify(criteria), JSON.stringify(requirements), mark, how.cause, how.by ?? accountId, storedJson(how.agent), storedJson(draft.data.textBy), clock.now()],
       )
       const row = rows[0]
       if (!row) throw new Error('A revision was not written.')
