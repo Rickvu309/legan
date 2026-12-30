@@ -136,7 +136,7 @@ export const ReadOrder: Story = {
     await waitFor(() => expect(current().outOfScope).toMatch(/Refunds\.$/))
     await expect(canvas.getByText('BP-1, revision 2')).toBeVisible()
     await userEvent.click(canvas.getByText('REQ-1, revision 2'))
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Revisions of REQ-1' })).toBeVisible())
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'History for REQ-1' })).toBeVisible())
     await expect(await screen.findByRole('heading', { name: 'Remind clients before an invoice is due' })).toBeInTheDocument()
   },
 }

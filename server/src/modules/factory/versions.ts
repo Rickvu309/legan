@@ -82,7 +82,7 @@ export function savedVersions(factory: Pick<Factory, 'platform' | 'revisions'>, 
 
 const number = z.number().int().positive().max(2_147_483_647)
 const restoreFields = { requestId, mark: z.string().min(1).max(64) }
-const restoreBody = z.union([z.strictObject({ ...restoreFields, version: number }), z.strictObject({ ...restoreFields, revision: number })])
+const restoreBody = z.union([z.strictObject({ ...restoreFields, version: number, versionMark: restoreFields.mark }), z.strictObject({ ...restoreFields, revision: number })])
 
 const restorable = z.object({ title: title.optional(), body: bodySchema, criteria: criteriaSchema })
 
@@ -98,7 +98,7 @@ async function one(q: Queryable, accountId: AccountId, id: string, n: number): P
 
 export function createVersions(factory: Factory): Lane {
   const { platform, requireAccount, records, store, revisions } = factory
-  const restore = async (tx: Tx, accountId: AccountId, id: string, mark: string, from: SpecTextPlace): Promise<SpecRestored> => {
+  const restore = async (tx: Tx, accountId: AccountId, id: string, mark: string, from: { version: number; versionMark: string } | { revision: number }): Promise<SpecRestored> => {
     await records.mutate(accountId, ORIGIN, [], { tx })
     const requirement = await store.read(accountId, 'requirements', id, tx)
     const collection = requirement ? 'requirements' : 'blueprints'
@@ -107,6 +107,9 @@ export function createVersions(factory: Factory): Lane {
     if (spec.data.archivedAt) throw new HttpError(409, 'spec_archived', `${spec.data.key} is archived. Restore it first.`)
     const chosen = 'version' in from ? await one(tx, accountId, id, from.version) : await revisions.one(accountId, id, from.revision, tx)
     if (!chosen) throw notFound()
+    if ('version' in from && chosen.mark !== from.versionMark) {
+      throw new HttpError(409, 'spec_changed', 'This version changed since you opened it. Read it again, then restore.')
+    }
     const before = versionTextOf(spec.data)
     const restoredTitle = chosen.title.trim() ? chosen.title : undefined
     const after = { title: restoredTitle ?? before.title, body: chosen.body, criteria: requirement ? chosen.criteria : [] }
@@ -115,7 +118,7 @@ export function createVersions(factory: Factory): Lane {
     if (!checked.success) throw new HttpError(422, 'invalid_spec_text', `This earlier text no longer fits today’s rules. ${checked.error.issues[0]?.message ?? ''}`.trim())
     await store.patch(tx, accountId, collection, id, { title: after.title, body: after.body, ...(requirement && { criteria: after.criteria }), updatedAt: platform.clock.now().toISOString() })
     const version = await writeVersions(factory, tx, accountId, {
-      id, kind: requirement ? 'requirement' : 'blueprint', before, after, reason: 'restore', by: accountId, session: null, restoredFrom: from, revision: spec.data.revision ?? null,
+      id, kind: requirement ? 'requirement' : 'blueprint', before, after, reason: 'restore', by: accountId, session: null, restoredFrom: 'version' in from ? { version: from.version } : { revision: from.revision }, revision: spec.data.revision ?? null,
     })
     return { status: 'restored', version }
   }
@@ -154,8 +157,7 @@ export function createVersions(factory: Factory): Lane {
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const input = restoreBody.parse(await c.req.json())
-        const from = 'version' in input ? { version: input.version } : { revision: input.revision }
-        const restored = await store.once(accountId, `spec-restore:${id}:${input.requestId}`, tx => restore(tx, accountId, id, input.mark, from))
+        const restored = await store.once(accountId, `spec-restore:${id}:${input.requestId}`, tx => restore(tx, accountId, id, input.mark, input))
         return c.json({ restored })
       })
     },
