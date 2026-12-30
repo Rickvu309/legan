@@ -5,7 +5,7 @@ import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMe
 import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
-import { createHandover, onward } from './handover.ts'
+import { createHandover, onward, startCountAgain } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
 import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
@@ -429,6 +429,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
+    startCountAgain(c)
     if (c.req.header('x-legan-page-session') !== 'open') return c.json(sessionBody(account))
     const isOpen = await openAgents({ workspace: row.id, person: row.id })
     return c.json({ ...sessionBody(account), openAgents: AGENT_IDS.filter(isOpen), ...(typeof rule === 'object' && { signIn: pageSession(made, hash) }) })

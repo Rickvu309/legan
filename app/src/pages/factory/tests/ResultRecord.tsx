@@ -71,7 +71,7 @@ export function ResultRecord({ run, testCase, result, toConfirm, again, waiting 
   return (
     <div className="tst-record">
       <div className="tst-main tst-single">
-        <h1 className="tst-title">{testCase.title}</h1>
+        <h1 className="tst-title type-title">{testCase.title}</h1>
         {requirement && <Proves requirement={requirement} criterion={criterion} />}
         {other && <Proves requirement={other} criterion={criterionText(other.criteria, second!.criterion)} />}
         {again && <Callout size="sm" icon="tstAgain" title="Ready to test again"><p>The fix is merged. This result stays failed until someone tests it.</p></Callout>}

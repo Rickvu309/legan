@@ -150,3 +150,13 @@ export const SidebarAddTeamOnTouch: Story = {
     }
   },
 }
+
+export const MissingInviteEmail: Story = {
+  ...page('/members?invite=1'),
+  name: 'Invite people, missing email',
+  play: async () => {
+    const dialog = within(await screen.findByRole('dialog', { name: 'Invite people' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Send invitation' }))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('Add an email to invite')
+  },
+}

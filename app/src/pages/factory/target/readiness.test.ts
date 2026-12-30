@@ -252,7 +252,7 @@ test('a removed computer offers Choose another in the readiness list', () => {
 
 test('with no account, Open Computers never leads to the page of a computer that was removed', () => {
   const fix = (machine: string | null) => read({ facts: { accounts: [] }, choice: { machine, account: null, model: null } }).rows.find(one => one.id === 'account')?.fix
-  for (const [machine, opens] of [['gone', null], [null, null], ['m1', 'm1']] as const) assert.deepEqual(fix(machine), { verb: 'Open Computers', does: 'open_computers', machine: opens, at: undefined }, String(machine))
+  for (const [machine, opens] of [['gone', null], [null, null], ['m1', 'm1']] as const) assert.deepEqual(fix(machine), { verb: 'Open Computers', does: 'open_computers', machine: opens, at: opens ? 'account' : undefined }, String(machine))
 })
 
 test('a Grok Build account can’t build yet, whatever its sign-in says, and the other agents’ accounts stay good', () => {

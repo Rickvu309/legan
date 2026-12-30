@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import type { Person } from '../../../../shared/index.ts'
 
 const meta = {
@@ -181,11 +181,67 @@ export const IssueLongReplyHeadAt320: Story = {
     const when = [...head.children].at(-1)!
     await waitFor(() => {
       oneRow(head, [head.querySelector('.avatar')!, name, when], 'the reply')
+      expect(head.querySelector('.avatar')!.closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(name.closest('[aria-hidden="true"]')).toBeNull()
       expect(box(when).right, 'the reply time ends inside the card').toBeLessThanOrEqual(box(card).right + .5)
       expect(isCut(when), 'the reply time shows whole').toBe(false)
       expect(isCut(name), 'the long name is cut').toBe(true)
       expect(getComputedStyle(name).textOverflow).toBe('ellipsis')
     })
     await namesItself(doc, name)
+  },
+}
+
+let looks = 0
+
+const withComments = (count: number) => update(s => ({
+  activity: {
+    ...s.activity,
+    'ADV-1': Array.from({ length: count }, (_, i) => ({ id: `mc-${i}`, kind: 'comment', who: 'mv', text: `Đã đối chiếu số liệu lần ${i + 1}.`, time: 'Jan 6' })),
+  },
+}))
+
+const countedIssues = () => {
+  update(s => ({
+    issues: s.issues.map(issue => {
+      const { id } = issue
+      return Object.defineProperty({ ...issue }, 'id', { enumerable: true, configurable: true, get: () => { looks++; return id } })
+    }),
+  }))
+  withComments(1)
+}
+
+const cards = (count: number) => waitFor(() => expect(document.querySelectorAll('.actfeed-card .cm-body')).toHaveLength(count), { timeout: 5000 })
+
+const settled = () => new Promise<void>(done => { requestAnimationFrame(() => { setTimeout(done, 100) }) })
+
+async function letter() {
+  const field = document.querySelector<HTMLTextAreaElement>('.composer.comment textarea')!
+  const value = `${field.value}a`
+  looks = 0
+  fireEvent.change(field, { target: { value } })
+  const during = looks
+  await expect(getState().composerDrafts['comment:ADV-1'], 'the letter is kept').toBe(value)
+  await settled()
+  return during
+}
+
+async function secondLetter(count: number) {
+  withComments(count)
+  await cards(count)
+  await settled()
+  await letter()
+  return letter()
+}
+
+export const IssueManyComments: Story = {
+  ...page('/issue/ADV-1', { setup: countedIssues }),
+  name: 'One letter in a comment looks through the issues as often with 100 comments as with one',
+  play: async () => {
+    await cards(1)
+    const one = await secondLetter(1)
+    const many = await secondLetter(100)
+    await expect(one, 'the page does look at the issues').toBeGreaterThan(0)
+    await expect(many, 'issues looked at with 100 comments').toBe(one)
   },
 }

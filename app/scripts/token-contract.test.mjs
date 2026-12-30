@@ -116,6 +116,10 @@ test('line numbers, carets, step marks and hints are read in both themes, faded 
   const channels = hex => hex.slice(1).match(/../g).map(part => parseInt(part, 16))
   const over = (front, back, share) => '#' + channels(front).map((c, i) => Math.round(c * share + channels(back)[i] * (1 - share)).toString(16).padStart(2, '0')).join('')
   const marks = [
+    ['pages/issue/issue.css', '.ni-title.error::placeholder', ['--panel', '--raised'], 4.5],
+    ['pages/issue/issue.css', '.ev-delivery.is-not_sent', ['--panel', '--raised'], 4.5],
+    ['pages/issue/issue.css', '.ev-delivery.is-part, .ev-delivery.is-unknown', ['--panel', '--raised'], 4.5],
+    ['pages/org/org.css', '.operr', ['--panel', '--raised'], 4.5],
     ['design-system/components/data-display/CodeBlock/CodeBlock.css', '.cblock-num', ['--panel', '--raised'], 4.5],
     ['pages/workspace/home/HomePage.css', '.home-caret', ['--panel', '--raised'], 3],
     ['design-system/layout/WorkSession/WorkSession.css', '.wsess-caret-btn', ['--shell', '--panel'], 3],
@@ -146,4 +150,29 @@ test('line numbers, carets, step marks and hints are read in both themes, faded 
     }
   }
   assert.deepEqual(faint, [])
+})
+
+test('Factory review reasons wrap inside the card', () => {
+  const review = readFileSync(new URL('../src/pages/factory/review/review.css', import.meta.url), 'utf8')
+  const reason = review.match(/\.fac-rv-extra\.is-card (?:p > )?span \{([^}]+)\}/)[1]
+  assert.match(reason, /overflow-wrap: anywhere;/)
+  assert.doesNotMatch(reason, /nowrap|ellipsis|(?:^|\s)height:/)
+})
+
+test('Factory phase names keep a full button target for mouse and touch', () => {
+  const settings = readFileSync(new URL('../src/pages/factory/settings/settings.css', import.meta.url), 'utf8')
+  assert.match(settings, /\.btn\.fac-set-name \{[^}]*min-width: var\(--control-md\)/)
+  assert.match(settings, /@media \(pointer: coarse\) \{[^@]*\.btn\.fac-set-name \{[^}]*min-width: var\(--control-touch\)/)
+})
+
+test('Factory test cases, runs and results share the record title typography', () => {
+  const read = path => readFileSync(new URL('../src/pages/factory/' + path, import.meta.url), 'utf8')
+  const titleField = read('kit/RecordPage.tsx').match(/<Textarea [^>]+aria-label=\{label\}/)[0]
+  const missing = ['CaseRecord', 'RunPage', 'ResultRecord'].filter(name => {
+    const [, tag, classes] = read('tests/' + name + '.tsx').match(/<(Title|h1) className="([^"]*\btst-title\b[^"]*)"/)
+    return !classes.split(' ').includes('type-title') && !(tag === 'Title' && titleField.includes('type-title'))
+  })
+  assert.deepEqual(missing, [])
+  const layout = read('tests/tests.css').match(/\.tst-title \{([^}]+)\}/)[1]
+  assert.doesNotMatch(layout, /font(?:-[\w-]+)?:|letter-spacing:/)
 })

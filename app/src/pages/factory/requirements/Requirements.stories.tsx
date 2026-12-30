@@ -254,6 +254,27 @@ export const FactoryRequirementNotFound: Story = {
   },
 }
 
+export const FactoryRequirementLeftText: Story = {
+  ...page('/requirement/REQ-99', {
+    now,
+    setup: () => {
+      const before = [{ id: 'b1', type: 'p', text: 'A line somebody else wrote.' }]
+      const mine = { title: 'Remind clients twice', body: [...before, { id: 'b2', type: 'p', text: 'The second reminder goes out a week later.' }] }
+      update(s => ({ composerDrafts: { ...s.composerDrafts, 'factory:edit:requirements:gone': JSON.stringify({ mine, base: { title: 'Remind clients', body: before }, key: 'REQ-99' }) } }))
+    },
+  }),
+  name: 'Requirement, it can’t be opened and your text is still here',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('The second reminder goes out a week later.')).toBeVisible()
+    await expect(canvas.queryByText('A line somebody else wrote.')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Delete text' }))
+    await expect(await canvas.findByText('Requirement not found')).toBeVisible()
+    await userEvent.click(await inToast().findByRole('button', { name: 'Undo' }))
+    await expect(await canvas.findByText('Remind clients twice')).toBeVisible()
+  },
+}
+
 export const FactoryRequirementHistory: Story = {
   ...page('/requirement/REQ-1', { now }),
   name: 'Requirement, its history says what each revision changed',

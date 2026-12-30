@@ -1628,7 +1628,7 @@ export const IssueLongSubIssue: Story = { ...page('/issue/ADV-1', { setup: withL
 const subSpacing = (doc: Document) => {
   const row = [...doc.querySelectorAll('.iss-sub')].find(el => el.textContent.includes(LONG_SUB.slice(0, 20)))!
   const title = row.querySelector('.iss-sub-title')!
-  const avatar = title.nextElementSibling!
+  const avatar = row.lastElementChild!
   return { status: Math.round(box(title).left - box(row.querySelector('.iss-sub-st')!).right), avatar: box(avatar).left - box(title).right, cut: title.scrollWidth > title.clientWidth }
 }
 
@@ -2177,5 +2177,142 @@ export const IssueCommentDeleteAsks: Story = {
   play: async ({ canvasElement }) => {
     const { dialog } = await asksToDelete(canvasElement)
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  },
+}
+
+export const SubIssueTip: Story = {
+  ...page('/issue/ADV-1', { setup: withLongSub }),
+  name: 'A cut sub-issue title is shown in full in a tooltip, by pointer and by keyboard',
+  play: async ({ canvasElement }) => {
+    const title = await within(canvasElement).findByRole('link', { name: LONG_SUB })
+    await expect(title.scrollWidth, 'the title is cut').toBeGreaterThan(title.clientWidth)
+    await userEvent.hover(title)
+    await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_SUB)
+    await userEvent.unhover(title)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    title.focus()
+    await userEvent.tab({ shift: true })
+    await userEvent.tab()
+    await expect(title).toHaveFocus()
+    await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_SUB)
+  },
+}
+
+export const SubIssueAssigneeName: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'The assignee of a sub-issue is read by name',
+  play: async ({ canvasElement }) => {
+    const title = await within(canvasElement).findByRole('link', { name: 'Confirm the 248 recipients' })
+    await expect(within(title.closest<HTMLElement>('.iss-sub')!).getByRole('img', { name: 'Assignee: Lan Nguyễn' })).toBeVisible()
+  },
+}
+
+export const IssueWatcherNames: Story = {
+  ...page('/issue/ADV-1', { setup: () => update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, assignee: 'ln', creator: 'hp' } : i) })) }),
+  name: 'The people who follow an issue are read by name',
+  play: async ({ canvasElement }) => {
+    const activity = await within(canvasElement).findByRole('region', { name: 'Activity' })
+    await expect(within(activity).getByRole('img', { name: /Lan Nguyễn, / })).toBeVisible()
+  },
+}
+
+const FILE = 'Signed scan.pdf'
+
+export const CommentWithFileOnly: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'A comment and a reply can be a file without text',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const send = await c.findByRole('button', { name: 'Comment' })
+    await expect(send, 'an empty comment is not sent').toBeDisabled()
+    await userEvent.upload(c.getByLabelText('Attach files to the comment'), new File(['Signed'], FILE, { type: 'application/pdf' }))
+    await waitFor(() => expect(send, 'a file is enough').toBeEnabled())
+    await userEvent.click(send)
+    const sent = await waitFor(() => {
+      const card = c.getAllByRole('article').find(el => el.textContent.includes(FILE))
+      expect(card, 'the comment is in the activity').toBeTruthy()
+      return within(card!)
+    })
+    await waitFor(() => expect(send, 'the field is empty again').toBeDisabled())
+    await userEvent.click(sent.getByRole('button', { name: 'Comment options' }))
+    await screen.findByRole('menuitem', { name: 'New issue from comment…' })
+    await expect(screen.queryByRole('menuitem', { name: 'Copy text' }), 'without text there is nothing to copy').toBeNull()
+    await userEvent.keyboard('{Escape}')
+    const reply = sent.getByRole('button', { name: 'Reply' })
+    await expect(reply, 'an empty reply is not sent').toBeDisabled()
+    await userEvent.upload(sent.getByLabelText('Attach files to the reply'), new File(['Signed'], 'Second scan.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(reply, 'a file is enough for a reply').toBeEnabled())
+  },
+}
+
+const withMyComment = () => update(s => ({
+  activity: { ...s.activity, 'ADV-1': [...(s.activity['ADV-1'] ?? []), { id: 'mine-1', kind: 'comment', who: 'mv', text: 'Bản nháp đã xong.', time: 'Jan 13' }] },
+}))
+
+export const CommentEditFocus: Story = {
+  ...page('/issue/ADV-1', { setup: withMyComment }),
+  name: 'After Enter or Escape in an edited comment the focus is on the options of that comment',
+  play: async ({ canvasElement }) => {
+    const card = (await within(canvasElement).findByText('Bản nháp đã xong.')).closest<HTMLElement>('.actfeed-card')!
+    const comment = within(card)
+    const options = comment.getByRole('button', { name: 'Comment options' })
+    const edit = async () => {
+      await userEvent.click(options)
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit…' }))
+      return comment.findByRole('textbox', { name: 'Edit comment' })
+    }
+    await userEvent.type(await edit(), ' Xin xem lại.{Enter}')
+    await expect(await comment.findByText('Bản nháp đã xong. Xin xem lại.')).toBeInTheDocument()
+    await waitFor(() => expect(options, 'after Enter').toHaveFocus())
+    await userEvent.type(await edit(), ' Bỏ.{Escape}')
+    await expect(await comment.findByText('Bản nháp đã xong. Xin xem lại.'), 'Escape drops the change').toBeInTheDocument()
+    await waitFor(() => expect(options, 'after Escape').toHaveFocus())
+  },
+}
+
+export const ReactionButtonExpanded: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Add reaction says whether its reactions are open',
+  play: async ({ canvasElement }) => {
+    const [trigger] = await within(canvasElement).findAllByRole('button', { name: 'Add reaction' })
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(trigger!)
+    await screen.findByRole('dialog', { name: 'Add reaction' })
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  },
+}
+
+export const ReactionHeldEnter: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Enter held down on Add reaction acts once',
+  play: async ({ canvasElement }) => {
+    const [trigger] = await within(canvasElement).findAllByRole('button', { name: 'Add reaction' })
+    const acts = (el: Element, repeat: boolean) => fireEvent.keyDown(el, { key: 'Enter', repeat })
+    await expect(await acts(trigger!, false), 'the first Enter acts').toBe(true)
+    await expect(await acts(trigger!, true), 'a repeated Enter on the button does nothing').toBe(false)
+    await userEvent.click(trigger!)
+    const thumb = within(await screen.findByRole('dialog', { name: 'Add reaction' })).getByRole('button', { name: 'React with 👍' })
+    await expect(await acts(thumb, false), 'the first Enter picks').toBe(true)
+    await expect(await acts(thumb, true), 'a repeated Enter on a reaction does nothing').toBe(false)
+  },
+}
+
+const NAMES = 'pages--issue-worst-names'
+
+export const FileChipCorners: Story = {
+  ...inFrame(NAMES, 320, 'Long file names at 320px'),
+  name: 'At 320px the words of a long file name stay inside the round corners of its chip',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, NAMES, (found: Document) => !!found.querySelector('.cm-files .ni-file') && !!found.querySelector('.ev-files .ni-file'))
+    await doc.fonts.ready
+    for (const chip of doc.querySelectorAll('.cm-files .ni-file, .ev-files .ni-file')) {
+      const { width, height } = chip.getBoundingClientRect()
+      const style = win.getComputedStyle(chip)
+      const radius = Math.min(parseFloat(style.borderTopRightRadius), width / 2, height / 2)
+      const down = parseFloat(style.fontSize) / 3
+      const corner = radius - Math.sqrt(radius ** 2 - (radius - down) ** 2)
+      await expect(height, 'the name takes more than one line').toBeGreaterThan(30)
+      await expect(corner, 'the corner ends before the words start').toBeLessThanOrEqual(parseFloat(style.paddingRight) + .5)
+    }
   },
 }

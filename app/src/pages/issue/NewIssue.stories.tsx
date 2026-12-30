@@ -637,3 +637,13 @@ export const NewIssueChatNoComputer: Story = {
     await expect(await dialog.findByRole('textbox', { name: FIELD.Chat })).toHaveValue(ASKED)
   },
 }
+
+export const MissingIssueTitle: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, missing title',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveClass('error')
+  },
+}

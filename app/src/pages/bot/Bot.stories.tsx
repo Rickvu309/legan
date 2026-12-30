@@ -747,6 +747,28 @@ const correcting = async (canvasElement: HTMLElement, text: string) => {
   return pane
 }
 
+export const UnfinishedCorrection: Story = {
+  ...show(remembering()),
+  name: 'An unfinished correction is still there when Bot settings reopen',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(await pane.findByRole('button', { name: `Correct “${MIRA}”` }))
+    const field = pane.getByRole('textbox', { name: 'What to remember' })
+    const typed = 'Jo books the caterer on'
+    await userEvent.clear(field)
+    await userEvent.type(field, typed)
+    const settings = canvas.getByRole('complementary', { name: 'Bot settings' })
+    await userEvent.click(within(settings).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(field).not.toBeInTheDocument())
+    const reopened = within(await openSettings(canvasElement))
+    const correction = await reopened.findByRole('textbox', { name: 'What to remember' })
+    await expect(correction).toHaveValue(typed)
+    await expect(correction).not.toHaveFocus()
+    correction.scrollIntoView({ block: 'center' })
+  },
+}
+
 export const CorrectedFact: Story = {
   ...show(remembering()),
   play: async ({ canvasElement }) => {

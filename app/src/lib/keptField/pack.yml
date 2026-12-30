@@ -1,0 +1,8 @@
+metadata:
+  purpose: The text a person types in a field that saves when it is left, kept in this browser until then and brought back only over the value they started from.
+layer: platform
+public: [keptField.ts]
+dependencies:
+  - app/src/lib
+  - app/src/lib/remote
+max_public_names: 1
