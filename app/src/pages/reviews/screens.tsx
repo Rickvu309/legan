@@ -33,7 +33,7 @@ export const Sub = ({ children, light, big, loose }: { children: ReactNode; ligh
 function Gap({ h = 30 }: { h?: number }) { return <div style={{ height: h }} /> }
 
 function Addr({ name, address }: { name: string | undefined; address: string | undefined }) {
-  return <><span style={{ color: 'var(--heading)' }}>{name}</span><span className="addr">{mailAddress(address)}</span></>
+  return <><span style={{ color: 'var(--heading)' }}>{name}</span>{address && <span className="addr">{mailAddress(address)}</span>}</>
 }
 
 function toValue(r: Review) {
