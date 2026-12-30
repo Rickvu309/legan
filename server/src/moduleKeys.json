@@ -173,6 +173,9 @@
     "`workspace:web:${requestId}`": ["requestId"],
     "person === accountId ? `workspace:web:${requestId}` : `workspace:web-person:${replayKey(reader, requestId).key.slice(PERSON_KEYS.length)}`": ["requestId"]
   },
+  "workspace/invitations.ts": {
+    "'workspace:member:' + newId('mut', clock.now().getTime())": []
+  },
   "workspace/mutate.ts": {
     "`workspace:left:${newId('mut', clock.now().getTime())}`": [],
     "by.keyOf(m.mutationId)": ["mutationId"]
