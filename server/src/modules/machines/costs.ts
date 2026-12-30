@@ -8,5 +8,6 @@ const WITH_A_PLAN: ReadonlySet<string> = new Set(['oauth_token', ...AGENT_IDS.ma
 export function costsMoney({ own, custom, hub, hubRuns, guest }: SourcePlace, signIns: readonly SignInNow[]): boolean {
   if (custom) return custom.kind === 'key'
   if (guest || hub !== undefined) return !!guest || hubRuns !== 'local'
-  return !WITH_A_PLAN.has(signIns.find(signIn => holds(signIn, own))?.expects?.method ?? '')
+  const signIn = signIns.find(one => holds(one, own))
+  return !!signIn?.elsewhere || !WITH_A_PLAN.has(signIn?.expects?.method ?? '')
 }

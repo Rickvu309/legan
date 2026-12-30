@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentId, SourcePlace } from '../../../../shared/index.ts'
+import type { AgentId, DetectedAccount, SourcePlace } from '../../../../shared/index.ts'
 import { newId } from '../../platform/index.ts'
 import { signInAt } from '../machines/testing/hub.ts'
 import { ownedBy } from '../machines/testing/install.ts'
@@ -95,6 +95,37 @@ test('a plan signed in with a key of the company that sells the AI costs money t
   const s = await bench({ accounts: [signIn('codex'), signIn('claude', { method: 'api_key' })] })
   const main = await s.main({ pick: { agent: 'codex', chosen: true } })
   assert.equal((await s.refused(main.id, { pick: { agent: 'claude' } })).reason, 'costs')
+})
+
+const ELSEWHERE = { host: 'ai.example.net', custom: false }
+const SENT_ELSEWHERE: [string, 'claude' | 'codex', Partial<DetectedAccount>][] = [
+  ['a Claude account', 'claude', { address: ELSEWHERE }],
+  ['a token of Claude', 'claude', { method: 'oauth_token', fingerprint: null, address: { ...ELSEWHERE, custom: true } }],
+  ['a ChatGPT account', 'codex', { address: ELSEWHERE }],
+]
+for (const [name, agent, over] of SENT_ELSEWHERE) test(`${name} that sends its work to another address costs money`, async () => {
+  const other = agent === 'claude' ? 'codex' : 'claude'
+  const s = await bench({ accounts: [signIn(other), signIn(agent, over)] })
+  const main = await s.main({ pick: { agent: other, chosen: true } })
+  assert.equal((await s.refused(main.id, { pick: { agent } })).reason, 'costs')
+  if (over.method) return
+  await s.poll(s.desk, { accounts: [signIn(other), signIn(agent)] })
+  await s.started(main.id, { pick: { agent } })
+})
+
+test('a report that says less about an account counts what it says of the address, and otherwise what was known', async () => {
+  const s = await bench({ accounts: [signIn('codex'), signIn('claude')] })
+  const main = await s.main({ pick: { agent: 'codex', chosen: true } })
+  const reports = async (over: Partial<DetectedAccount>) => {
+    await s.poll(s.desk, { accounts: [signIn('codex'), signIn('claude', over)] })
+    const [now] = (await s.machines.signIns(s.platform.db, s.me)).filter(one => one.agent === 'claude')
+    return now?.elsewhere
+  }
+  assert.equal(await reports({ mark: null, address: ELSEWHERE }), ELSEWHERE.host)
+  assert.equal((await s.refused(main.id, { pick: { agent: 'claude' } })).reason, 'costs')
+  assert.equal(await reports({ address: ELSEWHERE }), ELSEWHERE.host)
+  assert.equal(await reports({ mark: null, address: undefined }), ELSEWHERE.host)
+  assert.equal(await reports({ mark: null }), null)
 })
 
 test('an account that Legan can’t read may cost money', async () => {
