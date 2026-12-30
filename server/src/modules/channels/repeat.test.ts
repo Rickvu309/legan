@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
-import { REPEAT_WINDOW_MS } from './process.ts'
-import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
+import { markRun } from '../runs/testing/chosen.ts'
+import { newestInChat, REPEAT_WINDOW_MS } from './process.ts'
+import { account, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const AGAIN = NEW.replace('<CAF1a2b3c4d5@', '<CAF1again@')
@@ -182,4 +183,88 @@ test('the same reply to two different tasks reaches each task and starts a run o
   const asked = await Promise.all(next.map(async r => s.runs.get(accountId, r.id).then(v => [v?.issueId, v?.message])))
   assert.deepEqual(asked.toSorted(), [['ISS-1', 'Yes, go ahead.'], ['ISS-2', 'Yes, go ahead.']])
   assert.equal(await runCount(s, accountId), 4)
+})
+
+for (const starter of ['owner', 'implicit owner', 'colleague alone', 'shared session']) {
+  for (const chat of [true, false]) test(`${chat ? 'chat placement keeps active work' : 'a repeated email reaches only the sender’s question'} (${starter})`, async t => {
+    const s = await setup(t)
+    const accountId = await signedIn(s)
+    const computer = await runner(s, accountId)
+    await computer.claim()
+    if (chat) {
+      await linkBot(s, accountId, an)
+      await drain(s)
+      await say(s, 'Check the dates', 9001)
+    } else {
+      await sendEmail(s, NEW)
+      while (await s.handle.processNext()) {}
+      await drain(s)
+    }
+    const [first] = await computer.claim()
+    assert.ok(first)
+    const mine = starter === 'owner' || starter === 'implicit owner'
+    if (starter === 'shared session') await computer.finish(first, 'Done.')
+    else await computer.ask(first, 'Which month?')
+    await drain(s)
+    const other = account()
+    if (starter === 'implicit owner') await markRun(s.platform.db, first.id, { startedBy: null })
+    if (starter === 'colleague alone') await markRun(s.platform.db, first.id, { startedBy: other })
+    s.platform.clock.advance(1000)
+    if (starter !== 'colleague alone') {
+      await s.runs.start(accountId, { sessionId: mine ? 'other' : first.sessionId, issueId: 'ISS-1', message: 'Check the dates' })
+      const [later] = await computer.claim()
+      assert.ok(later)
+      if (mine) await computer.finish(later, 'Done.')
+      else await computer.ask(later, 'Which month?')
+      await drain(s)
+      await markRun(s.platform.db, later.id, { startedBy: other })
+    }
+    if (chat) {
+      const newest = newestInChat(s.platform, s.records, s.runs)
+      assert.equal((await newest(accountId, 'telegram', an.id))?.working, true)
+    } else {
+      s.platform.mail.sent.length = 0
+      await sendEmail(s, AGAIN)
+      while (await s.handle.processNext()) {}
+      await drain(s)
+      assert.equal(s.platform.mail.sent.some(m => m.text.startsWith('You already sent this')), !mine)
+    }
+  })
+}
+
+for (const active of ['sender', 'colleague']) test(`a repeated retry waits for the active run of the ${active}`, async t => {
+  const s = await setup(t)
+  const accountId = await signedIn(s)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await linkBot(s, accountId, an)
+  await drain(s)
+  await say(s, 'Check the dates', 9010)
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.finish(first, 'Done.')
+  await drain(s)
+  const { rows } = await s.platform.db.query<{ id: string }>('select max(telegram_message_id) as id from channels_outbound where work_item_id = $1', ['ISS-1'])
+  const reply = async (id: number) => {
+    s.telegramCalls.length = 0
+    await postUpdate(s, privateMessage(an, { text: 'Try again', reply_to_message: { message_id: Number(rows[0]?.id) } }, id))
+    while (await s.handle.processNext()) {}
+    await drain(s)
+  }
+  s.platform.clock.advance(1000)
+  await reply(9011)
+  const [retry] = await computer.claim()
+  assert.ok(retry)
+  await s.platform.db.query("update channels_inbound set outcome = outcome || jsonb_build_object('again', $1::text) where kind = 'reply'", [first.id])
+  if (active === 'colleague') await computer.finish(retry, 'Done.')
+  s.platform.clock.advance(1000)
+  const later = await s.runs.start(accountId, { sessionId: 'other', issueId: 'ISS-1', message: 'Check the figures' })
+  if (active === 'sender') {
+    const [run] = await computer.claim([retry.id])
+    assert.ok(run)
+    await computer.finish(run, 'Done.')
+  }
+  await markRun(s.platform.db, later.id, { startedBy: account() })
+  await reply(9012)
+  assert.ok(s.telegramCalls.some(call => String(call.body['text']).startsWith('You already sent this')))
 })

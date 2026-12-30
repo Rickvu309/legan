@@ -75,10 +75,10 @@ const NAMES = '\n\nThe work it names:\n'
 for (const [what, more, shown, own, behind] of [
   ['nothing', null, undefined, true, []],
   ['an answer about own work', { text: 'VER-1 waits for your review.' }, ['your message', `VER-1 waits for your review.${NAMES}VER-1 | review | Memo: spring order`], true, ['VER-1']],
-  ['an answer that also came from someone else’s words', { text: 'MAIL-1 asks for more.', ownOnly: false }, ['your message', `MAIL-1 asks for more.${NAMES}MAIL-1 | review | Terms of a stranger`], false, ['MAIL-1']],
-  ['a card', { text: null, kind: 'card', subkind: 'mail', origin: 'outside', itemId: 'MAIL-1', content: { subject: 'SECRET', files: [] } }, ['work', 'MAIL-1 | review | Terms of a stranger'], false, ['MAIL-1']],
-  ['an answer with someone else’s words', { text: 'SECRET words', origin: 'outside', content: { files: [], items: ['MAIL-1', 'VER-1'] } }, ['your message', `${WORDS_OUT}\n1. MAIL-1 | review | Terms of a stranger\n2. VER-1 | review | Memo: spring order`], false, ['MAIL-1', 'VER-1']],
-  ['a forward', { text: 'SECRET forward', author: 'person', origin: 'outside' }, undefined, false, []],
+  ['an answer that also came from someone else’s words', { text: 'MAIL-1 asks for more.', ownOnly: false }, ['your message', `MAIL-1 asks for more.${NAMES}MAIL-1 | name left out`], false, ['MAIL-1']],
+  ['a card', { text: null, kind: 'card', subkind: 'mail', origin: 'outside', itemId: 'MAIL-1', content: { subject: 'SECRET', files: [] } }, ['work', 'MAIL-1 | a mail, name left out'], true, ['MAIL-1']],
+  ['an answer with someone else’s words', { text: 'SECRET words', origin: 'outside', content: { files: [], items: ['MAIL-1', 'VER-1'] } }, ['your message', `${WORDS_OUT}\n1. MAIL-1 | name left out\n2. VER-1 | review | Memo: spring order`], true, ['MAIL-1', 'VER-1']],
+  ['a forward', { text: 'SECRET forward', author: 'person', origin: 'outside' }, undefined, true, []],
 ] as const) test(`older than the last 100, ${what} counts with a reply to it as any earlier message does`, async t => {
   const c = await replying(t)
   await c.item('VER-1', 'Memo: spring order')
@@ -87,7 +87,7 @@ for (const [what, more, shown, own, behind] of [
   await c.talk(150)
   c.at(10_000)
   const turn = await c.turn('Make it shorter', to)
-  assert.doesNotMatch(turn.prompt, /SECRET/)
+  assert.doesNotMatch(turn.prompt, /SECRET|Terms of a stranger/)
   assert.deepEqual({ shown: /is a reply to:\n<<<MATERIAL \S+ ([^,]*), [^\n]*\n([^]*?)\n<<<END/.exec(turn.now)?.slice(1), own: turn.ownOnly, behind: turn.behind }, { shown, own, behind })
   assert.equal(turn.now.includes(LEFT_OUT), what === 'a forward')
   assert.equal(/does nothing but agree to one of your messages whose words are left out/.test(turn.now), what === 'an answer with someone else’s words')
@@ -108,8 +108,8 @@ for (const old of [false, true]) for (const [what, more] of [
   if (old) await c.talk(150)
   c.at(1000)
   const turn = await c.turn('Make it shorter', to)
-  assert.doesNotMatch(turn.prompt, /Salary|SHUT-1|pay-1/)
-  if (what === 'a list that names it') assert.match(turn.now, under(turn.message, 'your message', `${WORDS_OUT}\n1\\. OPEN-1 \\| review \\| Lease`))
+  assert.doesNotMatch(turn.prompt, /Salary|SHUT-1|pay-1|Lease/)
+  if (what === 'a list that names it') assert.match(turn.now, under(turn.message, 'your message', `${WORDS_OUT}\n1\\. OPEN-1 \\| name left out`))
   else assert.ok(turn.now.includes(`Message ${turn.message} ${LEFT_OUT}`))
   assert.deepEqual(turn.behind, what === 'a list that names it' ? ['OPEN-1'] : [])
 })
@@ -213,12 +213,14 @@ test('with reading turned off, a reply shows the answer and no document', async 
   assert.doesNotMatch(turn.prompt, /doc-1/)
 })
 
-test('a document title from someone else counts as their words, and own titles do not', async t => {
-  for (const [outside, own] of [[true, false], [false, true]] as const) {
+test('a document title from someone else is left out beside own work, and an own title stays', async t => {
+  for (const outside of [true, false]) {
     const c = await replying(t)
     await c.item('VER-1', 'Spring order', { status: 'done' })
     await doc(c, 'doc-1', ORDER, { issue: 'VER-1', createdBy: c.accountId, ...(outside && { outside }) })
-    assert.equal((await c.turn('Make it shorter', await c.say('VER-1 is finished.'))).ownOnly, own)
+    const turn = await c.turn('Make it shorter', await c.say('VER-1 is finished.'))
+    assert.match(turn.now, /doc-1/)
+    assert.deepEqual([turn.prompt.includes(ORDER), turn.ownOnly], [!outside, true])
   }
 })
 

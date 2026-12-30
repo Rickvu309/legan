@@ -12,6 +12,7 @@ dependencies:
   - server/src/modules/machines#runtime
   - server/src/modules/machines#testing
   - server/src/modules/runs
+  - server/src/modules/runs#testing
   - server/src/modules/factory
   - server/src/modules/needs
   - shared

@@ -53,8 +53,8 @@ async function noted(t: TestContext) {
   await c.write('A mail about blue elephants', { origin: 'outside' })
   c.at(6000)
   const first = await turn('What does it say?')
-  assert.equal(first.ownOnly, false)
   await first.reply(STRANGE)
+  await c.db.query("update bot_entries set own_only = false where author = 'legan' and text = $1", [STRANGE])
   const { rows } = await c.db.query<{ id: string; own_only: boolean }>("select id, own_only from bot_entries where author = 'legan' and text = $1", [STRANGE])
   assert.equal(rows[0]?.own_only, false)
   return { ...c, claim, turn, ask, agree, item, card, strange: rows[0]?.id ?? '' }
@@ -89,6 +89,30 @@ for (const [what, before] of [
   assert.match(yes.told, GOES)
 })
 
+for (const [what, before] of [
+  ['work of someone else under “Now”', async c => {
+    await c.item('ISS-1', 'Letter of a stranger')
+    c.at(7 * HOUR)
+    c.work.needs = [{ id: 'due:ISS-1', reason: 'due', title: 'Letter of a stranger', key: 'ISS-1', step: 'Finish it', issue: 'ISS-1' }]
+  }],
+  ['a card of someone else’s work that came during the pause', async c => {
+    await c.item('ISS-1', 'Letter of a stranger')
+    c.at(4 * HOUR)
+    await c.card('ISS-1')
+    c.at(4 * HOUR)
+  }],
+] satisfies [string, (c: Setup) => Promise<unknown>][]) test(`after a pause a plain yes takes the new proposal beside ${what}, whose name is left out`, async t => {
+  const c = await noted(t)
+  await before(c)
+  const one = await c.ask()
+  const yes = await c.agree()
+  for (const { prompt } of [one, yes]) {
+    assert.match(prompt, /ISS-1[^\n]*name left out/)
+    assert.doesNotMatch(prompt, /stranger|elephant/)
+  }
+  assert.match(yes.told, GOES)
+})
+
 test('a question that is only the person’s own takes a plain yes after a pause', async t => {
   const c = await noted(t)
   c.at(7 * HOUR)
@@ -116,17 +140,6 @@ for (const [what, before, look] of [
     await reply.reply('It is a mail.')
   }],
   ['when Legan finds a noted line by searching after a pause', async c => c.at(7 * HOUR), async one => assert.match(await one.use('find_messages', { words: 'elephants' }), /elephants/)],
-  ['with work of someone else under “Now” after a pause', async c => {
-    await c.item('ISS-1', 'Letter')
-    c.at(7 * HOUR)
-    c.work.needs = [{ id: 'due:ISS-1', reason: 'due', title: 'Letter', key: 'ISS-1', step: 'Finish it', issue: 'ISS-1' }]
-  }],
-  ['with a card of someone else’s work that came during the pause', async c => {
-    await c.item('ISS-1', 'Letter of a stranger')
-    c.at(4 * HOUR)
-    await c.card('ISS-1')
-    c.at(4 * HOUR)
-  }],
   ['when the pause can’t be seen in the last hundred lines', async c => {
     const one = await c.turn('And what else?')
     for (let n = 0; n < 100; n++) await c.handle.record(c.db, c.accountId, { key: `line:${n}`, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: 'Fine.', content: { files: [], behind: [] }, ownOnly: true, at: c.platform.clock.now() })
@@ -184,11 +197,10 @@ test('nothing is left out for a yes to a question from before the pause, also wh
 
 test('nothing is left out when a message that is carried in stands above the last hundred lines', async t => {
   const c = await noted(t)
-  await c.item('ISS-1', 'Letter of a stranger')
   const { id: carried } = await c.ask()
   const line = (key: string, more: object) => c.handle.record(c.db, c.accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: 'Fine.', content: { files: [], behind: [] }, at: c.platform.clock.now(), ...more })
   for (let n = 0; n < 100; n++) await line(`line:${n}`, { ownOnly: true })
-  await c.card('ISS-1')
+  await line('noted', { ownOnly: false, text: 'Letter of a stranger' })
   c.at(1000)
   await line('own', { author: 'person', origin: 'own', text: 'Wait.' })
   c.at(7 * HOUR)
