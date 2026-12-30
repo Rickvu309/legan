@@ -2,7 +2,8 @@ layer: server-platform
 dependencies: []
 public:
   runtime: [index.ts, whole.ts]
+  embedded: [testing/postgres.ts]
   testing: [testing/index.ts]
 enforce_public_types: true
-max_public_names: 63
+max_public_names: 65
 owns_tables: [platform_outbox, platform_migrations]

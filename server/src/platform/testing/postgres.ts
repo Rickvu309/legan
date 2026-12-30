@@ -7,7 +7,7 @@ export const temporaryPostgresFlags = [
   '-c', 'full_page_writes=off',
 ]
 
-export async function startEmbeddedPostgres(work: string, port: number, { persistent = false } = {}) {
+export async function startEmbeddedPostgres(work: string, port: number, { persistent = false }: { persistent?: boolean } = {}): Promise<{ url: string, port: number, stop: () => Promise<void> }> {
   const { default: EmbeddedPostgres } = await import('embedded-postgres')
   const databaseDir = persistent ? join(work, 'pg') : mkdtempSync(join(work, 'pg-'))
   const postgresFlags = persistent ? [] : temporaryPostgresFlags

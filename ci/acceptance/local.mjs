@@ -5,7 +5,7 @@ import { createWriteStream, mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { join, resolve } from 'node:path'
-import { startEmbeddedPostgres } from '../../server/scripts/postgres.ts'
+import { startEmbeddedPostgres } from '../../server/src/platform/testing/postgres.ts'
 import { readCalls } from '../verify/core/call-log.mjs'
 
 const root = resolve(import.meta.dirname, '../..')

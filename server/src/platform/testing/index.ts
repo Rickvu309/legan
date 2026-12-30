@@ -19,7 +19,7 @@ import { migrate } from '../migrate.ts'
 import type { Env, Module, Platform } from '../module.ts'
 import { createOutbox } from '../outbox.ts'
 import { recordLocks, type LockKind, type LocksTaken } from './locks.ts'
-import { temporaryPostgresFlags } from '../../../scripts/postgres.ts'
+import { temporaryPostgresFlags } from './postgres.ts'
 import { assertOneAtATime, watchTransactions } from './sideBySide.ts'
 
 export type { LockKind, LocksTaken } from './locks.ts'

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Client } from 'pg'
-import { startEmbeddedPostgres } from '../../../scripts/postgres.ts'
+import { startEmbeddedPostgres } from './postgres.ts'
 
 async function freePort() {
   const probe = createServer().listen(0, '127.0.0.1')

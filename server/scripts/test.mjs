@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
-import { temporaryPostgresFlags } from './postgres.ts'
+import { temporaryPostgresFlags } from '../src/platform/testing/postgres.ts'
 import { checkDeckEngine } from './deck-engine.mjs'
 import { filesOf } from './parts.mjs'
 
