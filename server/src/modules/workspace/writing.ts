@@ -1,0 +1,148 @@
+import type { Clock, Tx } from '../../platform/index.ts'
+import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
+import type { IdentityHandle } from '../identity/index.ts'
+import { documentWritesIn } from './documentWrites.ts'
+import { checkBatch, refused } from './grammar.ts'
+import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, WorkspaceRecord } from './index.ts'
+import { applyMutations, lockAccount } from './mutate.ts'
+import { PEOPLE_COLLECTION } from './members.ts'
+import { readsFor } from './policy.ts'
+import { FEED, isRuled, placeWritesIn, PROJECTS, TEAMS, VIEWS } from './placeWrites.ts'
+import { readLastData } from './read.ts'
+import { soleOwner } from './reading.ts'
+import { replayKey } from './replay.ts'
+import { gateIn } from './visible.ts'
+import { ISSUES_COLLECTION } from './work.ts'
+
+type People = Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'advanceReaders'>
+type Row = Pick<WorkspaceRecord, 'data' | 'rev' | 'deleted'>
+
+const DOCUMENTS = 'documents'
+const READ_FROM: Readonly<Record<string, readonly string[]>> = {
+  [DOCUMENTS]: [TEAMS, PROJECTS, PEOPLE_COLLECTION, ISSUES_COLLECTION],
+  [TEAMS]: [PROJECTS, ISSUES_COLLECTION],
+  [PROJECTS]: [TEAMS, ISSUES_COLLECTION],
+  ...Object.fromEntries([...VIEWS, FEED].map(view => [view, [TEAMS, PROJECTS]])),
+}
+const MADE_FROM: Readonly<Record<string, readonly string[]>> = { [TEAMS]: [DOCUMENTS, ...VIEWS], [PROJECTS]: [DOCUMENTS] }
+const OWNERS: readonly unknown[] = ['owner', 'workspace', 'place', 'projectFiles']
+const OF_THE_REQUEST: readonly RefusalReason[] = ['invalid_mutation', 'invalid_collection', 'invalid_id', 'too_deep']
+
+const keyOf = ({ collection, id }: Pick<Mutation, 'collection' | 'id'>) => `${collection}\0${id}`
+const outcomeOf = (result: MutationResult): Outcome => (result.status === 'duplicate' ? result.first : result)
+const isAbout = (outcome: Outcome, ...reasons: readonly RefusalReason[]) => outcome.status === 'refused' && reasons.includes(outcome.reason)
+
+export function inRuns(mutations: readonly Mutation[]): Mutation[][] {
+  const runs: Mutation[][] = []
+  const written = new Set<string>()
+  for (const m of mutations) {
+    const readBy = (from: typeof READ_FROM) => (Object.hasOwn(from, m.collection) ? from[m.collection]! : [])
+    const reads = [...readBy(READ_FROM), ...(m.op === 'put' ? readBy(MADE_FROM) : [])]
+    if (!runs.length || reads.some(collection => written.has(collection))) {
+      runs.push([])
+      written.clear()
+    }
+    runs.at(-1)!.push(m)
+    written.add(m.collection)
+  }
+  return runs
+}
+
+async function rowsOf(tx: Tx, { workspace }: Reader, targets: readonly Mutation[]): Promise<Map<string, Row>> {
+  if (!targets.length) return new Map()
+  const { rows } = await tx.query<{ collection: string; id: string; data: Row['data']; rev: string; deleted: boolean }>(
+    `select r.collection, r.id, r.data, r.rev, r.deleted from workspace_records r
+     where r.account_id = $1 and (r.collection, r.id) in (select * from unnest($2::text[], $3::text[]))`,
+    [workspace, targets.map(m => m.collection), targets.map(m => m.id)],
+  )
+  return new Map(rows.map(row => [keyOf(row), { data: row.data, rev: Number(row.rev), deleted: row.deleted }]))
+}
+
+export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], page?: PageAgents): Promise<MutationResult[]> {
+  checkBatch('browser', sent, rules, null)
+  const { workspace } = reader
+  await lockAccount(tx, workspace)
+  const membership = await people.membershipIn(tx, reader)
+  const apply = (mutations: readonly Mutation[], by?: Parameters<typeof applyMutations>[8]) => applyMutations(tx, clock, rules, people, workspace, 'browser', mutations, onDeleted, by, page)
+  if (membership && soleOwner(membership)) return apply(sent)
+
+  const role = membership?.role
+  const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isRuled(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
+  const allowed = sent.filter(mayWrite)
+  if (!membership || !role || !allowed.length) return sent.map(({ mutationId }) => ({ mutationId, ...refused('not_found') }))
+  const members = new Set((await people.membersIn(tx, workspace)).map(one => one.person))
+  const documentsNow = () => documentWritesIn(tx, { reader, membership, members, now: clock.now().getTime() })
+
+  const results: MutationResult[] = []
+  for (const run of inRuns(allowed)) {
+    const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
+    const places = placeWritesIn(tx, reader, membership, run)
+    const written = await apply(run, {
+      keyOf: id => replayKey(reader, id).key,
+      rule: async (m, stored) => (documents && m.collection === DOCUMENTS ? documents.rule(m, stored) : { m }),
+      afterMembers: places.rule,
+    })
+    await places.writeEntries(clock, people, written)
+    results.push(...written)
+  }
+  const answers = await answersFor(tx, reader, membership, allowed, results, documentsNow)
+  let at = 0
+  return sent.map(m => ({ ...(mayWrite(m) ? answers[at++]! : refused('not_found')), mutationId: m.mutationId }))
+}
+
+async function lastDataOf(tx: Tx, { workspace }: Reader, gone: readonly Pick<Mutation, 'collection' | 'id'>[]): Promise<ReadonlyMap<string, Row['data']>> {
+  const found = new Map<string, Row['data']>()
+  for (const [collection, records] of Map.groupBy(gone, one => one.collection)) {
+    for (const [id, data] of await readLastData(tx, workspace, collection, [...new Set(records.map(one => one.id))])) found.set(keyOf({ collection, id }), data)
+  }
+  return found
+}
+
+async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaited<ReturnType<People['membershipIn']>>>, sent: readonly Mutation[], results: readonly MutationResult[], documentsNow: () => ReturnType<typeof documentWritesIn>) {
+  const told = results.map(outcomeOf)
+  const isAsked = (m: Mutation, outcome: Outcome) => !isAbout(outcome, 'not_found', ...OF_THE_REQUEST) && (m.collection === DOCUMENTS || outcome.status === 'refused')
+  const rows = await rowsOf(tx, reader, sent.filter((m, at) => isAsked(m, told[at]!)))
+  const documents = [...new Set(sent.filter(m => m.collection === DOCUMENTS && rows.has(keyOf(m))).map(m => m.id))]
+  const last = await readLastData(tx, reader.workspace, DOCUMENTS, documents.filter(id => rows.get(keyOf({ collection: DOCUMENTS, id }))?.deleted))
+  const { roleOf } = documents.length ? await documentsNow() : { roleOf: () => null }
+  const closed = new Set(documents.filter(id => {
+    const row = rows.get(keyOf({ collection: DOCUMENTS, id }))!
+    return !roleOf(row.deleted ? last.get(id) ?? null : row.data)
+  }))
+
+  const answered = sent.map((m, at): Outcome => {
+    const outcome = told[at]!
+    if (isAbout(outcome, ...OF_THE_REQUEST)) return outcome
+    const isClosed = m.collection === DOCUMENTS && closed.has(m.id)
+    if (outcome.status === 'applied') {
+      if (!isClosed) return { ...outcome, seq: 0 }
+      if (results[at]!.status === 'applied') return { status: 'applied', seq: 0, record: { collection: m.collection, id: m.id, data: null, rev: 0, deleted: true } }
+    }
+    if (isClosed || isAbout(outcome, 'not_found')) return refused('not_found')
+    const row = rows.get(keyOf(m))
+    return outcome.status === 'refused' && row ? { ...outcome, record: { collection: m.collection, id: m.id, ...row } } : outcome
+  })
+
+  const gate = await gateIn(tx, reader, async () => membership)
+  const held = answered.flatMap((outcome, at) => {
+    const { record } = outcome
+    const isJustDeleted = record?.deleted && outcome.status === 'applied' && results[at]!.status === 'applied'
+    return record && record.collection !== DOCUMENTS && !isJustDeleted ? [{ at, record }] : []
+  })
+  const lastData = await lastDataOf(tx, reader, held.flatMap(({ record }) => (record.deleted ? [record] : [])))
+  const judged = held.map(one => ({ ...one, data: one.record.deleted ? lastData.get(keyOf(one.record)) ?? null : one.record.data })).filter(one => one.data)
+  const asLast = judged.map(({ record, data }) => ({ ...record, data, deleted: false }))
+  const seen = new Map((await gate?.filter(asLast, new Set(asLast.filter((_, at) => judged[at]!.record.deleted))) ?? []).map(({ ordinal, record }) => {
+    const { at, record: { deleted, data } } = judged[ordinal]!
+    return [at, deleted ? { ...record, data, deleted } : record]
+  }))
+  const isHeld = new Set(held.map(one => one.at))
+  return answered.map((outcome, at): Outcome | { status: 'duplicate'; first: Outcome } => {
+    const record = seen.get(at)
+    const { collection, id } = sent[at]!
+    const isDone = outcome.status === 'applied' && results[at]!.status === 'applied'
+    const unread = isDone ? { status: 'applied', seq: 0, record: { collection, id, data: null, rev: 0, deleted: true } } as const : refused('not_found')
+    const shown = !isHeld.has(at) ? outcome : record ? { ...outcome, record } as Outcome : unread
+    return results[at]!.status === 'duplicate' && !isAbout(shown, 'not_found') ? { status: 'duplicate', first: shown } : shown
+  })
+}

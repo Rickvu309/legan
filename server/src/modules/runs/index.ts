@@ -311,7 +311,7 @@ export const runs: Module<RunsHandle> = {
     const records = use(workspace)
     const stored = use(files)
     records.policy('settings', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next) })
-    records.policy('storeValues', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next['value']) })
+    records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: closedChoice(accounts, next => next['value']) })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
     records.policy(SESSIONS_COLLECTION, {

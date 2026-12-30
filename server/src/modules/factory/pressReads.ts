@@ -22,7 +22,7 @@ export function readOnce(records: WorkspaceHandle, tx: Tx, accountId: AccountId)
     where.set(collection, kept)
     return kept
   }
-  const isMine = (account: AccountId, collection: string, inside: unknown): boolean => account === accountId && inside === tx && READ_ONCE.has(collection)
+  const isMine = (account: Parameters<Records['get']>[0], collection: string, inside: unknown): boolean => account === accountId && inside === tx && READ_ONCE.has(collection)
   const at = (collection: string, id: string): Found => (of(open, collection).has(id) ? of(open, collection) : of(known, collection)).get(id) ?? null
 
   const load = async (collection: string, ids: readonly string[] | null): Promise<void> => {

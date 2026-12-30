@@ -1,17 +1,21 @@
 import type { DataOf } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
+import { WorkspaceError } from './grammar.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
+import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason, type WhenRead } from './policy.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { applyInParts } from './parts.ts'
-import { countVersions, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readProposalVersions, readSnapshot, readTrueSince, readValue, type ChangesSince, type ProposalSource, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
+import { countVersions, idsFor, pastFor, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readProposalVersions, readSnapshot, readTrueSince, readValue, type ChangesSince, type ProposalSource, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
+import { soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
+import { openBeside, sourcesOpenIn, type Sources } from './visible.ts'
+import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
-export { WorkspaceError } from './mutate.ts'
+export { WorkspaceError }
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
 export { ACTIVITY_COLLECTION, type ActivityEntry, type Issue, type RunOutcome } from './work.ts'
 
@@ -40,12 +44,12 @@ export type WorkspaceRecord<C extends string = string> = {
   deleted: boolean
 }
 
-export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out' | 'agent_not_open'
+export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out' | 'agent_not_open' | 'forbidden'
 
 export type Outcome =
   | { status: 'applied'; seq: number; record: WorkspaceRecord }
   | { status: 'conflict'; record: WorkspaceRecord | null }
-  | { status: 'refused'; reason: RefusalReason; message: string }
+  | { status: 'refused'; reason: RefusalReason; message: string; record?: WorkspaceRecord }
 
 type Taken = Extract<Outcome, { status: 'applied' }> | { status: 'refused'; reason: RefusalReason }
 
@@ -70,20 +74,20 @@ type Marks = Readonly<Record<string, (data: Readonly<Record<string, unknown>>) =
 
 type Refuses = (tx: Tx, accountId: AccountId, id: string, before: Readonly<Record<string, unknown>> | null, next: Readonly<Record<string, unknown>>) => Promise<{ reason: RefusalReason; text: string } | null>
 
-export type Policy = { owner: string; reads: Reads; refuses?: Refuses; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
+export type Policy = { owner: string; reads: Reads; whenRead?: WhenRead; refuses?: Refuses; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
 
 type Options = { tx?: Tx }
 type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
-  mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx; page?: PageAgents }): Promise<MutationResult[]>
-  mutateInParts(accountId: AccountId, mutations: readonly Mutation[], page?: PageAgents): Promise<MutationResult[] | null>
+  mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx; page?: PageAgents }): Promise<MutationResult[]>
+  mutateInParts(writer: AccountId | Reader, mutations: readonly Mutation[], page?: PageAgents): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
-  get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
-  everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
+  get<C extends string>(reader: AccountId | Reader, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
+  everyId(reader: AccountId | Reader, collection: string, options?: Reading): Promise<string[]>
   proposalVersions(accountId: AccountId, issues: readonly string[], source: ProposalSource, options?: Reading): ReturnType<typeof readProposalVersions>
   versions(accountId: AccountId, collection: string, upTo: number, options?: Reading): Promise<number>
-  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
+  list<C extends string>(reader: AccountId | Reader, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; closed: ReadonlySet<string | undefined>; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
@@ -112,10 +116,12 @@ export type WorkspaceHandle = {
   withOrigins(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<string[]>
   oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>
   madeAgainAt(accountId: AccountId, issueIds: readonly string[], options?: Reading): Promise<ReadonlyMap<string, Date>>
-  known(accountId: AccountId, ids: readonly string[], options?: { tx?: Queryable }): Promise<string[]>
-  past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null; lastOnly?: boolean }): Promise<Readonly<Record<string, unknown>>[]>
+  known(reader: AccountId | Reader, ids: readonly string[], options?: { tx?: Queryable }): Promise<string[]>
+  past(reader: AccountId | Reader, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null; lastOnly?: boolean }): Promise<Readonly<Record<string, unknown>>[]>
   trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; from: number } | null>
   changedByOthers(accountId: AccountId, origin: ServerOrigin, collection: string, id: string, fields: readonly string[], options?: Options): Promise<ReadonlySet<string>>
+  madeFor(tx: Tx, asker: Reader, place: Readonly<Record<string, unknown>>, sources: () => Promise<Sources | null>): Promise<{ owner: string; keepsPlace: boolean } | 'erased' | null>
+  openBeside(tx: Tx, accountId: AccountId, issueId: string, documentIds: readonly string[]): Promise<ReadonlySet<string>>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
@@ -136,32 +142,45 @@ export const workspace: Module<WorkspaceHandle> = {
       ['teams', { owner: 'workspace', reads: readsFor('teams') }],
       ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', listMarks: { files: { outside: file => file['outside'] === true } } }],
     ])
+    const whenRead = new Map<string, WhenRead>()
     const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []
     const subscriptions = createSubscriptions(platform.db, platform.log)
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
-      const [result] = await inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, [mutation], 'workspace'))
+      const [result] = await inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace'))
       if (!result) throw new Error('A batch of one mutation returned no result.')
       return result
     }
-    const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, accountId, 'server:workspace', [], 'workspace')
+    const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, signedIn, accountId, 'server:workspace', [], 'workspace')
     const handle: WorkspaceHandle = {
-      mutate: async (accountId, origin, mutations, options = {}) => {
+      mutate: async (writer, origin, mutations, options = {}) => {
+        const accountId = typeof writer === 'string' ? writer : writer.workspace
+        const onDeleted = async (tx: Tx, issues: readonly { id: string; isPrivate: boolean }[]) => {
+          for (const handler of deletedHandlers) await handler(tx, accountId, issues)
+        }
+        if (typeof writer !== 'string') {
+          if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
+          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), options.page))
+        }
         if (origin !== 'browser') {
           for (const m of mutations) {
             if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
-        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations, async issues => {
-          for (const handler of deletedHandlers) await handler(tx, accountId, issues)
-        }, options.page))
+        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page))
       },
-      mutateInParts: (accountId, mutations, page) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part, page && { page })),
+      mutateInParts: (writer, mutations, page) => applyInParts(platform.db, rules, writer, mutations, part => handle.mutate(writer, 'browser', part, page && { page })),
       snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
-      get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
-      everyId: (accountId, collection, options = {}) => readIds(options.tx ?? platform.db, accountId, collection),
+      get: async (reader, collection, id, options = {}) => typeof reader === 'string'
+        ? readOne(options.tx ?? platform.db, reader, collection, id)
+        : (await readFor(platform.db, signedIn, reader, collection, { ...options, ids: [id] }, whenRead))[0] ?? null,
+      everyId: (reader, collection, options = {}) => typeof reader === 'string'
+        ? readIds(options.tx ?? platform.db, reader, collection)
+        : idsFor(platform.db, signedIn, reader, options.tx, collection),
       proposalVersions: (accountId, issues, source, options = {}) => readProposalVersions(options.tx ?? platform.db, accountId, issues, source),
       versions: (accountId, collection, upTo, options = {}) => countVersions(options.tx ?? platform.db, accountId, collection, upTo),
-      list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
+      list: (reader, collection, options = {}) => typeof reader === 'string'
+        ? readList(options.tx ?? platform.db, reader, collection, options)
+        : readFor(platform.db, signedIn, reader, collection, options, whenRead),
       issueCandidates: (accountId, { ids, dueBy, closed, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, { by: dueBy, closed }),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead), options.person, options.visibleSeq),
       subscribe: subscriptions.subscribe,
@@ -175,6 +194,7 @@ export const workspace: Module<WorkspaceHandle> = {
       },
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
+        if (policy.whenRead) whenRead.set(collection, policy.whenRead)
         rules.set(collection, { owner: policy.owner, reads: registeredReads(collection, policy.reads), ...(policy.refuses && { refuses: policy.refuses }), ...(policy.titleField && { titleField: policy.titleField }), serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.listMarks && { listMarks: policy.listMarks }), ...(policy.openWhile && { openWhile: policy.openWhile }), ...(policy.rewrite && { rewrite: policy.rewrite }), ...(policy.takes && { takes: policy.takes }) })
       },
       onIssuesDeleted: handler => void deletedHandlers.push(handler),
@@ -200,10 +220,25 @@ export const workspace: Module<WorkspaceHandle> = {
       withOrigins: (accountId, ids, options = {}) => readOrigins(options.tx ?? platform.db, accountId, ids),
       oldLinks: (accountId, collection, links) => readOldLinks(platform.db, accountId, collection, links),
       madeAgainAt: async (accountId, issueIds, { tx } = {}) => new Map((await readMadeAgain(tx ?? platform.db, accountId, issueIds)).toSorted((a, b) => a.seq - b.seq).map(({ id, at }) => [id, at])),
-      known: (accountId, ids, options = {}) => readKnown(options.tx ?? platform.db, accountId, ids),
-      past: (accountId, collection, id, fields, { tx, ...options } = {}) => readPast(tx ?? platform.db, accountId, collection, id, fields, options),
+      known: (reader, ids, options = {}) => typeof reader === 'string'
+        ? readKnown(options.tx ?? platform.db, reader, ids)
+        : idsFor(platform.db, signedIn, reader, options.tx, ids),
+      past: (reader, collection, id, fields, options = {}) => typeof reader === 'string'
+        ? readPast(options.tx ?? platform.db, reader, collection, id, fields, options)
+        : pastFor(platform.db, signedIn, reader, collection, id, fields, options, whenRead),
       trueSince: (accountId, collection, id, path, since, { tx } = {}) => readTrueSince(tx ?? platform.db, accountId, collection, id, path, since),
       changedByOthers: (accountId, origin, collection, id, fields, { tx } = {}) => readChangedByOthers(tx ?? platform.db, accountId, origin, collection, id, fields),
+      async madeFor(tx, asker, place, sources) {
+        const { workspace: accountId, person } = asker
+        await lockForWrite(tx, accountId)
+        const member = await signedIn.membershipIn(tx, asker)
+        if (person === accountId && member && soleOwner(member)) return null
+        if (!(await signedIn.holdAccount(tx, person))) return 'erased'
+        const owner = storedPerson(accountId, person)
+        const given = member && await sources()
+        return { owner, keepsPlace: !!given && await sourcesOpenIn(tx, accountId, signedIn, { ...place, owner }, given) }
+      },
+      openBeside: (tx, accountId, issueId, documentIds) => openBeside(tx, accountId, signedIn, issueId, documentIds),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,
