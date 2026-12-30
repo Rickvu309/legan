@@ -1,4 +1,4 @@
-import type { BotNotices, BotNoticesChange, HubAction, HubHolds, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, StaysOn, TokenWeek } from '../../../../shared/index.ts'
+import type { BotNotices, BotNoticesChange, HubAction, HubHolds, HubHours, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, OnTimes, OtherComputers, StaysOn, TailscaleSignInEnd, TokenWeek } from '../../../../shared/index.ts'
 import { api, remote, type ApiError } from '../../lib/remote/index.ts'
 
 export type Former = { id: string; name: string }
@@ -8,6 +8,7 @@ const messagesOf = ({ hubOff, carries }: BotNotices): HubMessages => ({ on: hubO
 
 const one = (machine: string): string => `/machines/${encodeURIComponent(machine)}`
 const at = (machine: string): string => `${one(machine)}/hub`
+const zone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 export function nothingThere(error: unknown): null {
   if ((error as Partial<ApiError>).status === 404) return null
@@ -21,13 +22,16 @@ export const hubCalls = {
   asking: async (machine: string): Promise<HubRequests | null> => remote() ? api().request<HubRequests>('GET', `${at(machine)}/requests`).catch(nothingThere) : null,
   ask: async (machine: string, action: HubAction): Promise<HubRequest> => (await api().request<{ request: HubRequest }>('POST', `${at(machine)}/requests`, { json: { action } })).request,
   accounts: async (hub: string): Promise<HubHolds | null> => remote() ? api().request<HubHolds>('GET', `${at(hub)}/accounts`).catch(nothingThere) : null,
+  onTimes: async (machine: string): Promise<OnTimes | null> => remote() ? api().request<OnTimes>('GET', `${one(machine)}/on-times`).catch(nothingThere) : null,
+  hours: async (hub: string): Promise<HubHours | null> => remote() ? api().request<HubHours>('GET', `${at(hub)}/hours?${new URLSearchParams({ zone: zone() })}`).catch(nothingThere) : null,
+  signIn: async (machine: string): Promise<TailscaleSignInEnd | null> => remote() ? (await api().request<OtherComputers>('GET', `${one(machine)}/others`)).signIn ?? null : null,
   use: async (machine: string, hub: string): Promise<string> => (await api().request<{ join: { id: string } }>('PUT', at(machine), { json: { hub } })).join.id,
   usage: async (hub: string, from: string): Promise<HubUsageWeek | null> => remote() ? api().request<HubUsageWeek>('GET', `${at(hub)}/usage?from=${from}`) : null,
   used: async (machine: string, from: string): Promise<HubUsedWeek | null> => remote() ? api().request<HubUsedWeek>('GET', `${at(machine)}/used?from=${from}`) : null,
   remove: async (hub: string, guest: string): Promise<void> => { await api().request('DELETE', `${at(hub)}/guests/${encodeURIComponent(guest)}`) },
   former: async (hub: string): Promise<Former[]> => remote() ? (await api().request<{ guests: Former[] }>('GET', `${at(hub)}/former`)).guests : [],
   unname: async (hub: string, guest: string): Promise<void> => { await api().request('DELETE', `${at(hub)}/former/${encodeURIComponent(guest)}/name`) },
-  jobs: async (from: string): Promise<TokenWeek | null> => remote() ? api().request<TokenWeek>('GET', `/runs/tokens?${new URLSearchParams({ from, zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`) : null,
+  jobs: async (from: string): Promise<TokenWeek | null> => remote() ? api().request<TokenWeek>('GET', `/runs/tokens?${new URLSearchParams({ from, zone: zone() })}`) : null,
   limit: async (hub: string, guest: string, limit: HubLimit | null): Promise<void> => { await api().request('PUT', `${at(hub)}/guests/${encodeURIComponent(guest)}/limit`, { json: { limit } }) },
   messages: async (): Promise<HubMessages | null> => remote() ? messagesOf(await api().request<BotNotices>('GET', '/bot/notices')) : null,
   setMessages: async (hubOff: boolean): Promise<HubMessages> => messagesOf(await api().request<BotNotices>('PATCH', '/bot/notices', { json: { hubOff } satisfies BotNoticesChange })),

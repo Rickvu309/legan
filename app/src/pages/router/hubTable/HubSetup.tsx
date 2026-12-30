@@ -1,25 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { Hub } from '../../../../../shared/index.ts'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
-import { navigate, useRoute } from '../../../lib/router.ts'
+import { navigate } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
-import { hubView } from '../hubFacts.ts'
-import { useMayHaveHub } from '../mayHave.ts'
-import { useMyComputers, useMyHubs } from '../mine.ts'
-import { HUB_SETUP, ROUTER, hubPath, hubSetupPath } from '../moved.ts'
+import { HUB_SETUP, hubDetailsPath, hubPath } from '../moved.ts'
 import { HubChoose, LEAD } from './HubChoose.tsx'
-import { AccountsDialog, ComputersDialog } from './HubMore.tsx'
 import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
-import { HubTable, placesFor, type TableDoes } from './HubTable.tsx'
-import { Dot, px } from './HubThings.tsx'
-import { useJoining } from './joining.ts'
+import type { TableDoes } from './HubTable.tsx'
+import { px } from './HubThings.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
-import { useRoom } from './room.ts'
-import { choicesOf, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, type Choice, type HubTable as Table, type Step } from './tableFacts.ts'
+import { shapeOf, shortName, stepsOf, type Choice, type HubTable, type Step } from './tableFacts.ts'
 import { smallToChoose, smallToSignIn, type Room } from './tableLayout.ts'
-import './hubTable.css'
 
-function Intro({ title, wide, width, children }: { title: string; wide?: boolean; width?: number; children?: ReactNode }) {
+export function Intro({ title, wide, width, children }: { title: string; wide?: boolean; width?: number; children?: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (document.activeElement === document.body) ref.current?.focus({ preventScroll: true }) }, [title])
   return (
@@ -36,24 +28,24 @@ function StepRow({ step: { ok, name, says, act }, does, bringIn }: { step: Step;
     <li data-ok={ok || undefined} {...keeps}>
       <Icon name={ok ? 'checkCircle' : 'statusTodo'} size={16} />
       <span><b>{name}<span className="sr-only">{ok ? ', done' : ', not done'}</span></b><span>{says}</span></span>
-      {act?.does === 'add_account' && <Button size="sm" to={does.addTo}>{act.label}</Button>}
+      {act?.does === 'add_account' && <Button size="sm" onClick={does.add}>{act.label}</Button>}
       {act?.does === 'add_computer' && <Button size="sm" onClick={() => actions.addComputer?.()}>{act.label}</Button>}
       {act?.does === 'use' && <Button size="sm" kind="primary" disabledReason={does.blocked} onClick={() => bringIn(act.machine!)}>{act.label}</Button>}
     </li>
   )
 }
 
-function Below({ table, does, bringIn }: { table: Table; does: TableDoes; bringIn: (machine: string) => void }) {
+export function SetupParts({ table, does, bringIn }: { table: HubTable; does: TableDoes; bringIn: (machine: string) => void }) {
   const steps = stepsOf(table)
   const name = shortName(table.name)
   return (
-    <div className="hubt-parts">
+    <div className="hubt-parts" data-setup>
       <section aria-labelledby="hubt-steps">
         <header><h2 id="hubt-steps">Finish setting up</h2><span>{steps.filter(({ ok }) => ok).length} of {steps.length} done</span></header>
         <ul className="hubt-checks">{steps.map(step => <StepRow key={step.name} step={step} does={does} bringIn={bringIn} />)}</ul>
       </section>
       <section aria-labelledby="hubt-know">
-        <header><h2 id="hubt-know">Good to know</h2><Button size="sm" kind="ghost" to={does.addTo}>Open the hub’s page</Button></header>
+        <header><h2 id="hubt-know">Good to know</h2><Button size="sm" kind="ghost" to={hubDetailsPath(table.id)}>Details</Button></header>
         <ul className="hubt-checks">
           <li><Icon name="shield" size={16} /><span><b>Who can read your prompts</b><span>Whoever controls {name} holds these accounts and can read every prompt sent through it.</span></span></li>
           <li><Icon name="computer" size={16} /><span><b>When {name} is off or asleep</b><span>No computer that uses the hub has a model.</span></span></li>
@@ -64,81 +56,26 @@ function Below({ table, does, bringIn }: { table: Table; does: TableDoes; bringI
   )
 }
 
-function SettingUp({ hub, room }: { hub: Hub; room: Room }) {
-  const computers = useMyComputers()
-  const hubs = useMyHubs()
-  const { going, failed, bringIn } = useJoining(hub)
-  const [open, setOpen] = useState<'computers' | 'accounts' | null>(null)
-  const { state, tone, label, line } = hubView(hub, computers)
-  const table = tableOf({ hub, hubs, computers, held: heldOn(hub), going, failed, now: new Date() })
-  const ready = state === 'online' ? readyLine(table) : null
-  const { layout } = placesFor(table, room, !!ready)
-  const start = (machine: string) => { void bringIn(machine) }
-  const does: TableDoes = { act: ({ id }) => start(id), blocked: hub.on ? undefined : 'Turn the hub on first.', more: setOpen, addTo: hubPath(hub.machine) }
-  return (
-    <>
-      <div className="hubt-top" data-small={layout.small || undefined} data-off={state !== 'online' || undefined}>
-        <Intro title={table.name} width={layout.intro}>
-          <p className="hubt-status" role="status"><Dot tone={tone}>{state === 'online' ? 'On' : label}</Dot>{state !== 'online' && <span>{line}</span>}</p>
-          {ready && <div className="hubt-news" role="status"><p>{ready}</p><Button kind="primary" to={does.addTo}>Open the hub’s page</Button></div>}
-        </Intro>
-        <HubTable table={table} room={room} news={!!ready} on={state === 'online'} does={does} />
-      </div>
-      <Below table={table} does={does} bringIn={start} />
-      {open === 'computers' && <ComputersDialog table={table} does={does} onClose={() => setOpen(null)} />}
-      {open === 'accounts' && <AccountsDialog table={table} addTo={does.addTo} onClose={() => setOpen(null)} />}
-    </>
-  )
-}
-
-function Choosing({ choices, room }: { choices: readonly Choice[]; room: Room }) {
+export function Choosing({ choices, room }: { choices: readonly Choice[]; room: Room }) {
   if (!choices.length) return (
     <EmptyState title="Add a computer first" text="A hub is one of your own computers. Connect the one that stays on, then choose it here." action={<Button kind="primary" onClick={() => actions.addComputer?.()}>Add computer</Button>} />
   )
   return (
     <div className="hubt-top" data-small={smallToChoose(room.width, choices.length) || undefined}>
       <Intro title={LEAD.title} wide><p>{LEAD.text}</p></Intro>
-      <HubChoose choices={choices} room={room} onMake={id => navigate(hubSetupPath(id))} />
+      <HubChoose choices={choices} room={room} onMake={id => navigate(hubPath(id))} />
     </div>
   )
 }
 
-function SigningIn({ id, name, os, off, room }: { id: string; name: string; os: string; off: boolean; room: Room }) {
-  const way: SignInWay = { by: 'command', off }
-  const { title, text } = signInLead(name, way)
+const BY_COMMAND: SignInWay = { by: 'command' }
+
+export function SigningIn({ id, name, os, room }: { id: string; name: string; os: string; room: Room }) {
+  const { title, text } = signInLead(name, BY_COMMAND)
   return (
     <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
       <Intro title={title} wide><p>{text}</p></Intro>
-      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} onBack={() => navigate(HUB_SETUP)} />
-    </div>
-  )
-}
-
-function Phase({ id, room }: { id: string | undefined; room: Room }) {
-  const computers = useMyComputers()
-  const hubs = useMyHubs()
-  const hub = hubs.find(({ machine }) => machine === id)
-  const computer = computers.find(one => one.id === id)
-  if (hub?.on) return <SettingUp key={hub.machine} hub={hub} room={room} />
-  const choices = choicesOf(computers, {}, {}, new Date())
-  if (computer && choices.some(({ id: one, able }) => able && one === id)) return <SigningIn id={computer.id} name={computer.name} os={computer.os} off={!!hub} room={room} />
-  return <Choosing choices={choices} room={room} />
-}
-
-export function HubSetup() {
-  const { query: { computer } } = useRoute()
-  const [ref, room] = useRoom()
-  const hubs = useMyHubs()
-  const { open: mayHave, failed, again } = useMayHaveHub(!hubs.length)
-  const first = !computer && hubs[0]?.machine
-  useLayoutEffect(() => { if (first) navigate(hubPath(first), { replace: true }) }, [first])
-  const shut = !hubs.length && mayHave === false
-  const waits = !!first || (!hubs.length && mayHave === null && !failed)
-  return (
-    <div ref={ref} className="hubt" aria-busy={waits || undefined}>
-      {shut ? <EmptyState title="Hubs aren’t open for this workspace" text="Legan opens them to some workspaces first." action={<Button to={ROUTER}>Back to Router</Button>} />
-        : !hubs.length && mayHave === null && failed ? <EmptyState title="Couldn’t open this page" text={failed} action={<Button onClick={again}>Try again</Button>} />
-        : room && !waits && <Phase id={computer} room={room} />}
+      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={BY_COMMAND} onBack={() => navigate(HUB_SETUP)} />
     </div>
   )
 }
