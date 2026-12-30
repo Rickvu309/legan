@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId } from '../../../../shared/index.ts'
-import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import { newId } from '../../platform/index.ts'
 import { markRun } from '../runs/testing/chosen.ts'
+import { keptRuns } from '../runs/testing/kept.ts'
 import type { Origin } from '../workspace/index.ts'
 import type { StartAsk } from './start.ts'
 import { bench, sourceOf, type Bench } from './testing/bench.ts'
@@ -105,23 +106,41 @@ test('the list leaves out a sub-agent of another person', async () => {
   assert.deepEqual((await s.subagents.list(s.me, main.id)).map(one => one.session), [own.session])
 })
 
-for (const mainAgent of AGENT_IDS) for (const agent of AGENT_IDS) for (const outside of [false, true]) test(`${mainAgent} starts ${agent} ${outside ? 'with text from outside only when both can hold it' : 'for a person’s own work'}`, async () => {
-  const s = await bench()
+const SWITCH = { open: 'open', closed: undefined } as const
+for (const [now, codexOutside] of Object.entries(SWITCH)) for (const mainAgent of AGENT_IDS) for (const agent of AGENT_IDS) for (const outside of [false, true]) test(`${mainAgent} starts ${agent} ${outside ? 'with text from outside only when both can hold it' : 'for a person’s own work'}, with the switch of Codex ${now}`, async () => {
+  const s = await bench({ ...(codexOutside && { codexOutside }) })
+  const { holds } = s.runs.outsideFor(s.me)
   await s.settings({}, { agent })
   await s.write('issues', 'MAIL', OUTSIDE)
   const input = { ...(outside && { issueId: 'MAIL' }), pick: { agent: mainAgent as AgentId, chosen: true as const } }
-  if (outside && !can(mainAgent, 'outsideText')) return void await assert.rejects(s.main(input))
+  if (outside && !holds(mainAgent)) return void await assert.rejects(s.main(input))
   const main = await s.main(input)
   const before = await s.chats()
-  if (outside && !AGENTS[agent].can.outsideText) {
+  if (outside && !holds(agent)) {
     const answer = await s.refused(main.id, { pick: { agent } })
     assert.equal(answer.reason, 'not_held')
-    assert.ok(answer.choices?.length && answer.choices.every(choice => can(choice.agent, 'outsideText')))
+    assert.deepEqual(answer.choices?.map(choice => choice.agent).toSorted(), AGENT_IDS.filter(holds).toSorted())
     assert.deepEqual(await s.chats(), before)
     return
   }
   const run = await s.run((await s.started(main.id, { pick: { agent } })).run)
   assert.deepEqual([run.agent, run.choice?.source, run.mode, run.web], [agent, sourceOf(agent), outside ? 'outside' : 'work', !outside])
+})
+
+test('when the switch of Codex closes, a sub-agent on Codex gets no next message with text from outside, and Codex is offered to nobody', async () => {
+  const s = await bench({ codexOutside: 'open' })
+  await s.write('issues', 'MAIL', OUTSIDE)
+  const main = await s.main({ issueId: 'MAIL' })
+  const sub = await s.started(main.id, { pick: { agent: 'codex' } })
+  await s.done(await s.works(sub.run))
+  s.platform.config.outsideTextFor = () => agent => agent !== 'codex'
+  const before = (await keptRuns(s.platform.db)).length
+  for (const more of [{ to: sub.session }, { to: sub.session, pick: { agent: 'codex' as const } }, { pick: { source: sourceOf('codex') } }]) {
+    const answer = await s.refused(main.id, more)
+    assert.equal(answer.reason, 'not_held', JSON.stringify([more, answer]))
+    assert.deepEqual(answer.choices?.map(choice => choice.agent), ['claude'])
+  }
+  assert.equal((await keptRuns(s.platform.db)).length, before)
 })
 
 const setData = async (s: Bench, origin: Origin, collection: string, id: string, data: Record<string, unknown>) => {
