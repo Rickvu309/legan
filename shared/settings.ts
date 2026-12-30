@@ -1,3 +1,5 @@
+import type { AgentSignature } from './work.ts'
+
 export type NotificationSettings = {
   draftReady: boolean
   agentInput: boolean
@@ -153,6 +155,7 @@ export type AuditEntry = {
   date: string
   time: string
   actor: string
+  agent?: AgentSignature
   event: string
   issue: string | null
 }

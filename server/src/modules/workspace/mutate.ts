@@ -13,6 +13,7 @@ import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
 import { repeatOf } from './replay.ts'
+import { signed, wroteWords, type Agent } from './agent/signing.ts'
 import { advanceRights, noteRights, type Rights, type Touched } from './rights.ts'
 import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
 
@@ -93,7 +94,7 @@ function keepItemMarks(items: readonly unknown[], remembered: readonly unknown[]
   return kept
 }
 
-function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null, takingOut: boolean, shared?: ReturnType<typeof sharedSettings>): { outcome: Outcome } | { data: Data | null } {
+function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null, takingOut: boolean, shared?: ReturnType<typeof sharedSettings>, agent?: Agent): { outcome: Outcome } | { data: Data | null } {
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
   const current = live ? row.data : null
@@ -146,7 +147,10 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
-  const data = shared ? ownSettings(next, shared) : next
+  const written = browser && rules?.signs ? signed(next, remembered, rules.signs, agent) : next
+  if (!written) return { outcome: refused('server_owned') }
+  if (browser && agent && rules?.words && wroteWords(rules.words(written), remembered && rules.words(remembered))) Object.assign(written, { outside: true }, written['web'] ? { web: null } : null)
+  const data = shared ? ownSettings(written, shared) : written
   const roleCopy = origin === 'server:workspace' && m.collection === PEOPLE_COLLECTION && m.op === 'patch' &&
     Object.keys(m.data).length === 1 && (m.data['role'] === 'Admin' || m.data['role'] === 'Member')
   if (!takingOut && !roleCopy && recordTooLarge(data, current)) return { outcome: refused('too_large') }
@@ -271,7 +275,7 @@ function noteDeleted(gone: Deleted['issues'], id: string, before: Data | null, d
 }
 
 async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Policy | undefined): Promise<{ m: Mutation; erased: Data | null }> {
-  if (!policy?.marks && !policy?.listMarks && !policy?.undeleted && !policy?.titleField) return { m, erased: null }
+  if (!policy?.marks && !policy?.listMarks && !policy?.undeleted && !policy?.titleField && !policy?.signs) return { m, erased: null }
   const last = (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
   if (!policy.undeleted) return { m, erased: last }
   return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id, last ?? {}) } }
@@ -338,6 +342,7 @@ export async function applyBatch(
   purpose?: 'takeOut',
   by?: By,
   page?: PageAgents,
+  agent?: Agent,
 ): Promise<MutationResult[]> {
   checkBatch(origin, sent, rules, writer)
   const own = new Set<Mutation>()
@@ -504,7 +509,7 @@ export async function applyBatch(
     const turnedAway = 'refused' in settled ? { outcome: refused(settled.refused) } : 'conflict' in settled ? { outcome: currentConflict(m.collection, m.id) } : null
     const asWritten = 'm' in settled ? settled.m : listed.m
     const kept = page ? writtenBy(page, asWritten, current?.deleted ? again.erased : current?.data ?? null) : asWritten
-    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut', personalSettings(m) ? shared() : undefined))
+    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut', personalSettings(m) ? shared() : undefined, agent))
     let decision: ReturnType<typeof decide> = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
     if (origin === 'browser' && policy?.refuses && 'data' in decision && decision.data) {
       const refusal = await policy.refuses(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, m.id, current?.deleted ? null : current?.data ?? null, decision.data)
@@ -670,9 +675,9 @@ async function takeOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>,
   return { mutationId: m.mutationId, ...outcome }
 }
 
-export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], onDeleted: (issues: { id: string; isPrivate: boolean }[]) => Promise<void>, by?: By, page?: PageAgents): Promise<MutationResult[]> {
+export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], onDeleted: (issues: { id: string; isPrivate: boolean }[]) => Promise<void>, by?: By, page?: PageAgents, agent?: Agent): Promise<MutationResult[]> {
   const gone: Deleted = { issues: new Map(), people: new Set() }
-  const results = await applyInOrder(tx, clock, rules, rights, accountId, origin, mutations, gone, by, page)
+  const results = await applyInOrder(tx, clock, rules, rights, accountId, origin, mutations, gone, by, page, agent)
   if (gone.people.size) await takeOut(tx, clock, rules, rights, accountId, [...gone.people])
   if (gone.issues.size) await onDeleted([...gone.issues].map(([id, { isPrivate }]) => ({ id, isPrivate })))
   if (gone.written) for (const { rule, records } of gone.written.values()) {
@@ -690,14 +695,14 @@ export async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   }
 }
 
-async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], gone: Deleted, by?: By, page?: PageAgents): Promise<MutationResult[]> {
+async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], gone: Deleted, by?: By, page?: PageAgents, agent?: Agent): Promise<MutationResult[]> {
   const takerOf = (m: Mutation) => (origin === 'browser' ? rules.get(m?.collection)?.takes : undefined)
-  if (!Array.isArray(mutations) || !mutations.some(takerOf)) return applyBatch(tx, clock, rules, rights, accountId, origin, mutations, null, gone, undefined, by, page)
+  if (!Array.isArray(mutations) || !mutations.some(takerOf)) return applyBatch(tx, clock, rules, rights, accountId, origin, mutations, null, gone, undefined, by, page, agent)
   checkBatch(origin, mutations, rules, null)
   const results: MutationResult[] = []
   let ordinary: Mutation[] = []
   const applyOrdinary = async () => {
-    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, rights, accountId, origin, ordinary, null, gone, undefined, by, page)))
+    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, rights, accountId, origin, ordinary, null, gone, undefined, by, page, agent)))
     ordinary = []
   }
   for (const m of mutations) {
