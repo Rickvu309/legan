@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { z } from 'zod'
-import { ToolRefused, type AccountId, type Module } from '../../../platform/index.ts'
+import { ToolRefused, type AccountId, type Module, type Platform, type Use } from '../../../platform/index.ts'
 import { NO_MIGRATIONS } from '../../../platform/testing/index.ts'
 import { files } from '../../files/index.ts'
 import type { Grant } from '../../grants/index.ts'
@@ -21,17 +21,21 @@ const collection = z.enum(['issues', 'documents', 'projects'])
 const nameOf = (data: Data | null) => String(data?.['title'] ?? data?.['name'] ?? '')
 const labels = { title: 'Stand-in', words: 'Stands in.' }
 
-export async function bench(t: TestContext) {
+type More = { modules: readonly Module[]; tools(platform: Platform, use: Use): readonly AgentTool[] }
+
+export async function bench(t: TestContext, more?: More) {
   let handles: { records: WorkspaceHandle; runs: RunsHandle } | undefined
+  let others: readonly AgentTool[] = []
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
-    start(_platform, use) {
+    start(platform, use) {
       handles = { records: use(workspace), runs: use(runs) }
+      others = more?.tools(platform, use) ?? []
       return {}
     },
   }
-  const c = await connections(t, [files, machines, runs, probe])
+  const c = await connections(t, [files, machines, runs, ...(more?.modules ?? []), probe])
   assert.ok(handles)
   const { records } = handles
   const { db } = c.platform
@@ -83,7 +87,7 @@ export async function bench(t: TestContext) {
     answer: async () => ({ text: 'Saved', data: {} }),
   }
   const order: ReadTool = { ...labels, name: 'order', app: 'factory', level: 'read', writes: false, input: {}, use: async () => ({ text: 'Order', data: {} }) }
-  const tools: AgentTool[] = [open, all, beside, save, order]
+  const tools: AgentTool[] = [open, all, beside, save, order, ...others]
   const calls = createCalls({ platform: c.platform, grants: c.grants, ...handles, log: createActionLog(c.platform) }, tools)
 
   let n = 0
@@ -108,5 +112,5 @@ export async function bench(t: TestContext) {
     }
     return { id, use, names, offered }
   }
-  return { c, records, runs: handles.runs, between, about, put, drop, connect }
+  return { c, records, runs: handles.runs, tools, between, about, put, drop, connect }
 }
