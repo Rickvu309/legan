@@ -12,7 +12,7 @@ export type Parts = { platform: Platform; identity: IdentityHandle; records: Wor
 export function createParts({ platform, identity, records }: Pick<Parts, 'platform' | 'identity' | 'records'>, net?: Net): Parts {
   const { host } = platform.config.mcp
   const apps = createApps(platform, createDocuments(platform, identity.canBeSeen, net))
-  return { platform, identity, records, store: createStore(platform), apps, address: host && `https://${host}/mcp` }
+  return { platform, identity, records, store: createStore(platform, identity), apps, address: host && `https://${host}/mcp` }
 }
 
 export type Lane = (app: Hono<Env>, parts: Parts) => void
