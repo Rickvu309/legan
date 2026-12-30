@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, createReadStream, createWriteStream, fchmodSync, fstatSync, lchmodSync, lstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs'
+import { chmodSync, closeSync, constants, createReadStream, createWriteStream, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs'
 import { readdir, rm, rmdir, unlink } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
@@ -171,7 +171,11 @@ export async function listReal(dir, visit) {
 }
 
 function letIn(path) {
-  if (MAC) return lchmodSync(path, 0o700)
+  if (MAC) {
+    const found = lookAt(path)
+    if (found?.isDirectory()) chmodSync(`/.vol/${found.dev}/${found.ino}`, 0o700)
+    return
+  }
   const fd = openSync(path, O_PATH | O_DIRECTORY | O_NOFOLLOW)
   try { chmodSync(`/proc/self/fd/${fd}`, 0o700) } finally { closeSync(fd) }
 }

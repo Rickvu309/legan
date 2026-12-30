@@ -207,7 +207,7 @@ test('two files whose names are one name on this computer: the second is counted
   assert.match(copyNote({ repository: 'a/b', ...seen }), /One file is missing, because this computer takes the name for the same as another file’s/)
 })
 
-test('a file whose name or path is too long for this computer is counted, the agent is told, and the other files are there', { skip: process.platform === 'win32' && 'Windows answers long names in its own way' }, async t => {
+test('a file whose name or path is too long for this computer is counted, the agent is told, and the other files are there', { skip: { win32: 'Windows answers long names in its own way', darwin: 'The repository of this test can’t be pushed on a Mac' }[process.platform] }, async t => {
   const b = bench(t)
   const blob = run(b.folder, 'rev-parse', 'HEAD:README.md')
   const names = ['notes/plan.md', `notes/${'ế'.repeat(200)}`, `${'f'.repeat(300)}/a.md`, `${'f'.repeat(300)}/b.md`, `${'deep/'.repeat(1000)}a.md`]
