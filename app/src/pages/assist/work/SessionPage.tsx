@@ -16,6 +16,7 @@ import { countOf, stopsAlso, subagentsOf } from '../subagents.ts'
 import { useReadSubagents } from '../subagentsRead.ts'
 import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine, usesText } from '../AccountLine.tsx'
+import { ChatWeb } from '../ChatWeb.tsx'
 import { useRunRecord, useWorkTarget } from '../workTarget.ts'
 import { dayAt, duration, useMinute } from '../time.ts'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn } from '../SessionView.tsx'
@@ -308,6 +309,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
           onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
+          <ChatWeb chat={session} />
           <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} keeps={!!goesOnByItself(session)} sending={sending} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {!live && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>

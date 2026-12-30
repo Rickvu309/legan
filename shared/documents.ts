@@ -1,3 +1,4 @@
+import type { WebAnswer } from './work.ts'
 export type DocumentKind = 'document' | 'deck'
 
 export type BlockBase = { id: string; by?: string }
@@ -118,8 +119,8 @@ export type Doc = {
   draft?: boolean
   sample?: true
   outside?: boolean
-  agentWords?: true
-  web?: { by: string; at: string } | null
+  agentWords?: string
+  web?: WebAnswer | null
   visibility?: string
   team?: string | null
   project?: string | null
