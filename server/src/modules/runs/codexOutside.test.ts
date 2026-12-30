@@ -52,7 +52,7 @@ test('where no system has passed, no computer gives the agent such work', t => {
 test('the sentence names every agent that may do such work', () => {
   assert.deepEqual(['claude', 'codex', null].map(agent => holdersBeside(agent, holdsByList)), Array(3).fill('Claude Code or Codex'))
   assert.equal(holdersBeside('claude', agent => agent === 'claude'), 'Claude Code')
-  assert.deepEqual(whoMay('grok', agent => agent === 'claude'), { why: 'Grok Build can’t do this work now, because it includes a file or text from someone else. Send it again with Claude Code.', step: null })
+  assert.deepEqual(whoMay('grok', agent => agent === 'claude'), { why: 'Grok Build can’t do this work now, because it includes a file or text from someone else. Stop this work, then send it again with Claude Code.', step: null })
 })
 
 for (const router of [true, false]) {
@@ -171,5 +171,5 @@ test('work of Codex that waits while Legan closes such work to it says which age
   s.platform.config.outsideTextFor = () => agent => agent !== 'codex'
   s.platform.clock.advance(5_000)
   for (let look = 0; look < 5; look++) await s.runs.sweep()
-  assert.equal((await s.run(run.id)).queuedReason, 'No online computer has Codex ready. Codex can’t do this work now, because it includes a file or text from someone else. Send it again with Claude Code.')
+  assert.equal((await s.run(run.id)).queuedReason, 'No online computer has Codex ready. Codex can’t do this work now, because it includes a file or text from someone else. Stop this work, then send it again with Claude Code.')
 })
