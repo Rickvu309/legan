@@ -15,4 +15,4 @@ dependencies:
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 6
-owns_tables: [subagents_starts]
+owns_tables: [subagents_counts, subagents_starts]
