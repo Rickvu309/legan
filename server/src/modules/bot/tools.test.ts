@@ -247,7 +247,7 @@ test('a document counts as someone else’s until every version of it is judged,
       },
     },
   } as unknown as ReaderDeps)
-  const seen = [async () => (await reader.read(account, 'd-1', { file: null, from: 0 }))?.outside, async () => (await reader.find(account, 'memo')).outside]
+  const seen = [async () => (await reader.read({ workspace: account, person: account }, 'd-1', { file: null, from: 0 }))?.outside, async () => (await reader.find(account, 'memo')).outside]
   for (const look of seen) {
     ;[judged, marked] = [false, false]
     assert.equal(await look(), true, 'it is not judged yet')
@@ -283,6 +283,9 @@ test('a file that is still being read says so at the limit, and its text is ther
   assert.match(await turn.use('read_work', { id: 'ISS-1', file: file.id }), /\nThe brief from the client\n<<<END/)
 })
 
+const fileReaderDb = { tx: (read: (tx: object) => Promise<unknown>) => read({}) }
+const openIn = async () => new Set(['file-1'])
+
 test('a file that waits to be read says that it is tried again, any other file without text says that none could be read, and both are marked as someone else’s', async () => {
   const account = 'acct_1' as AccountId
   let status = ''
@@ -290,13 +293,14 @@ test('a file that waits to be read says that it is tried again, any other file w
   const reader = createReader({
     records: { isOutside: () => false, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'projects' ? [project] : []) } as unknown as ReaderDeps['records'],
     documents: { markdown: async () => '', unjudged: async () => [] },
-    files: { limits: { answerMs: 25_000 }, text: async () => ({ status, lines: [], truncated: false }) },
+    db: fileReaderDb,
+    files: { openIn, limits: { answerMs: 25_000 }, text: async () => ({ status, lines: [], truncated: false }) },
   } as unknown as ReaderDeps)
   const NONE = 'No text could be read from this file.'
   const said = { waiting: 'Legan could not read this file right now. It will try again.', unread: NONE, failed: NONE, none: NONE }
   for (const [name, sentence] of Object.entries(said)) {
     status = name
-    const read = await reader.read(account, 'p-1', { file: 'file-1', from: 0 })
+    const read = await reader.read({ workspace: account, person: account }, 'p-1', { file: 'file-1', from: 0 })
     assert.equal(read?.text.replace(/mark:[0-9a-f]{16}/g, 'mark'), `<<<MATERIAL mark p-1 file-1>>>\n${sentence}\n<<<END mark>>>`, name)
     assert.equal(read?.outside, true, name)
   }
@@ -309,15 +313,16 @@ test('a file with a part that could not be read says so before its text, and its
   const readerOf = (more: object) => createReader({
     records: { isOutside: () => false, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'projects' ? [project] : []) } as unknown as ReaderDeps['records'],
     documents: { markdown: async () => '', unjudged: async () => [] },
-    files: { limits: { answerMs: 25_000 }, text: async () => ({ status: 'ok', lines: [{ text: words }], truncated: false, ...more }) },
+    db: fileReaderDb,
+    files: { openIn, limits: { answerMs: 25_000 }, text: async () => ({ status: 'ok', lines: [{ text: words }], truncated: false, ...more }) },
   } as unknown as ReaderDeps)
   const NOTE = '[A part of this file could not be read, so this text is not complete.]\n'
   for (const from of [0, 12_000]) {
-    const [plain, damaged] = await Promise.all([{}, { damaged: true }].map(async more => (await readerOf(more).read(account, 'p-1', { file: 'file-1', from }))?.text.replace(/mark:[0-9a-f]{16}/g, 'mark')))
+    const [plain, damaged] = await Promise.all([{}, { damaged: true }].map(async more => (await readerOf(more).read({ workspace: account, person: account }, 'p-1', { file: 'file-1', from }))?.text.replace(/mark:[0-9a-f]{16}/g, 'mark')))
     assert.equal(damaged, NOTE + plain)
     assert.ok(plain?.includes(`>>>\n${words.slice(from, from + 12_000)}`))
   }
-  const broken = await readerOf({ status: 'failed', lines: [], damaged: true }).read(account, 'p-1', { file: 'file-1', from: 0 })
+  const broken = await readerOf({ status: 'failed', lines: [], damaged: true }).read({ workspace: account, person: account }, 'p-1', { file: 'file-1', from: 0 })
   assert.match(broken?.text ?? '', /^<<<MATERIAL [^\n]+\nNo text could be read from this file\.\n/)
 })
 
@@ -337,7 +342,7 @@ for (const [name, sessions, more, outside, ownOnly] of [
     records: { isOutside: (data: Record<string, unknown>) => data['outside'] === true, leganMayRead: () => true, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), oldLinks: async () => new Set(), madeAgainAt: async () => new Map(), list: async (_account: AccountId, collection: string) => (collection === 'issues' ? [issue] : collection === 'activity' ? comments : []) },
     work: { usedWeb: async () => new Map([['run_0', marked.usedWeb ?? null]]), closedRuns: async () => new Set<string>(), givenTo: async () => [], newestOn: async () => null, cleanSessions: async (_account: AccountId, ids: readonly string[]) => new Set(ids.filter(id => id === 'ses-own')) },
   } as unknown as ReaderDeps)
-  const read = await reader.read('acct_1' as AccountId, 'ISS-1', { file: null, from: 0 })
+  const read = await reader.read({ workspace: 'acct_1' as AccountId, person: 'acct_1' as AccountId }, 'ISS-1', { file: null, from: 0 })
   assert.match(read?.text ?? '', /File file_0 \| \[link\]/)
   assert.deepEqual([read?.outside, read?.ownOnly], [outside, ownOnly])
   assert.equal(read?.usedWeb === true, marked.usedWeb === true)
@@ -400,4 +405,53 @@ test('earlier messages carry web use only from the answers the search shows', as
   assert.equal((await search('cups')).usedWeb, false)
   const shown = await search('hours')
   assert.deepEqual([shown.usedWeb, shown.ownOnly, shown.outside], [true, true, false])
+})
+
+test('reading an attachment follows its current access on every part', async t => {
+  const c = await reading(t)
+  const file = await c.files.put(c.accountId, { name: 'report.txt', body: Buffer.from('First line and last line'), source: 'upload', uploader: c.accountId })
+  const attach = [{ fileId: file.id, name: file.name }]
+  await c.item('ISS-1', 'Report')
+  await c.comment('comment', 'ISS-1', 'See the attachment', { attach })
+  await c.put('projects', 'reports', { name: 'Reports', status: 'active', files: [{ ...attach[0], id: file.id, excerpt: ['First line'] }] })
+  const turn = await c.turn()
+  const read = (id: string, from: number) => turn.use('read_work', { id, file: file.id, from })
+  assert.match(await read('ISS-1', 0), /First line and last line/)
+  const text = t.mock.method(c.files, 'text')
+  const open = t.mock.method(c.files, 'openIn', async () => new Set())
+  for (const id of ['ISS-1', 'reports']) {
+    assert.match(await read(id, 11), /^REFUSED: .* is not here/)
+    const listed = await turn.use('read_work', { id })
+    assert.doesNotMatch(listed, /report\.txt|First line/)
+    assert.ok(!listed.includes(file.id))
+  }
+  assert.equal(text.mock.callCount(), 0)
+  open.mock.restore()
+  assert.match(await read('reports', 11), /last line/)
+})
+
+test('a file that closes during text preparation gives no words to the conversation', async t => {
+  const c = await reading(t)
+  const file = await c.files.put(c.accountId, { name: 'summary.txt', body: Buffer.from('Prepared words'), source: 'upload', uploader: c.accountId })
+  await c.item('ISS-1', 'Report', { files: [{ fileId: file.id, name: file.name }] })
+  const turn = await c.turn()
+  const text = c.files.text
+  t.mock.method(c.files, 'text', async (...args: Parameters<typeof text>) => {
+    const ready = await text(...args)
+    t.mock.method(c.files, 'openIn', async () => new Set())
+    return ready
+  })
+  assert.match(await turn.use('read_work', { id: 'ISS-1', file: file.id }), /^REFUSED: .* is not here/)
+})
+
+test('the person reading a project determines which file names and excerpts appear', async t => {
+  const c = await reading(t)
+  const file = await c.files.put(c.accountId, { name: 'costs.txt', body: Buffer.from('Figures'), source: 'upload' })
+  await c.put('projects', 'costs', { name: 'Costs', status: 'active', files: [{ id: file.id, name: file.name, excerpt: ['Figures'] }] })
+  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => [''], usedWeb: async () => new Map(), markedProposal: async () => false }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
+  const list = async (person: AccountId) => (await reader.read({ workspace: c.accountId, person }, 'costs', { file: null, from: 0 }))?.text
+  assert.match(await list(c.accountId) ?? '', /From costs.txt:\nFigures/)
+  const shown = await list(newId('acct'))
+  assert.match(shown ?? '', /Costs/)
+  assert.doesNotMatch(shown ?? '', /costs\.txt|Figures/)
 })

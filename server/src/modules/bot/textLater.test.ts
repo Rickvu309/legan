@@ -15,7 +15,7 @@ test('the Bot reads a result made with an earlier outside text as work with mate
   busy.mock.restore()
   const sessionId = 'ses-report'
   const send = async (message: string, inputs: { fileId: typeof id; path: string }[]) => {
-    const made = await work.start(accountId, { sessionId, machineId: worker.machineId, agent: 'claude', message, inputs })
+    const made = await work.start(accountId, { startedBy: accountId, sessionId, machineId: worker.machineId, agent: 'claude', message, inputs })
     const [run] = await worker.poll()
     assert.ok(run)
     assert.equal(await worker.report(run, [{ type: 'started' }, { type: 'done', text: 'Ready', files: [] }]), 200)
@@ -34,7 +34,7 @@ test('the Bot reads a result made with an earlier outside text as work with mate
   await put('issues', 'ISS-1', { title: 'Summary', status: 'done' })
   await put('activity', 'act-1', { issue: 'ISS-1', kind: 'comment', who: 'legan', text: 'Ready', at: AT.toISOString(), replies: [], run: made.id, session: sessionId, attach: [{ fileId: 'file_result', path: 'result.md', name: 'result.md' }] })
   const reader = createReader({ files, db, work, records, documents: { markdown: async () => [], unjudged: async () => [], usedWeb: async () => new Map(), markedProposal: async () => false }, decks: { outline: async () => [] } })
-  const page = await reader.read(accountId, 'ISS-1', { file: null, from: 0 })
+  const page = await reader.read({ workspace: accountId, person: accountId }, 'ISS-1', { file: null, from: 0 })
   assert.match(page?.text ?? '', /File file_result/)
   assert.equal(page?.ownOnly, false)
   assert.equal((await work.cleanSessions(accountId, [sessionId])).has(sessionId), false)

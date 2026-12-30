@@ -1,15 +1,16 @@
+import { Readable } from 'node:stream'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { Block } from '../../../../shared/index.ts'
-import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { modelName } from '../machines/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { WORKSPACE_LIMITS, workspace, type Reader, type WorkspaceRecord } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, needsConverter, notOpened, toldOutside, type AgentOutcome } from './agent.ts'
 import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter, designOf } from './exporting.ts'
@@ -28,9 +29,9 @@ import { nameOf } from './templates.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { behindRun, keepsOrigins } from './origins.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
-import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
-import { VERSIONS_COLLECTION } from './versions.ts'
-import { closesWithoutPlace } from './visibility.ts'
+import { DOCUMENTS_COLLECTION, createStore, docState, notFound } from './store.ts'
+import { VERSIONS_COLLECTION, type VersionSummary } from './versions.ts'
+import { closesWithoutPlace, documentSettings } from './visibility.ts'
 
 export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
@@ -47,6 +48,7 @@ export type DocumentsHandle = {
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(accountId: AccountId, bodies: readonly Block[][]): Promise<string[]>
   dayFrom(read: (accountId: AccountId) => Promise<string>): void
+  hasVersionPicture(reader: Reader, documentId: string, version: number, fileId: string): Promise<boolean>
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
   markedProposal(accountId: AccountId, issue: string): Promise<boolean>
   usedWeb(accountId: AccountId, ids: readonly string[], options?: { tx?: Tx }): Promise<ReadonlyMap<string, boolean | null>>
@@ -124,11 +126,23 @@ export const documents: Module<DocumentsHandle> = {
     const keeps = keepsOrigins(records)
     records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample', 'web'], undeletedFields: ['web'], marks: { outside: records.isOutside }, rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', reads: 'document', serverOwned: true })
+    records.onProjectsDeleted(async (tx, accountId, kept) => {
+      const size = WORKSPACE_LIMITS.mutationsPerBatch
+      for (let at = 0; at < kept.length; at += size) {
+        const changes = kept.slice(at, at + size).map(id => ({
+          mutationId: `documents:detach:${newId('mut', platform.clock.now().getTime())}`,
+          collection: DOCUMENTS_COLLECTION, id, op: 'patch' as const,
+          data: { project: null },
+        }))
+        const applied = await records.mutate<string>(accountId, 'server:documents', changes, { tx })
+        if (applied.some(one => one.status !== 'applied')) throw new Error('A document could not be detached from its project.')
+      }
+    })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
     const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => { throw notOpened(error) })
     const pictures = createPictures(stored)
-    const store = createStore(platform, records, wroteOutside, behind, pictures, (accountId, version) => designOf(engine, accountId, version))
+    const store = createStore(platform, records, wroteOutside, behind, pictures, stored, (accountId, version) => designOf(engine, accountId, version))
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, 'background'))
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
@@ -140,9 +154,47 @@ export const documents: Module<DocumentsHandle> = {
       date: ((await dayOf?.(accountId)) ?? '').split('-').toReversed().join('/'),
     })
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known, createPageCheck(platform, records, pictures))
-    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
-    const editSlides = createSlideEdits(platform.db, store, engine)
+    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind, accounts)
+    const editSlides = createSlideEdits(platform.db, store, engine, records)
+    const writer = async (c: Context<Env>, id: string) => {
+      const reader = await accounts.requireReader(c)
+      await store.checkWriter(reader, id)
+      return reader
+    }
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
+    const opened = <T>(reader: Reader, id: string, read: (tx: Tx, live: WorkspaceRecord | null, isAlone: boolean) => Promise<T>): Promise<T> => platform.db.tx(async tx => {
+      await tx.query('set transaction isolation level repeatable read, read only')
+      const member = await accounts.membershipIn(tx, reader)
+      const isAlone = member?.sole === true && member.role === 'Owner'
+      const live = await records.get<string>(reader, DOCUMENTS_COLLECTION, id, { tx })
+      if (!live && !isAlone) throw notFound()
+      return read(tx, live, isAlone)
+    })
+    const shown = async (tx: Tx, reader: Reader, alone: boolean, versions: VersionSummary[]) => {
+      const ids = alone ? [] : versions.flatMap(version => version.proposals?.flatMap(({ decision }) => decision?.kind === 'accepted' ? [decision.issue] : []) ?? [])
+      const issues = ids.length ? await records.openIssues(tx, reader, ids) : new Set<string>()
+      return <V extends VersionSummary>(version: V): V => {
+        if (alone) return version
+        const visible = version.proposals?.filter(({ decision }) => decision?.kind !== 'accepted' || issues.has(decision.issue))
+        return { ...version, run: null, checks: null, proposals: visible?.length ? visible : null }
+      }
+    }
+    const saved = <T extends { version: VersionSummary }>(reader: Reader, id: string, result: T) =>
+      opened(reader, id, async (tx, _live, alone) => ({ ...result, version: (await shown(tx, reader, alone, [result.version]))(result.version) }))
+    const mayDownload = (reader: Reader, id: string) => opened(reader, id, async tx => {
+      if (reader.person === reader.workspace) return
+      if ((await documentSettings(records, reader.workspace, { tx }))['export'] === false) {
+        throw new HttpError(403, 'export_off', 'Downloads are turned off in this workspace. Ask its owner to turn on Allow export in Settings, under Documents.')
+      }
+    })
+    const stillOpen = (reader: Reader, id: string) => opened(reader, id, async () => {})
+    const hasVersionPicture: DocumentsHandle['hasVersionPicture'] = async (reader, id, n, fileId) => {
+      const version = await opened(reader, id, tx => store.versions.one(tx, reader.workspace, id, n)).catch((error: unknown) => {
+        if (error instanceof HttpError && error.status === 404) return null
+        throw error
+      })
+      return version?.body?.some(block => block.type === 'picture' && block.file === fileId) ?? false
+    }
     const exportFor = createExporter(store, pictures, records, engine, platform.clock, platform.db, platform.log)
     const ownDocument: DocumentsHandle['ownDocument'] = async (accountId, runId) => {
       const { rows } = await platform.db.query<{ id: string }>('select document_id as id from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])
@@ -161,82 +213,125 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults(engine.hasDraft)
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, markedProposal: (accountId, issue) => store.versions.webBehind(platform.db, accountId, new Map(), [issue]), usedWeb: (accountId, ids, { tx } = {}) => store.versions.usedWeb(tx ?? platform.db, accountId, ids), blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor({ workspace: accountId, person: accountId }, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, hasVersionPicture, unjudged: store.versions.unjudged, markedProposal: (accountId, issue) => store.versions.webBehind(platform.db, accountId, new Map(), [issue]), usedWeb: (accountId, ids, { tx } = {}) => store.versions.usedWeb(tx ?? platform.db, accountId, ids), blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,
       routes(app) {
         app.post('/documents/:id/save', takesUpTo(MAX_SAVE_BODY, 'This document is too large to save. Split it into two documents.'), async c => {
-          const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          const body = saveBody.parse(await c.req.json())
-          return c.json(await store.save(accountId, id, accountId, body))
+          const reader = await writer(c, id)
+          const result = await store.save(reader, id, saveBody.parse(await c.req.json()))
+          return c.json(await saved(reader, id, result))
         })
         app.get('/documents/:id/versions', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const reader = await accounts.requireReader(c)
           const id = documentParam(c)
-          const versions = await store.versions.list(platform.db, accountId, id)
-          if (!versions.length && !(await store.read(accountId, id))) throw notFound()
+          const versions = await opened(reader, id, async (tx, live, isAlone) => {
+            const listed = await store.versions.list(tx, reader.workspace, id)
+            if (!listed.length && !live) throw notFound()
+            return listed.map(await shown(tx, reader, isAlone, listed))
+          })
           return c.json({ versions })
         })
         app.get('/documents/:id/versions/:n', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const version = await store.versions.one(platform.db, accountId, documentParam(c), versionParam(c))
+          const reader = await accounts.requireReader(c)
+          const [id, n] = [documentParam(c), versionParam(c)]
+          const version = await opened(reader, id, async (tx, _live, isAlone) => {
+            const found = await store.versions.one(tx, reader.workspace, id, n)
+            return found && (await shown(tx, reader, isAlone, [found]))(found)
+          })
           if (!version) throw notFound()
           return c.json({ version })
         })
+        app.get('/documents/:id/versions/:n/files/:file', async c => {
+          const reader = await accounts.requireReader(c)
+          const [id, n] = [documentParam(c), versionParam(c)]
+          const file = parseId('file', c.req.param('file'))
+          if (!file || !await hasVersionPicture(reader, id, n, file)) throw notFound()
+          const picture = await stored.open(reader.workspace, file)
+          if (!picture) throw notFound()
+          const { meta, stream } = picture
+          try {
+            await stillOpen(reader, id)
+            if (!await hasVersionPicture(reader, id, n, file)) throw notFound()
+            return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
+              headers: {
+                'content-type': meta.contentType,
+                'content-length': String(meta.size),
+                'content-disposition': contentDisposition(meta.name).replace(/"[^"]*"/, name => name.replace(/[;%]/g, '_')),
+                'x-content-type-options': 'nosniff',
+                'content-security-policy': "default-src 'none'; sandbox",
+                'cache-control': 'private, no-store',
+              },
+            })
+          } catch (error) {
+            stream.destroy()
+            throw error
+          }
+        })
         app.get('/documents/:id/slides', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const doc = await store.read(accountId, documentParam(c))
+          const reader = await accounts.requireReader(c)
+          const id = documentParam(c)
+          const doc = await opened(reader, id, async (_tx, live) => docState(live))
           if (!doc || !('design' in doc.content)) throw notFound()
+          const slides = await slidesOf(reader.workspace, { ...doc, content: doc.content })
+          await stillOpen(reader, id)
           c.header('cache-control', 'no-store')
-          return c.json(await slidesOf(accountId, { ...doc, content: doc.content }))
+          return c.json(slides)
         })
         app.post('/documents/:id/slides/edit', takesUpTo(MAX_SAVE_BODY, 'This change is too large for a slide.'), async c => {
-          const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          const { status, doc } = await editSlides(accountId, id, slideEditBody.parse(await c.req.json()))
-          return c.json({ status, deck: await slidesOf(accountId, doc) })
+          const reader = await writer(c, id)
+          const { status, doc } = await editSlides(reader, id, slideEditBody.parse(await c.req.json()))
+          const deck = await slidesOf(reader.workspace, doc)
+          await stillOpen(reader, id)
+          return c.json({ status, deck })
         })
         app.get('/documents/:id/versions/:n/slides', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const id = documentParam(c)
-          const version = await store.versions.one(platform.db, accountId, id, versionParam(c))
+          const reader = await accounts.requireReader(c)
+          const accountId = reader.workspace
+          const [id, n] = [documentParam(c), versionParam(c)]
+          const version = await opened(reader, id, tx => store.versions.one(tx, accountId, id, n))
           const design = version && (await designOf(engine, accountId, version))
           if (!design) throw notFound()
-          c.header('cache-control', 'no-store')
           const painted = await engine.paint(accountId, `version:${accountId}:${id}:${version.n}:${version.at}`, design)
+          await stillOpen(reader, id)
+          c.header('cache-control', 'no-store')
           return c.json({ rev: version.n, ...painted, slides: painted.slides.map(({ texts: _texts, charts: _charts, ...slide }) => slide) })
         })
         app.post('/documents/:id/versions/:n/restore', async c => {
-          const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
+          const reader = await writer(c, id)
           const n = versionParam(c)
           const body = restoreBody.parse(await c.req.json())
-          return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
+          return c.json(await saved(reader, id, await store.restore(reader, id, n, body.requestId)))
         })
         app.post('/documents/:id/web', async c => {
-          const accountId = await accounts.requireAccount(c)
-          await store.allowWeb(accountId, documentParam(c), webBody.parse(await c.req.json()))
+          const id = documentParam(c)
+          await store.allowWeb(await writer(c, id), id, webBody.parse(await c.req.json()))
           return c.json({})
         })
         app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const id = documentParam(c)
+          const reader = await writer(c, id)
           const given = answerBody.parse(await c.req.json())
-          return c.json({ proposal: await proposals.answer(accountId, documentParam(c), versionParam(c), c.req.param('proposal'), given) })
+          return c.json({ proposal: await proposals.answer(reader, id, versionParam(c), c.req.param('proposal'), given) })
         })
         app.post('/documents/:id/ask', takesUpTo(MAX_ASK_BODY), async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))
           await agentRuns.checkStart(accountId, body)
           const page = pageAgents(c)
-          const run: RunView = await work.ask(accountId, id, { ...body, knows: page.knows, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
+          const run: RunView = await work.ask(accountId, id, { ...body, knows: page.knows, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null, startedBy: person })
           return c.json({ run: page.run(run) })
         })
         app.get('/documents/:id/export', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const file = await exportFor(accountId, documentParam(c), { nameProject: true, format: c.req.query('format') === 'pdf' ? 'pdf' : undefined, turn: { line: 'downloads', account: accountId, signal: c.req.raw.signal } })
+          const reader = await accounts.requireReader(c)
+          const id = documentParam(c)
+          await mayDownload(reader, id)
+          const file = await exportFor(reader, id, { nameProject: true, format: c.req.query('format') === 'pdf' ? 'pdf' : undefined, turn: { line: 'downloads', account: reader.workspace, signal: c.req.raw.signal } }).finally(() => mayDownload(reader, id))
           if (!file) throw notFound()
           return new Response(new Blob([file.bytes as Uint8Array<ArrayBuffer>]), {
             headers: {

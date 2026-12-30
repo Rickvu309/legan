@@ -5,11 +5,13 @@ import { after, test } from 'node:test'
 import { newId, type FileId } from '../../platform/index.ts'
 import { s3FileStore, testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { EXTRACT_LIMITS } from './extract.ts'
 import { files } from './index.ts'
 import { STORE_LIMITS } from './store.ts'
+import { startWith } from './testing/start.ts'
 
-const { platform } = await testApp([identity, files])
+const { platform } = await testApp([identity, workspace, files])
 after(() => platform.close())
 
 const own = createServer((_req, res) => {
@@ -26,10 +28,7 @@ const other = s3FileStore({ endpoint: `http://127.0.0.1:${(own.address() as Addr
 test('the places of the readers are free at the limit of the store, and the files are read later', async () => {
   let isOther = true
   const inUse = { ...platform, files: { ...platform.files, open: (key: string) => (isOther ? other : platform.files).open(key) } }
-  const accounts = identity.start(inUse, () => {
-    throw new Error('identity uses no module')
-  })
-  const on = files.start(inUse, (() => accounts) as unknown as Parameters<typeof files.start>[1])
+  const { handle: on } = startWith(inUse)
   const account = newId('acct')
   const { ms } = STORE_LIMITS
   STORE_LIMITS.ms = 300

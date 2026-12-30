@@ -5,7 +5,8 @@ dependencies:
   - server/src/platform/agents
   - server/src/platform/updates
   - server/src/platform/pageAgents
-  - server/src/modules/identity
+  - server/src/modules/identity#runtime
+  - server/src/modules/identity#testing
   - server/src/modules/workspace
   - server/src/modules/files
   - server/src/modules/machines

@@ -23,19 +23,24 @@ type Row = {
   issue_gone: boolean
 }
 
-export const LATEST_RUNS = `select latest.*, given.sources from (
-  select distinct on (session_id) id, session_id, issue_id, document_id, state, queued_cause, question,
+const latest = `select latest.*, given.sources from (
+  select distinct on (session_id) id, session_id, coalesce(started_by, account_id) as starter, issue_id, document_id, state, queued_cause, question,
   state = 'stopped' and (stop_requested_at is null or reason is not distinct from 'issue_gone') as interrupted, lost_while, created_at, claimed_at, lease_expires_at, ended_at, factory, work->>'order' as work_order,
   state = 'stopped' and reason is not distinct from 'issue_gone' as issue_gone
   from runs_runs where account_id = $1 and turn is null and kind is distinct from 'checks' and work->>'quiet' is null order by session_id, n desc
 ) latest left join (
   select session_id, jsonb_agg(sources) as sources from runs_runs where account_id = $1 and turn is null and sources <> '[]' group by session_id
-) given using (session_id) order by session_id`
+) given using (session_id)`
+
+export const LATEST_RUNS = `${latest} order by session_id`
+const PERSONAL_RUNS = `${latest} where latest.starter = $2 order by session_id`
 
 const iso = (date: Date | null) => date?.toISOString() ?? null
 
-export async function latestRuns(q: Queryable, accountId: AccountId): Promise<SessionLatest[]> {
-  const { rows } = await q.query<Row>(LATEST_RUNS, [accountId])
+export async function latestRuns(q: Queryable, accountId: AccountId, startedBy?: AccountId): Promise<SessionLatest[]> {
+  const { rows } = startedBy === undefined
+    ? await q.query<Row>(LATEST_RUNS, [accountId])
+    : await q.query<Row>(PERSONAL_RUNS, [accountId, startedBy])
   return rows.map(row => ({
     id: row.id,
     sessionId: row.session_id,

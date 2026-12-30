@@ -65,7 +65,7 @@ async function joinsOf(q: Queryable, accountId: AccountId, callers: readonly str
   const { rows } = await q.query<Omit<JoinedHub, 'report'> & { report: HubReport | null }>(
     `select j.id, j.caller_id as caller, j.hub_id as hub, c.name, h.answering, h.report
      from machines_hub_joins j join machines_computers c on c.id = j.hub_id join machines_computers own on own.id = j.caller_id and ${sameOwner('own', 'c')} join machines_hubs h on h.machine_id = j.hub_id
-     where j.account_id = $1 and j.state = 'joined' and ($2::text[] is null or j.caller_id = any($2)) order by j.id ${lock}`,
+     where j.account_id = $1 and coalesce(own.owner_id, own.account_id) = $1 and j.state = 'joined' and ($2::text[] is null or j.caller_id = any($2)) order by j.id ${lock}`,
     [accountId, callers],
   )
   return rows.flatMap(({ report, ...join }) => (report && !report.callers.some(({ join: id, refused }) => id === join.id && refused) ? [{ ...join, report }] : []))

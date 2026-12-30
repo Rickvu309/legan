@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Criterion, WorkOrder } from '../../../../shared/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { contentMark } from './mark.ts'
 import { CLOSES, setupAgent } from './testing/agent.ts'
 import { CRITERIA } from './testing/bench.ts'
@@ -11,6 +12,43 @@ const NOT_OPENED = 'Ready.\n\nLegan couldn’t open something you mentioned, so 
 const text = (body: unknown[]) => body.map(block => (block as { text?: string }).text)
 const idOf = ({ text: said }: { text: string }) => /sug_\w+/.exec(said)?.[0] ?? ''
 const stateIn = (shown: string) => /<record key="BP-1"[^>]* state="([^"]*)"/.exec(shown)?.[1]
+
+for (const role of ['Admin', 'Member'] as const) test(`a joined ${role} cannot start or continue Factory work through ordinary runs`, async () => {
+  const t = await setupAgent()
+  const { accountId } = t.person
+  const other = await t.someone('other@example.com')
+  assert.equal((await t.call(t.person, 'POST', '/auth/workspace', { name: 'Studio' })).status, 201)
+  const members = membersFor(t.platform.db, accountId)
+  await members.allowSeveral()
+  await members.join(other.accountId, role)
+  const joined = { ...other, headers: { ...other.headers, 'x-legan-workspace': accountId } }
+  const laptop = await t.computer(t.person, 'Laptop', undefined, other.accountId)
+  const input = { sessionId: 'plan', requestId: 'ask', message: 'Plan', projectId: 'portal', agent: 'claude', machineId: laptop.machineId }
+  const refused = async (path: string, body: object) => {
+    const res = await t.call(joined, 'POST', path, body)
+    assert.deepEqual([res.status, res.body.error?.code], [404, 'not_found'], path)
+  }
+  await refused('/factory/work-orders/' + t.id + '/attempts', { requestId: 'attempt' })
+  await refused('/runs', { ...input, factory: { record: t.requirementId } })
+  for (const kind of ['factory_chat', 'build', 'test']) await refused('/runs/resolve', { kind })
+  const first = await t.start()
+  assert.ok(first.tools)
+  await refused('/runs', { ...input, sessionId: 'chat', requestId: 'continue' })
+  await refused('/runs/resolve', { kind: 'chat', sessionId: 'chat' })
+  await refused(`/runs/${first.id}/answer`, { requestId: 'answer', text: 'More' })
+  await refused(`/runs/${first.id}/rerun`, { requestId: 'retry' })
+  assert.deepEqual(await laptop.claim([], CLOSES), [])
+  await refused('/runs', input)
+  const project = await t.record(t.person, 'projects', 'portal')
+  assert.ok(project)
+  const team = await t.sync(t.person, { mutationId: 'team', collection: 'teams', id: 'all', op: 'put', data: { id: 'all', name: 'All', access: 'open', members: [accountId] } })
+  assert.equal(team?.status, 'applied', JSON.stringify(team))
+  const share = await t.sync(t.person, { mutationId: 'share', collection: 'projects', id: 'portal', op: 'patch', baseRev: project.rev, data: { team: 'all' } })
+  assert.equal(share?.status, 'applied', JSON.stringify(share))
+  await refused('/runs/resolve', { kind: 'chat', sessionId: 'chat' })
+  assert.equal((await t.call(joined, 'POST', '/runs', input)).status, 200)
+  assert.equal((await laptop.claim([], CLOSES)).length, 1)
+})
 
 test('the agent gets the open record and the project in its prompt, and its suggestion changes nothing until the person accepts', async () => {
   const t = await setupAgent()

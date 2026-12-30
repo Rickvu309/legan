@@ -14,11 +14,11 @@ function newlyChosen(before: Data, next: Data): string[] {
 }
 
 export const closedChoice = ({ openAgents, agentClosed }: Pick<IdentityHandle, 'openAgents' | 'agentClosed'>, settingsOf: (data: Data) => unknown): NonNullable<Policy['refuses']> =>
-  async (tx, accountId, id, before, next) => {
+  async (tx, writer, id, before, next) => {
     if (id !== 'computer') return null
     const byChoice = newlyChosen(fields(before && settingsOf(before)), fields(settingsOf(next))).filter(agent => listed(agent)?.byChoice)
     if (!byChoice.length) return null
-    const open = await openAgents({ workspace: accountId, person: accountId }, tx)
+    const open = await openAgents(writer, tx)
     const closed = byChoice.find(agent => !open(agent))
     return closed === undefined ? null : agentClosed(closed)
   }

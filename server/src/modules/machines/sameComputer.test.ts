@@ -231,6 +231,12 @@ test('the question and its answers reach only the person’s own computers', asy
   const { old, now: next } = await s.reinstalled()
   for (const same of [true, false]) assert.equal((await s.call('POST', `/machines/${next.machineId}/same`, stranger.headers, { earlier: old.machineId, same })).status, 404)
   assert.equal(await s.asked(next), old.machineId)
+  for (const machine of [old, next]) {
+    await s.platform.db.query('update machines_computers set owner_id = $1 where id = $2', [colleague, machine.machineId])
+    for (const same of [true, false]) assert.equal(await s.answer(next, old, same), 404)
+    await s.platform.db.query('update machines_computers set owner_id = account_id where id = $1', [machine.machineId])
+  }
+  assert.equal(await s.answer(next, old, true), 204)
 })
 
 test('of two earlier computers with the name, the page asks about the one that reported last', async t => {

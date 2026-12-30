@@ -8,6 +8,7 @@ import { documents } from '../documents/index.ts'
 import { factory } from '../factory/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
@@ -46,16 +47,19 @@ async function person() {
   assert.equal(await h.needs.zone(accountId), 'Asia/Ho_Chi_Minh')
   const send = (method: string, path: string, body: unknown, token?: string) =>
     app.request(path, { method, headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
-  const { code } = await h.machines.createPairingCode(accountId)
-  const { token } = (await (await send('POST', '/api/runner/pair', { code, name: 'Laptop', os: 'Ubuntu' })).json()) as { token: string }
-  const claim = async (): Promise<RunSpec> => {
-    const { commands } = (await (await send('POST', '/api/runner/poll', { agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION, closes: true }, token)).json()) as { commands: RunnerCommand[] }
+  const pair = async (owner = accountId) => {
+    const { code } = await h.machines.createPairingCode(accountId, owner)
+    return (await (await send('POST', '/api/runner/pair', { code, name: 'Laptop', os: 'Ubuntu' })).json() as { token: string }).token
+  }
+  const token = await pair()
+  const claim = async (runner = token): Promise<RunSpec> => {
+    const { commands } = (await (await send('POST', '/api/runner/poll', { agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION, closes: true }, runner)).json()) as { commands: RunnerCommand[] }
     const spec = commands.flatMap(one => (one.type === 'run' ? [one.run] : []))[0]
     if (!spec) throw new Error('nothing claimed')
     return spec
   }
-  const report = async (spec: RunSpec, event: Record<string, unknown>) =>
-    assert.equal((await send('POST', `/api/runner/runs/${spec.id}/events`, { leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }, token)).status, 200)
+  const report = async (spec: RunSpec, event: Record<string, unknown>, runner = token) =>
+    assert.equal((await send('POST', `/api/runner/runs/${spec.id}/events`, { leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }, runner)).status, 200)
   const save = async (spec: RunSpec, path: string, text: string): Promise<string> => {
     const form = new FormData()
     form.set('leaseToken', spec.leaseToken)
@@ -82,12 +86,64 @@ async function person() {
     return ((await res.json()) as { needs: Need[] }).needs
   }
   const ids = async () => (await list()).map(one => one.id).toSorted()
-  return { accountId, write, claim, report, save, start, ends, list, ids }
+  return { accountId, headers: who.headers, pair, write, claim, report, save, start, ends, list, ids }
 }
 
 const DONE = { type: 'done', text: 'Ready.' }
 const ASKS = { type: 'question', text: 'Which year?' }
 const FAILS = { type: 'failed', error: 'Out of credit.' }
+
+test('personal Today shows only the owner’s waiting question after a member joins', async t => {
+  const owner = await person()
+  const address = 'member@example.test'
+  const member = await testSignIn(app, platform, address)
+  platform.config.invitesOpenFor = new Set([owner.accountId])
+  assert.equal((await app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
+  await membersFor(platform.db, owner.accountId).allowSeveral()
+  const invite = await app.request('/api/members/invitations', { method: 'POST', headers: owner.headers, body: JSON.stringify({ address, role: 'Member', name: 'Taylor' }) })
+  assert.ok(invite.ok, await invite.text())
+  const inbox = await app.request('/api/auth/invitations', { headers: member.headers })
+  const [entry] = (await inbox.json() as { invitations: { id: string }[] }).invitations
+  assert.ok(entry)
+  const joined = await app.request('/api/auth/invitations/' + entry.id, { method: 'POST', headers: member.headers, body: JSON.stringify({ accept: true, name: 'Member' }) })
+  assert.equal((await joined.json() as { status: string }).status, 'accepted')
+  const own = await owner.ends('ses-owner', ASKS)
+  const token = await owner.pair(member.accountId)
+  const other = await owner.start('ses-member', { startedBy: member.accountId, title: 'Private member title' })
+  const spec = await owner.claim(token)
+  assert.equal(spec.id, other.id)
+  await owner.report(spec, { type: 'question', text: 'Private question?' }, token)
+  assert.equal((await h.runs.get(owner.accountId, other.id))?.state, 'waiting_input')
+  assert.equal((await app.request('/api/needs', { headers: { ...member.headers, 'x-legan-workspace': owner.accountId } })).status, 404)
+  assert.deepEqual((await owner.list()).map(row => [row.id, row.title]), [[`waiting:${own}`, 'Chat ses-owner']])
+  assert.equal(await h.needs.sharedIssueNotice(owner.accountId, other.id), undefined)
+
+  await t.test('only a notice can include a member’s shared issue while its source is readable', async () => {
+    await owner.write('teams', 'all', { name: 'All', access: 'open', members: [] })
+    await owner.write('issues', 'ABC-12', { title: 'Client memo', status: 'todo', team: 'all', project: null })
+    const reader = { workspace: owner.accountId, person: member.accountId }
+    const [created] = await h.records.mutate<string>(reader, 'browser', [{
+      collection: 'documents', id: 'source', mutationId: 'create', op: 'put',
+      data: { title: 'Source', body: [], owner: member.accountId, visibility: 'Workspace', draft: false, access: [] },
+    }])
+    assert.equal(created?.status, 'applied')
+    const shared = await owner.start('ses-shared', { startedBy: member.accountId, issueId: 'ABC-12', sources: ['source'] })
+    const job = await owner.claim(token)
+    assert.equal(job.id, shared.id)
+    await owner.report(job, ASKS, token)
+    const notice = () => h.needs.sharedIssueNotice(owner.accountId, shared.id)
+    assert.equal((await notice())?.title, 'Client memo')
+    assert.deepEqual(await owner.ids(), [`waiting:${own}`])
+    const personal = await owner.ends('ses-personal', ASKS, { sources: ['source'] })
+    assert.ok((await owner.ids()).includes(`waiting:${personal}`))
+    const [closed] = await h.records.mutate<string>(reader, 'browser', [{
+      collection: 'documents', id: 'source', mutationId: 'restrict', op: 'patch', baseRev: created.record.rev, data: { visibility: 'Restricted' },
+    }])
+    assert.equal(closed?.status, 'applied')
+    assert.equal(await notice(), undefined)
+    assert.deepEqual(await owner.ids(), [`waiting:${own}`])
+  })
+})
 
 test('one fact of each kind gives exactly those rows, newest first, with both notices switched off', async () => {
   const p = await person()
@@ -156,7 +212,7 @@ test('a question leaves when it is answered or its work is closed, not when it i
     assert.deepEqual(await p.ids(), [])
     await p.write('agentSessions', 'ses-ask', { [field]: null }, 'patch')
   }
-  const next = await h.runs.answer(p.accountId, run, { text: '2026' })
+  const next = await h.runs.answer(p.accountId, run, { startedBy: p.accountId, text: '2026' })
   assert.deepEqual(await p.ids(), [`working:${next.id}`])
 })
 
@@ -165,7 +221,7 @@ test('the same failure keeps its id over two calls, and a second failure gets a 
   const first = await p.ends('ses-fail', FAILS)
   assert.deepEqual(await p.ids(), [`failed:${first}`])
   assert.deepEqual(await p.ids(), [`failed:${first}`])
-  const again = await h.runs.rerun(p.accountId, first)
+  const again = await h.runs.rerun(p.accountId, first, { startedBy: p.accountId })
   assert.deepEqual(await p.ids(), [`working:${again.id}`])
   await p.report(await p.claim(), FAILS)
   assert.deepEqual(await p.ids(), [`failed:${again.id}`])

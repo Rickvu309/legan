@@ -10,7 +10,7 @@ const doc = (c: Setup, more: Record<string, unknown> = {}) => put(c, 'documents'
 const mark = (c: Setup, collection: string, id: string) => c.platform.db.tx(tx => c.records.markInPlace(tx, c.accountId, collection, [id]))
 
 async function chatted(c: Setup, more: object = {}, sessionId = 'ses-1', last = 'Done. Juniper.') {
-  await c.s.runs.start(c.accountId, { sessionId, agent: 'claude', title: 'My chat Marigold', message: 'Think about Saffron', ...more })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId, agent: 'claude', title: 'My chat Marigold', message: 'Think about Saffron', ...more })
   const [run] = await c.work()
   assert.ok(run)
   await c.computer.finish(run, last)

@@ -144,3 +144,18 @@ test('in one request, someone who leaves is out for the rest of it, and who come
   assert.deepEqual(await send(back, write('delete', 'people', 'an'), write('put', 'people', 'an', { id: 'an', name: 'an' })), ['applied', 'applied'])
   assert.deepEqual([await inIt(back, 'teams'), await inIt(back, 'projects')], [['me', 'an'], ['me', 'an']])
 })
+
+for (const collection of BOTH) {
+  test(`${collection}: the stored id of the owner and their account id are one person on the list`, async () => {
+    const account = await begin('mv', 'an')
+    assert.deepEqual(await send(account, change(collection, [account, 'an'], [account, 'an', 'bo'])), ['applied'])
+    assert.deepEqual(await inIt(account, collection), [account, 'an', 'bo'])
+    await send(account, change(collection, [account, 'an', 'bo'], ['mv', account, 'an']))
+    assert.deepEqual(await inIt(account, collection), ['mv', account, 'an'])
+    assert.deepEqual(await send(account, change(collection, ['mv', 'an', 'bo'], ['an', 'bo'])), ['applied'])
+    assert.deepEqual(await inIt(account, collection), ['an'])
+    assert.deepEqual(await send(account, write('patch', collection, 'one', { members: [account, 'an'] })), ['taken_out'])
+    assert.deepEqual(await send(account, change(collection, ['an'], ['mv', 'an'])), ['applied'])
+    assert.deepEqual(await inIt(account, collection), ['mv', 'an'])
+  })
+}

@@ -154,7 +154,7 @@ test('nothing that starts or answers a work run gets around the switch from insi
   await s.desk.report(run, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
   await s.turn(s.person, false)
   const { accountId } = s.person
-  await assert.rejects(s.runs.answer(accountId, run.id, { text: 'UTC' }), { code: 'factory_off' })
+  await assert.rejects(s.runs.answer(accountId, run.id, { startedBy: accountId, text: 'UTC' }), { code: 'factory_off' })
   await assert.rejects(s.runs.start(accountId, { startedBy: accountId, sessionId: 'wo-other', message: 'Attempt 1', agent: 'claude', machineId: s.desk.machineId, work: run.work }), { code: 'factory_off' })
   assert.equal((await s.attempt(1)).state, 'waiting_input')
   await s.settle(s.runs.stop(accountId, run.id))

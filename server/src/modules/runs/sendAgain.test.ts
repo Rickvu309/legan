@@ -20,7 +20,7 @@ async function desk(router = true) {
   const on = await s.computer('Desk', BOTH)
   const owner = s.person.accountId
   type Id = Parameters<typeof s.runs.rerun>[1]
-  const again = (id: Id, more: Parameters<typeof s.runs.rerun>[2] = {}) => s.runs.rerun(owner, id, more)
+  const again = (id: Id, more: Partial<Parameters<typeof s.runs.rerun>[2]> = {}) => s.runs.rerun(owner, id, { startedBy: owner, ...more })
   const stopped = async (more: Partial<StartInput> = {}) => {
     const { id } = await s.start(more)
     await s.runs.stop(owner, id)

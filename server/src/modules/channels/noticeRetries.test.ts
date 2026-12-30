@@ -146,7 +146,7 @@ for (const [how, about] of Object.entries({ 'on a document': { documentId: 'doc-
   await puts(work, 'ABC-20', { title: 'Lease' })
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-20', body: [] } as never }])
   s.platform.clock.advance(1000)
-  await s.runs.start(accountId, { sessionId: 'ses-doc', ...about, agent: 'claude', title: 'Lease memo', message: 'Check it' })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-doc', ...about, agent: 'claude', title: 'Lease memo', message: 'Check it' })
   await computer.finish(await claimed(), 'Checked.')
   if (when === 'at once') refuses(work)
   await drain()

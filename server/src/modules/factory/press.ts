@@ -37,7 +37,7 @@ function nothingToRun({ evidence }: WorkAttempt, install: string | null): string
 }
 
 export function createPresses(factory: Factory): Lane {
-  const { requireAccount, platform, records, machines, runs, store, orders, buildGate } = factory
+  const { requireReader, platform, records, machines, runs, store, orders, buildGate } = factory
 
   const start = async (tx: Tx, accountId: AccountId, person: AccountId, id: string, { requestId: request, install }: z.output<typeof pressBody>): Promise<WorkAttempt> => {
     await requireOn(buildGate, tx, accountId)
@@ -94,10 +94,12 @@ export function createPresses(factory: Factory): Lane {
     },
     routes(app) {
       app.post('/factory/attempts/:id/checks', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const asked = pressBody.parse(await c.req.json())
-        const attempt = await store.once(accountId, `press:${id}:${asked.requestId}`, tx => start(tx, accountId, accountId, id, asked))
+        const request = records.replayKey(reader, asked.requestId)
+        const attempt = await store.once(accountId, `press:${id}:${request}`, tx => start(tx, accountId, reader.person, id, { ...asked, requestId: request }))
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },

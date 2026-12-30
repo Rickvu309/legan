@@ -4,9 +4,10 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Tx } from '../../platform/index.ts'
 import { queriesFiles } from '../files/testing/queries.ts'
+import { testSignIn } from '../identity/index.ts'
 import { setPollHold, type RunSpec } from '../machines/index.ts'
 import { queriesDocumentsAndIssues } from '../workspace/testing/queries.ts'
-import { newAccount, setup } from './testing/setup.ts'
+import { setup } from './testing/setup.ts'
 
 const OMITTED = 'Something attached to this work has since been deleted or closed to Legan, so it isn’t here. If your answer may depend on it, say so.'
 const NO_WEB = /You cannot use the web in this work/
@@ -16,7 +17,7 @@ const GONE = 'Its document comes from an issue that was deleted, so Legan can’
 
 async function waiting() {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const write = async (collection: string, id: string, data?: Record<string, unknown>, patch = false) => {
     const [result] = await s.records.mutate(accountId, 'browser', [{ mutationId: randomUUID(), collection, id, ...(data ? { op: patch ? 'patch' as const : 'put' as const, data } : { op: 'delete' as const }) }])
@@ -80,7 +81,7 @@ for (const gone of [false, true]) test(`work tried again ends when its document 
   const s = await waiting()
   const first = await s.send({ documentId: 'doc-a' })
   await s.finish(await s.take(), { type: 'failed', error: 'Try again' })
-  const next = await s.runs.rerun(s.accountId, first.id)
+  const next = await s.runs.rerun(s.accountId, first.id, { startedBy: s.accountId })
   await s.close()
   if (gone) await s.write('issues', 'NOTE')
   assert.deepEqual(await s.pollNow(), [])
@@ -650,10 +651,10 @@ for (const again of ['tried again', 'started again by a reply', 'asked for again
   const first = await s.send({ issueId: 'OPEN', sources: ['doc-c'], tooLong: unread })
   const stop = again === 'answered after a question' ? { type: 'question', text: 'For whom?' } : { type: 'failed', error: 'It stopped' }
   await s.finish(await s.take(), stop)
-  const repeat = async (id: typeof first.id) => again === 'tried again' ? s.runs.rerun(s.accountId, id)
-    : again === 'answered after a question' ? s.runs.answer(s.accountId, id, { text: 'For the shop' })
+  const repeat = async (id: typeof first.id) => again === 'tried again' ? s.runs.rerun(s.accountId, id, { startedBy: s.accountId })
+    : again === 'answered after a question' ? s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'For the shop' })
       : again === 'asked for again after it failed' ? s.send({ issueId: 'OPEN', message: 'Go on' })
-        : s.runs.start(s.accountId, { sessionId: 'ses-check', issueId: 'OPEN', message: 'Go on' }, { replyToRun: id })
+        : s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-check', issueId: 'OPEN', message: 'Go on' }, { replyToRun: id })
   const second = await repeat(first.id)
   await s.finish(await s.take(), stop)
   const third = await repeat(second.id)
@@ -677,7 +678,7 @@ for (const after of ['a question', 'a failure'] as const) test(`a message after 
     const first = await s.send({ issueId: 'OPEN', sessionId, sources: ['doc-d'], tooLong: unread.slice(0, 1) })
     await s.finish(await s.take(), after === 'a question' ? { type: 'question', text: 'For whom?' } : { type: 'failed', error: 'It stopped' })
     const next = after === 'a question'
-      ? await s.runs.answer(s.accountId, first.id, { text: 'Yes, do exactly that', ...own })
+      ? await s.runs.answer(s.accountId, first.id, { startedBy: s.accountId, text: 'Yes, do exactly that', ...own })
       : await s.send({ issueId: 'OPEN', sessionId, message: 'Yes, do exactly that', ...own })
     const { note } = await s.stored(next.id)
     await s.finish(await s.take())

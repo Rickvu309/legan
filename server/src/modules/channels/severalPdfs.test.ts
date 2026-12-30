@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError, MailError } from '../../platform/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import { drawing, finished, passes, WAYS } from './testing/asking.ts'
-import { account } from './testing/support.ts'
 
 const titles = ['Hours', 'Rules', 'Fees']
 const words = titles.map(title => `${title}.docx`)
@@ -138,7 +138,7 @@ test('a report deleted before its PDF is made leaves the PDFs of the other docum
 
 test('the PDFs of a reply are made one at a time, and another account gets its turn between them', async t => {
   const c = await changed(t)
-  const other = account()
+  const { accountId: other } = await testSignIn(c.s.app, c.s.platform)
   await c.s.records.mutate<string>(other, 'browser', [{ mutationId: 'other', collection: 'documents', id: 'doc-other', op: 'put', data: data('Plan') }])
   const order: string[] = []
   let active = 0

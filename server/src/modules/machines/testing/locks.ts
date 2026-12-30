@@ -3,7 +3,7 @@ import type { LockKind } from '../../../platform/testing/index.ts'
 
 export const pairingLocks: LockKind = { kind: 'pairing', sql: /'machines:pair:'/ }
 export const codeLocks: LockKind = { kind: 'codes', sql: /update machines_pairing_codes/ }
-export const computerLocks: LockKind = { kind: 'computers', sql: /from machines_computers[^]*for (no key |key )?(share|update)|update machines_computers/, rows: 'machines_computers' }
+export const computerLocks: LockKind = { kind: 'computers', sql: /(?<!\bexists\s*\([^()]*)from machines_computers[^]*for (no key |key )?(share|update)|update machines_computers/, rows: 'machines_computers' }
 export const pairedAgainReads = /replaced_by[^]*from machines_computers/
 
 const changing = (table: string) => new RegExp(`from ${table}[^]*for (share|update)|(insert into|update|delete from) ${table}`)

@@ -59,9 +59,11 @@ export const factory: Module<FactoryHandle> = {
     const revisions = createRevisions(platform, store)
     const results = createResults({ platform, records, store })
     records.policy('testResults', { owner: 'factory', reads: 'sources', openWhile: factoryOn, takes: results.take })
+    const { requireAccount, requireReader, membershipIn } = use(identity)
     const parts: Omit<Factory, 'starts' | 'holds'> = {
       platform,
-      requireAccount: use(identity).requireAccount,
+      requireAccount,
+      requireReader,
       records,
       files: use(files),
       documents: use(documents),
@@ -74,7 +76,7 @@ export const factory: Module<FactoryHandle> = {
       attempts: createAttemptReader(platform.db, records),
       buildGate: createBuildGate(platform),
     }
-    const context: Factory = { ...parts, starts: createStarts(parts), holds: createHolds(parts) }
+    const context = { ...parts, membershipIn, starts: createStarts(parts), holds: createHolds(parts) }
     context.machines.workSwitch(createSwitch(records))
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(context.machines.grants)

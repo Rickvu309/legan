@@ -1,3 +1,5 @@
+export type IssueStatusLabel = 'Triage' | 'Backlog' | 'Todo' | 'In Progress' | 'In Review' | 'Done' | 'Canceled'
+
 export type IssueDraftRef = { name: string; revision: number }
 
 export type IssueReviewer = { person: string; role: string }
