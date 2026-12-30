@@ -118,7 +118,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const known = current ?? (erased && Object.fromEntries(Object.entries(erased).filter(([key]) => key in marks || rules?.undeletedFields?.includes(key))))
   const next: Data = m.op === 'patch' ? { ...current, ...m.data } : { ...m.data }
   if (browser && m.op === 'put') {
-    for (const field of [...serverOwned, ...(live ? [] : rules?.undeletedFields ?? [])]) if (known && field in known && (!(field in m.data) || (field === AGENT_WORDS && String(m.data[field]) < String(known[field])))) next[field] = known[field]
+    for (const field of [...serverOwned, ...(live ? [] : rules?.undeletedFields ?? [])]) if (known && field in known && (!(field in m.data))) next[field] = known[field]
   }
   if (browser && remembered) for (const [field, isSet] of Object.entries(marks)) if (next[field] === undefined && isSet(remembered)) next[field] = true
   const titleField = rules?.titleField
@@ -517,7 +517,7 @@ export async function applyBatch(
       const refusal = await policy.refuses(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, m.id, current?.deleted ? null : current?.data ?? null, decision.data)
       if (refusal) decision = { outcome: refused(refusal.reason, refusal.text) }
     }
-    if (agent && CLOSED_TO_AGENTS.has(m.collection) && !('outcome' in decision)) decision = { outcome: refused('forbidden') }
+    if (agent && CLOSED_TO_AGENTS.has(m.collection) && decision) decision = { outcome: refused('forbidden') }
     if ('outcome' in decision) {
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })

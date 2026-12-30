@@ -24,7 +24,7 @@ const inOneOrder = (_: string, value: unknown): unknown => (isData(value) ? Obje
 
 const ownPart = (item: Data): Data => Object.fromEntries(Object.entries(item).filter(([field]) => !LISTS.some(list => list === field)))
 
-const keyOf = (item: Data): string => JSON.stringify(item['id'] === undefined ? ownPart(item) : [item['id']], inOneOrder)
+const keyOf = (item: Data): string => JSON.stringify(item['id'] === undefined ? (ownPart(item), item) : [item['id']], inOneOrder)
 
 export function signed(next: Data, before: Data | null, text: string, agent?: Agent): Record<string, unknown> | null {
   if (!agent && !isSigned(next) && !(before && isSigned(before))) return next

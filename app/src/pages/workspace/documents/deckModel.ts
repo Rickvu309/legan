@@ -88,7 +88,7 @@ export function duplicateDeck(deck: Doc, { id, title, place = {} }: { id: string
   const me = getState().session.me
   const slides = deck.slides && cloneSlides(deck.slides)
   const copy = {
-    ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, sample: undefined, issue: undefined, web: undefined, agentWords: undefined, ...issuesBehind(deck), slides, updatedAt: nowIso(), updatedBy: me,
+    ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, sample: undefined, issue: undefined, ...issuesBehind(deck), slides, updatedAt: nowIso(), updatedBy: me,
     versions: available('localDocuments') && slides ? [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, title, slides }] : undefined,
   }
   update(s => ({ documents: [copy, ...s.documents] }))
