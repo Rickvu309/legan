@@ -291,15 +291,31 @@ export function inlineRule(runs: Run[], caret: number) {
 }
 
 const INLINE = /`([^`]+)`|\*\*([^*]+?)\*\*|__([^_]+?)__|~~([^~]+?)~~|(\[)|(?<![\w*])\*([^*\s](?:[^*]*?[^*\s])?)\*(?!\*)|(?<![\w_])_([^_\s](?:[^_]*?[^_\s])?)_(?![\w_])|(?<!~)~([^~\s](?:[^~]*?[^~\s])?)~(?!~)/g
+function linkEnds(md: string) {
+  const ends = new Map<number, number>(), opens: number[] = []
+  for (const match of md.matchAll(/[()\s]/g)) {
+    if (match[0] === '(') opens.push(match.index)
+    else if (match[0] === ')') {
+      const open = opens.pop()
+      if (open !== undefined) ends.set(open, match.index)
+    } else opens.length = 0
+  }
+  return ends
+}
+
 function linkReader(md: string) {
-  let close = -1, stop = -1
-  const next = (from: number, end: RegExp) => { end.lastIndex = from; return end.exec(md)?.index ?? md.length }
+  let close = -1
+  let ends: Map<number, number> | undefined
   return (at: number) => {
-    if (close <= at) close = next(at + 1, /\]/g)
+    if (close <= at) {
+      close = md.indexOf(']', at + 1)
+      if (close < 0) close = md.length
+    }
     const from = close + 2
     if (close === at + 1 || md[close + 1] !== '(') return null
-    if (stop < from) stop = next(from, /[)\s]/g)
-    return stop > from && md[stop] === ')' ? { label: md.slice(at + 1, close), href: md.slice(from, stop), end: stop + 1 } : null
+    ends ??= linkEnds(md)
+    const stop = ends.get(close + 1)
+    return stop !== undefined && stop > from ? { label: md.slice(at + 1, close), href: md.slice(from, stop), end: stop + 1 } : null
   }
 }
 export function inlineMarkdown(md: string): Run[] {
