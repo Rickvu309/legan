@@ -14,6 +14,7 @@ const reporters = ['spec', join(import.meta.dirname, 'ran.mjs')].flatMap(name =>
 const inPart = userArgs[0] === '--shard'
 const testArgs = ['--test', ...reporters, ...(inPart ? filesOf(...userArgs.slice(1)) : userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
 const heavySlotScript = join(import.meta.dirname, '../../app/scripts/heavy-slot.mjs')
+const converterBuilder = join(import.meta.dirname, '../src/modules/documents/testing/build-converter.ts')
 const postgresWatcher = join(import.meta.dirname, '../src/platform/testing/postgres-watcher.ts')
 
 function needsConverter(args) {
@@ -54,7 +55,7 @@ if ((inPart || !userArgs.length) && !process.env.CI && !process.env.LEGAN_HEAVY_
   process.exitCode = await runNode([heavySlotScript, 'bun run --cwd server test', '--', process.execPath, import.meta.filename, ...userArgs], process.env)
 } else {
   if (needsConverter(userArgs)) {
-    execFileSync('bun', ['run', '--silent', 'build:converter'], { cwd: serverDir, stdio: ['ignore', 'ignore', 'inherit'] })
+    execFileSync(process.execPath, [converterBuilder], { stdio: ['ignore', 'ignore', 'inherit'] })
     process.env.LEGAN_BUILT_CONVERTER = '1'
   }
   if (process.env.LEGAN_TEST_PG_URL?.trim() || process.env.LEGAN_TEST_PG_HOST?.trim()) {
