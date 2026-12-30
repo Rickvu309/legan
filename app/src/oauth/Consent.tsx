@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Button, DesignSystemProvider, Inline, LeganLogo, SettingsCard, SettingsRow, Spinner, Stack, Text } from '../design-system/signin.ts'
 import { AgentChoices, Choices } from '../lib/agentChoices/AgentChoices.tsx'
-import { LEVELS, placeName, problemWith } from '../lib/agentChoices/agentChoice.ts'
+import { LEVELS, placeName, problemWith, unlessHeld } from '../lib/agentChoices/agentChoice.ts'
 import { answerRequest, browser, logInFirst, openRequest, readRequest, type Choice, type ConsentEnv, type Level, type Request, type Shown } from './request.ts'
 import type { Settled } from './settled.ts'
 import './consent.css'
@@ -175,7 +175,6 @@ function Form({ given, settled, read, answer }: FormProps) {
     setHint(isTaken ? '' : 'Press again to confirm.')
     if (isTaken) act()
   }
-  const unlessHeld = (event: KeyboardEvent) => { if (event.repeat) event.preventDefault() }
   const allow = () => {
     if (isLoading) return setProblem('This workspace is still loading. Try again in a moment.')
     if (!level) return setProblem('Choose what this app may do.')

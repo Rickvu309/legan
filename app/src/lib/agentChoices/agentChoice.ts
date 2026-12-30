@@ -16,6 +16,8 @@ export function problemWith(places: { projects: Chosen; repositories: Chosen }):
   return over ? `Choose at most ${MOST} ${over}, or all of them.` : null
 }
 
+export const unlessHeld = (event: { repeat: boolean; preventDefault: () => void }): void => { if (event.repeat) event.preventDefault() }
+
 export function placeName(address: string): string {
   const { protocol, host } = new URL(address)
   return protocol === 'https:' || protocol === 'http:' ? host : address

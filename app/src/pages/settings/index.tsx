@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ComponentProps } from 'react'
 import './icons.ts'
 import './settings.css'
@@ -219,13 +219,13 @@ function SettingsSidebar({ section, id, connects }: { section: string | undefine
   )
 }
 
-function ConnectedPage({ address, ask, close }: { address: string | undefined; ask: () => void; close: () => void }) {
+function ConnectedPage({ address, panel, ask, close }: { address: string | undefined; panel: RefObject<HTMLDivElement | null>; ask: () => void; close: () => void }) {
   if (address === undefined) return <div aria-busy="true" />
-  if (address !== 'failed') return <ConnectedAgents address={address} onClosed={close} />
+  if (address !== 'failed') return <ConnectedAgents address={address} panel={panel} onClosed={close} />
   return <EmptyState title="Couldn’t load this page" text="Check your connection, then try again." action={<Button onClick={ask}>Try again</Button>} />
 }
 
-function Body({ section, id, query, agents }: { section: string | undefined; id: string | undefined; query: Record<string, string>; agents: ReturnType<typeof useAgentAddress> }) {
+function Body({ section, id, query, agents, panel }: { panel: RefObject<HTMLDivElement | null>; section: string | undefined; id: string | undefined; query: Record<string, string>; agents: ReturnType<typeof useAgentAddress> }) {
   const imports = useStore(s => mayOpen('import', s))
   const connects = useStore(s => mayOpen('connections', s))
   const isClosed = (section === 'import' && !imports) || (section === CONNECTED && agents.address === null)
@@ -235,7 +235,7 @@ function Body({ section, id, query, agents }: { section: string | undefined; id:
     case 'appearance': return <Appearance />
     case 'notifications': return <Notifications />
     case 'account': return <Account />
-    case CONNECTED: return <ConnectedPage address={agents.address ?? undefined} ask={agents.ask} close={agents.close} />
+    case CONNECTED: return <ConnectedPage panel={panel} address={agents.address ?? undefined} ask={agents.ask} close={agents.close} />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
     case 'members': return id ? <MemberAccess id={id} /> : <Members />
     case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
@@ -263,12 +263,12 @@ function Settings({ params, query, path }: RouteProps) {
   const { section, id } = params
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
-  const agents = useAgentAddress(path)
+  const agents = useAgentAddress(path, section === CONNECTED)
   const up = parentOf(section, id)
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
   const { PageBoundary } = actions
   const at = path + '?' + new URLSearchParams(query).toString()
-  const body = <Body key={at} section={section} id={id} query={query} agents={agents} />
+  const body = <Body key={at} section={section} id={id} query={query} agents={agents} panel={panel} />
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} connects={!!agents.address && agents.address !== 'failed'} />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
