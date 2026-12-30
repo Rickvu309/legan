@@ -26,3 +26,12 @@ test('the guides put account creation after the email code', () => {
     assert.doesNotMatch(steps.split('6-digit code')[0], /creates your account/)
   }
 })
+
+test('workspace setup submits the name and retries only for an unavailable address', () => {
+  for (const text of [workspace, tutorial]) {
+    const steps = text.split('**Workspace name**')[1].split('</Steps>')[0]
+    const [first, retry] = steps.split('**Workspace address**')
+    assert.match(first, /\*\*Create workspace\*\*/)
+    assert.match(retry, /\*\*Create workspace\*\* again/)
+  }
+})
