@@ -55,7 +55,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
   }
 
   const claim = (asked: Asked) => db.tx(async tx => {
-    const place = await placeOf(tx, asked, 'hold')
+    const place = await placeOf(tx, asked, 'look')
     if (place !== 'free') return place
     const { grant: { id, workspace, person }, requestId, tool } = asked
     const { rows: [row] } = await tx.query<Pick<Row, 'attempt'>>(
@@ -123,7 +123,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
         const written = await write(runOf(hold)).finally(() => running.delete(hold))
         return { outcome: (await settle(hold, written)) ?? written, isRepeat: false }
       } catch (error) {
-        const outcome = await howItEnded(hold)
+        const outcome = error instanceof Error ? null : await howItEnded(hold)
         if (!outcome) throw error
         return { outcome, isRepeat: true }
       }

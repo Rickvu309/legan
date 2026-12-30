@@ -74,7 +74,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {
-      if (isRepeat && known(error) !== null) throw error
+      if (isRepeat && known(error) === '') throw error
       return sentOf({ text: `The change was made, but there is no more to tell about it. The number of this request is ${noted(grant, tool, error)}.`, data: {} }).sent
     }
   }
