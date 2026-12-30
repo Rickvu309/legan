@@ -79,6 +79,7 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
+import { createSearch, type Search } from './search.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
 import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
@@ -158,6 +159,7 @@ export type RunsHandle = {
   keepResults(hasMore?: HasMoreResults): void
   resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
+  search: Pick<Search, 'openFor' | 'find'>
 }
 
 const SWEEP_EVERY_MS = 1000
@@ -325,14 +327,16 @@ export const runs: Module<RunsHandle> = {
     records.policy('storeValues', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next['value']) })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
+    const search = createSearch(platform, records)
     records.policy(SESSIONS_COLLECTION, {
+      written: search.changed, removed: search.removed,
       owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db)
     const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [toolSets.provide], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null }
-    const store = createStore(platform, records, computers, stored, wake, rules, accounts)
+    const store = createStore(platform, records, computers, stored, wake, rules, accounts, search)
     computers.grants.readSource(async (tx, run, owner) => {
       const { rows } = await tx.query<{ source: string | null }>('select source from runs_runs where id = $1 and account_id = $2', [run, owner])
       return rows[0]?.source
@@ -378,6 +382,8 @@ export const runs: Module<RunsHandle> = {
       if (pending || platform.shutdown.aborted) return
       sweep().catch(error => platform.log.warn('runs.sweep_failed', { error }))
     })
+
+    platform.every(SWEEP_EVERY_MS, () => search.fill().catch(error => platform.log.warn('runs.search_fill_failed', { error })))
 
     const attached = async (accountId: AccountId, listed: readonly { fileId: FileId }[] = []) => {
       const taken = new Set<string>()
@@ -632,6 +638,7 @@ export const runs: Module<RunsHandle> = {
         },
         lock: 'select 1 from runs_runs where account_id = (select id from erasing) order by n for update',
         rows: {
+          runs_search: 'person_id = (select id from erasing)',
           runs_events: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
           runs_artifacts: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
         },
@@ -676,6 +683,7 @@ export const runs: Module<RunsHandle> = {
       },
       resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
       explain: store.explain,
+      search: { openFor: search.openFor, find: search.find },
       promptRules(provider) {
         rules.providers.push(provider)
       },
