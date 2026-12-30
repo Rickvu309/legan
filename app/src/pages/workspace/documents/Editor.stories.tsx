@@ -389,6 +389,24 @@ export const UndoWithoutABar: Story = {
   },
 }
 
+export const RedoFromEditMenu: Story = {
+  name: 'Document editor, Redo from the Edit menu restores the word after Undo',
+  args: { initial: [{ id: 'a', type: 'p', text: '' }] },
+  play: async ({ canvasElement }) => {
+    const paragraph = (text: string) => waitFor(() => {
+      expect(shape()).toEqual([['p', text]])
+      expect(at(canvasElement, 'a').textContent).toBe(text)
+    })
+    caretAt(at(canvasElement, 'a'), 0)
+    insertText('Notes')
+    await paragraph('Notes')
+    document.execCommand('undo')
+    await paragraph('')
+    document.execCommand('redo')
+    await paragraph('Notes')
+  },
+}
+
 export const ComposingNothing: Story = {
   name: 'Document editor, a composition that is given up leaves no step to undo and keeps the redo',
   args: { initial: [{ id: 'a', type: 'p', text: '' }, { id: 'code', type: 'code', text: 'only' }] },
