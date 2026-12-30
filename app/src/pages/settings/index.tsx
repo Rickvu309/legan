@@ -221,9 +221,9 @@ function SettingsSidebar({ section, id, connects }: { section: string | undefine
   )
 }
 
-function ConnectedPage({ address, ask }: { address: string | undefined; ask: () => void }) {
+function ConnectedPage({ address, ask, close }: { address: string | undefined; ask: () => void; close: () => void }) {
   if (address === undefined) return <div aria-busy="true" />
-  if (address !== 'failed') return <ConnectedAgents address={address} />
+  if (address !== 'failed') return <ConnectedAgents address={address} onClosed={close} />
   return <EmptyState title="Couldn’t load this page" text="Check your connection, then try again." action={<Button onClick={ask}>Try again</Button>} />
 }
 
@@ -238,7 +238,7 @@ function Body({ section, id, query, agents }: { section: string | undefined; id:
     case 'appearance': return <Appearance />
     case 'notifications': return <Notifications />
     case 'account': return <Account />
-    case CONNECTED: return <ConnectedPage address={agents.address ?? undefined} ask={agents.ask} />
+    case CONNECTED: return <ConnectedPage address={agents.address ?? undefined} ask={agents.ask} close={agents.close} />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
     case 'members': return id ? <MemberAccess id={id} /> : <Members />
     case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
@@ -267,7 +267,7 @@ function Settings({ params, query, path }: RouteProps) {
   const { section, id } = params
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
-  const agents = useAgentAddress()
+  const agents = useAgentAddress(path)
   const up = parentOf(section, id)
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
   const { PageBoundary } = actions

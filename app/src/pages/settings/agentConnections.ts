@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { LEVELS } from '../../lib/agentChoices/AgentChoices.tsx'
+import type { Chosen, Level } from '../../lib/agentChoices/agentChoice.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 
-type Chosen = 'all' | readonly string[]
-export type Allowed = { level: (typeof LEVELS)[number]['id']; projects: Chosen; repositories: Chosen }
-export type Connection = Allowed & { id: string; agent: string; connectedAt: string; usedAt: string | null; seen: string }
+export type Allowed = { level: Level; projects: Chosen; repositories: Chosen }
+export type Connection = Allowed & { id: string; agent: string; isNamed: boolean; returnsTo: string | null; connectedAt: string; usedAt: string | null; seen: string }
 export type Connected = { connections: readonly Connection[]; projects: readonly { id: string; name: string }[]; repositories: readonly string[] }
 
 type Answer = Awaited<ReturnType<ReturnType<typeof api>['grants']['address']>>
 
 const UNREACHABLE = 'Couldn’t reach Legan. Check your connection, then try again.'
-const OVER = new Set(['connection_gone', 'connection_changed'])
+const CLOSED = 'agents_not_open'
+const OVER = new Set(['connection_gone', 'connection_changed', CLOSED])
 
 export class Refused extends Error {
   isOver: boolean
+  isClosed: boolean
   constructor({ code, message }: { code: string; message: string }) {
     super(message || UNREACHABLE)
     this.isOver = OVER.has(code)
+    this.isClosed = code === CLOSED
   }
 }
 
@@ -35,16 +37,33 @@ export const agentCalls = {
 
 export const lastAddress: { known?: string | null } = {}
 
-export function useAgentAddress() {
+export function useReturn(look: () => void) {
+  useEffect(() => {
+    const seen = () => { if (!document.hidden) look() }
+    window.addEventListener('focus', seen)
+    document.addEventListener('visibilitychange', seen)
+    return () => {
+      window.removeEventListener('focus', seen)
+      document.removeEventListener('visibilitychange', seen)
+    }
+  }, [look])
+}
+
+export function useAgentAddress(path: string) {
   const [address, setAddress] = useState<string | null | 'failed' | undefined>(lastAddress.known)
+  const [turn] = useState(() => ({ now: 0 }))
+  const learn = useCallback((next: string | null) => {
+    turn.now++
+    lastAddress.known = next
+    setAddress(next)
+  }, [turn])
   const ask = useCallback(() => {
-    void agentCalls.address().then(next => {
-      lastAddress.known = next
-      setAddress(next)
-    }, () => setAddress(now => now ?? 'failed'))
-  }, [])
-  useEffect(ask, [ask])
-  return { address, ask }
+    const mine = ++turn.now
+    void agentCalls.address().then(next => { if (mine === turn.now) learn(next) }, () => { if (mine === turn.now) setAddress(now => now ?? 'failed') })
+  }, [learn, turn])
+  useEffect(ask, [ask, path])
+  useReturn(ask)
+  return { address, ask, close: useCallback(() => learn(null), [learn]) }
 }
 
 export type Row = Connection & { isEnded?: true }
@@ -52,7 +71,7 @@ export type Row = Connection & { isEnded?: true }
 export function follow(shown: readonly Row[], next: readonly Connection[]): Row[] {
   const live = new Set(next.map(({ id }) => id))
   const ended = shown.filter(({ id }) => !live.has(id)).map((row): Row => ({ ...row, isEnded: true }))
-  return [...next, ...ended].toSorted((a, b) => Date.parse(b.connectedAt) - Date.parse(a.connectedAt))
+  return [...next, ...ended].toSorted((a, b) => (Date.parse(b.connectedAt) || 0) - (Date.parse(a.connectedAt) || 0))
 }
 
 const FEW = 3
@@ -79,6 +98,6 @@ export const isSame = (a: Allowed, b: Allowed): boolean => a.level === b.level &
 
 export const commandsFor = (address: string) => [
   { agent: 'Claude Code', command: `claude mcp add --transport http --scope user legan ${address}`, next: 'Then start Claude Code, enter /mcp and choose legan to log in.' },
-  { agent: 'Codex', command: `codex mcp add legan --url ${address}`, next: 'Your browser opens so you can log in. If it doesn’t, run codex mcp login legan.' },
+  { agent: 'Codex', command: `codex mcp add legan --url ${address}`, next: 'Then log in. If your browser hasn’t opened for it, run codex mcp login legan.' },
   { agent: 'Grok Build, formerly Cursor', command: `grok mcp add --transport http legan ${address}`, next: 'Your browser opens when Grok Build first uses Legan. In its desktop app, add the address above to ~/.cursor/mcp.json instead.' },
 ]
