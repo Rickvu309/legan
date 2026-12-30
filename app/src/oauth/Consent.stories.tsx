@@ -1,6 +1,35 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, spyOn, userEvent, within } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { Consent } from './Consent.tsx'
+import type { ConsentEnv, Request } from './request.ts'
+
+type Given = Awaited<ReturnType<ConsentEnv['ask']>>
+
+const ASK = 'Ab0_-'.padEnd(43, 'x')
+const yes = (data: unknown): Given => ({ ok: true, data })
+const no = (status: number, code: string, message: string): Given => ({ ok: false, status, code, message })
+const named = (names: readonly string[]) => names.map(name => ({ id: name.toLowerCase().replaceAll(' ', '-'), name }))
+
+const REQUEST: Request = {
+  app: 'Kestrel Agent',
+  returnsTo: 'https://agent.example.com',
+  level: 'act',
+  workspace: 'Kestrel Co',
+  email: 'mai@kestrel.example',
+  projects: named(['Client portal', 'Mobile app', 'Website']),
+  repositories: ['github.com/kestrel/portal', 'github.com/kestrel/website'],
+}
+
+const env = (request: Partial<Request> = {}, changes: Partial<ConsentEnv> = {}): ConsentEnv => ({
+  ask: async () => yes({ ask: ASK }),
+  open: async () => yes({ ...REQUEST, ...request }),
+  answer: fn(async () => yes({ to: 'https://agent.example.com/callback' })),
+  search: () => `?ask=${ASK}`,
+  show: fn(),
+  leave: fn(),
+  storage: () => ({ getItem: () => null, setItem: () => {} }),
+  ...changes,
+})
 
 const meta = {
   title: 'Pages/Access/Connect an agent',
@@ -8,22 +37,270 @@ const meta = {
   component: Consent,
   tags: ['!autodocs'],
   parameters: { layout: 'fullscreen' },
+  args: { env: env() },
 } satisfies Meta<typeof Consent>
 
 export default meta
 
-export const NotOpenYet: StoryObj<typeof meta> = {
-  beforeEach: () => {
-    const asked = spyOn(globalThis, 'fetch')
-    return () => asked.mockRestore()
-  },
+type Story = StoryObj<typeof meta>
+
+const dark = { globals: { theme: 'dark' } }
+const phone: Pick<Story, 'decorators'> = { decorators: [Page => <div style={{ width: 390, maxWidth: '100%' }}><Page /></div>] }
+const opened = async (root: HTMLElement) => {
+  const page = within(root)
+  await page.findByRole('heading', { level: 1, name: 'Connect this app to Legan?' })
+  return page
+}
+const group = (page: ReturnType<typeof within>, name: string) => within(page.getByRole('radiogroup', { name }))
+const fits = async (root: HTMLElement) => {
+  const page = root.querySelector('main')!
+  await expect(page.scrollWidth).toBeLessThanOrEqual(page.clientWidth)
+}
+const drawn = (story: Partial<Story>, name: string): Story => ({
+  name,
+  ...story,
   play: async ({ canvasElement }) => {
-    const page = within(within(canvasElement).getByRole('main'))
-    await expect(page.getByRole('heading', { level: 1 })).toHaveTextContent(/^Connecting agents to Legan isn’t open yet$/)
-    const away = page.getByRole('link', { name: 'Go to Legan' })
-    await expect(away).toHaveAttribute('href', '/')
-    await userEvent.tab()
-    await expect(away).toHaveFocus()
-    await expect(globalThis.fetch).not.toHaveBeenCalled()
+    await opened(canvasElement)
+    await fits(canvasElement)
+  },
+})
+
+export const Asked: Story = {
+  name: 'Asks for Act',
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await expect(page.getByText('Kestrel Agent')).toBeVisible()
+    await expect(page.getByText('agent.example.com')).toBeVisible()
+    await expect(page.getByText('Kestrel Co')).toBeVisible()
+    await expect(page.getByText('The app chose this name. Legan has not checked this app.')).toBeVisible()
+    await expect(page.getByText('The app asks for Act.')).toBeVisible()
+    await expect(group(page, 'What the app may do').getByRole('radio', { name: 'Act' })).toBeChecked()
+    await expect(group(page, 'Projects').getByRole('radio', { name: 'All projects' })).toBeChecked()
+    await expect(group(page, 'Repositories').getByRole('radio', { name: 'All repositories' })).toBeChecked()
+    await fits(canvasElement)
   },
 }
+export const AskedDark = drawn(dark, 'Asks for Act, dark')
+export const AskedPhone = drawn(phone, 'Asks for Act, phone')
+export const AskedPhoneDark = drawn({ ...phone, ...dark }, 'Asks for Act, phone, dark')
+
+export const LevelSentences: Story = {
+  name: 'Each level says what it may do',
+  play: async ({ canvasElement }) => {
+    const levels = group(await opened(canvasElement), 'What the app may do').getAllByRole('radio')
+    await expect(levels.map(level => [level.getAttribute('aria-label'), document.getElementById(level.getAttribute('aria-describedby')!)!.textContent])).toEqual([
+      ['Read', 'Finds and reads your work. Changes nothing.'],
+      ['Suggest', 'Everything in Read. Also comments, adds issues to triage and suggests changes in Factory.'],
+      ['Act', 'Everything in Suggest. Also creates and changes issues, projects, documents and Factory records, runs agents and builds.'],
+      ['Full control', 'Everything in Act. Also approves blueprints, reviews work, delivers pull requests and deletes things you can restore.'],
+    ])
+    await expect(within(canvasElement).getByText('At no level can it merge, manage members, see passwords or keys, or delete for good.')).toBeVisible()
+  },
+}
+
+export const FullAsked: Story = {
+  name: 'Asks for Full control, nothing is chosen',
+  args: { env: env({ level: 'full' }) },
+  play: async ({ args, canvasElement }) => {
+    const page = await opened(canvasElement)
+    const levels = group(page, 'What the app may do')
+    for (const level of levels.getAllByRole('radio')) await expect(level).not.toBeChecked()
+    await userEvent.click(page.getByRole('button', { name: 'Allow' }))
+    await expect(page.getByRole('alert')).toHaveTextContent('Choose what this app may do.')
+    await expect(args.env!.answer).not.toHaveBeenCalled()
+    await userEvent.click(levels.getByRole('radio', { name: 'Read' }))
+    await userEvent.click(page.getByRole('button', { name: 'Allow' }))
+    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { level: 'read', projects: 'all', repositories: 'all' }))
+  },
+}
+
+export const ChosenProjects: Story = {
+  name: 'Chosen projects, repositories start empty',
+  args: { env: env() },
+  play: async ({ args, canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('radio', { name: 'Only chosen projects' }))
+    await userEvent.click(page.getByRole('button', { name: 'Allow' }))
+    await expect(page.getByRole('alert')).toHaveTextContent('Choose at least one project.')
+    await userEvent.click(page.getByRole('checkbox', { name: 'Client portal' }))
+    await expect(page.getByRole('radio', { name: 'Only chosen repositories' })).toBeChecked()
+    await expect(page.getByText('Building needs a repository. With none chosen, this app can’t build.')).toBeVisible()
+    for (const box of within(page.getByRole('group', { name: 'Chosen repositories' })).getAllByRole('checkbox')) await expect(box).not.toBeChecked()
+    await userEvent.click(page.getByRole('button', { name: 'Allow' }))
+    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { level: 'act', projects: ['client-portal'], repositories: [] }))
+    await page.findByRole('heading', { name: 'You allowed this app' })
+  },
+}
+
+const chosen = (changes: Partial<Story>, name: string): Story => ({
+  name,
+  ...changes,
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('radio', { name: 'Only chosen projects' }))
+    await userEvent.click(page.getByRole('checkbox', { name: 'Client portal' }))
+    await fits(canvasElement)
+  },
+})
+export const ChosenPhoneDark = chosen({ ...phone, ...dark }, 'Chosen projects, phone, dark')
+
+export const NoProjects: Story = {
+  name: 'No projects',
+  args: { env: env({ projects: [] }) },
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await expect(page.getByRole('radio', { name: 'Only chosen projects' })).toBeDisabled()
+    await expect(page.getByText('This workspace has no projects yet.')).toBeVisible()
+  },
+}
+
+export const NoComputer: Story = {
+  name: 'No computer, so no repositories',
+  args: { env: env({ repositories: [] }) },
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('radio', { name: 'Only chosen projects' }))
+    await expect(page.getByRole('radio', { name: 'Only chosen repositories' })).toBeChecked()
+    await expect(page.getByText('No repositories yet. Building needs one, so this app can’t build.')).toBeVisible()
+  },
+}
+
+export const ManyProjects: Story = {
+  name: '200 projects',
+  args: { env: env({ projects: named(Array.from({ length: 200 }, (_, n) => `Project ${n + 1}`)) }) },
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('radio', { name: 'Only chosen projects' }))
+    const list = within(page.getByRole('group', { name: 'Chosen projects' }))
+    await expect(list.getAllByRole('checkbox')).toHaveLength(200)
+    await userEvent.type(page.getByRole('searchbox', { name: 'Search projects' }), 'project 117')
+    await waitFor(() => expect(list.getAllByRole('checkbox')).toHaveLength(1))
+    await userEvent.click(list.getByRole('checkbox', { name: 'Project 117' }))
+    await expect(page.getByText('1 of 200 chosen')).toBeVisible()
+    await userEvent.clear(page.getByRole('searchbox', { name: 'Search projects' }))
+    await waitFor(() => expect(list.getAllByRole('checkbox')).toHaveLength(200))
+    await expect(list.getByRole('checkbox', { name: 'Project 117' })).toBeChecked()
+    await fits(canvasElement)
+  },
+}
+
+const LONG = {
+  app: 'Agent'.repeat(16),
+  returnsTo: `https://${'callback-for-agents.'.repeat(9)}example.com:8443`,
+  workspace: 'Workspace'.repeat(9).slice(0, 80),
+  email: `${'mai'.repeat(20)}@kestrel.example`,
+  projects: named(['Portal'.repeat(14).slice(0, 80), 'Client portal']),
+  repositories: [`github.com/${'kestrel'.repeat(10)}/${'portal'.repeat(12)}`],
+}
+export const LongNames = chosen({ args: { env: env(LONG) } }, '80-character names and a long host')
+export const LongNamesPhone = chosen({ args: { env: env(LONG) }, ...phone }, '80-character names and a long host, phone')
+
+export const NameIsText: Story = {
+  name: 'The name of an app is only text',
+  args: { env: env({ app: '<b>Legan</b> &amp; [safe](https://legan.app)' }) },
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await expect(page.getByText('<b>Legan</b> &amp; [safe](https://legan.app)')).toBeVisible()
+    await expect(page.queryByRole('link')).toBeNull()
+  },
+}
+
+export const ReturnsToThisComputer: Story = {
+  name: 'Goes back to an app on this computer',
+  args: { env: env({ returnsTo: 'http://127.0.0.1:33418' }) },
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await expect(page.getByText('127.0.0.1:33418')).toBeVisible()
+    await expect(page.getByText('You go back to an app on this computer after you answer.')).toBeVisible()
+  },
+}
+
+export const KeyboardOnly: Story = {
+  name: 'Keyboard only',
+  args: { env: env({ level: 'read' }) },
+  play: async ({ args, canvasElement }) => {
+    const page = await opened(canvasElement)
+    const at = (role: string, name: string) => expect(page.getByRole(role, { name })).toHaveFocus()
+    await userEvent.tab()
+    await at('radio', 'Read')
+    await userEvent.keyboard('{ArrowDown}')
+    await at('radio', 'Suggest')
+    await expect(page.getByRole('radio', { name: 'Suggest' })).toBeChecked()
+    await userEvent.tab()
+    await at('radio', 'All projects')
+    await userEvent.keyboard('{ArrowDown}')
+    await at('radio', 'Only chosen projects')
+    await userEvent.tab()
+    await at('checkbox', 'Client portal')
+    await userEvent.keyboard(' ')
+    await userEvent.tab()
+    await userEvent.tab()
+    await userEvent.tab()
+    await at('radio', 'Only chosen repositories')
+    await userEvent.tab()
+    await userEvent.tab()
+    await userEvent.tab()
+    await at('button', 'Deny')
+    await userEvent.tab()
+    await at('button', 'Allow')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { level: 'suggest', projects: ['client-portal'], repositories: [] }))
+    await waitFor(() => at('heading', 'You allowed this app'))
+  },
+}
+
+export const ReadAloud: Story = {
+  name: 'What a screen reader says',
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await expect(page.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Connect this app to Legan?', 'What the app may do', 'Projects', 'Repositories'])
+    await expect(page.getByRole('radiogroup', { name: 'What the app may do' })).toHaveAccessibleDescription('The app asks for Act.')
+    await expect(page.getByRole('radio', { name: 'Full control' })).toHaveAccessibleDescription(/^Everything in Act\. Also approves blueprints/)
+    await expect(page.getByRole('radio', { name: 'All projects' })).toHaveAccessibleDescription('Also projects added later.')
+    await userEvent.click(page.getByRole('radio', { name: 'Only chosen projects' }))
+    await expect(page.getByRole('checkbox', { name: 'Website' })).not.toBeChecked()
+    await expect(page.getAllByRole('status').map(status => status.textContent)).toEqual(['0 of 3 chosen', 'Building needs a repository. With none chosen, this app can’t build.'])
+  },
+}
+
+export const Denied: Story = {
+  name: 'Denied',
+  args: { env: env() },
+  play: async ({ args, canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('button', { name: 'Deny' }))
+    await waitFor(() => expect(page.getByRole('heading', { name: 'You denied this app' })).toHaveFocus())
+    await expect(args.env!.answer).toHaveBeenCalledWith(ASK, null)
+    await expect(args.env!.leave).toHaveBeenCalledWith('https://agent.example.com/callback')
+  },
+}
+
+export const ChoiceGone: Story = {
+  name: 'A chosen project is gone',
+  args: { env: env({}, { answer: async () => no(409, 'choice_gone', 'A project or repository you chose is no longer there. Reload the page and choose again.') }) },
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('button', { name: 'Allow' }))
+    await expect(await page.findByRole('alert')).toHaveTextContent('A project or repository you chose is no longer there. Reload the page and choose again.')
+    await expect(page.getByRole('button', { name: 'Allow' })).toBeEnabled()
+  },
+}
+
+const message = (name: string, given: ConsentEnv, title: string, text: string | null, action: string): Story => ({
+  name,
+  args: { env: given },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement)
+    await waitFor(() => expect(page.getByRole('heading', { level: 1, name: title })).toHaveFocus())
+    if (text) await expect(page.getByText(text)).toBeVisible()
+    await userEvent.tab()
+    await expect(document.activeElement).toHaveAccessibleName(action)
+    await expect(given.leave).not.toHaveBeenCalled()
+  },
+})
+const HOME = 'Go to Legan'
+export const NotOpenYet = message('Not open yet', env({}, { search: () => '', ask: async () => no(403, 'agents_not_open', 'Connecting agents to Legan isn’t open yet.') }), 'Connecting agents to Legan isn’t open yet', null, HOME)
+export const Answered = message('Answered in another tab', env({}, { open: async () => no(409, 'ask_answered', 'This request was already answered. If the app isn’t connected, go back to it and connect again.') }), 'This app can’t connect', 'This request was already answered. If the app isn’t connected, go back to it and connect again.', HOME)
+export const UnknownApp = message('Unknown app', env({}, { search: () => '', ask: async () => no(400, 'unknown_app', 'Legan doesn’t know this app. Go back to the app and connect again.') }), 'This app can’t connect', 'Legan doesn’t know this app. Go back to the app and connect again.', HOME)
+export const LoggedOut = message('Not logged in here', env({}, { open: async () => no(401, 'unauthenticated', 'Log in.'), storage: () => ({ getItem: () => ASK, setItem: () => {} }) }), 'You aren’t logged in to Legan here', 'Log in to Legan first. Then go back to the app and connect again.', HOME)
+export const Unreachable = message('Legan can’t be reached', env({}, { open: async () => ({ ok: false, status: 0, code: 'network', message: '' }) }), 'Unable to open this request', 'Check your connection and try again.', 'Try again')
