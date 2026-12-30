@@ -96,6 +96,9 @@ async function sample(who: Person, words: typeof MARKED) {
     assert.ok(made, text)
     return made.id
   }
+  await who.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'requirements', id: at('requirement'), op: 'patch', data: { title: `${words.requirement} later` } }] })
+  await ok('POST', `/factory/specs/${at('requirement')}/restore`, { requestId: fresh(), mark: textMark(await data('requirements', at('requirement'))), revision: 1 })
+
   const decided = await suggest(`${words.requirement} hours`)
   ids['suggestion'] = await suggest(`${words.requirement} days`)
   await desk.report(chat, { type: 'started' }, { type: 'done', text: words.chat, files: [] })
@@ -126,6 +129,9 @@ const WAYS = [
   way('GET /api/factory', () => ({ path: '/factory' })),
   way('GET /api/factory/revisions/:id/:n', at => ({ path: `/factory/revisions/${at('requirement')}/1` })),
   way('GET /api/factory/revisions/:id/:n', at => ({ path: `/factory/revisions/${at('blueprint')}/1` })),
+  way('GET /api/factory/versions/:id', at => ({ path: `/factory/versions/${at('requirement')}` })),
+  way('GET /api/factory/versions/:id/:n', at => ({ path: `/factory/versions/${at('requirement')}/1` })),
+  way('POST /api/factory/specs/:id/restore', at => acts(`specs/${at('requirement')}/restore`, { mark: 'none', version: 1 })),
   way('GET /api/factory/attempts/:id', at => ({ path: `/factory/attempts/${at('attempt')}` })),
   way('GET /api/factory/attempts/:id/pull-request', at => ({ path: `/factory/attempts/${at('done')}/pull-request` })),
   way('POST /api/factory/requirements', at => makes('requirements', at('portal'))),

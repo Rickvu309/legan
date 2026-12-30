@@ -88,6 +88,7 @@ test('a changed requirement becomes a revision the person accepts, approves and 
   assert.deepEqual((await t.order()).pins, first.pins)
   const read = async (n: number) => (await t.call<{ revision: SpecRevisionContent }>(t.an, 'GET', `/factory/revisions/${t.requirement.id}/${n}`)).body.revision
   assert.deepEqual([(await read(1)).criteria, (await read(2)).criteria, (await read(2)).cause], [CRITERIA, criteria, 'proposal'])
+  assert.deepEqual((await t.call(t.an, 'GET', `/factory/versions/${t.requirement.id}`)).body, { versions: [], before: null })
 
   await t.approve(t.an, t.blueprint.id, 'a2')
   assert.deepEqual((await t.order()).pins, first.pins)

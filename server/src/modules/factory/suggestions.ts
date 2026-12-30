@@ -15,6 +15,7 @@ import { namedFiles, type NamedFile } from './namedFiles.ts'
 import { createRequirementIn } from './requirements.ts'
 import { ORIGIN, notFound, type Draft } from './store.ts'
 import { createTestCaseIn } from './tests.ts'
+import { versionTextOf, writeVersions } from './versions.ts'
 import { createWorkOrderIn } from './workOrders.ts'
 
 export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases', testRun: 'testRuns', feedback: 'feedback', theme: 'feedbackThemes' } as const satisfies Record<FactoryRecordKind, string>
@@ -244,7 +245,7 @@ const answer = (suggestion: string, outcome: DecideResult['outcome'], more: Part
 const refuse = (message: string) => new HttpError(409, 'undo_too_late', message)
 
 type Done = {
-  texts: { kind: FactoryKind; id: string; before: SpecText; after: SpecText }[]
+  texts: { kind: FactoryKind; id: string; before: SpecText; after: SpecText; session?: string }[]
   made: { kind: FactoryKind; id: string; rev: number }[]
   settled: { id: string; changes: string[] | null }[]
 }
@@ -317,8 +318,13 @@ export function createSuggestionLane(factory: Factory): Lane {
       await store.patch(tx, accountId, COLLECTION[suggestion.kind], of, { ...text, ...(suggestion.kind === 'blueprint' && suggestion.read && { read: suggestion.read }), updatedAt: now() })
       const known = done.texts.find(item => item.id === of)
       const after = { ...value, ...text }
-      if (known) known.after = after
-      else done.texts.push({ kind: suggestion.kind, id: of, before, after })
+      if (known) {
+        known.after = after
+        known.session = suggestion.session
+      } else {
+        const original = suggestion.kind === 'requirement' || suggestion.kind === 'blueprint' ? versionTextOf(found.data) : before
+        done.texts.push({ kind: suggestion.kind, id: of, before: original, after, session: suggestion.session })
+      }
     }
     if (decided.size) {
       kept.texts.delete(place)
@@ -431,6 +437,11 @@ export function createSuggestionLane(factory: Factory): Lane {
       if (blocked.length === left.length) break
       left = blocked
     }
+    for (const { kind, id: of, before, after, session } of done.texts) {
+      if (kind !== 'requirement' && kind !== 'blueprint') continue
+      const { data } = await store.require(accountId, COLLECTION[kind], of, tx)
+      await writeVersions(factory, tx, accountId, { id: of, kind, before, after, reason: 'suggestion', by: 'legan', session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
+    }
     for (const item of done.made) item.rev = (await store.require(accountId, COLLECTION[item.kind], item.id, tx)).rev
     if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at) values ($1, $2, $3, $4)', [accountId, id, JSON.stringify(done), platform.clock.now()])
     return items.flatMap(item => results.get(item) ?? []).map(result => ({ decision: id, ...result }))
@@ -460,7 +471,8 @@ export function createSuggestionLane(factory: Factory): Lane {
     for (const { kind, id: of, after } of texts) {
       const found = await store.read(accountId, COLLECTION[kind], of, tx)
       if (!found) throw refuse('This can’t be undone, because the record was deleted.')
-      if (contentMark(textOf(found.data as unknown as Record<string, unknown>)) !== contentMark(after)) throw refuse(`This can’t be undone, because ${found.data.key} changed since. Your newer text is kept.`)
+      const current = kind === 'requirement' || kind === 'blueprint' ? versionTextOf(found.data) : textOf(found.data as unknown as Record<string, unknown>)
+      if (contentMark(current) !== contentMark(after)) throw refuse(`This can’t be undone, because ${found.data.key} changed since. Your newer text is kept.`)
     }
     for (const { kind, id: one, rev } of made) {
       const found = await store.read(accountId, COLLECTION[kind], one, tx)
@@ -479,7 +491,12 @@ export function createSuggestionLane(factory: Factory): Lane {
         changes: changes ? suggestion.changes.map(change => (changes.includes(change.id) ? { ...change, state: 'open' as const, decidedAt: null } : change)) : suggestion.changes,
       })
     }
-    for (const { kind, id: of, before } of texts) await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), updatedAt: now() })
+    for (const { kind, id: of, before, after, session } of texts) {
+      const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), updatedAt: now() })
+      if (kind === 'requirement' || kind === 'blueprint') {
+        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: accountId, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
+      }
+    }
     for (const { kind, id: one } of made) await store.remove(tx, accountId, COLLECTION[kind], one)
     for (const suggestion of reopened.values()) await store.put(tx, accountId, SUGGESTIONS, suggestion.id, suggestion)
     await tx.query('update factory_decisions set undone_at = $3 where account_id = $1 and id = $2', [accountId, id, platform.clock.now()])

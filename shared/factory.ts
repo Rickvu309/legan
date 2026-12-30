@@ -64,6 +64,29 @@ export type SpecRevision = {
 
 export type SpecRevisionContent = SpecRevision & { body: Block[] }
 
+export type SpecVersionReason = 'saved' | 'suggestion' | 'undo' | 'restore'
+
+export type SpecTextPlace = { version: number } | { revision: number }
+
+export type SpecVersion = {
+  n: number
+  title: string
+  mark: string
+  reason: SpecVersionReason
+  by: string
+  session: string | null
+  restoredFrom: SpecTextPlace | null
+  revision: number | null
+  openedAt: string
+  at: string
+}
+
+export type SpecVersionContent = SpecVersion & { body: Block[]; criteria: Criterion[] }
+
+export type SpecVersionPage = { versions: SpecVersion[]; before: number | null }
+
+export type SpecRestored = { status: 'restored' | 'unchanged'; version: SpecVersion | null }
+
 export type WorkOrderStage =
   | 'draft'
   | 'ready'
