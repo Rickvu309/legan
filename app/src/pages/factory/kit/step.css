@@ -1,0 +1,5 @@
+.fac-step { display: flex; align-items: center; gap: var(--space-1-5); margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.fac-step > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.doc-page .proplist-row.fac-author { height: auto; min-height: var(--control-md); padding-block: var(--space-1); }
+.doc-page .iss-inline .fac-author { min-height: var(--control-sm); }
+.fac-author .proplist-value { white-space: normal; overflow-wrap: anywhere; }

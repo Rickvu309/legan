@@ -5,6 +5,7 @@ import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { openRevisions } from '../blueprints/Revisions.tsx'
 import { blueprintState } from '../blueprints/state.ts'
+import { AuthorRow } from '../docs/AuthorRow.tsx'
 import { DocPage } from '../docs/DocPage.tsx'
 import { History } from '../docs/History.tsx'
 import { blueprintStep } from '../docs/nextStep.ts'
@@ -82,6 +83,7 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
       properties={(
         <PropertySection title="Properties">
           <PropertyRow icon={<SpecMark state={spec.state} frozen={<Icon name="docRow" />} />} label="Revision" {...(seeRevisions && { onClick: seeRevisions })}>{spec.words}</PropertyRow>
+          <AuthorRow textBy={requirement.textBy} />
           <PropertyRow icon="folder" label="Section" className="doc-only-beside">{SECTIONS.requirement.find(one => one.id === requirementSection(requirement))?.label}</PropertyRow>
           <PropertyRow icon="checkCircle" label="Acceptance criteria" placeholder="No criteria yet">{requirement.criteria.length > 0 && (requirement.criteria.length === 1 ? '1 criterion' : `${requirement.criteria.length} criteria`)}</PropertyRow>
         </PropertySection>
