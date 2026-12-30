@@ -118,12 +118,14 @@ test('up to 10 records of different kinds come in one read, in the order asked',
   refusedWith(await use('read', { ids: ['R-1', 'R-2'], from: 'x' }), /one id only/)
 })
 
-test('a project comes with its words and the number of its open issues by status', async t => {
-  const { owner, put, place, connect } = await desk(t)
+test('a project comes with its words and the number of the issues by status that the reader may open', async t => {
+  const { c, owner, put, place, connect } = await desk(t)
   await put(place, [['issues', 'R-5', issue('Kín', { project: 'launch', importedPrivate: true, team: 'quiet' })]])
   const [read] = readsOf(await (await connect(owner)).use('read', { ids: ['launch'] }))
   assert.deepEqual([read?.['title'], read?.['status'], read?.rev, read?.parts.map(({ part, text: words }) => [part, words])], ['Ra mắt', 'active', 1, [['summary', 'Một trang mới'], ['description', 'Mở trang mới trước Tết']]])
   assert.deepEqual(read?.['issues'], { todo: 3, done: 1 })
+  const member = await c.join(owner, await c.person('Workshop'))
+  assert.deepEqual(readsOf(await (await connect(member)).use('read', { ids: ['launch'] }))[0]?.['issues'], { todo: 2, done: 1 })
 })
 
 test('a document reads as Markdown of the revision it names, and slides come one by one', async t => {
@@ -216,6 +218,17 @@ test('the text of a file is read only where an open record shows it, and no answ
     assert.deepEqual(around.flatMap(one => partsOf(one, 'file').map(({ id }) => id)), [shown, noted])
     assert.doesNotMatch(JSON.stringify(around), /https?:|\/files\//)
   }
+})
+
+test('a file whose issue is closed while its text is read is not given', async t => {
+  const during: { close?: () => Promise<unknown> } = {}
+  const { owner, place, upload, patch, connect } = await desk(t, { whileReading: async () => during.close?.() })
+  const id = await upload(place, 'note.txt', 'Một')
+  await patch('issues', 'R-2', { files: [{ fileId: id, name: 'note.txt', size: 1, text: '', lineCount: 1, truncated: false }] })
+  const { use } = await connect(owner, { projects: ['launch'] })
+  assert.deepEqual(partsOf(await use('read', { ids: [id] }), 'text').map(one => one.text), ['Một'])
+  during.close = () => patch('issues', 'R-2', { project: 'later' })
+  isMissing(await use('read', { ids: [id] }), id)
 })
 
 test('a read asks the database as often for an issue with many comments, runs and children as for one with a few', async t => {
