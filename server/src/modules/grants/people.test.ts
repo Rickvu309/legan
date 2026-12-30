@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { Module, Platform } from '../../platform/index.ts'
-import { inThisOrder, NO_MIGRATIONS, rehearseAccount, untilWaiting, waitFor } from '../../platform/testing/index.ts'
+import { countAccount, inThisOrder, NO_MIGRATIONS, rehearseAccount, untilWaiting, waitFor } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { ADDRESS, connections, EVERYWHERE, MODULES } from './testing/connections.ts'
@@ -104,7 +104,7 @@ test('erasing an account leaves no row of its connections, in its own workspace 
   for (const table of before) assert.deepEqual([table.filter(names).length > 0, table.some(row => !names(row))], [true, true])
 })
 
-test('a rehearsal lets the connections of a person go from the workspace of someone else, and only theirs', async t => {
+test('a count names the connections of a person in every workspace, and a rehearsal lets them go from the one of someone else, and only theirs', async t => {
   const c = await connections(t)
   const [owner, guest] = [await c.person(), await c.person('Workshop')]
   const shared = await c.join(owner, guest)
@@ -121,6 +121,12 @@ test('a rehearsal lets the connections of a person go from the workspace of some
     return rows.map(({ person }) => person).toSorted()
   }))
   assert.deepEqual(await whose(), NAMING_PEOPLE.map(() => [owner.person, guest.person].toSorted()))
+  const counted = (await countAccount(c.platform, c.start().handles, guest.person)).rows
+  const theirs = Object.fromEntries(await Promise.all(OF_PEOPLE.map(async table => {
+    const mine = table === 'grants_codes' || table === 'grants_tokens' ? 'grant_id in (select id from grants_grants where person_id = $1)' : 'person_id = $1'
+    return [table, (await c.db.query(`select 1 from ${table} where ${mine}`, [guest.person])).rowCount] as const
+  })))
+  assert.deepEqual(Object.fromEntries(OF_PEOPLE.map(table => [table, counted?.[table]])), theirs)
   const { outcome } = await rehearseAccount(c.platform, MODULES, guest.person)
   assert.equal(outcome, 'erased')
   assert.deepEqual(await whose(), NAMING_PEOPLE.map(() => [owner.person]))
