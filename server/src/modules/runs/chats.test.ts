@@ -109,5 +109,6 @@ test('the files of a chat leave out those of later runs, of runs that no longer 
   assert.deepEqual(await names(ids[1]!), ['inputs/one.md', 'inputs/two.md'])
   await s.platform.db.query('update runs_runs set without = array[$2] where id = $1', [ids[1], ids[0]])
   assert.deepEqual(await names(ids[1]!), ['inputs/two.md'])
-  assert.deepEqual(await names(ids[1]!, newAccount()), [])
+  await s.platform.db.query("insert into runs_artifacts values ($1, 'made.md', 'x', $2, now())", [ids[1], one.fileId])
+  assert.deepEqual([await names(ids[1]!), await names(ids[1]!, newAccount())], [['inputs/two.md', 'made.md'], []])
 })
