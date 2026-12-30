@@ -10,10 +10,14 @@ const WAITS_MS = 10_000
 
 type Wait = { checking: boolean; late: string }
 
-export function buildGate({ mayBuild, failed }: Pick<BuildAccess, 'mayBuild' | 'failed'>, { checking, mayWait, ready }: Pick<Target, 'checking' | 'mayWait' | 'ready'>): Wait & { closed: string | null; waits: boolean } {
+type BuildTarget = Pick<Target, 'checking' | 'mayWait' | 'ready'> & { state: Pick<Target['state'], 'blocked'> }
+
+export function buildGate({ mayBuild, failed }: Pick<BuildAccess, 'mayBuild' | 'failed'>, { checking, mayWait, ready, state }: BuildTarget): Wait & { closed: string | null; waits: boolean; reason: string | null } {
   const pending = mayBuild === null && !failed
   const closed = pending ? null : accessReason(mayBuild)
-  return { closed, waits: !closed && (mayWait || (pending && ready)), checking: checking || pending, late: checking ? CHECKING : NOT_KNOWN }
+  const waits = !closed && (mayWait || (pending && ready))
+  const reason = closed ?? (ready || waits ? null : state.blocked?.says ?? 'Legan is still checking your computers.')
+  return { closed, waits, reason, checking: checking || pending, late: checking ? CHECKING : NOT_KNOWN }
 }
 
 type Hold = {
