@@ -188,7 +188,7 @@ test('the same key again names only what the first start asked for', async () =>
   await s.started(main.id, { key: 'none' })
   const none = await s.start(main.id, { key: 'none', ...more })
   assert.deepEqual([none.ok, none.ok && none.note], [true, undefined])
-  await s.start(main.id, { key: 'some', documents: ['DOC'], files: [copy.fileId, plain.fileId, plain.fileId] })
+  await s.start(main.id, { key: 'some', documents: ['DOC'], files: [copy.fileId, plain.fileId, copy.fileId] })
   for (const again of [more, {}]) {
     const answer = await s.start(main.id, { key: 'some', ...again })
     assert.equal(answer.ok && answer.note, `Not given to the sub-agent, because it was deleted or is private now: DOC, ${copy.fileId}.`)

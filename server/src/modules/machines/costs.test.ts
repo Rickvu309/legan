@@ -4,7 +4,7 @@ import type { SourcePlace } from '../../../../shared/index.ts'
 import { costsMoney } from './costs.ts'
 
 const place = (more: Partial<SourcePlace>): SourcePlace => ({ source: 'claude/mark/m', own: 'acct_1/1', agent: 'claude', label: 'Claude account', machine: 'desk', machineName: 'Desk', owner: 'acct_1', state: 'ready', on: true, shares: false, ...more })
-const signIn = (method: string | null) => ({ id: 'acct_1', version: 1, expects: method && { method } }) as never
+const signIn = (method: string | null, id = 'acct_1') => ({ id, version: 1, expects: method && { method } }) as never
 const custom = (kind: 'key' | 'local') => place({ custom: { kind, model: null } })
 const hub = (more: Partial<SourcePlace> = {}) => place({ hub: 'Desktop', ...more })
 
@@ -12,6 +12,7 @@ const CASES: [string, SourcePlace, never[], boolean][] = [
   ['an account with a plan', place({}), [signIn('claude.ai')], false],
   ['a token of a plan', place({}), [signIn('oauth_token')], false],
   ['an API key as the sign-in', place({}), [signIn('api_key')], true],
+  ['an API key after another account with a plan', place({}), [signIn('claude.ai', 'acct_2'), signIn('api_key')], true],
   ['an account that can’t be read', place({}), [signIn(null)], true],
   ['an account that isn’t known', place({}), [], true],
   ['an address with a key', custom('key'), [], true],
