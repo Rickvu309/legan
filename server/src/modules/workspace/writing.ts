@@ -1,6 +1,7 @@
 import type { Clock, Tx } from '../../platform/index.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import type { Agent } from './agent/signing.ts'
 import { fileLinksIn, noteLinked, type LinkedFiles } from './attaching.ts'
 import { documentWritesIn } from './documentWrites.ts'
 import { checkBatch, refused } from './grammar.ts'
@@ -91,14 +92,14 @@ async function writeRuns(tx: Tx, reader: Reader, allowed: readonly Mutation[]) {
   return runs.flatMap(run => inRuns(run, previous))
 }
 
-export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[], sources: Parameters<typeof gateIn>[3], detach?: Parameters<WorkspaceHandle['onProjectsDeleted']>[0], whenShared?: () => readonly Mutation[], page?: PageAgents): Promise<MutationResult[]> {
+export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[], sources: Parameters<typeof gateIn>[3], detach?: Parameters<WorkspaceHandle['onProjectsDeleted']>[0], whenShared?: () => readonly Mutation[], page?: PageAgents, agent?: Agent): Promise<MutationResult[]> {
   checkBatch('browser', sent, rules, null)
   const { workspace } = reader
   await lockAccount(tx, workspace)
   const membership = await people.membershipIn(tx, reader)
   const policies = new Map(rules)
   const apply = async (mutations: readonly Mutation[], by?: Parameters<typeof applyMutations>[8]) => {
-    const results = await applyMutations(tx, clock, policies, people, workspace, 'browser', mutations, onDeleted, by, page)
+    const results = await applyMutations(tx, clock, policies, people, workspace, 'browser', mutations, onDeleted, by, page, agent)
     await noteLinked(tx, workspace, files, results)
     return results
   }
