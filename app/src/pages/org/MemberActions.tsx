@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
 import { Button, Dialog, openDialog, toast } from '../../design-system/index.ts'
 import { api } from '../../lib/remote/index.ts'
@@ -27,6 +27,7 @@ export function roleItems(person: Person) {
 }
 
 function Departure({ person, leave, close }: { person: Person; leave: boolean; close: () => void }) {
+  const description = useId()
   const workspace = useStore(s => s.workspace)
   const me = useStore(s => s.session.me)
   const teams = useStore(s => s.teams)
@@ -51,13 +52,16 @@ function Departure({ person, leave, close }: { person: Person; leave: boolean; c
       setBusy(false)
     }
   }
-  return <Dialog width={460} title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'} onClose={close}
+  return <Dialog width={460} title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'} describedBy={description} onClose={close}
     footer={<>
       <Button kind="ghost" onClick={close}>Cancel</Button>
       <Button kind="danger" disabled={busy || !allowed} onClick={confirm}>{leave ? 'Leave workspace' : 'Remove'}</Button>
     </>}>
-    <div className="dialog-body member-departure">
-      <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} and its teams. Issues stay in place.</p>
+    <div id={description} className="dialog-body member-departure">
+      <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} and its teams.</p>
+      <p>{leave ? 'Your unfinished jobs stop and your computers disconnect from this workspace.' : 'Their unfinished jobs stop and their computers disconnect from this workspace.'}</p>
+      <p>Issues, projects and documents stay. {leave ? 'Nobody can open documents you kept private while you’re away.' : 'Nobody can open documents they kept private while they’re away.'}</p>
+      {person.role === 'Admin' && <p>{leave ? 'Your open invitations end.' : 'Their open invitations end.'}</p>}
       {lost.teams.length > 0 && <p><strong>Teams without a lead</strong><br />{lost.teams.join(', ')}</p>}
       {lost.projects.length > 0 && <p><strong>Projects without a lead</strong><br />{lost.projects.join(', ')}</p>}
       {lost.empty.length > 0 && <p><strong>Private teams without members</strong><br />{lost.empty.join(', ')}</p>}
