@@ -62,6 +62,7 @@ export const eraseConnections = ({ db, clock }: Pick<Platform, 'db' | 'clock'>):
     lockFirst: [`select 1 from grants_grants where account_id = ${ERASED} or person_id = ${ERASED} order by id for update`],
     rows: {
       grants_asks: `person_id = ${ERASED}`,
+      grants_ask_tries: `person_id = ${ERASED}`,
       grants_codes: ofPerson,
       grants_grants: `person_id = ${ERASED}`,
       grants_tokens: ofPerson,
