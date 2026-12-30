@@ -32,6 +32,11 @@ const LOOKALIKE = agent('lookalike', 'Legan', { returnsTo: 'https://agent.exampl
 const UNNAMED = agent('unnamed', 'tools.example', { isNamed: false, returnsTo: 'https://tools.example', connectedAt: ago(4 * DAY) })
 const LONG = 'KestrelAgent'.padEnd(80, 'WithoutSpaces')
 const listed = (...connections: Connection[]): Connected => ({ connections, projects: PROJECTS, repositories: REPOSITORIES })
+const comeBack = () => {
+  window.dispatchEvent(new Event('blur'))
+  document.dispatchEvent(new Event('visibilitychange'))
+  window.dispatchEvent(new Event('focus'))
+}
 const refused = (code: string, message = '') => new Refused({ code, message })
 
 const calling = (calls: Partial<Calls>) => () => {
@@ -145,7 +150,7 @@ export const AgentsEndedElsewhere: Story = {
   play: async ({ canvasElement }) => {
     const c = await opened(canvasElement)
     await c.findByRole('button', { name: /^Disconnect Codex/ })
-    window.dispatchEvent(new Event('focus'))
+    comeBack()
     await expect(await c.findByText('No longer connected. It was disconnected somewhere else.')).toBeVisible()
     await expect(c.queryByRole('button', { name: /^(Change|Disconnect) Codex/ })).toBeNull()
     await expect(c.getByRole('button', { name: /^Disconnect Claude Code/ })).toBeVisible()
@@ -306,25 +311,63 @@ const isClosedNow = async (root: HTMLElement) => {
 }
 
 export const AgentsTurnedOff: Story = {
-  ...settingsAt('/settings/connected-agents', of(CLAUDE), () => { live.address.mockReset().mockResolvedValueOnce(ADDRESS).mockResolvedValue(null) }),
+  ...settingsAt('/settings/connected-agents', { list: flaky.list }, () => {
+    live.address.mockReset().mockResolvedValue(ADDRESS)
+    flaky.list.mockReset().mockResolvedValueOnce(listed(CLAUDE)).mockRejectedValue(refused('agents_closed'))
+  }),
   name: 'Turned off while the page is open',
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('button', { name: /^Change Claude Code/ })
-    window.dispatchEvent(new Event('focus'))
+    const c = within(canvasElement)
+    const button = await c.findByRole('button', { name: /^Change Claude Code/ })
+    button.focus()
+    comeBack()
     await isClosedNow(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Back to settings' })).toHaveFocus())
+    await expect([flaky.list.mock.calls.length, live.address.mock.calls.length]).toEqual([2, 1])
   },
 }
 
-export const AgentsTurnedOffByList: Story = {
-  ...settingsAt('/settings/connected-agents', { list: flaky.list }, () => {
-    live.address.mockReset().mockResolvedValueOnce(ADDRESS).mockImplementation(() => new Promise<never>(() => {}))
-    flaky.list.mockReset().mockResolvedValueOnce(listed(CLAUDE)).mockRejectedValue(refused('agents_not_open'))
-  }),
-  name: 'Turned off, as the list says first',
+export const AgentsTurnedOffElsewhere: Story = {
+  ...settingsAt('/settings/labels', {}, () => { live.address.mockReset().mockResolvedValueOnce(ADDRESS).mockResolvedValue(null) }),
+  name: 'Turned off while another page is open',
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('button', { name: /^Change Claude Code/ })
-    window.dispatchEvent(new Event('focus'))
-    await isClosedNow(canvasElement)
+    const nav = within(await within(canvasElement).findByRole('navigation', { name: 'Settings sections' }))
+    await nav.findByRole('link', { name: 'Connected agents' })
+    comeBack()
+    await waitFor(() => expect(nav.queryByRole('link', { name: 'Connected agents' })).toBeNull())
+    await expect(live.address).toHaveBeenCalledTimes(2)
+  },
+}
+
+const NOT_NOW = 'Connecting agents to Legan isn’t open now, so nothing was changed.'
+export const AgentsTurnedOffBehindDialog: Story = {
+  ...settingsAt('/settings/connected-agents', { list: flaky.list, change: flaky.change }, () => {
+    live.address.mockReset().mockResolvedValue(ADDRESS)
+    flaky.list.mockReset().mockResolvedValueOnce(listed(CLAUDE)).mockRejectedValue(refused('agents_closed'))
+    flaky.change.mockReset().mockRejectedValue(refused('agents_closed', NOT_NOW))
+  }),
+  name: 'Turned off while its choices are open',
+  play: async ({ canvasElement }) => {
+    const { c, dialog } = await change(canvasElement, 'Claude Code')
+    await userEvent.click(choice(dialog, 'What the app may do', 'Read'))
+    await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent(NOT_NOW)
+    await waitFor(() => expect(c.getByText('Page not found')).toBeInTheDocument())
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(c.getByRole('button', { name: 'Back to settings' })).toHaveFocus())
+  },
+}
+
+export const AgentsHeldEnter: Story = {
+  ...changing(listed(CLAUDE), mock => mock.mockResolvedValue('claude-2')),
+  name: 'Enter held down saves nothing',
+  play: async ({ canvasElement }) => {
+    const { dialog } = await change(canvasElement, 'Claude Code')
+    await userEvent.click(choice(dialog, 'What the app may do', 'Read'))
+    const save = dialog.getByRole('button', { name: 'Save changes' })
+    const press = (repeat: boolean) => save.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }))
+    await expect([press(true), press(false)]).toEqual([false, true])
+    await expect(flaky.change).not.toHaveBeenCalled()
   },
 }
 
@@ -342,7 +385,7 @@ const askedAgain = (name: string, again: (nav: ReturnType<typeof within>) => unk
     await expect(live.address).toHaveBeenCalledTimes(2)
   },
 })
-export const AgentsAskedOnReturn = askedAgain('Not answered, asked again on return', () => window.dispatchEvent(new Event('focus')))
+export const AgentsAskedOnReturn = askedAgain('Not answered, asked again on return', () => comeBack())
 export const AgentsAskedOnVisit = askedAgain('Not answered, asked again on the next page', nav => userEvent.click(nav.getByRole('link', { name: 'Templates' })))
 
 export const AgentsFound = shown('Found by search', {}, async ({ canvasElement }) => {

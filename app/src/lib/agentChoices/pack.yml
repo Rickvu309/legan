@@ -4,4 +4,4 @@ layer: platform
 public: [AgentChoices.tsx, agentChoice.ts]
 dependencies:
   - app/src/design-system#signin
-max_public_names: 7
+max_public_names: 8
