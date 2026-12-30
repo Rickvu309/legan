@@ -472,13 +472,18 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
 
   async function workspaces(c: Context<Env>) {
     const person = await requireAccount(c)
-    const { rows } = await db.query(
-      `select w.account_id as id, w.slug, w.name, m.role from identity_members m
+    const { rows } = await db.query<{ id: AccountId; slug: string; name: string; role: Membership['role']; old: string[] | null }>(
+      `select w.account_id as id, w.slug, w.name, m.role,
+         case when w.account_id = $1 then array(
+           select slug from identity_slugs where account_id = $1 and slug <> w.slug order by slug
+         ) end as old
+       from identity_members m
        join identity_workspaces w on w.account_id = m.account_id
        where m.person_id = $1 and m.role <> 'Guest' order by w.name, w.account_id`,
       [person],
     )
-    return c.json({ workspaces: rows }, 200, { 'cache-control': 'no-store' })
+    const entries = rows.map(({ old, ...row }) => row.id === person ? { ...row, own: true, oldSlugs: old } : row)
+    return c.json({ person, workspaces: entries }, 200, { 'cache-control': 'no-store' })
   }
 
   async function session(c: Context<Env>) {
