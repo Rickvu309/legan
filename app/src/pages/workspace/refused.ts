@@ -30,7 +30,7 @@ const nameIn = (data: unknown): string => {
 }
 
 export function refusedTogether(changes: readonly { change: RefusedChange; info: RefusedInfo }[]): Refused[] {
-  const said = changes.filter(({ info }) => !info.quiet && !info.told)
+  const said = changes.filter(({ change, info }) => !info.quiet && !info.told && change.collection !== 'auditLog')
   const main = said.filter(({ change }) => !alongside(change))
   const shown = main.length ? main : said.slice(0, 1)
   const rows = new Map<string, Refused>()

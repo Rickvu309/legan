@@ -33,9 +33,16 @@ test('the server’s own sentence stands before the general one', () => {
 test('one action is one message, and what goes along with it is not counted', () => {
   const along = [no(put('storeOrder', 'labels', { ids: ['tax'] })), no(put('labelMeta', 'tax', { value: { description: 'About tax' } })), no(put('auditLog', 'au1', { event: 'Changed status' })), no(put('activity', 'A-1', { id: 'act1', kind: 'event', text: 'added the label Tax' }))]
   assert.deepEqual(refusedTogether([...along, no(LABEL)]).map(row => row.id), ['labels:tax'])
-  for (const one of along) assert.equal(refusedTogether([one]).length, 1)
+  for (const one of along.filter(({ change }) => change.collection !== 'auditLog')) assert.equal(refusedTogether([one]).length, 1)
   assert.equal(refusedTogether([no(LABEL), no({ op: 'patch', collection: 'labels', id: 'tax', data: { name: 'Taxes' } })])[0]?.text, 'Tax\n\nTaxes')
   assert.equal(said(no(LABEL), no({ op: 'patch', collection: 'issues', id: 'A-1', data: { labels: ['tax'] } })), '<n> changes weren’t saved.')
+})
+
+test('a refused audit line is told to nobody, and what was refused with it still says its own sentence', () => {
+  const line = no(put('auditLog', 'au1', { event: 'Changed status' }), { message: 'Nobody writes here.' })
+  assert.deepEqual(refusedTogether([line]), [])
+  const [only, ...others] = refusedTogether([line, no(LABEL, { message: 'A label with this name already exists.' })])
+  assert.deepEqual([only?.id, only?.message, others.length], ['labels:tax', 'A label with this name already exists.', 0])
 })
 
 test('what a page already told, and what Legan sent by itself, is not told again', () => {
