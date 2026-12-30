@@ -83,6 +83,7 @@
   "GET /api/runs/tokens": ["signed-in", "a week of token counts", "office"],
   "GET /api/runs/:id": ["signed-in", "a run", "office"],
   "GET /api/runs/:id/events": ["signed-in", "events of a run", "office"],
+  "POST /api/runs/chats/:id/web": ["signed-in", "nothing ({})", "office"],
   "POST /api/runs/:id/stop": ["signed-in", "a run", "office"],
   "POST /api/runs/:id/answer": ["signed-in", "a run", "office"],
   "POST /api/runs/:id/rerun": ["signed-in", "a run", "office"],
