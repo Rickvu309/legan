@@ -7,7 +7,8 @@ type Decision = { kind: 'allowed' } | { kind: 'refused'; as: 'missing' | 'forbid
 export type Effects = {
   lockWorkspace(tx: Tx, workspace: AccountId): Promise<void>
   membershipWrite(actor: Reader & { role: Role | null; sole: boolean }, target: Member | null, role: Role | null): Decision
-  joined(tx: Tx, reader: Reader, role: 'Admin' | 'Member'): Promise<void>
+  joined(tx: Tx, reader: Reader, role: 'Admin' | 'Member', name?: string): Promise<void>
+  roleChanged?(tx: Tx, reader: Reader, role: 'Admin' | 'Member'): Promise<void>
   leaving(tx: Tx, reader: Reader, self: boolean): Promise<void>
   wake(tx: Tx, workspace: AccountId): Promise<void>
 }
@@ -33,7 +34,7 @@ export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader
     return (await tx.query<Member>('select person_id as person, role from identity_members where account_id = $1 order by person_id', [workspace])).rows
   }
 
-  async function change(tx: Tx, actor: Reader, person: AccountId, role: Role | null, joining: boolean, people: Member[]): Promise<Decision> {
+  async function change(tx: Tx, actor: Reader, person: AccountId, role: Role | null, joining: boolean, people: Member[], name?: string): Promise<Decision> {
     const { workspace } = actor
     const by = people.find(one => one.person === actor.person)
     const target = people.find(one => one.person === person) ?? null
@@ -47,12 +48,14 @@ export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader
       await tx.query("delete from identity_members where account_id = $1 and person_id = $2 and role <> 'Owner'", [workspace, person])
     } else if (joining) {
       if (!await holdAccount(tx, person)) return { kind: 'refused', as: 'missing' }
-      await tx.query('insert into identity_members (account_id, person_id, role) values ($1,$2,$3)', [workspace, person, role])
+      const inserted = await tx.query('insert into identity_members (account_id, person_id, role) values ($1,$2,$3) on conflict do nothing', [workspace, person, role])
+      if (!inserted.rowCount) return { kind: 'refused', as: 'missing' }
       readers.push(person)
-      await effects.joined(tx, { workspace, person }, role)
+      await effects.joined(tx, { workspace, person }, role, name)
     } else {
       if (target?.role === role) return decision
       await tx.query('update identity_members set role = $3 where account_id = $1 and person_id = $2', [workspace, person, role])
+      await effects.roleChanged?.(tx, { workspace, person }, role)
     }
     if (!joining && target?.role === 'Admin' && role !== 'Admin') await endInvitations(tx, { workspace, person })
     await advanceReaders(tx, workspace, readers)
@@ -64,7 +67,7 @@ export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader
     const people = await lock(tx, workspace)
     return {
       people,
-      join: (by: AccountId, person: AccountId, role: Role) => change(tx, { workspace, person: by }, person, role, true, people),
+      join: (by: AccountId, person: AccountId, role: Role, name?: string) => change(tx, { workspace, person: by }, person, role, true, people, name),
     }
   }
   const changes = {

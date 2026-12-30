@@ -330,6 +330,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     apps,
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     ...options.addresses,
+    invitesOpenFor: new Set(),
     factoryBuilders: builders,
     factoryLimitHold: options.limitHold ?? new Set(),
     windowsTries,
