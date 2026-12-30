@@ -9,6 +9,7 @@ import { plainLabel } from './resultDraft.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { Start } from './pendingWork.ts'
+import { firstAsked } from './writer.ts'
 import type { AgentChat, AgentSession, Issue, Project, Team } from '../../../../shared/index.ts'
 
 type ShownState = ReturnType<typeof sessionState>
@@ -94,7 +95,7 @@ export function threadDocumentId(session: Pick<AgentSession, 'document' | 'docum
   return ids.includes(session.document) ? session.document : ids.at(-1) ?? null
 }
 
-export const sessionName = (s: Pick<AgentSession, 'title' | 'activities'>, issue?: { title?: string } | null): string => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled chat'
+export const sessionName = (s: Pick<AgentSession, 'title' | 'activities'>, issue?: { title?: string } | null): string => s.title?.trim() || issue?.title || firstLine(askedText(firstAsked(s.activities)?.body)) || 'Untitled chat'
 
 export const ownSessions = <S extends { agent?: unknown; runs: readonly { agent?: unknown }[] }>(sessions: readonly S[], beside = besideOthers()): readonly S[] =>
   beside ? sessions.filter(one => one.agent || one.runs.some(run => run.agent)) : sessions
