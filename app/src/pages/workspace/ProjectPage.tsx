@@ -220,6 +220,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const updates = useStore(s => s.updates)
   const initiatives = useStore(s => s.initiatives)
   const labels = useStore(s => s.labels)
+  const sharing = useStore(s => available('sharing', s))
   const meId = useStore(s => s.session.me)
   const agentOpen = useStore(s => !!s.agentPanel)
   const factory = useStore(factoryOn)
@@ -321,7 +322,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       <PillTip name={lead?.name}>{ref => <PickButton className={'ws-pill' + (lead ? '' : ' noval')} items={pick.lead} {...leadMenu} label="Lead">
         {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}<span ref={ref} className="ws-pill-text">{lead?.name || 'Lead'}</span>
       </PickButton>}</PillTip>
-      {available('sharing') && <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
+      {sharing && <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
         {members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /> : <Icon name="members" />}<span className="ws-pill-text">{membersLabel || 'Members'}</span>
       </PickButton>}
       {p.start && <DateButton className="ws-pill" value={p.start} onChange={v => setDate('start', v)} label="Start date"><Icon name="calendar" />{p.start}</DateButton>}
@@ -348,7 +349,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
           <PropRow label="Status" icon={statusIcon(16)} items={pick.status} {...STATUS_MENU}>{st.label}</PropRow>
           <PropRow label="Priority" icon={PRIORITY_ICON[p.priority] || 'priorityNone'} items={pick.priority} {...PRIORITY_MENU} empty="No priority">{p.priority && p.priority !== 'none' ? PRIORITY_LABEL[p.priority] : null}</PropRow>
           <PropRow label="Lead" icon={lead ? <Avatar person={lead} size={16} /> : 'wsLead'} items={pick.lead} {...leadMenu} empty="Add lead">{lead?.name}</PropRow>
-          {available('sharing') && <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={pick.members} {...membersMenu} empty="Add members">{membersLabel}</PropRow>}
+          {sharing && <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={pick.members} {...membersMenu} empty="Add members">{membersLabel}</PropRow>}
           <div className="ws-prow">
             <span className="ws-pk">Dates</span>
             <div className="ws-pv ws-pdates">

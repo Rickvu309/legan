@@ -65,7 +65,10 @@ function setInitiative(p: Pick<Project, 'id'>, id: string | null) {
 export function projectPickers(p: Project, { people, teams, labels, initiatives }: PickerLists) {
   const who = myFirst()
   const set = (changes: Partial<Project>, note?: string) => setProject(p.id, changes, note)
-  const members = (p.members || []).filter(id => people.some(x => x.id === id))
+  const members = p.members ?? []
+  const { session, workspace, workspaceInvites } = getState()
+  const inside = workspaceInvites === undefined || !!p.team || p.lead === session.me || members.includes(session.me)
+  const canAddSelf = workspace.role === 'Owner'
   return {
     status: projectStatusItems(p.status, s => set({ status: s.id }, `${who} changed status to ${s.label}`)),
     priority: PRIORITIES.map(({ id, label, icon }, i) => ({
@@ -73,14 +76,14 @@ export function projectPickers(p: Project, { people, teams, labels, initiatives 
       onSelect: () => set({ priority: id }, `${who} changed priority to ${PRIORITY_LABEL[id]}`),
     })),
     lead: [
-      { id: 'nolead', label: 'No lead', icon: 'person', checked: !p.lead, onSelect: () => set({ lead: null }, `${who} removed the lead`) },
+      { id: 'nolead', disabled: !inside, label: 'No lead', icon: 'person', checked: !p.lead, onSelect: () => set({ lead: null }, `${who} removed the lead`) },
       ...people.map(x => ({
-        id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: p.lead === x.id,
+        id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: p.lead === x.id, disabled: !inside,
         onSelect: () => set({ lead: x.id, members: [...new Set([x.id, ...members])] }, `${who} changed the lead to ${x.first}`),
       })),
     ],
     members: people.map(x => ({
-      id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: members.includes(x.id), keepOpen: true, disabled: x.id === p.lead,
+      id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: members.includes(x.id), keepOpen: true, disabled: x.id === p.lead || (!inside && !(canAddSelf && x.id === session.me)),
       onSelect: () => set({ members: members.includes(x.id) ? members.filter(m => m !== x.id) : [...members, x.id] }),
     })),
     teams: teams.filter(availableTeam).map(t => ({
@@ -112,13 +115,13 @@ const copyItems = (p: Pick<Project, 'id' | 'name'>): MenuItem[] => [
   { id: 'name', label: 'Copy name', icon: 'copy', onSelect: () => copyWithToast(p.name, 'Name copied') },
 ]
 
-export function projectRowMenu(p: Project, ctx: PickerLists, { onDate, onDelete }: { onDate: (kind: 'start' | 'target') => void; onDelete: () => void }): MenuItem[] {
+export function projectRowMenu(p: Project, ctx: PickerLists & { sharing: boolean }, { onDate, onDelete }: { onDate: (kind: 'start' | 'target') => void; onDelete: () => void }): MenuItem[] {
   const pick = projectPickers(p, ctx)
   return [
     { id: 'status', label: 'Status', icon: 'wsHexagon', shortcut: 'P then S', submenu: pick.status, submenuWidth: 220 },
     { id: 'priority', label: 'Priority', icon: 'priorityHigh', shortcut: 'P then P', submenu: pick.priority, submenuWidth: 200 },
     { id: 'lead', label: 'Project lead', icon: 'wsLead', shortcut: 'P then A', submenu: pick.lead, submenuWidth: 220, submenuSearch: true },
-    ...(available('sharing') ? [{ id: 'members', label: 'Members', icon: 'members', shortcut: 'P then M', submenu: pick.members, submenuWidth: 220, submenuSearch: true }] : []),
+    ...(ctx.sharing ? [{ id: 'members', label: 'Members', icon: 'members', shortcut: 'P then M', submenu: pick.members, submenuWidth: 220, submenuSearch: true }] : []),
     { id: 'start', label: 'Start date…', icon: 'wsDateAdd', trail: p.start ? <span className="ws-menu-value">{p.start}</span> : null, onSelect: () => onDate('start') },
     { id: 'target', label: 'Target date…', icon: 'wsDateAdd', trail: p.target ? <span className="ws-menu-value">{p.target}</span> : null, onSelect: () => onDate('target') },
     { id: 'teams', label: 'Teams', icon: 'teams', shortcut: 'P then T', submenu: pick.teams, submenuWidth: 200 },

@@ -14,7 +14,7 @@ import { useMe } from './common.tsx'
 import { openInvite } from './Members.tsx'
 import { setMembership } from './Teams.tsx'
 import { TeamDoor } from './TeamDoor.tsx'
-import { availableTeam, canInvite } from '../../lib/teamState.ts'
+import { availableTeam, canInvite, teamRights } from '../../lib/teamState.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof ActionMenu>['items']>, unknown[]>[number]
 
@@ -26,16 +26,17 @@ const orgTeamItems = (team: Team) => actions.teamItems?.(team) as MenuItem[]
 
 function TeamOptions({ team }: { team: Team }) {
   const me = useMe()
+  const join = useStore(s => teamRights(team, s.session.me, s.workspace.role).membership(s.session.me))
   const favorite = useStore(s => s.favorites.some(f => f.kind === 'team' && f.id === team.id))
   useHotkey('alt+f', () => actions.toggleTeamFavorite?.(team), { enabled: !!team.joined })
   return <>
     {team.joined ? <IconButton icon="star" className="oicon-btn-star" pressed={favorite} keys="⌥ F"
       label={favorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => actions.toggleTeamFavorite?.(team)} />
-      : <Button size="sm" onClick={() => setMembership(team, me, true)}>Join team</Button>}
+      : join && <Button size="sm" onClick={() => setMembership(team, me, true)}>Join team</Button>}
     <ActionMenu label="Team options" size="md" align="start" width={TEAM_MENU_WIDTH}
       items={() => team.joined && actions.teamItems ? orgTeamItems(team) : [
         { id: 'issues', label: 'Open issues', icon: 'issues', onSelect: () => navigate('/team/' + team.id + '/issues') },
-        { id: 'join', label: 'Join team', icon: 'plus', onSelect: () => setMembership(team, me, true) },
+        ...(join ? [{ id: 'join', label: 'Join team', icon: 'plus', onSelect: () => setMembership(team, me, true) }] : []),
       ]} />
   </>
 }
@@ -43,7 +44,11 @@ function TeamOptions({ team }: { team: Team }) {
 function TeamDetails({ team }: { team: Team }) {
   const menu = usePopover<HTMLButtonElement>()
   const people = useDisplayPeople()
-  const invite = useStore(canInvite)
+  const invite = useStore(s => s.workspaceInvites === undefined && canInvite(s))
+  const role = useStore(s => s.workspace.role)
+  const me = useStore(s => s.session.me)
+  const sharing = useStore(s => available('sharing', s))
+  const rights = teamRights(team, me, role)
   if (!team.members) return null
   const members = team.members.map(id => people.find(p => p.id === id)).filter((p): p is Person => !!p)
   return <>
@@ -54,6 +59,7 @@ function TeamDetails({ team }: { team: Team }) {
     {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={240} items={[
       ...members.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />,
         trail: p.id === team.lead ? 'Lead' : undefined, onSelect: () => navigate('/person/' + p.id) })),
+      ...(sharing && role && rights.manage ? [{ separator: true }, { id: 'manage', label: 'Manage members', icon: 'members', onSelect: () => navigate('/settings/teams/' + team.id) }] : []),
       ...(invite ? [{ separator: true }, { id: 'invite', label: 'Invite people', icon: 'plus', onSelect: () => openInvite(team.id) }] : []),
     ]} />}
   </>

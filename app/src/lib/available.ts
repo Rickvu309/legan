@@ -43,7 +43,10 @@ type Membership = { workspaceInvites?: boolean; people: readonly unknown[]; work
 export function available(feature: string, state?: Membership): boolean {
   if (remoteMode() || state?.workspaceInvites !== undefined) {
     if (feature === 'invites') return state?.workspaceInvites === true
-    if (feature === 'roles') return !!state?.workspace.isShared || (state?.people.length ?? 0) > 1
+    if (feature === 'guests' || feature === 'following') return false
+    const shared = !!state?.workspace.isShared || (state?.people.length ?? 0) > 1
+    if (feature === 'roles' || feature === 'sharing') return shared
+    if (feature === 'privateTeams') return shared || state?.workspaceInvites === true
   }
   return NEEDS_SERVER.has(feature) ? remoteMode() : !(feature in NO_SERVER) || !hidden(feature as Feature)
 }

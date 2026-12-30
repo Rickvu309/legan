@@ -4,12 +4,13 @@ import type { AppState } from '../../lib/store.ts'
 import { besideOthers } from '../../lib/rights/rights.ts'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
-import { teamVisibility, privateTeam } from '../../lib/teamState.ts'
+import { teamVisibility, privateTeam, teamRights } from '../../lib/teamState.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
 import { memberContact, useMemberTable } from '../org/Members.tsx'
 import { actions } from '../../shell/actions.ts'
+import { TeamPeople, changeVisibility, staysOpen } from './teamPeople.tsx'
 import { teamNumbers } from './teamNumbers.ts'
 import { inTriage } from '../../lib/triage.ts'
 import { stamped, whenText } from '../../lib/when.ts'
@@ -80,6 +81,8 @@ export function Members() {
 }
 
 export function MemberAccess({ id }: { id: string }) {
+  const viewer = useStore(s => s.workspace.role)
+  const myId = useStore(s => s.session.me)
   const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
   const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const person = useStore(s => s.people.find(p => p.id === id))
@@ -95,7 +98,14 @@ export function MemberAccess({ id }: { id: string }) {
 
   const save = () => {
     if (person.role === 'Admin' && role !== 'Admin' && admins <= 1) { toast('A workspace needs at least one admin'); return }
-    update(s => accessSaved(s, person.id, s.session.me, picked, switched))
+    update(s => {
+      if (!shared) return accessSaved(s, person.id, s.session.me, picked, switched)
+      const allowed = new Map([...switched].filter(([id]) => {
+        const team = s.teams.find(t => t.id === id)
+        return team?.members && teamRights(team, s.session.me, s.workspace.role).membership(person.id)
+      }))
+      return { teams: accessSaved(s, person.id, s.session.me, null, allowed).teams }
+    })
     if (role !== person.role) logAudit(me().id, `Changed ${person.name} to ${role}`)
     toast('Access updated')
     navigate('/settings/members')
@@ -120,12 +130,14 @@ export function MemberAccess({ id }: { id: string }) {
         <SettingsCard>
           {teams.filter(t => !t.archived).map(t => {
             if (!t.members) return null
+            const rights = teamRights(t, myId, viewer)
+            if (!rights.visible || (shared && privateTeam(t) && !isOn(t) && !rights.manage && !switched.has(t.id))) return null
             const priv = privateTeam(t)
             const count = t.members.length + (isOn(t) && !t.members.includes(person.id) ? 1 : 0) - (!isOn(t) && t.members.includes(person.id) ? 1 : 0)
             return (
               <SettingsRow key={t.id} label={t.name}
-                description={t.lead === person.id ? 'Team lead' : priv ? 'Private, invitation required' : `Workspace, ${plural(count, 'member')}`}
-                control={<Toggle checked={isOn(t)} disabled={t.lead === person.id} onChange={() => flip(t)} label={`Member of ${t.name}`} />} />
+                description={shared && person.id === myId && rights.leaveReason ? rights.leaveReason : t.lead === person.id ? 'Team lead' : priv ? 'Private, invitation required' : `Workspace, ${plural(count, 'member')}`}
+                control={<Toggle checked={isOn(t)} disabled={!rights.membership(person.id)} onChange={() => flip(t)} label={`Member of ${t.name}`} />} />
             )
           })}
         </SettingsCard>
@@ -144,9 +156,10 @@ const metaOf = (t: Team, issues: AppState['issues']) => ({
   created: whenText(t.created ?? (available('demoCalendar') ? 'Today' : ''), { day: true }),
 })
 
-const joinItem = (t: Team): MenuItem => ({ id: 'join', label: 'Join team', icon: 'plus', disabled: t.joined, onSelect: () => actions.joinTeam?.(t) })
-
 function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
+  const privacy = useStore(s => available('privateTeams', s))
+  const viewer = useStore(s => s.workspace.role)
+  const myId = useStore(s => s.session.me)
   const teams = useStore(s => s.teams)
   const [name, setName] = useState(team?.name ?? '')
   const [key, setKey] = useState(team?.key ?? '')
@@ -162,6 +175,8 @@ function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
     if (!/^[A-Z0-9]{2,5}$/.test(k)) return setErr('Use 2 to 5 letters or numbers for the identifier')
     if (teams.some(t => t.id !== team?.id && t.key === k)) return setErr(`The identifier ${k} is already used`)
     if (team) {
+      const current = teams.find(t => t.id === team.id)
+      if (!current || !teamRights(current, myId, viewer).manage) return
       patch('teams', team.id, { name: nm, key: k })
       toast('Team updated'); close(); return
     }
@@ -182,9 +197,10 @@ function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
         <div className="fl">Identifier</div>
         <Input value={key} placeholder="Identifier" aria-label="Team identifier" maxLength={5}
           onChange={e => { setKey(e.target.value.toUpperCase()); setTouchedKey(true); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
-        {!team && available('privateTeams') && <>
+        {!team && privacy && <>
           <div className="fl">Visibility</div>
           <Select variant="field" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" style={{ width: 160 }} width={160} />
+          {vis === 'Private' && <div className="s-note">{staysOpen}</div>}
         </>}
         {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}
       </div>
@@ -193,6 +209,9 @@ function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
 }
 
 export function Teams() {
+  const privacy = useStore(s => available('privateTeams', s))
+  const viewer = useStore(s => s.workspace.role)
+  const myId = useStore(s => s.session.me)
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const [q, setQ] = useState('')
@@ -201,24 +220,21 @@ export function Teams() {
 
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase()
-    return teams
+    return teams.filter(x => teamRights(x, myId, viewer).visible)
       .filter(x => !t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t))
       .sort((a, b) => dir * a.name.localeCompare(b.name))
-  }, [teams, q, dir])
+  }, [teams, q, dir, viewer, myId])
   const active = rows.filter(t => !t.archived), archived = rows.filter(t => t.archived)
   const groups: [string, Team[]][] = view === 'Active' ? [['Active', active]] : view === 'Archived' ? [['Archived', archived]] : [['Active', active], ['Archived', archived]]
 
-  const setVis = (t: Team, v: string) => {
-    patch('teams', t.id, { access: v === 'Private' ? 'invite' : 'open' })
-    toast(`${t.name} is now ${v.toLowerCase()}`)
-  }
   const menu = (t: Team) => {
-    if (!t.members) return [joinItem(t)]
+    const rights = teamRights(t, myId, viewer)
+    if (!rights.manage) return [{ id: 'settings', label: 'Team settings', icon: 'gear', onSelect: () => navigate('/settings/teams/' + t.id) }]
     const m = metaOf(t, issues)
     return present<MenuItem>([
       { id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + t.id) },
       { id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => openDialog(close => <TeamDialog close={close} team={t} />) },
-      available('privateTeams') && { id: 'vis', label: m.visibility === 'Private' ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => setVis(t, m.visibility === 'Private' ? 'Workspace' : 'Private') },
+      privacy && { id: 'vis', label: m.visibility === 'Private' ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => changeVisibility(t, m.visibility === 'Private' ? 'Workspace' : 'Private') },
       { separator: true },
       t.archived
         ? { id: 'restore', label: 'Restore team', icon: 'arrowLeft', onSelect: () => { patch('teams', t.id, { archived: false, pinned: t.pinnedBeforeArchive ?? t.joined }); toast(`${t.name} restored`) } }
@@ -261,7 +277,7 @@ export function Teams() {
             </a>
           ) },
           { key: 'description', label: 'Description', width: 180, render: t => <span className="s-cell-desc">{t.description}</span> },
-          available('privateTeams') && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
+          privacy && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
             ? <Tooltip label="Only its members can open its issues and projects"><span className="s-fact" tabIndex={0}>{metaOf(t, issues).visibility}</span></Tooltip>
             : metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 72, render: t => metaOf(t, issues).numbers.members ?? '-' },
@@ -275,32 +291,37 @@ export function Teams() {
 export const openCreateTeam = () => openDialog(close => <TeamDialog close={close} />)
 
 export function TeamSettings({ id }: { id: string }) {
+  const privacy = useStore(s => available('privateTeams', s))
+  const viewer = useStore(s => s.workspace.role)
+  const myId = useStore(s => s.session.me)
   const team = useStore(s => s.teams.find(t => t.id === id))
   const issues = useStore(s => s.issues)
   const projects = useStore(s => s.projects)
+  const sharing = useStore(s => s.workspaceInvites !== undefined && available('sharing', s))
   const feeding = useFeedingChannels(id)
   const connects = useStore(s => mayOpen('email', s))
   const crumbs = { to: '/settings/teams', label: 'Teams' }
-  if (!team) return <Page crumbs={crumbs}><EmptyState title="Team not found" text="It may have been deleted." /></Page>
+  if (!team || !teamRights(team, myId, viewer).visible) return <Page crumbs={crumbs}><EmptyState title="Team not found" text="It may have been deleted." /></Page>
+  const rights = teamRights(team, myId, viewer)
   const vis = teamVisibility(team)
   if (!team.members) return (
     <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
-      title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : undefined}
-      actions={<Button kind="primary" disabled={team.joined} onClick={() => actions.joinTeam?.(team)}>Join team</Button>} />
+      title={team.name} sub={rights.joinNotice}
+      actions={rights.membership(myId) ? <Button kind="primary" onClick={() => actions.joinTeam?.(team)}>Join team</Button> : team.joined && rights.joinNotice ? 'Joining…' : undefined} />
   )
   const intake = (kind: string) => !feeding ? null : feeding.includes(kind) ? 'Lands here' : 'Off'
-  const setVis = (v: string) => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
   return (
     <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
-      title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : available('privateTeams') ? 'Accessible to all workspace members' : undefined}>
-      <SettingsSection className="s-section">
+      title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : privacy ? 'Accessible to all workspace members' : undefined}>
+      {(rights.manage || !sharing) && <SettingsSection className="s-section">
         <SettingsCard flush>
-          <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>
-          <SettingsRow icon="people" label="Members" description="Who is on this team" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>
-          {available('privateTeams') && <SettingsRow icon="sSecurity" label="Visibility" description="Only people on a private team can open its issues and projects"
-            control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" />} />}
+          {rights.manage && <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>}
+          {!sharing && <SettingsRow icon="people" label="Members" description="Who is on this team" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>}
+          {privacy && rights.manage && <SettingsRow icon="sSecurity" label="Visibility" description="Only people on a private team can open its issues and projects"
+            control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={value => changeVisibility(team, value)} ariaLabel="Visibility" />} />}
         </SettingsCard>
-      </SettingsSection>
+      </SettingsSection>}
+      {sharing && <TeamPeople team={team} />}
       <SettingsSection className="s-section" title="Issues">
         <SettingsCard flush>
           <SettingsRow icon="triage" label="Triage" description="Accept or decline new requests" href={hrefTo('/team/' + team.id + '/triage')}><Val>{plural(inTriage(issues, team.id).length, 'request')}</Val><Go /></SettingsRow>

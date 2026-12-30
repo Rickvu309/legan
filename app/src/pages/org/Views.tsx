@@ -154,11 +154,13 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
 }
 
 export function ViewPage({ params, query }: { params: { id: string }; query: Record<string, string> }) {
+  const sharing = useStore(s => available('sharing', s))
   const views = useViews()
   const issues = useStore(s => s.issues)
   const projects = useStore(s => s.projects)
   const me = useMe()
   const view = views.find(v => v.id === params.id)
+  const sharedTeam = useStore(s => s.teams.find(t => t.id === view?.shared))
   const index = useReviewIndex()
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const menu = usePopover<HTMLButtonElement>()
@@ -180,7 +182,7 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
     )
   }
   const actions = <>
-    {available('sharing') && view.shared && <span className="il-shared">Shared with {view.shared}</span>}
+    {sharing && view.shared && <span className="il-shared">Shared with {sharedTeam?.name ?? view.shared}</span>}
     <IconButton icon="star" label={view.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={view.favorite} className="oicon-btn-star" onClick={() => toggleFav(view)} />
     <IconButton ref={menu.ref} icon="more" label="View options" pressed={menu.open} onClick={menu.toggle} />
     {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[

@@ -6,7 +6,7 @@ export function joinTeam(s: AppState, id: string, me: string, join: boolean): Pa
   if (!join && !team?.members) return {}
   const membersOf = (list: readonly string[]) => join ? [...new Set([...list, me])] : list.filter(m => m !== me)
   const teams = s.teams.map(t => t.id === id ? { ...t, joined: join, ...(t.members && { members: membersOf(t.members) }) } : t)
-  if (besideOthers(s)) return { teams }
+  if (!team?.members || besideOthers(s)) return { teams }
   return {
     teams,
     people: s.people.map(p => p.id === me ? { ...p, teams: join ? [...new Set([...p.teams, id])] : p.teams.filter(x => x !== id) } : p),

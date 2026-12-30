@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { saysWhatTheySee } from './firstInvite.ts'
+import { invitationName, invitationWarning, needsName, saysWhatTheySee } from './firstInvite.ts'
 
 const alone = { people: [{ id: 'td' }], me: 'td' }
 
@@ -14,4 +14,30 @@ test('the invitation of a Guest leaves it out', () => {
 
 test('once somebody else is in the workspace, no invitation says it', () => {
   for (const role of ['Member', 'Admin', 'Guest'] as const) assert.equal(saysWhatTheySee({ people: [{ id: 'td' }, { id: 'hp' }], me: 'td', role }), false)
+})
+
+test('only a chosen name is offered for the first invitation', () => {
+  for (const [name, email, expected] of [
+    ['Studio.Lead', 'studio.lead@example.test', ''],
+    ['STUDIO lead', 'studio_lead@example.test', ''],
+    ['Studio-Lead', 'studio.lead@example.test', ''],
+    ['Studio_Lead', 'STUDIO-LEAD@example.test', ''],
+    ['Studio Lead', 'studiolead@example.test', ''],
+    ['Studio', 'studio.lead@example.test', 'Studio'],
+    ['Studio', 'studio+lead@example.test', 'Studio'],
+    ['', 'studio@example.test', ''],
+  ] as const) assert.equal(invitationName(name, email), expected)
+})
+
+test('the Owner confirms their name alone before the first invitation', () => {
+  assert.equal(needsName('Owner', true, 0), true)
+  assert.equal(needsName('Owner', true, 1), false)
+  assert.equal(needsName('Owner', false, 0), false)
+  assert.equal(needsName('Admin', true, 0), false)
+})
+
+test('the first invitation explains earlier work and personal chats', () => {
+  assert.match(invitationWarning, /earlier work/)
+  assert.match(invitationWarning, /projects, issues and documents they can open/)
+  assert.match(invitationWarning, /Your own chats with Legan stay with you/)
 })

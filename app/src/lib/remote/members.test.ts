@@ -38,3 +38,12 @@ test('listing and withdrawing invitations preserve the refusal status', async ()
     await assert.rejects(members.withdraw('one'), { status })
   }
 })
+
+test('the first invitation sends the confirmed name and returns the server’s name guidance', async () => {
+  const members = createMembers(async (url, init) => {
+    assert.equal(url, path)
+    assert.deepEqual(JSON.parse(String(init.body)), { address, role: 'Member', name: 'Studio Lead' })
+    return Response.json({ error: { code: 'invalid_name', message: 'Check the name.' } }, { status: 400 })
+  }, assert.fail)
+  assert.deepEqual(await members.invite(address, 'Member', 'Studio Lead'), { status: 'invalid_name', message: 'Check the name.' })
+})

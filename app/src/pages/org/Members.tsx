@@ -1,5 +1,5 @@
 import { memberItems, roleItems } from './MemberActions.tsx'
-import { memberAction, memberContact } from './membership.ts'
+import { hasMemberAddress, memberAction, memberContact } from './membership.ts'
 export { memberContact }
 import { InvitePeople, PendingInvitations } from './Invitations.tsx'
 import { canSeeInvitations } from './invitationAnswers.ts'
@@ -16,8 +16,8 @@ import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
-import { saysWhatTheySee } from './firstInvite.ts'
-import { personFacts } from './personFacts.ts'
+import { invitationWarning, saysWhatTheySee } from './firstInvite.ts'
+import { joinedDate, personFacts } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
 import './members.css'
 
@@ -158,7 +158,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
       ? <MemberRole person={item.person} editable={shared ? memberAction(viewer, me.id, item.id) === 'manage' : me.role === 'Admin' && localRoles} renderMenu={roleMenu} />
       : <span className="mem-muted">{item.role}</span> },
     { key: 'teams', label: 'Teams', width: 72, render: (item: MemberRow) => item.pending ? '' : plural(item.teamCount, 'team') },
-    { key: 'joined', label: 'Joined', width: 80 },
+    { key: 'joined', label: 'Joined', width: shared ? 108 : 80, render: item => joinedDate(item.joined) },
     available('presence') && { key: 'seen', label: 'Last seen', width: 136, render: (item: MemberRow) => item.pending
       ? <Badge>Pending</Badge>
       : <span className="mem-seen">{item.online
@@ -359,7 +359,7 @@ export function Person({ params }: { params: { id: string } }) {
 function InviteWarning() {
   return (
           <p className="oinvite-sees">
-            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
+            {invitationWarning} Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
           </p>
   )
 }
@@ -382,7 +382,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
     for (const e of parts) {
       const email = e.toLowerCase()
       if (!emailRe.test(email)) { setError(`“${e}” is not a valid email`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
-      if (people.some(p => p.email?.toLowerCase() === email)) { setError(`${email} is already a member`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
+      if (hasMemberAddress(people, email)) { setError(`${email} is already a member`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
       if (invites.some(i => i.email === email)) { setError(`${email} already has an invitation`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
       if (!next.includes(email)) next.push(email)
     }
