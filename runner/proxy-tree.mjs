@@ -118,7 +118,7 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
 
   async function noKeys(tree, known) {
     if (!known.length) return
-    const parts = (await inWork(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', tree])).split('\0')
+    const parts = (await inWork(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', '-z', tree])).split('\0')
     const changed = parts.flatMap((entry, at) => at % 2 === 0 && entry ? [{ path: parts[at + 1], id: entry.split(' ')[3] }] : []).filter(({ id }) => !/^0+$/.test(id))
     if (!changed.length) return
     if (changed.some(({ path }) => known.some(secret => path.includes(secret)))) throw holdsKey('The name of a file')
@@ -205,7 +205,7 @@ export async function patchInto(cwd, tree, limits = LIMITS, secrets = []) {
     await trial(['read-tree', tree])
     await trial(['apply', '--cached', '--binary', '--whitespace=nowarn', '--allow-empty', file])
     measure(await trial(['ls-tree', '-r', '-l', '-z', (await trial(['write-tree'])).trim()]), limits)
-    const changed = (await trial(['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', tree])).split('\0').filter(part => part.startsWith(':'))
+    const changed = (await trial(['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', '--ignore-submodules=none', tree])).split('\0').filter(part => part.startsWith(':'))
     const kept = changed.map(line => line.split(' ')).filter(([, , , , kind]) => kind !== 'D')
     if (kept.some(([, mode]) => mode === '160000')) throw refused('The changes from the other computer add another Git repository, so they were not taken over.')
     const sizes = await trial(['cat-file', '--batch-check=%(objectsize)'], kept.map(([, , , id]) => `${id}\n`).join(''))

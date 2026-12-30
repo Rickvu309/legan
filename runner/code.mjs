@@ -42,7 +42,7 @@ export function baseIn(raw, commit) {
 }
 
 async function entriesOf(at, from, to, held) {
-  const parts = (await run([...at, 'diff-tree', '-r', '-t', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', from, to], { ...held, maxBuffer: MOST_NAMES })).split('\0')
+  const parts = (await run([...at, 'diff-tree', '-r', '-t', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', '-z', from, to], { ...held, maxBuffer: MOST_NAMES })).split('\0')
   return parts.flatMap((entry, index) => {
     if (index % 2 || !entry) return []
     const [, mode, , id, kind] = entry.split(' ')

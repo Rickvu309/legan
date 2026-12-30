@@ -458,6 +458,17 @@ test('the name of an empty folder is looked at too', async t => {
   await leavesNothing(desk, () => desk.get(head), refused('change_holds_key', /^The name of a file or folder/))
 })
 
+test('a nested repository is refused, also when .gitmodules tells Git to pass over it', async t => {
+  const desk = await desks(t, { secrets: [STORED] })
+  const { laptop, first } = desk
+  writeFileSync(join(laptop, '.gitmodules'), `[submodule "s"]\n\tpath = ${STORED}\n\turl = ./s\n\tignore = all\n`)
+  const top = write(laptop, 'tree', Buffer.concat([Buffer.from(`160000 ${STORED}\0`), Buffer.from(first, 'hex')]))
+  const head = git(laptop, 'commit-tree', top, '-p', first, '-m', 'made')
+  git(laptop, 'update-ref', `refs/heads/${BRANCH}`, head)
+  await assert.rejects(packCommit(laptop, head, { secrets: [STORED] }), refused('patch_refused', /holds another Git repository/))
+  await leavesNothing(desk, () => desk.get(head), refused('patch_refused', /holds another Git repository/))
+})
+
 test('a parent counts only where Git reads it', async t => {
   const { laptop, first } = await desks(t)
   const tree = git(laptop, 'rev-parse', `${first}^{tree}`)
