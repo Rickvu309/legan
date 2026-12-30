@@ -281,6 +281,30 @@ export const OffInTheMiddle: Story = {
     await expect(mains(canvasElement)).toEqual(['Turn the hub on'])
   },
 }
+export const NotTurnedOff: Story = {
+  ...shows(FOUR, {
+    path: ON_DESKTOP, plan: planOf([entry('laptop', 'joining'), entry('studio', 'needs_approval')], { state: 'off' }), hubs: [HUB],
+    calls: { asking: async () => ({ not: null, requests: [{ id: 'off', machineId: 'desktop', action: 'hub_off', state: 'failed', reason: 'no_answer', askedAt: ago(1) }] }) },
+  }),
+  name: 'Turning the hub off didn’t work, and the setup can go on',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('alert')).toHaveTextContent('You asked to turn this hub off, so the setup doesn’t go on by itself.')
+    await expect((await others(canvasElement)).join()).toContain('LaptopWaits for the setup')
+    await userEvent.click(c.getByRole('button', { name: 'Continue setup' }))
+    await waitFor(() => expect(server.asked).toEqual([['again', 'desktop']]))
+  },
+}
+export const PickedAgainWhileOff: Story = {
+  ...shows(FOUR, { hub: { state: 'off', reason: null } }),
+  name: 'Choosing the same computer again turns its hub on',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByText('Laptop, Studio and Mini will use it.')
+    await userEvent.click(c.getByRole('button', { name: 'Make Desktop the hub' }))
+    await waitFor(() => expect(server.asked).toEqual([['plan', 'desktop', ['laptop', 'studio', 'mini']], ['again', 'desktop']]))
+  },
+}
 export const PausedInTheMiddle: Story = {
   ...shows([{ ...DESKTOP, pausedAt: ago(5) }, LAPTOP, STUDIO], { path: ON_DESKTOP, plan: planOf([entry('laptop', 'joining')], { state: 'blocked', reason: 'paused' }), hubs: [{ ...HUB, on: false }] }),
   name: 'Legan was paused in the middle, and the hub goes on by itself after that',

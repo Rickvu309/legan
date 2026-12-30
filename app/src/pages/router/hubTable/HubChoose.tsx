@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { Button, Icon, Input } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
-import { hubCalls } from '../hubCalls.ts'
 import { useMyComputers, useMyHubUses } from '../mine.ts'
 import { hubPath } from '../moved.ts'
 import { PLAN } from '../tailscaleSignIn.ts'
 import { Dot, MoreComputers, Slab, Sprite, WeekStrip, around, at, px } from './HubThings.tsx'
 import { ChoicesDialog, JoinersDialog } from './HubMore.tsx'
-import { useAsking, useBefore } from './planAsking.ts'
+import { startWith, useAsking, useBefore } from './planAsking.ts'
 import { joinersLine, joinersOf, namedIn } from './planFacts.ts'
 import { cutToFit, shortName, type Choice } from './tableFacts.ts'
 import { choiceLayout, type Room, type Spot } from './tableLayout.ts'
@@ -42,7 +41,7 @@ function Joiners({ hub, small }: { hub: Choice; small: boolean }) {
   const name = shortName(hub.name)
   const joiners = before && joinersOf(before, computers, uses, out)
   const make = async () => {
-    if (joiners && await ask(() => hubCalls.plan(hub.id, namedIn(joiners)), `Legan couldn’t make ${name} the hub. Try again.`)) navigate(hubPath(hub.id), { replace: true })
+    if (joiners && await ask(() => startWith(hub.id, namedIn(joiners)), `Legan couldn’t make ${name} the hub. Try again.`)) navigate(hubPath(hub.id), { replace: true })
   }
   const toggle = (id: string) => setOut(all => new Set(all.has(id) ? [...all].filter(one => one !== id) : [...all, id]))
   const says = joiners && joinersLine(joiners)

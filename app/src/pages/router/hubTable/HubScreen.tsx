@@ -10,6 +10,7 @@ import { actions } from '../../../shell/actions.ts'
 import { addHubAccount } from '../HubAccountDialog.tsx'
 import { lastUse } from '../countsLater.ts'
 import { useQuestions } from '../hubAccountActs.ts'
+import { hubCalls } from '../hubCalls.ts'
 import { hubView } from '../hubFacts.ts'
 import { signInsIn } from '../hubHeld.ts'
 import { useHubHolds } from '../hubHolds.ts'
@@ -33,7 +34,8 @@ import { useJoining } from './joining.ts'
 import { useHours, useNow, useOnTimes, useSignInEnd, useWeeks } from './live.ts'
 import { noteFocus, useLook, useStayed } from './looks.ts'
 import { SEE, failureText, needOf, topOf } from './needs.ts'
-import { hubText } from './planFacts.ts'
+import { useAsking } from './planAsking.ts'
+import { hubText, isStopped } from './planFacts.ts'
 import { actionOf, dialogAt, openOf, paneAt, questionOf, type Pane, type Shows } from './panes.ts'
 import { useRoom } from './room.ts'
 import { standingOf, staysOf } from './stays.ts'
@@ -106,6 +108,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const planned = hubText(hub.on ? undefined : plan, shortName(name))
   const mayTurn = answer?.not === null && holder?.status === 'online'
 
+  const resuming = useAsking()
   const asked = paneAt(query.open, id)
   const own = useTailscale(book, { computer: holder, machine: id, name, open: asked?.is === 'hub' })
   const need = needs[id] ?? null
@@ -114,7 +117,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const standing = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
   const { on, status, more, since, text } = standing
   const table = withWork(tableOf({ hub, hubs, computers, held, used: week.answer?.week ? usedByAccount(week.answer.week) : {}, unread, going, failed, needs, plan, uses, now }), work, since)
-  const top = topOf({ state, turning, need, problem: refused ?? failureText(power.problem, newestPower(answer?.requests)?.reason, own.state, name) ?? planned.problem, failed: unturned, text: planned.text ?? text, goesOn: planned.goesOn && !power.problem && !refused })
+  const top = topOf({ state, turning, need, problem: refused ?? failureText(power.problem, newestPower(answer?.requests)?.reason, own.state, name) ?? planned.problem, failed: unturned, text: planned.text ?? text, goesOn: planned.goesOn && !power.problem && !refused, stopped: isStopped(plan, hub.on) })
   const unfinished = on && setupNow(table, isUsed(hub, work), read)
   if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
   const setup = unfinished || (on && settingUp)
@@ -176,6 +179,8 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
             <News alert={top.alert} text={top.text}>
               {top.does === 'see' && <Button kind="primary" onClick={() => see(id)}>{SEE}</Button>}
               {top.does === 'again' && <Button kind={on ? 'secondary' : 'primary'} onClick={() => on ? show({ ...kept, show: questionOf(unturned!) }) : turnOn()}>Try again</Button>}
+              {top.goOn && <Button kind="primary" disabledReason={resuming.busy ? 'One moment…' : undefined} onClick={() => { void resuming.ask(() => hubCalls.planAgain(plan!.id, id), 'Legan couldn’t go on with the setup. Try again.') }}>Continue setup</Button>}
+              {top.goOn && resuming.failed && <span className="hubt-failed" role="alert">{resuming.failed}</span>}
               {top.does === 'turn_on' && <Button kind="primary" disabledReason={turning ? HUB_ACTIONS[turning].mark : undefined} onClick={turnOn}>Turn the hub on</Button>}
             </News>
           )}

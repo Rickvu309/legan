@@ -63,6 +63,7 @@ test('a blocked computer stops no other, and one that was left out is offered on
 
 test('while the hub is off, a computer waits for it and says so', () => {
   assert.deepEqual(tiles(hub([], false), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Joins when the hub is on', null])
+  assert.deepEqual(tiles(hub(), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Waits for the setup', null])
   assert.deepEqual(hubText(plan([], 'off'), 'Desktop'), { problem: null, goesOn: false, text: 'The hub on Desktop was turned off, so nothing goes on by itself. Your other computers join when it’s on again.' })
   assert.deepEqual(hubText(plan([], 'on'), 'Desktop'), { problem: null, goesOn: false, text: null })
   assert.match(hubText(plan([], 'blocked', 'port_taken'), 'Desktop').problem!, /^The hub is turned on, but another program on Desktop uses its port/)

@@ -6,7 +6,7 @@ import { callerRows, type CallerRow } from '../hubFacts.ts'
 import { hasPlan, signInsIn, subscriptionName } from '../hubHeld.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
 import { SEE, needText, type Need } from './needs.ts'
-import { standingIn } from './planFacts.ts'
+import { isStopped, standingIn } from './planFacts.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
 import type { Shape } from './tableLayout.ts'
 import { ADD, AGAIN, APPROVE, INSTALL, REFUSED, and, shortName } from './words.ts'
@@ -99,6 +99,7 @@ function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[stri
     return online ? { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why, act: null } : { state: 'waits', says: { tone: 'neutral', text: 'Joins when it’s back' }, why, act: null }
   }
   if (failed) return { state: failed.old ? 'unable' : 'refused', says: { tone: failed.old ? null : 'error', text: failed.old ? REFUSED.too_old : 'Couldn’t connect' }, why: failed.text, act: failed.old ? null : AGAIN }
+  if (entry?.state === 'joining' && isStopped(plan, hub.on)) return { state: 'waits', says: { tone: 'neutral', text: 'Waits for the setup' }, why: `${computer.name} joins by itself when the setup goes on.`, act: null }
   if (entry) return inPlan()
   if (plan) return { state: 'offers', says: { tone: null, text: 'Left out' }, why: `${computer.name} isn’t part of this setup.`, act: ADD }
   const other = row.line.startsWith('Uses the hub on ')

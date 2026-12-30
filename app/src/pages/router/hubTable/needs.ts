@@ -26,13 +26,16 @@ const FOR_TAILSCALE: ReadonlySet<HubReason> = new Set(['no_tailscale', 'waits_fo
 export const failureText = (problem: string | null, reason: HubReason | null | undefined, state: Asked, name: string): string | null =>
   problem && reason && FOR_TAILSCALE.has(reason) && state?.tailscale === 'running' ? `The hub didn’t turn on, because Tailscale wasn’t ready on ${name}. It’s ready now.` : problem
 
-export type Top = { text: string; alert: boolean; does: 'see' | 'again' | 'turn_on' | null }
+const STOPPED = 'You asked to turn this hub off, so the setup doesn’t go on by itself.'
 
-export type TopAsk = { state: HubView['state']; turning: HubAction | null; need: Need | null; problem: string | null; failed: Power['failed']; text: string | null; goesOn?: boolean }
+export type Top = { text: string; alert: boolean; does: 'see' | 'again' | 'turn_on' | null; goOn?: boolean }
 
-export function topOf({ state, turning, need, problem, failed, text, goesOn = false }: TopAsk): Top | null {
+export type TopAsk = { state: HubView['state']; turning: HubAction | null; need: Need | null; problem: string | null; failed: Power['failed']; text: string | null; goesOn?: boolean; stopped?: boolean }
+
+export function topOf({ state, turning, need, problem, failed, text, goesOn = false, stopped = false }: TopAsk): Top | null {
   const off = state === 'off'
   if (need && !turning && state !== 'offline') return { text: needText(need), alert: true, does: 'see' }
+  if (stopped && !turning && state !== 'offline') return { text: [problem, STOPPED].filter(Boolean).join(' '), alert: !!problem, does: failed ? 'again' : null, goOn: true }
   if (problem && !turning && state !== 'offline') return { text: problem, alert: true, does: goesOn ? null : failed ? 'again' : off ? 'turn_on' : null }
   return text ? { text, alert: false, does: off ? 'turn_on' : null } : null
 }
