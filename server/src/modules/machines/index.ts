@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, AgentId, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, PlansLeft, SourceFacts, SourcePlace, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { departure } from './departure.ts'
@@ -21,7 +21,7 @@ import { createHubs } from './hubs.ts'
 import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
-import { createLeft, createPlansLeft } from './left.ts'
+import { createLeft, createPlansLeft, fullUntil } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
@@ -29,6 +29,7 @@ import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
+import { costsMoney } from './costs.ts'
 import { accountsKey, holds as holdsSource } from './sources.ts'
 import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type Computer, type PairingCode } from './store.ts'
 
@@ -105,10 +106,12 @@ export type MachinesHandle = {
   switchedOff: WorkSwitch
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
   holdsSource(signIn: SignInNow, source: string): boolean
+  costsMoney(place: SourcePlace, signIns: readonly SignInNow[]): boolean
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   hubs: HubPlaces
   addresses: Addresses
   left(accountId: AccountId, person: AccountId): Promise<PlansLeft>
+  fullUntil: typeof fullUntil
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
   code: CodeGrants
@@ -446,10 +449,12 @@ export const machines: Module<MachinesHandle> = {
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
       holdsSource,
+      costsMoney,
       sources: sourceFacts,
       hubs: hubPlaces,
       addresses: ownSources,
       left: (accountId, person) => plansLeft(accountId, person),
+      fullUntil,
       account: signIns.now,
       grants: permits.grants,
       code: codeGrants.code,

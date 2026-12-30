@@ -5,7 +5,12 @@ import { testSignIn } from '../../identity/index.ts'
 import { membersFor } from '../../identity/testing/members.ts'
 import { LATEST_RUNNER_VERSION } from '../../machines/index.ts'
 import type { StartInput } from '../index.ts'
+import type { Holds } from '../../../platform/holders/holders.ts'
+import { notHeldBy } from '../reach.ts'
 import { setup } from './setup.ts'
+
+export const CLAUDE_ONLY: Holds = agent => agent === 'claude'
+export const NOT_HELD = notHeldBy(CLAUDE_ONLY)
 
 export const REPO = 'github.com/acme/app'
 export const MARK = 'c'.repeat(64)

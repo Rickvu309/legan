@@ -554,6 +554,19 @@ export const SendOutsideWork: Story = {
   },
 }
 
+export const SendOutsideWorkToCodex: Story = {
+  ...page('/work', { setup: () => {
+    const path = outside(true)
+    update({ computers: [STUDIO, { ...OFFICE, agents: OFFICE.agents.map(agent => ({ ...agent, outside: true as const })) }], agentAccounts: [ACCOUNTS[3]!] })
+    return path
+  }, beforeEach: taking(never) }),
+  decorators: ruled(),
+  name: 'Send to another account, Codex takes work with text from someone else where a computer may give it',
+  play: async ({ canvasElement }) => {
+    await expect(await (await threadOf(canvasElement)).findByRole('button', { name: 'Run with Codex' })).toBeVisible()
+  },
+}
+
 export const SendOutsideWorkPaid: Story = {
   ...page('/work', { setup: () => {
     const path = outside(true)

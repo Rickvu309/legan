@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, SourcePick } from '../../../../shared/index.ts'
+import { AGENTS as AGENT_LIST } from '../../platform/agents/agentList.ts'
 import { newId, type AccountId } from '../../platform/index.ts'
 import { HUB_GUESTS_FROM } from '../machines/testing/install.ts'
 import { grokAccount, GROK, WITH_GROK, grokBench } from './testing/grok.ts'
@@ -111,6 +112,23 @@ test('text from someone else leaves only the agents that may have it', async () 
   const s = await bench()
   await s.computer('Desk', BOTH)
   assert.deepEqual(await states(s, true), [['Desk', 'ready', 'claude account ready', 'codex account outside_text']])
+})
+
+const programs = (version: string) => AGENTS.map(agent => (agent.id === 'codex' ? { ...agent, version } : agent))
+
+test('where Legan has opened such text for Codex, each computer says whether its Codex and its Legan are new enough', async () => {
+  const s = await bench({ codexOutside: 'open' })
+  const { outsideFrom } = AGENT_LIST.codex
+  assert.ok(outsideFrom)
+  const desk = await s.computer('Desk', BOTH)
+  const said = async (version: string, legan: string) => {
+    await s.poll(desk, BOTH, [], programs(version), { version: legan })
+    return (await listed(s, true))[0]?.agents.find(({ agent }) => agent === 'codex')?.state
+  }
+  assert.equal(await said(outsideFrom.agent, outsideFrom.legan), 'ready')
+  assert.equal(await said('0.170.0', outsideFrom.legan), 'agent_outdated')
+  assert.equal(await said(`${outsideFrom.agent}-alpha.2`, outsideFrom.legan), 'agent_outdated')
+  assert.equal(await said(outsideFrom.agent, '0.2.200'), 'runner_outdated')
 })
 
 test('a hub of another person is there without a name, and a plan comes with what is used of it', async () => {

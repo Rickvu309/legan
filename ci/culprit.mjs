@@ -59,8 +59,7 @@ export function settle(api, { branch = 'main', trigger = null, out = console.log
   return { state: 'red', run }
 }
 
-function openIssue(api, branch) {
-  const title = titleOf(branch)
+function openIssue(api, title) {
   return lines(api('repos/{owner}/{repo}/issues?state=open&per_page=100', '--paginate', '--jq', '.[] | select(.pull_request == null) | {number, title}'))
     .map(line => JSON.parse(line)).filter(issue => issue.title === title).sort((a, b) => a.number - b.number)[0]?.number ?? null
 }
@@ -72,8 +71,9 @@ const said = (api, issue) => [
 
 const comment = (api, issue, body) => api('-X', 'POST', `repos/{owner}/{repo}/issues/${issue}/comments`, '-f', `body=${body}`)
 
-const redJobs = (api, run) => json(api, `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
-  .filter(job => RED.includes(job.conclusion) && job.name !== 'ci')
+const jobsOf = (api, run) => json(api, `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
+
+const redJobs = (api, run) => jobsOf(api, run).filter(job => RED.includes(job.conclusion) && job.name !== 'ci')
 
 export const failedJobs = (api, run) => redJobs(api, run).map(job => job.name)
 
@@ -82,7 +82,7 @@ export const storiesIn = log => [...new Set(plain(String(log)).flatMap(line => S
 export function report(api, { branch = 'main', out = console.log } = {}) {
   const run = finishedRuns(api, branch)[0]
   if (!run) return out(`No finished ci run on ${branch}.`), { issue: null, search: false }
-  const issue = openIssue(api, branch)
+  const issue = openIssue(api, titleOf(branch))
   if (run.conclusion === 'success') {
     if (issue) {
       const how = run.run_attempt > 1 ? ' after its failed jobs ran once more; the first attempt\'s failures are on the shaky list' : ''
@@ -116,6 +116,35 @@ export function report(api, { branch = 'main', out = console.log } = {}) {
   const search = !before.includes(SEARCH_MARK)
   if (!search) out(`#${issue} already has a culprit search, so none starts for run ${run.id}.`)
   return { issue, search, run: run.id }
+}
+
+export const DAILY = 'The daily Codex check is red'
+export const TELLS = 'Tell when the daily run is red'
+
+export function daily(api, { run: id, out = console.log }) {
+  const url = json(api, `repos/{owner}/{repo}/actions/runs/${id}`).html_url
+  const issue = openIssue(api, DAILY)
+  const checks = jobsOf(api, id).filter(job => job.name !== TELLS)
+  const failed = checks.filter(job => job.conclusion !== 'success').map(job => `${job.name}: ${job.conclusion ?? 'not finished'}`)
+  if (checks.length && !failed.length) {
+    if (!issue) return null
+    comment(api, issue, `Green again: ${url}`)
+    api('-X', 'PATCH', `repos/{owner}/{repo}/issues/${issue}`, '-f', 'state=closed')
+    out(`Closed #${issue}.`)
+    return issue
+  }
+  const body = [
+    'The daily check of the newest Codex did not pass.', '', 'Jobs that did not end with success:', ...(failed.length ? failed.map(job => `- ${job}`) : ['- none ran']), '',
+    `Run: ${url}`, `Read the log: \`gh run view ${id} --log-failed\``, 'The next green daily run closes this issue.',
+  ].join('\n')
+  if (issue) {
+    comment(api, issue, body)
+    out(`Commented on #${issue}.`)
+    return issue
+  }
+  const { number } = json(api, '-X', 'POST', 'repos/{owner}/{repo}/issues', '-f', `title=${DAILY}`, '-f', `body=${body}`)
+  out(`Opened #${number}.`)
+  return number
 }
 
 export function failingStories(api, jobs) {
@@ -316,7 +345,7 @@ const output = (env, values) => {
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, Object.entries(values).map(([k, v]) => `${k}=${v ?? ''}\n`).join(''))
 }
 
-const USAGE = `Usage: node ci/culprit.mjs settle [branch] [--trigger <run id>] | report [branch] | find <run id> [--issue <n>] | between <good sha> <bad sha> <lane>...
+const USAGE = `Usage: node ci/culprit.mjs settle [branch] [--trigger <run id>] | report [branch] | daily <run id> | find <run id> [--issue <n>] | between <good sha> <bad sha> <lane>...
 settle reruns the failed jobs of the newest finished ci run once, or writes ${RUN_FILE} for a run that passed on its rerun.
 report opens, comments on or closes the "<branch> is red" issue. find names the merge that broke a red run. .github/workflows/red-main.yml runs all three.
 between runs the lanes on up to ${MAX_COMMITS} commits after <good> up to <bad>, each on its own scratch ref, and names the first that fails.`
@@ -332,6 +361,8 @@ if (import.meta.main) {
   } else if (command === 'report') {
     const result = report(gh, { branch: rest[0] ?? 'main' })
     output(env, { issue: result.issue, search: result.search, run: result.run })
+  } else if (command === 'daily' && rest[0]) {
+    daily(gh, { run: rest[0] })
   } else if (command === 'find' && rest[0]) {
     await find(gh, { run: rest[0], issue: values.issue || null })
   } else if (command === 'between' && rest.length >= 3) {

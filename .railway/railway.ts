@@ -64,6 +64,8 @@ export default defineRailway(() => {
         'api/HUB_ACCOUNTS',
         'api/OWN_SOURCES',
         'api/OWN_SOURCES_ACCOUNTS',
+        'api/CODEX_OUTSIDE_TEXT',
+        'api/CODEX_OUTSIDE_TEXT_ACCOUNTS',
         'api/GROK_BUILD',
         'api/GROK_BUILD_ACCOUNTS',
         'api/GROK_BUILD_OPENS',

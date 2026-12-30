@@ -89,7 +89,7 @@ const ROWS = [
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },
-  { name: 'auxiliary workflows', match: p => /^\.github\/workflows\/(audit|description|live|metrics|nx-fresh|red-main|runner-release|shaky)\.yml$/.test(p), selects: { lanes: ['static'], stories: null } },
+  { name: 'auxiliary workflows', match: p => /^\.github\/workflows\/(audit|codex|description|live|metrics|nx-fresh|red-main|runner-release|shaky)\.yml$/.test(p), selects: { lanes: ['static'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
   { name: 'the check of the site', match: p => p === 'site/package.json' || p === 'site/scripts/check-browser.mjs', selects: { lanes: ['static', 'site', 'journeys'], stories: null } },
   { name: 'site tests', match: p => /^site\/(?:worker|scripts|test)\/[^/]+\.test\.mjs$/.test(p), selects: { lanes: ['site'], stories: null } },

@@ -1,0 +1,152 @@
+import { z } from 'zod'
+import { AGENT_IDS } from '../../platform/agents/agentList.ts'
+import { HttpError, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { MachinesHandle } from '../machines/index.ts'
+import type { RunFile, RunsHandle } from '../runs/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
+import { createAi, type AskedAi } from './ai.ts'
+import { AT_ONCE, KEY_LIMIT, MESSAGES_PER_REQUEST, PER_REQUEST, TITLE_LIMIT } from './limits.ts'
+import { NotStarted, refused, type RefusedStart } from './refused.ts'
+import { requestOf, startIds, type StartRow, type Store } from './store.ts'
+
+export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string }
+export type Subagent = { session: string; run: RunId; title: string }
+export type StartAnswer = { ok: true; subagent: Subagent; note?: string } | RefusedStart
+type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle }
+
+const settingSchema = z.object({
+  on: z.literal(true),
+  agent: z.enum(AGENT_IDS).optional().catch(undefined),
+  source: z.string().min(1).max(200).optional().catch(undefined),
+  model: z.string().min(1).max(200).optional().catch(undefined),
+})
+
+class Before extends Error {
+  readonly row: StartRow
+  constructor(row: StartRow) {
+    super('This request came before.')
+    this.row = row
+  }
+}
+
+const subagentOf = ({ session, run, title }: Subagent): Subagent => ({ session, run, title })
+
+function checkAsk(ask: StartAsk, longest: number): void {
+  const title = ask.title.trim()
+  if (/\\u0000/.test(JSON.stringify(ask).replaceAll('\\\\', ''))) throw refused('not_text', 'The request holds a NUL character, which is no text. Take it out and send it again.')
+  if (!ask.key.trim() || ask.key.length > KEY_LIMIT) throw refused('key', `Give each start a key of 1 to ${KEY_LIMIT} characters.`)
+  if (!title || title.length > TITLE_LIMIT || /[\p{Cc}\u2028\u2029]/u.test(title)) throw refused('title', `Give the sub-agent a title of one line, 1 to ${TITLE_LIMIT} characters.`)
+  if (ask.task.length > longest) throw refused('task_too_long', `The task is longer than ${longest.toLocaleString('en-US')} characters. Shorten it, or give the text to the sub-agent as a file.`)
+}
+
+function inputsOf(files: readonly RunFile[]): RunFile[] {
+  const taken = new Set<string>()
+  return files.map(({ fileId, path, document }) => {
+    const name = path.split('/').at(-1) || 'file'
+    const dot = name.lastIndexOf('.')
+    const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+    let to = `inputs/${name}`
+    for (let n = 2; taken.has(to); n++) to = `inputs/${stem} (${n})${end}`
+    taken.add(to)
+    return { fileId, path: to, ...(document && { document }) }
+  })
+}
+
+export function createStart({ platform, store, records, machines, runs }: Deps) {
+  const ai = createAi({ platform, machines, runs })
+
+  async function allowed(tx: Tx, accountId: AccountId, { run, key, to }: StartAsk) {
+    const main = await runs.chats.asker(tx, accountId, run)
+    if (!main || main.person !== accountId) throw refused('not_here', 'Only a chat of the person themselves can start a sub-agent.')
+    await store.hold(tx, accountId, main.sessionId)
+    const before = await store.byKey(tx, accountId, main.sessionId, key)
+    if (before && (before.isNext !== (to !== undefined) || (to !== undefined && before.session !== to))) throw refused('key_used', 'This chat used that key before for something else. Give a new key for each new sub-agent and for each next message.')
+    const session = to ?? startIds(main.sessionId, key).session
+    const rows = await store.latest(tx, accountId, main.sessionId)
+    const isKnown = to === undefined ? (await runs.chats.newest(tx, accountId, [session])).size > 0 : rows.some(row => row.session === to)
+    if (isKnown && !(await records.get(accountId, 'agentSessions', session, { tx }))) throw refused('deleted', 'The person deleted the chat of this sub-agent. If this work is still needed, start a new sub-agent with a new key.')
+    if (before) throw new Before(before)
+    const now = await runs.chats.asker(tx, accountId, run)
+    if (!now?.works) throw refused('stopped', 'This chat no longer works on this request, so it starts nothing more.')
+    if (await store.isSubagent(tx, accountId, main.sessionId)) throw refused('is_subagent', 'A sub-agent can’t start another sub-agent. Do this part of the work yourself.')
+    if (!now.byHand) throw refused('not_here', 'Only a chat that a person started in the app can start a sub-agent. Do this work yourself.')
+    const setting = settingSchema.safeParse(((await records.get(accountId, 'settings', 'computer', { tx }))?.data as Record<string, unknown> | undefined)?.['subagents'])
+    if (!store.on(accountId) || !setting.success) throw refused('off', 'Sub-agents are turned off. The person can turn them on in Settings. Do this work yourself.')
+    const chat = await records.get(accountId, 'agentSessions', main.sessionId, { tx })
+    if (!chat?.data) throw refused('not_here', 'This chat was deleted, so it starts nothing more.')
+    const newest = await runs.chats.newest(tx, accountId, rows.map(row => row.session))
+    if (to !== undefined) {
+      if (!isKnown) throw refused('unknown', 'This chat has no sub-agent with that id. Look at the list of its sub-agents.')
+      const its = newest.get(to)
+      if (its?.goesOn && its.state !== 'waiting_input') throw refused('busy', 'That sub-agent still works. Wait until it has ended, or stop it first.')
+    }
+    const going = rows.filter(row => row.session !== to && newest.get(row.session)?.goesOn).length
+    if (going >= AT_ONCE) throw refused('too_many_now', `This chat already has ${AT_ONCE} sub-agents at work, and that is the most at once. Wait until one has ended, or stop one.`)
+    const requestRun = requestOf({ runId: run, requestId: now.requestId })
+    const sent = await store.ofRequest(tx, accountId, requestRun, to !== undefined)
+    if (to !== undefined && sent >= MESSAGES_PER_REQUEST) throw refused('too_many_messages', `This request of the person already sent ${MESSAGES_PER_REQUEST} next messages to its sub-agents, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+    if (to === undefined && sent >= PER_REQUEST) throw refused('too_many_for_request', `This request of the person already started ${PER_REQUEST} sub-agents, and that is the most for one request. Do the rest yourself, or ask the person to go on with a new message.`)
+    return { main: now, chat: chat.data as Record<string, unknown>, requestRun, usual: setting.data satisfies AskedAi & { on: true } }
+  }
+
+  async function openFiles(accountId: AccountId, files: readonly RunFile[], options: { tx?: Tx } = {}): Promise<RunFile[]> {
+    const from = [...new Set(files.flatMap(file => file.document ?? []))]
+    const closed = new Set((await records.closedDocuments(accountId, from, options)).keys())
+    for (const id of from) if (!(await records.get(accountId, 'documents', id, options))?.data) closed.add(id)
+    return files.filter(file => !file.document || !closed.has(file.document))
+  }
+
+  async function given(accountId: AccountId, { run, documents = [], files = [] }: StartAsk, chat: Record<string, unknown>) {
+    const made = chat['documents']
+    const has = new Set<unknown>([...await runs.givenTo(accountId, run), ...(Array.isArray(made) ? made : [])])
+    if (documents.some(id => !has.has(id))) throw refused('not_given', 'This chat doesn’t have one of those documents, so it can’t give it to a sub-agent. Name only documents that this chat was given.')
+    const own = new Map((files.length ? await runs.chats.files(platform.db, accountId, run) : []).map(file => [file.fileId as string, file]))
+    const inputs = [...new Set(files)].map(id => own.get(id))
+    if (!inputs.every(file => !!file)) throw refused('not_given', 'This chat doesn’t have one of those files, so it can’t give it to a sub-agent. Name only files that this chat was given or made.')
+    return { sources: [...new Set(documents)], inputs: inputsOf(await openFiles(accountId, inputs)) }
+  }
+
+  async function answered(accountId: AccountId, { documents = [], files = [] }: StartAsk, subagent: Subagent, note?: string): Promise<StartAnswer> {
+    const got = new Set<string>([
+      ...(documents.length ? await runs.givenTo(accountId, subagent.run, { currentOnly: true }) : []),
+      ...(files.length ? (await runs.get(accountId, subagent.run))?.inputs ?? [] : []).map(file => file.fileId),
+    ])
+    const left = [...new Set([...documents, ...files])].filter(id => !got.has(id))
+    const said = [note, left.length > 0 && `Not given to the sub-agent, because it was deleted or is private now: ${left.join(', ')}.`].filter(Boolean).join(' ')
+    return { ok: true, subagent: subagentOf(subagent), ...(said && { note: said }) }
+  }
+
+  return async function start(accountId: AccountId, ask: StartAsk): Promise<StartAnswer> {
+    try {
+      checkAsk(ask, runs.chats.messageLimit)
+      const { main, chat, requestRun, usual } = await platform.db.tx(tx => allowed(tx, accountId, ask))
+      const { sources, inputs } = await given(accountId, ask, chat)
+      const asked = requestRun === ask.run ? main : await runs.chats.asker(platform.db, accountId, requestRun)
+      const message = asked?.person === main.person && asked.sessionId === main.sessionId && !asked.writtenBy ? asked.message : ''
+      const about = { carries: [ask.run], mainSource: main.source, session: ask.to ?? null, person: main.person }
+      const chosen = await ai.choose(accountId, ask.pick ?? null, message, { ...about, usual })
+      const ids = startIds(main.sessionId, ask.key)
+      const session = ask.to ?? ids.session
+      const title = ask.title.trim()
+      const view = await runs.start(accountId, {
+        sessionId: session, requestId: ids.request, parent: main.sessionId, writtenBy: { by: 'agent', run: ask.run }, kind: 'chat',
+        title, message: ask.task, projectId: main.projectId, startedBy: main.person,
+        sources, inputs, chosen: main.chosen,
+        pick: { source: chosen.source, model: chosen.model, ...(chosen.machine && { machine: chosen.machine }) },
+      }, {
+        still: async tx => {
+          const now = await allowed(tx, accountId, ask)
+          if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
+          await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual })
+        },
+        also: (tx, run) => store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, at: platform.clock.now() }),
+      })
+      return await answered(accountId, ask, { session, run: view.id, title }, chosen.note)
+    } catch (error) {
+      if (error instanceof Before) return answered(accountId, ask, error.row)
+      if (error instanceof NotStarted) return error.answer
+      if (error instanceof HttpError && error.status < 500) return { ok: false, reason: error.code, text: error.message }
+      throw error
+    }
+  }
+}

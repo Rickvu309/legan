@@ -2,13 +2,12 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import type { SourceAnswer, SourcePick, WorkKind } from '../../../../shared/index.ts'
-import { AGENT_IDS, AGENTS, can, nameOf } from '../../platform/agents/agentList.ts'
-import { NOT_HELD } from './reach.ts'
+import { AGENT_IDS, AGENTS, nameOf } from '../../platform/agents/agentList.ts'
 import { settingFor } from './setting.ts'
-import { MARK as CLAUDES, SHARED, account, bench } from './testing/router.ts'
+import { MARK as CLAUDES, SHARED, account, bench, NOT_HELD, CLAUDE_ONLY } from './testing/router.ts'
 
 const REPORTED = AGENT_IDS.map(id => ({ id, name: nameOf(id), version: AGENTS[id].oldestBuilder ?? AGENTS[id].oldest }))
-const OTHERS = AGENT_IDS.filter(id => !can(id, 'outsideText')).map(id => ({ agent: id, name: nameOf(id) }))
+const OTHERS = AGENT_IDS.filter(id => id !== 'claude').map(id => ({ agent: id, name: nameOf(id) }))
 const signIn = (agent: (typeof AGENT_IDS)[number]) => account(agent, MARK, { method: AGENTS[agent].planSignIn.method })
 const MARK = 'e'.repeat(64)
 const KINDS = ['chat', 'document', 'message', 'build'] as const satisfies readonly WorkKind[]
@@ -60,7 +59,7 @@ for (const { agent, name } of OTHERS) {
     for (const kind of KINDS) {
       const settings = { agent, models: { ...MODELS, [agent]: 'own-model' } }
       assert.deepEqual(settingFor(kind, settings), { agent, source: null, model: 'own-model' }, kind)
-      assert.deepEqual(settingFor(kind, settings, true), { agent: 'claude', source: null, model: 'opus' }, kind)
+      assert.deepEqual(settingFor(kind, settings, CLAUDE_ONLY), { agent: 'claude', source: null, model: 'opus' }, kind)
     }
   })
 
