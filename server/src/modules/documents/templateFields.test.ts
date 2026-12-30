@@ -162,3 +162,14 @@ test('a work item that names a template in its title gives the outline of that t
   await startWork(s, browser, { sessionId: 'ses-1', issueId: 'MKT-42', message: 'Làm giúp tôi' })
   assert.match(headOf(await runner.claim()), /\n~~~\n## Điều khoản\n/)
 })
+
+test('the template instructions keep the title requested at the start of a new document', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 't-1', collection: 'documentTemplates', id: 'dt-own', op: 'put', data: TEMPLATE }])
+  await startWork(s, browser, { sessionId: 'ses-1', title: 'Mời', message: 'Viết Thư mời' })
+  const rules = headOf(await runner.claim())
+  assert.match(rules, /Start report\.md with one line, “# ” and the document’s title/)
+  assert.match(rules, /To use one, save report\.md with the title and the body only/)
+})
