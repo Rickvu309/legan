@@ -12,7 +12,7 @@ type Props = Account & {
   inbox: Inbox
   answer: Api['answer']
   leave: (path: string) => void
-  onExpired: () => void
+  onExpired?: () => void
   onCreate?: (notice: string) => void
 }
 
@@ -66,7 +66,7 @@ export function Join({ inbox, answer, leave, onCreate, onExpired, email, onChang
     setError('')
     const result = await answer(selected.id, accept ? { accept, name: cleaned } : { accept })
     if (result.status === 'accepted') return leave(workspaceAddress(result.slug))
-    if (result.status === 'expired') return onExpired()
+    if (result.status === 'expired') return onExpired?.()
     sending.current = false
     setBusy(null)
     if (result.status === 'invalid') return setError(result.message)
@@ -97,7 +97,7 @@ export function Join({ inbox, answer, leave, onCreate, onExpired, email, onChang
       <Button size={size} disabled={!!busy} loading={busy === 'decline'} onClick={() => void respond(false)}>{busy === 'decline' ? 'Declining…' : 'Decline'}</Button>
       {items.length > 1 && <Button kind="ghost" disabled={!!busy} onClick={() => choose()}>All invitations</Button>}
     </Stack> : items.map(item => <Button key={item.id} className="join-choice" onClick={() => choose(item)}>
-      <Stack gap={1}><bdi>{item.workspace}</bdi><Text tone="muted">{description(item)}</Text></Stack>
+      <Stack as="span" gap={1}><bdi>{item.workspace}</bdi><Text tone="muted">{description(item)}</Text></Stack>
     </Button>)}
     {onCreate && <Button kind="ghost" disabled={!!busy} onClick={() => onCreate('')}>Create your own workspace instead</Button>}
     <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} />

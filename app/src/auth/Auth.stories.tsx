@@ -6,7 +6,9 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
 import { Login } from './Login.tsx'
-import { Button } from '../design-system/index.ts'
+import { Invitations } from '../pages/invitations/Invitations.tsx'
+import { invitationNotice } from '../pages/invitations/notice.ts'
+import { Button, OverlayHost } from '../design-system/index.ts'
 import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
 import { reset, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
@@ -723,3 +725,41 @@ const setupAlone = (name: string, data: null | typeof openInvitations): Story =>
 })
 export const LogInNoInvitations = setupAlone('No open invitations', { invitations: [], name: null })
 export const LogInSetupOffline = setupAlone('Workspace setup while invitations are unreachable', null)
+
+const signedIn = (name: string, inbox: Awaited<ReturnType<Invites['list']>> | undefined): Story => ({
+  name,
+  render: () => <Invitations email="linh@tranadvisory.example" answer={reply} inbox={inbox} onChangeEmail={noop} onRetry={noop} leave={go} />,
+})
+export const InvitationsEmpty = signedIn('No invitations', { name: null, invitations: [] })
+export const InvitationsLoading = signedIn('Loading invitations', undefined)
+export const InvitationsRetry = signedIn('Try loading invitations again', null)
+export const InvitationsOpen = signedIn('Open invitations', { name: 'Linh', invitations: [studio, library] })
+export const InvitationsJoin = signedIn('Join from Invitations', { name: 'Linh', invitations: [studio] })
+export const InvitationsNotice: Story = {
+  name: 'An invitation after sign-in',
+  render: () => <OverlayHost><Button onClick={() => void invitationNotice({ list: async () => openInvitations, answer: reply })}>Show invitation</Button></OverlayHost>,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show invitation' }))
+    await expect(await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'View' })).toBeVisible()
+  },
+}
+export const LogInJoinRetry: Story = {
+  ...offered('Try joining again'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'failed' })
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
+    await expect(await c.findByRole('alert')).toHaveTextContent('Couldn’t answer. Try again.')
+    await expect(c.getByRole('textbox', { name: 'Your name' })).toHaveFocus()
+  },
+}
+export const LogInJoinExpired: Story = {
+  ...offered('Sign in again to join'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'expired' })
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
+    await expect(await c.findByText(COPY.sessionExpired)).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+  },
+}

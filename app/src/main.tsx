@@ -1,3 +1,4 @@
+import { invitationNotice } from './pages/invitations/notice.ts'
 import { WorkspaceNotices } from './WorkspaceNotices.tsx'
 import { getState } from './lib/store.ts'
 import './start.ts'
@@ -13,4 +14,5 @@ ready.then(({ state, status }) => {
   const root = createRoot(document.getElementById('root')!)
   flushSync(() => root.render(state === 'unavailable' ? <Unavailable status={status} /> : <><App /><WorkspaceNotices vi={getState().settings?.preferences?.language === 'Tiếng Việt'} /></>))
   document.querySelector('.boot')?.remove()
+  if (state === 'signed-in') void invitationNotice()
 })
