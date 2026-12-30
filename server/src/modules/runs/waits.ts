@@ -7,7 +7,7 @@ import { updateStep } from './fold.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
 
 export type ToChoose = { agent: AgentId; computer: string }
-type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; byItself?: boolean; toChoose?: () => ToChoose | null; unsent?: boolean }
+type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; byItself?: boolean; picked?: boolean; toChoose?: () => ToChoose | null; unsent?: boolean }
 type Said = { cause: QueuedCause; text: string }
 
 export const AGENT_UNKNOWN = {
@@ -63,14 +63,13 @@ export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind
 
 export const LOGIN = '~/.legan/bin/legan account login'
 
-const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
+const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
   offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),
   paused: (_agent, computer, page) => ({ cause: 'chosen_paused', text: `${computer} is paused. Resume it in ${page}, and the work begins.` }),
   agent_missing: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${nameOf(agent)} isn’t installed on ${computer}. Install it there, and the work begins.` }),
   agent_not_ready: (agent, computer, page) => ({ cause: 'chosen_not_ready', text: `${nameOf(agent)} can’t run on ${computer} yet. ${page} says what to fix there, and then the work begins.` }),
   agent_outdated: (agent, computer, _page, version) => ({ cause: 'chosen_not_ready', text: `${[nameOf(agent), version].filter(Boolean).join(' ')} on ${computer} is too old for Legan. ${updateStep(agent)}, and the work begins.` }),
   runner_outdated: (_agent, computer, _page, _version, _name, command) => ({ cause: 'chosen_not_ready', text: `Legan on ${computer} is too old. ${howItUpdates('idle_begins', command)}` }),
-  windows: (_agent, computer) => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.` }),
   signed_out: (agent, computer) => ({ cause: 'sign_in', text: `${nameOf(agent)} is signed out on ${computer}. Run ${LOGIN} ${agent} there, and the work begins.` }),
   expired: (agent, computer) => ({ cause: 'sign_in', text: `The ${nameOf(agent)} sign-in on ${computer} has expired. Run ${LOGIN} ${agent} there, and the work begins.` }),
   changed: (agent, computer, page) => ({ cause: 'sign_in', text: `Another account is signed in to ${nameOf(agent)} on ${computer} now, so this work waits for the one it was sent to. To use the new one, connect it in ${page}, then send this again.` }),
@@ -93,7 +92,9 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
   return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
-export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, byItself = false, toChoose, unsent = false }: Asked): Said {
+export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
+
+export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   if (state === 'choose') return {
@@ -113,6 +114,10 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '', false)
   if (state === 'agent_not_ready' && unnamed && !(unchecked && unnamed === 'account')) return waitsUnnamed(agent, computer ? `“${computer}”` : 'your computer', unnamed)
   if (state === 'agent_not_ready' && unchecked) return { cause: 'chosen_not_ready', text: `${nameOf(agent)} on ${computer ? `“${computer}”` : 'your computer'} isn’t ready yet. Legan is still checking it there, and then the work begins.` }
+  if (state === 'windows') {
+    const choose = isAddress(source) ? 'Choose another AI on a Mac or a Linux computer' : builds || picked ? 'Choose a Mac or a Linux computer' : null
+    return waitsOnWindows(computer ? `“${computer}”` : 'Your computer', choose ? `${choose}, then ${builds ? 'build again' : unsent ? 'send' : 'send this again'}` : 'Use the same account on a Mac or a Linux computer, and the work begins')
+  }
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', page, version, name ? `“${name}”` : 'The AI chosen for this work', !!needsCommand)
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
   if (isHubKey(source) && !can(agent, 'hub')) return { cause: 'source_gone', text: `${nameOf(agent)} can’t use a hub yet. Choose another account for it, then send this again.` }

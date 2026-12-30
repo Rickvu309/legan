@@ -98,6 +98,8 @@ const everyWait = (kind: WorkKind): string[] => [
   ...(['claude', 'codex'] as const).map(agent => saysWaiting({ state: 'no_place', computer: null }, { ...asked, kind, agent, source: HUB }).text),
   ...(['company_settings', 'only_by_choice'] as const).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway', costs: true }, { ...asked, kind }).text),
   saysWaiting({ state: 'no_place', computer: null, name: 'My gateway' }, { ...asked, kind, source: `${newId('asrc', 0)}/1` }).text,
+  ...[false, true].map(unsent => saysWaiting({ state: 'windows', computer: 'Desk' }, { ...asked, kind, picked: true, unsent }).text),
+  ...[false, true].map(unsent => saysWaiting({ state: 'windows', computer: 'Desk', name: 'My gateway' }, { ...asked, kind, source: `${newId('asrc', 0)}/1`, unsent }).text),
 ]
 
 test('work of the Task app and the chats is sent to Router, never to Settings, Computers', () => {

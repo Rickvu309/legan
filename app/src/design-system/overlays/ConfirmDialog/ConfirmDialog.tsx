@@ -4,6 +4,7 @@ import { composing } from '../../hooks/composing.ts'
 import { useDelayedPending } from '../../hooks/useDelayedPending.ts'
 import { Dialog } from '../Dialog/Dialog.tsx'
 import { openDialog } from '../OverlayHost/OverlayHost.tsx'
+import { answered } from './confirm/answered.ts'
 import './ConfirmDialog.css'
 
 const FALLBACK_ERROR = 'That did not work. Check your connection, then try again.'
@@ -105,13 +106,10 @@ export function ConfirmDialog({
 }
 
 export function confirmDialog({ onClose, ...options }: ConfirmDialogProps): Promise<boolean> {
-  return new Promise<boolean>(resolve => {
-    openDialog((close: () => void) => (
-      <ConfirmDialog {...options} onClose={(confirmed: boolean) => {
-        close()
-        onClose?.(confirmed)
-        resolve(confirmed)
-      }} />
-    ))
-  })
+  return answered(openDialog, answer => (
+    <ConfirmDialog {...options} onClose={(confirmed: boolean) => {
+      answer(confirmed)
+      onClose?.(confirmed)
+    }} />
+  ))
 }

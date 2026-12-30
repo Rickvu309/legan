@@ -18,6 +18,7 @@ const CLOCKS_APART_MS = 5000
 const SIGN_OUT = '/api/auth/sign-out'
 const ANOTHER_ACCOUNT = 409
 const LOOKUP_TIMEOUT_MS = 1500
+const HANDOVER_TIMEOUT_MS = 5000
 const APP_ASSETS = '/assets/app/'
 const RESERVED = new Set(rules.reserved)
 const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
@@ -510,7 +511,9 @@ async function download(request, env, url) {
 }
 
 async function handover(request, env, url) {
-  const answer = addressOf(url, env).hub ? await proxy(request, env, url, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)).catch(() => null) : null
+  const step = () => proxy(request, env, url, AbortSignal.timeout(HANDOVER_TIMEOUT_MS)).catch(() => null)
+  const makesNewValue = request.method === 'GET' && url.pathname === HANDOVER + 'issue'
+  const answer = addressOf(url, env).hub ? (await step()) ?? (makesNewValue ? await step() : null) : null
   if (answer && answer.status < 400) return answer
   const from = isTextLeft(url) && signInAt(url.searchParams.get('app'), UNSENT, env)?.origin
   return redirect(from || url, withNext('/login?here', nextIn(url.searchParams.get('next'), url.origin)))

@@ -1,6 +1,7 @@
 import type { BotEntry, BotFact } from '../../../../shared/index.ts'
 import { confirmDialog, toast } from '../../design-system/index.ts'
 import { isGone, type ConversationStore, type Source } from './conversation.ts'
+import { forgetEveryFact, forgetFact } from './keptFacts.ts'
 import { dateOf, localDay, whyOf } from './words.ts'
 
 const COPIES = 'Copies in Telegram or a mailbox stay too.'
@@ -64,6 +65,7 @@ export const removeFact = ({ text }: BotFact, versions: readonly string[], sourc
   tone: 'danger',
   onConfirm: async () => {
     for (const id of versions) await source.forgetFact(id).catch(error => { if (!isGone(error)) throw error })
+    forgetFact(versions)
     done()
   },
 })
@@ -78,6 +80,7 @@ export async function removeConversation(source: Pick<Source, 'facts' | 'removeA
     tone: 'danger',
     onConfirm: async () => {
       await source.removeAll()
+      forgetEveryFact()
       await store.refresh()
     },
   })

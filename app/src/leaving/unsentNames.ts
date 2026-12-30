@@ -14,6 +14,11 @@ const BEGUN = new Map([['requirement', 'requirement'], ['blueprint', 'blueprint'
 
 const keyIn = (state: Known, id: string): string => FACTORY.flatMap(collection => state[collection] ?? []).find(record => record.id === id)?.key ?? 'a Factory record'
 
+const projectIn = (state: Known, id: string): string => {
+  const project = state.projects.find(p => p.id === id)
+  return project ? quoted(project.name) : 'a project'
+}
+
 function draftName(id: string, state: Known): string {
   const [first = '', kind = '', part = '', record = ''] = id.split(':')
   if (first === 'activity') {
@@ -25,10 +30,14 @@ function draftName(id: string, state: Known): string {
   if (first === 'comment') return part === 'tool' ? `Inputs for a tool on ${kind}` : `An unfinished comment on ${kind}`
   if (first === 'reply') return 'An unfinished reply to a comment'
   if (first === 'attempt') return 'An answer to Legan'
+  if (first === 'bot' && kind === 'fact') return 'An unfinished correction of something Legan remembers'
   if (first !== 'factory') return ['work', 'bot', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : id.includes(':') ? 'Unsent text' : 'A review'
   if (kind === 'comment') return `An unfinished comment on ${keyIn(state, record)}`
   if (kind === 'reply') return 'An unfinished reply to a comment'
   if (kind === 'edit') return `An unfinished edit to ${keyIn(state, record)}`
+  if (kind === 'field') return part === 'projects' ? `An unfinished edit to ${projectIn(state, record)}` : 'An unfinished edit to a phase'
+  if (kind === 'comment-edit') return 'An unfinished edit to a comment'
+  if (kind === 'title') return 'An unfinished title'
   if (kind === 'feedback-form') return 'New feedback'
   if (kind.startsWith('result')) return 'A test result'
   return kind === 'review' ? 'A review' : 'A message to Legan'

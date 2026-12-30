@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useState, type RefObject } from 'react'
 import { Button, EmptyState, Icon, SkeletonRow, Tooltip, WorkSessionMark, toast, useCut } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -55,10 +55,9 @@ function Group({ group: { reason, label, rows, count }, onChecked }: { group: To
   )
 }
 
-export function Today({ status, needs, retry, check }: Needs) {
+export function Today({ status, needs, retry, check, heading }: Needs & { heading: RefObject<HTMLButtonElement | null> }) {
   const issues = useStore(s => s.issues)
   const groups = useMemo(() => todayGroups(needs, issues), [needs, issues])
-  const heading = useRef<HTMLButtonElement>(null)
   const checked = (rows: TodayRow[]) => {
     const undo = check(rows)
     heading.current?.focus()

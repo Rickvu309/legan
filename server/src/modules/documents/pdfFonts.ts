@@ -62,13 +62,19 @@ const ALIKE: Record<string, string> = {
 
 export function createFonts() {
   const faces = new Map<string, Face>()
-  const drawn = new Map<string, Drawn[]>()
+  const families = new Map<string, string>()
+  const drawn = new Map<Face, Map<string, Drawn[]>>()
   const face = (name: string): Face => {
     const open = faces.get(name) ?? openFace(name)
     faces.set(name, open)
     return open
   }
-  const faceOf = ({ font, bold, italic }: { font: string; bold: boolean; italic: boolean }) => face(`${familyOf(font)}-${bold ? 'Bold' : ''}${italic ? 'Italic' : ''}${bold || italic ? '' : 'Regular'}`)
+  const family = (font: string): string => {
+    const known = families.get(font) ?? familyOf(font)
+    families.set(font, known)
+    return known
+  }
+  const faceOf = ({ font, bold, italic }: { font: string; bold: boolean; italic: boolean }) => face(`${family(font)}-${bold ? 'Bold' : ''}${italic ? 'Italic' : ''}${bold || italic ? '' : 'Regular'}`)
   const widthOf = (at: Face, text: string) => at.font.layout(text).advanceWidth / at.font.unitsPerEm
   const covers = (at: Face, text: string) => Array.from(text).every(c => at.font.hasGlyphForCodePoint(c.codePointAt(0) ?? 0))
 
@@ -111,9 +117,10 @@ export function createFonts() {
     faceOf,
     drawn(text: string, letters: { font: string; bold: boolean; italic: boolean }): Drawn[] {
       const first = faceOf(letters)
-      const key = `${first.font.postscriptName}\n${text}`
-      const known = drawn.get(key) ?? draw(text, first)
-      drawn.set(key, known)
+      const words = drawn.get(first) ?? new Map<string, Drawn[]>()
+      drawn.set(first, words)
+      const known = words.get(text) ?? draw(text, first)
+      words.set(text, known)
       return known
     },
   }

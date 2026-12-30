@@ -53,7 +53,7 @@ export async function downloadDocument(id: string, options: DownloadOptions = {}
 export function downloadItems(doc: Exported, { flush, onFill, onPrint }: ExportOptions): MenuItem[] | undefined {
   const onStart = (replaceKey: string) => {
     flush?.()
-    return toast('Making the file…', { replaceKey, duration: Infinity })
+    return toast('Making the file…', { replaceKey, tone: 'running' })
   }
   const save = (format?: 'pdf') => downloadDocument(doc.id, { onFill, format, onStart })
   const download = () => save()

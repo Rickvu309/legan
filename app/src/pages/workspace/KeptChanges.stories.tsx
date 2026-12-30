@@ -269,3 +269,24 @@ export const CommentsNotSaved: Story = {
     }
   },
 }
+
+export const PhaseNameTaken: Story = {
+  render: () => <Page asks={[{ id: 'phase', collection: 'factoryPhases', record: 'one', kind: 'changed', mine: { name: 'Ship' }, theirs: { name: 'Build' } }]} />,
+  play: async ({ canvasElement }) => {
+    const body = page(canvasElement)
+    await userEvent.click(await body.findByRole('button', { name: 'Review' }))
+    const dialog = within(await body.findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    const before = getState().factoryPhases
+    const phase = { id: 'one', name: 'Build', project: 'p', start: null, end: null, order: 1 }
+    try {
+      update({ factoryPhases: [phase, { ...phase, id: 'two', name: 'SHIP', order: 2 }] })
+      await userEvent.click(dialog.getByRole('button', { name: 'Use mine: Name' }))
+      await expect(await body.findByText('“Ship” is taken. Not renamed.')).toBeVisible()
+      await expect(getState().askedChanges).toHaveLength(1)
+      await userEvent.click(dialog.getByRole('button', { name: 'Keep current: Name' }))
+      await expect(getState().askedChanges).toEqual([])
+    } finally {
+      update({ factoryPhases: before })
+    }
+  },
+}

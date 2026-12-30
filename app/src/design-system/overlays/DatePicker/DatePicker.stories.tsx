@@ -149,5 +149,22 @@ export const DayOrMonthFirst: Story = {
     await userEvent.type(field, '05/01/2027')
     await userEvent.click(c.getByRole('button', { name: /^May 1\s*Saturday$/ }))
     await expect(args.onChange).toHaveBeenLastCalledWith(new Date(2027, 4, 1))
+    await userEvent.type(field, '3/4/20')
+    await expect(c.getByRole('button', { name: /^Apr 3, 2020/ })).toBeVisible()
+    await userEvent.keyboard('2')
+    await expect(c.getByRole('button', { name: 'No matching date' })).toBeDisabled()
+    await userEvent.keyboard('6{Enter}')
+    await expect(args.onChange).toHaveBeenLastCalledWith(new Date(2026, 3, 3))
+  },
+}
+
+export const TwoDigitYear: Story = {
+  args: { today: '2027-01-02' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(c.getByRole('textbox', { name: 'Due date' }), '3/4/26')
+    const first = c.getByRole('button', { name: /^Apr 3, 2026\s*Friday$/ })
+    const second = c.getByRole('button', { name: /^Mar 4, 2026\s*Wednesday$/ })
+    await expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   },
 }

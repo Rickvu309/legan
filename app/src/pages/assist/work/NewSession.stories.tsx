@@ -609,6 +609,8 @@ export const WorkHomeNoComputer: Story = {
     const c = await home(canvasElement)
     const chip = c.getByRole('button', { name: 'Add computer' })
     await expect(chip).not.toHaveAttribute('aria-haspopup')
+    await pickMode(c, 'Code')
+    await expect(c.getByText('Add a computer so Legan can start.', { ignore: '.sr-only' })).toBeVisible()
     await userEvent.click(chip)
     await waitFor(() => expect(getRoute().path).toBe('/router'))
   },
@@ -1401,6 +1403,7 @@ export const WorkHomeOneOffline: Story = {
     await pickMode(c, 'Code')
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Sort the filing checklist')
     await expect(c.getByRole('button', { name: 'Start coding' })).toHaveAccessibleDescription('Your computer is offline. Wake it, or start Legan on it again.')
+    await expect(c.getByText('Your computer is offline. Wake it, or start Legan on it again.', { ignore: '.sr-only' })).toBeVisible()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(screen.queryByRole('dialog', { name: 'Add computer' })).toBeNull()
@@ -2169,5 +2172,83 @@ export const IssueKeepsChosenAgent: Story = {
     const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
     await waitFor(() => expect(menu.getByText('Codex, not ready')).toBeVisible())
     await expect(menu.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'false')
+  },
+}
+
+const NO_AGENT = 'Claude Code isn’t installed on your computer.'
+
+export const NoAgentSaysWhy: Story = {
+  ...page('/work', {
+    setup: () => {
+      update(s => ({ computer: { ...s.computer, machine: STUDIO.id, agent: 'claude', models: {}, routes: {} }, computers: [{ ...STUDIO, agents: [] }], agentAccounts: [], aiSources: [], hubs: [], hubUses: [] }))
+      saveDraft('work', chosenRequest)
+    },
+    beforeEach: () => {
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async () => ({ chosen: null, waiting: null, refused: { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.', machine: null, account: null } }))
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'A new chat says on the page why Send is held when no agent is ready',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByText(NO_AGENT, { ignore: '.sr-only' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Start chat' })).toHaveAccessibleDescription(NO_AGENT)
+    await expect(canvas.queryByRole('button', { name: 'Choose another agent' })).toBeNull()
+  },
+}
+
+export const NoAgentSaysWhyAt360: Story = {
+  ...inFrame('pages--no-agent-says-why', 360, 'Why Send is held on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--no-agent-says-why', found => found.body.textContent!.includes(NO_AGENT))
+    const line = await waitFor(() => within(doc.body).getByText(NO_AGENT, { ignore: '.sr-only' }))
+    const { left, right, top, bottom } = line.getBoundingClientRect()
+    await expect([left >= 0, right <= 360, top >= 0, bottom <= doc.defaultView!.innerHeight]).toEqual([true, true, true, true])
+  },
+}
+
+const STANDS_IN = 'Codex isn’t ready on “Linux desktop”, so this goes to Claude Code.'
+
+export const AnotherAgentStandsIn: Story = {
+  ...page('/work', {
+    setup: () => {
+      const agents = THREE_AGENTS.agents.map(one => one.id === 'codex' ? { id: one.id, name: one.name, version: one.version, model: null, problem: 'signed_out' as const } : one)
+      update(s => ({
+        computer: { ...s.computer, machine: STUDIO.id, agent: 'codex', models: {}, routes: {} }, computers: [STUDIO, { ...THREE_AGENTS, agents }],
+        agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: null as unknown as undefined },
+      }))
+      saveDraft('work', chosenRequest)
+    },
+    beforeEach: () => {
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async ({ pick }) => ({
+        chosen: { agent: pick?.agent ?? 'codex', source: null, label: null, model: pick?.model ?? null, machine: pick?.machine ?? STUDIO.id, account: null, reason: pick ? 'picked' : 'default_agent', because: 'your_default' }, waiting: null, refused: null,
+      }))
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'A new chat says which agent stands in when the usual one isn’t ready on the chosen computer',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+    await expect(canvas.queryByText(/so this goes to/)).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Computer: Studio Mac' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Linux desktop' }))
+    await expect(await canvas.findByText(STANDS_IN)).toBeVisible()
+    const chip = canvas.getByRole('button', { name: /^Model: Claude/ })
+    await expect(chip).toBeVisible()
+    const status = (one: 'online' | 'offline') => update(state => ({ computers: state.computers!.map(each => each.id === THREE_AGENTS.id ? { ...each, status: one } : each) }))
+    status('offline')
+    await expect(await canvas.findByText('“Linux desktop” is offline. Choose another computer.', { ignore: '.sr-only' })).toBeVisible()
+    await expect(canvas.queryByText(STANDS_IN)).toBeNull()
+    status('online')
+    await expect(await canvas.findByText(STANDS_IN)).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: /^Model: Claude/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Opus' }))
+    await waitFor(() => expect(canvas.queryByText(STANDS_IN)).toBeNull())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(chosenRequest)
   },
 }

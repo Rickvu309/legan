@@ -336,7 +336,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
         {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}<span ref={ref} className="ws-pill-text">{lead?.name || 'Lead'}</span>
       </PickButton>}</PillTip>
       {available('members') && <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
-        {members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /> : <Icon name="members" />}<span className="ws-pill-text">{membersLabel || 'Members'}</span>
+        {members.length ? <span aria-hidden="true" style={{ display: 'contents' }}><AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /></span> : <Icon name="members" />}<span className="ws-pill-text">{membersLabel || 'Members'}</span>
       </PickButton>}
       {p.start && <DateButton className="ws-pill" value={p.start} onChange={v => setDate('start', v)} label="Start date"><Icon name="calendar" />{p.start}</DateButton>}
       <DateButton className={'ws-pill' + (p.target ? '' : ' noval')} value={p.target} onChange={v => setDate('target', v)} label="Target date"><Icon name="calendar" />{p.target || 'Target date'}</DateButton>

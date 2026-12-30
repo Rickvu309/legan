@@ -285,10 +285,30 @@ export const Moved: Story = {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText(/The new build needs its own review\./)).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeVisible()
-    await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
-    await waitFor(() => expect(getRoute().path, 'without an account, it opens the computer').toBe('/factory/invoices/settings/computers/mach-studio'))
-    await waitFor(() => expect(canvas.getByRole('heading', { level: 1, name: 'Studio Mac' })).toBeVisible())
+    await userEvent.click(canvas.getByRole('button', { name: 'Open accounts' }))
+    await waitFor(() => expect(getRoute().path).toBe('/factory/invoices/settings/computers/mach-studio'))
+    await waitFor(() => expect(canvasElement.querySelector('[data-part="account"][data-pointed]')).toHaveFocus())
     await expect(getState().workAttempts, 'nothing was built').toHaveLength(1)
+  },
+}
+
+export const BuildAgainWithoutAccount: Story = {
+  ...failed('branch_moved', 'The branch has other commits.'),
+  globals: { theme: 'light' },
+  name: 'Build again explains which account is needed beside the button',
+  play: async ({ canvasElement }) => {
+    const again = await within(canvasElement).findByRole('button', { name: 'Build again' })
+    const note = within(again.closest<HTMLElement>('[role="note"]')!)
+    await userEvent.click(again)
+    const reason = explain('no_accounts').says
+    await expect(again).toHaveAttribute('aria-description', reason)
+    await expect(note.getByText(reason)).toBeVisible()
+    const next = within(within(canvasElement).getByRole('region', { name: 'Next step' }))
+    await expect(next.getByRole('button', { name: 'Deliver again' })).toBeVisible()
+    await expect(next.queryByText(reason)).toBeNull()
+    await expect(note.getByRole('button', { name: 'Open accounts' })).toBeVisible()
+    await expect(getRoute().path).toBe('/work-order/WO-1')
+    await expect(getState().workAttempts).toHaveLength(1)
   },
 }
 
@@ -308,6 +328,7 @@ export const ComputerRemoved: Story = {
     await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
     await expect(canvas.getByText('The computer you chose was removed from Legan.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose computer' }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
     await waitFor(() => expect(menu.getByText('Workstation')).toBeVisible())
     await expect(menu.queryByText('Studio Mac')).toBeNull()
@@ -328,6 +349,7 @@ export const BuildAgainWaits: Story = {
       workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
     }))
     await new Promise(resolve => setTimeout(resolve, 300))
+    await expect(within(again.closest<HTMLElement>('[role="note"]')!).queryByRole('status')).toBeNull()
     await userEvent.dblClick(again)
     await waitFor(() => expect(again, 'the press is waiting').toHaveAttribute('aria-busy', 'true'))
     await expect(getState().workAttempts).toHaveLength(1)

@@ -4,7 +4,7 @@ export type LeftText = ReturnType<typeof textLeft>[number]
 
 const FACTORY = ' in the Factory'
 const FIRST: Partial<Record<string, string>> = { work: 'Message to Legan', session: 'Message to Legan', start: 'Message to Legan', attempt: 'Answer to Legan', 'factory-chat': 'Message to Legan' + FACTORY, reply: 'Reply to a comment' }
-const IN_FACTORY: Partial<Record<string, string>> = { comment: 'Comment', reply: 'Reply to a comment', new: 'New item', edit: 'Edit', review: 'Review', result: 'Test result' }
+const IN_FACTORY: Partial<Record<string, string>> = { comment: 'Comment', reply: 'Reply to a comment', new: 'New item', edit: 'Edit', field: 'Edit', 'comment-edit': 'Edit to a comment', title: 'Title', review: 'Review', result: 'Test result' }
 
 export function nameOf({ store, id }: LeftText): string {
   if (store === 'issueDrafts') return 'New issue'

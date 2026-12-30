@@ -17,9 +17,9 @@ export function remembered({ facts, closed }: Pick<BotFacts, 'facts' | 'closed'>
     .map(({ first, ...one }) => ({ key: first?.id ?? '', ...one }))
 }
 
-export type Edit = { one: Remembered; at: number }
+export type Edit = { one: Remembered; at: number; isBack?: true }
 
-const versionsOf = ({ now, older }: Remembered): string[] => [...(now ? [now.id] : []), ...older.map(({ id }) => id)]
+export const versionsOf = ({ now, older }: Remembered): string[] => [...(now ? [now.id] : []), ...older.map(({ id }) => id)]
 
 export function withEdits(shown: readonly Remembered[], list: readonly Remembered[], edits: readonly Edit[]): Remembered[] {
   const kept = [...shown]

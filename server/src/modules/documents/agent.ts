@@ -1001,7 +1001,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (tool) return toolPrompt(accountId, run, tool, target)
     const slides = decks.on && wantsSlides(run, target)
     const came = await givenWith(accountId, run, target)
-    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId, await known(accountId)), came.rules].filter(Boolean).join('\n'), check: run.hasSources ? checkRules() : null, slidesCheck: run.hasSources && slides ? deckCheckRules() : null, inputs: came.inputs }
+    if (!target.doc) return { instructions: [newResultRules(target.issue !== null), slides && newDeckRules('save deck.json as described above.'), await templateChoices(records, accountId, await known(accountId), [run.message, target.issue?.title, target.issue?.description].filter(Boolean).join('\n')), came.rules].filter(Boolean).join('\n'), check: run.hasSources ? checkRules() : null, slidesCheck: run.hasSources && slides ? deckCheckRules() : null, inputs: came.inputs }
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const turn = startTurn(accountId)

@@ -23,8 +23,12 @@ const both = (text: string) => [day(parseDate(text, TODAY)), parseDates(text, TO
 const letters = (text: string) => Array.from(text, (_, at) => text.slice(0, at + 1))
 
 for (const text of ['05/01/2027', '  05/01/2027', '5/1/2027', '05-01-2027', '05.01.2027', '2027-01-05', '13/13/2027']) {
-  test(`“${text}” typed letter by letter gives no date before it is whole`, () => {
+  test(`“${text}” typed letter by letter gives no date until the year has two or four digits`, () => {
     for (const typed of letters(text).slice(0, -1)) {
+      if (typed.trim() === '05/01/20' || typed === '5/1/20') {
+        assert.deepEqual(both(typed), ['2020-1-5', ['2020-1-5', '2020-5-1']], typed)
+        continue
+      }
       assert.deepEqual(both(typed), [null, []], `“${typed}”`)
     }
   })
@@ -58,4 +62,24 @@ test('a number of hours, days, weeks or months that leads past the year 9999 giv
 test('a year typed as four digits is that year or gives no date', () => {
   for (const text of ['05/01/0027', '0027-01-05', 'Jan 5, 0027', '5 jan 0000']) assert.deepEqual(both(text), [null, []], text)
   for (const text of ['31/12/9999', '9999-12-31', 'Dec 31, 9999']) assert.deepEqual(both(text), ['9999-12-31', ['9999-12-31']], text)
+})
+
+for (const date of ['3/4', '25/12', '12/25', '4/4']) {
+  test(`both year lengths give the same readings for ${date}`, () => {
+    assert.deepEqual(both(date + '/26'), both(date + '/2026'))
+  })
+}
+
+test('a two-digit year falls between fifty years ago and forty-nine years ahead', () => {
+  for (const [today, short, full] of [[2026, '75', 2075], [2026, '76', 1976], [2027, '76', 2076], [2051, '00', 2100]] as const) {
+    const reference = new Date(today, 0, 1)
+    const text = '3/4/' + short
+    assert.equal(day(parseDate(text, reference)), full + '-4-3')
+    assert.deepEqual(parseDates(text, reference).map(day), [full + '-4-3', full + '-3-4'])
+  }
+})
+
+test('only a complete calendar date gives a choice while typing a slash date', () => {
+  for (const text of ['3/4', '3/4/2', '3/4/202', '31/2/26', '29/2/26']) assert.deepEqual(both(text), [null, []], text)
+  assert.deepEqual(both('29/2/00'), ['2000-2-29', ['2000-2-29']])
 })

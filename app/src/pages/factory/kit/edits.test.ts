@@ -158,3 +158,65 @@ test('waiting for a save that can’t happen ends with what stopped it', async (
   assert.equal(await w.edits.saved('requirements', 'r'), 'clash')
   assert.equal(await w.edits.saved('requirements', 'r'), 'clash')
 })
+
+const p = (id: string, text: string) => ({ id, type: 'p', text })
+const always = () => true
+
+async function leftBehind(mine: Fields, server: Fields = {}) {
+  const w = world({ key: 'REQ-7', title: 'One', criteria: [], ...server })
+  w.type(mine)
+  w.state.server = null
+  await w.tick()
+  return w
+}
+
+test('the text of a record that is gone is found by the address of that record, also after a reload', async () => {
+  const w = await leftBehind({ title: 'Two' })
+  assert.deepEqual(w.edits.leftAt('requirements', 'REQ-7', always), { id: 'r', words: 'Two' })
+  assert.equal(w.edits.leftAt('requirements', 'REQ-8', always), null)
+  assert.equal(w.edits.leftAt('blueprints', 'REQ-7', always), null)
+  const reloaded = w.make()
+  reloaded.resume()
+  assert.deepEqual(reloaded.leftAt('requirements', 'REQ-7', always), { id: 'r', words: 'Two' })
+})
+
+test('text stays out of sight while its record may still load, or without a connection', async () => {
+  const w = await leftBehind({ title: 'Two' })
+  assert.equal(w.edits.leftAt('requirements', 'REQ-7', () => false), null)
+  w.state.reachable = false
+  assert.equal(w.edits.leftAt('requirements', 'REQ-7', always), null)
+})
+
+test('only the words typed here show, not the lines that were there before', async () => {
+  const before = { title: 'Theirs', body: [p('1', 'Their first line'), p('2', 'Their second line')], criteria: [{ id: 'c1', text: 'Their criterion' }] }
+  const w = await leftBehind({ title: 'Theirs, renamed', body: [...before.body, p('3', 'My line')], criteria: [...before.criteria, { id: 'c2', text: 'My criterion' }] }, before)
+  assert.equal(w.edits.leftAt('requirements', 'REQ-7', always)?.words, 'Theirs, renamed\nMy line\nMy criterion')
+  const chosen = await leftBehind({ labels: ['l-1'], status: 'approved' })
+  assert.equal(chosen.edits.leftAt('requirements', 'REQ-7', always), null)
+})
+
+test('words in a field that was empty show, and a field first changed after the record was gone does not', async () => {
+  const w = await leftBehind({ body: [p('1', 'All mine')] })
+  w.state.server = null
+  assert.equal(w.edits.leftAt('requirements', 'REQ-7', always)?.words, 'All mine')
+  w.type({ outOfScope: 'Whose line?' })
+  assert.equal(w.edits.leftAt('requirements', 'REQ-7', always), null)
+})
+
+test('a text that was kept without the address of its record is not shown there', () => {
+  const w = world(null as unknown as Fields)
+  w.kept['factory:edit:requirements:r'] = JSON.stringify({ mine: { title: 'Two' }, base: { title: 'One' } })
+  w.edits.resume()
+  assert.equal(w.edits.leftAt('requirements', 'REQ-7', always), null)
+  assert.equal(Object.keys(w.kept).length, 1)
+})
+
+test('deleting the text of a record that is gone leaves nothing behind, and Undo brings it back', async () => {
+  const w = await leftBehind({ title: 'Two' })
+  const before = { ...w.kept }
+  const undo = w.edits.drop('requirements', 'r')
+  assert.deepEqual([w.kept, w.edits.leftAt('requirements', 'REQ-7', always), w.edits.unsaved().size], [{}, null, 0])
+  undo()
+  await w.tick()
+  assert.deepEqual([w.kept, w.edits.leftAt('requirements', 'REQ-7', always)?.words, w.sent], [before, 'Two', []])
+})

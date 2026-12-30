@@ -221,7 +221,7 @@ test('work goes to a Mac or a Linux computer with the same account, and waits on
   const pc = await s.computer('Quan PC', undefined, 'Windows 11 Pro')
   await s.set({ machine: pc.machineId })
   const waiting = await s.start()
-  assert.equal(waiting.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.')
+  assert.equal(waiting.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Use the same account on a Mac or a Linux computer, and the work begins.')
   assert.deepEqual(await s.claim(pc), [])
   const desk = await s.pair(s.person.accountId, 'Desk')
   assert.deepEqual((await s.claim(desk)).map(r => r.id), [waiting.id])
@@ -230,6 +230,40 @@ test('work goes to a Mac or a Linux computer with the same account, and waits on
   assert.deepEqual(await s.claim(pc), [])
   s.platform.mayTryWindows(s.person.accountId)
   assert.deepEqual((await s.claim(pc)).map(r => r.id), [elsewhere.id])
+})
+
+for (const router of [true, false]) test(`${router ? 'router on' : 'ROUTER=off'}: work sent to a Windows computer begins on another one only once it is sent again`, async () => {
+  const s = await bench({ router })
+  const pc = await s.computer('Quan PC', undefined, 'Windows 11 Pro')
+  const on = (computer: Paired) => (router ? { pick: { source: SHARED, machine: computer.machineId } } : { machineId: computer.machineId })
+  const waiting = await s.start(on(pc))
+  assert.equal(waiting.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send this again.')
+  const desk = await s.computer('Desk')
+  for (const computer of [desk, pc]) assert.deepEqual(await s.claim(computer), [])
+  await s.settled()
+  assert.equal((await s.run(waiting.id)).state, 'queued')
+  const again = await s.start(on(desk))
+  assert.deepEqual((await s.claim(desk)).map(run => run.id), [again.id])
+})
+
+test('work that names no computer waits on Windows, and begins by itself only where the same account is', async () => {
+  const s = await bench()
+  await s.computer('Quan PC', undefined, 'Windows 11 Pro')
+  const waiting = await s.start()
+  assert.equal(waiting.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Use the same account on a Mac or a Linux computer, and the work begins.')
+  const other = await s.pair(s.person.accountId, 'Other')
+  assert.deepEqual((await s.poll(other, [account('claude', OTHER)])).filter(command => command.type === 'run'), [])
+  const desk = await s.pair(s.person.accountId, 'Desk')
+  assert.deepEqual((await s.claim(desk)).map(run => run.id), [waiting.id])
+})
+
+test('ROUTER=off: work that names no computer waits on Windows, and begins on any Mac or Linux computer', async () => {
+  const s = await bench({ router: false })
+  await s.computer('Quan PC', undefined, 'Windows 11 Pro')
+  const waiting = await s.start()
+  assert.equal(waiting.queuedReason, 'Your computer runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.')
+  const other = await s.pair(s.person.accountId, 'Other')
+  assert.deepEqual((await s.poll(other, [account('claude', OTHER)])).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [waiting.id])
 })
 
 test('a chat turn goes to a computer whose Legan knows chats, and an older one says so while other work still runs there', async () => {

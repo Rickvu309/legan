@@ -112,7 +112,7 @@ export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, cloc
     records.get(accountId, 'storeValues', 'settings'),
   ])
   const calendar = calendarIn(zone ?? zoneOf(zoneIn(settings)), clock.now())
-  const issues = await records.issueCandidates(accountId, { ids: all.flatMap(run => run.issueId ?? []), dueBy: calendar.today, fields: ISSUE_FIELDS })
+  const issues = await records.issueCandidates(accountId, { ids: all.flatMap(run => run.issueId ?? []), dueBy: calendar.today, closed: CLOSED, fields: ISSUE_FIELDS })
   const latest = await withoutDeletedIssue(records, accountId, all, new Set(issues.map(one => one.id)))
   return { latest, issues, sessions, settings, calendar }
 }

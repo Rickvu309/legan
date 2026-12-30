@@ -523,7 +523,7 @@ async function answerPassed(canvasElement: HTMLElement, text: string, name: stri
   await userEvent.type(await box(canvasElement), '{Enter}')
   await savedBy(1)
   const kept = within(await bubbleOf(canvasElement, text))
-  await kept.findByText('Not sent. Legan had a problem.')
+  await kept.findByText('Not sent. Legan had a problem. Try again.')
   server.refusal = { status: 409, code: 'run_superseded' }
   newerWork()
   await userEvent.click(kept.getByRole('button', { name: 'Try again' }))
