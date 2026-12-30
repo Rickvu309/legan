@@ -17,8 +17,8 @@ export function changeVisibility(team: Team, value: string) {
     if (!rights.manage || !changes) return
     whenSaved(() => patch('teams', team.id, changes), () => toast(value === 'Private' ? 'Team is now private' : 'Team is visible to everyone'))
   }
-  if (value !== 'Private') return change()
   const s = getState()
+  if (value !== 'Private' || s.workspaceInvites === undefined) return change()
   const joins = teamRights(team, s.session.me, s.workspace.role).privacy?.joined
   confirmDialog({
     title: 'Make ' + team.name + ' private?', confirm: 'Make private',
