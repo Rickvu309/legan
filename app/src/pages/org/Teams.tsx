@@ -3,11 +3,12 @@ import type { ComponentProps } from 'react'
 import type { Person, Team, TeamAccess } from '../../../../shared/index.ts'
 import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
-import { useStore, update, insert } from '../../lib/store.ts'
+import { getState, useStore, update, insert } from '../../lib/store.ts'
 import { besideOthers } from '../../lib/rights/rights.ts'
-import { whenSaved } from '../../lib/saved/saved.ts'
+import { remote } from '../../lib/remote/index.ts'
+import { savedBy, whenSaved } from '../../lib/saved/saved.ts'
 import { useMe, firstName, downloadCsv } from './common.tsx'
-import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.ts'
+import { availableTeam, teamRights, teamVisibility as visibility } from '../../lib/teamState.ts'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 import { teamId } from './ids.ts'
@@ -24,9 +25,22 @@ type AccessChoice = [TeamAccess, string, string]
 const autoKey = (name: string) => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
 
 export function setMembership(team: Team, me: Pick<Person, 'id'>, join: boolean) {
-  if (!join && !team.members) return
-  if (!join && team.lead === me.id) { toast(`Choose another lead before leaving ${team.name}`, { tone: 'error' }); return }
+  const state = getState()
+  const current = state.teams.find(t => t.id === team.id)
+  if (!current || !!current.joined === join || !teamRights(current, me.id, state.workspace.role).membership(me.id)) return
   const change = () => update(s => joinTeam(s, team.id, me.id, join))
+  if (!current.members) {
+    const client = remote()
+    const off = client?.onRefused((m, _reason, info) => {
+      if (m.collection === 'teams' && m.id === team.id && m.data?.['joined'] === true) info.told = true
+    })
+    void savedBy(client, change).then(saved => {
+      const answer = getState().teams.find(t => t.id === team.id)
+      if (saved && answer?.joined && answer.members) toast('Joined team')
+      else toast('Couldn’t join. Try again.', { tone: 'error' })
+    }).finally(() => off?.())
+    return
+  }
   const say = () => toast(join ? `Joined ${team.name}` : `Left ${team.name}`)
   if (besideOthers()) whenSaved(change, say)
   else change()
@@ -36,10 +50,13 @@ export function setMembership(team: Team, me: Pick<Person, 'id'>, join: boolean)
 
 function MembershipPill({ team, me }: { team: Team; me: Pick<Person, 'id'> }) {
   const p = usePopover<HTMLButtonElement>()
+  const role = useStore(s => s.workspace.role)
+  const rights = teamRights(team, me.id, role)
+  if (!team.members || (!team.joined && !rights.membership(me.id))) return null
   return (
     <span onClick={e => e.stopPropagation()}>
-      {team.joined && !team.members?.some(m => m !== me?.id) ? (
-        <span className="ojoined" style={{ background: 'var(--pressed)', color: 'var(--muted)' }}><Icon name="orgJoined" size={10} />Joined</span>
+      {team.joined && !rights.membership(me.id) ? (
+        <span className="ojoined" title={rights.leaveReason ?? undefined} style={{ background: 'var(--pressed)', color: 'var(--muted)' }}><Icon name="orgJoined" size={10} />Joined</span>
       ) : team.joined ? (
         <>
           <button ref={p.ref} className="ojoined" aria-haspopup="menu" aria-expanded={p.open} aria-label={`Joined, membership in ${team.name}`} onClick={p.toggle}><Icon name="orgJoined" size={10} />Joined</button>
@@ -61,6 +78,7 @@ const MEMBERSHIP = [
 export function Teams() {
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
+  const role = useStore(s => s.workspace.role)
   const me = useMe()
   const [q, setQ] = useState('')
   const [member, setMember] = useState('any')
@@ -75,10 +93,10 @@ export function Teams() {
       const fields: Record<string, string | number | undefined> = { name: x.name, description: x.description || '', visibility: visibility(x), members: x.members?.length ?? -1, issues: counts[x.id], created: whenSort(x.created) }
       return fields[sort.key]
     }
-    return teams.filter(availableTeam)
-      .filter(x => (member === 'any' || (member === 'joined') === !!x.joined) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
+    return teams.filter(x => role ? !x.archived && teamRights(x, me.id, role).visible : availableTeam(x))
+      .filter(x => (member === 'any' || (member === 'joined') === !!(x.members && x.joined)) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - Number(y) : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
-  }, [teams, q, member, sort, counts])
+  }, [teams, q, member, sort, counts, me.id, role])
   const columns = ([
     { key: 'name', label: 'Name', width: 312, render: team => (
       <span className="who">
@@ -87,10 +105,10 @@ export function Teams() {
         <MembershipPill team={team} me={me} />
       </span>
     ) },
-    { key: 'description', label: 'Description', render: team => <span className="muted">{team.description}</span> },
+    { key: 'description', label: 'Description', render: team => <span className="muted">{teamRights(team, me.id, role).joinNotice ?? team.description}</span> },
     { key: 'visibility', label: 'Visibility', width: 110, render: visibility },
     { key: 'members', label: 'Members', width: 92, render: team => team.members?.length ?? '-' },
-    { key: 'issues', label: 'Issues', width: 82, render: team => counts[team.id] || '-' },
+    { key: 'issues', label: 'Issues', width: 82, render: team => team.members && counts[team.id] || '-' },
     { key: 'created', label: 'Created', width: 84, render: team => whenText(team.created, { day: true }) || '-' },
   ] satisfies TeamColumn[]).map((column): TeamColumn => ({ ...column, sortable: true }))
   const exportCsv = () => {
