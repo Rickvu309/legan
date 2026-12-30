@@ -15,7 +15,7 @@ function connectionId(text: string): Grant['id'] {
 }
 
 export const pages: Lane = (app, { platform: { config }, identity, records, people, address }) => {
-  const addressFor = (workspace: Grant['workspace']) => (isOpen(config.mcp, workspace) ? address : null)
+  const addressFor = (workspace: Grant['workspace']) => (isOpen(config.mcp, workspace) || address ? address : null)
   const openReader = async (c: Parameters<typeof identity.requireReader>[0]) => {
     const reader = await identity.requireReader(c)
     if (!addressFor(reader.workspace)) throw refusal('agents_not_open')
