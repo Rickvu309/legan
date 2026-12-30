@@ -136,3 +136,38 @@ test('while the switch is off, the default goes to Claude Code, a pick of Codex 
   assert.deepEqual(await claim(), [])
   assert.deepEqual([(await s.run(waiting.id)).state, (await s.run(waiting.id)).error], ['failed', NOT_HELD.error])
 })
+
+const TOO_OLD = 'Codex 0.177.3 on “Desk” is too old for work with a file or text from someone else. It needs Codex 0.180.0 or newer. Run npm install -g @openai/codex@latest there, and the work begins.'
+
+test('jobs that wait for a newer Codex hold up no other work', async () => {
+  const { s, claim, begin } = await desk({ agents: REPORTED })
+  await s.set({ agent: 'codex' })
+  const waiting = []
+  for (let n = 0; n < 5; n++) waiting.push(await begin())
+  assert.deepEqual(waiting.map(run => run.queuedReason), Array(5).fill(TOO_OLD))
+  const typed = await begin({ issueId: undefined })
+  assert.equal(typed.queuedReason, null)
+  assert.deepEqual((await claim()).map(spec => spec.id), [typed.id])
+})
+
+for (const router of [true, false]) test(`work that waits for a newer Codex says so when Codex is no longer on the computer, ${router ? 'with' : 'without'} the choice of accounts`, async () => {
+  const { s, claim, begin } = await desk({ router, agents: REPORTED })
+  await s.set({ agent: 'codex' })
+  const run = await begin(router ? {} : { agent: 'codex' })
+  assert.equal(run.queuedReason, TOO_OLD)
+  await claim(REPORTED.filter(agent => agent.id !== 'codex'))
+  s.platform.clock.advance(5_000)
+  for (let look = 0; look < 5; look++) await s.runs.sweep()
+  assert.equal((await s.run(run.id)).queuedReason, router ? 'Codex isn’t installed on “Desk”. Install it there, and the work begins.' : 'No online computer has Codex ready. Only Claude Code or Codex may do this work for now, because it includes a file or text from someone else. Set up Codex on one, and the work begins.')
+})
+
+test('work of Codex that waits while Legan closes such work to it says which agent can do it', async () => {
+  const { s, claim, begin } = await desk({ router: false })
+  await claim(NEW.filter(agent => agent.id !== 'codex'))
+  const run = await begin({ agent: 'codex' })
+  assert.match(run.queuedReason ?? '', /Only Claude Code or Codex may do this work for now/)
+  s.platform.config.outsideTextFor = () => agent => agent !== 'codex'
+  s.platform.clock.advance(5_000)
+  for (let look = 0; look < 5; look++) await s.runs.sweep()
+  assert.equal((await s.run(run.id)).queuedReason, 'No online computer has Codex ready. Codex can’t do this work now, because it includes a file or text from someone else. Send it again with Claude Code.')
+})

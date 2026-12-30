@@ -38,3 +38,14 @@ for (const router of [true, false]) for (const [what, send] of [
   assert.deepEqual([run?.agent, run?.mode, run?.state], [open ? 'codex' : 'claude', 'outside', 'queued'])
   assert.deepEqual((await computer.claim()).map(given => [given.id, given.agent, given.mode, given.web]), open ? [[record.id, 'codex', 'outside', false]] : [])
 })
+
+test('a person whose Codex is not ready reads in the answer to a mail that Claude Code or Codex can do it', async t => {
+  const s = await setup(t, { router: false, codexOutside: 'open' })
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'codex', models: {} } }])
+  await (await runner(s, accountId, [])).claim()
+  assert.ok((await sendEmail(s, fixture('1-new-request.eml'))).ok)
+  await settleAll(s)
+  const said = s.platform.mail.sent.map(mail => mail.text).join('\n')
+  assert.ok(said.includes('Codex is not ready on any online computer. Only Claude Code or Codex may do this work for now, because it includes a file or text from someone else. Set up Codex on a computer, and the work starts by itself.'), said)
+})

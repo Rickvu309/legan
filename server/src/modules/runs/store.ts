@@ -22,11 +22,11 @@ import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRun
 import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { saysGap } from './gaps.ts'
-import { gapAt, holdersBeside, holdsFor, isAtLeast, type Gap, type Holds } from '../../platform/holders/holders.ts'
+import { gapAt, holdsFor, isAtLeast, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
-import { CHAT_NOTE, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, notHeldBy, outsideRules, reachOf, refusesOutside, unreadWithoutNames, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
+import { CHAT_NOTE, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, notHeldBy, outsideRules, reachOf, refusesOutside, unreadWithoutNames, whoMay, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { linkRuns, type RunLink } from './runLinks.ts'
@@ -569,9 +569,8 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   if (others[0] && others.every(one => waitsHere(one.agent)) && !online.some(c => c.agents.some(a => a.id === agent))) return saysChoose(others[0])
   if (!online.some(ready)) {
     const name = nameOf(agent)
-    const names = only ? holdersBeside(agent, only) : name
-    const step = names === name ? 'Set it up' : `Set up ${name}`
-    const next = only ? `Only ${names} may do this work for now, because it includes a file or text from someone else. ${step} on one, and the work begins.` : 'Install it on one, or run this with another agent.'
+    const { why, step } = only ? whoMay(agent, only) : { why: 'Install it on one, or run this with another agent.', step: null }
+    const next = step ? `${why} ${step} on one, and the work begins.` : why
     return { cause: 'agent_not_ready', text: `No online computer has ${name} ready. ${next}` }
   }
   const refused = online.filter(ready).map(c => waitingForSignIn(signIns, agent, c, page))
@@ -1835,7 +1834,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         [`${c.id}/${agent}`, startsWork(c, triesWindows(accountId)) ? 'runner_outdated' : 'windows'] as const))),
       knowModes: new Set(computers.flatMap(c => AGENT_IDS.filter(agent => knowsModes(agent, c)).map(agent => `${c.id}/${agent}`))),
       holds,
-      gaps: new Map(computers.flatMap(c => AGENT_IDS.filter(holds).flatMap(agent => { const gap = gapOn(agent, c); return gap ? [[`${c.id}/${agent}`, gap] as const] : [] }))),
+      gaps: new Map(computers.flatMap(c => AGENT_IDS.filter(holds).flatMap(agent => { const gap = c.agents.some(a => a.id === agent) ? gapOn(agent, c) : null; return gap ? [[`${c.id}/${agent}`, gap] as const] : [] }))),
       limits: new Map(computers.map(c => [c.id, c.atOnce])),
       builders: new Set(computers.filter(canBuild).map(c => c.id)),
       held: (machine, asked) => heldBy(computers.find(c => c.id === machine), asked, computers, signIns),

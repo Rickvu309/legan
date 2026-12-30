@@ -15,10 +15,10 @@ import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
 import { chats, type Chats } from './chats.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
-import type { HeldText } from './reach.ts'
+import { whoMay, type HeldText, type WhoMay } from './reach.ts'
 import { readPick } from './choose.ts'
 import { closedChoice } from './closedChoice.ts'
-import { holdersBeside, holdsFor } from '../../platform/holders/holders.ts'
+import { holdsFor } from '../../platform/holders/holders.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
@@ -90,7 +90,7 @@ import { CHAT_TOOLS_PATH } from './toolWords.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
-export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
+export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput, WhoMay }
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
 
@@ -108,7 +108,7 @@ export type RunsHandle = {
   issueInputs(accountId: AccountId, issueId: string, options?: { person?: AccountId; projects?: readonly string[] }): Promise<{ sources: string[]; inputs: RunFile[]; leftOut: number } | null>
   resolve: Resolve
   choices: Store['choices']
-  outsideFor(accountId: AccountId): { holds(agent: string): boolean; names(agent: string): string }
+  outsideFor(accountId: AccountId): { holds(agent: string): boolean; who(agent: string): WhoMay }
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
   answer(accountId: AccountId, runId: RunId, input: AnswerInput, options?: { still?: Still }): Promise<RunView>
@@ -604,7 +604,7 @@ export const runs: Module<RunsHandle> = {
       choices: store.choices,
       outsideFor(accountId) {
         const holds = holdsFor(platform.config, accountId)
-        return { holds, names: id => holdersBeside(id, holds) }
+        return { holds, who: id => whoMay(id, holds) }
       },
       readPick,
       async checkStart(accountId, { requestId: id, sessionId }) {

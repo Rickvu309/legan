@@ -34,7 +34,7 @@ for (const [agent, names, step] of [
   const why = `Only ${names} may do this work for now, because it includes a file or text from someone else.`
   assert.deepEqual([run.agent, run.state], [agent, 'queued'])
   assert.equal(run.queuedReason, `No online computer has ${nameOf(agent)} ready. ${why} ${step} on one, and the work begins.`)
-  assert.equal(untilItStarts(run, s.runs.outsideFor(accountId).names(run.agent)), `${nameOf(agent)} is not ready on any online computer. ${why} ${step} on a computer, and the work starts by itself.`)
+  assert.equal(untilItStarts(run, s.runs.outsideFor(accountId).who(run.agent)), `${nameOf(agent)} is not ready on any online computer. ${why} ${step} on a computer, and the work starts by itself.`)
 })
 
 for (const agent of OTHERS) for (const router of [false, true]) {

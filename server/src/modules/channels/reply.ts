@@ -1,10 +1,10 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { AGENT_IDS, listed, nameOf, namesOf as agentsWith } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
 import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { RunSettled, RunsHandle, RunView } from '../runs/index.ts'
+import type { RunSettled, RunsHandle, RunView, WhoMay } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
@@ -64,14 +64,9 @@ const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> =
   agent_not_ready: agent => `${agent} is not ready on any online computer, so it starts by itself once it is ready on one.`,
 }
 
-export function untilItStarts(run: RunView | null, holders?: string): string | null {
+export function untilItStarts(run: RunView | null, who?: WhoMay): string | null {
   if (run?.state !== 'queued' || !run.queuedCause) return null
-  if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') {
-    const name = nameOf(run.agent)
-    const names = holders ?? (listed(run.agent)?.byChoice ? agentsWith('outsideText') : name)
-    const step = names === name ? 'Set it up' : `Set up ${name}`
-    return `${name} is not ready on any online computer. Only ${names} may do this work for now, because it includes a file or text from someone else. ${step} on a computer, and the work starts by itself.`
-  }
+  if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside' && who) return [`${nameOf(run.agent)} is not ready on any online computer.`, who.why, who.step && `${who.step} on a computer, and the work starts by itself.`].filter(Boolean).join(' ')
   const reason = run.queuedReason
   if (run.queuedCause === 'agent_not_ready' && reason?.includes('”. Choose it as your default agent, then ') && AGENT_IDS.some(id => reason.startsWith(`${nameOf(id)} is ready on “`))) return reason
   return UNTIL_IT_STARTS[run.queuedCause]?.(nameOf(run.agent)) ?? run.queuedReason ?? 'It has not started yet.'
@@ -200,7 +195,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   const { isPrivate } = steps
 
   async function waitingLine(accountId: AccountId, run: RunView | null): Promise<string | null> {
-    const line = untilItStarts(run, run?.mode === 'outside' ? work.outsideFor(accountId).names(run.agent) : undefined)
+    const line = untilItStarts(run, run?.mode === 'outside' ? work.outsideFor(accountId).who(run.agent) : undefined)
     if (!line || run?.queuedCause !== 'no_computer') return line
     const add = await links.page(accountId, COMPUTERS_PAGE)
     return add ? `${line}\n\nAdd a computer: ${add}` : line

@@ -25,7 +25,7 @@ const isBehind = (version: string | null, from: string): boolean => !isAtLeast(v
 export const either = (names: readonly string[]): string => [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' or ')
 
 export const holdersBeside = (agent: string | null, holds: Holds): string =>
-  agent !== null && !holds(agent) ? nameOf(agent) : either(AGENT_IDS.filter(id => holds(id) && (id === agent || agent === null || listed(agent)?.byChoice || !listed(id)?.byChoice)).map(nameOf))
+  either(AGENT_IDS.filter(id => holds(id) && (id === agent || agent === null || listed(agent)?.byChoice || !listed(id)?.byChoice)).map(nameOf))
 
 const systemOf = (os: string): 'Windows' | 'macOS' | 'Linux' => (/windows/i.test(os) ? 'Windows' : /^macos/i.test(os) ? 'macOS' : 'Linux')
 
