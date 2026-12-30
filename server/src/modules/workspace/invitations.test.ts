@@ -50,7 +50,7 @@ async function setup(t: TestContext) {
   const profile = () => ws.get(id, 'people', person)
   const role = () => db.tx(async tx => (await service.membershipIn(tx, reader))?.role)
   const change = (next: 'Admin' | 'Member' | null) => db.tx(tx => next ? changes!.setRole(tx, actor, person, next) : changes!.leave(tx, actor, person))
-  return { ws, owner, colleague, person, reader, id, members, send, accept, profile, change, role, create, list, call }
+  return { clock, ws, owner, colleague, person, reader, id, members, send, accept, profile, change, role, create, list, call }
 }
 
 test('the single membership constraint keeps an invitation open and the workspace unchanged', async t => {
@@ -58,7 +58,9 @@ test('the single membership constraint keeps an invitation open and the workspac
   assert.equal((await create(colleague, 'Other')).status, 201)
   const invite = await send()
   const before = await members.revisions()
-  assert.equal((await accept(invite)).status, 404)
+  const refused = await accept(invite)
+  assert.equal(refused.status, 404)
+  assert.deepEqual(await refused.json(), await (await accept('unknown')).json())
   assert.equal(await role(), undefined)
   assert.equal(await profile(), null)
   assert.deepEqual(await members.revisions(), before)
@@ -69,13 +71,14 @@ test('the single membership constraint keeps an invitation open and the workspac
 })
 
 test('two accepts write one named profile and repeating respects the current membership', async t => {
-  const { members, send, accept, profile, id, person, reader, change, role, ws, create, colleague } = await setup(t)
+  const { clock, members, send, accept, profile, id, person, reader, change, role, ws, create, colleague } = await setup(t)
   await members.allowSeveral()
   const invite = await send()
   const expected = { status: 'accepted', workspace: { id, slug: 'studio', name: 'Studio' } }
   for (const response of await Promise.all([accept(invite), accept(invite)])) assert.deepEqual(await response.json(), expected)
   const first = await profile()
   assert.equal(first?.rev, 1)
+  assert.equal(first?.data?.joined, clock.now().toISOString().slice(0, 10))
   assert.equal(first?.data?.name, 'Alex Smith')
   assert.equal(first?.data?.role, 'Member')
   assert.ok(!Object.hasOwn(first!.data!, 'email'))
@@ -94,21 +97,31 @@ test('two accepts write one named profile and repeating respects the current mem
   assert.equal(await profile(), null)
 })
 
-test('a returning person keeps profile details and joins without previous assignments', async t => {
-  const { members, send, accept, profile, id, person, change, ws } = await setup(t)
+test('a returning person starts with a fresh profile and the new joining date', async t => {
+  const { clock, members, send, accept, profile, id, person, change, ws } = await setup(t)
   await members.allowSeveral()
   assert.equal((await accept(await send('Admin'))).status, 200)
   const places = ['teams', 'projects']
-  const writes = await ws.mutate(id, 'browser', [
-    { mutationId: 'details', collection: 'people', id: person, op: 'patch', data: { title: 'Designer', color: '#123456', teams: ['one'] } },
+  const old = {
+    id: person, name: 'Alex Smith', first: 'Alex', initials: 'AS', color: '#123456', email: 'alex@example.test',
+    title: 'Designer', role: 'Admin', teams: ['one'], online: true, lastSeen: 'Online', localTime: '09:00',
+    joined: '2024-02-01', username: 'alex', picture: 'previous',
+  }
+  const writes = await ws.mutate<string>(id, 'browser', [
+    { mutationId: 'details', collection: 'people', id: person, op: 'put', data: old },
     ...places.map(collection => ({ mutationId: collection, collection, id: 'one', op: 'put' as const, data: { members: [person], lead: person } })),
   ])
   assert.ok(writes.every(result => result.status === 'applied'))
+  assert.deepEqual((await profile())?.data, old)
   await change(null)
   assert.equal(await profile(), null)
-  assert.equal((await accept(await send(), 'Sam')).status, 200)
-  const data = (await profile())?.data
-  assert.deepEqual([data?.name, data?.role, data?.title, data?.color, data?.teams], ['Sam', 'Member', 'Designer', '#123456', []])
+  const invitation = await send()
+  clock.advance(86_400_000)
+  assert.equal((await accept(invitation, 'Sam Lee')).status, 200)
+  assert.deepEqual((await profile())?.data, {
+    id: person, name: 'Sam Lee', first: 'Sam', initials: 'SL', role: 'Member', teams: [], online: false,
+    lastSeen: '', localTime: '', title: '', color: '#647572', joined: clock.now().toISOString().slice(0, 10),
+  })
   for (const collection of places) assert.deepEqual((await ws.get(id, collection, 'one'))?.data, { members: [], lead: null })
 })
 
