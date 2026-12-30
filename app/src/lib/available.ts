@@ -48,11 +48,6 @@ export function available(feature: string, state?: Membership): boolean {
   return NEEDS_SERVER.has(feature) ? remoteMode() : !(feature in NO_SERVER) || !hidden(feature as Feature)
 }
 
-export function canSeeInvitations(state: Membership): boolean {
-  if (state.workspaceInvites === undefined) return available('invites')
-  return (state.workspace.role === 'Owner' || state.workspace.role === 'Admin') && (available('invites', state) || available('roles', state))
-}
-
 export const hiddenPath = (path: string): boolean => (Object.entries(NO_SERVER) as [Feature, readonly string[]][])
   .some(([feature, paths]) => hidden(feature) && paths.some(p => path === p || path.startsWith(p + '/') || path.startsWith(p + '?')))
 

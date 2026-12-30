@@ -1,3 +1,5 @@
+import { InvitePeople, PendingInvitations } from './Invitations.tsx'
+import { canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import type { Invite as InviteRecord, InviteRole, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
@@ -6,7 +8,7 @@ import { pageLink } from '../../lib/pageLink.ts'
 import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { canInvite, availableTeam } from '../../lib/teamState.ts'
-import { available, canSeeInvitations } from '../../lib/available.ts'
+import { available } from '../../lib/available.ts'
 import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
@@ -74,6 +76,7 @@ const personPath = (item: MemberRow) => item.pending ? '/invitation/' + item.id 
 export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTable, tableProps = {} }: MemberTableOptions = {}) {
   const allowInvites = useStore(canInvite)
   const showPending = useStore(canSeeInvitations)
+  const server = useStore(s => s.workspaceInvites !== undefined)
   const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const people = useStore(s => s.people)
   const agent = useStore(s => s.agent)
@@ -100,7 +103,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
       .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t) || (p.username || '').includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - Number(y) : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
   }, [people, teamsOf, t, sort, role, joinedOf])
-  const pending = useMemo((): (InviteRecord & { joined?: string })[] => !showPending ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role, showPending])
+  const pending = useMemo((): (InviteRecord & { joined?: string })[] => server || !showPending ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role, showPending, server])
   const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
   const agentTeamCount = available('agentAccess') ? agentTeams.filter(id => live.some(x => x.id === id)).length : live.length
 
@@ -165,16 +168,17 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     <Button onClick={exportCsv}>Export CSV</Button>
     {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
   </>
-  const table = sections.some(s => s.rows.length) ? (
+  const pendingList = server && showPending && role !== 'Agent' && <PendingInvitations search={t} role={role} />
+  const active = sections.some(s => s.rows.length) ? (
     <Table stackOnNarrow label="Members" {...tableProps} className={'mem-table ' + (tableProps.className || '')} columns={columns}
       groups={sections} sort={sort} onSort={setSort} rowActions={rowActions} onRowClick={item => navigate(linkOf(item))} />
-  ) : role === 'Pending' && !t ? (
+  ) : pendingList ? null : role === 'Pending' && !t ? (
     <EmptyState title="No pending invitations" text="People you invite show up here until they accept." />
   ) : (
     <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}
       action={<Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>} />
   )
-  return { tools, buttons, table }
+  return { tools, buttons, table: <>{active}{pendingList}</> }
 }
 
 export function Members({ query = {} }: { query?: { invite?: string } }) {
@@ -336,6 +340,14 @@ export function Person({ params }: { params: { id: string } }) {
   )
 }
 
+function InviteWarning() {
+  return (
+          <p className="oinvite-sees">
+            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
+          </p>
+  )
+}
+
 function Invite({ close, teamId }: { close: () => void; teamId?: string | undefined }) {
   const focus = useAutoFocus<HTMLInputElement>()
   const teams = useStore(s => s.teams).filter(availableTeam)
@@ -413,9 +425,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
         })}
 
         {saysWhatTheySee({ people, me, role }) && (
-          <p className="oinvite-sees">
-            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
-          </p>
+          <InviteWarning />
         )}
         {role !== 'Guest' && <>
         <div className="olabel" style={{ marginTop: 24, marginBottom: 14 }}>Teams</div>
@@ -443,7 +453,8 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
 }
 export function openInvite(teamId?: string): ReturnType<typeof toast> {
   if (!canInvite(getState())) return toast('Ask an admin to invite members')
-  openDialog(c => <Invite close={c} teamId={teamId} />)
+  if (getState().workspaceInvites !== undefined) openDialog(c => <InvitePeople close={c} warning={<InviteWarning />} />)
+  else openDialog(c => <Invite close={c} teamId={teamId} />)
   return undefined
 }
 
@@ -461,8 +472,10 @@ function InviteMenu({ inv }: { inv: InviteRecord }) {
 
 export function Invitation({ params }: { params: { id: string } }) {
   const shown = useStore(canSeeInvitations)
+  const server = useStore(s => s.workspaceInvites !== undefined)
   useEffect(() => { if (!shown) navigate('/', { replace: true }) }, [shown])
   if (!shown) return null
+  if (server) return <PendingInvitations id={params.id} />
   return <DemoInvitation id={params.id} />
 }
 
