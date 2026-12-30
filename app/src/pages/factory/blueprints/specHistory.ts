@@ -109,8 +109,11 @@ function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVer
   const at = time(version.at)
   if (version.reason === 'before') return `${version.textBy ? `${authorWords(version.textBy, person)}. ` : ''}Kept before the change, ${at}`
   const by = actorOf(version, person)
-  if (version.reason === 'suggestion' && version.agent) return `Suggested by ${by}, accepted, ${at}`
-  if (version.reason === 'suggestion') return by && version.by !== 'legan' ? `Accepted by ${by}, ${at}` : `Accepted, ${at}`
+  if (version.reason === 'suggestion') {
+    const accepter = version.acceptedBy ? person(version.acceptedBy) ?? 'someone who left' : !version.agent && version.by !== 'legan' && by
+    const how = [version.agent && `suggested by ${by}`, accepter ? `accepted by ${accepter}` : 'accepted'].filter(Boolean).join(', ')
+    return `${how.charAt(0).toUpperCase()}${how.slice(1)}, ${at}`
+  }
   if (version.reason === 'restore') {
     const from = version.restoredFrom
     const source = from && ('version' in from ? versions.get(from.version) : revisions.find(r => r.n === from.revision))

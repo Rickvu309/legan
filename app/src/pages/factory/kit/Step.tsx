@@ -1,6 +1,6 @@
 import type { AgentStep } from '../../../../../shared/index.ts'
 import { ActivityItem } from '../../../design-system/index.ts'
-import { AGENT_ICON, AgentMark, Byline } from '../../../lib/byline/byline.tsx'
+import { AGENT_ICON, AgentMark, byline } from '../../../lib/byline/byline.tsx'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from './clock.ts'
@@ -13,7 +13,7 @@ export function useNameOf(): (id: string) => string {
 }
 
 export function StepName({ step: { by, agent } }: { step: AgentStep }) {
-  return <Byline person={useNameOf()(by)} agent={agent} />
+  return <span className="fac-step-name">{byline(useNameOf()(by), agent)}</span>
 }
 
 export const StepLine = ({ does, step }: { does: string; step: AgentStep }) => <p className="fac-step"><AgentMark size={14} /><span>{does} <StepName step={step} /></span></p>

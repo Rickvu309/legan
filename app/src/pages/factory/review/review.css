@@ -176,6 +176,8 @@
 .fac-rv-gaps span { min-width: 0; overflow-wrap: anywhere; }
 .fac-rv-decided-head, .fac-rv-follow-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); line-height: 20px; }
 .fac-rv-follow-head .ico { flex: none; color: var(--muted); }
+.fac-rv-decided-head > .fac-mark { align-self: flex-start; margin-top: var(--space-0-5); }
+.fac-rv-decided-head > .fac-mark + b { max-width: calc(100% - var(--space-4) - var(--space-2)); }
 .fac-rv-decided-head .btn { margin-inline-start: auto; }
 .fac-rv-unproved h3 { margin-bottom: var(--space-1); font: var(--type-caption); color: var(--caption); }
 
