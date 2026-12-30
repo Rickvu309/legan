@@ -52,13 +52,22 @@ let live
 let down
 let calls
 let lines
-const real = { fetch: globalThis.fetch, log: console.log, warn: console.warn }
+let late
+const real = { fetch: globalThis.fetch, timeout: AbortSignal.timeout, log: console.log, warn: console.warn }
+const waits = new WeakMap()
+const givesUp = signal => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
 
 beforeEach(() => {
   live = new Map([['site-token', SITE], ['task-token', TASK]])
   down = null
+  late = {}
   calls = []
   lines = []
+  AbortSignal.timeout = ms => {
+    const signal = real.timeout.call(AbortSignal, 1)
+    waits.set(signal, ms)
+    return signal
+  }
   console.log = line => lines.push(String(line))
   console.warn = line => lines.push(String(line))
   globalThis.fetch = async (target, init) => {
@@ -66,7 +75,8 @@ beforeEach(() => {
     const headers = new Headers(init.headers)
     calls.push({ path: url.pathname, method: init.method ?? 'GET', headers, body: init.body })
     if (down === 'refused') throw new TypeError('fetch failed')
-    if (down === 'slow') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
+    if (down === 'slow') return givesUp(init.signal)
+    if (late[url.pathname]?.shift() > waits.get(init.signal)) return givesUp(init.signal)
     if (down === 'old') return new Response(null, { status: 204 })
     if (down === 'split') return new Response(null, { status: 204, headers: [['set-cookie', NOBODY], ['set-cookie', markAt(SERVER_TIME)], ['set-cookie', CLEARED], ['set-cookie', 'other=1']] })
     if (down === 'page') return new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })
@@ -89,6 +99,7 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = real.fetch
+  AbortSignal.timeout = real.timeout
   console.log = real.log
   console.warn = real.warn
   STAYS_ON_SITE.clear()
@@ -1297,6 +1308,36 @@ test('split: a hand-over step without an answer from the backend shows the sign-
     down = 503
     assert.equal((await ask(own + BEGIN + '?next=%2F%2Fevil.example', { env: settings('split') })).headers.get('location'), own + '/login?here')
     assert.equal((await ask(own + BEGIN, { env: settings('split', { BACKEND_ORIGIN: '' }) })).headers.get('location'), own + '/login?here')
+  }
+})
+
+test('split: a hand-over step has five seconds, and only the step that makes a new one-time value is asked a second time', async () => {
+  const page = '/acme/inbox'
+  const login = `${TASK}/login?here&next=${encodeURIComponent(page)}`
+  for (const [step, own, first, second, asked, goesOn] of [
+    ['begin', TASK, 4900, 0, 1, true], ['issue', SITE, 4900, 0, 1, true], ['finish', TASK, 4900, 0, 1, true],
+    ['begin', TASK, 5100, 0, 1, false], ['issue', SITE, 5100, 0, 2, true], ['issue', SITE, 5100, 5100, 2, false], ['finish', TASK, 5100, 0, 1, false],
+  ]) {
+    const path = '/api/auth/handover/' + step
+    const label = `${step}, ${first} ms, then ${second} ms`
+    calls = []
+    late = { [path]: [first, second] }
+    const res = await ask(`${own}${path}?app=task&challenge=x&token=x&next=${encodeURIComponent(page)}`, { cookie: 'site-token', env: settings('split') })
+    assert.deepEqual(calls.map(call => call.path), Array(asked).fill(path), label)
+    if (goesOn) assert.equal(await res.text(), 'api', label)
+    else assert.deepEqual([res.status, res.headers.get('location')], [302, own === TASK ? login : `${SITE}/login?here&next=${encodeURIComponent(page)}`], label)
+  }
+  calls = []
+  late = { '/api/auth/handover/issue': [5100, 0] }
+  await ask(SITE + '/api/auth/handover/issue', { method: 'HEAD', env: settings('split') })
+  assert.equal(calls.length, 1)
+})
+
+test('split: who is signed in is asked for one and a half seconds, not longer', async () => {
+  for (const [ms, path] of [[1400, '/acme/inbox'], [1600, `${BEGIN}?next=${encodeURIComponent('/acme/inbox')}`]]) {
+    late = { '/api/auth/session': [ms] }
+    const res = await ask(TASK + loginFor('/acme/inbox'), { cookie: 'task-token', env: settings('split') })
+    assert.equal(res.headers.get('location'), `${TASK}${path}#`, `${ms} ms`)
   }
 })
 
