@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import type { Project } from '../../../../shared/index.ts'
+import { anyAgent } from '../agent/computer.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
 import type { TabLocks } from './tabs.ts'
 
@@ -1234,6 +1235,25 @@ test('text from before a reload that is still not saved is asked about, also whe
     void signOut('stay')
     assert.equal(await done, false)
   })
+})
+
+test('the agents an account may use go with its session, keep only known ones, and never reach the next account', async () => {
+  fresh()
+  const server = backend()
+  const open = async (id: string, more: object) => {
+    const result = await startRemote({ EventSource: server.EventSource, leave: () => {}, fetch: async (url, init) => url.endsWith('/auth/session')
+      ? response(id ? 200 : 401, { account: { id, email: 'linh@example.com' }, workspace: LINH, ...more })
+      : server.fetch(url, init) })
+    if (result.state === 'signed-in') result.client.stop()
+    return getState().session.openAgents
+  }
+  assert.deepEqual(await open('acct_1', { openAgents: ['claude', 'codex', 'grok', 'quill'] }), ['claude', 'codex', 'grok'])
+  assert.equal(anyAgent(), 'Claude Code or Codex, or Grok Build on Linux')
+  assert.equal(await open('acct_2', {}), undefined)
+  assert.equal(anyAgent(), 'Claude Code or Codex')
+  for (const openAgents of [null, 'grok', { grok: true }, ['grok', 1]]) assert.equal(await open('acct_1', { openAgents }), undefined, JSON.stringify(openAgents))
+  assert.ok(await open('acct_1', { openAgents: ['grok'] }))
+  assert.equal(await open('', {}), undefined)
 })
 
 test('the page signs out with its opening sign-in and leaves with its login ended', async () => {

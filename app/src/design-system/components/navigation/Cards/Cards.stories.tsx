@@ -8,7 +8,7 @@ const FIRST = { title: 'Quickstart', href: '#/get-started/quickstart', icon: 'bo
 
 const CARDS = [
   FIRST,
-  { title: 'Connect your computer', href: '#/get-started/connect-your-computer', icon: 'computer', text: 'Run Claude Code or Codex on your own machine.' },
+  { title: 'Connect your computer', href: '#/get-started/connect-your-computer', icon: 'computer', text: 'Run Claude Code, Codex or Grok Build on your own machine.' },
   { title: 'Work', href: '#/product/work', icon: 'issues', text: 'Every request you send, in one list.' },
   { title: 'Email', href: '#/channels/email', icon: 'mail', text: 'Send work to Legan from your inbox.' },
 ]

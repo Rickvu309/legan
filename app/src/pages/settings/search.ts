@@ -1,4 +1,7 @@
+import type { AgentId } from '../../../../shared/index.ts'
+import { AGENTS, AGENT_IDS, mayPick } from '../../lib/agent/computer.ts'
 import { available } from '../../lib/available.ts'
+import { getState } from '../../lib/store.ts'
 
 type Need = 'usage' | 'agentAccess' | 'reviews' | 'billing' | 'integrations' | 'localSettings' | 'localWorkspace'
 type Searchable = { words: string; only?: Partial<Record<Need, string>>; rows?: readonly (string | readonly [string, Need | 'builds'])[] }
@@ -28,7 +31,7 @@ const PAGES: Partial<Record<string, Searchable>> = {
   },
   router: {
     words: 'local agents accounts claude code codex worker runner model sandbox device computers this computer add remove',
-    rows: ['Accounts', 'What goes where', 'What happened', 'Add computer', 'Remove computer', 'Default agent', 'Claude Code', 'Codex', 'Model', 'Read and write files', 'Search the web', ['Run commands for work orders', 'builds'], 'Run commands for documents and chats', ['Change your own working folder', 'builds'], 'Take new work', 'Default computer', ['Repositories', 'builds'], ['Use its accounts from your other computers', 'builds']],
+    rows: ['Accounts', 'What goes where', 'What happened', 'Add computer', 'Remove computer', 'Default agent', ...AGENT_IDS.map(id => AGENTS[id].label), 'Model', 'Read and write files', 'Search the web', ['Run commands for work orders', 'builds'], 'Run commands for documents and chats', ['Change your own working folder', 'builds'], 'Take new work', 'Default computer', ['Repositories', 'builds'], ['Use its accounts from your other computers', 'builds']],
   },
   labels: {
     words: 'issue labels tags colors groups',
@@ -115,11 +118,18 @@ const PAGES: Partial<Record<string, Searchable>> = {
   },
 }
 
+function unnamedAgents(): ReadonlySet<string> {
+  const { computers = [], session } = getState() ?? {}
+  const named = (id: AgentId) => mayPick(id, 'documents') || !!session?.openAgents?.includes(id) || computers.some(one => AGENTS[id].on(one).reported)
+  return new Set(AGENT_IDS.filter(id => !named(id)).map(id => AGENTS[id].label))
+}
+
 export function searchHits({ id, label, words = '' }: { id: string; label: string; words?: string | undefined }, finds: (text: string) => boolean, builds: boolean, has: (need: Need) => boolean = available): string[] | null {
   const page = PAGES[id]
+  const unnamed = unnamedAgents()
   const hits = (page?.rows ?? []).flatMap(row => {
     const [name, need] = typeof row === 'string' ? [row] : row
-    return (!need || (need === 'builds' ? builds : has(need))) && finds(name) ? [name] : []
+    return (!need || (need === 'builds' ? builds : has(need))) && !unnamed.has(name) && finds(name) ? [name] : []
   })
   const only = Object.entries(page?.only ?? {}).flatMap(([need, more]) => (has(need as Need) ? [more] : []))
   return hits.length || finds([label, words, page?.words, ...only].filter(Boolean).join(' ')) ? hits : null

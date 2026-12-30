@@ -35,7 +35,7 @@ function needOf(open: readonly Computer[], usable: readonly AgentAccount[], acco
   const on = (state: AgentAccount['state']) => accounts.filter(account => account.state === state && open.some(computer => computer.id === account.machine))
   const [off] = on('disconnected')
   if (off) return { title: `${AGENTS[off.agent].label} is disconnected`, text: `Connect ${AGENTS[off.agent].label} to let it take new work.` }
-  if (usable.some(({ agent, machine }) => problemOf(open.find(({ id }) => id === machine), agent) !== 'unchecked')) return { title: 'Your AI needs a fix', text: `Open a computer’s page to see what stops ${anyAgent()} there.` }
+  if (usable.some(({ agent, machine }) => problemOf(open.find(({ id }) => id === machine), agent) !== 'unchecked')) return { title: 'Your AI needs a fix', text: `Open a computer’s page to see what stops ${anyAgent({ ability: 'documents', computers: open })} there.` }
   const key = on('expired').find(account => !PEOPLE.has(account.method))
   if (key) return { title: `Replace a key for ${AGENTS[key.agent].label}`, text: `The key or token on ${open.find(computer => computer.id === key.machine)!.name} has expired. Replace it there.` }
   const ended = [...on('signed_out'), ...on('expired')].some(({ agent, machine }) => problemOf(open.find(({ id }) => id === machine), agent) !== 'unchecked')
@@ -46,7 +46,7 @@ function needOf(open: readonly Computer[], usable: readonly AgentAccount[], acco
     title: open.length === 1 ? `Legan on ${open[0]!.name} is out of date` : 'Legan is out of date on your computers',
     text: howTheyUpdate(open),
   }
-  return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: `Sign in to ${anyAgent()} to start work.` }
+  return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: `Sign in to ${anyAgent({ ability: 'documents', computers: signs })} to start work.` }
 }
 
 export function headlineOf(computers: readonly Computer[], every: readonly AgentAccount[], running: number, list: readonly Account[]): Headline {

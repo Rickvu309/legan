@@ -75,6 +75,37 @@ test('Router asks for a Grok Build sign-in only when a computer supports it', ()
   assert.equal(says([], [mac, linux])[1], 'Sign in to Claude Code, Codex or Grok Build to start work.')
 })
 
+test('a sentence about some computers names Grok Build only when one of those runs Linux', () => {
+  const problem = (computer: Computer, state: string): Computer => ({ ...computer, agents: computer.agents.map(agent => ({ ...agent, problem: state })) })
+  const mac = LAPTOP
+  const linux: Computer = { ...HOME, os: 'Debian', agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, problem: 'signed_out' }, ...LAPTOP.agents] }
+  const paused = { ...linux, pausedAt: '2026-12-24T03:00:00.000Z' }
+  update({ computers: [mac, paused] })
+  assert.deepEqual(says([], [mac, paused]), SIGN_IN)
+  assert.deepEqual(says([], [mac, { ...linux, status: 'offline' }]), SIGN_IN)
+  assert.equal(says([], [problem(mac, 'outdated'), paused], [CLAUDE])[1], 'Open a computer’s page to see what stops Claude Code or Codex there.')
+  assert.equal(says([], [mac, linux])[1], 'Sign in to Claude Code, Codex or Grok Build to start work.')
+  assert.equal(says([], [mac, problem(linux, 'outdated')], [{ ...CLAUDE, machine: 'home' }])[1], 'Open a computer’s page to see what stops Claude Code, Codex or Grok Build there.')
+})
+
+test('Home names Grok Build to an account that may use it before any computer has it, with its Linux limit', () => {
+  const bare = (os: string): Computer => ({ ...LAPTOP, os })
+  const text = (...computers: Computer[]) => {
+    update({ computers })
+    return says([], computers)[1]
+  }
+  const first = 'Legan runs your work on a computer where you’ve signed in to Claude Code or Codex'
+  assert.deepEqual([text(), text(bare('Debian'))], [`${first}.`, SIGN_IN[1]])
+  update(s => ({ session: { ...s.session, openAgents: ['claude', 'codex', 'grok'] } }))
+  try {
+    assert.equal(text(), `${first}, or Grok Build on Linux.`)
+    assert.equal(text(bare('Debian')), 'Sign in to Claude Code, Codex or Grok Build to start work.')
+    assert.equal(text(bare('macOS')), SIGN_IN[1])
+  } finally {
+    update(s => ({ session: { ...s.session, openAgents: ['claude', 'codex'] } }))
+  }
+})
+
 const CHECKING: Computer = { ...LAPTOP, id: 'desk', name: 'Desk', os: 'Ubuntu 24.04', agents: [{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'unchecked' }] }
 const GROK: AgentAccount = { ...CLAUDE, id: 'g', machine: 'desk', agent: 'grok', method: 'grok.com' }
 const LOOKS_AGAIN = ['Grok Build isn’t checked yet', 'Legan checks the sign-in on Desk by itself.']

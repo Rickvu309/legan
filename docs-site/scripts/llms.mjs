@@ -11,7 +11,7 @@ import { markdownHref as markdownPath } from './seo.mjs'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const kitFile = join(root, 'src/mdx/markdown.mjs')
 
-export const SUMMARY = 'Legan is a private AI agent for professionals: send work in the app, by email or by Telegram, Claude Code or Codex runs it on your own computer, and you review the documents and decks it drafts.'
+export const SUMMARY = 'Legan is a private AI agent for professionals: send work in the app, by email or by Telegram, your own AI does it on your own computer, and you review the documents and decks it drafts. Legan works with Claude Code, Codex and, on Linux, Grok Build. Some work, such as email, needs Claude Code.'
 
 export { markdownPath }
 
