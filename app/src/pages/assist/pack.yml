@@ -26,5 +26,6 @@ dependencies:
   - app/src/lib/waiting
   - app/src/shell
   - app/src/pages/settings
+  - app/src/pages/web-access
   - app/src/pages/workspace/documents
 max_public_names: 6

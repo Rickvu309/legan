@@ -24,7 +24,7 @@ import { projectSource, readSourceKinds, rowsNamed, rowsThen, sourceId, type Sou
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { agentWrites, type AgentWrites } from './agent/index.ts'
-import { wordsSaid, type Agent } from './agent/signing.ts'
+import { AGENT_WORDS, wordsSaid, type Agent } from './agent/signing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, readsOutside, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError }
@@ -110,7 +110,7 @@ export type WorkspaceHandle = {
   replayKey(reader: Reader, id: string): string
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
-  allowedWeb(reader: Reader, web: unknown): boolean
+  allowedWeb(reader: Reader, web: unknown, carried?: readonly { id: string; outside?: unknown; agentWords?: unknown }[]): boolean
   storedPerson(reader: Reader): string
   documentWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<DocAccessRole | null>
   mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx; page?: PageAgents; agent?: Agent }): Promise<MutationResult[]>
@@ -177,13 +177,13 @@ export const workspace: Module<WorkspaceHandle> = {
     platform.shutdown.addEventListener('abort', historyMemoryFor(platform.db).close, { once: true })
     const signedIn = use(identity)
     const rules = new Map<string, Policy>([
-      [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside }, words: ({ title, description }) => ({ title, description }) }],
+      [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web', AGENT_WORDS], undeletedFields: ['web', AGENT_WORDS], marks: { outside: isOutside }, words: ({ title, description }) => ({ title, description }) }],
       [ACTIVITY_COLLECTION, { owner: 'workspace', reads: readsFor(ACTIVITY_COLLECTION), marks: { outside: isOutside }, words: wordsSaid, signs: 'text' }],
       [INBOX_COLLECTION, { owner: 'workspace', reads: readsFor(INBOX_COLLECTION), signs: 'line' }],
       ['auditLog', { owner: 'workspace', reads: readsFor('auditLog'), signs: 'event' }],
       ['people', { owner: 'workspace', reads: readsFor('people') }],
       ['teams', { owner: 'workspace', reads: readsFor('teams') }],
-      ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', marks: { outside: ({ outside }) => outside === true }, listMarks: { files: { outside: file => file['outside'] === true } }, words: ({ name, summary, description, descriptionBody }) => ({ name, summary, description, descriptionBody }) }],
+      ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', serverOwnedFields: [AGENT_WORDS], undeletedFields: [AGENT_WORDS], marks: { outside: ({ outside }) => outside === true }, listMarks: { files: { outside: file => file['outside'] === true } }, words: ({ name, summary, description, descriptionBody }) => ({ name, summary, description, descriptionBody }) }],
     ])
     let noticeSources: Parameters<typeof gateIn>[3]
     const sourcesFor: typeof activitySources = async (tx, scope, batch) => {

@@ -16,7 +16,7 @@ export type IssueSource = MessageSource & { message: string; at: string }
 
 export type IssueDeclined = { reason?: string }
 
-export type IssueWeb = { by: string; at: string }
+export type WebAnswer = { by: string; at: string; covers?: string[] }
 
 export type Issue = {
   id: string
@@ -51,7 +51,8 @@ export type Issue = {
   declined?: IssueDeclined
   source?: IssueSource
   outside?: boolean
-  web?: IssueWeb | null
+  web?: WebAnswer | null
+  agentWords?: string
   document?: string
 }
 

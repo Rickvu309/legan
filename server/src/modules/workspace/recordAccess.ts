@@ -1,5 +1,7 @@
 import type { roleOf } from './access.ts'
+import type { WebAnswer } from '../../../../shared/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
+import { webStands, type Carried } from './webRule.ts'
 
 type Places = Parameters<typeof roleOf>[2]
 type Subject = { reader: Reader; places: Places }
@@ -24,8 +26,8 @@ export function storedPerson(workspace: Reader['workspace'], person: Reader['per
   return person === workspace ? STORED_OWNER : person
 }
 
-export function allowedWeb(reader: Reader, web: unknown): boolean {
-  return !!web && typeof web === 'object' && 'by' in web && personIn(reader.workspace, web.by) === reader.person
+export function allowedWeb(reader: Reader, web: unknown, carried: readonly Carried[] = []): boolean {
+  return !!web && typeof web === 'object' && 'by' in web && personIn(reader.workspace, web.by) === reader.person && webStands(web as WebAnswer, carried)
 }
 
 export function withOwnWeb<T extends Data>(reader: Reader, data: T): T {

@@ -29,3 +29,16 @@ export async function holdOutside(q: Queryable, accountId: AccountId, sessionIds
   for (const { id } of rows) asked.delete(id)
   return asked
 }
+
+export async function carriedIn(q: Queryable, accountId: AccountId, sessionId: string): Promise<{ ids: string[]; files: string[] }> {
+  const { rows } = await q.query<{ ids: string[]; files: string[] }>(
+    `select array(select document_id union select project_id union select unnest(given) union select jsonb_array_elements_text(sources)
+         union select input ->> 'document' from jsonb_array_elements(inputs) input union select place ->> 'document' from jsonb_array_elements(quote) place) as ids,
+       array(select input ->> 'fileId' from jsonb_array_elements(inputs) input
+         union select place ->> 'run' from jsonb_array_elements(quote) place where place ->> 'carried' = 'true') as files
+     from runs_runs where account_id = $1 and session_id = $2 and turn is null`,
+    [accountId, sessionId],
+  )
+  const once = (kind: 'ids' | 'files') => [...new Set(rows.flatMap(row => row[kind]).filter(Boolean))]
+  return { ids: once('ids'), files: once('files') }
+}

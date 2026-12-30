@@ -122,7 +122,8 @@ test('the answer about an earlier computer names it and goes to the new one', as
 test('the answer about the web for a document names the version the person saw', async () => {
   const { calls, fetch } = recorder(() => json(200, {}))
   assert.equal(await createApi({ fetch }).documents.allowWeb('doc 1', true, 4), undefined)
-  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [['POST', '/api/documents/doc%201/web']])
+  assert.equal(await createApi({ fetch }).runs.allowWeb('chat 1', true), undefined)
+  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [['POST', '/api/documents/doc%201/web'], ['POST', '/api/runs/chats/chat%201/web']])
   const sent = calls.map(({ body }) => body as { requestId: string })
   assert.match(sent[0]?.requestId ?? '', /^web-/)
   assert.deepEqual(sent, [{ requestId: sent[0]?.requestId, allowed: true, seen: 4 }])
