@@ -18,7 +18,7 @@ input, textarea { outline: none; border: 0; background: none; }
 [data-look="factory"][data-focus=key] :is(.checkbox[aria-checked=true], .dpick-day.is-selected, .btn.primary):focus-visible { --focus-outline: 2px solid var(--on-accent); }
 [data-look="factory"][data-focus=key] .btn.danger:focus-visible { --focus-outline: 2px solid var(--on-fill); }
 [data-look="factory"][data-focus=key] :is(.toggle, a[href], .crumb-label, .btn.ghost):focus-visible { --focus-offset: 1px; }
-[data-look="factory"][data-focus=key] :is(.row > .title, .tree-row):focus-visible { --focus-outline: none; }
+[data-look="factory"][data-focus=key] :is(.row .title, .tree-row):focus-visible { --focus-outline: none; }
 ::selection { background: var(--selection-bg); }
 .ico { display: inline-flex; flex: none; align-items: center; justify-content: center; }
 .ico svg { display: block; overflow: visible; }
