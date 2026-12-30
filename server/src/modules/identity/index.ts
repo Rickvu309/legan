@@ -84,6 +84,7 @@ async function readerFor(q: Queryable, person: AccountId, claim: ReturnType<type
 }
 
 export type IdentityHandle = {
+  isShared(tx: Tx, accountId: AccountId): Promise<boolean>
   requireAccount(c: Context<Env>): Promise<AccountId>
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
@@ -699,6 +700,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
+    async isShared(tx, accountId) {
+      return !(await tx.query('select 1 from identity_accounts a left join identity_workspaces w on w.account_id = a.id where a.id = $1 and w.shared_at is null', [accountId])).rowCount
+    },
     requireReader,
     async membershipIn(tx, { workspace, person }, options) {
       const { rows } = await tx.query<Membership>(
