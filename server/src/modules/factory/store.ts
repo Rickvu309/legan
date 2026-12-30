@@ -132,10 +132,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
           if (seen) touching.set(tx, seen)
           const response = whole(await make(tx))
           answer = { response, touched: seen ? [...seen.values()] : null }
-          await tx.query('insert into factory_requests (account_id, key, response, created_at, touched) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response), clock.now(), answer.touched && JSON.stringify(answer.touched)])
+          await tx.query('insert into factory_requests (account_id, key, response, created_at, touched) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response), clock.now(), null])
         }
-        await store.letIn(tx, actor)
-        await actor.done?.(tx, answer.touched)
+        await actor.done?.(tx, answer.touched).catch(() => {})
         return answer.response
       })
     },
