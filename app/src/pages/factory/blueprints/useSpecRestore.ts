@@ -53,6 +53,7 @@ export function useSpecRestore(record: Spec, close: () => void, refresh: () => v
   const run = async (place: RestorePlace, text: DocContent) => {
     const signal = life.current?.signal
     const key = keyOf(place)
+    const row = key.split(':')[0]!
     if (!signal || signal.aborted || working.current || record.archivedAt || conflict === seen || stale === key) return
     working.current = true
     setBusy(true)
@@ -65,14 +66,14 @@ export function useSpecRestore(record: Spec, close: () => void, refresh: () => v
         setProblem('Restore this record first.')
         return
       }
-      let input = pending.current.get(key)
+      let input = pending.current.get(row)
       if (!input) {
         if (!current || markOf(current) !== seen) {
           setProblem(CHANGED)
           return
         }
         input = { ...place, requestId: newRequestId(), mark: seen }
-        pending.current.set(key, input)
+        pending.current.set(row, input)
       }
       const { status, version } = await factoryApi().restoreSpec(id, input)
       if (signal.aborted) return
@@ -88,7 +89,7 @@ export function useSpecRestore(record: Spec, close: () => void, refresh: () => v
       if (error instanceof NotSent || error instanceof ApiError && error.code === 'not_saved') {
         setProblem(SAVING)
       } else if (error instanceof ApiError && error.status === 409) {
-        pending.current.delete(key)
+        pending.current.delete(row)
         if (error.code === 'spec_changed' && error.message === VERSION_CHANGED) {
           setStale(key)
           setProblem(error.message)
@@ -98,7 +99,7 @@ export function useSpecRestore(record: Spec, close: () => void, refresh: () => v
           setProblem(CHANGED)
         } else setProblem(error.message)
       } else if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) {
-        pending.current.delete(key)
+        pending.current.delete(row)
         setProblem(error.message)
       } else setProblem('No answer from Legan. Try again.')
     } finally {
@@ -106,5 +107,5 @@ export function useSpecRestore(record: Spec, close: () => void, refresh: () => v
       if (!signal.aborted) setBusy(false)
     }
   }
-  return { busy, problem, blocked: (place: RestorePlace) => conflict === seen || stale === keyOf(place), matching: (place: RestorePlace) => pending.current.has(keyOf(place)), run, dismiss }
+  return { busy, problem, blocked: (place: RestorePlace) => conflict === seen || stale === keyOf(place), matching: (place: RestorePlace) => pending.current.has(keyOf(place).split(':')[0]!), run, dismiss }
 }

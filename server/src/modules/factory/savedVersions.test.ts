@@ -95,7 +95,8 @@ test('approval, suggestion and restore start new groups while preserving the pre
   assert.equal((await t.decide('accept', [{ suggestion: suggestion.id }])).body.results[0]?.outcome, 'accepted')
   await t.type({ title: 'After suggestion' })
   const path = `/factory/specs/${t.requirementId}/restore`
-  const restored = await t.call(person, 'POST', path, { requestId: 'restore-group', mark: markOf(await t.readRequirement()), version: 1 })
+  const kept = (await t.call<{ version: SpecVersionContent }>(person, 'GET', `/factory/versions/${t.requirementId}/1`)).body.version
+  const restored = await t.call(person, 'POST', path, { requestId: 'restore-group', mark: markOf(await t.readRequirement()), version: 1, versionMark: kept.mark })
   assert.equal(restored.status, 200)
   await t.type({ title: 'After restore' })
   assert.deepEqual((await list(t.requirementId)).map(row => [row.reason, row.title]), [
@@ -115,7 +116,8 @@ test('the earlier text keeps its reason when a revision hides the following save
   assert.equal((await t.approve(who, draft.id)).status, 200)
   assert.deepEqual(await list(), [[1, 'Earlier text', 'before']])
 
-  const restored = await t.call(who, 'POST', `/factory/specs/${draft.id}/restore`, { requestId: 'earlier', mark: markOf({ ...draft, title }), version: 1 })
+  const kept = (await t.call<{ version: SpecVersionContent }>(who, 'GET', `${path}/1`)).body.version
+  const restored = await t.call(who, 'POST', `/factory/specs/${draft.id}/restore`, { requestId: 'earlier', mark: markOf({ ...draft, title }), version: 1, versionMark: kept.mark })
   assert.equal(restored.status, 200)
   assert.equal((await t.approve(who, draft.id, 'approve-earlier')).status, 200)
   assert.deepEqual(await list(), [[3, 'Earlier text', 'restore']])

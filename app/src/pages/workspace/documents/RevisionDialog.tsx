@@ -68,25 +68,32 @@ type RevisionDialogProps = {
 }
 
 function useRevisions(load: Load, loadVersion: FactoryHistory['load'] | undefined, first: string | number | null, second: number | null) {
-  const cache = useRef(new Map<string | number, (RevisionContent & { mark?: string }) | 'failed'>())
-  const [loaded, setLoaded] = useState<ReadonlyMap<string | number, (RevisionContent & { mark?: string }) | 'failed'>>(cache.current)
+  const cache = useRef(new Map<string | number, RevisionContent | 'failed' | 'changed'>())
+  const [loaded, setLoaded] = useState<ReadonlyMap<string | number, RevisionContent | 'failed' | 'changed'>>(cache.current)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     for (const n of new Set([first, second])) {
       if (n === null || cache.current.has(n)) continue
-      const settle = (result: (RevisionContent & { mark?: string }) | 'failed') => {
+      const settle = (result: RevisionContent | 'failed' | 'changed') => {
         if (controller.signal.aborted) return
         cache.current = new Map(cache.current).set(n, result)
         setLoaded(cache.current)
       }
-      const promise = typeof n === 'number' ? load(n, controller.signal) : loadVersion!(Number(n.slice(1).split(':')[0]), controller.signal)
-      promise.then(settle, () => settle('failed'))
+      if (typeof n === 'number') load(n, controller.signal).then(settle, () => settle('failed'))
+      else {
+        const split = n.indexOf(':')
+        const mark = n.slice(split + 1)
+        loadVersion!(Number(n.slice(1, split)), controller.signal).then(
+          version => settle(mark && version.mark !== mark ? 'changed' : version),
+          () => settle('failed'),
+        )
+      }
     }
     return () => controller.abort()
   }, [first, second, load, loadVersion, attempt])
   const retry = () => {
-    cache.current = new Map([...cache.current].filter(([, result]) => result !== 'failed'))
+    cache.current = new Map([...cache.current].filter(([, result]) => result !== 'failed' && result !== 'changed'))
     setLoaded(cache.current)
     setAttempt(n => n + 1)
   }
@@ -127,7 +134,6 @@ function historyRows(revisions: RevisionEntry[], versions: FactoryHistory['versi
       autosave: isAutosave(v), ...('held' in v && typeof v.held === 'number' && { held: v.held }),
     })),
   ].toSorted(order)
-
 }
 
 export function RevisionDialog({ title, revisions, approved, now, nowName, load, initial, history, restore, onClose }: RevisionDialogProps) {
@@ -159,16 +165,16 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   const key = typeof past === 'string' ? `${past}:${version?.mark ?? ''}` : past
   const { loaded, retry } = useRevisions(load, history?.load, key, highlight ? base : null)
   const content = pick === 'now' ? now : key === null ? null : loaded.get(key)
-  const mismatch = !!(version && content && content !== 'failed' && content.mark !== version.mark)
+  const mismatch = content === 'changed'
   const earlier = highlight && base !== null ? loaded.get(base) : null
   const forNow = history?.forNow
-  const beforeNow = useMemo(() => forNow && base !== null && earlier && earlier !== 'failed'
+  const beforeNow = useMemo(() => forNow && base !== null && earlier && earlier !== 'failed' && earlier !== 'changed'
     ? forNow(base, earlier) : earlier, [forNow, base, earlier])
   const before = history && past !== null ? history.current : beforeNow
   const waiting = content === undefined || (content !== 'failed' && before === undefined)
-  const comparison = useMemo(() => content && content !== 'failed' && before !== undefined
-    ? compareRevisions(before === 'failed' ? null : before, content) : null, [content, before])
-  const plain = useMemo(() => content && content !== 'failed' ? compareRevisions(null, content) : null, [content])
+  const comparison = useMemo(() => content && content !== 'failed' && content !== 'changed' && before !== undefined
+    ? compareRevisions(before === 'failed' || before === 'changed' ? null : before, content) : null, [content, before])
+  const plain = useMemo(() => content && content !== 'failed' && content !== 'changed' ? compareRevisions(null, content) : null, [content])
 
   if (pick === undefined) {
     return (
@@ -186,7 +192,7 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   }
   const failure = content === 'failed' ? (typeof past === 'number' ? 'This revision didn’t load.' : 'This version didn’t load.')
     : content && before === 'failed' ? `Revision ${base} didn’t load, so changes aren’t highlighted.` : null
-  const target = past !== null && content && content !== 'failed' && !mismatch && (typeof past === 'number' || version)
+  const target = past !== null && content && content !== 'failed' && content !== 'changed' && (typeof past === 'number' || version)
     ? { past, content, mark: version?.mark } : null
   const name = nameOf(pick)
   const shortName = name[0]!.toLowerCase() + name.slice(1)
@@ -222,14 +228,14 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   )
 
   return (
-    <HistoryDialog className={history ? 'ws-vr ws-vr-spec' : 'ws-vr'} label={title} title={<b title={title}>{title}</b>} onClose={onClose} initialFocus={shown.length <= 5 ? chosen : pane}>
+    <HistoryDialog className={history ? 'ws-vr ws-vr-spec' : 'ws-vr'} label={title} title={<b title={title}>{title}</b>} onClose={onClose} initialFocus={!history || shown.length <= 5 ? chosen : pane}>
       <div className="ws-vh-body">
         <HistoryPane title={null} label={name} total={total} moved={compared && comparison ? movedAt([comparison.title, ...comparison.body, ...comparison.criteria]) : undefined} shown={`${pick} ${highlight} ${waiting}`} highlight={highlight} setHighlight={setHighlight} pane={pane}
           restore={press} head={<div className="ws-vh-top">{history
             ? <div className="ws-vh-says" aria-live="polite"><p id={saysId}>{says}{restore && target && ` ${restore.note(target.past)}`}</p>{problem && <p ref={alert} tabIndex={-1}>{problem}</p>}</div>
             : <p className="ws-vh-says" aria-live="polite">{says}</p>}</div>}>
           {at => <>
-            {mismatch && <Callout tone="warning" title="This version has changed."><Button kind="secondary" size="sm" onClick={history?.refresh}>Refresh history</Button></Callout>}
+            {mismatch && <Callout tone="pending" title="This version has changed."><Button kind="secondary" size="sm" onClick={() => { retry(); history?.refresh() }}>Refresh history</Button></Callout>}
             {failure && <Callout tone="error" role="alert" title={failure}><Button kind="secondary" size="sm" onClick={tryAgain}>Try again</Button></Callout>}
             {waiting && <Spinner key={pick} size="sm" delayed label={`Loading ${name.toLowerCase()}`} />}
             {!waiting && comparison && <RevisionText comparison={compared || !history ? comparison : plain!} highlight={compared} at={at} untitled={!!history} />}

@@ -150,7 +150,7 @@ find button Approve revision 2
 see Edited since revision 1
 shot b-blueprint-edited
 click button See changes
-find dialog ~Revisions of
+find dialog History for REQ-1
 see Items at or below their threshold are listed
 shot b-changes
 press Escape

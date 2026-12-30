@@ -145,7 +145,7 @@ const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: 
   ['POST /api/factory/feedback', '/factory/feedback', made, 200],
   ['POST /api/factory/attempts/:id/review', '/factory/attempts/none/review', { requestId: 'review-1', after: null, decision: 'accepted', changesShown: true }, 404],
   ['POST /api/factory/feedback/many', '/factory/feedback/many', { requestId: 'many-1', project: 'portal', items: [{ title: 'A reminder' }] }, 200],
-  ['POST /api/factory/specs/:id/restore', '/factory/specs/none/restore', { requestId: 'restore-1', mark: 'm', version: 1 }, 404],
+  ['POST /api/factory/specs/:id/restore', '/factory/specs/none/restore', { requestId: 'restore-1', mark: 'm', version: 1, versionMark: 'm' }, 404],
   ['POST /api/factory/suggestions/decide', '/factory/suggestions/decide', { requestId: 'decide-1', decision: 'accept', items: [{ suggestion: 'sug_none' }] }, 200],
   ['POST /api/bot/search', '/bot/search', { words: 'reminder' }, 200],
   ['POST /api/channels/app/messages', '/channels/app/messages', { id: 'message-1', text: 'Hello' }, 403],

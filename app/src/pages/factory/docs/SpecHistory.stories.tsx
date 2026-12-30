@@ -4,7 +4,7 @@ import { newRequestId } from '../../../lib/remote/index.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
-import { keepSpec, savedSpecs } from '../demoStore.ts'
+import { keepSpec, keepSpecChange, savedSpecs } from '../demoStore.ts'
 import { smallProject } from '../home/storyRecords.ts'
 import { editRecord, recordSaved } from '../kit/useEdits.ts'
 
@@ -112,6 +112,64 @@ export const EarlierAfterApproval: Story = {
 }
 export const EarlierAfterApprovalDark = dark(EarlierAfterApproval)
 
+export const HistoryPaneRows: Story = {
+  ...page(REQ, { setup }),
+  play: async () => {
+    await suggested()
+    editRecord('requirements', request().id, { title: 'Written after the suggestion' })
+    await recordSaved('requirements', request().id)
+    const history = await pane()
+    for (const name of [/^Legan’s suggestion/, /^Earlier text/, /^Autosaved/, /^Revision 1/]) {
+      await waitFor(() => expect(history.getByRole('button', { name })).toBeVisible())
+    }
+  },
+}
+
+export const AutosaveReplaced: Story = {
+  ...page(REQ, { setup }),
+  play: async () => {
+    const original = request()
+    const draft = { ...original, title: 'Shown autosave' }
+    const newer = { ...draft, title: 'Newer autosave' }
+    keepSpec(draft, 'saved')
+    const dialog = await read(screen, /^Autosaved/)
+    const name = /^Restore version, Autosaved/
+    const button = await dialog.findByRole('button', { name })
+    const changed = keepSpecChange(draft, newer, 'saved')
+    await expect(changed?.n).toBe(1)
+    await userEvent.click(button)
+    const message = 'This version changed since you opened it. Read it again, then restore.'
+    await waitFor(() => expect(dialog.getByText(message)).toHaveFocus())
+    await expect(request().title).toBe(original.title)
+    await waitFor(() => expect(dialog.getByRole('heading', { name: /Newer autosave/ })).toBeVisible())
+    await userEvent.click(await dialog.findByRole('button', { name }))
+    await screen.findByText('Version restored')
+    await expect(request().title).toBe(newer.title)
+  },
+}
+
+export const CloseDuringSave: Story = {
+  ...page(REQ, { setup, beforeEach: resetStandIn }),
+  play: async () => {
+    await suggested()
+    const dialog = await read()
+    standIn.waitMs = 500
+    editRecord('requirements', request().id, { title: 'Save before closing' })
+    await userEvent.click(await dialog.findByRole('button', { name: EARLIER }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await recordSaved('requirements', request().id)
+    await expect(request().title).toBe('Save before closing')
+    await expect(screen.queryByText('Version restored')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'History' }))
+    const reopened = await read()
+    await userEvent.click(await reopened.findByRole('button', { name: EARLIER }))
+    await userEvent.click(reopened.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(request().title).toBe(BEFORE))
+    await expect(screen.queryByText('Version restored')).toBeNull()
+  },
+}
+
 export const SaveFirst: Story = {
   ...page(REQ, { setup, beforeEach: resetStandIn }),
   play: async () => {
@@ -174,8 +232,14 @@ export const AnswerLost: Story = {
     await userEvent.click(restore)
     await expect(await dialog.findByText('No answer from Legan. Try again.')).toBeVisible()
     await expect(request().title).toBe(BEFORE)
+    await userEvent.click(dialog.getByRole('option', { name: /^Legan’s suggestion/ }))
+    standIn.reachable = false
+    await userEvent.click(await dialog.findByRole('button', { name: NAME }))
+    await waitFor(() => expect(dialog.getByText('No answer from Legan. Try again.')).toBeVisible())
+    standIn.reachable = true
     standIn.losesAnswers = false
-    await userEvent.click(restore)
+    await userEvent.click(dialog.getByRole('option', { name: /^Earlier text/ }))
+    await userEvent.click(await dialog.findByRole('button', { name: EARLIER }))
     await screen.findByText('Version restored')
     await expect(savedSpecs.get(request().id)?.filter(v => v.reason === 'restore')).toHaveLength(1)
   },
@@ -290,6 +354,7 @@ export const ManyVersions: Story = {
     const history = await pane()
     await expect(await history.findByRole('button', { name: /^Autosaved/ })).toHaveTextContent('Riley')
     await expect(history.getAllByRole('button', { name: /^Autosaved/ })).toHaveLength(1)
+    await expect(history.getByRole('button', { name: 'See all versions' })).toBeEnabled()
     await userEvent.click(history.getByRole('button', { name: /^Autosaved/ }))
     const dialog = within(await screen.findByRole('dialog', { name: /^History for/ }))
     const grouped = await dialog.findByRole('option', { name: /Autosaved.*Show all 2/ })
@@ -303,6 +368,13 @@ export const ManyVersions: Story = {
     await expect(loaded).toBeLessThan(60)
     await userEvent.click(dialog.getByRole('button', { name: 'Show more' }))
     await waitFor(() => expect(dialog.getAllByRole('option')).toHaveLength(60))
+    const last = dialog.getAllByRole('option').at(-1)!
+    await userEvent.click(last)
+    const name = last.textContent!
+    keepSpec(request(), 'restore')
+    patch('requirements', request().id, { title: 'Edited while looking at history' })
+    await dialog.findByRole('option', { name: /^Restored/ })
+    await expect(dialog.getByRole('option', { selected: true })).toHaveTextContent(name)
   },
 }
 export const ManyVersionsDark = dark(ManyVersions)
