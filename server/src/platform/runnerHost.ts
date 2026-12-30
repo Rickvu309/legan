@@ -37,7 +37,7 @@ const KEPT = new Set(['accept', 'accept-encoding', 'authorization', 'connection'
 
 type Answers = { nothing(c: Context<Env>): Response }
 
-const hostOf = (value: string | undefined) => value?.toLowerCase().replace(/:\d{1,5}$/, '').replace(/\.$/, '')
+export const hostOf = (value: string | undefined) => value?.toLowerCase().replace(/:\d{1,5}$/, '').replace(/\.$/, '')
 
 function createPlaces() {
   let free = LOOKUPS
