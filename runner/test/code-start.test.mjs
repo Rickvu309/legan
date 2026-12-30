@@ -1,6 +1,6 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -16,12 +16,12 @@ const { folder, first } = repository(dir)
 const repo = { key: 'git.example.com/acme/app', path: folder }
 const CODE = { attempt: 1, commit: 'a'.repeat(40), branch: 'legan/wo-1-attempt-1-abcdef', computer: 'Laptop', other: true, prompt: 'the code is here' }
 
-async function start({ getCode = async () => {}, askCode = async () => ({ grant: 'g' }), code = CODE, signal = new AbortController().signal } = {}) {
+async function start({ againMs = 0, showMs, getCode = async () => {}, askCode = async () => ({ grant: 'g' }), code = CODE, signal = new AbortController().signal } = {}) {
   const events = []
   const lines = []
   const got = []
   const context = { signal, log: line => lines.push(line), emit: event => events.push(event), secrets: ['QZQZQZQZQZQZ'], askCode, getCode: async options => { got.push(options); return getCode(options) } }
-  const from = await findCode(code, { repo, dir, tip: async () => first, context, step, keep: finish => finish(), againMs: 0 })
+  const from = await findCode(code, { repo, dir, tip: async () => first, context, step, keep: finish => finish(), againMs, showMs })
   return { from, events, lines, got, said: events.filter(({ type }) => type === 'code') }
 }
 
@@ -47,7 +47,7 @@ test('a failure without a reason, or with one that is no word, is unknown and st
 })
 
 test('a permission that Legan refuses or can’t give is a reason like the others', async () => {
-  for (const [error, why] of [[new Refused(403, 'proxy_off', 'Off.'), 'proxy_off'], [new Refused(404, undefined, 'No.'), 'grant_refused'], [new Unreachable('No answer.'), 'grant_refused']]) {
+  for (const [error, why] of [[new Refused(403, 'proxy_off', 'Off.'), 'proxy_off'], [new Refused(404, undefined, 'No.'), 'grant_refused'], [new Unreachable('No answer.'), 'legan_unreachable'], [Object.assign(new ProxyFailure('grant_refused', 'No answer.'), { unheard: true }), 'legan_unreachable']]) {
     const { from, said, got } = await start({ askCode: async () => { throw error } })
     assert.deepEqual([from, said, got.length], [null, [{ type: 'code', how: 'summary', why }], 0])
   }
@@ -63,13 +63,29 @@ test('a busy computer is asked once more with a new permission, and not a third 
   }
 })
 
+test('only a busy computer is asked again, after a wait', async () => {
+  const other = await start(fails(new ProxyFailure('proxy_cut', 'Cut.')))
+  assert.equal(other.got.length, 1)
+  const began = performance.now()
+  assert.equal((await start({ againMs: 400, ...fails(new ProxyFailure('proxy_busy', 'Busy.')) })).got.length, 2)
+  assert.ok(performance.now() - began >= 390)
+})
+
+test('the step shows how much has arrived, and ends with the size alone', async () => {
+  const MB = 1024 * 1024
+  const details = async options => (await start(options)).events.flatMap(({ type, detail }) => type === 'step' && detail ? [detail] : [])
+  const bring = async ({ onBytes }) => { onBytes(MB); onBytes(9 * MB) }
+  assert.deepEqual(await details({ showMs: 0, getCode: bring }), ['1.0 MB so far', '9.0 MB so far', '9.0 MB'])
+  assert.deepEqual(await details({ getCode: bring }), [])
+})
+
 test('a stopped run, a lost lease and a removed computer end the step, and nothing is said about a start', async () => {
   for (const error of [new LeaseLost('gone'), new Revoked('removed')]) await assert.rejects(start({ askCode: async () => { throw error } }), thrown => thrown === error)
   const stop = new AbortController()
   await assert.rejects(start({ signal: stop.signal, getCode: async () => { stop.abort(new Error('stopped by the person')); throw new ProxyFailure('proxy_cut', 'x') } }), /stopped by the person/)
 })
 
-test('a commit that a build made here is used at once, and one that only lies here is fetched again', async () => {
+test('a commit that a build made here is used at once, and one that only lies here or isn’t whole is got again', async () => {
   const head = commit(folder, { 'a.txt': 'a\n' }, 'Fix')
   const loose = await start({ code: { ...CODE, commit: head } })
   assert.deepEqual([loose.got.length, loose.said[0].from], [1, 'computer'])
@@ -77,6 +93,15 @@ test('a commit that a build made here is used at once, and one that only lies he
   run(folder, 'update-ref', `refs/${CODE.branch}`, head)
   const named = await start({ code: { ...CODE, commit: head } })
   assert.deepEqual([named.from, named.got.length, named.said, named.events.length], [head, 0, [{ type: 'code', how: 'commit', from: 'here' }], 1])
+  for (const lost of ['^{tree}', ':a.txt']) {
+    const id = run(folder, 'rev-parse', `${head}${lost}`)
+    const file = join(folder, '.git/objects', id.slice(0, 2), id.slice(2))
+    const bytes = readFileSync(file)
+    rmSync(file, { force: true })
+    const broken = await start({ code: { ...CODE, commit: head } })
+    assert.deepEqual([broken.got.length, broken.said[0].from], [1, 'computer'], lost)
+    writeFileSync(file, bytes)
+  }
 })
 
 test('a saved key is in no line about a start that failed', async () => {

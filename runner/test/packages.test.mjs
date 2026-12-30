@@ -91,15 +91,12 @@ test('a later attempt uses what the first one installed, at the same path, and i
   assert.deepEqual(second.packages, { changed: ['package.json'] })
 })
 
-test('when the kept packages are gone a later attempt builds without them and says so', UNIX, async t => {
+test('when the kept packages are gone a later attempt installs them again from the start of the earlier one', UNIX, async t => {
   const b = await installing(t, { checks: ['test -e deps/tool'] })
   const first = (await b.last(b.order(FIX))).evidence
   rmSync(b.folders('kept-')[0], { recursive: true })
-  const task = next(b, "fs.writeFileSync('more.js', 'x\\n'); done('More.')", first.head)
-  const { evidence } = await b.last(task)
-  assert.equal(b.installs(), 1)
-  assert.match(b.step(task).join('\n'), /Building without packages/)
-  assert.deepEqual([evidence.checks[0].status, /no longer on this computer/.test(evidence.checks[0].reason)], ['failed', true])
+  const { evidence } = await b.last(next(b, "if (!fs.existsSync('deps/tool')) throw 1; fs.writeFileSync('more.js', 'x\\n'); done('More.')", first.head))
+  assert.deepEqual([b.installs(), evidence.checks[0].status, evidence.files.map(({ path }) => path)], [2, 'passed', ['more.js', 'src/sum.js']])
 })
 
 test('a build from the default branch installs again only when the branch or the command changed', UNIX, async t => {

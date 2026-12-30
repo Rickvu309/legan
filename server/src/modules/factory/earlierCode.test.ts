@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
 import { oneBefore, ownedBy } from '../machines/testing/install.ts'
+import { buildPrompt, MAX_PROMPT_CHARS, promptIfFits, type BuildPrompt } from './prompt.ts'
 import { evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
 const STARTS_FROM_CODE = '0.2.218'
@@ -142,4 +143,61 @@ test('the logs count how each build got its code', async () => {
   await s.laptop.report(spec, [{ seq: 2, type: 'code', how: 'summary', why: 'machine_offline' }])
   const counted = s.platform.logs.filter(line => line['event'] === 'runs.code_started')
   assert.deepEqual(counted.map(line => [line['from'], line['reason']]), [['computer', undefined], ['none', 'machine_offline']])
+})
+
+test('an older Legan that made the build itself goes on from it as before', async () => {
+  const s = await rejected()
+  await s.press('two')
+  assert.equal(buildOf(only(await s.desk.claim([], { version: oneBefore(STARTS_FROM_CODE) }))).from, HEAD)
+  await s.platform.outbox.drain()
+  assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'commit' })
+})
+
+test('a commit that a later build didn’t find is not asked for again', async () => {
+  const s = await rejected()
+  await s.press('two')
+  await s.desk.report(only(await s.desk.claim()), [{ seq: 1, type: 'failed', error: 'Gone.', reason: 'commit_missing' }])
+  await s.there('three')
+  assert.equal(buildOf(only(await s.laptop.claim())).code, undefined)
+  assert.deepEqual((await s.attempt(3)).builtOn, { attempt: 1, how: 'summary', computer: 'Desk', why: 'commit_missing' })
+})
+
+test('a build that lost its connection still gets the code when it comes back, but not after a stop', async () => {
+  const s = await rejected()
+  await s.there('two')
+  const spec = only(await s.laptop.claim())
+  await s.laptop.report(spec, [{ seq: 1, type: 'started' }])
+  await s.lose()
+  await s.desk.claim([], { proxy: { address: ADDRESS, name: null } })
+  const back = await s.ask(spec)
+  assert.equal(back.status, 200, JSON.stringify(back))
+  await s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {})
+  assert.notEqual((await s.ask(spec)).status, 200)
+})
+
+test('when the report of the earlier attempt doesn’t fit, the other instruction goes without it instead of missing', () => {
+  const text = 'x'.repeat(10_000)
+  const criteria = [1, 2, 3].map(n => ({ id: `c${n}`, text }))
+  const asked = {
+    inputs: { n: 2, title: 'Send it', body: [], outOfScope: '', criteria: [], blueprint: { key: 'BP-1', n: 1, title: 'Plan', criteria: [], body: [] }, requirements: [], order: { key: 'WO-1' } },
+    checks: [], feedback: [], answers: [], guidance: [], questionPrefix: 'ASK:', list: false,
+    earlier: { attempt: 1, accepted: false, summary: 'Done.', criteria, verdicts: [], unpassed: [], head: null as string | null },
+  } as unknown as BuildPrompt
+  const texts = ['y'.repeat(MAX_PROMPT_CHARS - 20_000), 'y', 'z']
+  const { earlier } = asked
+  assert.match(buildPrompt({ ...asked, earlier: { ...earlier!, head: HEAD } }, texts), /already holds the changes of attempt 1/)
+  assert.throws(() => buildPrompt(asked, texts))
+  assert.match(promptIfFits(asked, texts) ?? '', /Changes from earlier attempts are not in this folder/)
+})
+
+test('a teammate who built on their own computer gets their code on their second one', async () => {
+  const s = await rejected()
+  const lan = await s.someone('lan@example.com')
+  await ownedBy(s.platform.db, s.desk.machineId, lan.accountId)
+  const theirs = await s.computer(s.person, 'Theirs', undefined, lan.accountId)
+  const prepared = await s.parts.starts.prepare(s.person.accountId, s.id)
+  await s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan.accountId, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId } }, prepared))
+  await s.platform.outbox.drain()
+  const given = await s.ask(only(await theirs.claim()), theirs)
+  assert.equal(given.status, 200, JSON.stringify(given))
 })

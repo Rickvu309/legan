@@ -1,5 +1,5 @@
 import type { AgentAbility, AgentId, Computer, ListedAgent, LocalAgentCheck, ThisComputer, WorkKind } from '../../../../shared/index.ts'
-import { AGENTS as LIST, AGENT_IDS, can, firstAble, isAgent, mayPick } from './agentList.ts'
+import { AGENTS as LIST, AGENT_IDS, can as canByList, firstAble, isAgent } from './agentList.ts'
 import { getState, update } from '../store.ts'
 import { remoteMode } from '../mode.ts'
 
@@ -69,7 +69,10 @@ const specOf = (id: AgentId): AgentSpec => {
   return { ...APP[id], ...supportFor(id, name), label: name, maker, byChoice, needsFingerprint, protocol, planSignIn, reports: models === 'reported', command, min: shortVersion(oldest), minOnMac: shortVersion(oldestOnMac), update: updateCommand }
 }
 const KNOWN = Object.fromEntries(AGENT_IDS.map(id => [id, specOf(id)])) as Record<AgentId, AgentSpec>
-export { AGENT_IDS, can, firstAble, mayPick }
+export { AGENT_IDS, firstAble }
+const isOpen = (id: AgentId): boolean => LIST[id].outsideFrom === null || !!getState()?.computers?.some(one => one.agents?.some(agent => agent.id === id && agent.outside))
+export const can = (id: string | null | undefined, ability: AgentAbility): boolean => canByList(id, ability) && (ability !== 'outsideText' || (isAgent(id) && isOpen(id)))
+export const mayPick = (id: AgentId, ability: AgentAbility): boolean => can(id, ability) && !LIST[id].byChoice
 export const knowsAgent: (id: string | null | undefined) => id is AgentId = isAgent
 export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread: 'botConversation', factory_chat: 'factoryChat', test: 'agentTests' }
 const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })

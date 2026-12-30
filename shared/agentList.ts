@@ -29,6 +29,7 @@ export type ListedAgent = {
   runsFrom: string
   modesFrom: string
   buildsFrom: string | null
+  outsideFrom: { agent: string; legan: string; systems: readonly ('Linux' | 'macOS' | 'Windows')[] } | null
   updateCommand: string
   planSignIn: { method: string; label: string }
   models: 'any' | 'reported'

@@ -854,7 +854,8 @@ test('the last step runs inside what the caller holds, and nothing is kept when 
   const head = build(desk.laptop, { 'a.txt': 'a\n' })
   const seen = []
   await leavesNothing(desk, () => desk.get(head, { keep: async () => { throw new Error('stopped by the person') } }), refused('proxy_cut'))
-  await desk.get(head, { grant: grantOf('b'), keep: async finish => {
+  await desk.get(head, { grant: grantOf('b'), stillMs: 300, keep: async finish => {
+    await sleep(900)
     seen.push(kept(desk.desktop, head))
     await finish()
     seen.push(kept(desk.desktop, head))

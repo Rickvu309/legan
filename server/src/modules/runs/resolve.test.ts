@@ -4,8 +4,7 @@ import { test } from 'node:test'
 import type { SourceAnswer, SourcePick } from '../../../../shared/index.ts'
 import { newId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { NOT_HELD } from './reach.ts'
-import { account, bench, OTHER, REPO } from './testing/router.ts'
+import { account, bench, OTHER, REPO, NOT_HELD } from './testing/router.ts'
 
 type Work = { sessionId?: string; issueId?: string; documentId?: string; projectId?: string; sources?: string[]; files?: { fileId: string }[] }
 

@@ -1,5 +1,8 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Computer as SharedComputer, SameComputer, ComputerAgent as PageAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
+import { listed } from '../../platform/agents/agentList.ts'
+import { gapAt, holdsFor } from '../../platform/holders/holders.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
 import { isBehind, stillNotTaken, updateCommand } from './install.ts'
@@ -66,7 +69,8 @@ type Row = ComputerRow & { owner: AccountId; account_id: AccountId; same_as: Mac
 
 const same = (a: Shown | null, b: Shown | null) => {
   if (!a || !b) return a === b
-  return (Object.keys(SHOWN) as Array<keyof Shown>).every(key => (key === 'lastSeenAt' && b.status === 'online') || JSON.stringify(a[key]) === JSON.stringify(b[key]))
+  const saved: Shown = JSON.parse(JSON.stringify(b))
+  return (Object.keys(SHOWN) as Array<keyof Shown>).every(key => (key === 'lastSeenAt' && b.status === 'online') || isDeepStrictEqual(a[key], saved[key]))
 }
 
 export type Mirror = {
@@ -97,7 +101,9 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     const row = rows[0]
     if (!row) return
     const asked = row.same_as && !row.revoked_at ? await sameAs(tx, machineId, row.same_as) : null
-    const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), agents: forPages(row.agents), ...(asked && { sameAs: asked }) }
+    const holds = holdsFor(platform.config, row.account_id)
+    const isOpen = ({ id, version }: PageAgent) => !!listed(id)?.outsideFrom && holds(id) && !gapAt(id, { os: row.os, runnerVersion: row.runner_version, version })
+    const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), agents: forPages(row.agents).map(agent => ({ ...agent, ...(isOpen(agent) && { outside: true as const }) })), ...(asked && { sameAs: asked }) }
     if (same(row.shown, next)) return
     const isTurning = row.shown?.status !== next?.status
     if (isTurning) await holdLater(tx, machineId)

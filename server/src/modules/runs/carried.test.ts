@@ -69,6 +69,7 @@ test('one run from outside among several is enough, and a clean chat that carrie
 
 for (const agent of Object.keys(AGENTS) as AgentId[]) for (const outside of [false, true]) test(`${agent} ${outside ? 'gets words from outside only when it can hold them, and a refusal leaves no chat' : 'gets a person’s own words'}`, async t => {
   const s = await outsideBench('claude')
+  s.platform.config.outsideTextFor = () => () => true
   const all = Object.values(AGENTS).map(({ can }) => ({ can, before: can.outsideText }))
   t.after(() => { for (const { can, before } of all) can.outsideText = before })
   for (const { can } of all) can.outsideText = true
@@ -264,4 +265,13 @@ test('work that is prepared again keeps what it carries, and tries again with th
   await s.platform.db.query("update runs_runs set state = 'stopped', ended_at = now() where id = $1", [run.id])
   const again = await s.runs.rerun(s.person.accountId, run.id)
   assert.equal((await s.platform.db.query<{ quote: unknown }>('select quote from runs_runs where id = $1', [again.id])).rows[0]?.quote, null)
+})
+
+test('a chat that carried only a person’s own words keeps the web that the person allows later', async () => {
+  const s = await outsideBench('claude')
+  await allowed(s, ['A'])
+  const own = await s.start({ pick: { agent: 'claude' } })
+  const part = await s.start({ sessionId: 'part', pick: { agent: 'claude' }, carries: [own.id] })
+  await s.runs.stop(s.person.accountId, part.id)
+  assert.deepEqual(await reach(s, (await s.start({ sessionId: 'part', pick: { agent: 'claude' }, issueId: 'A' })).id), ['outside', true])
 })

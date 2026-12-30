@@ -18,7 +18,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 ## What Legan doesn't send to its server
 
 - **The rest of your files.** For documents and chats, the runner only sends files from the task's own folder in `.legan/tasks`. For a build, it sends the changes and the logs of your checks, not a copy of your repository.
-- **The code of an earlier build, when another of your computers gets it.** It goes straight from one computer to the other over Tailscale. Legan's server only gives permission for it.
+- **The code of an earlier build, when another of your computers gets it.** It goes straight from one computer to the other over Tailscale, as one commit with its message and the name and email of its author. The other computer keeps it as a branch `legan/…` in its repository until you delete that branch. Legan's server only gives permission for it.
 - **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. What the runner tells Legan about these accounts never includes your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
 - **Your Grok Build sign-in.** Grok Build keeps it in a file of its own. Legan doesn't send that file to its server.
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders. For Grok Build, it is in a Grok folder inside Legan's folder, not in your own `~/.grok`. Legan removes the record of a conversation there about 30 days after its last use, while the runner is on.
@@ -114,7 +114,15 @@ The runner starts the agent inside the task's folder.
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read installed programs, but no other files of yours. It gets no connected services or MCP servers. It follows the instructions in your own Codex settings and rules, `~/.codex/config.toml` and `~/.codex/AGENTS.md`, and it sees your own skills.
 - **Grok Build** can read and write files in the task folder, and search the web where Legan allows it. It can't run commands or read other files of yours. It uses a Grok folder of Legan's own, so your hooks, plugins, skills and MCP servers don't take part.
 
-When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. For a document without an issue, you allow it on the document's own page. This counts in chats that are only about this document. Your permission lasts until Legan or another person changes the document, or until you restore a version with text from someone else. Codex gets no task with an attached file or text from someone else for now, and Grok Build gets none. When such a task uses your default agent, Legan gives it to Claude Code, also when it arrives by email or Telegram. The work doesn't start if you chose Codex or Grok Build for it, if you set an account of either for that kind of work under **What goes where**, or if the conversation runs with either. Choose Claude Code for it then.
+When the task came from an email, or holds anything forwarded, quoted or attached, the agent gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. For a document without an issue, you allow it on the document's own page. This counts in chats that are only about this document. Your permission lasts until Legan or another person changes the document, or until you restore a version with text from someone else.
+
+Claude Code can do a task with an attached file or text from someone else. Codex can do such a task only in a workspace where Legan has opened this. There, Codex needs all of these:
+
+- A computer with macOS or Linux. On Windows, Codex gets no such task.
+- Codex 0.177.3 or newer.
+- Legan 0.2.215 or newer on that computer.
+
+If Codex should do the task and one of these is missing, the task waits, and Legan says what it needs. Where such tasks are not open to Codex yet, and always for Grok Build, two things happen. A task that uses your default agent goes to Claude Code, also when it arrives by email or Telegram. A task for which you chose the agent yourself doesn't start. The same counts if you set an account of that agent for this kind of work under **What goes where**, or if the conversation runs with it. Choose Claude Code for it then.
 
 The runner runs as your own user, never as administrator, so it can only reach what your own account can. See [Claude Code, Codex and Grok Build](/your-computer/claude-code-and-codex) for more.
 
