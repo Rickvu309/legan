@@ -42,7 +42,7 @@ import { hiddenNames, spentAt } from './tokens.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
 import { createLeftovers } from './leftovers.mjs'
-import { tidyUnfinished } from './unfinished.mjs'
+import { DAY_MS, tidyUnfinished } from './unfinished.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -1357,6 +1357,9 @@ export function createRunner({
 
   async function tidyWork() {
     await forgetOld(home.work, [...runs.keys()], { olderThanMs: keepWorkMs, log })
+  }
+
+  async function tidyLeft() {
     for (const { path } of home.readRepos()) await tidyUnfinished(path).catch(error => log(`couldn’t tidy the unfinished code in ${path}: ${error.message}`))
   }
 
@@ -1578,6 +1581,9 @@ export function createRunner({
       const tidy = () => tidyWork().catch(error => log(`Couldn't tidy the build folders: ${error.message}`))
       void tidy()
       setInterval(() => void tidy(), probeEveryMs).unref()
+      const tidyCode = () => tidyLeft().catch(error => log(`Couldn't tidy the unfinished code: ${error.message}`))
+      void tidyCode()
+      setInterval(() => void tidyCode(), DAY_MS).unref()
       try { repos = savedRepos(home) } catch (error) { log(`Couldn't read the repositories on this computer: ${error.message}`) }
       const lend = () => host.start().catch(error => log(`Couldn't start the proxy: ${error.message}`))
       const learned = Promise.all([learnSandbox(), watchRepos(), lend()])

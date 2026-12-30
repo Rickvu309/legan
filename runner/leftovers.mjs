@@ -29,7 +29,6 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
     }
   }
 
-  const forget = id => rmSync(noteAt(id), { force: true })
   const write = note => writePrivate(noteAt(note.run), note)
 
   function markOf(dir) {
@@ -41,6 +40,13 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
   }
 
   const folderOf = ({ mark }) => (existsSync(home.work) ? readdirSync(home.work) : []).map(name => join(home.work, name)).find(dir => markOf(dir) === mark) ?? null
+
+  function forget(id) {
+    const note = readNote(id)
+    const dir = note && folderOf(note)
+    if (dir) rmSync(join(dir, MARK), { force: true })
+    rmSync(noteAt(id), { force: true })
+  }
 
   function begin(run, dir, facts) {
     if (!validFolder(run.id)) return

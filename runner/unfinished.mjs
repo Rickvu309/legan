@@ -12,7 +12,7 @@ import { secretInRepository } from './reach.mjs'
 const MB = 1024 * 1024
 export const MOST = { tree: 200 * MB, pack: 200 * MB, files: 20_000, free: 2 * 1024 * MB }
 const MOST_LIST = 64 * MB
-const DAY_MS = 24 * 60 * 60 * 1000
+export const DAY_MS = 24 * 60 * 60 * 1000
 const KEEP_MS = 8 * DAY_MS
 const PER_ORDER = 3
 const REFS = 'refs/legan-unfinished/'

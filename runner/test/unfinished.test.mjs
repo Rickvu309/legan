@@ -88,7 +88,8 @@ test('the person sees the stop at once, also when Legan doesn’t answer about t
   assert.ok(performance.now() - began < 5000)
   assert.deepEqual(b.refs(), [])
   b.backend.unfinished.lose = () => false
-  assert.deepEqual(b.refs(), [(await b.said(task)).commit])
+  const { commit: head } = await b.said(task)
+  assert.deepEqual(b.refs(), [head])
 })
 
 test('a lost answer is asked for again with the same commit', UNIX, async t => {
