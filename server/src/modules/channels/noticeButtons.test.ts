@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError, MailError } from '../../platform/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { an, buttonsOn, onTelegram, settleAll, texts, type MessageButton } from './testing/chatting.ts'
 import { answerLost, inThisOrder } from './testing/holding.ts'
-import { account, postUpdate, runner, sendEmail, signIn } from './testing/support.ts'
+import { postUpdate, runner, sendEmail, signIn } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
 const OPEN = { text: 'Open', url: 'https://legan.test/khach-hang/issue/ABC-12' }
@@ -570,7 +571,7 @@ test('work on a document can be tried again, and while its issue is private Lega
   const mail = await mailed(t)
   for (const c of [chat, mail]) {
     await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-12', body: [] } as never }])
-    await c.s.runs.start(c.accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
+    await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
     await c.computer.fail(await c.claimed(), 'The disk is full.')
   }
   const { again, message } = await chat.sent()
@@ -593,7 +594,7 @@ test('work on a document can be tried again, and while its issue is private Lega
 test('“Try again” in the app on a document that Legan may not read says why, stays, and works once it is shared', async t => {
   const c = await told(t)
   await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-12', body: [] } as never }])
-  await c.s.runs.start(c.accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
   await c.computer.fail(await c.claimed(), 'The disk is full.')
   await c.sent()
   const mark = (importedPrivate: boolean) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: `private:${importedPrivate}`, collection: 'issues', id: 'ABC-12', op: 'patch', data: { importedPrivate } }])
@@ -685,7 +686,10 @@ test('a bot that an earlier server version connected again gets no buttons that 
 
 test('a double press on another person’s notice starts one conversation for the person pressing', async t => {
   const { s, accountId, computer, sent, press, claimed } = await told(t)
-  const starter = account()
+  const { accountId: starter } = await signIn(s, 'binh@khachhang.vn')
+  const members = membersFor(s.platform.db, accountId)
+  await members.allowSeveral()
+  await members.join(starter, 'Member')
   const pair = s.machines.createPairingCode
   s.machines.createPairingCode = id => pair(id, starter)
   const theirs = await runner(s, accountId)

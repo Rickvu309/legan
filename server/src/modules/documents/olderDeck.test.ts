@@ -140,8 +140,8 @@ test('the PDF of an old version can be asked for again, and its PowerPoint is al
   }
   for (const busy of [{ fromSlides: async () => design, file: noPlace }, { fromSlides: noPlace }]) {
     const exportFor = createExporter(store as never, {} as never, {} as never, busy as unknown as DecksHandle, s.platform.clock, s.platform.db, { warn: () => {} })
-    await assert.rejects(exportFor(accountId, 'old-busy', { version: 1, format: 'pdf' }), { status: 503, code: 'files_busy' })
-    assert.equal((await wordsOf((await exportFor(accountId, 'old-busy', { version: 1 }))!.bytes)).slides, SLIDES.length)
+    await assert.rejects(exportFor({ workspace: accountId, person: accountId }, 'old-busy', { version: 1, format: 'pdf' }), { status: 503, code: 'files_busy' })
+    assert.equal((await wordsOf((await exportFor({ workspace: accountId, person: accountId }, 'old-busy', { version: 1 }))!.bytes)).slides, SLIDES.length)
   }
 })
 
@@ -211,7 +211,7 @@ const heldStore = (answer: () => Promise<unknown>) => {
   const [started, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   const held = { fromSlides: async () => { started.resolve(); await released.promise; return answer() } } as unknown as DecksHandle
   const pictures = { settle: async (_account: unknown, content: unknown) => ({ content, outside: false }), outside: async () => false }
-  return { started, released, store: createStore(s.platform, s.records, async () => false, async () => [], pictures as never, (account, version) => designOf(held, account, version)) }
+  return { started, released, store: createStore(s.platform, s.records, async () => false, async () => [], pictures as never, s.files, (account, version) => designOf(held, account, version)) }
 }
 
 for (const [id, what, answer] of [
@@ -221,7 +221,7 @@ for (const [id, what, answer] of [
 ] as const) test(`a deck edited while its old version is read is not restored over, when the engine answers with ${what}`, async () => {
   await older(id, SLIDES)
   const { store, started, released } = heldStore(answer)
-  const restoring = store.restore(accountId, id, 1, accountId, 'held-1')
+  const restoring = store.restore({ workspace: accountId, person: accountId }, id, 1, `held-1-${id}`)
   const refused = assert.rejects(restoring, { status: 409, code: 'document_changed' })
   await started.promise
   const title = (await slidesOf(id)).slides[0]?.texts?.find(text => text.title)
@@ -231,14 +231,14 @@ for (const [id, what, answer] of [
   await refused
   assert.equal(await stored(id), after)
   assert.deepEqual(await titles(id), ['Ten', '2'])
-  assert.equal((await store.restore(accountId, id, 1, accountId, 'held-2')).status, 'restored')
+  assert.equal((await store.restore({ workspace: accountId, person: accountId }, id, 1, `held-2-${id}`)).status, 'restored')
   assert.equal((await designs(id)).filter(({ design }) => design.includes('Ten')).length, 1)
 })
 
 test('a deck that nobody edits while its old version is read is restored', async () => {
   await older('old-held-still', SLIDES)
   const { store, started, released } = heldStore(async () => null)
-  const restoring = store.restore(accountId, 'old-held-still', 1, accountId, 'held-still')
+  const restoring = store.restore({ workspace: accountId, person: accountId }, 'old-held-still', 1, 'held-still')
   await started.promise
   released.resolve()
   assert.equal((await restoring).status, 'restored')

@@ -5,6 +5,7 @@ import type { Hub, HubReport, HubWanted, WorkTargets } from '../../../../shared/
 import { newId, startModules, type AccountId, type MachineId, type Module, type Platform, type Tx } from '../../platform/index.ts'
 import { countAccount, eraseAccount, NO_MIGRATIONS, testApp, testPlatform, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { createHubs } from './hubs.ts'
 import { neverOn } from './parts.ts'
@@ -396,6 +397,30 @@ test('a computer that can’t take part is refused with its own code and a sente
   await ctx.computers.revoke(owner.accountId, desktop.machineId)
   await refused(ctx.press(), 'computer_removed', /Desktop was removed/)
   assert.deepEqual((await ctx.wanted(laptop)).join, null)
+})
+
+test('a joined workspace cannot read or change the signed-in person’s home hubs', async t => {
+  const ctx = await setup(t)
+  const { app, platform, owner, laptop, desktop, send } = ctx
+  const team = await testSignIn(app, platform)
+  assert.equal((await send('POST', '/auth/workspace', team.headers, { name: 'Studio' })).status, 201)
+  assert.equal((await send('POST', '/auth/workspace', owner.headers, { name: 'Orchard' })).status, 201)
+  const members = membersFor(platform.db, team.accountId)
+  await members.allowSeveral()
+  await members.join(owner.accountId, 'Admin')
+  await ctx.awake()
+  const path = `/machines/${laptop.machineId}/hub`
+  const pick = { hub: desktop.machineId }
+  for (const [method, suffix, body] of [
+    ['PUT', '', pick], ['DELETE', ''], ['DELETE', '/guests/guest_anna'], ['PUT', '/guests/guest_anna/limit', { limit: null }],
+    ['GET', '/usage'], ['GET', '/used'], ['GET', '/former'], ['DELETE', '/former/guest_anna/name'],
+  ] as const) {
+    const response = await send(method, path + suffix, { ...owner.headers, 'x-legan-workspace': team.accountId }, body)
+    assert.deepEqual([response.status, response.code], [404, 'not_found'], method + suffix)
+  }
+  assert.equal((await send('PUT', path + '?workspace=' + team.accountId, owner.headers, pick)).status, 404)
+  assert.equal((await ctx.wanted(laptop)).join, null)
+  assert.equal((await send('PUT', path, { ...owner.headers, 'x-legan-workspace': owner.accountId }, pick)).status, 200)
 })
 
 test('a person joins their own computer to their own hub, and stops that use themselves', async t => {

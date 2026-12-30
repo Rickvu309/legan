@@ -29,6 +29,8 @@ export type ModuleHandle = {
   routes?(app: Hono<Env>): void
   deviceKnown?(token: string): Promise<boolean>
   erase?: {
+    release?(accountId: AccountId, asOf: Date, rehearse: boolean): Promise<Record<string, number>>
+    ready?(tx: Tx, accountId: AccountId): Promise<boolean>
     close?(accountId: AccountId, tell: (note: string) => void, closing?: Closing): Promise<void>
     stop?(accountId: AccountId, waitMs: number): Promise<void>
     signIn?: string
@@ -42,7 +44,8 @@ export type ModuleHandle = {
       remove(key: string): Promise<boolean>
     }
     rows?: Readonly<Record<string, string>>
-    empties?: readonly { table: string; where: string; set: Readonly<Record<string, string | null>> }[]
+    personal?: Readonly<Record<string, { person: string; when?: string; recipient?: string }>>
+    empties?: readonly { table: string; where: string; set: Readonly<Record<string, string | null | { from: string }>> }[]
     keeps?: Readonly<Record<string, string>>
   }
 }

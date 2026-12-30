@@ -146,7 +146,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, files: h.files, runs: h.runs, accountId: browser.accountId, headers: browser.headers, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', markedProposal: h.documents.markedProposal, dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
+  return { app, people: h.identity, records: h.records, files: h.files, runs: h.runs, accountId: browser.accountId, headers: browser.headers, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', markedProposal: h.documents.markedProposal, dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -1079,7 +1079,7 @@ const judgedByItsText = async (t: TestContext) => {
   assert.ok(given)
   on.platform.clock.advance(60_000)
   await on.put('issues', 'OPS-20', { ...PLACE, title: 'Site meeting', status: 'todo' })
-  const run = await on.runs.start(on.accountId, { sessionId: 'ses-judged', agent: 'claude', tool: { id: 'meeting-record' }, message: 'Meeting notes: Linh calls the builder.', issueId: 'OPS-20', inputs: [{ fileId: given.fileId, path: given.path }] })
+  const run = await on.runs.start(on.accountId, { startedBy: on.accountId, sessionId: 'ses-judged', agent: 'claude', tool: { id: 'meeting-record' }, message: 'Meeting notes: Linh calls the builder.', issueId: 'OPS-20', inputs: [{ fileId: given.fileId, path: given.path }] })
   await on.finish(await on.claim(run.id), { 'report.md': '# Second record\n\nLinh calls the builder.\n', 'checks.json': JSON.stringify({ checks: [], issues: [STEP] }) })
   const id = `doc-${run.id}`
   await on.platform.db.query('update documents_versions set outside = null where document_id = $1', [id])
@@ -1380,4 +1380,95 @@ test('in a conversation without a work item, the sentence that says why a docume
     assert.match(said[0]!, why)
     assert.deepEqual([session?.runs.find(one => one.id === spec.id)?.noDocument, (await on.outcome(spec.id))?.noDocument], [undefined, undefined])
   }
+})
+
+test('an Owner outside the private team of the source cannot accept its proposal', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  await on.patch('teams', 'ops', { access: 'private', members: [], joined: true })
+  await on.patch('documents', id, { owner: 'mv', visibility: 'Restricted' })
+  on.people.membershipIn = async () => ({ role: 'Owner', sole: false, rightsRevision: '0' })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  assert.equal((await on.issues()).length, 1)
+  await on.patch('teams', 'ops', { members: ['mv'] })
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept', { person: 'someone' })), { kind: 'accepted', issue: 'OPS-2' })
+  await checkAttribution(on, ME)
+})
+
+test('a deleted source team gives the Owner a closed team and a Member a missing source', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const other = await testSignIn(on.app, on.platform)
+  await on.patch('documents', id, { owner: 'mv', visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }] })
+  await on.put('teams', 'ops', null)
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'team_closed', /team/)
+  on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  assert.equal((await on.issues()).length, 1)
+})
+
+async function checkAttribution(on: typeof s, person: string) {
+  const creator = (await on.issues()).find(one => one.id === 'OPS-2')?.data?.['creator']
+  const authors = (await on.comments()).filter(entry => entry['issue'] === 'OPS-2').map(entry => entry['who'])
+  assert.deepEqual([creator, ...authors], [person, person])
+}
+
+test('a Member accepting a proposal is named on the issue and its activity', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const other = await testSignIn(on.app, on.platform)
+  await on.patch('teams', 'ops', { access: 'open', members: [other.accountId] })
+  await on.patch('documents', id, { owner: ME, visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }] })
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
+  await checkAttribution(on, other.accountId)
+})
+
+test('an Owner alone keeps the supplied person and a deleted document no longer answers a proposal', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const accept = () => decide(on, id, 'p1', 'accept', { person: 'someone' })
+  assert.deepEqual(await decided(await accept()), { kind: 'accepted', issue: 'OPS-2' })
+  await checkAttribution(on, 'someone')
+  await on.put('documents', id, null)
+  const answer = await accept()
+  assert.equal(answer.status, 404)
+  assert.equal(await answer.text(), '{"error":{"code":"not_found","message":"Nothing is here."}}')
+})
+
+for (const closed of [true, false]) test(closed
+  ? 'a Member leaves a proposal open for the Owner when its new issue would be private'
+  : 'a Member can open the accepted issue and repeat the decision when all sources are open', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] }, { source: { project: null } })
+  const other = await testSignIn(on.app, on.platform)
+  await on.patch('teams', 'ops', { access: 'open', members: [other.accountId] })
+  if (closed) await on.put('issues', 'SHUT-1', { title: 'Pay', team: null, project: null, importedPrivate: true })
+  await on.patch('documents', id, { owner: ME, visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }], ...(closed && { issue: 'SHUT-1' }) })
+  let person = other.accountId
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  on.people.requireReader = async () => ({ workspace: on.accountId, person })
+  const accept = () => decide(on, id, 'p1', 'accept')
+  const state = async () => [await on.issues(), await on.comments(), await proposed(on, id)]
+  const expected = { kind: 'accepted', issue: 'OPS-2' }
+  if (closed) {
+    const unchanged = await state()
+    const answer = await accept()
+    assert.equal(answer.status, 409)
+    assert.deepEqual(await answer.json(), { error: { code: 'proposal_unavailable', message: 'Legan can’t create this issue for you. Create it yourself.' } })
+    assert.deepEqual(await state(), unchanged)
+    assert.equal((await proposed(on, id))?.[0]?.decision, null)
+    person = on.accountId
+  }
+  assert.deepEqual(await decided(await accept()), expected)
+  assert.deepEqual((await proposed(on, id))?.[0]?.decision, expected)
+  assert.deepEqual(await decided(await accept()), expected)
+  assert.ok(await on.records.get({ workspace: on.accountId, person }, 'issues', 'OPS-2'))
+  const made = (await on.issues()).filter(issue => issue.id === 'OPS-2')
+  assert.equal(made.length, 1)
+  assert.equal(made[0]?.data?.['importedPrivate'] === true, closed)
+  assert.equal(made[0]?.data?.['project'], null)
+  await checkAttribution(on, closed ? ME : other.accountId)
 })

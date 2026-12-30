@@ -7,7 +7,7 @@ import type { NewEntry } from './index.ts'
 import { MODULES } from './testing/chat.ts'
 import { withWorkspaces } from './testing/workspaces.ts'
 
-const EMPTIES = /^with erasing.* update bot_entries set workspace_id/
+const EMPTIES = /^with erasing.* update bot_entries set workspace_id/s
 const LOOKS = /from bot_entries where .*for no key update skip locked/
 
 async function example(t: TestContext) {

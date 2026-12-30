@@ -211,7 +211,7 @@ for (const starter of ['owner', 'implicit owner', 'colleague alone', 'shared ses
     if (starter === 'colleague alone') await markRun(s.platform.db, first.id, { startedBy: other })
     s.platform.clock.advance(1000)
     if (starter !== 'colleague alone') {
-      await s.runs.start(accountId, { sessionId: mine ? 'other' : first.sessionId, issueId: 'ISS-1', message: 'Check the dates' })
+      await s.runs.start(accountId, { startedBy: accountId, sessionId: mine ? 'other' : first.sessionId, issueId: 'ISS-1', message: 'Check the dates' })
       const [later] = await computer.claim()
       assert.ok(later)
       if (mine) await computer.finish(later, 'Done.')
@@ -258,7 +258,7 @@ for (const active of ['sender', 'colleague']) test(`a repeated retry waits for t
   await s.platform.db.query("update channels_inbound set outcome = outcome || jsonb_build_object('again', $1::text) where kind = 'reply'", [first.id])
   if (active === 'colleague') await computer.finish(retry, 'Done.')
   s.platform.clock.advance(1000)
-  const later = await s.runs.start(accountId, { sessionId: 'other', issueId: 'ISS-1', message: 'Check the figures' })
+  const later = await s.runs.start(accountId, { startedBy: accountId, sessionId: 'other', issueId: 'ISS-1', message: 'Check the figures' })
   if (active === 'sender') {
     const [run] = await computer.claim([retry.id])
     assert.ok(run)

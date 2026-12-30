@@ -4,7 +4,8 @@ dependencies:
   - server/src/platform#testing
   - server/src/platform/agents
   - server/src/platform/updates
-  - server/src/modules/identity
+  - server/src/modules/identity#runtime
+  - server/src/modules/identity#testing
   - server/src/modules/workspace
   - server/src/modules/files
   - server/src/modules/decks

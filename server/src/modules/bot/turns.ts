@@ -70,7 +70,7 @@ export type Turns = {
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
 
-export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt' | 'past' | 'trueSince' | 'everyId' | 'versions'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'cleanSessions'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over; shown: Shown }
+export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'closedSources' | 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt' | 'past' | 'trueSince' | 'everyId' | 'versions'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'cleanSessions'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over; shown: Shown }
 
 const MOST_NAMED = 20
 
@@ -89,6 +89,12 @@ async function stillWaiting(tx: Tx, turnId: string): Promise<boolean> {
 
 export function createTurns({ platform, records, work, documents, names, steps, buttons, computers, voice, isOn, thinking, needs, typing, over, shown }: TurnDeps): Turns {
   const { db, clock, log } = platform
+
+  async function sourceClosed(accountId: AccountId, turn: { behind: string[] | null; given: string[] }, tx?: Tx) {
+    const ids = turn.behind && !turn.given.length ? turn.behind : [records.unknownOrigin, ...turn.given]
+    const hidden = await records.closedSources({ workspace: accountId, person: accountId }, ids, tx ? { tx } : {})
+    return ids.some(id => hidden(id))
+  }
 
   async function waitingTurn(tx: Tx, accountId: AccountId, channel: string, at: Date, quietAt: Date): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
@@ -428,6 +434,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       )
       const turn = rows[0]
       if (!turn) return false
+      if (outcome.state !== 'lost' && outcome.state !== 'stopped' && await sourceClosed(accountId, turn, tx)) outcome = { state: 'stopped' }
       const isNoted = (await tx.query("select 1 from bot_steps where turn_id = $1 and state = 'proposed'", [turnId])).rowCount > 0
       const written = 'text' in outcome ? (await clean(tx, accountId, outcome.text, turn.marks)).trim() : null
       const text = written && isNoted && outcome.state === 'asked' ? withNothingStarted(written) : written
@@ -456,9 +463,9 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     },
 
     async cleaner(accountId, turnId, written) {
-      const { rows } = await db.query<{ marks: string[]; noted: boolean }>("select marks, exists (select 1 from bot_steps s where s.turn_id = bot_turns.id and s.state = 'proposed') as noted from bot_turns where id = $1 and account_id = $2 and state = 'running'", [turnId, accountId])
+      const { rows } = await db.query<{ marks: string[]; noted: boolean; behind: string[] | null; given: string[] }>("select marks, behind, given, exists (select 1 from bot_steps s where s.turn_id = bot_turns.id and s.state = 'proposed') as noted from bot_turns where id = $1 and account_id = $2 and state = 'running'", [turnId, accountId])
       const [turn] = rows
-      if (!turn) return null
+      if (!turn || await sourceClosed(accountId, turn)) return null
       const { marks, noted } = turn
       const show = await shown(accountId, [written])
       const unmark = unmarkWith(marks)

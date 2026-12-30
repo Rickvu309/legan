@@ -75,7 +75,7 @@ async function lastTurns(tx: Tx, accountId: AccountId, testRun: string): Promise
   return new Map(rows.map(({ case: of, at }) => [of, at.getTime()]))
 }
 
-export function createAgentTests({ requireAccount, platform, records, machines, runs, store, results, buildGate }: Factory): Lane {
+export function createAgentTests({ requireReader, platform, records, machines, runs, store, results, buildGate }: Factory): Lane {
   const targetFor = async (tx: Tx, accountId: AccountId, person: AccountId, { target, repository }: Pick<WorkAttempt, 'target' | 'repository'>): Promise<{ target: WorkTarget; agent: AgentId; source: string; note: string | undefined }> => {
     const current = await machines.followed(tx, accountId, person, target)
     const machine = await machines.ownComputer(tx, accountId, person, current.machine)
@@ -172,10 +172,12 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     },
     routes(app) {
       app.post('/factory/test-runs/:id/agent', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = c.req.param('id')
-        const { requestId: request, act } = askBody.parse(await c.req.json())
-        return c.json({ testRun: act === 'stop' ? await stop(accountId, id) : await store.once(accountId, pressKey(id, request), tx => start(tx, accountId, accountId, id, request)) })
+        const { requestId: sent, act } = askBody.parse(await c.req.json())
+        const request = records.replayKey(reader, sent)
+        return c.json({ testRun: act === 'stop' ? await stop(accountId, id) : await store.once(accountId, pressKey(id, request), tx => start(tx, accountId, reader.person, id, request)) })
       })
     },
   }

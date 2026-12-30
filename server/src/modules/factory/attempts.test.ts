@@ -464,7 +464,7 @@ for (const router of [false, true]) test(`a build in a repository with an online
   const waits = async () => (await s.runs.get(s.person.accountId, run as RunSpec['id']))?.queuedReason
   assert.equal(await waits(), 'Legan on “Desk” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.')
   assert.equal((await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce: 1 })).status, 200)
-  const chat = await s.runs.start(s.person.accountId, { sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
+  const chat = await s.runs.start(s.person.accountId, { startedBy: s.person.accountId, sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
   const other = only(await s.desk.claim([], older))
   assert.equal(other.id, chat.id, 'other work does not wait for it')
   await s.desk.report(other, [{ seq: 1, type: 'done', text: 'Hi.' }])
@@ -812,7 +812,7 @@ test('an attempt that waits for an answer has no list, and gets the one of the r
   const asked = only(await s.desk.claim())
   await s.desk.report(asked, [{ seq: 1, type: 'question', text: 'Which time zone?', said: SAID }])
   assert.equal((await s.attempt(1)).said, undefined)
-  await s.settle(s.runs.answer(s.person.accountId, asked.id, { text: 'UTC' }))
+  await s.settle(s.runs.answer(s.person.accountId, asked.id, { startedBy: s.person.accountId, text: 'UTC' }))
   await s.desk.report(only(await s.desk.claim()), finished(SAID))
   assert.equal((await s.attempt(1)).said?.criteria[0]?.id, 'c1')
 })

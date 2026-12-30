@@ -1709,3 +1709,33 @@ test('after a logout every address refuses the session cookie the browser still 
     }
   }
 })
+
+for (const mode of ['linked', 'anywhere']) {
+  test(`a new setup page cannot end a later sign-in to the same account with ${mode} sessions`, async t => {
+    const { state, browser } = await setup(t)
+    if (mode === 'anywhere') state.said = mode
+    const person = browser()
+    const email = 'setup@example.test'
+    const headers = { 'x-legan-page-session': 'open' }
+    const verify = async () => (await (await person.signIn(HUB, email, { workspace: false, headers })).json()) as { account: { id: string }; signIn: string }
+    const first = await verify()
+    assert.equal(typeof first.signIn, 'string')
+    const session = await person.send(HUB + '/api/auth/session', { headers })
+    assert.equal((await session.json() as { signIn: string }).signIn, first.signIn)
+    const next = await verify()
+    assert.notEqual(first.signIn, next.signIn)
+    const leave = (signIn: string) => person.post(HUB, '/api/auth/sign-out', {}, { 'x-legan-page-session': signIn, 'x-legan-account': first.account.id })
+    assert.equal((await leave(first.signIn)).status, 412)
+    assert.equal(await person.who(HUB), email)
+    const ended = await person.ask(HUB + '/api/auth/sign-out', {
+      method: 'POST', headers: { origin: HUB, 'content-type': 'application/json', 'x-legan-page-session': next.signIn, 'x-legan-account': next.account.id }, body: '{}',
+    })
+    assert.equal(ended.status, 204)
+    assert.equal(await person.who(HUB), null)
+    const latest = await verify()
+    person.take(HUB, ended)
+    assert.equal(await person.who(HUB), email)
+    assert.deepEqual(ended.headers.getSetCookie(), [])
+    assert.equal((await leave(latest.signIn)).status, 204)
+  })
+}

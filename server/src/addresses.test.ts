@@ -7,7 +7,8 @@ import { assertSameAddresses, LINES, twoAccounts, WALKS, type Ask } from './test
 import { standInComputer } from './testing/standInComputer.ts'
 
 const two = await twoAccounts({ channels: { emailSecret: new Secret('email-secret-0123456789-abcdefghijklmnop') } })
-const { app, first, send } = two
+const { app, first, platform, send } = two
+platform.config.invitesOpenFor = 'all'
 const { headers: device } = await standInComputer(two, first, 'Desk')
 const NOBODY = { origin: first.headers['origin'] ?? '', 'content-type': 'application/json' }
 

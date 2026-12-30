@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { AGREED_UNKNOWN } from './prompt.ts'
-import { CLAUDE, newAccount, setup } from './testing/setup.ts'
+import { CLAUDE, setup } from './testing/setup.ts'
 
 async function conversation(more: Partial<StartInput> = {}) {
   const s = await setup()
-  const account = newAccount()
+  const { accountId: account } = await testSignIn(s.app, s.platform)
   const a = await s.pair(account, 'A')
   const b = await s.pair(account, 'B')
   await s.poll(a.token)
@@ -60,7 +61,7 @@ for (const where of ['A', 'B']) {
   for (const retry of [false, true]) test(`a failed ${retry ? 'retry' : 'request'} before start is marked as not started on ${where}`, async () => {
     const s = await conversation()
     await s.begin()
-    if (retry) await s.runs.rerun(s.account, (await s.stop(change)).id)
+    if (retry) await s.runs.rerun(s.account, (await s.stop(change)).id, { startedBy: s.account })
     else await s.send(change)
     const run = await s.take()
     assert.equal((await s.report(s.a.token, run.id, run.leaseToken, [{ seq: 1, type: 'failed', error: 'No network' }])).status, 200)
@@ -70,7 +71,7 @@ for (const where of ['A', 'B']) {
   test(`a retry that began clears the personal stop on ${where}`, async () => {
     const s = await conversation()
     await s.begin()
-    await s.runs.rerun(s.account, (await s.stop(change)).id)
+    await s.runs.rerun(s.account, (await s.stop(change)).id, { startedBy: s.account })
     await s.end(await s.take())
     const prompt = await follow(s)
     assert.doesNotMatch(prompt, /Person \(/)
@@ -234,7 +235,7 @@ test('trying again carries each stopped request once', async () => {
   await s.stop('Count the pages')
   const next = await s.send('Start now')
   await s.end(await s.take(), { type: 'failed', error: 'Try again' })
-  await s.runs.rerun(s.account, next.id)
+  await s.runs.rerun(s.account, next.id, { startedBy: s.account })
   const run = await s.take()
   assert.equal(run.prompt.split('Count the pages').length, 2)
   assert.equal(run.prompt.split('Start now').length, 2)
@@ -245,7 +246,7 @@ test('a stopped answer reaches the next resumed message', async () => {
   const s = await conversation()
   const first = await s.send('Begin')
   await s.end(await s.take(), { type: 'question', text: 'What year?' })
-  const answer = await s.runs.answer(s.account, first.id, { text: 'In 2025' })
+  const answer = await s.runs.answer(s.account, first.id, { startedBy: s.account, text: 'In 2025' })
   await s.runs.stop(s.account, answer.id)
   await s.send('Continue')
   const next = await s.take()
@@ -257,7 +258,7 @@ test('a stopped answer deleted before pickup stays out of resumed work started i
   const s = await conversation()
   const first = await s.send('Begin')
   await s.end(await s.take(), { type: 'question', text: 'What year?' })
-  const answer = await s.runs.answer(s.account, first.id, { text: 'In 2025' })
+  const answer = await s.runs.answer(s.account, first.id, { startedBy: s.account, text: 'In 2025' })
   await s.runs.stop(s.account, answer.id)
   await s.send('Continue')
   s.runs.deletedMessages(async (_tx, account, ids) => new Set(ids.filter(id => account === s.account && id === answer.id)))

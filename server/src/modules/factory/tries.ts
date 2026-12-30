@@ -24,7 +24,7 @@ export function triedOf({ state, checked, reason, error }: Pick<RunView, 'state'
   return { ...NOTHING, state: 'failed', reason: reason ?? (state === 'stopped' ? 'stopped' : null), error: error ?? (state === 'stopped' ? 'The checks were stopped.' : 'The checks didn’t finish.') }
 }
 
-export function createTries({ requireAccount, platform, records, machines, runs, store, buildGate }: Factory): Lane {
+export function createTries({ requireReader, platform, records, machines, runs, store, buildGate }: Factory): Lane {
   const saved = async (tx: Tx, accountId: AccountId, id: string): Promise<CheckTry | null> => {
     const found = await records.get(accountId, 'checkTries', id, { tx })
     return found?.data && !found.deleted ? { ...found.data, id } : null
@@ -64,9 +64,11 @@ export function createTries({ requireAccount, platform, records, machines, runs,
     },
     routes(app) {
       app.post('/factory/checks', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const asked = askBody.parse(await c.req.json())
-        return c.json({ tried: await store.once(accountId, `try:${asked.requestId}`, tx => start(tx, accountId, accountId, asked)) })
+        const request = records.replayKey(reader, asked.requestId)
+        return c.json({ tried: await store.once(accountId, `try:${request}`, tx => start(tx, accountId, reader.person, { ...asked, requestId: request })) })
       })
     },
   }

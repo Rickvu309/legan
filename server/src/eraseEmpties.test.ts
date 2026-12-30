@@ -12,7 +12,7 @@ const letters: Module = {
   start: () => ({ erase: { lock: 'select pg_advisory_xact_lock(1)', empties: [{ table: 'letters_sent', where: 'workspace_id = (select id from erasing)', set: { workspace_id: null, made_by: 'gone' } }] } }),
 }
 const MODULES = [identity, letters]
-const LOOKS = /for no key update skip locked/
+const LOOKS = /from letters_sent where .*for no key update skip locked/
 const NOW = { settleMs: 0, stopMs: 0 }
 
 type Watch = { start?: (n: number) => unknown; after?: (sql: string, n: number) => unknown; end?: (n: number) => unknown }
@@ -102,7 +102,8 @@ test('rows of other people keep standing without the erased workspace, and a sec
   assert.deepEqual(before.emptied, { letters_sent: 2 })
   assert.equal(before.rows['letters_sent'], 1)
   const found = await c.erase()
-  assert.deepEqual(found, before)
+  const { identity_sessions: _sessions, identity_sign_ins: _signIns, ...stillThere } = before.rows
+  assert.deepEqual(found, { ...before, rows: stillThere })
   const left = [c.row('apart', c.other), c.row('none', null), c.emptied('second'), c.emptied('theirs')]
   assert.deepEqual(await c.rows(), left)
   assert.deepEqual(await c.count(), { rows: {}, rawMails: 0 })

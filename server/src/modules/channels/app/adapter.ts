@@ -15,6 +15,7 @@ export const app = defineChannel<AppPayload, null>({
   adapter: ({ id }) => ({
     confirmsEveryMessage: false,
     chats: true,
+    filesChosenInLegan: true,
     repliesByMessage: false,
     repeats: 'files',
     followsItem: () => false,
