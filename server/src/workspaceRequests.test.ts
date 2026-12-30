@@ -171,6 +171,7 @@ const requireReader = [
   'GET /api/files/:id/text',
   'POST /api/runs',
   'POST /api/runs/resolve',
+  'POST /api/runs/chats/:id/web',
   'POST /api/runs/:id/stop',
   'POST /api/runs/:id/answer',
   'POST /api/runs/:id/rerun',
