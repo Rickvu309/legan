@@ -12,7 +12,7 @@ const LAPTOP = computer('laptop')
 const STUDIO = computer('studio', 'Debian 13')
 const MINI = computer('mini', 'macOS 16.2', 'offline')
 const caller = (machine: string, more: Partial<HubCaller> = {}): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null, ...more })
-const hub = (callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: null, version: null, callers, accounts: [], ...more })
+const hub = (callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers, accounts: [], ...more })
 const held = (more: Partial<HeldAccount> = {}): HeldAccount => ({ id: 'a', kind: 'subscription', agent: 'claude', name: 'Claude', plan: 'max', source: null, state: 'ready', windows: [], ...more })
 const table = (one: Hub, computers = [DESKTOP, LAPTOP, STUDIO, MINI], more: { held?: HeldAccount[]; failed?: Failed; hubs?: Hub[] } = {}) =>
   tableOf({ hub: one, hubs: more.hubs ?? [one], computers, held: more.held ?? heldOn(one), failed: more.failed ?? {}, now: NOW })
