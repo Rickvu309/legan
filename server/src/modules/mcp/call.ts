@@ -29,7 +29,7 @@ function known(error: unknown): string | null {
   return error instanceof WorkspaceError ? error.message : ToolRefused.wordsFor(error)
 }
 
-const isStop = (error: unknown, signal: AbortSignal) => signal.aborted && (error === signal.reason || (error instanceof Error && error.name === 'AbortError'))
+const isStop = (error: unknown, signal: AbortSignal) => signal.aborted && error === signal
 
 function stillOffered(tool: AgentTool, now: Grant | null, ended: string): Grant {
   if (!now) throw new ToolRefused(ended)
