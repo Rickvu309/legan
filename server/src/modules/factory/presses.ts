@@ -240,7 +240,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
       await store.lock(tx, accountId)
       const order = await inLineOf(tx, accountId, pressId, id)
       if (!order) {
-        await tellLeft(platform, tx, accountId, id, pressId)
+        if (!id) await tellLeft(platform, tx, accountId, id, pressId)
         return false
       }
       if (order.repository) await by.mayBuild?.(tx, { order: id, project: order.project, repository: order.repository })

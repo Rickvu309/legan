@@ -29,7 +29,7 @@ export async function stopChatBuilds(factory: Factory, tx: Tx, accountId: Accoun
   const { builds, waiting } = await buildsOfChat(factory, tx, accountId, chat)
   const stopped = await stopBuilds(factory, tx, accountId, builds.filter(one => MAY_WORK.has(one.state)))
   for (const { order, press } of waiting) {
-    if ((await store.read(accountId, 'workOrders', order, tx))?.data.line?.press === press) await orders.line(tx, accountId, order, null)
+    if ((await store.read(accountId, 'workOrders', order, tx))?.data.line?.press !== '') await orders.line(tx, accountId, order, null)
     await tellLeft(platform, tx, accountId, order, press)
   }
   return { stopped: stopped.map(one => one.attempt), removed: waiting.map(one => one.order) }

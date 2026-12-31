@@ -131,7 +131,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       ofChat: (tx: Tx, reader: Reader, chat: string) => buildsOfChat(factory, tx, reader.workspace, idFrom(chat)),
     }),
     connections(given) {
-      if (connections.act) throw new Error('The connections are registered already.')
+      if (connections.act && !given) throw new Error('The connections are registered already.')
       connections.act = given
     },
   }

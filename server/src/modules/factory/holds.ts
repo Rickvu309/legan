@@ -172,7 +172,8 @@ export function createHolds({ platform, records, runs, store, orders }: Pick<Fac
     },
     async goOn(tx, accountId, id) {
       const { rows: [hold] } = await tx.query<Held & { ended_at: Date | null }>(`select ${HELD}, ended_at from factory_holds where account_id = $1 and id = $2`, [accountId, id])
-      if (!hold) throw notFound()
+      if (!hold && !id) throw notFound()
+      if (!hold) return
       if (!hold.ended_at) await end(tx, accountId, hold)
     },
     lane: { changed },
