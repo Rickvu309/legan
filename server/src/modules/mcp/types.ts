@@ -96,12 +96,12 @@ export type Find = {
   archived: boolean
 }
 
-export type Found = { kind: string; id: string; title: string; status: string | null; project: string | null; changedAt: string; rev: number | null; outside: boolean }
+export type Found = { kind: string; id: string; title: string; status: string | null; project: string | null; changedAt: string; change: number; rev: number | null; outside: boolean }
 
 export type RecordKind = {
   kind: string
   app: App
-  find(asked: Find, call: Call): Promise<readonly Found[]>
+  find?(asked: Find, scope: Scope, tx: Tx): Promise<readonly Found[]>
   read(id: string, call: Call, from: string | null): Promise<(ReadAnswer & { rev: number | null; outside: boolean }) | null>
 }
 
