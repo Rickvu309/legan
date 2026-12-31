@@ -3,7 +3,7 @@ import { leganCommand } from '../../lib/agent/fixes.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { jobTitle } from './jobs.ts'
 
-const isMac = (os: string): boolean => /^macos\b/i.test(os)
+export const isMac = (os: string): boolean => /^macos\b/i.test(os)
 
 export const HUB_ACTIONS: Record<HubPowerAction, { button: string; going: string; mark: string; failed: string; wants: boolean }> = {
   hub_on: { button: 'Turn on', going: 'Turning on the hub', mark: 'Turning on…', failed: 'Legan couldn’t turn on the hub. Try again.', wants: true },
@@ -56,7 +56,7 @@ const isPower = (action: HubAction): action is HubPowerAction => action in HUB_A
 
 const ASKS_THE_MAC = 'Legan asks the Mac to stay awake on mains power.'
 
-export const aboutTurningOn = (os: string): string[] => ['Your other computers can use its accounts once it’s on.', ...(isMac(os) ? [`While it’s on, ${ASKS_THE_MAC}`] : [])]
+export const aboutTurningOn = (os: string, keepsAwake: boolean): string[] => ['Your other computers can use its accounts once it’s on.', ...(isMac(os) && keepsAwake ? [`While it’s on, ${ASKS_THE_MAC}`] : [])]
 
 export function powerOf({ requests }: Pick<HubRequests, 'requests'>, on: boolean, name: string, pressed: HubAction | null = null): Power {
   const offers: HubPowerAction[] = on ? ['hub_restart', 'hub_off'] : ['hub_on']
