@@ -77,6 +77,7 @@ export async function markOutside(db: Db, run: RunId, outside: boolean): Promise
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
 }
 
+export const CHANGES_TURN = /update runs_runs set/
 export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\b/
 
 export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)

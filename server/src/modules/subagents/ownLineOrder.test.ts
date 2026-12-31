@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { endedByEarlierServer, markStopped, seenByEarlierServer, turnsIn } from '../runs/testing/turns.ts'
+import { CHANGES_TURN, endedByEarlierServer, markStopped, seenByEarlierServer, turnsIn } from '../runs/testing/turns.ts'
 import { asker } from './testing/asks.ts'
 import { sourceOf } from './testing/bench.ts'
 import { CHAT, own, type Own } from './testing/ownLine.ts'
@@ -58,7 +58,7 @@ test('Send on a paused message while the turn is stopping starts it when the tur
 test('a message written in the same moment as the stop starts or is paused', async () => {
   const s = await own()
   const works = await s.working()
-  const [, said] = await meetAtWrite(s, /update runs_runs set/, () => stop(s, works), () => s.send('Now'))
+  const [, said] = await meetAtWrite(s, CHANGES_TURN, () => stop(s, works), () => s.send('Now'))
   assert.ok(said.waiting, JSON.stringify(said))
   await stopped(s, works)
   const started = (await s.messages()).filter(message => message === 'Now').length
