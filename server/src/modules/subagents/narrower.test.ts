@@ -30,6 +30,26 @@ test('in a narrower scope a turn with the result of a sub-agent is open only whi
   assert.deepEqual(await look(s, ids), { wide: [true, true], narrow: [true, false] })
 })
 
+test('a turn that got the words of a sub-agent keeps them behind it when it is repeated, and when the chat of the sub-agent is deleted', async () => {
+  const s = await bench()
+  await s.write('projects', 'near', { name: 'Near' })
+  const { main, subs, specs, wakes } = await family(s, 1, NEAR)
+  await s.done(main)
+  await s.done(specs[0]!, { text: 'Found it.' })
+  await s.drain()
+  const [first] = await wakes()
+  await s.report(await s.works(first!.id), [{ type: 'failed', error: 'Broken' }])
+  const again = await s.runs.rerun(s.me, first!.id, { requestId: 'again', startedBy: s.me })
+  assert.match((await s.works(again.id)).prompt, /Found it\./)
+  const ids = [main.id, first!.id, again.id]
+  assert.deepEqual((await look(s, ids)).narrow, [true, true, true])
+  await change(s.platform.db, specs[0]!.id as RunId, 'far away')
+  assert.deepEqual((await look(s, ids)).narrow, [true, false, false])
+  await s.write('agentSessions', subs[0]!.session, null)
+  await s.drain()
+  assert.deepEqual((await look(s, ids)).narrow, [true, false, false])
+})
+
 for (const when of ['in the same turn', 'after the turn ended'] as const) test(`a question to another chat opens to nobody by itself, and what got its answer ${when} is open in a narrower scope only while the asked chat is`, async () => {
   const s = await office()
   await s.write('projects', 'near', { name: 'Near' })
