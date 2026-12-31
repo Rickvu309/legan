@@ -129,7 +129,6 @@ test('a turn that waits with clean text is written again without the web when th
 test('a chat about a document loses the web of that document with text from outside, says so, and has a permission of its own', async () => {
   const s = await chat({ documentId: 'B' })
   await s.mark('B')
-  s.records.policy('documents', { owner: 'documents', reads: 'document' })
   await s.records.mutate<string>(s.me, 'server:documents', [{ mutationId: 'documents:web', collection: 'documents', id: 'B', op: 'patch', data: { web: { by: s.me, at: s.platform.clock.now().toISOString(), covers: ['B'] } } }])
   assert.deepEqual((await s.says('Look it up', { documentId: 'B' })).reach, ALLOWED)
   assert.equal((await s.sessionNow())['brought'], undefined)

@@ -1,0 +1,212 @@
+import { HttpError, newId, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { FactoryHandle } from '../factory/index.ts'
+import type { MachinesHandle } from '../machines/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
+import { createAi, type AskedAi } from './ai.ts'
+import { buildStore, type BuildRow } from './buildStore.ts'
+import { buildText, failedText, refusedText, whyInLine } from './buildText.ts'
+import { CANT_START_MS } from './decide.ts'
+import { forBuilds } from './forWork.ts'
+import type { Progress } from './fromRuns.ts'
+import { AT_ONCE, PER_REQUEST } from './limits.ts'
+import { NotStarted, refused } from './refused.ts'
+import { originOf } from './request.ts'
+import { buildSettingOf } from './setting.ts'
+import type { StoppedBy, Store } from './store.ts'
+import { closed } from './tools.ts'
+import { synthetic } from './work.ts'
+
+export type BuildChat = { workspace: AccountId; session: string; run: RunId; project: string }
+type Builds = FactoryHandle['builds']
+type OfChat = Awaited<ReturnType<Builds['ofChat']>>
+type Attempt = OfChat['builds'][number]
+type Line = OfChat['waiting'][number]
+type By = Parameters<Builds['startMany']>[0]
+export type NamedOrder = NonNullable<Awaited<ReturnType<Builds['order']>>>
+export type BuildItem = { progress: Progress; order: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; isLive: boolean; dueAt?: Date | null; stoppedBy: StoppedBy | null; press: string }
+
+type Deps = {
+  platform: Pick<Platform, 'db' | 'clock'>
+  store: Pick<Store, 'on'>
+  records: Pick<WorkspaceHandle, 'get'>
+  machines: MachinesHandle
+  runs: RunsHandle
+  factory: Pick<FactoryHandle, 'builds' | 'lock' | 'read'>
+  lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
+}
+
+export const BUILD = 'build:'
+const LIVE: ReadonlySet<string> = new Set(['queued', 'running', 'stopping', 'waiting_input'])
+const OFF = 'Sub-agents are turned off, and starting builds from a chat belongs to them. The person can turn them on in Settings, or build the work order on its page.'
+
+const readerOf = (accountId: AccountId) => ({ workspace: accountId, person: accountId })
+const asOf = <T>(db: Platform['db'], tx: Tx | undefined, work: (tx: Tx) => Promise<T>): Promise<T> => (tx ? work(tx) : db.tx(work))
+const idOf = (line: Pick<Line, 'press'>): RunId => `wait_${line.press}` as RunId
+
+function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefined, runsNow: ReadonlyMap<RunId, Progress>, isNewest: boolean, isWaiting: boolean): BuildItem | null {
+  const named = attempt ?? line
+  if (!named) return null
+  const { order, key, title } = named
+  const base = { id: '', session: `${BUILD}${order}`, person: row.startedBy, sentAt: row.at }
+  const item = { order, key, title, isNewest, stoppedBy: row.stoppedBy, press: row.press }
+  if (attempt) {
+    const its = runsNow.get(attempt.run)
+    const { state } = attempt
+    const progress = synthetic({ ...base, id: attempt.run }, {
+      state, goesOn: LIVE.has(state), isClean: false, cause: its?.cause ?? null, waits: state === 'failed' ? failedText({ reason: its?.reason ?? null, resetsAt: its?.resetsAt ?? null }) : its?.waits ?? null,
+      createdAt: its?.createdAt ?? row.at, endedAt: LIVE.has(state) ? null : its?.endedAt ?? row.at, lostAt: its?.lostAt ?? null,
+    })
+    return { ...item, progress, attempt: attempt.attempt, run: attempt.run, isLive: LIVE.has(state) && its?.goesOn !== false }
+  }
+  const { press, why } = line!
+  const isRefused = why?.kind === 'refused'
+  const isStuck = why?.kind === 'not_merged'
+  const id = idOf({ press })
+  if (isWaiting && !isRefused) return { ...item, attempt: null, run: null, isLive: true, dueAt: isStuck ? new Date(row.at.getTime() + CANT_START_MS) : null, progress: synthetic({ ...base, id }, { state: 'queued', goesOn: true, ...(isStuck && { cause: 'agent_not_ready' as const }), waits: whyInLine(why) }) }
+  return { ...item, attempt: null, run: null, isLive: isWaiting, progress: synthetic({ ...base, id }, { state: isRefused ? 'failed' : 'stopped', endedAt: row.at, ...(isRefused && { waits: refusedText(why.text) }) }) }
+}
+
+export function createBuilding({ platform: { db, clock }, store, records, machines, runs, factory, lookLater }: Deps) {
+  const { chats } = runs
+  const { builds } = factory
+
+  async function allowed(tx: Tx, { workspace: accountId, session, run }: BuildChat) {
+    const main = await chats.asker(tx, accountId, run)
+    if (!main?.works || main.person !== accountId || main.sessionId !== session) throw closed()
+    const usual = await buildSettingOf(records, accountId, { tx })
+    if (!store.on(accountId) || !usual) throw refused('off', OFF)
+    if (!(await records.get(accountId, 'agentSessions', session, { tx }))?.data) throw closed()
+    const { run: request, isWhole } = await originOf(tx, chats, accountId, run)
+    if (!isWhole) throw refused('unknown_request', 'Legan can’t tell any more which message of the person this belongs to, because an earlier turn is gone. Ask the person to go on with a new message.')
+    return { usual, request }
+  }
+
+  async function items(accountId: AccountId, main: string, given?: Tx): Promise<BuildItem[]> {
+    return asOf(db, given, async tx => {
+      const rows = await buildStore.of(tx, accountId, main)
+      if (!rows.length) return []
+      const { builds: attempts, waiting, left } = await builds.ofChat(tx, readerOf(accountId), main).catch((error: unknown) => {
+        if (error instanceof HttpError && error.status === 404) return { builds: [], waiting: [], left: [] }
+        throw error
+      })
+      const queued = attempts.filter(({ press }) => rows.some(row => row.press === press))
+      const runsNow = new Map((await chats.progress(tx, accountId, queued.map(({ session }) => session))).map(run => [run.runId, run]))
+      const newest = new Map(rows.map(({ order, press }) => [order, press]))
+      return rows.flatMap(row => {
+        const isIts = ({ press, order }: { press: string | null; order: string }) => press === row.press && order === row.order
+        const line = waiting.find(isIts)
+        return itemOf(row, attempts.findLast(isIts), line ?? left.find(isIts), runsNow, newest.get(row.order) === row.press, !!line) ?? []
+      })
+    })
+  }
+
+  const textOf = (accountId: AccountId, attempt: string, given?: Tx): Promise<string | null> => asOf(db, given, async tx => {
+    try {
+      return buildText(await builds.read(tx, readerOf(accountId), attempt))
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return null
+      throw error
+    }
+  })
+
+  const heldBy = (chat: BuildChat, check?: (tx: Tx) => Promise<unknown>): NonNullable<By['still']> => async tx => {
+    await factory.lock(tx, chat.workspace)
+    if (!(await runs.holdRunning(tx, chat.workspace, chat.run))) throw closed()
+    await check?.(tx)
+  }
+
+  async function chosenFor(chat: BuildChat, order: NamedOrder, asked: AskedAi | null) {
+    const { workspace: accountId } = chat
+    const { usual, request } = await db.tx(tx => allowed(tx, chat))
+    if (!order.repository) return null
+    const ai = createAi({ platform: { db, clock }, machines, runs, work: forBuilds(order.repository) })
+    const about = { carries: [], main: { source: null, account: null, mark: {} }, session: null, person: accountId, message: (await chats.ownWords(db, accountId, accountId, { run: request })).join('\n') }
+    const chosen = await ai.choose(accountId, asked, { ...about, usual })
+    const { source, account, model, machine, mark, note } = chosen
+    return {
+      note: note ?? null,
+      pick: { source, ...(model && { model }), ...(account && { account }), ...(machine && { machine }), ...(mark.picked && { pickedAccount: true as const }) },
+      check: (tx: Tx, now: Awaited<ReturnType<typeof allowed>>['usual']) => ai.check(tx, accountId, chosen, { main: about.main, usual: now, message: about.message }),
+    }
+  }
+
+  async function mayStart(tx: Tx, { workspace: accountId, session, run }: BuildChat, press: string, order: string, request: RunId): Promise<void> {
+    if ((await items(accountId, session, tx)).filter(({ isLive }) => isLive).length >= AT_ONCE) throw refused('too_many_now', `This chat already has ${AT_ONCE} builds at work or in line, and that is the most at once. Wait until one has ended, or stop one.`)
+    if (await buildStore.ofRequest(tx, accountId, request) >= PER_REQUEST) throw refused('too_many_for_request', `This request of the person already started ${PER_REQUEST} builds, and that is the most for one request. Ask the person to go on with a new message.`)
+    await buildStore.add(tx, accountId, { press, order, mainSession: session, mainRun: run, requestRun: request, startedBy: accountId, at: clock.now() })
+  }
+
+  return {
+    items,
+    textOf,
+
+    async isOpen(tx: Tx, accountId: AccountId): Promise<boolean> {
+      const { enabled, mayBuild } = await factory.read.access(tx, readerOf(accountId))
+      return enabled && mayBuild
+    },
+
+    orderNamed: (chat: BuildChat, key: string): Promise<NamedOrder | null> => db.tx(async tx => {
+      await allowed(tx, chat)
+      return builds.order(tx, readerOf(chat.workspace), chat.project, key)
+    }),
+
+    async usual(chat: BuildChat) {
+      return (await db.tx(tx => allowed(tx, chat))).usual
+    },
+
+    async start(chat: BuildChat, order: NamedOrder, asked: AskedAi | null) {
+      const { workspace: accountId, session, project } = chat
+      const ai = await chosenFor(chat, order, asked)
+      const now: { is?: Awaited<ReturnType<typeof allowed>> } = {}
+      const by: By = {
+        ...readerOf(accountId), askedBy: chat.run,
+        still: heldBy(chat, async tx => void (now.is = await allowed(tx, chat))),
+        async mayBuild(tx, { order: id, project: its, press }) {
+          if (its !== project) throw new HttpError(409, 'not_here', 'That work order is in another project.')
+          if (!press || !id || !now.is) return
+          try {
+            await mayStart(tx, chat, press, id, now.is.request)
+            await ai?.check(tx, now.is.usual)
+          } catch (error) {
+            throw error instanceof NotStarted ? new HttpError(409, error.answer.reason, error.answer.text) : error
+          }
+        },
+        done: tx => lookLater(tx, accountId, session, new Date(clock.now().getTime() + CANT_START_MS)),
+      }
+      const { press } = await builds.startMany(by, { requestId: newId('req'), project, orders: [order.id], ...(ai && { pick: ai.pick }) })
+      return { refused: press.refused[0] ?? null, note: ai?.note ?? null }
+    },
+
+    async stopOne(chat: BuildChat, order: NamedOrder): Promise<boolean> {
+      const { workspace: accountId, session } = chat
+      let presses: string[] = []
+      const by: By = {
+        ...readerOf(accountId),
+        still: heldBy(chat, async tx => {
+          presses = (await items(accountId, session, tx)).flatMap(one => (one.order === order.id && (one.isLive || one.progress.state === 'lost') ? [one.press] : []))
+        }),
+        done: tx => buildStore.stopped(tx, accountId, presses, 'main_agent'),
+      }
+      const { stopped, removed } = await builds.stopChat(by, session, { requestId: newId('req'), orders: [order.id] })
+      return stopped.length + removed.length > 0
+    },
+
+    async stop(accountId: AccountId, main: string, which: (row: Pick<BuildRow, 'mainRun' | 'startedBy'>, tx: Tx) => boolean | Promise<boolean>): Promise<void> {
+      const meant: BuildRow[] = []
+      await db.tx(async tx => {
+        for (const row of await buildStore.of(tx, accountId, main)) if (await which(row, tx)) meant.push(row)
+      })
+      if (!meant.length) return
+      const presses = meant.map(({ press }) => press)
+      await builds.stopChat({ ...readerOf(accountId), done: tx => buildStore.stopped(tx, accountId, presses, 'with_main') }, main, { requestId: newId('req'), runs: [...new Set(meant.map(({ mainRun }) => mainRun))] })
+    },
+
+    async removed(accountId: AccountId, main: string): Promise<void> {
+      if (!(await buildStore.of(db, accountId, main)).length) return
+      await builds.stopChat({ ...readerOf(accountId), done: tx => buildStore.forget(tx, accountId, main) }, main, { requestId: newId('req') })
+    },
+  }
+}
+
+export type Building = ReturnType<typeof createBuilding>

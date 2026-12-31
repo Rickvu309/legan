@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { newId, startModules, type Module } from '../../platform/index.ts'
 import { countAccount, NO_MIGRATIONS, testApp, testPlatform } from '../../platform/testing/index.ts'
+import { decks } from '../decks/index.ts'
+import { documents } from '../documents/index.ts'
+import { factory } from '../factory/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, type MachinesHandle } from '../machines/index.ts'
@@ -38,7 +41,7 @@ for (const [mode, accounts, finds] of [['off', ['me'], false], ['list', [], fals
         return {}
       },
     }
-    const modules = [identity, workspace, files, machines, runs, subagents]
+    const modules = [identity, workspace, files, machines, runs, decks, documents, factory, subagents]
     const { app, platform } = await testApp([...modules, probe], { subagents: { mode, accounts: new Set(accounts.length ? [me] : [named]) }, every: (_ms, job) => void jobs.push(job) })
     const own = await testPlatform({ database: platform.database, start: platform.clock.now(), every: () => {} })
     t.after(() => Promise.all([platform.close(), own.close()]))

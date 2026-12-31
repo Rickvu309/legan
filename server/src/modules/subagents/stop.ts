@@ -1,11 +1,12 @@
 import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import type { Asking } from './ask.ts'
 import { once } from './calls.ts'
 import type { Holding } from './keys.ts'
 import type { StartRow, StoppedBy, Store } from './store.ts'
 
-type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'stopTogether'>; others: readonly Pick<Asking, 'stop'>[] }
+type Asked = Pick<StartRow, 'mainRun' | 'startedBy'>
+type Other = { stop(accountId: AccountId, main: string, which: (row: Asked, tx: Tx) => boolean | Promise<boolean>): Promise<void> }
+type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'stopTogether'>; others: readonly Other[] }
 type Which = (rows: readonly StartRow[], tx: Tx) => readonly StartRow[] | Promise<readonly StartRow[]>
 
 type More = { main?: boolean; also?: (tx: Tx) => Promise<void> }

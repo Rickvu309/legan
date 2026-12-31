@@ -63,14 +63,14 @@ function filesNamed(names: readonly string[], all: readonly RunFile[]): { files:
   return { files }
 }
 
-function placeOf(run: RunView, choices: Choices): { ai: string; computer: string | null } {
+export function placeOf(run: RunView, choices: Choices): { ai: string; computer: string | null } {
   const source = run.choice?.source
   const choice = source ? choices.flatMap(({ agents }) => agents).find(one => one.source === source || one.own === source) : undefined
   const program = choice ? whatItIs(choice) : isAgent(run.agent) ? nameOf(run.agent) : 'An AI'
   return { ai: [program, run.model].filter(Boolean).join(', '), computer: uniqueNames(choices).get(run.machineId ?? run.requestedMachineId ?? '') ?? null }
 }
 
-function waitsOf({ state, queuedCause }: RunView): string | null {
+export function waitsOf({ state, queuedCause }: RunView): string | null {
   if (state !== 'queued' || !queuedCause) return null
   return queuedCause === 'computer_full' ? 'It waits for a free place on a computer.' : 'It can’t start yet, because its computer or its AI isn’t ready. The person can see why in Router.'
 }
