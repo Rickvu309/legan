@@ -15,9 +15,9 @@ const LEVELS: Record<Level, string> = {
 
 const PLAIN_ADDRESS = /^[\w.~:-]+(?:\/[\w.~-]+)*$/
 
-const outsideName = (name: string): Name => ({ name: oneLine(name, LONGEST), outside: true })
+const outsideName = (name: string): Name => ({ name: oneLine(name, LONGEST), outside: name === '' })
 
-const repositoryOf = (key: string) => (PLAIN_ADDRESS.test(key) ? { own: key } : oneLine(key))
+const repositoryOf = (key: string) => (PLAIN_ADDRESS.test(key) ? { own: key } : { own: oneLine(key) })
 
 function lineOf(names: readonly string[], total: number): string {
   if (!total) return 'none'
@@ -39,7 +39,7 @@ export function status({ platform: { config, db }, records, identity, machines, 
       const workspaces = await identity.workspacesOf(person)
       const now = await db.tx(async tx => {
         const scope = await scopeIn(tx)
-        const projects = await scope.list('projects', { fields: ['name', 'outside', 'source'] })
+        const projects = await scope.list('projects', { fields: ['name'] })
         const computers = await machines.list(workspace, tx)
         return { grant: scope.grant, projects, computers, factory: await identity.opensOwn(tx, actor) ? await factory.read.access(tx, actor) : null }
       })

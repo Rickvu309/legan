@@ -59,7 +59,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
 
   async function namesIn(tx: Tx, { grant }: Scope, collection: 'people' | 'labels'): Promise<Names> {
     const rows = await records.list<string>(grant, collection, { fields: ['name', ...OUTSIDE_FIELDS], tx })
-    return new Map(rows.map(({ id, data }) => [id, { id, name: oneLine(String(data?.['name'] ?? id)), outside: collection === 'people' || isOutside(data ?? {}) }]))
+    return new Map(rows.map(({ id, data }) => [id, { id, name: oneLine(String(data?.['name'] ?? id)), outside: isOutside(data ?? {}) }]))
   }
 
   async function openProjects(tx: Tx, scope: Scope): Promise<Names> {
@@ -120,10 +120,10 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
   function commentParts(comment: Row<ActivityItem>, people: Names, open: ReadonlySet<string>): Part[] {
     const { id, rev, data } = comment
     const outside = isOutside(data)
-    const writerOf = (who: string | null): Fact => (who === LEGAN ? { own: 'Legan' } : who ? (people.get(who) ?? who) : { own: outside ? 'someone outside' : 'someone' })
+    const writerOf = (who: string | null): Fact => (who === LEGAN ? { own: 'Legan' } : who ? (people.get(who) ?? { own: who }) : { own: outside ? 'someone outside' : 'someone' })
     const said = (part: string, key: string, { who, agent, at, text = '' }: Pick<ActivityItem, 'who' | 'agent' | 'at' | 'text'>, more: object, from: string | null = null): Part => {
       const by = writerOf(who)
-      const app = agent && { name: oneLine(agent.name), outside: true }
+      const app = agent && { name: oneLine(agent.name), outside: false }
       return { key, outside, text, from, line: `${lineOf(`${part[0]?.toUpperCase()}${part.slice(1)} ${key}`, textOf(at))} | by ${app ? `${printed(app)} for ` : ''}${printed(by)}`, data: { part, id: key, by: shownFact(by), ...(app && { app }), at: shownFact(textOf(at)), ...(from && { from }), ...more } }
     }
     const sender = data.source ? oneLine(data.source.name ?? data.source.from) : null
