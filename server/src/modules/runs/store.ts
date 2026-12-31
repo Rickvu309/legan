@@ -31,7 +31,7 @@ import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import type { Search } from './search.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
-import { CHAT_NOTE, WEB_HELD, WEB_HELD_RULE, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, notHeldBy, outsideRules, reachOf, refusesOutside, unreadWithoutNames, whoMay, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
+import { CHAT_NOTE, WEB_HELD, WEB_HELD_RULE, cleanRuns, heldReach, isOutsideFile, leftOutNote, outsideAmong, notReadNote, needsClaude, needsModes, notHeldBy, outsideRules, reachOf, refusesOutside, unreadWithoutNames, whoMay, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { departure } from './departure.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
@@ -1387,6 +1387,7 @@ export type Store = {
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]>
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
+  outsideFiles(accountId: AccountId, files: readonly RunFile[]): Promise<ReadonlySet<FileId>>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[], within?: OpenSources): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -2317,6 +2318,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
   })
 
+  const outsideFiles: Store['outsideFiles'] = async (accountId, files) => outsideAmong(files, await originsOf(accountId, files))
+
   async function markedOf(accountId: AccountId, { quoted = false, read, own, asked, before, projectFiles, held: heldText }: { quoted?: boolean; read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; arrived: string[]; projectFiles: Set<string>; origins: ReadonlyMap<FileId, FileOrigin> }> {
     const held = before.flatMap(run => run.inputs ?? [])
     const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(own.filter((id): id is string => typeof id === 'string')))]
@@ -2361,7 +2364,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const outside = quoted || olderOut || [...read.map(record => record.data), ...given].some(data => data && records.isOutside(data))
       || before.some(run => run.mode === 'outside')
       || arrived.length > 0 || held.some(file => isOutsideFile(file, held, origins, inProject))
-    return { outside, arrived, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)), origins }
+    return { outside, arrived, projectFiles: outsideAmong(projectFiles, origins), origins }
   }
 
   const usedWeb: Store['usedWeb'] = async (accountId, runIds) => {
@@ -5103,6 +5106,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     ownFiles,
     quoteOf,
     closedRuns,
+    outsideFiles,
     holdRunning,
     unfinished,
     stop,
