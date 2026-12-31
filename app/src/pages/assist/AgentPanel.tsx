@@ -7,6 +7,7 @@ import { agentDocument, canAssign } from './access.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
+import { goesOnByItself } from './waitingReplies.ts'
 import { useFollow } from './kit/follow.tsx'
 import { newRun, patchRun } from './runs.ts'
 import { deleteChat } from './deleteChat.ts'
@@ -767,7 +768,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       )}
       <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
       <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
-        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
+        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} keeps={!!session && !!goesOnByItself(session)} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
         placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
         mentions={place && factory ? words => factory.find(place.project, words, getState()) : null}
         {...(session ? attach.pill : { sources, onSourcesChange: setSources })}

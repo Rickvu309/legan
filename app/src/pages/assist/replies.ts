@@ -15,6 +15,9 @@ import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
 import { joinedSources, picked, type Picks, placesOf, placesSentWith, type QuotedFrom } from './followUpInput.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
 import { filesKey, putBackFiles } from './keptUploads.ts'
+import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
+import { subagentsOf } from './subagents.ts'
+import { forgetWaiting, waitForTurnAfter } from './waitingReplies.ts'
 import { newTrip } from './saveBeforeRun.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
@@ -22,7 +25,7 @@ type PendingReply = NonNullable<AppState['pendingReplies']>[string]
 
 type Quote = NonNullable<PendingReply['quote']>
 
-type Carried = Picks & { quoted?: QuotedFrom[] | undefined; tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; answers?: string | undefined; past?: string | undefined }
+type Carried = Picks & { quoted?: QuotedFrom[] | undefined; tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; answers?: string | undefined; past?: string | undefined; waited?: true | undefined }
 
 type Reply = PendingReply & { with?: Carried | undefined }
 
@@ -46,7 +49,7 @@ type ScriptedRuns = ReturnType<typeof hostedRuns>
 
 export const replyDraftKey = (id: string): DraftKey => `session:${id}`
 const unsentKey = (id: string): DraftKey => `session:${id}:unsent`
-const olderKey = (id: string, requestId: string): DraftKey => `session:${id}:kept-${requestId}:unsent`
+export const olderKey = (id: string, requestId: string): DraftKey => `session:${id}:kept-${requestId}:unsent`
 
 export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem. Try again.', newer: 'Newer work has started.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.', text: 'Only text can be sent here. Remove what you added, then send it again.' }
 
@@ -65,6 +68,7 @@ export function whyRefused({ runs }: Runs, reply: Reply | null): string | null {
 export function meetsNewQuestion({ runs }: Runs, reply: Reply | null): boolean {
   const last = runs.at(-1)
   if (!reply || reply.with?.tool || last?.state !== 'waiting_input') return false
+  if (reply.with?.waited) return true
   const meant = meantFor(reply)
   return meant ? last.id !== meant : !!last.startedAt && Date.parse(last.startedAt) > Date.parse(reply.at)
 }
@@ -100,7 +104,7 @@ const setReply = (id: string, fn: (reply: Reply | undefined) => Reply | null | u
 
 const draftOf = (id: string): string => getState().composerDrafts?.[replyDraftKey(id)] ?? ''
 
-const keptReason = ({ reason }: Pick<Reply, 'reason'>): string | null => (reason === 'stopped' || reason === 'unsure' || reason === 'refused' || reason === 'newer' || reason === 'text' ? reason : null)
+const keptReason = ({ reason }: Pick<Reply, 'reason'>): string | null => (reason === 'stopped' || reason === 'unsure' || reason === 'refused' || reason === 'newer' || reason === 'text' || reason === 'waits' ? reason : null)
 
 const toKeep = (reply: Reply): string => JSON.stringify({ requestId: reply.requestId, text: reply.text, quote: reply.quote ?? null, at: reply.at, with: reply.with, reason: keptReason(reply) })
 
@@ -144,6 +148,7 @@ function dropSlot(id: string, requestId: string): void {
 }
 
 export function forgetReply(id: string, requestId: string): void {
+  forgetWaiting(requestId)
   discarded.cancel(key => key === requestId)
   dropSlot(id, requestId)
   dropOlder(id, requestId)
@@ -200,6 +205,40 @@ const OTHER_CHOICE = [
 
 const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, ...OTHER_CHOICE, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy'])
 
+function emptyBox(id: string, text: string): void {
+  if (draftOf(id).trim() !== text) return
+  saveDraft(replyDraftKey(id), '')
+  keepExtras(replyDraftKey(id), { quoted: undefined })
+}
+
+const waiting = (reply: Reply): Reply => ({ ...reply, state: 'failed', reason: 'waits', note: null, with: { ...reply.with, waited: true } })
+
+export function keepReply(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): void {
+  dropQuote(id, quote)
+  keepOlder(id, waiting({ requestId, text, quote, at: new Date().toISOString(), state: 'failed', with: carried }))
+  if (instead) dropReply(id, instead)
+  emptyBox(id, text)
+}
+
+export function settleReply(id: string, requestId: string, reason: 'waits' | 'stopped' | null): void {
+  const slot = getState().pendingReplies?.[id] as Reply | undefined
+  const reply = slot?.requestId === requestId ? slot : unsentReply(id, requestId)
+  if (!reply) return
+  const next: Reply = reason === 'waits' ? waiting(reply) : { ...reply, reason, note: null }
+  saveDraft(olderKey(id, requestId), toKeep(next))
+  if (reply === slot) setReply(id, () => next)
+  else if (!reply.saved) setOlder(requestId, next)
+}
+
+function isOverOwnTurn(id: string, requestId: string): boolean {
+  const { agentSessions = [] } = getState()
+  const session = agentSessions.find(one => one.id === id)
+  if (!session || !subagentsOf(agentSessions, id).length) return false
+  const run = latestRun(session)
+  if (!isLive(run)) waitForTurnAfter(requestId, run?.id)
+  return true
+}
+
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): Promise<boolean> {
   const call = calls.get(requestId)
   const at = (unsentReply(id, requestId) ?? (instead ? unsentReply(id, instead) : null))?.at ?? new Date().toISOString()
@@ -217,10 +256,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
     calls.delete(instead)
     dropOlder(id, instead)
   }
-  if (draftOf(id).trim() === text) {
-    saveDraft(replyDraftKey(id), '')
-    keepExtras(replyDraftKey(id), { quoted: undefined })
-  }
+  emptyBox(id, text)
   const mine = (change: (p: Reply) => Reply) => setReply(id, p => (p?.requestId === requestId ? change(p) : p))
   const outcome = new Promise(resolve => resolve(call?.(trip))).then(
     (run): Outcome => {
@@ -233,6 +269,11 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       const stopped = trip.cancelled || getState().pendingReplies?.[id]?.state === 'stopping'
       const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
       if (unsure) addStop(id, requestId)
+      if (!stopped && error?.code === 'session_busy' && isOverOwnTurn(id, requestId)) {
+        settleReply(id, requestId, 'waits')
+        dropSlot(id, requestId)
+        return { sent: false }
+      }
       const refused = stopped ? null : error?.code === 'not_waiting' ? 'refused' : error?.code === 'run_superseded' && carried?.answers ? 'newer' : null
       if (refused) calls.delete(requestId)
       const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? refused : !stopped && TEXT_ONLY.has(error?.code ?? '') ? 'text' : offline() || error?.network ? 'offline' : 'problem'
