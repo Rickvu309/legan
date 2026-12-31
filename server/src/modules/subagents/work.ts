@@ -26,7 +26,7 @@ type Deps = {
   asking: Pick<Asking, 'allowed'>
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
 }
-export type WorkItem = { progress: Progress; isNewest: boolean; dueAt?: Date | null; stoppedBy: StoppedBy | null }
+export type WorkItem = { line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; stoppedBy: StoppedBy | null }
 export type Working = {
   send(held: Holding, asked: string, message: string): Promise<string>
   takeBack(held: Holding, asked: string): Promise<string>
@@ -34,6 +34,7 @@ export type Working = {
 }
 
 const GOES_ON: ReadonlySet<string> = new Set(['queued', 'running', 'stopping', 'waiting_input'])
+const MAY_BE_DONE: ReadonlySet<string> = new Set(['done', 'lost'])
 const STOPPED: Readonly<Record<string, StoppedBy>> = { taken_back: 'main_agent', with_main: 'with_main' }
 const no = (text: string) => new ToolRefused(text)
 const itself = { text: null, question: null, error: null, files: [], isClean: true, asksWhat: false, stopAsked: false, moved: null, requestId: null, writtenBy: null, repeats: null, lostAt: null, kind: null, source: null, model: null, issueId: null, documentId: null, projectId: null, resetsAt: null } as const
@@ -57,12 +58,12 @@ export async function workItems(q: Queryable, { store, runs }: { store: Pick<Sto
 const synthetic = ({ id, session, person, sentAt }: WaitingMessage, more: Partial<Progress> & Pick<Progress, 'state'>): Progress => ({
   ...itself, files: [], runId: id as RunId, sessionId: session, person, createdAt: sentAt, endedAt: null, goesOn: false, cause: null, waits: null, reason: null, ...more,
 })
-const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => ({ progress: synthetic(line, { state: 'failed', endedAt: line.endedAt ?? line.sentAt, reason: 'work_refused', waits: refusedBecause(reason) }), isNewest: true, stoppedBy: null })
+const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => ({ line: line.id, progress: synthetic(line, { state: 'failed', endedAt: line.endedAt ?? line.sentAt, reason: 'work_refused', waits: refusedBecause(reason) }), isNewest: true, stoppedBy: null })
 
 function lineItem(line: WaitingMessage, held: HeldBy | undefined): WorkItem {
   if (line.state === 'refused') return refusedItem(line, line.reason)
-  if (line.state === 'stopped') return { progress: synthetic(line, { state: 'stopped', endedAt: line.endedAt }), isNewest: true, stoppedBy: STOPPED[line.reason ?? ''] ?? 'person' }
-  return { progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(held), reason: held.state }) }), isNewest: true, dueAt: held ? dueOf(held) : null, stoppedBy: null }
+  if (line.state === 'stopped') return { line: line.id, progress: synthetic(line, { state: 'stopped', endedAt: line.endedAt }), isNewest: true, stoppedBy: STOPPED[line.reason ?? ''] ?? 'person' }
+  return { line: line.id, progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(held), reason: held.state }) }), isNewest: true, dueAt: held ? dueOf(held) : null, stoppedBy: null }
 }
 
 function startedItems(line: WaitingMessage, turns: readonly Progress[]): WorkItem[] {
@@ -72,7 +73,7 @@ function startedItems(line: WaitingMessage, turns: readonly Progress[]): WorkIte
     if (turn.runId === line.run || own.some(one => one.runId === turn.repeats) || (before?.state === 'waiting_input' && own.at(-1) === before)) own.push(turn)
   }
   if (!own.length) return line.reason === 'chat_deleted' ? [refusedItem(line, line.reason)] : []
-  return own.map((progress, i) => ({ progress, isNewest: i === own.length - 1, stoppedBy: null }))
+  return own.map((progress, i) => ({ line: line.id, progress, isNewest: i === own.length - 1, stoppedBy: null }))
 }
 
 export function createWorking({ platform: { db, clock }, store, records, machines, runs, asking, lookLater }: Deps): Working {
@@ -116,7 +117,8 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     const name = search.nameOf(asked)
     const now = await asking.allowed(tx, held)
     const known = new Map((await line.of(tx, accountId, main)).map(one => [one.id, one]))
-    const same = (await store.works(tx, accountId, main)).filter(row => row.asked === asked && known.get(row.run)?.message === message.trim())
+    const gave = (await store.works(tx, accountId, main)).filter(row => row.asked === asked)
+    const same = gave.filter(row => known.get(row.run)?.message === message.trim())
     const waiting = same.map(row => known.get(row.run)!).find(one => one.state === 'waiting')
     const heldNow = async () => (await line.held(tx, accountId, [asked])).get(asked)
     if (waiting) {
@@ -125,11 +127,12 @@ export function createWorking({ platform: { db, clock }, store, records, machine
       const after = await heldNow()
       return isGone(after) ? heldBackText(name, after) : before && !after ? startsNowText(name) : againText(name)
     }
-    const key = createHash('sha256').update(JSON.stringify(['work', runId, asked, message])).digest('hex')
-    const going = new Set((await workItems(tx, { store, runs }, accountId, main)).flatMap(({ progress, isNewest }) => (isNewest && GOES_ON.has(progress.state) ? [progress.runId as string] : [])))
-    if (same.some(row => row.key === key || going.has(known.get(row.run)?.run ?? ''))) return againText(name)
+    const states = new Map((await workItems(tx, { store, runs }, accountId, main)).flatMap(({ line: id, progress, isNewest }) => (isNewest ? [[id, progress.state] as const] : [])))
+    const hasIt = ({ run, mainRun }: AskRow, state = states.get(run) ?? '') => GOES_ON.has(state) || (mainRun === runId && MAY_BE_DONE.has(state))
+    if (same.some(row => hasIt(row))) return againText(name)
     await mayGive(tx, held, asked, now.first.chats)
     if (await store.ofRequest(tx, accountId, now.first.run, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+    const key = createHash('sha256').update(JSON.stringify(['work', runId, asked, message, gave.filter(({ mainRun }) => mainRun === runId).length])).digest('hex')
     const { message: put } = await line.put(tx, accountId, { session: asked, person, from: main, writtenBy: { by: 'agent', run: runId }, key: `subagents:work:${key}`, countsFor: now.first.run, message: message.trim(), carries: [] })
     await store.addAsk(tx, accountId, { kind: 'work', mainSession: main, key, startedBy: person, mainRun: runId, requestRun: now.first.run, asked, talk: asked, run: put.id as RunId, at: clock.now() })
     await lookLater(tx, accountId, main, new Date(clock.now().getTime() + CANT_START_MS))

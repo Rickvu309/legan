@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RunId } from '../../platform/index.ts'
+import { HttpError, type RunId } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
 import { asker } from './testing/asks.ts'
+import type { Bench } from './testing/bench.ts'
 import { calm, give, isRefused, news, newsTurn, PRICES, takeBack, TASK, TO, turnsOf, working, workplace } from './testing/work.ts'
 
 test('work is the next turn of the other chat, and what it did starts the next turn of the chat that gave it', async () => {
@@ -151,6 +153,53 @@ test('work that fails, is stopped by the person or asks something', async () => 
       assert.match((await news(s, main)).at(-1) ?? '', /The offer for B is ready/)
     }
   }
+})
+
+for (const [how, ends] of [
+  ['the agent took it back', async (s, main) => { await takeBack(s, main) }],
+  ['the person stopped the chat', async (s, main, busy) => {
+    await s.runs.stop(s.me, busy.id as RunId)
+    await s.report(busy, [{ type: 'stopped' }])
+    assert.equal((await s.runs.line.of(s.platform.db, s.me, main.sessionId))[0]?.reason, 'chat_stopped')
+  }],
+] as const satisfies readonly (readonly [string, (s: Bench, main: RunSpec, busy: RunSpec) => Promise<void>])[]) test(`the same work again in one turn after ${how} is new work, and counts again`, async () => {
+  const { s, main } = await workplace()
+  const busy = await asker(s, { sessionId: TO, message: 'Go' })
+  await give(s, main)
+  await ends(s, main, busy)
+  assert.match(await give(s, main), /has the work/)
+  if (!(await s.run(busy.id)).endedAt) await s.done(busy)
+  const its = await working(s)
+  assert.match(await give(s, main), /has this work already/)
+  await s.done(its, { text: 'The offer is ready.' })
+  assert.match(await give(s, main), /has this work already/)
+  assert.equal((await turnsOf(s)).filter(({ message }) => message === TASK).length, 1)
+  assert.equal((await s.platform.db.query('select 1 from subagents_asks')).rows.length, 2)
+})
+
+test('the same work again in one turn after it was refused is new work', async () => {
+  const { s, main } = await workplace()
+  s.runs.line.mayStart(async () => {
+    if (refusals-- > 0) throw new HttpError(409, 'not_for_work', 'No.')
+  })
+  let refusals = 1
+  await give(s, main)
+  await calm(s)
+  assert.deepEqual(await turnsOf(s).then(turns => turns.some(({ message }) => message === TASK)), false)
+  assert.match(await give(s, main), /has the work/)
+  await working(s)
+})
+
+test('work whose question the person answered still goes on, so a later turn does not send it twice', async () => {
+  const { s, main } = await workplace()
+  await give(s, main)
+  const its = await working(s)
+  await s.report(its, [{ type: 'question', text: 'Which client?' }])
+  await s.done(main)
+  await s.runs.answer(s.me, its.id as RunId, { text: 'Client B', startedBy: s.me })
+  await working(s, 'Client B')
+  const next = await asker(s, { sessionId: main.sessionId, message: 'And now?' })
+  assert.match(await give(s, next), /has this work already/)
 })
 
 test('a stop of either chat ends the work that waits between them', async () => {
