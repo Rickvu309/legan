@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { AgentSession, RunState, SubagentsWish } from '../../../../shared/index.ts'
+
+globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
+const { startStore, update } = await import('../../lib/store.ts')
+const { alsoLine, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
+const { workList } = await import('./workList.ts')
+
+const at = '2026-12-18T09:00:00.000Z'
+const chat = (state: RunState, fields: Partial<AgentSession> & { mine?: boolean } = {}): AgentSession => ({
+  id: 'main', title: 'Plan the trip', issue: null, document: null, project: null, creator: 'me', createdAt: at, agent: 'claude', sessionId: 'main', plan: null,
+  runs: [{ id: 'run', state, startedAt: at, agent: 'claude' }],
+  activities: [{ id: 'ask', runId: 'run', at, type: 'prompt', body: 'Plan it' }, ...(state === 'done' ? [{ id: 'end', runId: 'run', at, type: 'response' as const, body: 'I asked.' }] : [])],
+  ...fields,
+})
+const wish = (id: string, fields: Partial<SubagentsWish> = {}): SubagentsWish => ({ id, chat: 'other', kind: 'ask', text: 'Which hotel?', outside: false, agent: 'codex', at, ...fields })
+
+test('a chat with an open question needs input once its turn is over, and the list says so', () => {
+  assert.deepEqual(waitsHere(chat('done', { wishes: ['a'] }), []), { label: 'Needs input', asks: true })
+  assert.equal(waitsHere(chat('running', { wishes: ['a'] }), []), null)
+  assert.equal(waitsHere(chat('done', { wishes: [] }), []), null)
+  const row = workList({ sessions: [chat('done', { wishes: ['a'] })] }).loose[0]
+  assert.deepEqual([row?.status, row?.statusLabel, row?.state], ['needs-review', 'Needs input', 'complete'])
+})
+
+test('only what the chat still holds open is shown, and only to the person whose chat it is', () => {
+  const read = { wishes: [wish('a'), wish('b')] }
+  assert.deepEqual(openWishes(chat('done', { wishes: ['b'] }), read).map(({ id }) => id), ['b'])
+  assert.deepEqual(openWishes(chat('done'), read), [])
+  assert.deepEqual(openWishes(chat('done', { wishes: ['a'] }), { subagent: { of: 'main', stoppedBy: null } }), [])
+  startStore([])
+  update(s => ({ workspace: { ...s.workspace, isShared: true } }))
+  try {
+    const others = chat('done', { wishes: ['a'] })
+    assert.equal(waitsHere(others, []), null)
+    assert.deepEqual(openWishes(others, read), [])
+    assert.equal(openWishes(chat('done', { wishes: ['a'], mine: true }), read).length, 1)
+  } finally {
+    update(s => ({ workspace: { ...s.workspace, isShared: false } }))
+  }
+})
+
+test('each kind has its own words', () => {
+  assert.equal(wantsLine(wish('a')), 'Codex wants to ask')
+  assert.equal(wantsLine(wish('a', { kind: 'work', agent: 'claude' })), 'Claude Code wants to give work to')
+  assert.equal(wantsLine(wish('a', { kind: 'read' })), 'Codex wants to read')
+  assert.match(alsoLine(wish('a', { text: null })), /can’t be sent/)
+  assert.match(alsoLine(wish('a', { kind: 'read', text: '' })), /^Allow lets it read/)
+})
+
+test('a long text is cut at letters or lines, and never inside a letter', () => {
+  assert.equal(startOf('Short.'), null)
+  assert.equal(startOf('a'.repeat(700)), null)
+  assert.equal(startOf('a'.repeat(701)), `${'a'.repeat(700)}…`)
+  assert.equal(startOf(`${'a'.repeat(699)}😀😀`), `${'a'.repeat(699)}…`)
+  assert.equal(startOf(`One\n${'\n'.repeat(40)}Two`), 'One…')
+})

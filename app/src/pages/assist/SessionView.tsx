@@ -63,7 +63,8 @@ import { useReveal } from './useReveal.ts'
 import { WrittenBy } from './WrittenBy.tsx'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { goesOnByItself } from './waitingReplies.ts'
-import { countOf, stoppedLine, stopsAlso, subagentsOf, waitsFor, waitsLabel } from './subagents.ts'
+import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
+import { waitsHere } from './askFirst.ts'
 import { useSubagentsRead } from './subagentsRead.ts'
 import { firstAsked } from './writer.ts'
 import { toolSteps, unsavedLines } from './toolSummary.ts'
@@ -112,7 +113,7 @@ export function SessionBadge({ session: stored }: { session: Session }) {
   const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
   const session = withConfirmation(withRerun(stored, rerun), useStore(runFacts))
   const waiting = useWaiting(session)
-  const waits = useStore(s => { const now = waitsFor(session, subagentsOf(s.agentSessions, session.id)); return now && waitsLabel(now) })
+  const waits = useStore(s => waitsHere(session, subagentsOf(s.agentSessions, session.id))?.label)
   return waiting || waits
     ? <Badge tone="pending" className="ses-badge">{waits ?? STATE_LABEL.waiting}</Badge>
     : <Badge tone={TONE[sessionState(session)]} className="ses-badge">{STATE_LABEL[sessionState(session)]}</Badge>
