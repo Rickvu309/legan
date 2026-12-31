@@ -158,12 +158,17 @@ export const LostSinceYesterday: Story = {
     await expect(await c.findByText('This request used 84,000 tokens.')).toBeVisible()
     await expect(c.getByRole('status')).toHaveTextContent('All sub-agents have ended.')
     await expect(await within(canvasElement).findByRole('button', { name: 'Show 1 sub-agent' })).toBeVisible()
-    for (const [item, said] of [['Mark as done', 'Marked as done'], ['Archive', 'Archived with 1 sub-agent.']] as const) {
-      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Chat options' }))
-      await userEvent.click(await screen.findByRole('menuitem', { name: item }))
-      await waitFor(() => expect(screen.getByText(said)).toBeVisible())
-      await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
-    }
+    const list = within(within(canvasElement).getByRole('navigation', { name: 'Chats' }))
+    const row = list.getByRole('link', { name: new RegExp(`^${TITLE}`) }).closest<HTMLElement>('.wsess-item')!
+    await userEvent.hover(row)
+    await userEvent.click(within(row).getByRole('button', { name: 'Mark as done' }))
+    await waitFor(() => expect(screen.getByText('Marked as done')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.queryByText('Marked as done')).toBeNull())
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Chat options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+    await waitFor(() => expect(screen.getByText('Archived with 1 sub-agent.')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
   },
 }
 
