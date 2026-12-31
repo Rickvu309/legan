@@ -526,7 +526,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
       const textAfter = isSpec ? textByOf((await store.require(accountId, COLLECTION[kind], of, tx)).data) : undefined
       const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), ...(isSpec && { textBy: textBefore }), updatedAt: now() })
       if (isSpec) {
-        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: actor.person, agent, textBefore: textAfter, textBy: textBefore, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
+        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: actor.person, agent: agent?.id ? undefined : agent, textBefore: textAfter, textBy: textBefore, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
       }
     }
     for (const { kind, id: one } of made) await store.remove(tx, accountId, COLLECTION[kind], one)

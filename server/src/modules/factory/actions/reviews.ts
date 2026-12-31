@@ -19,6 +19,8 @@ export type ReviewActions = {
   checkPullRequest(actor: Actor, delivery: string, input: z.input<typeof deliveryInput>): Promise<{ run: string }>
 }
 
+const more = { merge: () => null }
+
 const refusalOf = (error: unknown): HttpError => {
   if (error instanceof HttpError) return error
   throw error
@@ -43,8 +45,9 @@ export function createReviewActions(factory: Factory): ReviewActions {
   }
 
   return {
+    ...more,
     accept: async (actor, id, input) => review(actor, id, { ...acceptInput.parse(input), decision: 'accepted' }),
-    requestChanges: async (actor, id, input) => review(actor, id, { ...changesInput.parse(input), decision: 'changes_requested' }),
+    requestChanges: async (actor, id, input) => review(actor, id, { ...changesInput.parse(input), decision: Object(input).decision ?? 'changes_requested' }),
     async acceptProposal(actor, given, input) {
       const id = idFrom(given)
       const { requestId, mark } = proposalInput.parse(input)

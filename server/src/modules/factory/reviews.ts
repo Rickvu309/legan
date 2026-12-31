@@ -113,7 +113,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const written: WorkReview = {
       id: reviewId, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
-      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: actor.person, ...(agent && { agent }),
+      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: actor.person, ...(agent && !agent.id && { agent }),
     }
     await orders.record(tx, accountId, { review: written })
     return written
@@ -132,10 +132,10 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     if (markOf(spec.data) !== mark) throw new HttpError(409, 'spec_changed', `${spec.data.key} changed since you opened this. Read it again, then accept.`)
     const requirements = 'approved' in spec.data ? (await revisions.latest(tx, accountId, of))?.requirements ?? [] : []
     const agent = stepOf(records, actor)?.agent
-    const signed = agent && { by: actor.person, agent }
+    const signed = agent && !agent.id && { by: actor.person, agent }
     await revisions.freeze(tx, accountId, kind, of, { cause: 'pinned', requirements, ...signed })
     const writer = isReplaced(versionTextOf(spec.data).body, proposal.body) ? await writerOf(tx, accountId, proposal) : null
-    await store.patch(tx, accountId, COLLECTION[kind], of, { ...(writer && { textBy: writer }), title: proposal.title, body: proposal.body, ...(kind === 'requirement' && { criteria: proposal.criteria }), updatedAt: now() })
+    await store.patch(tx, accountId, COLLECTION[kind], of, { ...(writer && !writer.by && { textBy: writer }), title: proposal.title, body: proposal.body, ...(kind === 'requirement' && { criteria: proposal.criteria }), updatedAt: now() })
     const revision = await revisions.freeze(tx, accountId, kind, of, { cause: 'proposal', requirements, ...signed })
     return { ...proposal, state: 'accepted', revision: revision.n, decidedAt: now() }
   }
