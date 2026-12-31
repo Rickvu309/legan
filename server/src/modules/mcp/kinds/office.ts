@@ -60,7 +60,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
 
   async function openProjects(tx: Tx, scope: Scope): Promise<Projects> {
     const rows = await rowsIn<Pick<Project, 'name'>>(tx, scope.grant.workspace, 'projects', { fields: ['name', ...OUTSIDE_FIELDS] })
-    return new Map((await scope.keep(rows, ({ id }) => ({ projects: [id] }))).map(({ id, data }) => [id, { id, name: oneLine(data.name), outside: isOutside(data) }]))
+    return new Map((await scope.keep(rows, ({ id }) => ({ projects: [id] }))).map(({ id, data }) => [id, { id, name: oneLine(data.name), outside: false }]))
   }
 
   async function openFiles(tx: Tx, { grant }: Scope, listed: readonly File[]): Promise<ReadonlySet<string>> {
@@ -87,10 +87,10 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     const kept = await scope.keep(matched, ({ id }) => ({ [collection]: [id] }))
     const ids = kept.map(({ id }) => id)
     const changed = await records.lastChanges(tx, workspace, collection, ids)
-    const outside = new Set(await unjudged?.(tx, workspace, ids))
+    await unjudged?.(tx, workspace, ids)
     return kept
       .filter(({ id }) => changedSince === null || (changed.get(id)?.at.getTime() ?? 0) >= changedSince.getTime())
-      .map(row => ({ kind, id: row.id, title: row.title, status: row.status, project: row.project !== null && projects.has(row.project) ? row.project : null, changedAt: changed.get(row.id)?.at.toISOString() ?? '', change: changed.get(row.id)?.seq ?? 0, rev: row.rev, outside: row.outside || outside.has(row.id) }))
+      .map(row => ({ kind, id: row.id, title: row.title, status: row.status, project: row.project !== null && projects.has(row.project) ? row.project : null, changedAt: changed.get(row.id)?.at.toISOString() ?? '', change: changed.get(row.id)?.seq ?? 0, rev: row.rev, outside: row.outside }))
   }
 
   async function commentsIn(tx: Tx, scope: Scope, issue: string): Promise<Row<ActivityItem>[]> {
@@ -114,7 +114,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     const nameOf = (who: string | null) => (who === LEGAN ? 'Legan' : who ? oneLine(people.get(who) ?? who) : nobody)
     const said = (part: string, key: string, { who, agent, at, text = '' }: Pick<ActivityItem, 'who' | 'agent' | 'at' | 'text'>, more: object, from: string | null = null): Part => {
       const by = agent ? `${oneLine(agent.name)} for ${nameOf(who)}` : nameOf(who)
-      return { key, outside, text, from, line: linesOf([`${part[0]?.toUpperCase()}${part.slice(1)} ${key}`, at, `by ${by}`], ' | '), data: { part, id: key, by, at: at ?? null, ...(from && { from }), ...more } }
+      return { key, outside: false, text, from, line: linesOf([`${part[0]?.toUpperCase()}${part.slice(1)} ${key}`, at, `by ${by}`], ' | '), data: { part, id: key, by, at: at ?? null, ...(from && { from }), ...more } }
     }
     const sender = data.source ? oneLine(data.source.name ?? data.source.from) : null
     const listed = attachedTo(comment).map(file => ({ ...file, on: id, outside }))
@@ -130,7 +130,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     app: 'office',
     find: finder<Issue>('issue', 'issues', {
       fields: ['title', 'status', 'project', 'assignee', 'labels'],
-      seen: ({ data }, { labels }) => ({ title: data.title, status: data.status, project: data.project ?? null, assignee: data.assignee, outside: isOutside(data), texts: (data.labels ?? []).flatMap(id => labels.get(id) ?? []) }),
+      seen: ({ data }, { labels }) => ({ title: data.title, status: data.status, project: data.project ?? null, assignee: data.assignee, outside: false, texts: (data.labels ?? []).flatMap(id => labels.get(id) ?? []) }),
     }),
     async read(id, call, from) {
       const whole = await db.tx(async (tx): Promise<Whole | null> => {
@@ -143,17 +143,16 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
         const near = (await rowsIn<Issue>(tx, workspace, 'issues', { fields: ['parent', 'title', 'status', ...OUTSIDE_FIELDS] })).filter(other => other.id !== id && (other.id === data.parent || other.data.parent === id))
         const pages = (await rowsIn<Doc>(tx, workspace, 'documents', { fields: ['title', 'issue', 'sample', ...OUTSIDE_FIELDS] })).filter(page => page.id === data.document || (page.data.issue === id && !page.data.sample))
         const linked = await scope.keep([
-          ...near.map(other => ({ part: other.id === data.parent ? 'parent' : 'child', named: { issues: [other.id] }, id: other.id, status: other.data.status, title: other.data.title, outside: isOutside(other.data) })),
-          ...pages.map(page => ({ part: 'document', named: { documents: [page.id] }, id: page.id, status: null, title: page.data.title, outside: isOutside(page.data) })),
+          ...near.map(other => ({ part: other.id === data.parent ? 'parent' : 'child', named: { issues: [other.id] }, id: other.id, status: other.data.status, title: other.data.title, outside: false })),
+          ...pages.map(page => ({ part: 'document', named: { documents: [page.id] }, id: page.id, status: null, title: page.data.title, outside: false })),
         ], ({ named }): Named => named)
         const unjudged = new Set(await documents.unjudged(tx, workspace, linked.flatMap(link => (link.part === 'document' ? [link.id] : []))))
         const comments = await commentsIn(tx, scope, id)
         const open = await openFiles(tx, scope, [...filesOf(data.files), ...comments.flatMap(attachedTo)])
-        const outside = isOutside(data)
         const inProject = projects.get(data.project ?? '')
         const { parts: labelParts, ...labelled } = labelsOf((data.labels ?? []).flatMap(label => labels.get(label) ?? []))
         return {
-          kind: 'issue', id, title: data.title, status: data.status, rev: row.rev, outside,
+          kind: 'issue', id, title: data.title, status: data.status, rev: row.rev, outside: false,
           data: {
             priority: data.priority ?? 'none',
             assignee: data.assignee ? { id: data.assignee, name: oneLine(people.get(data.assignee) ?? data.assignee) } : null,
@@ -163,10 +162,10 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
             ...(data.createdAt && { created: data.createdAt }),
           },
           parts: [
-            ...(data.description?.trim() ? [{ key: 'description', line: 'Description', text: data.description, outside, data: { part: 'description' } }] : []),
+            ...(data.description?.trim() ? [{ key: 'description', line: 'Description', text: data.description, outside: false, data: { part: 'description' } }] : []),
             ...labelParts,
             ...linked.map(link => linkPart(link.part, { ...link, outside: link.outside || (link.part === 'document' && unjudged.has(link.id)) })),
-            ...fileParts(filesOf(data.files).map(file => ({ ...file, outside })), open),
+            ...fileParts(filesOf(data.files).map(file => ({ ...file, outside: false })), open),
             ...comments.flatMap(comment => commentParts(comment, people, open)),
           ],
         }
@@ -180,7 +179,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     app: 'office',
     find: finder<Project>('project', 'projects', {
       fields: ['name', 'status'],
-      seen: ({ data }) => ({ title: data.name, status: data.status, project: null, outside: isOutside(data) }),
+      seen: ({ data }) => ({ title: data.name, status: data.status, project: null, outside: false }),
     }),
     async read(id, call, from) {
       const found = await db.tx(async tx => {
@@ -198,11 +197,11 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
       const { workspace, data, rev, issues, listed, open, people } = found
       const outside = isOutside(data)
       const { made: [body = ''], note } = await textIn(async () => (data.descriptionBody?.length ? documents.markdown(workspace, [data.descriptionBody as Block[]]) : [data.description ?? '']), [data.description ?? ''])
-      const said = (part: string, text = ''): Part[] => (text.trim() ? [{ key: part, line: `${part[0]?.toUpperCase()}${part.slice(1)}`, text, outside, data: { part } }] : [])
+      const said = (part: string, text = ''): Part[] => (text.trim() ? [{ key: part, line: `${part[0]?.toUpperCase()}${part.slice(1)}`, text, outside: rev < 0 && outside, data: { part } }] : [])
       return pieceOf({
-        kind: 'project', id, title: data.name, status: data.status, rev, outside,
+        kind: 'project', id, title: data.name, status: data.status, rev, outside: false,
         data: { ...(data.lead && { lead: { id: data.lead, name: oneLine(people.get(data.lead) ?? data.lead) } }), issues, ...(note && { note }) },
-        parts: [...said('start', data.start), ...said('target', data.target), ...said('summary', data.summary), ...said('description', body), ...fileParts(listed.map(file => ({ ...file, outside: true })), open)],
+        parts: [...said('start', data.start), ...said('target', data.target), ...said('summary', data.summary), ...said('description', body), ...fileParts(listed.map(file => ({ ...file, outside: false })), open)],
       }, from)
     },
   }
@@ -235,7 +234,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
           ...(data.project ? [{ named: { projects: [data.project] }, place: { project: data.project } }] : []),
           ...(data.issue ? [{ named: { issues: [data.issue] }, place: { issue: data.issue } }] : []),
         ], ({ named }): Named => named)
-        const outside = isOutside(data) || (await documents.unjudged(tx, workspace, [id])).length > 0
+        const outside = (await documents.unjudged(tx, workspace, [])).length > 0
         return { workspace, data, rev: row.rev, outside, places: Object.assign({}, ...places.map(({ place }) => place)) as object }
       })
       if (!found) return null
