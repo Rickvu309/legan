@@ -424,6 +424,7 @@ test('an open pull request reports its draft, merge, review and checks, and a fa
   }))
   const failed = await read()
   const asked = hub.read().calls.find(call => call[0] === 'api' && call[1] === 'graphql')
+  assert.equal(asked[asked.indexOf('--hostname') + 1], 'github.com')
   assert.ok(asked.includes('owner=acme') && asked.includes('name=app') && asked.includes('-F') && asked.includes('number=1'))
   assert.match(asked.find(part => part.startsWith('query=')), /statusCheckRollup/)
   assert.equal(failed.draft, undefined)

@@ -321,7 +321,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
     if (pullRequest.state !== 'open') return pullRequest
     const [owner, repoName] = name.split('/')
     const read = async () => {
-      const result = await askingGh(commands, ['api', 'graphql', '-f', `query=${FACTS}`, '-f', `owner=${owner}`, '-f', `name=${repoName}`, '-F', `number=${pullRequest.number}`], { signal, timeoutMs, log, secrets })
+      const result = await askingGh(commands, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${FACTS}`, '-f', `owner=${owner}`, '-f', `name=${repoName}`, '-F', `number=${pullRequest.number}`], { signal, timeoutMs, log, secrets })
       return factsOf(result.stdout, secrets)
     }
     try {
