@@ -706,7 +706,7 @@ test('another hub in the middle starts the plan again for it, moves what this pl
   assert.equal(await s.plan(), null)
 })
 
-test('two people in one workspace set up hubs at the same time and never see or touch each other’s computers', async t => {
+test('a plan of somebody else in the workspace joins nothing there, and neither person sees or touches the other’s computers', async t => {
   const s = await setup(t)
   const { desktop, laptop, all } = await s.three()
   const mira = await testSignIn(s.app, s.platform)
@@ -723,7 +723,7 @@ test('two people in one workspace set up hubs at the same time and never see or 
   for (const { machineId } of [attic, cellar]) assert.ok(!JSON.stringify(mine).includes(machineId))
   for (const { machineId } of all) assert.ok(!JSON.stringify(theirs).includes(machineId))
   await s.go(every)
-  assert.deepEqual([await s.joinedTo(desktop), await s.joinedTo(attic)], [[laptop.machineId], [cellar.machineId]])
+  assert.deepEqual([await s.joinedTo(desktop), await s.joinedTo(attic)], [[laptop.machineId], []])
 })
 
 test('a computer of somebody else is the same "not found" as one that doesn’t exist, and nothing of it is named', async t => {
