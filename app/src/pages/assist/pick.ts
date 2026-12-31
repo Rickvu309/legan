@@ -1,5 +1,6 @@
 import type { AgentId, SourcePick } from '../../../../shared/index.ts'
 import { isAddress, type Account } from '../../lib/accounts/accounts.ts'
+import { pickOf } from '../../lib/order/order.ts'
 import { AGENTS, AGENT_IDS, agentOf, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
 
 export type ByHand = { chosen?: true }
@@ -24,7 +25,7 @@ export const byHandAt = (place: string, agent: AgentId): ByHand => (clicks.get(p
 
 type Ran = { agent?: AgentId | undefined; asked: string | null; source: string | null }
 
-export const startPick = (touched: Touched | null | undefined): SourcePick | null => touched?.source ? { source: touched.source, pickedAccount: true, ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) } : touched
+export const startPick = (touched: Touched | null | undefined): SourcePick | null => touched?.source ? { ...pickOf({ source: touched.source }, { source: touched.source }), ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) } : touched
   ? { agent: touched.agent, model: touched.model, ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) }
   : null
 
@@ -55,5 +56,5 @@ export function sentTo<Input extends Sendable>(input: Input, source: string, to:
   if (input.pick?.source === source && input.pick.pickedAccount && input.pick.chosen === mark.chosen) return input
   const chosen = [...models.before, chosenIn(input)].findLast(one => one.agent === agent && one.model)
   const model = to?.ownModel ? null : chosen?.model ?? (Object.hasOwn(models.usual, agent) ? models.usual[agent] : null) ?? null
-  return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { source, pickedAccount: true, ...(model && { model }), ...mark } }
+  return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { ...pickOf({ source }, { source }), ...(model && { model }), ...mark } }
 }

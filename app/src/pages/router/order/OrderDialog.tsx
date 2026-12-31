@@ -74,7 +74,7 @@ export function OrderDialog({ agent, onClose }: { agent: AgentId; onClose: () =>
     <Dialog title={orderTitle(agent)} width={560} onClose={onClose}>
       <div ref={body} className="dialog-body order" tabIndex={-1} aria-busy={saving || undefined}>
         <p className="sr-only" role="status">{said}</p>
-        <p>When an account reaches its limit, new work goes to the next one here that can work. Each change is saved at once.</p>
+        <p>When an account reaches its limit, new work goes to the next one here that hasn’t reached its limit. Each change is saved at once.</p>
         {problem && <Callout tone="error" size="sm"><span role="alert">{problem}</span></Callout>}
         {!read && (failed
           ? <Callout tone="error" size="sm"><span role="alert">Legan couldn’t load your accounts.</span> <Button size="sm" onClick={askAccountsAgain}>Try again</Button></Callout>

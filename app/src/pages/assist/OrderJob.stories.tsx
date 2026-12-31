@@ -29,6 +29,7 @@ const SKIPPED = [{ source: HOME.source, until: at(16) }]
 const CHOICE: NonNullable<AgentRun['choice']> = { kind: 'chat', source: HUB, label: 'DeepSeek', reason: 'default_agent', computer: null }
 const ALL_REST = 'Every account in your order for Claude Code has reached its limit. The work begins when the first one is back.'
 const NOT_IN_ORDER = 'No account in your order for Claude Code can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or send this to an account that you choose.'
+const NEEDS_YES = '“DeepSeek” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or send this to an account that you choose.'
 const NOBODY: SourceAnswer = { chosen: null, waiting: null, refused: null }
 const WAITS: SourceAnswer = { ...NOBODY, waiting: { cause: 'agent_not_ready', text: NOT_IN_ORDER } }
 
@@ -113,6 +114,19 @@ export const WaitsForYes: Story = {
   },
 }
 
+export const UseWhereItWaits: Story = {
+  ...shows('/work', job({ state: 'queued', queuedCause: 'source_gone', queuedReason: NEEDS_YES }), { order: paid(1) }),
+  name: 'A job that waits for a yes at an account can use that account, with its cost beside it',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByText(NEEDS_YES)).toBeVisible()
+    const button = await thread.findByRole('button', { name: 'Use DeepSeek' })
+    await expect(thread.getByText('DeepSeek costs money for each use.')).toBeVisible()
+    await userEvent.click(button)
+    await waitFor(() => expect(sent).toMatchObject([{ pick: { source: HUB, pickedAccount: true, account: 'deepseek' }, ifWaiting: true }]))
+  },
+}
+
 const AT_LIMIT = job({ state: 'failed', choice: { ...CHOICE, source: HOME.source, label: 'Claude' } })
 export const GoOnWith: Story = {
   ...shows('/work', AT_LIMIT, { answer: { ...NOBODY, next: { source: HUB, account: 'deepseek', label: 'DeepSeek', state: 'ready', model: null, costs: true } } }),
@@ -125,12 +139,21 @@ export const GoOnWith: Story = {
     await waitFor(() => expect(sent.map(({ pick }) => pick)).toEqual([{ source: HUB, pickedAccount: true, account: 'deepseek' }]))
   },
 }
+export const GoOnWaits: Story = {
+  ...shows('/work', AT_LIMIT, { answer: { ...NOBODY, next: { source: KEY.source!, label: 'Claude (work)', state: 'offline', model: null, costs: false } } }),
+  name: 'A job says before the press that it waits at the next account, when that one can’t work now',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByRole('button', { name: 'Go on with Claude (work)' })).toBeVisible()
+    await expect(thread.getByText('The computer of Claude (work) is offline, so work waits there until it’s on again.')).toBeVisible()
+  },
+}
 export const NoNext: Story = {
   ...shows('/work', AT_LIMIT),
   name: 'A job that stopped at a limit names no next account when the server names none',
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
-    await expect(await thread.findByText('Stopped at your plan’s limit')).toBeVisible()
+    await expect(await thread.findByText('Stopped at your plan’s five-hour limit')).toBeVisible()
     await waitFor(() => expect(asked.length).toBeGreaterThan(0))
     await expect(thread.queryByRole('button', { name: /^Go on with/ })).toBeNull()
   },
@@ -138,7 +161,7 @@ export const NoNext: Story = {
 
 const choosesKey = async (root: ReturnType<typeof within>) => {
   await userEvent.click(await root.findByRole('button', { name: 'Choose an account' }))
-  await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Studio key/ }))
+  await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /API key/ }))
   await waitFor(() => expect(asked.at(-1)?.pick).toMatchObject({ source: KEY.source, pickedAccount: true }))
   await waitFor(() => expect(root.queryByText(NOT_IN_ORDER, { ignore: '.sr-only' })).toBeNull())
 }

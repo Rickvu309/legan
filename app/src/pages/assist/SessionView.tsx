@@ -26,7 +26,7 @@ import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { AccountLine } from './AccountLine.tsx'
-import { ChangeOrder, useWaitsForYes } from './OrderWays.tsx'
+import { ChangeOrder, useHeldAt, useWaitsForYes } from './OrderWays.tsx'
 import { OutsidePlace } from './outsideChoice.tsx'
 import { ElsewhereMenu, SendElsewhere, useElsewhere } from './SendElsewhere.tsx'
 import { useWorkTarget } from './workTarget.ts'
@@ -52,7 +52,7 @@ import { Markdown } from './kit/Markdown.tsx'
 import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding } from '../../lib/hubs/hubs.ts'
-import { costLine, goesOnLine } from '../../lib/order/orderWords.ts'
+import { costLine, goesOnLine, waitsLine } from '../../lib/order/orderWords.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
@@ -359,14 +359,17 @@ function Waiting({ waiting, run, stated, elsewhere, refused }: { waiting: WaitsF
   const time = useTime()
   const record = useStore(s => s.agentRuns?.find(one => one.id === run))
   const asks = useWaitsForYes({ cause: waiting.cause, agent: record?.agent, source: record?.choice?.source })
+  const held = useHeldAt(record, !!asks)
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{time(waiting.reason)}</p>}
       <div className="ses-callout-actions">
         {waiting.cause && <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open Router'}</Button>}
         <ChangeOrder agent={asks ?? (record?.choice?.order?.until ? record.agent : null)} />
+        {held && <Button size="sm" onClick={event => { keepFocus(event.currentTarget); void runAgain(record!.session, held.source, null, held.account) }}>Use {held.label}</Button>}
         {elsewhere}
       </div>
+      {held?.costs && <p className="ses-note">{costLine(held.label)}</p>}
       {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
     </Callout>
   )
@@ -482,6 +485,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
   const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
   const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
   const next = onAgain && (a?.reason ?? run.reason) === 'plan_limit' ? places.next : null
+  const nextWaits = next && waitsLine(next.label, next.state)
   const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
   return (
     <div className={'ses-end ' + className} data-end={kind}>
@@ -514,6 +518,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
         </div>
       )}
       {next?.costs && <p className="ses-note">{costLine(next.label)}</p>}
+      {nextWaits && <p className="ses-note">{nextWaits}</p>}
       {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
     </div>
   )

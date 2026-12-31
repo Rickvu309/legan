@@ -3,9 +3,9 @@ import { needsYes } from '../order.ts'
 import type { Saved } from '../orderBook.ts'
 import { orderCalls, startOrderAnew } from '../useOrder.ts'
 
-type Shows = { accounts?: OrderAccount[]; order?: AccountOrder; hears?: boolean; fails?: boolean }
+type Shows = { accounts?: OrderAccount[]; order?: AccountOrder; hears?: boolean; fails?: boolean; member?: boolean }
 
-export function orderServer({ accounts = [], order = {}, hears = true, fails = false }: Shows = {}) {
+export function orderServer({ accounts = [], order = {}, hears = true, fails = false, member = false }: Shows = {}) {
   let row: Saved = { order, rev: 1 }
   let copy = row
   const listeners = new Set<() => void>()
@@ -25,7 +25,7 @@ export function orderServer({ accounts = [], order = {}, hears = true, fails = f
     otherTab: write,
     calls: {
       accounts: async () => now.accounts,
-      read: () => copy,
+      read: () => member ? null : copy,
       follow: (fn: () => void) => { listeners.add(fn); return () => void listeners.delete(fn) },
       save: async (next: AccountOrder, from: AccountOrder) => {
         if (now.fails) throw new Error('away')

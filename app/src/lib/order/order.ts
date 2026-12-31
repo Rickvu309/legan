@@ -1,10 +1,15 @@
-import type { AccountOrder, AgentId, OrderAccount, OrderEntry } from '../../../../shared/index.ts'
+import type { AccountOrder, AgentId, OrderAccount, OrderEntry, SourceState } from '../../../../shared/index.ts'
 
 export type Named = { source: string | null; account?: string | undefined }
 
 export type OrderRow = { key: string; entry: OrderEntry; account: OrderAccount | null }
 
 export const isSame = (a: Named, b: Named): boolean => a.source === b.source && a.account === b.account
+
+export type Clicked = { source: string; account?: string }
+
+export const pickOf = ({ source, account }: Clicked, clicked: Clicked | null): Clicked & { pickedAccount?: true } =>
+  ({ source, ...(account !== undefined && { account }), ...(clicked && isSame(clicked, { source, account }) && { pickedAccount: true }) })
 
 export const keyFor = ({ source, account }: Named): string => account === undefined ? `${source}` : `${source} ${account}`
 
@@ -45,13 +50,27 @@ export function nextFor(one: Named, list: readonly OrderEntry[], accounts: reado
 
 type Waits = { cause: string | null | undefined; agent: AgentId | null | undefined; source: string | null | undefined; account?: string | undefined }
 
+const NOT_BY_ORDER: ReadonlySet<SourceState> = new Set(['agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'source_off', 'sources_off', 'source_removed'])
+
+export type WaitsAt = Pick<OrderAccount, 'source' | 'label' | 'costs'> & { account?: string }
+
+export function heldAt({ agent, source, label }: { agent: AgentId; source: string | null; label: string | null }, order: AccountOrder, accounts: readonly OrderAccount[]): WaitsAt | null {
+  const list = listFor(order, agent)
+  const found = accounts.filter(one => one.agent === agent && one.source === source)
+  if (!found.length) return null
+  const named = found.length === 1 ? found : found.filter(one => one.label === label)
+  const [one] = named
+  if (named.length !== 1 || !one) return label === null ? null : { source: source!, label, costs: found.some(({ costs }) => costs) }
+  return accountFor(list, one) && !needsYes(one, accountFor(list, one)) ? null : one
+}
+
 export function waitsForYes({ cause, agent, source, account }: Waits, order: AccountOrder, accounts: readonly OrderAccount[]): boolean {
   if (!agent) return false
   const list = listFor(order, agent)
-  const lacks = (one: OrderAccount) => needsYes(one, accountFor(list, one))
+  const lacks = (one: OrderAccount) => !NOT_BY_ORDER.has(one.state) && needsYes(one, accountFor(list, one))
   if (cause === 'source_gone') {
     const found = accounts.filter(one => one.agent === agent && one.source === source && (account === undefined || one.account === account))
-    return found.some(one => !accountFor(list, one) || lacks(one))
+    return found.some(one => lacks(one) || (!NOT_BY_ORDER.has(one.state) && !accountFor(list, one)))
   }
   return cause === 'agent_not_ready' && list.length > 0 && accounts.some(one => one.agent === agent && lacks(one))
 }
