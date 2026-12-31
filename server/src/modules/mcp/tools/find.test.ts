@@ -211,11 +211,11 @@ test('burst', async t => {
   for (const size of [1, 10, 19, 20, 50]) {
     beside.length = 0
     let most = 0
-    let isOver = false
+    const over = { yet: false }
     const began = performance.now()
-    const all = Promise.all(Array.from({ length: size }, () => use('find', { words: 'viec so hop dong' }))).finally(() => { isOver = true })
+    const all = Promise.all(Array.from({ length: size }, () => use('find', { words: 'viec so hop dong' }))).finally(() => { over.yet = true })
     const watch = (async () => {
-      while (!isOver) {
+      while (!over.yet) {
         most = Math.max(most, (db as unknown as { counts(): { inUse: number } }).counts().inUse)
         await ask(beside)
         await new Promise(done => setTimeout(done, 5))
