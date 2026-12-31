@@ -1044,7 +1044,7 @@ async function checkSignIn() {
       ['/', `/${slug}/`],
       ['/app/#/projects', `/${slug}/projects`],
       ['/app/projects/launch-plan', `/${slug}/projects/launch-plan`],
-      ['/someone-else/projects#/projects', `/${slug}/projects`],
+      ['/someone-else/projects#/projects', `/${slug}/`],
       [`/${slug}#/projects?tab=all`, `/${slug}/projects?tab=all`],
     ]) {
       await cdp.open(origin + path, { width, height: 900 })

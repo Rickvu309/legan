@@ -207,3 +207,13 @@ test('a build that failed on an older Legan sends nobody to the page of a comput
     assert.deepEqual([failure?.text, failure?.action], ['It works there once Legan on that computer is updated.', undefined], reason)
   }
 })
+
+test('a reason without its text asks for a new build, and one that is kept from the reader says who can see it', () => {
+  const said = (reason: string | null) => failureOf({ ...attempt('failed', reason), error: undefined } as unknown as Parameters<typeof failureOf>[0])
+  for (const reason of ['sandbox_unavailable', 'fetch_failed', 'change_holds_key', 'plan_limit', 'a_later_word', 'constructor']) {
+    assert.ok(said(reason)?.title && said(reason)?.text, reason)
+    assert.doesNotMatch(`${said(reason)?.title} ${said(reason)?.text}`, /undefined|no reason/, reason)
+  }
+  assert.equal(said(null)?.text, 'Only the person who started it can see why.')
+  assert.equal(reasonOf({ ...attempt('failed', null), error: undefined } as unknown as Parameters<typeof reasonOf>[0]), '')
+})

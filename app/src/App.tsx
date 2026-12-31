@@ -6,12 +6,13 @@ import { pageResolver } from './lib/routeMatch.ts'
 import { productOf } from './lib/places/places.ts'
 import { useDisplayPeople } from './lib/presentation.ts'
 import { useStore } from './lib/store.ts'
-import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, useDelayedPending } from './design-system/index.ts'
+import { DesignSystemProvider, OverlayHost, EmptyState, Button, Frame, Panel, toast, useDelayedPending } from './design-system/index.ts'
 import { WorkspaceFrame, HomeSidebar } from './shell/Shell.tsx'
 import { OfflineLine } from './OfflineLine.tsx'
 import { Boundary, PageCantShow, WholeApp, useTheme } from './Boundary.tsx'
 import { Auth } from './auth/Auth.tsx'
 import { actions } from './shell/actions.ts'
+import { issueOnDemand } from './issueAction.ts'
 import { layoutOf, ownFrame } from './frames.ts'
 import { pageRoutes, packNames, loadedPack, loadPack, onPackLoad, prefetchPacks } from './pagePacks.ts'
 import type { PageRoute } from './pagePacks.ts'
@@ -20,6 +21,11 @@ import type { ReactNode } from 'react'
 const Styleguide = lazy(() => import('./styleguide/Styleguide.tsx').then(m => ({ default: m.Styleguide })))
 
 const SignIn = import.meta.env.VITE_LEGAN_REMOTE === '1' ? null : Auth
+
+actions.newIssue ??= issueOnDemand(
+  () => loadPack('issue'),
+  () => toast('Couldn’t load the issue editor. Check your connection and try again.', { tone: 'error' }),
+)
 
 const resolve = pageResolver(pageRoutes)
 

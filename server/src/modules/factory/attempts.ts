@@ -200,16 +200,17 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const told = { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) }
     const prompt = buildPrompt({ ...told, earlier }, written.texts)
     const code = before?.commit && !before.gone ? { attempt: before.earlier.attempt, commit: before.commit, branch: branchFor(order.key, before.earlier.attempt, id), machine: before.machine, computer: before.computer, ...(!before.here && { other: true as const }) } : null
-    const otherPrompt = earlier && code && promptIfFits({ ...told, earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
+    const other = earlier && code && promptIfFits({ ...told, earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
+    const otherPrompt = other?.prompt ?? null
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
-      work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...((from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && { code }), account: target.account, proxy: null },
+      work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...((from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && code && { code }), account: target.account, proxy: null },
     })
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
-      builtOn: before && builtOnAt({ ...before, comes: !!otherPrompt }), review: null, startedAt: run.createdAt, ...outcomeOf(run),
+      builtOn: before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport }), review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
     await tx.query('insert into factory_attempts (account_id, id, body, press) values ($1, $2, $3, $4)', [accountId, attempt.id, JSON.stringify(body), press ?? null])
@@ -220,7 +221,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
   return { read, write, prepare, start }
 }
 
-export function createAttempts({ requireAccount, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
+export function createAttempts({ requireAccount, requireReader, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
   const joined = createJoined()
 
   const follow = async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
@@ -245,13 +246,14 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
     },
     routes(app) {
       app.post('/factory/work-orders/:id/attempts', takesUpTo(MAX_ANSWER_REQUEST), async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const input = startBody.parse(await c.req.json())
-        const key = `attempt:${id}:${input.requestId}`
+        const key = `attempt:${id}:${records.replayKey(reader, input.requestId)}`
         const begin = async () => {
           const prepared = await starts.prepare(accountId, id, input)
-          return store.once(accountId, key, tx => starts.start(tx, accountId, accountId, id, input, prepared))
+          return store.once(accountId, key, tx => starts.start(tx, accountId, reader.person, id, input, prepared))
         }
         const attempt = await joined(accountId, key, () => begin().catch((error: unknown) => {
           if (error instanceof HttpError && error.code === CHANGED) return begin()

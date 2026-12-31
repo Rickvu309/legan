@@ -58,6 +58,7 @@ type State = {
   session: { me: string; signedIn: boolean }
   route: string
   projects: Row[]
+  people: Row[]
   issues: Row[]
   retiredIssues?: string[]
   documents: Row[]
@@ -884,6 +885,7 @@ test('a page from before the settings per kind of work keeps them on the server 
   const { fields } = mirror
   t.after(() => Object.assign(mirror, { fields }))
   const routes = { build: { agent: 'codex', source: 'codex/mark/1', model: null } }
+  const subagents = { on: true, not: ['codex/mark/1'] }
   const first = { agent: 'claude', models: { claude: 'sonnet' } }
   const server = fakeServer()
   const put = (mutationId: string, collection: string, data: Data) => server.mutate([{ mutationId, op: 'put', collection, id: 'computer', data }])
@@ -899,15 +901,15 @@ test('a page from before the settings per kind of work keeps them on the server 
   const fresh = open(server)
   await fresh.client.start()
   await settled(fresh.client)
-  fresh.store.update(s => ({ computer: { ...s.computer, machine: 'mach_1', routes } }))
+  fresh.store.update(s => ({ computer: { ...s.computer, machine: 'mach_1', routes, subagents } }))
   await settled(fresh.client)
-  assert.deepEqual(read(), [{ ...first, machine: 'mach_1', routes }, { ...first, machine: 'mach_1', routes }])
+  assert.deepEqual(read(), [{ ...first, machine: 'mach_1', routes, subagents }, { ...first, machine: 'mach_1', routes, subagents }])
   await waitFor(() => old.store.getState().computer.machine === 'mach_1')
 
   Object.assign(mirror, { fields: ['agent', 'models'] })
   old.store.update(s => ({ computer: { ...s.computer, agent: 'codex' } }))
   await settled(old.client)
-  const kept = { agent: 'codex', models: { claude: 'sonnet' }, machine: 'mach_1', routes }
+  const kept = { agent: 'codex', models: { claude: 'sonnet' }, machine: 'mach_1', routes, subagents }
   assert.deepEqual(read(), [kept, kept])
   old.client.stop()
 
@@ -7385,4 +7387,83 @@ test('a refusal that is not about one change ends the request as it is, without 
   await page.release()
   assert.deepEqual([page.counts.length, page.client.pendingCount()], [1, 0])
   page.client.stop()
+})
+
+test('the last text cursor reconnects even when the record was already seen', async t => {
+  const server = fakeServer()
+  let reads = 0
+  const fetch = async () => ({ status: 200, ok: true, json: async () => ({ seq: 'first_' + ++reads, records: [] }) })
+  const { client } = open({ ...server, fetch }, undefined, { defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  const stream = server.EventSource.opened[0]!
+  assert.ok(stream.url.includes('?after=first_1&closed='))
+  const row = { collection: 'projects', id: 'a', data: { id: 'a' }, deleted: false, rev: 1 }
+  stream.emit('change', { ...row, mutationId: 'one', seq: 'z-last' })
+  stream.emit('change', { ...row, mutationId: 'two', seq: 'a_next' })
+  stream.fail()
+  await tick()
+  assert.ok(server.EventSource.opened.at(-1)!.url.includes('?after=a_next&closed='))
+  assert.equal(reads, 1)
+})
+
+test('resync from a number to text clears the saved copy and cancels the next device write', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const server = fakeServer()
+  const saved: unknown[] = []
+  const cache = {
+    read: async () => ({ seq: 1, numbers: {}, records: [] }),
+    write: (snap: unknown) => saved.push(snap),
+    clear: () => { saved.length = 0 },
+  }
+  const requests: (HeadersInit | undefined)[] = []
+  const fetch: Fetch = async (_, init) => {
+    requests.push(init?.headers)
+    const seq = requests.length === 1 ? 0 : 'shared'
+    return { status: 200, ok: true, json: async () => ({ seq, numbers: {}, records: [] }) }
+  }
+  const { client } = open({ ...server, fetch }, undefined, { cache, defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  await tick()
+  const stream = server.EventSource.opened[0]!
+  const row = { collection: 'projects', id: 'a', data: { id: 'a' }, deleted: false, mutationId: 'one' }
+  stream.emit('change', { ...row, rev: 1, seq: 7 })
+  stream.emit('change', { ...row, rev: 2, seq: 4 })
+  t.mock.timers.tick(1600)
+  assert.equal(client.cursor, 7)
+  assert.equal(saved.length, 1)
+  stream.emit('change', { ...row, rev: 3, seq: 8 })
+  stream.emit('resync', {})
+  await tick()
+  assert.deepEqual(requests, [{ 'if-none-match': 'W/"1"' }, undefined])
+  assert.equal(saved.length, 0)
+  const shared = server.EventSource.opened.at(-1)!
+  assert.ok(shared.url.includes('?after=shared&closed='))
+  shared.emit('change', { ...row, rev: 4, seq: 'next' })
+  t.mock.timers.tick(1600)
+  assert.equal(saved.length, 0)
+  assert.equal(client.cursor, 'next')
+})
+
+test('a rejoin with an identical profile refreshes that membership and keeps the other rows', async () => {
+  const server = fakeServer()
+  const person = (id: string, mutationId: string): Sent => ({ mutationId, op: 'put', collection: 'people', id, data: { id, name: id } })
+  server.mutate([person('Lee', 'first'), person('Kim', 'second')])
+  const { client, store } = open(server, fakeStore({ ...base(), people: [] }), { defaults: () => ({}) })
+  await client.start()
+  try {
+    const before = store.getState().people
+    const rejoined = client.reached('people', 'Lee', 3)
+    server.mutate([{ mutationId: 'leave', op: 'delete', collection: 'people', id: 'Lee' }, person('Lee', 'back')])
+    await rejoined
+    const after = store.getState().people
+    assert.equal(client.copy('people', 'Lee')?.rev, 3)
+    assert.deepEqual(after, before)
+    assert.notEqual(after.find(p => p.id === 'Lee'), before.find(p => p.id === 'Lee'))
+    assert.equal(after.find(p => p.id === 'Kim'), before.find(p => p.id === 'Kim'))
+    assert.deepEqual(server.calls.mutations, [])
+  } finally {
+    client.stop()
+  }
 })

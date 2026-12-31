@@ -1,19 +1,21 @@
 import type { AgentId, SourceComputer, SourcePick, SourcePlace } from '../../../../shared/index.ts'
-import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Platform, Queryable, RunId } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import { NotStarted, type OtherAi } from './refused.ts'
+import type { Setting } from './setting.ts'
 
 export type AskedAi = { agent?: AgentId; source?: string; model?: string; machine?: string }
 export type ChosenAi = { source: string; model: string | null; agent: AgentId; machine?: string; note?: string }
-type For = { carries: readonly RunId[]; mainSource: string | null; usual: AskedAi | null; session: string | null }
+type For = { carries: readonly RunId[]; mainSource: string | null; usual: Setting; session: string | null; message: string; person?: AccountId }
 type Deps = { platform: Pick<Platform, 'clock' | 'db'>; machines: Pick<MachinesHandle, 'list' | 'signIns' | 'sources' | 'costsMoney' | 'hubs' | 'addresses' | 'fullUntil'>; runs: Pick<RunsHandle, 'resolve' | 'chats'> }
 type Place = SourcePlace & { costs: boolean }
+type About = Pick<For, 'mainSource' | 'usual' | 'message'>
 type Known = { places: readonly Place[]; computers: readonly SourceComputer[] }
 
 const OFF: ReadonlySet<SourcePlace['state']> = new Set(['disconnected', 'source_off', 'sources_off'])
-const ASKS_FOR_ANOTHER: ReadonlySet<string> = new Set(['turned_off', 'costs', 'plan_limit', 'not_ready', 'not_held'])
+const ASKS_FOR_ANOTHER: ReadonlySet<string> = new Set(['turned_off', 'only_named', 'costs', 'plan_limit', 'not_ready', 'not_held'])
 
 const isOff = ({ off, state }: SourcePlace): boolean => !!off || OFF.has(state)
 const at = ({ source, own }: SourcePlace, key: string): boolean => source === key || own === key
@@ -29,6 +31,21 @@ export function isNamed(message: string, { agent, model }: AskedAi, label: strin
   if (agent && isAgent(agent) && (said.has(agent) || holdsWords(own, nameOf(agent)))) return true
   if (label && holdsWords(own, label)) return true
   return !!model && (holdsWords(own, model) || [...wordsOf(model)].some(word => /^\p{L}{4,}$/u.test(word) && !isAgent(word) && said.has(word)))
+}
+
+const isIn = (keys: readonly (string | null | undefined)[], place: SourcePlace): boolean => keys.some(key => !!key && at(place, key))
+const isOnFor = (place: Place, { mainSource, usual }: About): boolean => !isOff(place) && !isIn(usual.not, place) && (!place.costs || isIn([mainSource, usual.source], place))
+const othersOn = (places: readonly Place[], { agent, source }: Place, about: About): Place[] => places.filter(place => place.agent === agent && place.source !== source && isOnFor(place, about))
+
+const isGeneral = (label: string, agent: AgentId): boolean => [nameOf(agent), listed(agent)?.planSignIn.label ?? ''].some(general => holdsWords(general, label))
+
+function staysOff(places: readonly Place[], account: Place, about: About, model: string | null): boolean {
+  if (!places.some(place => place.source === account.source && isIn(about.usual.not, place))) return false
+  const { agent, label } = account
+  const others = othersOn(places, account, about)
+  if (!others.length) return !isNamed(about.message, { agent, ...(model && { model }) }, label)
+  const own = ownWords(about.message)
+  return !holdsWords(own, label) || isGeneral(label, agent) || others.some(other => holdsWords(other.label, label) && holdsWords(own, other.label))
 }
 
 const pickOf = ({ agent, source, model, machine }: AskedAi): SourcePick | null => {
@@ -56,7 +73,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     return { computers: own.computers.filter(({ owner }) => owner === accountId), places: places.filter(({ owner }) => owner === accountId).map(place => ({ ...place, costs: machines.costsMoney(place, signIns) })) }
   }
 
-  async function check(q: Queryable, accountId: AccountId, { source, model, machine }: Pick<ChosenAi, 'source' | 'model' | 'machine'>, { mainSource, usual }: Pick<For, 'mainSource' | 'usual'>, facts?: Known): Promise<void> {
+  async function check(q: Queryable, accountId: AccountId, { source, model, machine }: Pick<ChosenAi, 'source' | 'model' | 'machine'>, about: About, facts?: Known): Promise<void> {
     const { places, computers } = facts ?? await known(q, accountId)
     checkComputer(computers, machine)
     const found = places.filter(place => at(place, source) && (!machine || place.machine === machine))
@@ -64,14 +81,30 @@ export function createAi({ platform, machines, runs }: Deps) {
     if (!first) throw new NotStarted({ ok: false, reason: 'not_ready', text: 'That AI account isn’t on any of the person’s computers now. Choose another AI.' })
     const name = first.custom || first.guest ? `“${first.label}”` : `The ${nameOf(first.agent)} account of the person`
     if (found.every(isOff)) throw turnedOff(name)
-    const allowed = [mainSource, usual?.source].some(key => key && found.some(place => at(place, key)))
+    if (staysOff(places, first, about, model)) throw new NotStarted({ ok: false, reason: 'only_named', text: `${name} is turned off for sub-agents, so one uses it only when the person’s own message names it. The person can turn it on in Settings, or choose another default for sub-agents in Router. Until then, choose another AI.` })
+    const allowed = found.some(place => isIn([about.mainSource, about.usual.source], place))
     if (found.some(place => place.costs) && !allowed) {
       const why = first.guest ? 'belongs to another person' : 'may cost money for each use'
-      throw new NotStarted({ ok: false, reason: 'costs', text: `${name} ${why}, so a sub-agent uses it only when it is the default for sub-agents or this chat runs on it. The person can make it the default for sub-agents in Settings. Until then, choose another AI.` })
+      throw new NotStarted({ ok: false, reason: 'costs', text: `${name} ${why}, so a sub-agent uses it only when it is the default for sub-agents or this chat runs on it. The person can make it the default for sub-agents in Router. Until then, choose another AI.` })
     }
     const now = platform.clock.now()
     const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, now))?.resetsAt
     if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `${name} is at its plan limit until ${until}. Choose another AI, or ask again after that time.` })
+  }
+
+  async function insteadOf(accountId: AccountId, { agent, source, model }: { agent: AgentId; source: string | null; model: string | null }, asked: AskedAi, about: For, facts: Known): Promise<ChosenAi | null> {
+    const accounts = facts.places.filter(place => (source ? at(place, source) : place.agent === agent && isIn(about.usual.not, place)))
+    const [account] = accounts
+    if (!account || !accounts.every(one => staysOff(facts.places, one, about, model))) return null
+    const ready = othersOn(facts.places, account, about).filter(place => place.state === 'ready' && place.on && (!asked.machine || place.machine === asked.machine))
+    for (const other of new Set(ready.map(place => place.source))) {
+      try {
+        return await look(accountId, { source: other, ...(asked.model && { model: asked.model }), ...(asked.machine && { machine: asked.machine }) }, about, facts)
+      } catch (error) {
+        if (!(error instanceof NotStarted)) throw error
+      }
+    }
+    return null
   }
 
   async function look(accountId: AccountId, asked: AskedAi | null, about: For, facts: Known): Promise<ChosenAi> {
@@ -80,7 +113,9 @@ export function createAi({ platform, machines, runs }: Deps) {
     const places = machine ? facts.places.filter(place => place.machine === machine) : facts.places
     const pick = asked && pickOf(asked)
     const ask = { kind: 'chat' as const, sessionId: about.session, carries: about.carries, pick }
-    const { chosen, waiting, refused: no } = await runs.resolve(accountId, ask)
+    const { chosen, waiting, refused: no } = await runs.resolve(accountId, ask, { person: about.person ?? accountId })
+    const instead = asked && pick?.agent && chosen ? await insteadOf(accountId, { agent: pick.agent, source: chosen.source, model: chosen.model }, asked, about, facts) : null
+    if (instead) return instead
     const meant = pick ? places.filter(place => (pick.source ? at(place, pick.source) : place.agent === pick.agent)) : places.filter(place => chosen?.source ? at(place, chosen.source) : place.agent === chosen?.agent)
     const name = pick?.agent ? nameOf(pick.agent) : meant[0] ? `“${meant[0].label}”` : 'That AI'
     if (meant.length && meant.every(isOff)) throw turnedOff(name)
@@ -88,7 +123,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     if (waiting?.cause === 'hub_limit') throw new NotStarted({ ok: false, reason: 'plan_limit', text: `The limit of ${name} is reached for now. Choose another AI.` })
     if (!chosen?.agent || !chosen.source || waiting) throw new NotStarted({ ok: false, reason: 'not_ready', text: `${chosen?.agent ? nameOf(chosen.agent) : name} isn’t ready on ${machine ? 'that computer' : 'any computer of the person'} now. Choose another AI. The person can see why in Router.` })
     if (!pick && !about.session && about.carries.length) {
-      const usually = (await runs.resolve(accountId, { ...ask, carries: [] })).chosen?.agent
+      const usually = (await runs.resolve(accountId, { ...ask, carries: [] }, { person: about.person ?? accountId })).chosen?.agent
       if (usually && usually !== chosen.agent) throw new NotStarted({ ok: false, reason: 'not_held', text: `The usual AI of the person, ${nameOf(usually)}, can’t take text that came from someone else, and this chat holds such text. Choose another AI.` })
     }
     const found = { source: chosen.source, model: chosen.model, agent: chosen.agent, ...(machine && { machine }) }
@@ -98,7 +133,7 @@ export function createAi({ platform, machines, runs }: Deps) {
 
   async function lookAt(accountId: AccountId, asked: AskedAi | null, about: For, facts: Known): Promise<ChosenAi> {
     if (!asked?.machine || pickOf(asked)) return look(accountId, asked, about, facts)
-    const usually = (await runs.resolve(accountId, { kind: 'chat', sessionId: about.session, carries: [], pick: null })).chosen?.agent
+    const usually = (await runs.resolve(accountId, { kind: 'chat', sessionId: about.session, carries: [], pick: null }, { person: about.person ?? accountId })).chosen?.agent
     let first: NotStarted | null = null
     for (const agent of new Set([...(usually ? [usually] : []), ...AGENT_IDS])) {
       try {
@@ -121,12 +156,12 @@ export function createAi({ platform, machines, runs }: Deps) {
     return ready.filter((_, i) => able[i]).map(({ agent, source, label }) => ({ agent, name: nameOf(agent), source, label }))
   }
 
-  async function choose(accountId: AccountId, asked: AskedAi | null, message: string, about: For): Promise<ChosenAi> {
+  async function choose(accountId: AccountId, asked: AskedAi | null, about: For): Promise<ChosenAi> {
     const facts = await known(platform.db, accountId)
     const own = asked && (pickOf(asked) || asked.machine) ? asked : null
     const label = own?.source ? facts.places.find(place => at(place, own.source ?? '')) : undefined
-    const named = !!own && isNamed(message, { ...own, ...(label && { agent: label.agent }) }, label?.label)
-    const usual = about.usual && pickOf(about.usual) ? { ...about.usual, ...(own?.machine && { machine: own.machine }) } : null
+    const named = !!own && isNamed(about.message, { ...own, ...(label && { agent: label.agent }) }, label?.label)
+    const usual = pickOf(about.usual) ? { ...about.usual, ...(own?.machine && { machine: own.machine }) } : null
     const first = named ? own : own ? usual ?? own : about.session ? null : usual
     try {
       return await lookAt(accountId, first, about, facts)

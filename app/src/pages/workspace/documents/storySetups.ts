@@ -32,7 +32,7 @@ export function addServerDocuments() {
   let n = 0
   const template = deckTemplates().find(t => t.id === 'storyline')!
   const { slides } = newDeckDoc({ id: 'deck-run-1', template, title: 'Land review deck', me: 'legan', at, newId: () => 'run-slide-' + ++n, place: {} })
-  const made = { team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: 'q1-launch', createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan' }
+  const made = { team: 'mkt', visibility: 'Advisory', draft: false, issue: null, owner: null, pinned: false, project: 'q1-launch', createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan' }
   update(s => ({ documents: [
     { ...made, id: 'doc-run-1', title: 'Land rights memo', body: [block('h1' as BlockType, 'Land rights memo'), block('p', 'Land rent of 248 million VND is due on Jan 15.')] },
     { ...made, id: 'deck-run-1', kind: 'deck', title: 'Land review deck', autoTitle: false, body: [], slides },

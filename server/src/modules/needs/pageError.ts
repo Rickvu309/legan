@@ -14,10 +14,10 @@ const report = z.strictObject({
   column: coordinate,
 }).refine(({ file, line, column }) => (file === null) === (line === null) && (file === null) === (column === null))
 
-export function pageErrors(app: Hono<Env>, { clock, log }: Platform, requireAccount: IdentityHandle['requireAccount']) {
+export function pageErrors(app: Hono<Env>, { clock, log }: Platform, requireReader: IdentityHandle['requireReader']) {
   const recent = new Map<AccountId, number[]>()
   app.post('/needs/page-error', takesUpTo(512), async c => {
-    const account = await requireAccount(c)
+    const { person } = await requireReader(c)
     const fields = report.parse(await c.req.json())
     const now = clock.now().getTime()
     const cutoff = now - 60_000
@@ -25,10 +25,10 @@ export function pageErrors(app: Hono<Env>, { clock, log }: Platform, requireAcco
       if (times.at(-1)! > cutoff) break
       recent.delete(key)
     }
-    const times = recent.get(account)?.filter(time => time > cutoff) ?? []
-    if (times.length < 3 && (recent.has(account) || recent.size < 10_000)) {
-      recent.delete(account)
-      recent.set(account, [...times, now])
+    const times = recent.get(person)?.filter(time => time > cutoff) ?? []
+    if (times.length < 3 && (recent.has(person) || recent.size < 10_000)) {
+      recent.delete(person)
+      recent.set(person, [...times, now])
       log.warn('page.error', fields)
     }
     return c.body(null, 204)

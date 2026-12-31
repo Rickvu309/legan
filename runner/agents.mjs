@@ -162,7 +162,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -218,6 +218,23 @@ export function personalGrants(settings = personalSettings()) {
 function inFolder(granted, alsoDeny = []) {
   const deny = [...granted.flatMap(path => ['Read', 'Edit'].map(tool => `${tool}(/${path}/**)`)), ...alsoDeny]
   return { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true, ...(deny.length && { deny }) }
+}
+
+const versionIn = said => said.match(/\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,20})?/)?.[0]
+
+const versionOf = async (command, cwd, signal) => versionIn((await quiet(command, ['--version'], cwd, 10000, signal)).stdout)
+
+export const versionsNow = (agents, commands) => Promise.all(agents.map(async agent => {
+  const version = AGENTS[agent.id]?.outsideByVersion && agent.version && commands[agent.id] && await versionOf(commands[agent.id])
+  return version ? { ...agent, version } : agent
+}))
+
+export async function changedVersion({ agent, allowed, command, cwd, signal }) {
+  const { name, outsideByVersion } = AGENTS[agent]
+  if (!outsideByVersion) return null
+  const version = await versionOf(command, cwd, signal)
+  if (!version) return `Legan couldn’t see which version of ${name} is on this computer, so this work didn’t start. Try again.`
+  return version === allowed ? null : `${name} on this computer is now version ${version}, and this work was given to ${allowed ? `version ${allowed}` : 'another version'}. So it didn’t start. Try again.`
 }
 
 const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
@@ -398,7 +415,7 @@ export async function probeAgents(commands, scratch, { open = () => true, whole 
       id === 'codex' ? sandboxOf(commands[id], scratch) : { ok: true },
       signedOutOf(commands[id], signInCheck, scratch),
     ])
-    const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
+    const version = versionIn(versionOut.stdout)
     if (!version) return null
     const ownProvider = signedOut && id === 'codex' && await usesOwnProvider(commands[id], scratch)
     const problem = agentFolderProblem(id, commands[id])?.problem ?? (signedOut && ownProvider === false ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox')
@@ -471,11 +488,15 @@ async function sandboxOf(command, scratch) {
   return { ok: false }
 }
 
+const DEAF_MS = 1000
+
 export function quiet(command, args, cwd, timeout = 10000, signal) {
   return new Promise(ok => {
     const resolved = resolveCommand(command)
     if (!resolved) return ok({ failed: true, stdout: '', stderr: '' })
     const child = execFile(resolved.file, [...resolved.prefix, ...args], { cwd, timeout, signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))
+    const last = setTimeout(() => child.kill('SIGKILL'), timeout + DEAF_MS).unref()
+    child.once('exit', () => clearTimeout(last))
     child.stdin?.end()
   })
 }

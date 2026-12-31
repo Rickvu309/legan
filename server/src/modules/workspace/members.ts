@@ -1,5 +1,6 @@
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import type { Mutation } from './index.ts'
+import { personIn } from './reading.ts'
 
 export const PEOPLE_COLLECTION = 'people'
 
@@ -8,6 +9,7 @@ const WITH_MEMBERS = ['teams', 'projects']
 type Data = Readonly<Record<string, unknown>>
 
 type Known = {
+  workspace: AccountId
   isLive: boolean
   stored: () => Promise<Data | null>
   past: () => Promise<readonly Data[]>
@@ -16,16 +18,17 @@ type Known = {
 
 const membersIn = (data: Data | null | undefined): readonly unknown[] => (Array.isArray(data?.['members']) ? data['members'] : [])
 
-const except = (list: readonly unknown[], others: readonly unknown[]): unknown[] => {
-  const known = new Set(others)
-  return list.filter(one => !known.has(one))
+const exceptIn = (workspace: AccountId) => (list: readonly unknown[], others: readonly unknown[]): unknown[] => {
+  const known = new Set(others.map(one => personIn(workspace, one)))
+  return list.filter(one => !known.has(personIn(workspace, one)))
 }
 
 const named = (list: readonly unknown[]) => list.filter(one => typeof one === 'string')
 
 export const asksForMembers = ({ collection, op, data }: Mutation): boolean => op !== 'delete' && WITH_MEMBERS.includes(collection) && (Array.isArray(data?.['members']) || typeof data?.['lead'] === 'string')
 
-async function memberChanges(m: Mutation, now: readonly unknown[], { isLive, past }: Known) {
+async function memberChanges(m: Mutation, now: readonly unknown[], { workspace, isLive, past }: Known) {
+  const except = exceptIn(workspace)
   const sent = membersIn(m.data)
   const saysChange = !!m.from && 'members' in m.from
   const before = membersIn(m.from)
@@ -41,7 +44,7 @@ export async function withMembers(m: Mutation, known: Known): Promise<{ m: Mutat
   const stored = known.isLive || hasList ? await known.stored() : null
   const current = known.isLive ? stored?.['lead'] ?? null : null
   const lead = m.data?.['lead']
-  const requested = typeof lead === 'string' && lead !== current ? lead : undefined
+  const requested = typeof lead === 'string' && personIn(known.workspace, lead) !== personIn(known.workspace, current) ? lead : undefined
   const list = hasList ? await memberChanges(m, membersIn(stored), known) : null
   const entering = list?.entering ?? []
   const people = requested === undefined ? entering : [...entering, requested]
@@ -50,7 +53,7 @@ export async function withMembers(m: Mutation, known: Known): Promise<{ m: Mutat
   if (!list) return { m: corrected, staysOut: false }
   const out = [...list.returning, ...entering.filter(person => left.has(person))]
   const { members: _, ...from } = m.from ?? {}
-  return { m: { ...corrected, data: { ...corrected.data, members: except(list.wanted, out) }, ...(m.from && { from }) } as Mutation, staysOut: out.length > 0 }
+  return { m: { ...corrected, data: { ...corrected.data, members: exceptIn(known.workspace)(list.wanted, out) }, ...(m.from && { from }) } as Mutation, staysOut: out.length > 0 }
 }
 
 export async function readLeft(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<ReadonlySet<string>> {
@@ -68,5 +71,5 @@ export async function readWithout(q: Queryable, accountId: AccountId, people: re
      ) as live where members is not null or led order by collection, id`,
     [accountId, WITH_MEMBERS, people],
   )
-  return rows.map(({ collection, id, members, led }) => ({ collection, id, data: { ...(members && { members: except(members, people) }), ...(led && { lead: null }) } }))
+  return rows.map(({ collection, id, members, led }) => ({ collection, id, data: { ...(members && { members: exceptIn(accountId)(members, people) }), ...(led && { lead: null }) } }))
 }

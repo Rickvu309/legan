@@ -5,6 +5,7 @@ import { IconButton, Menu, usePopover, Dialog, Field, Input, FormDialog, openDia
 import { useStore, update, uid, getState, patch } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import { pageLink } from '../../lib/pageLink.ts'
+import { teamRights } from '../../lib/teamState.ts'
 import { openNewTeam, setMembership } from './Teams.tsx'
 import { rememberFolder } from './restoreFolder.ts'
 import { sidebarItems } from '../../shell/sidebarItems.ts'
@@ -125,7 +126,7 @@ function MoreMenu({ p }: { p: Popover }) {
 export const moreMenu = (p: Popover) => <MoreMenu p={p} />
 
 function TeamMenu({ p }: { p: Popover }) {
-  const other = useStore(s => s.teams).filter(t => t.joined && !t.pinned && !t.archived)
+  const other = useStore(s => s.teams).filter(t => t.members && t.joined && !t.pinned && !t.archived)
   return <Menu anchor={p.anchor} onClose={p.close} align="end" width={224} items={[
     { id: 'create', label: 'Create team', icon: 'plus', onSelect: openNewTeam },
     { id: 'all', label: 'Browse teams', icon: 'teams', onSelect: () => navigate('/teams') },
@@ -145,6 +146,7 @@ export function toggleTeamFavorite(team: Pick<Team, 'id' | 'name'>) {
 export function teamItems(team: Team): MenuItem[] {
   const state = getState()
   const me = state.people.find(p => p.id === state.session.me)
+  const rights = teamRights(team, state.session.me, state.workspace.role)
   const favorite = state.favorites.some(f => f.kind === 'team' && f.id === team.id)
   const copy = (text: string, what: string) => copyText(text).then(ok => toast(ok ? what + ' copied' : 'Couldn’t copy ' + what.toLowerCase()))
   return [
@@ -155,11 +157,11 @@ export function teamItems(team: Team): MenuItem[] {
     { separator: true },
     { id: 'favorite', label: favorite ? 'Remove from favorites' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => toggleTeamFavorite(team) },
     { separator: true },
-    { id: 'settings', label: 'Team settings', iconNode: <Icon name="gear" size={14} />, onSelect: () => navigate('/settings/teams') },
+    { id: 'settings', label: 'Team settings', iconNode: <Icon name="gear" size={14} />, onSelect: () => navigate(state.workspaceInvites !== undefined && (state.workspace.isShared || state.people.length > 1 || state.workspaceInvites) ? '/settings/teams/' + team.id : '/settings/teams') },
     { id: 'hide', label: 'Hide from sidebar', iconNode: <Icon name="sidebar" />, onSelect: () => { patch('teams', team.id, { pinned: false }); toast(`${team.name} hidden. Add it back from the + next to Your teams.`) } },
-    ...team.members.some(m => m !== me?.id) ? [
+    ...rights.membership(state.session.me) ? [
       { separator: true },
       { id: 'leave', label: 'Leave team', iconNode: <Icon name="leave" size={14} />, disabled: !me, onSelect: () => setMembership(team, me!, false) },
-    ] : [],
+    ] : rights.leaveReason && state.workspace.isShared ? [{ separator: true }, { header: rights.leaveReason }] : [],
   ]
 }

@@ -68,3 +68,9 @@ test('saved access changes only the role and the teams that were switched', () =
   assert.deepEqual(accessSaved(now, 'an', 'me', null, new Map()), now)
   assert.deepEqual(accessSaved(now, 'me', 'me', null, new Map([['tax', true]])).teams[1], { id: 'tax', members: ['an', 'me'], joined: true })
 })
+
+test('saved access leaves a team alone whose members aren’t known', () => {
+  const now = { people: [{ id: 'an', role: 'Member' as PersonRole, teams: [] }], teams: [{ id: 'ops' }, { id: 'law', members: [] }] }
+  const saved = accessSaved(now, 'an', 'me', null, new Map([['ops', true], ['law', true]]))
+  assert.deepEqual(saved, { people: [{ id: 'an', role: 'Member', teams: ['law'] }], teams: [{ id: 'ops' }, { id: 'law', members: ['an'] }] })
+})

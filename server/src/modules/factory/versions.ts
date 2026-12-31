@@ -66,14 +66,14 @@ export async function writeVersions({ platform, revisions }: Pick<Factory, 'plat
 }
 
 export function savedVersions(factory: Pick<Factory, 'platform' | 'revisions'>, kind: SpecKind): NonNullable<Policy['written']> {
-  return async (tx, accountId, records) => {
+  return async (tx, { workspace, person }, records) => {
     for (const { id, before, after } of records) {
       if (!before) continue
       const previous = versionTextOf(before)
       const next = versionTextOf(after)
       if (isDeepStrictEqual(previous, next)) continue
-      await writeVersions(factory, tx, accountId, {
-        id, kind, before: previous, after: next, reason: 'saved', by: accountId, session: null, restoredFrom: null,
+      await writeVersions(factory, tx, workspace, {
+        id, kind, before: previous, after: next, reason: 'saved', by: person, session: null, restoredFrom: null,
         revision: typeof after['revision'] === 'number' ? after['revision'] : null,
       })
     }
@@ -97,8 +97,8 @@ async function one(q: Queryable, accountId: AccountId, id: string, n: number): P
 }
 
 export function createVersions(factory: Factory): Lane {
-  const { platform, requireAccount, records, store, revisions } = factory
-  const restore = async (tx: Tx, accountId: AccountId, id: string, mark: string, from: { version: number; versionMark: string } | { revision: number }): Promise<SpecRestored> => {
+  const { platform, requireAccount, requireReader, records, store, revisions } = factory
+  const restore = async (tx: Tx, accountId: AccountId, person: AccountId, id: string, mark: string, from: { version: number; versionMark: string } | { revision: number }): Promise<SpecRestored> => {
     await records.mutate(accountId, ORIGIN, [], { tx })
     const requirement = await store.read(accountId, 'requirements', id, tx)
     const collection = requirement ? 'requirements' : 'blueprints'
@@ -118,7 +118,7 @@ export function createVersions(factory: Factory): Lane {
     if (!checked.success) throw new HttpError(422, 'invalid_spec_text', `This earlier text no longer fits today’s rules. ${checked.error.issues[0]?.message ?? ''}`.trim())
     await store.patch(tx, accountId, collection, id, { title: after.title, body: after.body, ...(requirement && { criteria: after.criteria }), updatedAt: platform.clock.now().toISOString() })
     const version = await writeVersions(factory, tx, accountId, {
-      id, kind: requirement ? 'requirement' : 'blueprint', before, after, reason: 'restore', by: accountId, session: null, restoredFrom: 'version' in from ? { version: from.version } : { revision: from.revision }, revision: spec.data.revision ?? null,
+      id, kind: requirement ? 'requirement' : 'blueprint', before, after, reason: 'restore', by: person, session: null, restoredFrom: 'version' in from ? { version: from.version } : { revision: from.revision }, revision: spec.data.revision ?? null,
     })
     return { status: 'restored', version }
   }
@@ -154,10 +154,11 @@ export function createVersions(factory: Factory): Lane {
       })
 
       app.post('/factory/specs/:id/restore', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const input = restoreBody.parse(await c.req.json())
-        const restored = await store.once(accountId, `spec-restore:${id}:${input.requestId}`, tx => restore(tx, accountId, id, input.mark, input))
+        const restored = await store.once(accountId, `spec-restore:${id}:${records.replayKey(reader, input.requestId)}`, tx => restore(tx, accountId, reader.person, id, input.mark, input))
         return c.json({ restored })
       })
     },

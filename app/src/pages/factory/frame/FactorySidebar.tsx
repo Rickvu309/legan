@@ -8,7 +8,7 @@ import { thingsIn, waitingIn, type HomeRow } from '../home/home.ts'
 import { FoundSpecs, PLAIN_VIEW, SpecFilter } from '../docs/tree/FoundSpecs.tsx'
 import { ModuleMenu } from './ModuleMenu.tsx'
 import { moduleOrder } from './moduleOrder.ts'
-import { MODULES, type FactoryModule } from './modules.ts'
+import type { FactoryModule } from './modules.ts'
 import { modulePath, spoken, TASK_APP, TASK_NAME, type ModuleId } from './paths.ts'
 import { NeedsYou } from './NeedsYou.tsx'
 import { Notifications } from './Notifications.tsx'
@@ -31,10 +31,10 @@ type SidebarProps = {
   onMain: () => void
   onOpen: (id: ModuleId) => void
   onLink: (id: ModuleId) => void
-  modules?: readonly FactoryModule[]
+  modules: readonly FactoryModule[]
 }
 
-export function FactorySidebar({ project, module, current, waiting, running, main, entering, onMain, onOpen, onLink, modules = MODULES }: SidebarProps) {
+export function FactorySidebar({ project, module, current, waiting, running, main, entering, onMain, onOpen, onLink, modules }: SidebarProps) {
   const list = useRef<HTMLDivElement>(null)
   const { visible } = moduleOrder(modules, project.factoryModules)
   const active = modules.find(one => one.id === module)

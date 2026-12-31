@@ -3,6 +3,7 @@ import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import { API_KEY, usesPlanOnly, type SignInNow } from './accounts.ts'
 import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
+import { numbersOf } from './minimum.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import { notOwnAccount } from './whose.ts'
 import type { Computer } from './store.ts'
@@ -98,7 +99,7 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   if (!agent || agent.problem === 'missing') return onAccount('agent_missing', `${label} isn’t installed on ${computer.name}. Install it there.`)
   if (agent.problem === 'unchecked') return onAccount('account_unasked', `${label} on ${computer.name} isn’t ready yet. Legan is still checking it there, so try again in a moment.`)
   const oldest = listed(id)?.oldestBuilder ?? null
-  const tooOld = oldest !== null && !agent.problem && isBehind(agent.version, oldest)
+  const tooOld = oldest !== null && !agent.problem && isBehind(numbersOf(agent.version), oldest)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (holdsBuildWith(id, computer.runnerVersion)) return onAccount('runner_outdated_for_agent', `Legan on ${computer.name} is too old to build with ${label}. ${howItUpdates('idle_or_there', needsCommand(computer))}`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)

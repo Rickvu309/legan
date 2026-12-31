@@ -126,7 +126,7 @@ test('once the person has gone on with another agent in the issue, the next mess
   await c.save('claude')
   const session = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
-  await c.s.runs.start(c.accountId, { sessionId: session, issueId: 'ISS-1', message: 'Go on', pick: { agent: 'claude', chosen: true } })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, issueId: 'ISS-1', message: 'Go on', pick: { agent: 'claude', chosen: true } })
   const [went] = await c.computer.claim()
   assert.ok(went)
   await c.computer.finish(went, 'Done.')

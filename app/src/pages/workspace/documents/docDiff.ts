@@ -11,8 +11,9 @@ type EditRun = { kind: 'edit'; del: string; ins: string }
 type Run = SameRun | EditRun
 
 type TableBlock = Extract<Block, { type: 'table' }>
+type PictureVersion = { documentId: string; version: number }
 
-export type BlockEntry = { kind: 'same' | 'added' | 'removed' | 'moved'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[]; was?: TableBlock; moved?: true }
+export type BlockEntry = { pictureVersion?: PictureVersion } & ({ kind: 'same' | 'added' | 'removed' | 'moved'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[]; was?: TableBlock; moved?: true })
 
 type Counted = { kind: string; moved?: true }
 
@@ -231,7 +232,7 @@ function movedBlocks(before: readonly Block[], after: readonly Block[], a: reado
   return moves
 }
 
-export function diffBlocks(before: readonly Block[] = [], after: readonly Block[] = []): BlockEntry[] {
+export function diffBlocks(before: readonly Block[] = [], after: readonly Block[] = [], history?: { documentId: string; before: number | undefined; after: number }): BlockEntry[] {
   const out: BlockEntry[] = []
   const a = before.map(signature), b = after.map(signature)
   let start = 0
@@ -288,6 +289,13 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
     at = until + 1
   }
   for (let k = end; k > 0; k--) out.push(matched(before.at(-k)!, after.at(-k)!))
+  if (history) {
+    for (const entry of out) {
+      if (entry.block.type !== 'picture') continue
+      const version = entry.kind === 'removed' ? history.before : history.after
+      if (version !== undefined) entry.pictureVersion = { documentId: history.documentId, version }
+    }
+  }
   return out
 }
 

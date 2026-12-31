@@ -21,14 +21,17 @@ const edits = createEdits({
     return client ? client.copy(collection, id)?.data ?? null : inStore(collection, id)
   },
   write: (collection, id, fields) => {
-    if (!remote()) {
+    const client = remote()
+    if (!client) {
       if (standIn.refusesEdits) return
       if (collection === 'blueprints' || collection === 'requirements') {
         const before = getState()[collection]?.find(one => one.id === id)
         if (before) keepSpecChange(before, { ...before, ...fields }, 'saved')
       }
     }
+    const off = client?.onRefused((change, _reason, info) => { if (change.op === 'patch' && change.collection === collection && change.id === id) info.told = true })
     patch(collection, id, { ...fields, updatedAt: nowISO() })
+    if (off) void client!.idle().finally(off)
   },
   settled: () => remote()?.idle() ?? new Promise(resolve => setTimeout(resolve, standIn.waitMs)),
   reachable: () => currentSaveState().online && !CANNOT_SAVE.has(remote()?.status ?? 'live') && standIn.reachable,

@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import type { Project } from '../../../../shared/index.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
+import { choosePlace, naming, placesOf, rememberPlace } from './workspaces.ts'
 import type { TabLocks } from './tabs.ts'
 
 interface FakeUpload {
@@ -99,10 +100,11 @@ function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, 
   const sources: FakeSource[] = []
   async function fetch(url: string, init: RequestInit = {}): Promise<SyncResponse> {
     calls.push({ url, method: init.method || 'GET', account: new Headers(init.headers).get('x-legan-account'), mark: new Headers(init.headers).get('x-legan-leaving') })
+    if (url.endsWith('/auth/workspaces')) return response(200, { person: 'acct_1', workspaces: [{ ...LINH, id: 'acct_1', role: 'Owner', own: true, oldSlugs: ['old-name'] }] })
     if (url.endsWith('/auth/session')) {
       const answer = next(session)
       if (answer instanceof Error) throw answer
-      return response(answer as number, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace })
+      return response(answer as number, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace, alone: true })
     }
     if (url.endsWith('/auth/workspace')) {
       const sent = calls[calls.length - 1]
@@ -471,9 +473,9 @@ test('a signed-in account with no workspace yet goes to the sign-in page, which 
   assert.equal(getState(), before)
 })
 
-test('an address with another slug, an old slug or /app becomes the account own address, keeping the rest', async () => {
+test('only an own old slug or /app keeps the linked path when moving to the current address', async () => {
   for (const [path, expected] of [
-    ['/someone-else/projects/launch?tab=issues#/projects/launch', '/linh-law/projects/launch?tab=issues#/projects/launch'],
+    ['/someone-else/projects/launch?tab=issues#/projects/launch', '/linh-law'],
     ['/old-name#/inbox', '/linh-law#/inbox'],
     ['/app/#/projects', '/linh-law#/projects'],
     ['/app/projects/launch-plan', '/linh-law/projects/launch-plan'],
@@ -610,6 +612,17 @@ test('from the first request on, the page tells the server which agents it knows
 })
 
 const COPY = { seq: 7, records: [], numbers: {} }
+
+test('an expired session at startup clears the workspace copy and keeps unsent text', async () => {
+  fresh()
+  const server = backend({ session: 401 })
+  const storage = memoryStorage(TEXT)
+  const rows = new Map<string, unknown>([['acct_1', COPY], ['\u0000last', { seq: COPY.seq }]])
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, indexedDB: memoryDatabase(rows) })
+  assert.equal(result.state, 'signed-out')
+  assert.equal(rows.size, 0)
+  assert.deepEqual(mineIn(storage), { work: 'typed' })
+})
 
 async function opensWith(kept: object, rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, ...kept }], ['acct_1', { ...COPY, ...kept }]]), { fails = 0, seq = 7, closed = [], meanwhile }: { fails?: number; seq?: number; closed?: string[]; meanwhile?: () => void } = {}) {
   fresh()
@@ -847,7 +860,7 @@ test('Log out and lose them leaves no text on the device and sends none later, a
   await new Promise(resolve => setTimeout(resolve, 1300))
   assert.ok(hides.length > 0 && savesAtLeaving > 0)
   assert.equal(storage.getItem('legan.drafts.documents.acct_1'), null)
-  assert.deepEqual(namesIn(storage), ['legan.left.acct_1'])
+  assert.deepEqual(namesIn(storage), ['legan.left.acct_1', 'legan.person'])
   assert.equal(saves.length, savesAtLeaving)
 })
 
@@ -859,7 +872,7 @@ test('Log out and lose them before any save was sent leaves no text on the devic
   void signOut('lose')
   assert.equal(await done, true)
   assert.equal(savesAtLeaving, 0)
-  await becomes(() => [saves.length, namesIn(storage)], [0, ['legan.left.acct_1']], { stays: 1500 })
+  await becomes(() => [saves.length, namesIn(storage)], [0, ['legan.left.acct_1', 'legan.person']], { stays: 1500 })
 })
 
 test('text in a field that is still open is kept when the page closes, not when its tab is hidden, and once', async t => {
@@ -991,6 +1004,7 @@ function memoryDatabase(rows: Stored) {
     return req
   }
   const store = {
+    getAllKeys: () => answered([...rows.keys()]),
     get: (key: string) => ({ result: rows.get(key) }),
     delete: (key: string) => ({ result: rows.delete(key) }),
     put: (value: unknown, key: string) => { rows.set(key, value); return { result: key } },
@@ -1035,6 +1049,7 @@ async function openPage(t: TestContext, answer: (url: string, init: RequestInit)
     onSignOutFailed: () => { told++ },
   })
   t.after(async () => {
+    if (clientOf(started).status === 'stopped') return
     closing = true
     const closed = signOut()
     void signOut('lose')
@@ -1048,6 +1063,20 @@ async function openPage(t: TestContext, answer: (url: string, init: RequestInit)
 
 const soon = (ms = 150) => new Promise(resolve => setTimeout(resolve, ms))
 
+test('stopping a workspace ends a pending document save without another request', async t => {
+  let attempts = 0
+  const page = await openPage(t, async () => {
+    attempts++
+    return response(503)
+  })
+  page.write('d', 'typed')
+  const finished = flushDocument('d').then(() => false, () => true)
+  await becomes(() => attempts, 1, { stays: 0 })
+  clientOf(page.started).stop()
+  assert.equal(await Promise.race([finished, soon(500)]), true)
+  assert.equal(attempts, 1)
+})
+
 test('when only document saves cannot get through, losing the text still logs out', async t => {
   const page = await openPage(t, async () => { throw new TypeError('Failed to fetch') })
   page.write('d', 'typed')
@@ -1055,7 +1084,7 @@ test('when only document saves cannot get through, losing the text still logs ou
   await becomes(() => [getState().leaving?.state, getState().leaving?.reachable, page.names()], ['saving', false, ['documents/d']])
   void signOut('lose')
   assert.equal(await done, true)
-  assert.deepEqual([page.left, namesIn(page.storage)], [[LOGOUT], ['legan.left.acct_1']])
+  assert.deepEqual([page.left, namesIn(page.storage)], [[LOGOUT], ['legan.left.acct_1', 'legan.person']])
 })
 
 test('when the sign-out itself cannot reach the server, the person stays with everything, and saving goes on', async t => {
@@ -1122,7 +1151,7 @@ test('a save refused as signed out while Log out is still being answered wipes n
   answers[0]?.(response(204))
   assert.equal(await done, true)
   await soon(700)
-  assert.deepEqual([page.left, namesIn(page.storage), page.rows.size, saves.length], [[LOGOUT], ['legan.left.acct_1'], 0, 1])
+  assert.deepEqual([page.left, namesIn(page.storage), page.rows.size, saves.length], [[LOGOUT], ['legan.left.acct_1', 'legan.person'], 0, 1])
 })
 
 test('a document edited while Log out is waiting joins the list and is saved', async t => {
@@ -1161,7 +1190,7 @@ test('text on a deck slide counts until the server has it, and one it could not 
 
 test('text and messages that another tab left on the device are asked about, and what the server already has is not', async t => {
   const page = await openPage(t, async () => response(503))
-  assert.ok(page.storage.length === 0)
+  assert.deepEqual(namesIn(page.storage), ['legan.person'])
   void flushDocument('d')
   const entry = (text: string) => ({ requestId: `save-${text}`, baseRev: 4, content: { body: [text] }, base: [{ body: ['as saved'] }], at: 1 })
   await soon(300)
@@ -1489,5 +1518,772 @@ for (const outcome of ['ended', 'returned', 'expired', 'full', 'another login', 
       await ending
     } else if (!signedOut) await endPage()
     clientOf(result).stop()
+  }
+})
+
+async function sharingPage(t: TestContext, alone?: boolean, rows: Stored = new Map()) {
+  fresh()
+  const server = backend()
+  let joined = rows.size > 0
+  let resync = () => {}
+  let written = false
+  const result = await startRemote({
+    indexedDB: memoryDatabase(rows),
+    EventSource: class extends server.EventSource {
+      override addEventListener(type: string, listener: (event: { data: string }) => void) {
+        if (type === 'resync') resync = () => listener({ data: '{}' })
+      }
+    },
+    fetch: async (url, init) => {
+      if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, alone })
+      if (url.endsWith('/sync/snapshot')) return response(200, { seq: joined ? 'opaque' : 1, records: [], ...(joined && { isShared: true }) })
+      if (String(init.body).includes('isShared')) written = true
+      return server.fetch(url, init)
+    },
+  })
+  t.after(async () => { await endPage(); clientOf(result).stop() })
+  return {
+    change: (shared: boolean) => { joined = shared; resync() },
+    streams: () => server.sources.length,
+    written: () => written,
+  }
+}
+
+test('a join switches an open page to shared and later snapshots cannot undo it', async t => {
+  const page = await sharingPage(t, true)
+  assert.equal(getState().workspace.isShared, false)
+  page.change(true)
+  await becomes(page.streams, 2)
+  assert.equal(getState().workspace.isShared, true)
+  assert.equal(getState().session.alone, false)
+  page.change(false)
+  await becomes(page.streams, 3)
+  assert.equal(getState().workspace.isShared, true)
+  assert.equal(page.written(), false)
+})
+
+test('without either sharing field a page assumes shared and keeps that in the device copy only', async t => {
+  const rows: Stored = new Map()
+  const page = await sharingPage(t, undefined, rows)
+  assert.equal(getState().workspace.isShared, true)
+  await becomes(() => rows.get('acct_1') && Reflect.get(Object(rows.get('acct_1')), 'isShared'), true)
+  assert.equal(page.written(), false)
+})
+
+test('the first snapshot after joining replaces a solo copy and clears it from the device', async t => {
+  const rows: Stored = new Map([['acct_1', { seq: 1, records: [], numbers: {} }]])
+  const page = await sharingPage(t, true, rows)
+  await becomes(page.streams, 1)
+  assert.equal(getState().workspace.isShared, true)
+  assert.equal(rows.has('acct_1'), false)
+})
+
+test('a signed-out page cannot restore its workspace name after the page ends', async () => {
+  fresh()
+  const server = backend()
+  const result = await startRemote({ EventSource: server.EventSource, fetch: server.fetch, leave: () => {} })
+  await endPage()
+  assert.equal(clientOf(result).status, 'stopped')
+  update(s => ({ workspace: { ...s.workspace, name: 'New page', slug: 'new-page' } }))
+  assert.equal(getState().workspace.name, 'New page')
+})
+
+test('a joined workspace names both streams, mutations, uploads, downloads and version pictures', async t => {
+  fresh()
+  const server = backend()
+  const held: string[] = []
+  const id = 'acct_other'
+  const account = { id: 'acct_1', email: 'linh@example.com' }
+  const seen: [string, string | null][] = []
+  const name = (init: RequestInit) => new Headers(init.headers).get('x-legan-workspace')
+  const started = await startRemote({
+    EventSource: server.EventSource,
+    here: () => ({ pathname: '/linh-law', search: '', hash: '' }),
+    leave: assert.fail,
+    locks: {
+      query: async () => ({ held: [] }),
+      request: async (lock, _, work) => { held.push(lock); return work() },
+    },
+    fetch: async (url, init) => {
+      const workspace = name(init)
+      if (url.endsWith('/auth/sign-out')) return response(204)
+      if (url.endsWith('/auth/workspaces')) {
+        assert.equal(workspace, null)
+        return response(200, { person: account.id, workspaces: [{ id, ...LINH, role: 'Member' }] })
+      }
+      if (!workspace) return response(409, { error: { code: 'workspace_needed' } })
+      seen.push([url, workspace])
+      if (url.endsWith('/auth/session')) return response(200, { account, workspace: LINH, alone: false })
+      return server.fetch(url, init)
+    },
+  })
+  assert.equal(started.state, 'signed-in')
+  t.after(async () => { await endPage(); clientOf(started).stop() })
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    seen.push([url, name(init)])
+    return Response.json({ computers: [], sessions: [] })
+  })
+  update(s => ({ projects: [...s.projects, { id: 'p-other', name: 'Other' } as Project] }))
+  await becomes(() => seen.some(([url]) => url.endsWith('/sync/mutations')), true)
+  await api().machines.list()
+  await api().files.upload(new Blob(['x']), { name: 'x.txt' })
+  const place = held.find(lock => lock.startsWith('legan.place.acct_1~acct_other.'))
+  assert.ok(place)
+  assert.ok(held.includes('legan.drafts.changes.acct_1.' + place.split('.').at(-1)))
+  assert.equal(uploads.at(-1)?.headers['x-legan-workspace'], id)
+  for (const path of ['/auth/session', '/sync/snapshot', '/sync/mutations', '/machines']) assert.ok(seen.some(([url, claimed]) => url === '/api' + path && claimed === id))
+  const close = api().stream('/runs/events?after=1', {})
+  t.after(close)
+  const links = [...server.sources.map(source => source.url), api().files.downloadUrl('photo'), api().files.downloadUrl('a/b', { documentId: 'doc', version: 2 }), api().documents.exportUrl('doc')]
+  assert.equal(server.sources.length, 2)
+  for (const link of links) assert.deepEqual(new URL(link, 'https://legan.app').searchParams.getAll('workspace'), [id])
+})
+
+const joinedPlaces = [{ ...LINH, id: 'acct_1', own: true, oldSlugs: ['old-name'], role: 'Owner' }, { id: 'acct_2', slug: 'shared-law', name: 'Shared Law', role: 'Member' }]
+async function joinedPage(path: string, storage: ReturnType<typeof memoryStorage>, workspaces = joinedPlaces, more: Parameters<typeof startRemote>[0] = {}) {
+  fresh()
+  const server = backend()
+  const browser = at(path)
+  const sent: [string, string][] = []
+  const left: string[] = []
+  const invitations = { open: true, failures: 0 }
+  const started = await startRemote({
+    ...browser, ...more, storage, EventSource: server.EventSource, leave: path => left.push(path),
+    fetch: async (url, init) => {
+      if (url.endsWith('/auth/sign-out')) return response(204)
+      if (url.endsWith('/auth/workspaces')) return response(200, { person: 'acct_1', workspaces })
+      const id = new Headers(init.headers).get('x-legan-workspace')
+      if (url.endsWith('/auth/workspace') && init.method === 'POST') {
+        assert.equal(id, null)
+        assert.equal(new Headers(init.headers).get('x-legan-account'), 'acct_1')
+        const details = JSON.parse(String(init.body))
+        assert.deepEqual(details, { name: 'Studio', slug: details.slug })
+        if (details.slug === 'studio') return response(409, { error: { code: 'slug_taken', message: 'Choose another address.', suggestion: 'studio-2' } })
+        return response(201, { workspace: details })
+      }
+      if (!id) return response(409, { error: { code: 'workspace_needed' } })
+      const workspace = workspaces.find(w => w.id === id)
+      if (!workspace) return response(404)
+      if (url.endsWith('/auth/session')) {
+        if (invitations.failures) {
+          invitations.failures--
+          return response(503)
+        }
+        return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace, invites: invitations.open && workspace.role === 'Admin' })
+      }
+      if (url.endsWith('/sync/mutations')) sent.push([id, String(init.body)])
+      return server.fetch(url, init)
+    },
+  })
+  assert.equal(started.state, 'signed-in')
+  return { ...browser, sent, left, invitations, client: clientOf(started), stop: () => clientOf(started).stop() }
+}
+
+test('a named page lists memberships with the role and current workspace for this tab', async () => {
+  const page = await joinedPage('/shared-law', memoryStorage())
+  try {
+    assert.deepEqual(getState().workspaces.map(w => [w.id, w.name, w.slug, w.role, !!w.own, !!w.current]), [
+      ['acct_1', LINH.name, LINH.slug, 'Owner', true, false],
+      ['acct_2', 'Shared Law', 'shared-law', 'Member', false, true],
+    ])
+  } finally {
+    page.stop()
+  }
+})
+
+test('creating a home from a joined page keeps that page in place until navigation', async () => {
+  const page = await joinedPage('/shared-law', memoryStorage(), joinedPlaces.slice(1))
+  try {
+    assert.deepEqual(await saveWorkspace({ create: true, name: 'Studio', slug: 'studio' }), {
+      ok: false, code: 'slug_taken', message: 'Choose another address.', suggestion: 'studio-2',
+    })
+    const workspace = { name: 'Studio', slug: 'studio-2' }
+    assert.deepEqual(await saveWorkspace({ create: true, ...workspace }), { ok: true, workspace })
+    assert.equal(currentWorkspace()?.slug, 'shared-law')
+    assert.deepEqual(page.moves, [])
+  } finally {
+    page.stop()
+  }
+})
+
+test('own and joined pages keep separate drafts and reopen the last workspace', async () => {
+  const storage = memoryStorage(TEXT)
+  const other = await joinedPage('/shared-law', storage)
+  try {
+    assert.equal(getState().composerDrafts?.['work'], undefined)
+    update({ composerDrafts: { work: 'for the shared place' } })
+    await becomes(() => namesIn(storage).some(key => storage.getItem(key!)?.includes('for the shared place')), true)
+    assert.deepEqual(mineIn(storage), { work: 'typed' })
+  } finally {
+    other.stop()
+  }
+  const again = await joinedPage('/', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, 'shared-law')
+  } finally {
+    again.stop()
+  }
+  const own = await joinedPage('/linh-law', storage)
+  try {
+    assert.equal(getState().composerDrafts['work'], 'typed')
+  } finally {
+    own.stop()
+  }
+  const home = await joinedPage('/', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, 'linh-law')
+  } finally {
+    home.stop()
+  }
+  const back = await joinedPage('/shared-law', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, 'shared-law')
+    assert.equal(getState().composerDrafts['work'], 'for the shared place')
+  } finally {
+    await endPage()
+    back.stop()
+  }
+})
+
+test('each tab keeps naming its own workspace as the last choice changes', async () => {
+  const storage = memoryStorage()
+  const places = placesOf({ person: 'acct_1', workspaces: joinedPlaces })!
+  const tab = (slug: string) => {
+    const { place } = choosePlace(places, slug, storage)
+    assert.ok(place)
+    rememberPlace(storage, places.person, place.id)
+    return naming({ person: places.person, workspace: place.id }, async (_url, init) => response(200, new Headers(init.headers).get('x-legan-workspace')))
+  }
+  const shared = tab('shared-law')
+  const own = tab('old-name')
+  assert.equal(await (await shared('/sync/snapshot')).json(), 'acct_2')
+  assert.equal(await (await own('/sync/snapshot')).json(), 'acct_1')
+  assert.equal(choosePlace(places, '', storage).place?.id, 'acct_1')
+})
+
+test('a past choice outside the list falls back quietly to home or the first membership', () => {
+  const storage = memoryStorage()
+  const places = placesOf({ person: 'acct_1', workspaces: [...joinedPlaces].reverse() })!
+  rememberPlace(storage, places.person, 'acct_3')
+  assert.deepEqual(choosePlace(places, '', storage), { place: joinedPlaces[0], missed: false })
+  assert.deepEqual(choosePlace({ ...places, workspaces: places.workspaces.slice(0, 1) }, 'app', storage), { place: joinedPlaces[1], missed: false })
+})
+
+test('an inaccessible workspace never opens the linked document in a different workspace', async () => {
+  const page = await joinedPage('/gone/projects/private?doc=private#/private', memoryStorage())
+  try {
+    assert.deepEqual(page.moves, ['/linh-law'])
+  } finally {
+    await endPage()
+    page.stop()
+  }
+})
+
+test('only a readable workspace list for this person can remove a stored workspace', async () => {
+  const key = 'legan.drafts.acct_1~acct_2'
+  const saved = JSON.stringify({ composerDrafts: { work: 'My message' } })
+  for (const list of [response(401), response(404), response(500), response(200, null), response(200, { person: 'acct_1', workspaces: [{}] }), response(200, { person: 'acct_3', workspaces: [] }), null]) {
+    fresh()
+    const storage = memoryStorage({ [key]: saved })
+    const server = backend()
+    const result = await startRemote({
+      ...at('/gone'), storage, EventSource: server.EventSource, leave: () => {},
+      fetch: async (url, init) => {
+        if (!url.endsWith('/auth/workspaces')) return server.fetch(url, init)
+        if (!list) throw new TypeError('offline')
+        return list
+      },
+    })
+    if (result.state === 'signed-in') result.client.stop()
+    assert.equal(storage.getItem(key), saved)
+  }
+})
+
+test('confirmed removal keeps new words across reloads, drops edits and never sends either to the next workspace', async () => {
+  const key = 'acct_1~acct_9'
+  const storage = memoryStorage({
+    ['legan.drafts.' + key]: JSON.stringify({
+      composerDrafts: { work: 'My message', 'factory:edit:requirements:r': 'Secret edit', 'unknown:key': 'Secret unknown', 'comment:i': 'My comment' },
+      issueDrafts: { t: { title: 'My idea', description: 'My words', links: [], subs: [] } },
+    }),
+    ['legan.drafts.changes.' + key + '.tab']: 'Secret queue',
+    ['legan.drafts.documents.' + key]: 'Secret document',
+  })
+  const pages = () => joinedPage('/linh-law', storage)
+  for (const step of [1, 2]) {
+    const page = await pages()
+    const all = namesIn(storage).map(name => storage.getItem(name!)).join(' ')
+    try {
+      assert.ok(!all.includes('Secret'))
+      assert.equal(all.split('My message').length, 2)
+      assert.ok(all.includes('My comment') && all.includes('My idea') && all.includes('My words'))
+      assert.ok(!JSON.stringify(page.sent).includes('My message'))
+      assert.ok(!namesIn(storage).some(name => name?.includes(key)))
+    } finally {
+      if (step === 2) await endPage()
+      page.stop()
+    }
+  }
+  assert.ok(!namesIn(storage).some(name => storage.getItem(name!)?.includes('My message')))
+})
+
+test('a missing record asks again and only confirmed removal stops an open page with a new message', async () => {
+  fresh()
+  let removed = false
+  let lists = 0
+  const other = 'legan.workspace.last.acct_10'
+  const storage = memoryStorage({ [other]: 'acct_3' })
+  const left: string[] = []
+  const server = backend()
+  const result = await startRemote({
+    storage, ...at('/shared-law'), leave: path => left.push(path), EventSource: server.EventSource,
+    fetch: async (url, init) => {
+      if (url.endsWith('/auth/workspaces')) {
+        lists++
+        return response(200, { person: 'acct_1', workspaces: removed ? joinedPlaces.slice(0, 1) : joinedPlaces })
+      }
+      if (!new Headers(init.headers).has('x-legan-workspace')) return response(409, { error: { code: 'workspace_needed' } })
+      if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: joinedPlaces[1] })
+      if (url.endsWith('/auth/workspace')) return response(404)
+      return server.fetch(url, init)
+    },
+  })
+  const page = clientOf(result)
+  try {
+    await saveWorkspace({ name: 'Other' })
+    await becomes(() => lists, 2, { within: 500 })
+    assert.notEqual(page.status, 'stopped')
+    removed = true
+    update({ composerDrafts: { work: 'Still typing' } })
+    await saveWorkspace({ name: 'Other' })
+    await becomes(() => page.status, 'stopped', { within: 500 })
+    assert.deepEqual(left, ['/shared-law'])
+    assert.ok(namesIn(storage).some(name => storage.getItem(name!) === 'Still typing'))
+    assert.ok(!namesIn(storage).some(name => name?.includes('acct_1~acct_2')))
+  } finally {
+    page.stop()
+  }
+  fresh()
+  const browser = at(left[0]!)
+  const home = await startRemote({ ...browser, storage, fetch: server.fetch, EventSource: server.EventSource })
+  assert.equal(home.state, 'signed-in')
+  try {
+    assert.deepEqual(browser.moves, ['/linh-law'])
+    assert.equal(currentWorkspace()?.slug, LINH.slug)
+    assert.equal(storage.getItem('legan.workspace.last.acct_1'), 'acct_1')
+    assert.equal(storage.getItem(other), 'acct_3')
+  } finally {
+    clientOf(home).stop()
+  }
+  const restored = await joinedPage('/', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, LINH.slug)
+    assert.equal(getState().workspaces.find(w => w.id === 'acct_2')?.current, false)
+  } finally {
+    restored.stop()
+  }
+  const reentered = await joinedPage('/shared-law', storage)
+  try {
+    assert.equal(currentWorkspace()?.slug, 'shared-law')
+    assert.equal(getState().composerDrafts['work'], undefined)
+    assert.equal(storage.getItem(other), 'acct_3')
+  } finally {
+    reentered.stop()
+  }
+})
+
+test('a missing list on an older server drops the unknown path but keeps the signed-in home', async () => {
+  fresh()
+  const server = backend()
+  const browser = at('/elsewhere/projects/private')
+  const result = await startRemote({
+    ...browser, EventSource: server.EventSource,
+    fetch: (url, init) => url.endsWith('/auth/workspaces') ? Promise.resolve(response(404)) : server.fetch(url, init),
+  })
+  if (result.state === 'signed-in') result.client.stop()
+  assert.equal(result.state, 'signed-in')
+  assert.deepEqual(browser.moves, ['/linh-law'])
+})
+
+test('only a confirmed former home address keeps the path and every other missing link has the same answer', async () => {
+  for (const slug of ['old-name', 'past-studio', 'left', 'unknown']) {
+    const page = await joinedPage('/' + slug + '/projects/private', memoryStorage())
+    try {
+      assert.deepEqual(page.moves, [slug === 'old-name' ? '/linh-law/projects/private' : '/linh-law'])
+      assert.equal(currentWorkspace()?.name, LINH.name)
+    } finally {
+      await endPage()
+      page.stop()
+    }
+  }
+})
+
+test('an old queue goes only to the own workspace and a joined queue goes only to its named workspace', async () => {
+  const queue = (id: string) => JSON.stringify({ format: 1, changes: [{ id: 'm-' + id, turn: 0, at: Date.now(), op: 'put', collection: 'projects', record: id, data: { id, name: id }, from: {} }] })
+  const storage = memoryStorage({ 'legan.drafts.changes.acct_1.old': queue('home-project'), 'legan.drafts.changes.acct_1~acct_2.old': queue('joined-project') })
+  for (const [path, account, mine, other] of [['/shared-law', 'acct_2', 'joined-project', 'home-project'], ['/linh-law', 'acct_1', 'home-project', 'joined-project']] as const) {
+    const page = await joinedPage(path, storage)
+    try {
+      await page.client.landing('projects')
+      await becomes(() => page.sent.some(([id, body]) => id === account && body.includes(mine)), true, { within: 1000 })
+      assert.ok(page.sent.every(([, body]) => !body.includes(other)))
+    } finally {
+      if (account === 'acct_1') await endPage()
+      page.stop()
+    }
+  }
+})
+
+test('two tabs confirming removal after a crash leave one copy and a different sign-in clears it', async () => {
+  const key = 'legan.drafts.acct_1~acct_9'
+  const source = JSON.stringify({ composerDrafts: { work: 'My message' } })
+  const storage = memoryStorage({ [key]: source })
+  const first = await joinedPage('/linh-law', storage)
+  first.stop()
+  storage.setItem(key, source)
+  const second = await joinedPage('/linh-law', storage)
+  second.stop()
+  assert.equal(namesIn(storage).filter(name => storage.getItem(name!) === 'My message').length, 1)
+  fresh()
+  const server = backend()
+  const result = await startRemote({
+    ...at('/linh-law'), storage, EventSource: server.EventSource,
+    fetch: (url, init) => url.endsWith('/auth/session') ? Promise.resolve(response(200, { account: { id: 'acct_10', email: 'other@example.com' }, workspace: LINH })) : server.fetch(url, init),
+  })
+  try {
+    assert.equal(namesIn(storage).some(name => storage.getItem(name!) === 'My message'), false)
+  } finally {
+    await endPage()
+    clientOf(result).stop()
+  }
+})
+
+test('logout reviews drafts from a closed joined workspace before clearing them', async () => {
+  const storage = memoryStorage({ 'legan.drafts.acct_1~acct_2': JSON.stringify({ composerDrafts: { work: 'Ask me first' } }) })
+  const page = await joinedPage('/linh-law', storage)
+  try {
+    const done = signOut()
+    await becomes(() => getState().leaving?.state, 'asking', { within: 7000 })
+    assert.ok(namesIn(storage).some(name => storage.getItem(name!)?.includes('Ask me first')))
+    void signOut('lose')
+    assert.equal(await done, true)
+    assert.ok(!namesIn(storage).some(name => storage.getItem(name!)?.includes('Ask me first')))
+  } finally {
+    page.stop()
+  }
+})
+
+test('the membership list removes a departed workspace copy even without any drafts', async () => {
+  fresh()
+  const rows: Stored = new Map([['acct_1~acct_9', { seq: 3, records: [] }], ['acct_1~acct_2', { seq: 5, records: [] }]])
+  const server = backend()
+  const result = await startRemote({
+    ...at('/linh-law'), storage: memoryStorage(), indexedDB: memoryDatabase(rows), EventSource: server.EventSource, leave: () => {},
+    fetch: async (url, init) => {
+      if (url.endsWith('/auth/workspaces')) return response(200, { person: 'acct_1', workspaces: joinedPlaces })
+      if (url.endsWith('/auth/sign-out')) return response(204)
+      if (!new Headers(init.headers).has('x-legan-workspace')) return response(409, { error: { code: 'workspace_needed' } })
+      return server.fetch(url, init)
+    },
+  })
+  try {
+    assert.equal(rows.has('acct_1~acct_9'), false)
+    assert.equal(rows.has('acct_1~acct_2'), true)
+  } finally {
+    await endPage()
+    clientOf(result).stop()
+  }
+})
+
+test('a full device leaves unsent words for another start and clears the other departed workspace', async () => {
+  const key = 'legan.drafts.acct_1~acct_8'
+  const saved = JSON.stringify({ composerDrafts: { work: 'Retry these words' } })
+  const other = 'legan.drafts.acct_1~acct_9'
+  const storage = memoryStorage({ [key]: saved, [other]: JSON.stringify({ composerDrafts: { work: 'Keep these too' } }) })
+  const set = storage.setItem
+  storage.setItem = (name, value) => {
+    if (value === 'Retry these words') throw new Error('Full')
+    set(name, value)
+  }
+  const first = await joinedPage('/linh-law', storage)
+  try {
+    assert.equal(storage.getItem(key), saved)
+    assert.equal(storage.getItem(other), null)
+    assert.ok(namesIn(storage).some(k => storage.getItem(k!) === 'Keep these too'))
+  } finally {
+    first.stop()
+  }
+  storage.setItem = set
+  const second = await joinedPage('/linh-law', storage)
+  try {
+    assert.equal(storage.getItem(key), null)
+    assert.ok(namesIn(storage).some(k => storage.getItem(k!) === 'Retry these words'))
+  } finally {
+    await endPage()
+    second.stop()
+  }
+})
+
+test('a joined page starts without asking another address for text, and a home page asks as before', async () => {
+  for (const [path, times] of [['/shared-law', []], ['/linh-law', ['acct_1']]] as const) {
+    const asked: string[] = []
+    const handover = Promise.resolve({ left: () => [], took: async () => false, freed: () => false, forget: async () => {}, bring: async ({ account }: { account: string }) => { asked.push(account); return { settled: Promise.resolve() } } })
+    const page = await joinedPage(path, memoryStorage(), joinedPlaces, { handover })
+    try {
+      assert.deepEqual(asked, times)
+    } finally {
+      await endPage()
+      page.stop()
+    }
+  }
+})
+
+const storedIn = (page: { sent: [string, string][] }) => page.sent.flatMap(([, body]) => (JSON.parse(body) as { mutations: { collection: string; id: string }[] }).mutations.map(m => m.collection + '/' + m.id))
+
+test('a page knows its reader and their role in the workspace it opened', async () => {
+  for (const role of ['Member', 'Admin', 'Owner']) {
+    const page = await joinedPage('/shared-law', memoryStorage(), [joinedPlaces[0]!, { ...joinedPlaces[1]!, role }])
+    try {
+      assert.deepEqual([getState().session.me, getState().workspace.role], ['acct_1', role])
+    } finally {
+      page.stop()
+    }
+  }
+  const own = await joinedPage('/linh-law', memoryStorage())
+  try {
+    assert.deepEqual([getState().session.me, getState().workspace.role], ['mv', 'Owner'])
+  } finally {
+    await endPage()
+    own.stop()
+  }
+})
+
+test('a person alone is mv and the owner', async () => {
+  fresh()
+  const server = backend()
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {} })
+  try {
+    assert.deepEqual([getState().session.me, getState().workspace.role], ['mv', 'Owner'])
+  } finally {
+    await endPage()
+    clientOf(result).stop()
+  }
+})
+
+test('returning to a direct home page reloads its full address once when another workspace appears', async t => {
+  fresh()
+  const events = new EventTarget()
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener')
+  Object.defineProperty(globalThis, 'addEventListener', { value: events.addEventListener.bind(events), configurable: true })
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'addEventListener', had); else Reflect.deleteProperty(globalThis, 'addEventListener') })
+  const show = (persisted = true) => events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }))
+  const path = '/linh-law/projects?tab=issues#/projects/launch'
+  const server = backend()
+  const left: string[] = []
+  let places = joinedPlaces.slice(0, 1)
+  let lists = 0
+  const started = await startRemote({
+    ...at(path), storage: memoryStorage(), EventSource: server.EventSource, leave: next => left.push(next),
+    fetch: async (url, init) => {
+      if (!url.endsWith('/auth/workspaces')) return server.fetch(url, init)
+      lists++
+      return response(200, { person: 'acct_1', workspaces: places })
+    },
+  })
+  assert.equal(started.state, 'signed-in')
+  const page = clientOf(started)
+  try {
+    show(false)
+    assert.equal(lists, 0)
+    show()
+    await becomes(() => lists, 1, { within: 500 })
+    assert.deepEqual(left, [])
+    assert.notEqual(page.status, 'stopped')
+    places = joinedPlaces
+    show()
+    show()
+    await becomes(() => left, [path], { within: 500 })
+    assert.equal(lists, 2)
+    assert.equal(page.status, 'stopped')
+  } finally {
+    page.stop()
+  }
+})
+
+test('a roster change refreshes the reader’s role and invitation permission from the server', async () => {
+  const profile = fresh().people[0]!
+  const places = joinedPlaces.map(place => ({ ...place }))
+  const page = await joinedPage('/shared-law', memoryStorage(), places)
+  try {
+    const access = () => [getState().workspace.role, getState().workspaceInvites]
+    const show = (role: 'Admin' | 'Member') => update({ people: [{ ...profile, id: 'acct_1', role }] })
+    show('Admin')
+    await becomes(access, ['Member', false], { stays: 30 })
+    places[1]!.role = 'Admin'
+    page.invitations.failures = 1
+    show('Admin')
+    await becomes(access, ['Admin', true], { within: 2000 })
+    places[1]!.role = 'Member'
+    show('Member')
+    await becomes(access, ['Member', false], { within: 500 })
+    assert.deepEqual(page.left, [])
+  } finally {
+    page.stop()
+  }
+})
+
+test('the role follows the list and is never sent', async t => {
+  const shown: (() => void)[] = []
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener')
+  Object.defineProperty(globalThis, 'addEventListener', { value: (type: string, fn: () => void) => { if (type === 'pageshow') shown.push(fn) }, configurable: true })
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'addEventListener', had); else Reflect.deleteProperty(globalThis, 'addEventListener') })
+  const places = joinedPlaces.map(place => ({ ...place }))
+  const page = await joinedPage('/shared-law', memoryStorage(), places)
+  try {
+    update(s => ({ workspace: { ...s.workspace, name: 'Another name' } }))
+    assert.equal(getState().workspace.role, 'Member')
+    places[1]!.role = 'Admin'
+    for (const fn of shown) fn()
+    await becomes(() => [getState().workspace.role, getState().workspaceInvites], ['Admin', true])
+    page.invitations.open = false
+    for (const fn of shown) fn()
+    await becomes(() => getState().workspaceInvites, false)
+    assert.equal(page.client.status === 'stopped', false)
+    update(s => ({ workspace: { ...s.workspace, description: 'A new line' } }))
+    await becomes(() => page.sent.some(([, body]) => body.includes('A new line')), true)
+    assert.ok(page.sent.every(([, body]) => !body.includes('"Admin"') && !body.includes('"role"')))
+  } finally {
+    await endPage()
+    page.stop()
+  }
+})
+
+test('a joined page sends only what is the reader’s own, and keeps the rest to show', async () => {
+  const page = await joinedPage('/shared-law', memoryStorage())
+  try {
+    await becomes(() => storedIn(page).includes('storeValues/favorites'), true)
+    const own = ['settings', 'favorites', 'sidebar', 'recents', 'issuesList', 'inboxView', 'searchView', 'projectsView', 'initiativesView', 'viewsView', 'workView', 'documentView', 'factoryViews', 'agentModel', 'agentStarred'].map(key => 'storeValues/' + key)
+    assert.deepEqual(storedIn(page).filter(row => !own.includes(row) && row !== 'storeOrder/inbox'), [])
+    assert.deepEqual(getState().teams, [])
+    assert.deepEqual([getState().agent.id, getState().agent.teams, getState().workspace.slug], ['legan', [], 'shared-law'])
+    const count = page.sent.length
+    update({ composerDrafts: { work: 'nothing to send' } })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(page.sent.length, count)
+  } finally {
+    await endPage()
+    page.stop()
+  }
+})
+
+test('an own page still sends what a new workspace starts with', async () => {
+  const page = await joinedPage('/linh-law', memoryStorage())
+  try {
+    await becomes(() => ['people/mv', 'storeValues/workspace', 'storeValues/agent', 'storeValues/favorites', 'labels/email'].every(row => storedIn(page).includes(row)), true)
+    assert.equal(storedIn(page).filter(row => row.startsWith('teams/')).length, 1)
+    assert.deepEqual(getState().teams.map(team => [team.lead, team.members]), [['mv', ['mv']]])
+  } finally {
+    await endPage()
+    page.stop()
+  }
+})
+
+test('a joined page keeps the signed-in address in its session until sign-out', async () => {
+  const storage = memoryStorage()
+  const page = await joinedPage('/shared-law', storage)
+  try {
+    const email = getState().session.email
+    assert.equal(email, 'linh@example.com')
+    assert.ok(getState().people.every(person => person.email !== email))
+    await becomes(() => storedIn(page).includes('storeValues/favorites'), true)
+    assert.ok(page.sent.every(([, body]) => !body.includes(email)))
+    assert.ok(namesIn(storage).every(key => !storage.getItem(key!)?.includes(email)))
+    await endPage()
+    assert.equal(getState().session.email, undefined)
+  } finally {
+    page.stop()
+  }
+})
+
+test('the list keeps known roles and checks the shape of every membership', () => {
+  const extra = { id: 'acct_3', name: 'Garden', slug: 'garden', role: 'Guest' }
+  const list = (entry: unknown) => placesOf({ person: 'acct_1', workspaces: [...joinedPlaces, entry] })
+  assert.deepEqual(list(extra), { person: 'acct_1', workspaces: joinedPlaces })
+  assert.equal(list({ ...extra, slug: '/' }), null)
+  assert.equal(list({ ...extra, role: null }), null)
+  assert.equal(list({ ...extra, own: true }), null)
+})
+
+test('a newer return supersedes a delayed permission check and a session 401 covers the page', async t => {
+  fresh()
+  const events = new EventTarget()
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener')
+  Object.defineProperty(globalThis, 'addEventListener', { value: events.addEventListener.bind(events), configurable: true })
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'addEventListener', had); else Reflect.deleteProperty(globalThis, 'addEventListener') })
+  const show = () => events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  const server = backend()
+  const delayed = Promise.withResolvers<SyncResponse>()
+  const left: string[] = []
+  const session = { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, invites: true }
+  let checks = 0
+  const page = clientOf(await startRemote({
+    ...at('/linh-law/members'), storage: memoryStorage(), EventSource: server.EventSource, leave: next => left.push(next),
+    fetch: async (url, init) => {
+      if (!url.endsWith('/auth/session')) return server.fetch(url, init)
+      checks++
+      if (checks === 1) return response(200, session)
+      if (checks === 2) return delayed.promise
+      if (checks === 3) return response(200, { ...session, invites: false })
+      return response(401)
+    },
+  }))
+  try {
+    show()
+    await becomes(() => checks, 2, { stays: 20 })
+    assert.equal(getState().workspaceInvites, true)
+    show()
+    await becomes(() => getState().workspaceInvites, false, { within: 500, stays: 20 })
+    delayed.resolve(response(200, session))
+    await becomes(() => getState().workspaceInvites, false, { stays: 50 })
+    show()
+    await becomes(() => left, ['/login?next=%2Flinh-law%2Fmembers'], { within: 500 })
+    assert.equal(page.status, 'stopped')
+    assert.ok(getState().leaving)
+    assert.equal(getState().session.email, undefined)
+  } finally {
+    page.stop()
+  }
+})
+
+test('returning to invitations keeps the page on a temporary failure and covers it when the account changed', async t => {
+  fresh()
+  const document = Object.assign(new EventTarget(), { readyState: 'complete', visibilityState: 'visible' })
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { value: document, configurable: true })
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'document', had); else Reflect.deleteProperty(globalThis, 'document') })
+  const server = backend()
+  const left: string[] = []
+  const accounts: (string | null)[] = []
+  const page = clientOf(await startRemote({
+    ...at('/linh-law/invitations'), storage: memoryStorage(), EventSource: server.EventSource, leave: path => left.push(path),
+    fetch: async (url, init) => {
+      if (!url.endsWith('/auth/workspaces')) return server.fetch(url, init)
+      accounts.push(new Headers(init.headers).get('x-legan-account'))
+      return response(accounts.length === 1 ? 503 : 401)
+    },
+  }))
+  try {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await becomes(() => accounts, ['acct_1'], { stays: 30 })
+    assert.deepEqual(left, [])
+    assert.notEqual(page.status, 'stopped')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await becomes(() => left, ['/login?next=%2Flinh-law%2Finvitations'], { within: 500 })
+    assert.deepEqual(accounts, ['acct_1', 'acct_1'])
+    assert.equal(page.status, 'stopped')
+    assert.ok(getState().leaving)
+    assert.equal(getState().session.email, undefined)
+  } finally {
+    page.stop()
   }
 })

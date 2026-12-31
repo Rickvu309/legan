@@ -11,7 +11,7 @@ test('work of Codex whose file turns out to be from someone else says which agen
   const plan = (outside: boolean) => s.files.put(accountId, { name: 'plan.txt', body: Buffer.from('The plan'), source: 'run', outside, idempotencyKey: 'plan' })
   const { id: fileId } = await plan(false)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'project', op: 'put', collection: 'projects', id: 'p-1', data: { name: 'Letters', status: 'active', files: [{ id: fileId, fileId, name: 'plan.txt', usedByLegan: true }] } as never }])
-  const { id } = await s.runs.start(accountId, { sessionId: 'ses-1', agent: 'codex', title: 'Letters', message: 'Sum up the plan', projectId: 'p-1' })
+  const { id } = await s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-1', agent: 'codex', title: 'Letters', message: 'Sum up the plan', projectId: 'p-1' })
   const seen = async () => (await s.runs.get(accountId, id))!
   assert.deepEqual([(await seen()).state, (await seen()).mode], ['queued', 'work'])
   await plan(true)
@@ -23,7 +23,7 @@ test('work of Codex whose file turns out to be from someone else says which agen
   for (let look = 0; look < 5; look++) await s.runs.sweep()
   const waiting = await seen()
   assert.deepEqual([waiting.state, waiting.agent, waiting.queuedCause], ['queued', 'codex', 'agent_not_ready'])
-  const why = 'Codex can’t do this work now, because it includes a file or text from someone else. Send it again with Claude Code.'
+  const why = 'Codex can’t do this work now, because it includes a file or text from someone else. Stop this work, then send it again with Claude Code.'
   assert.equal(waiting.queuedReason, `No online computer has Codex ready. ${why}`)
   assert.equal(untilItStarts(waiting, s.runs.outsideFor(accountId).who('codex')), `Codex is not ready on any online computer. ${why}`)
 })

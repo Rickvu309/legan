@@ -1,0 +1,7 @@
+metadata:
+  purpose: Who may write what in a workspace with other people, asked by every button and every automatic change before anything is sent.
+layer: platform
+public: [rights.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 4

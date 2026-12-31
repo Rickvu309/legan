@@ -184,7 +184,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const reasons = now ? [
     ...waits.map(one => one.words),
     ...(count + coming >= limit ? [sentence(lineWords({ kind: 'reviews', count }, known))] : []),
-    ...(only!.order.line?.why.kind === 'refused' ? [only!.order.line.why.text] : []),
+    ...(only!.order.line?.why.kind === 'refused' ? [lineWords(only!.order.line.why, known)] : []),
   ] : []
   const label: ReactNode = now ? 'Build anyway' : `Build ${n}`
   return (

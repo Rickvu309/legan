@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { Button, Composer, IconButton, Inline, ProgressRing, ResourceLink } from '../../design-system/index.ts'
-import { useDraft } from '../../lib/drafts.ts'
 import type { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
+import { useMessage } from './message.ts'
 import type { Outbox } from './outbox.ts'
 
 type Uploads = ReturnType<typeof useKeptUploads>
@@ -18,7 +18,7 @@ type Props = { send: Outbox['send']; uploads: Uploads; seen: string | null; stop
 
 export function Write({ send, uploads, seen, stop }: Props) {
   const input = useRef<HTMLInputElement>(null)
-  const [draft, setDraft] = useDraft('bot')
+  const [draft, setDraft] = useMessage()
   const { files, ready, uploading } = uploads
   return (
     <>

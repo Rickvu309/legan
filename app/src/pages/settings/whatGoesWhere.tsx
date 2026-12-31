@@ -2,29 +2,20 @@ import { useEffect } from 'react'
 import type { Computer, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
 import { namesApart, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
+import { defaultOf } from '../../lib/subagents/subagents.ts'
 import { available } from '../../lib/available.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
-import { AGENTS, modelName, modelsOf, recordAgents, said, setComputer } from '../../lib/agent/computer.ts'
+import { setComputer } from '../../lib/agent/computer.ts'
 import { Select, SettingsCard, SettingsRow, SettingsSection, toast } from '../../design-system/index.ts'
 import { fieldPick } from './computers.tsx'
-import { OWN_MODEL, settingOf, withRoute } from './savedRoutes.ts'
+import { ModelChoice } from './modelChoice.tsx'
+import { settingOf, withRoute } from './savedRoutes.ts'
+import { SubagentsRow } from './subagentsRow.tsx'
 import { DEFAULT, WORK_ROWS, accountOf, defaultChoices, inUse, lineOf, optionsFor, routeOf, valueOf, type WorkRow } from './workRoutes.ts'
 
 const NO_COMPUTERS: Computer[] = []
-
-function ModelChoice({ row, route, account, save }: { row: WorkRow; route: SourceSetting; account: Account; save: (setting: SourceSetting) => void }) {
-  const offered = modelsOf({ agents: recordAgents(account.computer) }, account.agent)
-  const own = { value: OWN_MODEL, label: said(`${AGENTS[account.agent].label} default`) }
-  const value = route.model ?? OWN_MODEL
-  const known = offered.some(model => model.value === OWN_MODEL) ? offered : [own, ...offered]
-  const options = known.some(model => model.value === value) ? known : [{ value, label: modelName(value) ?? value }, ...known]
-  return (
-    <Select {...fieldPick} value={value} ariaLabel={`Model for ${row.label}`} width={260} options={options.map(({ value, label }) => ({ value, label }))}
-      onChange={model => save(settingOf(account, model))} />
-  )
-}
 
 function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComputer; accounts: readonly Account[] }) {
   const time = useTime()
@@ -59,20 +50,21 @@ function DefaultComputerRow({ chosen, computers }: NonNullable<ReturnType<typeof
 }
 
 export function WhatGoesWhere() {
-  useEffect(() => { if (available('conversation') && getState().conversation === undefined) void actions.readConversation?.() }, [])
+  useEffect(() => { if (available('conversation', getState()) && getState().conversation === undefined) void actions.readConversation?.() }, [])
   const arrived = useStore(s => s.computers)
   const list = arrived ?? NO_COMPUTERS
   const computer = useStore(s => s.computer)
   const rows = useStore(s => WORK_ROWS.filter(row => row.shown?.(s) ?? true).map(row => row.kind).join())
   const accounts = useAccounts()
   const kinds = WORK_ROWS.filter(row => rows.split(',').includes(row.kind))
-  const several = !!arrived && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address' || (one.hub?.guest && one.offered)) || kinds.some(row => routeOf(row, computer.routes)))
+  const several = !!arrived && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address' || (one.hub?.guest && one.offered)) || kinds.some(row => routeOf(row, computer.routes)) || !!defaultOf(computer))
   const defaults = defaultChoices(computer, list)
   if (!several && !defaults) return null
   return (
     <SettingsSection className="s-section" title="What goes where" description={several ? 'Choose the AI account for each kind of new work. Work in line and open conversations keep theirs.' : undefined}>
       <SettingsCard flush>
         {several && kinds.map(row => <KindRow key={row.kind} row={row} computer={computer} accounts={accounts} />)}
+        {several && <SubagentsRow accounts={accounts} />}
         {defaults && <DefaultComputerRow {...defaults} />}
       </SettingsCard>
     </SettingsSection>

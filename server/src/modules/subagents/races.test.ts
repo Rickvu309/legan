@@ -24,8 +24,8 @@ for (const { name, limit, reason } of [{ name: 'three at once', limit: AT_ONCE, 
   for (let round = 0; round < ROUNDS; round++) {
     const main = await s.main()
     if (limit === PER_REQUEST) await s.platform.db.query(
-      `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, created_at)
-       select $1, 'earlier', $2 || n, $1, $2, $2, 'sub-' || n, $2 || n, 'Part', false, now() from generate_series(1, $3::int) n`, [s.me, main.id, limit - 1])
+      `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, created_at, number)
+       select $1, 'earlier', $2 || n, $1, $2, $2, 'sub-' || n, $2 || n, 'Part', false, now(), n from generate_series(1, $3::int) n`, [s.me, main.id, limit - 1])
     else for (let i = 1; i < limit; i++) await s.started(main.id)
     const answers = (await Promise.all(two.start.map((start, i) => sleep(round % 2 === i ? 0 : round % 5).then(() => start(main.id))))).map(reasonOf)
     assert.deepEqual(answers.toSorted(), ['started', reason].toSorted())
@@ -36,6 +36,20 @@ for (const { name, limit, reason } of [{ name: 'three at once', limit: AT_ONCE, 
   }
   t.diagnostic(`${name}: the first server won ${won[0]} times, the second ${won[1]} times`)
   assert.ok(won.every(Boolean))
+})
+
+test('two starts at one moment on two servers get two numbers, and the next one goes on after them', async t => {
+  const s = await bench()
+  const two = await twoServers(s)
+  t.after(two.close)
+  const main = await s.main()
+  const seen: number[] = []
+  while (seen.length < PER_REQUEST) {
+    const answers = await Promise.all(two.start.map(start => start(main.id)))
+    seen.push(...answers.map(answer => (answer.ok ? answer.subagent.number : 0)).toSorted((a, b) => a - b))
+    await clear(s)
+  }
+  assert.deepEqual(seen, Array.from({ length: PER_REQUEST }, (_, i) => i + 1))
 })
 
 test('two starts with one key at one moment on two servers are one sub-agent', async t => {

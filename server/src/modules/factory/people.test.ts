@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestCase, TestRun, WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
+import { identity } from '../identity/index.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
@@ -10,10 +11,10 @@ import { everythingOf, giveDeskTo, jobsOf, removeDesk, saidBy, setupBuilt, someb
 
 type Action = WorkSpec['action']
 type Answer = { status: number; body: object }
-type Way = { action: Action; make: () => Promise<Base>; ask: (s: Base, id?: string) => Promise<Answer> }
+type Way = { prefix?: (s: Base) => string; action: Action; make: () => Promise<Base>; ask: (s: Base, id?: string) => Promise<Answer> }
 type Base = Awaited<ReturnType<typeof setupBuilds>>
 
-const way = <S extends Base>(action: Action, make: () => Promise<S>, ask: (s: S, id: string) => Promise<Answer>): Way => ({ action, make, ask: (s, id = 'go') => ask(s as S, id) })
+const way = <S extends Base>(action: Action, make: () => Promise<S>, ask: (s: S, id: string) => Promise<Answer>, prefix?: (s: S) => string): Way => ({ action, make, ...(prefix && { prefix: (s: Base) => prefix(s as S) }), ask: (s, id = 'go') => ask(s as S, id) })
 const at = ({ platform }: Base) => platform.clock.now().toISOString()
 
 async function setupTests(router: boolean) {
@@ -39,11 +40,11 @@ async function setupAsked() {
 
 const SAVED: Record<string, Way> = {
   'the answer to a build that asks': way('build', setupAsked, s => s.settle(s.call(s.person, 'POST', `/runs/${s.build.id}/answer`, { requestId: 'answer', text: 'The first.' }))),
-  'a test by the agent, with the rule on': way('test', () => setupTests(true), (s, id) => s.settle(s.call(s.person, 'POST', `/factory/test-runs/${s.testRun}/agent`, { requestId: id, act: 'start' }))),
+  'a test by the agent, with the rule on': way('test', () => setupTests(true), (s, id) => s.settle(s.call(s.person, 'POST', `/factory/test-runs/${s.testRun}/agent`, { requestId: id, act: 'start' })), s => `test-agent:${s.testRun}:`),
   'a test by the agent, with ROUTER=off': way('test', () => setupTests(false), (s, id) => s.settle(s.call(s.person, 'POST', `/factory/test-runs/${s.testRun}/agent`, { requestId: id, act: 'start' }))),
-  'the online checks of a build': way('checks', setupBuilt, (s, id) => s.settle(s.call(s.person, 'POST', `/factory/attempts/${s.attemptId}/checks`, { requestId: id }))),
-  'a delivery': way('deliver', setupDeliveries, (s, id) => s.settle(s.deliver(id))),
-  'a check of the pull request': way('deliver', setupDelivered, (s, id) => s.settle(s.refresh(s.delivered, id))),
+  'the online checks of a build': way('checks', setupBuilt, (s, id) => s.settle(s.call(s.person, 'POST', `/factory/attempts/${s.attemptId}/checks`, { requestId: id })), s => `press:${s.attemptId}:`),
+  'a delivery': way('deliver', setupDeliveries, (s, id) => s.settle(s.deliver(id)), s => `delivery:${s.attemptId}:`),
+  'a check of the pull request': way('deliver', setupDelivered, (s, id) => s.settle(s.refresh(s.delivered, id)), s => `delivery-refresh:${s.delivered}:`),
 }
 
 for (const [name, { action, make, ask }] of Object.entries(SAVED)) {
@@ -94,11 +95,45 @@ test('a new attempt on the same computer uses the reviewed commit after linking 
 })
 
 const WAYS: Record<string, Way> = {
-  'a build, with the rule on': way('build', () => setupBuilds({}, { router: true }), (s, id) => s.press(id)),
+  'a build, with the rule on': way('build', () => setupBuilds({}, { router: true }), (s, id) => s.press(id), s => `attempt:${s.id}:`),
   'a build, with ROUTER=off': way('build', () => setupBuilds({}, { router: false }), (s, id) => s.press(id)),
   'a build that names a computer and no account': way('build', () => setupBuilds({}, { router: true }), (s, id) => s.settle(s.call(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: id, pick: { agent: 'claude', machine: s.desk.machineId } }))),
-  'a try of the checks': way('checks', setupBuilds, (s, id) => s.settle(s.call(s.person, 'POST', '/factory/checks', { requestId: id, machine: s.desk.machineId, repository: REPO }))),
+  'a try of the checks': way('checks', setupBuilds, (s, id) => s.settle(s.call(s.person, 'POST', '/factory/checks', { requestId: id, machine: s.desk.machineId, repository: REPO })), () => 'try:'),
   ...SAVED,
+}
+
+for (const [name, { action, make, ask, prefix }] of Object.entries(WAYS)) {
+  if (!prefix) continue
+  test(`a second person starts ${name} with the same request id and each retry gets its own answer`, async t => {
+    let person: AccountId | undefined
+    const start = identity.start.bind(identity)
+    t.mock.method(identity, 'start', (...args: Parameters<typeof start>) => {
+      const people = start(...args)
+      const read = people.requireReader
+      people.requireReader = async ctx => {
+        const reader = await read(ctx)
+        return person ? { ...reader, person } : reader
+      }
+      return people
+    })
+    const s = await make()
+    const workspace = s.person.accountId
+    const request = 'same-request'
+    await s.parts.store.once(workspace, prefix(s) + request, async () => ({ id: 'old-answer', target: { agent: 'claude' } }))
+    const first = await ask(s, request)
+    assert.equal(first.status, 200)
+    assert.match(JSON.stringify(first.body), /old-answer/)
+    const before = (await jobsOf(s, action)).length
+    person = somebodyElse()
+    await giveDeskTo(s, person)
+    const second = await ask(s, request)
+    assert.equal(second.status, 200, JSON.stringify(second.body))
+    assert.notDeepEqual(second, first)
+    assert.deepEqual(await ask(s, request), second)
+    assert.deepEqual((await jobsOf(s, action)).slice(before).map(job => job.person), [person])
+    person = undefined
+    assert.deepEqual(await ask(s, request), first)
+  })
 }
 
 for (const [name, { action, make, ask }] of Object.entries(WAYS)) {

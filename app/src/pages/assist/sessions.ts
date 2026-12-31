@@ -6,6 +6,7 @@ import { statusLabel, toast } from '../../design-system/index.ts'
 import { agentDocument, agentIssue, canAssign } from './access.ts'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.ts'
 import { isStoppable } from '../../lib/stopping/stopping.ts'
+import { isOwnChat } from '../../lib/rights/rights.ts'
 import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
 import { agentChoice, recordAgents } from '../../lib/agent/computer.ts'
@@ -172,7 +173,7 @@ function notify(session: Pick<AgentSession, 'id' | 'issue'>, kind: Notice): void
   } satisfies NewInboxItem, ...list])
 }
 
-const feed = (issueId: string, ...entries: NewActivityItem[]): void => update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), ...entries] } }))
+const feed = (issueId: string, ...entries: Omit<NewActivityItem, 'issue'>[]): void => update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), ...entries.map(entry => ({ ...entry, issue: issueId }))] } }))
 
 const STARTED = 'in-progress'
 const UNSTARTED = ['triage', 'backlog', 'todo']
@@ -185,7 +186,7 @@ function delegate(issue: Issue, sessionId: string): void {
     ...(UNSTARTED.includes(issue.status) && { status: STARTED }),
   }
   if (Object.keys(changes).length) patch('issues', issue.id, changes)
-  const entries: NewActivityItem[] = (s.activity[issue.id] || []).some(a => a.kind === 'session' && a.session === sessionId) ? [] : [
+  const entries: Omit<NewActivityItem, 'issue'>[] = (s.activity[issue.id] || []).some(a => a.kind === 'session' && a.session === sessionId) ? [] : [
     ...(changes.status ? [{ id: uid('act'), kind: 'event' as const, who: 'legan', text: `changed status to ${statusLabel(STARTED)}`, time: clock(), at: nowIso() }] : []),
     { id: uid('act'), kind: 'session', who: 'legan', session: sessionId, time: clock(), at: nowIso() },
   ]
@@ -878,7 +879,9 @@ export function runAgain(id: string, source: string | null = null, machine: stri
   })
 }
 
-export const setSessionModel = (id: string, model: string): void => change(id, s => ({ ...s, model }))
+const changeOwn: typeof change = (id, fn) => { if (isOwnChat(sessionById(getState(), id))) change(id, fn) }
+
+export const setSessionModel = (id: string, model: string): void => changeOwn(id, s => ({ ...s, model }))
 
 const seenOnReturn = new Set<string>()
 globalThis.document?.addEventListener('visibilitychange', () => {
@@ -895,7 +898,7 @@ export function markSeen(id: string): void {
   }
   const session = sessionById(getState(), id)
   const at = session?.activities.at(-1)?.at
-  if (at && !((session!.seenAt ?? '') >= at)) change(id, s => ({ ...s, seenAt: at }))
+  if (at && !((session!.seenAt ?? '') >= at)) changeOwn(id, s => ({ ...s, seenAt: at }))
 }
 
 type Say = (said: string) => unknown

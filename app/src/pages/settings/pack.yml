@@ -17,7 +17,10 @@ dependencies:
   - app/src/lib/docs
   - app/src/lib/remote
   - app/src/lib/remote#testing
+  - app/src/lib/subagents
   - app/src/lib/timePassed
+  - app/src/lib/rights
+  - app/src/lib/saved
   - app/src/lib/titles
   - app/src/lib/why
   - app/src/lib/workspaceRules

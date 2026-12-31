@@ -6,12 +6,14 @@ import { after, test, type TestContext } from 'node:test'
 import { diskFileStore, newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
-import { files, type FilesHandle } from './index.ts'
+import { workspace } from '../workspace/index.ts'
+import { files } from './index.ts'
 import { PARTIAL_IDLE_MS } from './partials.ts'
+import { startWith } from './testing/start.ts'
 import { countUnrecorded } from './unrecorded.ts'
 
 const { syncBuiltinESMExports } = process.getBuiltinModule('node:module')
-const { platform } = await testApp([identity, files])
+const { platform } = await testApp([identity, workspace, files])
 const folders: string[] = []
 after(async () => {
   await platform.close()
@@ -69,10 +71,7 @@ async function record(account: AccountId, id: FileId) {
 function start(own: typeof platform) {
   const jobs = new Map<number, () => unknown>()
   const watched = { ...own, every: (ms: number, job: () => unknown) => void jobs.set(ms, job) }
-  const identityHandle = identity.start(watched, () => {
-    throw new Error('identity uses no module')
-  })
-  const handle: FilesHandle = files.start(watched, (() => identityHandle) as Parameters<typeof files.start>[1])
+  const { handle } = startWith(watched)
   return { handle, tick: () => jobs.get(PARTIAL_IDLE_MS)?.() }
 }
 

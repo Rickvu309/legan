@@ -141,7 +141,7 @@ test('a late answer is found', async () => {
   await s.report(laptop.token, run.id, spec!.leaseToken, [{ seq: 1, type: 'started' }])
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
-  await s.runs.rerun(me, run.id, { requestId: 'again', pick: { source: SHARED, model: null, machine: laptop.machineId } })
+  await s.runs.rerun(me, run.id, { requestId: 'again', startedBy: me, pick: { source: SHARED, model: null, machine: laptop.machineId } })
   assert.equal((await s.report(laptop.token, run.id, spec!.leaseToken, [{ seq: 2, type: 'done', text: 'Seven invoices are missing.' }])).status, 200)
   assert.deepEqual((await s.runs.search.find({ workspace: me, person: me }, 'seven invoices')).map(hit => hit.runId), [run.id])
 })
@@ -389,12 +389,17 @@ test('while the search is off nothing is written, and turning it on fills in wha
 })
 
 test('a run that is tried again adds its message only once', async () => {
-  const s = await desk()
-  const first = await s.ask('ses-1', 'Prices of March')
-  await s.end({ type: 'failed', error: 'It broke.' })
+  const s = await bench()
+  s.runs.search.openFor('all')
+  const me = s.person.accountId
+  const laptop = await s.computer('Laptop')
+  const first = await s.start({ sessionId: 'ses-1', message: 'Prices of March' })
+  const [spec] = await s.claim(laptop)
+  assert.ok(spec)
+  await s.finish(laptop, first.id, spec.leaseToken, { type: 'failed', error: 'It broke.' })
   s.platform.clock.advance(1000)
-  await s.runs.rerun(s.me, first.id, { requestId: 'again' })
-  assert.deepEqual((await s.find('prices')).map(hit => hit.runId), [first.id])
+  await s.runs.rerun(me, first.id, { requestId: 'again', startedBy: me })
+  assert.deepEqual((await s.runs.search.find({ workspace: me, person: me }, 'prices')).map(hit => hit.runId), [first.id])
 })
 
 test('the longest message with every word different is stored and found', async () => {

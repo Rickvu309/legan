@@ -437,7 +437,7 @@ for (const own of [true, false]) test(`work that failed and is tried again gets 
     assert.equal(run.prompt.split('What Legan proposed just before').length, own ? 2 : 1, `try ${tries}`)
     await c.computer.events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }])
     await c.settle()
-    await c.runs.rerun(c.accountId, run.id, { requestId: `again-${tries}` })
+    await c.runs.rerun(c.accountId, run.id, { startedBy: c.accountId, requestId: `again-${tries}` })
     run = (await c.work())[0]
   }
 })

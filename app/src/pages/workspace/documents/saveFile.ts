@@ -10,7 +10,7 @@ export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again
   const split = { action: 'How to split it', onAction: () => openDocs('splitDocument') }
   const word = noun === 'document' ? other : undefined
   const instead = word ? { action: 'Download Word', onAction: word } : split
-  if (error?.network || error?.code === 'not_saved') return { message: error.message }
+  if (error?.network || error?.code === 'not_saved' || error?.code === 'export_off') return { message: error.message }
   if (error?.code === 'document_too_large') return { message: word ? 'Too large for a PDF' : 'Too large to download', ...instead }
   if (error?.code === 'deck_too_large') return other ? { message: 'Too large for PowerPoint', action: 'Download PDF', onAction: other } : { message: 'Too large to download', ...split }
   if (error?.code === 'document_too_slow') return { message: 'Took too long to make', ...(word ? instead : { action: 'Try again', onAction: again }) }

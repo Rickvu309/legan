@@ -86,7 +86,7 @@ export type WhoMay = { why: string; step: string | null }
 
 export function whoMay(agent: string, holds: Holds): WhoMay {
   const name = nameOf(agent)
-  if (!holds(agent)) return { why: `${name} can’t do this work now, ${SOMEONE_ELSE}. Send it again with ${holdersBeside(null, holds)}.`, step: null }
+  if (!holds(agent)) return { why: `${name} can’t do this work now, ${SOMEONE_ELSE}. Stop this work, then send it again with ${holdersBeside(null, holds)}.`, step: null }
   const names = holdersBeside(agent, holds)
   return { why: `Only ${names} may do this work for now, ${SOMEONE_ELSE}.`, step: names === name ? 'Set it up' : `Set up ${name}` }
 }

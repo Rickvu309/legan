@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import { ApiError } from './api.ts'
 import { ASIDE, LEFT_PREFIX, createSaver } from './documents.ts'
 import type { SaveEvent, SaveInput, SaverClient } from './documents.ts'
@@ -99,6 +100,34 @@ test('a refused edit reopens with its reason and is never sent by a flush or a c
     assert.equal(next.calls.length, 0)
     next.saver.stop()
   }
+})
+
+test('words typed beside a picture that the server refuses stay on the device with the reason, also after a reload', async () => {
+  const sentence = 'A picture in this text can’t be opened. Remove it, or add it again from your device.'
+  const typed = [{ type: 'p', text: 'Words of mine' }, { type: 'picture', text: '', file: 'file_gone' }]
+  const storage = device()
+  const first = page(storage, { fail: new ApiError({ status: 400, code: 'picture_unknown', message: sentence }) })
+  first.edit({ body: typed })
+  await assert.rejects(first.saver.flush('d'), { message: sentence })
+  assert.deepEqual(first.shown(), typed)
+  assert.deepEqual(first.events.filter(e => e.status === 'error').map(e => (e.error as Error).message), [sentence])
+  await first.saver.flushAll()
+  assert.equal(first.calls.length, 1)
+  first.saver.stop()
+  const next = page(storage)
+  await next.saver.restore()
+  assert.deepEqual(next.shown(), typed)
+  assert.deepEqual(next.events.map(e => [e.status, e.title, (e.error as Error)?.message]), [['error', 'Plan', sentence]])
+  await next.saver.hide(true)
+  assert.equal(next.calls.length, 0)
+  const notice = next.events[0]!
+  assert.deepEqual([notice.signal?.aborted, next.timers.size], [false, 0])
+  next.edit({ body: typed.slice(0, 1) })
+  assert.equal(notice.signal?.aborted, true)
+  Array.from(next.timers, fire => (fire as () => void)())
+  await setImmediate()
+  assert.deepEqual(next.calls.map(call => call.body), [typed.slice(0, 1)])
+  assert.equal(next.saver.state('d').state, 'saved')
 })
 
 test('another tab and the other address keep refused text without sending it', async () => {

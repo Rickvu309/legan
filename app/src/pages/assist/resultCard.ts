@@ -30,8 +30,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export const OUTCOME: Record<Outcome, OutcomeRow> = {
   linked: { words: item => [item.did] },
-  restored: { words: (item, { restorer }) => ['Replaced', `${restorer} restored version ${item.restored!.from}`] },
-  used: { words: (item, { restorer }) => ['Applied', `${restorer} used version ${item.n}`] },
+  restored: { words: (item, { restorer }) => ['Replaced', restorer ? `${restorer} restored version ${item.restored!.from}` : `Version ${item.restored!.from} was restored`] },
+  used: { words: (item, { restorer }) => ['Applied', restorer ? `${restorer} used version ${item.n}` : `Version ${item.n} was used`] },
   kept: { words: item => [`Kept as version ${item.n}`, !item.why && 'Not applied'], explains: true },
   created: { words: item => ['Created', `Version ${item.n}`] },
   updated: { words: (item, { changes }) => ['Updated', (changes ?? 0) > 0 && plural(changes!, 'change'), `Version ${item.n}`], countsChanges: true },

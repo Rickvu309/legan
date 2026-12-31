@@ -28,6 +28,7 @@ export const subagents: Module<SubagentsHandle> = {
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', ({ payload }) => afterDeletion(payload))
     return {
+      erase: { personal: { subagents_starts: { person: 'started_by' } } },
       start: createStart({ platform, store, records: use(workspace), machines: use(machines), runs: work }),
       async list(accountId, run) {
         const main = await work.chats.asker(platform.db, accountId, run)
@@ -35,9 +36,9 @@ export const subagents: Module<SubagentsHandle> = {
         const rows = (await store.latest(platform.db, accountId, main.sessionId)).filter(row => row.startedBy === main.person)
         const sessions = rows.map(row => row.session)
         const [newest, outside] = await Promise.all([work.chats.newest(platform.db, accountId, sessions), work.chats.holdOutside(platform.db, accountId, sessions)])
-        return rows.flatMap(({ session, title }) => {
+        return rows.flatMap(({ session, title, number }) => {
           const its = newest.get(session)
-          return its ? [{ session, title, run: its.runId, state: its.state, goesOn: its.goesOn, clean: !outside.has(session) }] : []
+          return its ? [{ session, title, number, run: its.runId, state: its.state, goesOn: its.goesOn, clean: !outside.has(session) }] : []
         })
       },
       stop,

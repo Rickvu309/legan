@@ -342,7 +342,7 @@ export async function linkOrder(factory: Factory, tx: Tx, accountId: AccountId, 
 }
 
 export function createWorkOrders(factory: Factory): Lane {
-  const { requireAccount, platform, store } = factory
+  const { requireReader, platform, records, store } = factory
   const { read, lock, settle } = createFacts(factory)
   const now = () => platform.clock.now().toISOString()
 
@@ -376,25 +376,28 @@ export function createWorkOrders(factory: Factory): Lane {
   return {
     routes(app) {
       app.post('/factory/work-orders', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request, ...input } = createBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `work-order:${request}`, tx => createWorkOrderIn(factory, tx, accountId, input))
+        const workOrder = await store.once(accountId, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
         return c.json({ workOrder })
       })
 
       app.post('/factory/work-orders/:id/links', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `links:${id}:${request}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
+        const workOrder = await store.once(accountId, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
         return c.json({ workOrder })
       })
 
       app.post('/factory/work-orders/:id/pins', takesUpTo(MAX_PINS_REQUEST), async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const input = pinsBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `pins:${id}:${input.requestId}`, async tx => {
+        const workOrder = await store.once(accountId, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
           const order = await lock(tx, accountId, id)
           allow(order, MOVE)
           const source = input.blueprint ?? order.pins?.blueprint.id
@@ -410,10 +413,11 @@ export function createWorkOrders(factory: Factory): Lane {
 
       for (const [action, change] of Object.entries(ACTIONS)) {
         app.post(`/factory/work-orders/:id/${action}`, async c => {
-          const accountId = await requireAccount(c)
+          const reader = await requireReader(c)
+          const accountId = reader.workspace
           const id = idIn(c)
           const { requestId: request } = actionBody.parse(await c.req.json())
-          const workOrder = await store.once(accountId, `${action}:${id}:${request}`, async tx => {
+          const workOrder = await store.once(accountId, `${action}:${id}:${records.replayKey(reader, request)}`, async tx => {
             const order = await lock(tx, accountId, id)
             return settle(tx, accountId, order, change(order))
           })

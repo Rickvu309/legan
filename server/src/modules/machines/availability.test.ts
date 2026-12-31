@@ -129,6 +129,7 @@ const onVersion = (version: string) => reason(here({ agents: [{ ...CLAUDE, versi
 
 test('the oldest Claude Code that may build is accepted, and the one before it is not', () => {
   assert.deepEqual([onVersion('2.1.341'), onVersion('2.1.340')], [null, 'agent_outdated'])
+  assert.deepEqual([onVersion('2.1.342-beta.1'), onVersion('2.1.340-beta.1')], [null, 'agent_outdated'], 'a test version counts by its numbers')
 })
 
 test('a computer that cannot run commands still builds with Claude Code and says so, never with Codex, and an unknown is said as unknown', () => {

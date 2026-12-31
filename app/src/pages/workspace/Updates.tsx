@@ -6,6 +6,7 @@ import { useDraft } from '../../lib/drafts.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { patch, uid, update, useStore } from '../../lib/store.ts'
 import { HEALTH, Health, pctOf } from './common.tsx'
 import { TODAY_SHORT, nowTime } from './kit/dates.ts'
@@ -14,6 +15,7 @@ import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { documentRole } from './documents/index.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -216,7 +218,9 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
   const u = editor.form
   const { health, author } = updateDetails(u, record.health, me)
   const hasUpdate = !!draft || (editor.touched && !!saved)
-  const [mode, setMode] = useState(compose === 'comment' ? 'comment' : hasUpdate || compose === 'update' ? 'update' : 'comment')
+  const touches = useStore(s => kind === 'project' || may('initiatives', 'change', s))
+  const [picked, setMode] = useState(compose === 'comment' ? 'comment' : hasUpdate || compose === 'update' ? 'update' : 'comment')
+  const mode = touches ? picked : 'update'
   const setU = (form: typeof u) => {
     const next = { ...editor, form, touched: true }
     const text = savedUpdate(next)
@@ -246,15 +250,17 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
     void confirmDialog({ title: 'Discard this draft?', body: 'This can’t be undone.', confirm: 'Discard draft', tone: 'danger', onConfirm: discard })
       .then(sure => { if (sure) composer?.querySelector<HTMLElement>('[role=textbox]')?.focus() })
   }
-  const pct = kind === 'project' ? pctOf(record.counts) : null
+  const beside = useStore(besideOthers)
+  const pct = kind === 'project' && !(beside && prev && prev.pct == null) ? pctOf(record.counts) : null
   const post = () => {
     const lines = u.lines.map(l => l.text.trim()).filter(Boolean)
     if (!lines.length) { toast('Write something first'); return }
-    update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
-    patch(coll, target, { health })
-    addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
-    discard()
-    toast('Update posted')
+    whenSaved(() => {
+      update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null && !beside ? { pct } : {}) }, ...s.updates] }))
+      if (touches) patch(coll, target, { health })
+      if (touches) addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
+      discard()
+    }, () => toast('Update posted'))
   }
   const send = () => {
     const text = comment.trim()
@@ -267,8 +273,8 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
   return (
     <section className={'ws-composer wx-' + mode} aria-label={mode === 'comment' ? 'New comment' : 'New update'}>
       <header>
-        <SegmentedControl variant="pills" className="ws-cmode" label="Write" value={mode} onChange={setMode}
-          options={[{ id: 'comment', label: mode !== 'comment' && comment.trim() ? 'Comment (draft)' : 'Comment' }, { id: 'update', label: mode !== 'update' && hasUpdate ? 'Update (draft)' : 'Update' }]} />
+        {touches && <SegmentedControl variant="pills" className="ws-cmode" label="Write" value={mode} onChange={setMode}
+          options={[{ id: 'comment', label: mode !== 'comment' && comment.trim() ? 'Comment (draft)' : 'Comment' }, { id: 'update', label: mode !== 'update' && hasUpdate ? 'Update (draft)' : 'Update' }]} />}
         {mode === 'update' && <HealthPill value={health} onChange={h => setU({ ...u, health: h })} />}
         {mode === 'update' && u.by === 'legan' && <span className="wx-by"><Icon name="vessel" size={16} />Drafted by Legan</span>}
       </header>

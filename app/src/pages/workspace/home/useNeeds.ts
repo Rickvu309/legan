@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Need } from '../../../../../shared/index.ts'
 import { api, remote } from '../../../lib/remote/index.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { getState, subscribe, update, useStore, type AppState } from '../../../lib/store.ts'
 import { createAsking } from './asking.ts'
 import { chatsDiffer, issuesDiffer, markChecked, putBack, stillOpen } from './needs.ts'
@@ -83,7 +84,7 @@ export function useNeeds(): Needs {
     void asking.askNow()
   }, [asking])
   const check = useCallback((rows: readonly Need[]) => {
-    const { sessions: marked, before } = markChecked(getState().agentSessions, rows)
+    const { sessions: marked, before } = markChecked(getState().agentSessions, rows, isOwnChat)
     update({ agentSessions: marked })
     return () => {
       update(s => ({ agentSessions: putBack(s.agentSessions, before) }))

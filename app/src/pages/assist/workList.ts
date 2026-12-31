@@ -1,4 +1,5 @@
 import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
+import { besideOthers, isOwnChat } from '../../lib/rights/rights.ts'
 import { waitingOf } from '../../lib/waiting/waiting.ts'
 import { checkingOn, waitingForComputer, withConfirmation } from './waiting.ts'
 import { askedText } from './kit/quote.ts'
@@ -96,6 +97,9 @@ export function threadDocumentId(session: Pick<AgentSession, 'document' | 'docum
 
 export const sessionName = (s: Pick<AgentSession, 'title' | 'activities'>, issue?: { title?: string } | null): string => s.title?.trim() || issue?.title || firstLine(askedText(firstAsked(s.activities)?.body)) || 'Untitled chat'
 
+export const ownSessions = <S extends { agent?: unknown; runs: readonly { agent?: unknown }[] }>(sessions: readonly S[], beside = besideOthers()): readonly S[] =>
+  beside ? sessions.filter(one => one.agent || one.runs.some(run => run.agent)) : sessions
+
 function lookupById<T extends { id: string }>(items: readonly T[]): (id: string) => T | undefined {
   let searched = false
   let index: Map<string, T> | undefined
@@ -126,7 +130,7 @@ function sessionItem(s: AgentSession, issueFor: (id: string) => IssueRef | undef
   return {
     id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: checking ? waitingForComputer(checking, { short: true }) : live ? plainLabel(line) : line, status,
     statusLabel: status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
-    unread: isUnread(s) || !!s.markedUnread, icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
+    unread: (isUnread(s) || !!s.markedUnread) && isOwnChat(s), icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
     project: s.project ?? null, parent: s.parent ?? null, children: [],

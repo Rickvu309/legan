@@ -49,7 +49,7 @@ export function fresh(state: AppState, info: { email?: string | null | undefined
   return {
     settings: {
       ...state.settings,
-      username: local ? { mv: local.toLowerCase() } : state.settings.username,
+      username: local ? { [state.session.me]: local.toLowerCase() } : state.settings.username,
       security: { ...state.settings.security, domains: !domain || PUBLIC_MAIL.includes(domain.toLowerCase()) ? [] : [domain.toLowerCase()] },
       agent: { ...state.settings.agent, teams: state.teams.map(t => t.id), draftsUsed: 0, ...(!available('reviews') && { sendThrough: 'Drafts only' }) },
       ...(!available('localSettings') && {

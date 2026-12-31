@@ -234,7 +234,7 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
       const here = callerId === account.machine
       if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run ${LEGAN} proxy on there, then run the work order again.`)
       await tx.query("update machines_grants set ended_at = $2, ended_reason = 'replaced' where run_id = $1 and ended_at is null", [run, now])
-      await tx.query('delete from machines_grants where account_id = $1 and issued_at < $2', [owner, new Date(now.getTime() - KEEP_MS)])
+      await tx.query('delete from machines_grants where id in (select id from machines_grants where account_id = $1 and issued_at < $2 order by id for update skip locked)', [owner, new Date(now.getTime() - KEEP_MS)])
       const token = `lgg_${secret()}`
       await tx.query(
         'insert into machines_grants (id, token_hash, account_id, run_id, caller_id, holder_id, sign_in_id, proof, issued_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',

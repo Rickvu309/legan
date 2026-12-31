@@ -9,6 +9,7 @@ import { specState } from '../kit/spec.ts'
 import { heldLabel, stageIs } from '../kit/stages.ts'
 import type { FactoryModule } from './modules.ts'
 import { moduleOrder } from './moduleOrder.ts'
+import { offered } from './offered.ts'
 import { visits } from './recent.ts'
 import { createIn, isOpen, modulePath, resultsPath, spoken, type ModuleId } from './paths.ts'
 
@@ -95,8 +96,9 @@ function commandsOf(state: AppState, modules: readonly Listed[], { project, modu
   ].map(command => ({ ...command, group: 'Factory' }))
 }
 
-export const finding = (modules: readonly Listed[], stageWords: StageWords): Finder => (state, path) => {
+export const finding = (all: readonly Listed[], stageWords: StageWords): Finder => (state, path) => {
   if (!factoryOn(state)) return null
+  const modules = offered(all, state)
   const place = placeOf(state, path)
   const { ordered, visible, off } = moduleOrder(modules, place?.project.factoryModules)
   const [, area] = path.split('/')

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { Refused } from '../api.mjs'
+import { Refused, Unreachable } from '../api.mjs'
 import { getCommit } from '../code-get.mjs'
 import { baseIn, failureFrom, packCommit, receiveCommit } from '../code.mjs'
 import { legan } from '../home.mjs'
@@ -340,6 +340,14 @@ test('Tailscale that is off, a proxy that is off and a computer that doesn’t a
   await leavesNothing(desk, () => desk.get(head, { api: off, grant: grantOf('c') }), refused('proxy_unreachable'))
 })
 
+test('a computer with the code that can’t reach Legan says so, and not that Legan refused', async t => {
+  for (const error of [new Unreachable('No answer.'), new Error('An answer that makes no sense.')]) {
+    const desk = await desks(t, { redeem: async () => { throw error } })
+    const head = build(desk.laptop, { 'a.txt': 'a\n' })
+    await leavesNothing(desk, () => desk.get(head), refused('legan_unreachable_there', /couldn’t reach Legan to check the permission/))
+  }
+})
+
 async function dial(host, path, letter, localAddress) {
   const [name, port] = host.reported().address.split(':')
   const req = request({ host: name, port, path, localAddress, headers: { connection: 'Upgrade', upgrade: 'legan-proxy', 'x-legan-proxy': '1', authorization: `Bearer ${grantOf(letter)}` } })
@@ -491,6 +499,7 @@ test('a full disk is known by the words of each system', () => {
   for (const code of ['ENOSPC', 'EDQUOT']) assert.equal(failureFrom(Object.assign(new Error('write'), { code })).reason, 'disk_full', code)
   assert.match(failureFrom(new Error('fatal: bad object')).message, /arrived damaged/)
   assert.match(failureFrom(Object.assign(new Error('no'), { code: 'EACCES', syscall: 'open' })).message, /couldn’t be kept on this computer/)
+  for (const code of ['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'EHOSTUNREACH']) assert.equal(failureFrom(Object.assign(new Error('gone'), { code, syscall: 'read' })).reason, 'proxy_cut', code)
 })
 
 test('a repository that Git opens for the person works on both sides, and one that it refuses doesn’t', POSIX, async t => {

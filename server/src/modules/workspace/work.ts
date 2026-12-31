@@ -1,6 +1,6 @@
 import type { ActivityFile, DataOf, Delivery, IssueWeb, MessageSource, RunOutcome, ValueRecord } from '../../../../shared/index.ts'
+import { WorkspaceError } from './grammar.ts'
 import type { Mutation } from './index.ts'
-import { WorkspaceError } from './mutate.ts'
 
 export const ISSUES_COLLECTION = 'issues'
 export const ACTIVITY_COLLECTION = 'activity'

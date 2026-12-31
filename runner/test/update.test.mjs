@@ -45,6 +45,14 @@ test('versions compare by number, not by text', () => {
   assert.equal(newer('0.1.9', '0.2.0'), false)
 })
 
+test('versions compare by the numbers before a suffix', () => {
+  for (const suffix of ['-beta.1', '+build.7', '-alpha.1+5']) {
+    assert.deepEqual([newer('2.1.319', `2.1.10${suffix}`), newer(`2.1.10${suffix}`, '2.1.319')], [true, false])
+    assert.deepEqual([newer('0.177.3', `0.177.3${suffix}`), newer(`0.177.3${suffix}`, '0.177.3')], [false, false])
+    assert.deepEqual([newer(`0.177.4${suffix}`, '0.177.3'), newer('0.177.3', `0.177.4${suffix}`)], [true, false])
+  }
+})
+
 test('a newer runner is downloaded, checked against the manifest, and switched to in one step', async t => {
   const { dir, home } = layout(t)
   const dist = join(dir, 'dist')

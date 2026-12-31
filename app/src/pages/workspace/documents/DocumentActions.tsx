@@ -12,15 +12,16 @@ import { firstRevision, timeNow, todayShort } from './documentDates.ts'
 import { deleteDocument } from './Doc.tsx'
 import { canShowHistory } from './DocumentSurface.tsx'
 import { openShareDialog } from './DocShare.tsx'
-import { passDocument } from './documentAccess.ts'
+import { moveDocument, passDocument } from './documentAccess.ts'
 import { duplicateDeck, isDeck, issuesBehind } from './deckModel.ts'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.tsx'
-import { canEditDocument, canLinkFromHome, documentLocationChange, documentTeam, toPrivate } from './documentState.ts'
+import { canDeleteDocument, canEditDocument, canLinkFromHome, documentPermissions, documentTeam, mayDownload, toPrivate } from './documentState.ts'
 import type { LocationChange } from './documentState.ts'
 import { available } from '../../../lib/available.ts'
 import { actions } from '../../../shell/actions.ts'
 import { workOf } from './documentMadeBy.ts'
 import { pictureWords } from './pictures.ts'
+import { besideOthers, may } from '../../../lib/rights/rights.ts'
 
 type MenuProps = ComponentProps<typeof Menu>
 
@@ -116,7 +117,7 @@ export function documentPlace(doc: Pick<Doc, 'project' | 'team' | 'visibility' |
   return { kind: 'private', label: 'Private documents', icon: 'shield', to: '/documents?tab=mine' }
 }
 
-export function moveItems(doc: Movable, place: Mover = changes => patch('documents', doc.id as string, current => documentLocationChange(current, changes, getState().projects))) {
+export function moveItems(doc: Movable, place: Mover = changes => moveDocument(doc.id as string, changes)) {
   const { projects, teams, workspace } = getState()
   const where = documentPlace(doc, { projects, teams, workspace }).kind
   const team = documentTeam(doc, projects)
@@ -166,7 +167,7 @@ function addToItems(doc: Doc, { skip }: { skip?: Skip | undefined } = {}): MenuI
   const { pins, projects, teams, session } = getState()
   const team = teams.find(t => t.id === documentTeam(doc, projects))
   const linkable = canLinkFromHome(doc)
-  const home = (linkable && canEditDocument(doc, session)) || pins.includes(doc.id)
+  const home = may('pins') && ((linkable && canEditDocument(doc, session)) || pins.includes(doc.id))
   const teamHome = team && linkable && skip !== 'team'
   return [
     ...(skip === 'documents' ? [] : [{ header: 'Your Documents page' }, { id: 'pinned', label: 'Pinned', icon: 'pin', checked: !!doc.pinned, onSelect: () => toggleDocumentPin(doc.id) }]),
@@ -207,7 +208,7 @@ function RenameDialog({ doc, close }: RenameProps) {
 
 export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | undefined; page?: PageActions | undefined } = {}): MenuItem[] {
   const state = getState()
-  const editable = canEditDocument(doc, state.session)
+  const { editable, manage, shareable } = documentPermissions(doc, state)
   const features = state.settings.features?.documents
   const deck = isDeck(doc)
   const pinItem = team
@@ -219,25 +220,25 @@ export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | 
   const listed: (MenuItem | false | null | undefined)[] = [
     ...(editable && page?.comparing === 'use' ? [{ id: 'use', label: 'Use Legan’s version', icon: 'docHistory', onSelect: () => page.useKept?.() }, { separator: true }] : []),
     ...(page || !canPin ? [] : [pinItem, { separator: true }]),
-    editable && !doc.sample && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
+    manage && !doc.sample && { id: 'move', label: 'Move to', icon: 'docMove', shortcut: '⇧ P', submenu: moveItems(doc, page?.place), submenuWidth: 264, submenuSearch: true },
     page && !deck && !page.comparing && actions.canMakeDeckFrom?.(doc, state) && { id: 'deck', label: 'Make a deck from this', icon: 'deck', onSelect: () => { page.flush?.(); const now = getState(); actions.makeDeckFrom?.(doc, workOf(doc, now.agentSessions, now.issues)) } },
     editable && !deck && !page?.comparing && { id: 'page', label: 'Add document page', icon: 'docAddPage', onSelect: () => (page?.addPage ? page.addPage() : addDocumentPage(doc.id)) },
     { separator: true },
     editable && !page?.comparing && { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => (page?.rename ? page.rename() : openDialog(close => <RenameDialog doc={doc} close={close} />)) },
     { id: 'dup', label: 'Duplicate', icon: 'copy', onSelect: () => { page?.flush?.(); duplicateDocument(doc.id) } },
-    editable && { id: 'share', label: 'Share…', icon: 'docShare', onSelect: () => (page?.share ? page.share() : openShareDialog(doc.id)) },
-    editable && { id: 'owner', label: 'Owner', icon: 'docOwner', shortcut: '⌥ O', submenu: ownerItems(doc), submenuWidth: 220, submenuSearch: true },
+    shareable && { id: 'share', label: 'Share…', icon: 'docShare', onSelect: () => (page?.share ? page.share() : openShareDialog(doc.id)) },
+    manage && { id: 'owner', label: 'Owner', icon: 'docOwner', shortcut: '⌥ O', submenu: ownerItems(doc), submenuWidth: 220, submenuSearch: true },
     { id: 'copy', label: 'Copy', icon: 'docClipboard', submenu: copyItems(doc, page?.address), submenuWidth: 200 },
     { separator: true },
     addTo.some(item => !item.header) && { id: 'add', label: 'Add to', icon: 'plus', submenu: addTo, submenuWidth: 220 },
     { id: 'fav', label: doc.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => { patch('documents', doc.id, { starred: !doc.starred }); toast(doc.starred ? 'Removed from favorites' : 'Added to favorites') } },
-    (!page || !!page.address) && available('members') && { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
+    (!page || !!page.address) && available('following') && may('subscriptions') && { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
     ...(available('reminders') ? [{ id: 'remind', label: 'Remind me', icon: 'clock', shortcut: '⇧ H', submenu: reminderItems(doc), submenuWidth: 184 }] : []),
     { separator: true },
     history && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },
-    page?.download && features?.export !== false && { id: 'download', label: 'Download', icon: 'docDownload', submenu: page.download, submenuWidth: 232 },
+    page?.download && mayDownload(state) && { id: 'download', label: 'Download', icon: 'docDownload', submenu: page.download, submenuWidth: 232 },
     { separator: true },
-    editable && { id: 'del', label: 'Delete', icon: 'trash', onSelect: () => (page?.delete ? page.delete() : deleteDocument(doc.id)) },
+    canDeleteDocument(doc, state.session, besideOthers(state)) && { id: 'del', label: 'Delete', icon: 'trash', onSelect: () => (page?.delete ? page.delete() : deleteDocument(doc.id)) },
   ]
   const items = listed.filter(item => !!item)
   return items.filter((item, i) => !item.separator || (i > 0 && i < items.length - 1 && !items[i - 1]!.separator))

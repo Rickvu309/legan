@@ -20,7 +20,7 @@ export function createPageCheck({ clock, log }: Pick<Platform, 'clock' | 'log'>,
     if (!('body' in content)) return null
     try {
       return await inTurn(async keepPlace => {
-        const { document } = await printed(accountId, records, pictures, { ...made, body: content.body }, { signal: AbortSignal.timeout(COUNT_MS) })
+        const { document } = await printed({ workspace: accountId, person: accountId }, records, pictures, { ...made, body: content.body }, { signal: AbortSignal.timeout(COUNT_MS) })
         return countPages({ ...document, at: clock.now().toISOString() }, keepPlace)
       }, { line: 'results', account: accountId, until: run.until })
     } catch (error) {

@@ -18,8 +18,8 @@ function device(entries: Record<string, string> = {}) {
 
 const tab = (did: string[], name: string) => ({
   put: () => { did.push(name + ' put'); drafts = { [KEY]: 'Reply' }; setTimeout(write, 30) },
-  follow: () => { did.push(`${name} follows ${storedDraft(KEY)}`) },
-  stored: () => storedDraft(KEY) === (drafts[KEY] ?? null),
+  follow: () => { did.push(`${name} follows ${storedDraft(KEY, 'acct_1')}`) },
+  stored: () => storedDraft(KEY, 'acct_1') === (drafts[KEY] ?? null),
 })
 
 for (const locks of ['real', 'no'] as const) {
@@ -75,11 +75,24 @@ test('a draft under its own key counts before the old shared value, also when on
   const own = `legan.drafts.one.acct_1.composerDrafts.${KEY}`
   for (const entries of [{ ...old, [own]: '{"over":"1.2.3"}' }, { [own]: '{"over":"1.2.3"}', ...old }]) {
     device(entries)
-    assert.equal(storedDraft(KEY), null)
+    assert.equal(storedDraft(KEY, 'acct_1'), null)
   }
   device({ ...old, [own]: JSON.stringify({ composerDrafts: { [KEY]: 'Typed now' } }) })
-  assert.equal(storedDraft(KEY), 'Typed now')
-  assert.equal(storedDraft('ses-1'), null)
+  assert.equal(storedDraft(KEY, 'acct_1'), 'Typed now')
+  assert.equal(storedDraft('ses-1', 'acct_1'), null)
   device(old)
-  assert.equal(storedDraft(KEY), 'Sent before')
+  assert.equal(storedDraft(KEY, 'acct_1'), 'Sent before')
+})
+
+test('a Bot draft belongs only to the active account and workspace, including the old account key', () => {
+  const entry = (bot: string) => JSON.stringify({ composerDrafts: { bot } })
+  device({
+    'legan.drafts.one.acct_2.composerDrafts.bot': entry('somebody else'),
+    'legan.drafts.acct_1': entry('own'),
+    'legan.drafts.one.acct_1~acct_2.composerDrafts.bot': entry('joined'),
+  })
+  assert.equal(storedDraft('bot', 'acct_1'), 'own')
+  assert.equal(storedDraft('bot', 'acct_1~acct_2'), 'joined')
+  assert.equal(storedDraft('bot', 'acct_2'), 'somebody else')
+  assert.equal(storedDraft('bot', 'acct_3'), null)
 })

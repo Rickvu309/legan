@@ -1,5 +1,6 @@
 import type { ImportError, ImportField, ImportRow, ImportSkippedRow, NewIssueInput } from '../../../../shared/index.ts'
 import { decodeImport } from '../../lib/importText/importText.ts'
+import { followed } from '../../lib/rights/rights.ts'
 import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 
@@ -127,6 +128,6 @@ export function importedIssues(state: Parameters<typeof issueIdSource>[0], rows:
   const next = issueIdSource(state)
   return rows.map(({ team, title, description, priority, assignee, dueDate, createdAt }) => ({
     id: next(team), team: issueRef(team), title: cutTitle(title), description, creator, assignee: issueRef(assignee), priority, ...dueFields(dueDate),
-    project: null, status: 'backlog', subscribed: true, labels: [], parent: null, importedPrivate: true, ...(createdAt && { createdAt }),
+    project: null, status: 'backlog', ...followed(), labels: [], parent: null, importedPrivate: true, ...(createdAt && { createdAt }),
   }))
 }
