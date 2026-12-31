@@ -10,6 +10,6 @@ export function matcher(words: string): (id: string, texts: readonly string[]) =
   const isEmpty = !words.trim()
   return (id, texts) => {
     const inside = folded([id, ...texts].join('\n'))
-    return (wanted.length ? wanted.every(word => inside.includes(word)) : isEmpty) || isNamed(words, id)
+    return (wanted.length ? wanted.every(word => inside.includes(word)) : isEmpty || !wanted.length) || isNamed(words, id)
   }
 }

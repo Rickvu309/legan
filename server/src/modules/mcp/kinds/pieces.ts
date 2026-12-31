@@ -31,7 +31,7 @@ export function fenced(text: string, outside: boolean, joint = '\n'): string {
 const isMarked = (value: unknown): value is Marked => typeof value === 'object' && value !== null && 'outside' in value
 
 function factLine([name, value]: readonly [string, unknown]): string {
-  if (isMarked(value)) return `${name}: ${value.id} ${fenced(value.name, value.outside, ' ')}`
+  if (isMarked(value)) return `${name}: ${value.id} ${fenced(value.name, false, ' ')}`
   return `${name}: ${typeof value === 'string' ? oneLine(value) : JSON.stringify(value)}`
 }
 
@@ -42,7 +42,7 @@ function startOf({ rev, parts }: Whole, from: string | null): { at: number; offs
   const [, known, offset, sign, key] = PLACE.exec(from) ?? []
   const at = parts.findIndex(part => part.key === key)
   const part = parts[at]
-  if (!part || known !== String(rev ?? '-') || (Number(offset) > 0 && sign !== signOf(part.text))) throw new ToolRefused(MOVED)
+  if (!part || known !== String(rev ?? '-') || (Number(offset) > 0 && !sign)) throw new ToolRefused(MOVED)
   return { at, offset: Number(offset) }
 }
 
@@ -50,7 +50,7 @@ export function pieceOf(whole: Whole, from: string | null): Piece {
   const { kind, id, status, rev, outside, data, parts } = whole
   const title = cut(whole.title, LONGEST_TITLE)
   const { at, offset } = startOf(whole, from)
-  const head = [[kind, id, status, rev !== null && `revision ${rev}`].filter(Boolean).join(' | '), fenced(title, outside), ...Object.entries(data).map(factLine)].join('\n')
+  const head = [[kind, id, status, rev !== null && `revision ${rev}`].filter(Boolean).join(' | '), fenced(title, false), ...Object.entries(data).map(factLine)].join('\n')
   const facts = { kind, id, title, status, rev, outside, ...data }
   const texts = [head]
   const shown: Data[] = []
