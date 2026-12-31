@@ -17,8 +17,12 @@ export type AskRefusal = { refused: { reason: 'empty' | 'not_ready' | 'not_held'
 export type NewAsk = { talk: string; requestId: string; person: AccountId; bySession: string; message: string; prompt: string }
 export type AskEnd = { state: RunRow['state']; way: AskWay; machine: MachineId | null; question: string; text: string | null; error: string | null; reason: string | null; resetsAt: string | null; outside: boolean; given: Date | null }
 
+export type AskArriving = { run: RunId; of: string; by: string; person: AccountId; source: string | null; account: string | null }
+export type MayArrive = (tx: Tx, accountId: AccountId, ask: AskArriving) => Promise<{ reason: string; error: string } | null>
+
 export type Asks = {
   plan(accountId: AccountId, person: AccountId, where: AskWhere): Promise<AskPlan | AskRefusal>
+  mayArrive(check: MayArrive): void
   start(tx: Tx, accountId: AccountId, plan: AskPlan, ask: NewAsk): Promise<RunId | null>
   read(q: Queryable, accountId: AccountId, runs: readonly RunId[]): Promise<ReadonlyMap<RunId, AskEnd>>
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
@@ -81,6 +85,8 @@ const read: Asks['read'] = async (q, accountId, runs) => {
 }
 
 export function createAsks({ platform: { db, clock }, computers, computer, facts, holds, notClosed, givenTo, closedRuns, openRuns, outsideNow, folderFor, lock, added, tail, tailReady, heardOrDone, stopRun }: Deps): Asks & { endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> } {
+  const checks: MayArrive[] = []
+
   async function wasHeard(tx: Tx, accountId: AccountId, machine: MachineId, since: Date): Promise<boolean> {
     const asked = (await computer(tx, accountId, machine))?.lastSeenAt
     if (!asked || new Date(asked) > since) return true
@@ -132,6 +138,10 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       const chosen = can(agent, 'botConversation') ? (last.source && !notOn ? placed({ source: last.source, ...accountOf(last), model: last.model }, true, last) : null) ?? staying(placed({ agent }, true)) : null
       if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen }
       return refusal('not_ready', `${nameOf(agent)}, the AI of that chat, isn’t ready on a computer that can answer now. Read the chat with read_chat.`)
+    },
+
+    mayArrive(check) {
+      checks.push(check)
     },
 
     async start(tx, accountId, plan, { talk, requestId, person, bySession, message, prompt }) {
@@ -201,7 +211,13 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       if (!row.ask) return null
       if (clock.now().getTime() - row.created_at.getTime() > LONGEST_WAIT_MS) return ASK_TOO_LATE
       const isOpen = !(await closedRuns(row.account_id, [row.id], { tx })).size && (await openRuns(tx, { workspace: row.account_id, person: row.started_by }, [row.ask.run])).has(row.ask.run)
-      return isOpen ? null : ASK_CLOSED
+      if (!isOpen) return ASK_CLOSED
+      const { account_id: accountId, started_by: person, source, ask: { of, by } } = row
+      for (const check of checks) {
+        const ending = await check(tx, accountId, { run: row.id, of, by, person, source, account: accountOf(row).account ?? null })
+        if (ending) return ending
+      }
+      return null
     },
   }
 }
