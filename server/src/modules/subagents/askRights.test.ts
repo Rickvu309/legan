@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import type { RunId } from '../../platform/index.ts'
+import { askRowOf, markUsedWeb } from '../runs/testing/turns.ts'
 import { answer, asker, askRun, asksOf, leaves, office, oldChat, question, refusal, send, wakesOf } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { studio } from './testing/studio.ts'
@@ -13,8 +15,6 @@ async function mailIssue(s: Bench, web = false) {
   await s.write('issues', 'OUT-1', { title: 'Mail', description: 'x', project: null, outside: true })
   if (web) assert.equal((await s.app.request('/api/issues/OUT-1/web', { method: 'POST', headers: { ...s.person.headers, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: randomUUID(), allowed: true }) })).status, 200)
 }
-
-const marks = async (s: Bench, run: string) => (await s.platform.db.query<{ mode: string; used: boolean | null; saw: boolean | null; read: string[] | null; given: string[] | null }>('select mode, used_web as used, saw_chats as saw, read_runs as read, given from runs_runs where id = $1', [run])).rows[0]!
 
 test('an answer with text from someone else never joins the web: it comes with a turn that can’t use the web', async () => {
   const s = await office()
@@ -48,7 +48,7 @@ test('a question from a turn with text from someone else makes the copy count as
   const { copy, told } = await answer(s, main, PRICES, 'Is it 700?', 'Yes, 700.')
   assert.equal(copy.mode, 'outside')
   assert.match(told, /Yes, 700/)
-  assert.equal((await marks(s, copy.id)).mode, 'outside')
+  assert.equal((await askRowOf(s.platform.db, copy.id as RunId)).mode, 'outside')
 })
 
 test('an agent that can’t hold text from someone else is not asked with it', async () => {
@@ -65,11 +65,11 @@ test('the copy and the chat that asked carry what the other one has seen', async
   await mailIssue(s, true)
   const old = await oldChat(s, 'ses-prices00')
   const main = await asker(s)
-  await s.platform.db.query('update runs_runs set used_web = true where id = $1', [main.id])
+  await markUsedWeb(s.platform.db, main.id as RunId)
   const { copy } = await answer(s, main, PRICES, 'What does it cost?', 'It costs 700.')
-  const its = await marks(s, copy.id)
+  const its = await askRowOf(s.platform.db, copy.id as RunId)
   assert.deepEqual([its.used, its.saw, its.read?.includes(old.id)], [true, true, true])
-  const mine = await marks(s, main.id)
+  const mine = await askRowOf(s.platform.db, main.id as RunId)
   assert.deepEqual([mine.saw, mine.read?.includes(copy.id)], [true, true])
   await s.done(main)
   const next = await s.main({ sessionId: main.sessionId, ...MAIL })
@@ -135,7 +135,8 @@ test('a question that waits while its source becomes private never reaches a com
   await s.write('documents', 'B', { ...page, issue: 'SECRET' })
   assert.deepEqual((await s.poll(s.desk)).map(({ id }) => id), [])
   const [row] = await asksOf(s, main)
-  assert.deepEqual((await s.platform.db.query('select state, reason, prompt from runs_runs where id = $1', [row!.run])).rows, [{ state: 'failed', reason: 'source_closed', prompt: '' }])
+  const { state, reason, prompt } = await askRowOf(s.platform.db, row!.run)
+  assert.deepEqual([state, reason, prompt], ['failed', 'source_closed', ''])
 })
 
 test('the hidden copy is in no list, no search and no chat of the person', async () => {

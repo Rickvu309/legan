@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { RunId } from '../../platform/index.ts'
+import { askRowOf } from '../runs/testing/turns.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { answer, asker, askRun, asksOf, leaves, office, oldChat, question, refusal, wakesOf } from './testing/asks.ts'
 import { PROGRAMS, type Bench } from './testing/bench.ts'
@@ -79,7 +81,7 @@ test('without a program that can make a copy, the saved messages answer', async 
 test('stop on the chat that asked stops its question, and nobody is woken', async () => {
   const { s, main, sent } = await asked()
   await leaves(sent)
-  await s.runs.stop(s.me, main.id as never)
+  await s.runs.stop(s.me, main.id as RunId)
   await s.drain()
   assert.deepEqual((await asksOf(s, main)).map(({ stopped }) => stopped), ['with_main'])
   await s.drain()
@@ -93,8 +95,7 @@ test('a deleted chat that asked leaves nothing of its questions', async () => {
   await s.drain()
   await s.drain()
   assert.deepEqual(await asksOf(s, main), [])
-  const { rows } = await s.platform.db.query<{ all: string }>('select row_to_json(r)::text as all from runs_runs r where id = $1', [copy.id])
-  assert.doesNotMatch(rows.map(({ all }) => all).join(), /SECRETWORD/)
+  assert.doesNotMatch((await askRowOf(s.platform.db, copy.id as RunId)).all, /SECRETWORD/)
 })
 
 test('a deleted chat that is asked gives no answer', async () => {
@@ -123,6 +124,28 @@ test('a question that waited too long for its computer is dropped, and wakes nob
   await s.drain()
   await s.drain()
   const [row] = await asksOf(s, main)
-  const { rows } = await s.platform.db.query('select state, reason from runs_runs where id = $1', [row!.run])
-  assert.deepEqual(rows, [{ state: 'failed', reason: 'ask_too_late' }])
+  const { state, reason } = await askRowOf(s.platform.db, row!.run)
+  assert.deepEqual([state, reason], ['failed', 'ask_too_late'])
+})
+
+for (const isBack of [true, false]) test(`a computer that goes away while it answers and ${isBack ? 'comes back: the saved messages answer' : 'stays away: the chat that asked hears it'}`, async () => {
+  const { s, main, sent, copy } = await asked()
+  await leaves(sent)
+  await s.report(copy, [])
+  await s.done(main)
+  s.platform.clock.advance(10 * 60_000)
+  await s.runs.sweep()
+  const { state, reason } = await askRowOf(s.platform.db, copy.id as RunId)
+  assert.deepEqual([state, reason], ['failed', 'ask_lost'])
+  if (isBack) await s.poll(s.desk)
+  await s.drain()
+  await s.drain()
+  if (isBack) {
+    await s.done(await askRun(s, [copy.id]), { text: 'It says 700.' })
+    await s.drain()
+    await s.drain()
+  }
+  const [wake, ...more] = await wakesOf(s, main)
+  assert.equal(more.length, 0)
+  assert.match(wake!.prompt, isBack ? /only the messages of that chat[\s\S]*It says 700/ : /chat-prices00 couldn’t answer\.[\s\S]*lost contact/)
 })
