@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AGENT_IDS, can, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, AGENTS, can, nameOf } from '../../platform/agents/agentList.ts'
 import { newId, type RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { setHeld } from '../runs/testing/kept.ts'
@@ -113,6 +113,19 @@ test('a run that is given its key again keeps only what the newest key allows', 
   }
   assert.equal(await keys.holding('hash-true'), null)
 })
+
+for (const [ability, left] of [['runsSubagents', READING], ['readsChats', STARTING]] as const) {
+  test(`a chat with an agent that lacks ${ability} gets only the other tools, also when that comes about while it works`, async t => {
+    const all = AGENTS.codex.can
+    t.after(() => Object.assign(AGENTS.codex, { can: all }))
+    const s = await bench()
+    const pick = { agent: 'codex', chosen: true } as const
+    const before = await s.main({ pick })
+    Object.assign(AGENTS.codex, { can: { ...all, [ability]: false } })
+    assert.deepEqual(givenTo(await s.main({ pick, sessionId: 'later' })), left)
+    if (ability === 'readsChats') assert.equal((await use(s, before, 'find_chats', {})).text, 'There is no such tool.')
+  })
+}
 
 for (const agent of AGENT_IDS.filter(id => can(id, 'runsSubagents'))) for (const outside of [false, true]) for (const web of [false, true]) {
   const all = outside && web ? [] : [...READING, ...STARTING]
