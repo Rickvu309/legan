@@ -36,7 +36,6 @@ export async function stopBuilds<One extends Built>({ runs }: Pick<Factory, 'run
     }
     return found
   }
-  await runs.stopTogether(tx, accountId, (await now()).map(one => one.run), () => false)
   const held = await now()
   const stopped = new Set((await runs.stopTogether(tx, accountId, held.map(one => one.run), () => true)).map(one => one.asked))
   return held.flatMap(one => (stopped.has(one.run) ? [one.attempt] : []))
@@ -44,7 +43,7 @@ export async function stopBuilds<One extends Built>({ runs }: Pick<Factory, 'run
 
 export async function stopLatest({ records, runs }: Pick<Factory, 'records' | 'runs'>, tx: Tx, accountId: AccountId, { latestAttempt }: Pick<WorkOrder, 'latestAttempt'>): Promise<void> {
   const latest = latestAttempt ? (await records.get(accountId, 'workAttempts', latestAttempt, { tx }))?.data : null
-  if (latest && MAY_RETURN.has(latest.state)) await stopBuilds({ runs }, tx, accountId, [latest])
+  if (latest && MAY_RETURN.has(latest.state) && latest.state !== 'lost') await stopBuilds({ runs }, tx, accountId, [latest])
 }
 
 export const stopDelivery = async (factory: Stops, accountId: AccountId, orderId: string): Promise<void> => stopRuns(factory, accountId, await factory.platform.db.tx(async tx => {

@@ -34,7 +34,6 @@ export async function tryChecksIn(factory: Factory, tx: Tx, by: Builder, { machi
   const { records, machines, runs, store, buildGate } = factory
   const { workspace: accountId, person } = by
   await requireOn(buildGate, tx, accountId)
-  await by.mayBuild?.(tx, { order: null, project: null, repository })
   const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
   const id = tryId(machine, repository)
   const last = await saved(factory, tx, accountId, id)
