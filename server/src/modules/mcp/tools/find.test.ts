@@ -193,3 +193,36 @@ test('a search asks the database as often for many records as for a few', async 
   await fill({ records, owner }, 10, 200)
   assert.deepEqual(await counts(), few)
 })
+
+test('burst', async t => {
+  const { c, owner, records, connect } = await desk(t)
+  await fill({ records, owner }, 0, 5_000)
+  const { use } = await connect(owner)
+  const { db } = c.platform
+  const alone: number[] = []
+  const beside: number[] = []
+  const ask = async (into: number[]) => {
+    const began = performance.now()
+    await db.query('select 1')
+    into.push(Math.round(performance.now() - began))
+  }
+  for (let n = 0; n < 5; n++) await ask(alone)
+  for (const size of [1, 10, 19, 20, 50]) {
+    beside.length = 0
+    let most = 0
+    let isOver = false
+    const began = performance.now()
+    const all = Promise.all(Array.from({ length: size }, () => use('find', { words: 'viec so hop dong' }))).finally(() => { isOver = true })
+    const watch = (async () => {
+      while (!isOver) {
+        most = Math.max(most, (db as unknown as { counts(): { inUse: number } }).counts().inUse)
+        await ask(beside)
+        await new Promise(done => setTimeout(done, 5))
+      }
+    })()
+    await all
+    await watch
+    t.diagnostic(`${size} at once: ${Math.round(performance.now() - began)} ms, most in use ${most}, a plain query alone ${Math.max(...alone)} ms, beside ${beside.toSorted((a, b) => b - a).slice(0, 5).join(', ')} ms`)
+  }
+  assert.fail('measured')
+})

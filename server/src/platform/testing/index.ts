@@ -221,7 +221,7 @@ function migrationFingerprint(modules: readonly Module[]): string | null {
 
 async function fillTemplate(s: Server, name: string, modules: readonly Module[]): Promise<void> {
   const log = createLog({ level: 'error', write: () => {} })
-  const db = createDb(new Secret(s.url(name)), log, { max: 2, connectMs: TEST_CONNECT_MS })
+  const db = createDb(new Secret(s.url(name)), log, { max: 20, connectMs: TEST_CONNECT_MS })
   try {
     await migrate(db, modules)
     await db.query(historyGuard)
