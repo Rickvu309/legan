@@ -25,9 +25,11 @@ const ENDED: Partial<Record<RunState, string>> = { done: 'done', failed: 'failed
 const refusalLine = ({ title, refused, choices = [] }: RefusedPart): string =>
   `Not started, ${shortTitle(title)}: ${refused}${choices.length ? ` You can use: ${choices.slice(0, CHOICES).join('; ')}${choices.length > CHOICES ? `; and ${choices.length - CHOICES} more` : ''}.` : ''}`
 
+const NOT_GIVEN = 'If the task in this call was a different one, it was not given.'
+
 const knownLine = (part: KnownPart): string => {
   const ended = ENDED[part.state]
-  return `${headOf(part)}: this key started it before, so nothing new started, and a different task in this call was not given to it. It ${ended ? (part.state === 'lost' ? ended : `is ${ended}`) : 'still goes on'}. For other work, use a new key.`
+  return `${headOf(part)}: this key started it before, so nothing new started. ${NOT_GIVEN} It ${ended ? (part.state === 'done' || part.state === 'stopped' ? `is ${ended}` : ended) : 'still goes on'}. For other work, use a new key.`
 }
 
 function startedLine(part: StartedPart): string {
@@ -85,3 +87,5 @@ export const stillWorks = (one: Who): string => `${headOf(one)} still works, so 
 export const forThePerson = (one: Who): string => `${headOf(one)} asks something that only the person can answer, and they see the question. Don’t answer for them. End your turn when you have nothing else to do.`
 
 export const NOT_A_SUBAGENT = 'You can send messages only to sub-agents of this chat for now. Read other chats with read_chat.'
+
+export const CLOSED_HERE = 'You can’t start sub-agents or look into the person’s other chats in this work, because this chat holds text from someone else and can use the web. If the person asks for that, tell them why it isn’t possible here.'
