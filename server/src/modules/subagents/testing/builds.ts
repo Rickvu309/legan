@@ -7,7 +7,7 @@ import { bench } from './bench.ts'
 import { isWake } from './turns.ts'
 
 export const REPO = 'github.com/kestrel/client-portal'
-const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Unit tests', command: 'npm test', online: true }] }]
+export const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Unit tests', command: 'npm test', online: true }] }]
 const LOOK_EVERY_MS = 10_000
 export type Told = { text: string; refused: boolean }
 

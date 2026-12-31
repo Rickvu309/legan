@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import { signIn, sourceOf } from './testing/bench.ts'
-import { building } from './testing/builds.ts'
+import { building, REPOS } from './testing/builds.ts'
 
 const TOOLS = ['start_build', 'check_builds', 'stop_build', 'list_build_computers']
 
@@ -87,4 +88,21 @@ test('an AI that costs money builds only when it is the setting for builds', asy
   assert.deepEqual(await s.rows(), [])
   await s.settings({}, { routes: { build: { source: sourceOf('codex') } } })
   assert.match(await s.says(main, 'start_build', { order: order.key }), /is being built: Codex/)
+})
+
+for (const canBuild of [false, true]) test(`a build on a named computer never falls to an agent that a person has to choose${canBuild ? ', also when that agent can build' : ''}`, async t => {
+  const { can } = AGENTS.grok
+  t.after(() => Object.assign(AGENTS.grok, { can }))
+  Object.assign(AGENTS.grok, { can: { ...can, builds: canBuild } })
+  const s = await building()
+  const order = await s.add()
+  const main = await s.chat()
+  const laptop = await s.pair('Laptop')
+  await s.poll(laptop, { accounts: [signIn('grok')], repos: REPOS })
+  await s.refuses(main, 'start_build', { order: order.key, computer: 'Laptop' })
+  assert.deepEqual(await s.rows(), [])
+  assert.equal(await s.runOf(order), undefined)
+  if (!canBuild) return
+  await s.settings({}, { agent: 'grok', routes: { build: { source: sourceOf('grok') } } })
+  assert.match(await s.says(main, 'start_build', { order: order.key, computer: 'Laptop' }), /is being built: Grok Build/)
 })
