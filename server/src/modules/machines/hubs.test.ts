@@ -1207,7 +1207,7 @@ test('the answer to a hub’s report carries the newest revision of its list, al
   const { accountId } = owner
   const hubs = createHubs({
     platform, records: workspaceHandle, mayBuild: neverOn, computer: async () => null,
-    requireReader: async () => ({ workspace: accountId, person: accountId }), requireMachine: async () => ({ accountId, machineId }),
+    requireReader: async () => ({ workspace: accountId, person: accountId }), signedInAt: async () => platform.clock.now(), requireMachine: async () => ({ accountId, machineId }),
   })
   assert.equal((await ctx.send('DELETE', `/machines/${machineId}/hub/guests/${ANNA.id}`, owner.headers)).status, 204)
   const again = { ...ANNA, id: 'guest_again', before: [ANNA.id] }

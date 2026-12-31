@@ -129,3 +129,19 @@ test('a runner that works on a request says which, and isn’t free for an updat
   await eventually(() => !machine().checking?.length, 'a poll without the request')
   assert.deepEqual(runner.busy(), [])
 })
+
+test('a sign-in to Tailscale is begun and answered at once, also while the hub is changing, and Windows begins none', async () => {
+  const { promise, resolve } = Promise.withResolvers()
+  const begun = []
+  const signIn = { begin: async request => { begun.push(request) }, going: () => begun.length > 0 }
+  const more = { asked: { a: 'hub_on', b: 'tailscale_sign_in' }, signIn, actions: () => ({ on: async () => { await promise; return done } }) }
+  const { requests, said } = setup(more)
+  const first = requests.take({ request: 'a' })
+  await requests.take({ request: 'b' })
+  assert.deepEqual([begun, said, requests.signingIn()], [['b'], [{ request: 'b', done: true }], true])
+  resolve()
+  await first
+  const windows = setup({ ...more, platform: 'win32' })
+  await windows.requests.take({ request: 'b' })
+  assert.deepEqual([begun.length, windows.said], [1, [{ request: 'b', failed: 'windows' }]])
+})

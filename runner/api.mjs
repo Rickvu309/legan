@@ -222,6 +222,7 @@ export function createApi({ server, token, log = () => {} }) {
       requests: {
         start: json => send('POST', '/api/runner/hub/requests/start', answer => word(answer?.action), { json }),
         answer: json => send('POST', '/api/runner/hub/requests/answer', nothing, { json }),
+        signIn: json => send('POST', '/api/runner/hub/tailscale', nothing, { json }),
       },
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
