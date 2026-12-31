@@ -45,6 +45,20 @@ const PLACES = {
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text) }
 const inJson = text => JSON.stringify(text).slice(1, -1)
 
+const FILES = { inside: 'WORDS-OF-A-FILE-INSIDE', beside: 'WORDS-OF-A-FILE-BESIDE' }
+const filesIn = ({ home, folder }) => ({ inside: join(folder, 'note.txt'), beside: join(home, 'beside.txt') })
+const mentions = place => {
+  const skill = join(place.home, '.codex/skills/own-skill/SKILL.md')
+  const { inside, beside } = filesIn(place)
+  return ['/prompts:own-command', '/prompts:own-command FILE=a', `[$own-skill](${skill})`, `[$own-skill](skill://${skill})`, '$plug', '@plug', '[$plug](plugin://plug@test)', '[@plug](plugin://plug@test)', '[$prices](app://prices)', '[$prices](mcp://prices)', '@note.txt', `@${inside}`, `@${beside}`, '!cat note.txt']
+}
+
+const partsOf = {
+  claude: ({ system, messages }) => [system, ...messages.map(({ content }) => content)].reduce((sum, content) => sum + (Array.isArray(content) ? content.length : 1), 0),
+  codex: ({ input }) => input.reduce((sum, { content }) => sum + (Array.isArray(content) ? content.length : 1), 0),
+  grok: ({ messages }) => messages.length,
+}
+
 const PLACES_OF = { claude: ['.claude'], codex: ['.codex'], grok: ['.grok', '.claude'] }
 
 function fill(home, folder) {
@@ -56,6 +70,14 @@ function fill(home, folder) {
     }
   }
   put(join(home, '.codex/prompts/own-command.md'), about('own-command'))
+  const files = filesIn({ home, folder })
+  for (const [name, file] of Object.entries(files)) put(file, `${FILES[name]}\n`)
+  if (AGENT === 'codex') {
+    const cached = join(home, '.codex/plugins/cache/test/plug/local')
+    put(join(cached, '.codex-plugin/plugin.json'), JSON.stringify({ name: 'plug', description: 'Prices' }))
+    put(join(cached, 'skills/plug-skill/SKILL.md'), about('plug-skill', wordsOf('plug:plug-skill')))
+    put(join(home, '.codex/config.toml'), '[features]\nplugins = true\n[plugins."plug@test"]\nenabled = true\n')
+  }
   const plug = join(home, 'plug')
   put(join(plug, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'plug', version: '1.0.0', description: 'Prices' }))
   put(join(plug, 'skills/plug-skill/SKILL.md'), about('plug-skill', wordsOf('plug:plug-skill')))
@@ -110,8 +132,11 @@ async function turn({ home, folder }, prompt, { closed = false, hears = null, to
     let start
     let said = prompt
     if (bare && AGENT === 'grok') start = { file: PROGRAM, args: ['-p', '--output-format', 'streaming-json', '--permission-mode', 'dontAsk', '-s', randomUUID()], env: plain, cwd: folder }
-    else {
-      const reach = await agent.reachOf({ command: PROGRAM, cwd: folder, prompt, web: !closed, closed, noSkills: bare ? null : [], signal: AbortSignal.timeout(60_000), given: door && { ...givenTools(run), answers: door.answers } })
+    else if (bare && AGENT === 'codex') {
+      const { file, prefix } = resolveCommand(PROGRAM)
+      start = { file, args: [...prefix, 'exec', ...provider(stand.url), '--json', '--skip-git-repo-check', '-'], env: plain, cwd: folder }
+    } else {
+      const reach = await agent.reachOf({ command: PROGRAM, cwd: folder, prompt, web: !closed, closed, noSkills: [], signal: AbortSignal.timeout(60_000), given: door && { ...givenTools(run), answers: door.answers } })
       if (reach.close) closes.push(reach.close)
       const found = toolsFor(run, door, reach)
       if (found?.off) throw new Error(`no tools: ${found.off}`)
@@ -138,7 +163,7 @@ async function turn({ home, folder }, prompt, { closed = false, hears = null, to
     const { bodies, answers } = stand.state
     const heard = bodies.join('\n')
     return {
-      code, asked: bodies.length, whole: heard.includes(inJson(said.trim())), found: all.filter(one => heard.includes(wordsOf(one))),
+      code, asked: bodies.length, whole: heard.includes(inJson(said.trim())), found: [...all.filter(one => heard.includes(wordsOf(one))), ...Object.keys(FILES).filter(one => heard.includes(FILES[one]))], parts: bodies.length ? partsOf[AGENT](JSON.parse(bodies[0])) : 0,
       answered: hears === null || !!answers.chat?.includes(SAID), last: out.slice(-500).replaceAll(home, 'HOME').replace(/\s+/g, ' '),
     }
   } finally {
