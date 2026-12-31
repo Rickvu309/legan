@@ -59,8 +59,8 @@ async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob, kee
 
 export const messageDeadline = (): number => performance.now() + CONVERT_TURNS.messageMs
 
-export const readReport = (text: string, previous: DocumentBody, by: string | null, turn: ConvertTurn): Promise<Result<DocumentBody>> =>
-  inTurn(async keepPlace => (await convert('readReport', { op: 'readReport', text, previous, by }, keepPlace)).result, turn)
+export const readReport = (text: string, previous: DocumentBody, by: string | null, turn: ConvertTurn, charts = by !== null): Promise<Result<DocumentBody>> =>
+  inTurn(async keepPlace => (await convert('readReport', { op: 'readReport', text, previous, by, charts }, keepPlace)).result, turn)
 
 export const writeReports = (bodies: readonly DocumentBody[], turn: ConvertTurn): Promise<string[]> =>
   inTurn(async keepPlace => (await convert('writeReports', { op: 'writeReports', bodies }, keepPlace)).texts, turn)

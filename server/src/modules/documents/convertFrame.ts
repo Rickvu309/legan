@@ -5,7 +5,7 @@ import type { DocumentBody, Result, Slide } from './model.ts'
 import type { DrawnPicture } from './pictures.ts'
 
 export type ConvertJob =
-  | { op: 'readReport'; text: string; previous: DocumentBody; by: string | null }
+  | { op: 'readReport'; text: string; previous: DocumentBody; by: string | null; charts: boolean }
   | { op: 'writeReports'; bodies: readonly DocumentBody[] }
   | { op: 'docx'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; language?: DocumentLanguage | undefined; at: string }
   | { op: 'pdf'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; language?: DocumentLanguage | undefined; at: string }

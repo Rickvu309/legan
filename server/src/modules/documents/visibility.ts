@@ -1,5 +1,5 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
-import type { Policy, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { Policy, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 
 const SETTINGS = { collection: 'storeValues', id: 'settings' }
 
@@ -10,10 +10,11 @@ type Team = { id: string; name: string; archived: boolean; joined: boolean; priv
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 const obj = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
 
-function teamOf(record: WorkspaceRecord): Team | null {
+function teamOf(record: WorkspaceRecord, person?: string): Team | null {
   if (record.deleted || !record.data) return null
-  const access = record.data['access']
-  return { id: record.id, name: str(record.data['name']), archived: record.data['archived'] === true, joined: record.data['joined'] === true, private: access === 'invite' || access === 'private' }
+  const { access, members } = record.data
+  const joined = person !== undefined && Array.isArray(members) ? members.includes(person) : record.data['joined'] === true
+  return { id: record.id, name: str(record.data['name']), archived: record.data['archived'] === true, joined, private: access === 'invite' || access === 'private' }
 }
 
 export const openTeam = (record: WorkspaceRecord | null): boolean => {
@@ -25,13 +26,13 @@ const available = (t: Team) => !t.archived && (!t.private || t.joined)
 
 const reserved = new Set(['Only you', 'Restricted', 'Workspace'])
 
-async function projectVisibility(records: WorkspaceHandle, accountId: AccountId, id: string): Promise<string> {
-  const project = await records.get<string>(accountId, 'projects', id)
+async function projectVisibility(records: WorkspaceHandle, accountId: AccountId, id: string, options: { tx?: Tx }): Promise<string> {
+  const project = await records.get<string>(accountId, 'projects', id, options)
   if (!project?.data || project.deleted) return 'Restricted'
   const teamId = project.data['team']
   if (teamId !== null && teamId !== undefined) {
     if (typeof teamId !== 'string' || !teamId.trim()) return 'Restricted'
-    const team = await records.get<string>(accountId, 'teams', teamId)
+    const team = await records.get<string>(accountId, 'teams', teamId, options)
     if (team && !team.deleted) return str(team.data?.['name']) || 'Restricted'
   }
   const members = project.data['members']
@@ -46,12 +47,13 @@ export async function documentSettings(records: WorkspaceHandle, accountId: Acco
   return obj(obj(obj(obj(settings?.data)['value'])['features'])['documents'])
 }
 
-export async function documentScope(records: WorkspaceHandle, accountId: AccountId, place: { project: string | null; team: string | null }): Promise<Scope> {
-  if (place.project) return { visibility: await projectVisibility(records, accountId, place.project) }
-  const teams = (await records.list(accountId, 'teams')).flatMap(r => teamOf(r) ?? [])
+export async function documentScope(records: WorkspaceHandle, writer: AccountId | Reader, place: { project: string | null; team: string | null }, options: { tx?: Tx } = {}): Promise<Scope> {
+  const [accountId, person] = typeof writer === 'string' ? [writer] : [writer.workspace, records.storedPerson(writer)]
+  if (place.project) return { visibility: await projectVisibility(records, accountId, place.project, options) }
+  const teams = (await records.list(accountId, 'teams', options)).flatMap(r => teamOf(r, person) ?? [])
   const chosen = teams.find(t => available(t) && t.id === place.team)
   if (chosen) return { team: chosen.id, visibility: chosen.name }
-  const access = str((await documentSettings(records, accountId))['access'])
+  const access = str((await documentSettings(records, accountId, options))['access'])
   const joined = access === 'Team' ? teams.find(t => available(t) && t.joined) : undefined
   if (joined) return { team: joined.id, visibility: joined.name }
   return { visibility: access === 'Workspace' ? 'Workspace' : 'Only you' }
