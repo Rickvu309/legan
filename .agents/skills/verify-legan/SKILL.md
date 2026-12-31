@@ -98,13 +98,13 @@ The Display options popover opening, proved on CI and put on a PR:
 ```sh
 node ci/dev.mjs remote drive "sign-in" "go /inbox" "drawn" \
   "film display-options of dialog Display options: click button Display options" \
-  "moved dialog Display options = opacity 160ms --ease-out" \
+  "moved dialog Display options = opacity --duration-base --ease-out" \
   "press Escape" "film calm of dialog Display options reduced: click button Display options" \
-  "still dialog Display options"
+  "steady dialog Display options"
 node ci/proof.mjs <strip.png>
 ```
 
-The strip is `01-display-options.png` in the evidence folder under `.legan/remote/<run id>/`. `proof.mjs` publishes it and prints the image line to paste into the body.
+With reduced motion the app still fades a popover in, so prove `steady` there, not `still`. The strip is `01-display-options.png` in the evidence folder under `.legan/remote/<run id>/`. `proof.mjs` publishes it and prints the image line to paste into the body.
 
 What a film cannot see:
 
