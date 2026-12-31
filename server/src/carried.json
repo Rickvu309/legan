@@ -1,0 +1,1 @@
+[["project rev not based", "src/modules/workspace/agent/projects.ts", "op: 'patch', baseRev: stored.rev,", "op: 'patch',"], ["unchanged writes", "src/modules/mcp/tools/projects.ts", "if (!update && !Object.keys(change.data).length) return", "if (false) return"]]
