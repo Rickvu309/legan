@@ -220,9 +220,10 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
         for (;;) {
           const row = await rowAt(accountId, main, key)
           if (!row) throw closed()
-          await asks.wait(accountId, row.run, taking ? AbortSignal.any([until, AbortSignal.timeout(NOT_TAKEN_MS)]) : until)
+          const late = taking ? AbortSignal.timeout(NOT_TAKEN_MS) : null
+          await asks.wait(accountId, row.run, late ? AbortSignal.any([until, late]) : until)
           if (signal.aborted) return waitsText(name)
-          if (taking && !until.aborted) {
+          if (late?.aborted && !until.aborted) {
             taking = false
             await elsewhere({ accountId, main }, row)
             continue
