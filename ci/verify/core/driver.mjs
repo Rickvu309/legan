@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { askEveryPair } from '../factory/talk-pairs.mjs'
 import { createFilm } from './film.mjs'
 import { createLook } from './look.mjs'
 import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, widthOfFrom, widthsFor } from './annotate.mjs'
@@ -664,6 +665,10 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'silence-over': return ask('/silence-over', {})
       case 'subagents-on': return ask('/subagents')
       case 'grok-on': return ask('/grok', {})
+      case 'every-pair-talks': {
+        const pairs = await askEveryPair(client(site, await page.session(site)))
+        return { picked: `${pairs.length} pairs: ${pairs.join(', ')}` }
+      }
       case 'woken': {
         let times = null
         await waitFor(async () => (times = await ask('/team-times')).isDone, 'the next turn of the chat with sub-agents', Math.max(timeout, 120_000)).catch(error => { throw new Error(`${error.message}; ${times ? `${times.starts.length} sub-agents started` : 'nothing started'}`, { cause: error }) })
