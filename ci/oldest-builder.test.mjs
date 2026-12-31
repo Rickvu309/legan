@@ -51,3 +51,7 @@ test('the server gives the tools of Legan to no agent that is older than the run
     assert.ok(!toolsFrom || !newer(oldest, toolsFrom), id)
   }
 })
+
+test('Codex on macOS starts from a newer version than on Linux', () => {
+  assert.deepEqual([oldestOf('codex', 'linux'), oldestOf('codex', 'darwin')], ['0.139.0', '0.156.0'])
+})
