@@ -190,6 +190,17 @@ const saying = (asked: string, answered: string) => () => {
 }
 const LONG = 'Launch letter to partners, with the dates of every country and the list of people to call first'
 
+async function iconBesideTitle(link: Element) {
+  const start = link.querySelector('.as-record-start')!
+  const letter = link.ownerDocument.createRange()
+  letter.setStart(start.lastChild!, 0)
+  letter.setEnd(start.lastChild!, 1)
+  const first = letter.getBoundingClientRect()
+  const icon = link.querySelector('.ico')!.getBoundingClientRect()
+  await expect(icon.top >= first.top && icon.bottom <= first.bottom).toBe(true)
+  await expect(Math.round(first.left - icon.right)).toBe(4)
+}
+
 export const NamedInText: Story = {
   ...page('/work', { now, setup: saying('Compare @chat-7f3k2a9b with @chat-5h7r3p2v, then ask @chat-support about REQ-12.', '**Two sources:** the price is in @chat-7f3k2a9b.\n\n- The dates are in @chat-5h7r3p2v.\n- `@chat-7f3k2a9b` is its short name.') }),
   name: 'A chat named in a message or an answer shows its title and opens it',
@@ -197,7 +208,10 @@ export const NamedInText: Story = {
     const c = within(canvasElement)
     const links = await c.findAllByRole('link', { name: 'Prices for the yearly plan' })
     await expect(links).toHaveLength(2)
-    for (const link of links) await expect(link.getAttribute('href')).toContain(`/work/${PRICES}`)
+    for (const link of links) {
+      await expect(link.getAttribute('href')).toContain(`/work/${PRICES}`)
+      await iconBesideTitle(link)
+    }
     await expect(c.getAllByRole('link', { name: LONG })).toHaveLength(2)
     await expect(c.getByText(/then ask @chat-support about/)).toBeVisible()
     await expect(c.getByText('@chat-7f3k2a9b').tagName).toBe('CODE')
@@ -240,9 +254,7 @@ export const NamedInTextOnAPhone: Story = {
     for (const link of doc.querySelectorAll('.as-record.is-chat')) {
       const lines = [...link.getClientRects()]
       await expect(Math.max(...lines.map(line => line.right))).toBeLessThanOrEqual(320)
-      const words = link.querySelector('span')!.getClientRects()[0]!
-      const icon = link.querySelector('.ico')!.getBoundingClientRect()
-      await expect(icon.top >= words.top && icon.bottom <= words.bottom && icon.right <= words.left + 17).toBe(true)
+      await iconBesideTitle(link)
       if (!/^[,.]/.test(link.nextSibling?.textContent ?? '')) continue
       const after = doc.createRange()
       after.setStart(link.nextSibling!, 0)

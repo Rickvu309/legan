@@ -18,13 +18,16 @@ function RecordChip({ id, find }: { id: string; find: (key: string, state: AppSt
   return <a className="as-record" href={hrefTo(link.to)} title={`${id} ${link.title}`}><Icon name={link.icon} size={12} /><span>{link.title || id}</span></a>
 }
 
+const START = /^\S{0,12}\p{M}*/u
+
 function ChatChip({ name }: { name: string }) {
   const here = useSubagentsHere()
   const found = useStore(s => JSON.stringify(chatNamed(s.agentSessions, name)))
   const chat = JSON.parse(found) as NamedChat | null
   if (!here || !chat) return `@${name}`
   if (chat === 'another') return <span title={`@${name}`}>another chat</span>
-  return <a className="as-record is-chat" href={hrefTo(`/work/${chat.id}`)} title={chat.title}><Icon name="asChat" size={12} /><span>{chat.title}</span></a>
+  const start = START.exec(chat.title)![0]
+  return <a className="as-record is-chat" href={hrefTo(`/work/${chat.id}`)} title={chat.title}><span><span className="as-record-start"><Icon name="asChat" size={12} />{start}</span>{chat.title.slice(start.length)}</span></a>
 }
 
 export function useTitledText(): (text: string) => string {
