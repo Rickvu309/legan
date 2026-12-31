@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { TailscaleOnComputer, TailscaleSignIn } from '../../../../shared/index.ts'
+import type { TailscaleLink, TailscaleOnComputer, TailscaleSignIn } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand } from './index.ts'
 import { TAILSCALE_SIGN_IN_FROM, isBehind } from './install.ts'
-import { LEGAN_SIGN_IN_WITHIN_MS, LINK_LIVES_MS } from './tailscale-sign-in.ts'
+import { LINK_LIVES_MS } from './tailscale-sign-in.ts'
 
+const HOUR = 60 * 60_000
 const LINK = 'https://login.tailscale.com/a/madeup0000001'
 const OTHER_LINK = 'https://login.tailscale.com/a/madeup0000002'
 const EMAIL = 'mira@legan.test'
@@ -171,6 +172,19 @@ test('only a sign-in that this computer began in the last half hour can be told'
   assert.deepEqual([await s.tell({ request: hubOn, step: 'link', link: LINK }), await s.stored()], [409, []])
 })
 
+test('a computer that is removed during the press isn’t asked', async t => {
+  const s = await setup(t)
+  const { db } = s.platform
+  const tx = db.tx.bind(db)
+  const { mock } = t.mock.method(db, 'tx', async (work: Parameters<typeof tx>[0]) => {
+    await db.query('update machines_computers set revoked_at = $2 where id = $1', [s.laptop.machineId, s.platform.clock.now()])
+    return tx(work)
+  })
+  const { status } = await s.press()
+  mock.restore()
+  assert.deepEqual([status, (await db.query('select 1 from machines_hub_requests')).rowCount], [404, 0])
+})
+
 test('a new press ends the link of the one before', async t => {
   const s = await setup(t)
   const request = await s.begin()
@@ -181,16 +195,33 @@ test('a new press ends the link of the one before', async t => {
 
 test('the link needs a sign-in to Legan within the last hour, by the session that asks', async t => {
   const s = await setup(t)
-  s.platform.clock.advance(LEGAN_SIGN_IN_WITHIN_MS - 60_000)
+  s.platform.clock.advance(HOUR - 60_000)
   await s.poll(s.laptop)
   const request = await s.begin()
   await s.tell({ request, step: 'link', link: LINK })
   assert.equal((await s.link()).status, 200)
   s.platform.clock.advance(60_000)
-  assert.deepEqual([await codeOf(await s.link()), (await s.page()).recent], [[403, 'legan_sign_in_old'], false])
+  assert.deepEqual([await codeOf(await s.link()), (await s.page()).recent], [[403, 'confirm_first'], false])
   const again = await testSignIn(s.app, s.platform, EMAIL)
   assert.equal(again.accountId, s.person.accountId)
   assert.deepEqual([(await s.link(again.headers)).status, (await s.page('', again.headers)).recent, (await s.link()).status], [200, true, 403])
+})
+
+test('a code from the person’s mail opens the link without a new sign-in, only in the session that confirmed', async t => {
+  const s = await setup(t)
+  s.platform.clock.advance(60_000)
+  const other = await testSignIn(s.app, s.platform, EMAIL)
+  s.platform.clock.advance(HOUR)
+  await s.poll(s.laptop)
+  const request = await s.begin()
+  await s.tell({ request, step: 'link', link: LINK })
+  assert.deepEqual(await codeOf(await s.link()), [403, 'confirm_first'])
+  assert.equal((await s.call('POST', '/auth/confirm', s.person.headers, {})).status, 200)
+  const mail = s.platform.mail.sent.at(-1)
+  assert.doesNotMatch(`${mail?.subject}${mail?.text}${mail?.html}`, /Laptop|tailscale/i)
+  const code = /^(\d{6})$/m.exec(mail?.text ?? '')?.[1]
+  assert.equal((await s.call('POST', '/auth/confirm/verify', s.person.headers, { code })).status, 204)
+  assert.deepEqual([((await (await s.link()).json()) as TailscaleLink).link, (await s.page()).recent, (await s.link(other.headers)).status], [LINK, true, 403])
 })
 
 test('nobody but the owner of the computer can ask, look or get the link, and no other computer can tell', async t => {

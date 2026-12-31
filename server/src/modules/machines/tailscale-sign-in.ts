@@ -8,7 +8,6 @@ import { closed, type Hubs } from './hubs.ts'
 import { TAILSCALE_SIGN_IN_FROM } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 
-export const LEGAN_SIGN_IN_WITHIN_MS = 60 * 60_000
 export const LINK_LIVES_MS = 10 * 60_000
 const FIRST_WORD_WITHIN_MS = 90_000
 const TOLD_WITHIN_MS = 30 * 60_000
@@ -31,7 +30,7 @@ type Row = { asked_at: Date; refused: string | null; step: SignInStep | null; re
 
 const over = () => new HttpError(409, 'sign_in_over', 'This sign-in has ended, or this computer was never asked.')
 const noLink = () => new HttpError(409, 'sign_in_link_gone', 'This link has ended. Start again to get a new one.')
-const signInAgain = () => new HttpError(403, 'legan_sign_in_old', 'You signed in to Legan more than an hour ago. Sign in again to open this link.')
+const confirmFirst = () => new HttpError(403, 'confirm_first', 'Confirm with a code from your email that it’s you, then open this link.')
 
 function foundOf(facts: NetworkFacts | null, now: Date): TailscaleFound | null {
   if (!facts) return null
@@ -59,10 +58,9 @@ async function signInOn(q: Queryable, machineId: MachineId, now: Date): Promise<
   return row ? signInOf(row, now) : null
 }
 
-const recent = (at: Date, now: Date): boolean => now.getTime() - at.getTime() < LEGAN_SIGN_IN_WITHIN_MS
 const isGoing = (signIn: TailscaleSignIn | null): signIn is TailscaleSignIn => signIn?.step === 'asked' || signIn?.step === 'needs_rights' || signIn?.step === 'link'
 
-export function createTailscaleSignIns({ platform, requireReader, signedInAt }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>, { known }: Pick<HubRequesting, 'known'>): { part: Part; sweep(): Promise<number> } {
+export function createTailscaleSignIns({ platform, requireReader, confirmedLately }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>, { known }: Pick<HubRequesting, 'known'>): { part: Part; sweep(): Promise<number> } {
   const { db, clock } = platform
 
   async function factsOf(machineId: MachineId): Promise<NetworkFacts | null> {
@@ -115,7 +113,7 @@ export function createTailscaleSignIns({ platform, requireReader, signedInAt }: 
             not: whyNot(open(accountId), found, now, TAILSCALE_SIGN_IN_FROM),
             tailscale: foundOf(facts, now),
             network: await networkOf(accountId, person, facts, c.req.query('hub'), now),
-            recent: recent(await signedInAt(c), now),
+            recent: await confirmedLately(c),
             signIn: await signInOn(db, machineId, now),
           } satisfies TailscaleOnComputer, 200, { 'cache-control': 'no-store' })
         })
@@ -127,8 +125,8 @@ export function createTailscaleSignIns({ platform, requireReader, signedInAt }: 
           const { workspace: accountId, person } = await requireReader(c)
           const { machineId } = await known(accountId, person, c.req.param('id'))
           if (!open(accountId)) throw closed()
+          if (!(await confirmedLately(c))) throw confirmFirst()
           const now = clock.now()
-          if (!recent(await signedInAt(c), now)) throw signInAgain()
           const { rows: [row] } = await db.query<{ link: string; ends_at: Date }>(
             `select s.link, s.ends_at from machines_tailscale_sign_ins s join machines_hub_requests r on r.machine_id = s.machine_id and r.action = $2 and r.id = s.request
              where s.machine_id = $1 and s.step = 'link' and s.ends_at > $3`,
