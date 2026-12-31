@@ -156,6 +156,7 @@ export function createStart({ platform, store, records, machines, runs, lookLate
         mark: chosen.mark,
         spread: true,
       }, {
+        hasChecked: true,
         still: async tx => {
           const now = await allowed(tx, accountId, ask)
           if (main.chosen.some(id => !now.main.chosen.includes(id))) throw refused('changed', 'What the person allowed this chat to change became less just now. Send the same start again.')

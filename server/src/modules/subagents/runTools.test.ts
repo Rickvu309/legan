@@ -441,3 +441,30 @@ test('a model that a computer never named starts, and the answer says who decide
   assert.match(await begin({ agent: 'Codex', model: 'gpt-nope' }), /^Started 1 of 1\.[^]*“Desk” didn’t tell Legan its models, so Codex decides whether it has “gpt-nope”\./)
   assert.equal((await s.run((await subs(s, main.id))[0]!.run)).requestedModel, 'gpt-nope')
 })
+
+test('parts of one call fill what is left at once, and each other one says why it did not start', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { begin } = await toolsOf(s, main.id)
+  await s.started(main.id)
+  const said = await begin({}, {}, {})
+  assert.match(said, /^Started 2 of 3\./)
+  assert.match(said, /Not started, “Part 2”: This chat already has 3 sub-agents at work/)
+  assert.equal((await subs(s, main.id)).length, 3)
+})
+
+test('what changes between two parts of one call counts for the later part, and a part that is refused changes nothing for the next', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { begin } = await toolsOf(s, main.id)
+  const { start } = s.runs
+  s.runs.start = async (...given) => {
+    s.runs.start = start
+    const run = await start(...given)
+    await s.settings({ not: [sourceOf('codex')] })
+    return run
+  }
+  const said = await begin({ agent: 'claude' }, { agent: 'codex' }, { agent: 'claude' })
+  assert.match(said, /^Started 2 of 3\./)
+  assert.match(said, /Not started, “Part 1”: .*turned off for sub-agents/)
+})
