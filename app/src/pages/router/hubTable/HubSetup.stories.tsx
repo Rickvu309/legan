@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Computer, HeldAccount, Hub, HubAccount, HubCaller, HubRefusalReason, OnTimes, StaysOn } from '../../../../../shared/index.ts'
@@ -9,11 +8,10 @@ import { update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { LEAD } from './HubChoose.tsx'
-import { HubSignIn, signInLead } from './HubSignIn.tsx'
 import { HubTable } from './HubTable.tsx'
 import { useRoom } from './room.ts'
 import { tableOf } from './tableFacts.ts'
-import { smallToSignIn, tableLayout } from './tableLayout.ts'
+import { tableLayout } from './tableLayout.ts'
 import './hubTable.css'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-setup', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -292,27 +290,9 @@ function WithAmounts() {
   const small = !!room && tableLayout({ room, hub: 'tower', joined: 2, waiting: 1, tiles: 6, news: false, reasons: false }).small
   return (
     <main ref={ref} className="hubt" style={{ height: '100dvh' }}>
-      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on does={{ act: () => {}, blocked: undefined, more: () => {}, open: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} picked={null} /></div>}
+      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on does={{ act: () => {}, blocked: undefined, more: () => {}, open: () => {}, see: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} picked={null} /></div>}
     </main>
   )
 }
 export const Amounts: Story = { render: () => <WithAmounts />, beforeEach: atClock(STORY_NOW), name: 'Accounts with what is left of them' }
 export const AmountsDark: Story = { render: () => <WithAmounts />, beforeEach: atClock(STORY_NOW), globals: { theme: 'dark' } }
-
-function WithLink() {
-  const [ref, room] = useRoom()
-  const [opening, setOpening] = useState(false)
-  const way = { by: 'link', open: () => setOpening(true), opening, failed: null } as const
-  const { title, text } = signInLead('Desktop', way)
-  return (
-    <main ref={ref} className="hubt" style={{ height: '100dvh' }}>
-      {room && (
-        <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
-          <div className="hubt-intro" data-wide><h1>{title}</h1><p>{text}</p></div>
-          <HubSignIn name="Desktop" shape="tower" room={room} way={way} onBack={() => {}} />
-        </div>
-      )}
-    </main>
-  )
-}
-export const SignInByLink: Story = { render: () => <WithLink />, name: 'Signing in to Tailscale from the page' }

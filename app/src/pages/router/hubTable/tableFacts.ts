@@ -6,6 +6,7 @@ import { agentServed, capital } from '../../../lib/hubs/hubs.ts'
 import { callerRows, type CallerRow } from '../hubFacts.ts'
 import { hasPlan, signInsIn, subscriptionName } from '../hubHeld.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
+import { SEE, needText, type Need } from './needs.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
 import type { Shape } from './tableLayout.ts'
 
@@ -24,21 +25,22 @@ export type OnTable = {
   name: string
   shape: Shape
   lit: boolean
-  state: 'joined' | 'joining' | 'waits' | 'asks' | 'refused' | 'unable'
+  state: 'joined' | 'cut' | 'joining' | 'waits' | 'asks' | 'refused' | 'unable'
   says: Says | null
   why: string
   act: string | null
+  stuck?: boolean
 }
 
 export type AccountTile = { id: string; name: string; kind: string; marks: [string, string | null]; left: number | null; rests: boolean; usable: boolean; shared: boolean; unsure: boolean; says: Says }
 
 export type Used = { tokens: number | null; requests: number }
 
-export type HubTable = { id: string; name: string; shape: Shape; says: Says; computers: OnTable[]; accounts: AccountTile[] }
+export type HubTable = { id: string; need: Need | null; name: string; shape: Shape; says: Says; computers: OnTable[]; accounts: AccountTile[] }
 
 export type Failed = Readonly<Record<string, { text: string; old: boolean }>>
 
-export type Step = { ok: boolean; name: string; says: string; act: { does: 'use' | 'add_computer' | 'add_account'; machine?: string; label: string } | null }
+export type Step = { ok: boolean; name: string; says: string; act: { does: 'use' | 'see' | 'add_computer' | 'add_account'; machine?: string; label: string } | null }
 
 export const SHOWN = 5
 
@@ -96,7 +98,9 @@ export const REFUSED: Record<HubRefusalReason, string> = {
 const APPROVE = 'Approve'
 const AGAIN = 'Try again'
 
-function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[string] | undefined): Pick<OnTable, 'state' | 'says' | 'why' | 'act'> {
+type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'stuck'>
+
+function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[string] | undefined): Standing {
   const caller = hub.callers.find(({ machine }) => machine === computer.id)
   const online = computer.status === 'online'
   const why = row.line
@@ -114,7 +118,14 @@ function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[stri
   return { state: 'asks', says: other ? { tone: null, text: 'Uses another hub' } : null, why, act: other ? 'Use this hub' : APPROVE }
 }
 
-const ORDER: readonly OnTable['state'][] = ['joined', 'joining', 'asks', 'refused', 'waits', 'unable']
+function withNeed(standing: Standing, need: Need | null | undefined): Standing {
+  if (!need || standing.state === 'unable') return standing
+  const { tone, label } = need.short
+  const said = { says: { tone, text: label }, why: needText(need) }
+  return standing.state === 'asks' ? { ...standing, ...said } : { state: standing.state === 'joined' ? 'cut' : standing.state, ...said, act: null, stuck: true }
+}
+
+const ORDER: readonly OnTable['state'][] = ['joined', 'cut', 'joining', 'asks', 'refused', 'waits', 'unable']
 
 const KINDS: Record<HeldAccount['kind'], string> = { subscription: 'Subscription', key: 'API key', local: 'Local model' }
 
@@ -213,23 +224,25 @@ export type TableAsk = {
   batteries?: Batteries
   failed?: Failed
   going?: ReadonlySet<string>
+  needs?: Readonly<Record<string, Need | null>>
   now: Date
 }
 
 const NOBODY: ReadonlySet<string> = new Set()
 
-const JOINING: Pick<OnTable, 'state' | 'says' | 'why' | 'act'> = { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why: 'Checking both computers with Tailscale.', act: null }
+const JOINING: Standing = { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why: 'Checking both computers with Tailscale.', act: null }
 
-export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteries = {}, failed = {}, going = NOBODY, now }: TableAsk): HubTable {
+export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteries = {}, failed = {}, going = NOBODY, needs = {}, now }: TableAsk): HubTable {
   const holder = computers.find(({ id }) => id === hub.machine)
   const away = holder?.status !== 'online'
   const own = idsOf(hub)
   const others = callerRows(hub, hubs, computers, now).filter(({ machine }) => machine !== hub.machine).map((row): OnTable => {
     const computer = computers.find(({ id }) => id === row.machine)!
-    return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...(going.has(row.machine) ? JOINING : standing(computer, row, hub, failed[row.machine])) }
+    return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...(going.has(row.machine) ? JOINING : withNeed(standing(computer, row, hub, failed[row.machine]), needs[row.machine])) }
   })
   return {
     id: hub.machine,
+    need: needs[hub.machine] ?? null,
     name: holder?.name ?? 'A computer',
     shape: shapeOf({ id: hub.machine, os: holder?.os ?? '' }, true, batteries),
     says: { tone: null, text: held.length ? 'Holds your AI accounts' : 'Hosts the network' },
@@ -241,11 +254,13 @@ export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteri
 function bringIn({ computers }: HubTable): Step {
   const name = 'Bring in your other computers'
   const inState = (...states: OnTable['state'][]) => computers.filter(({ state }) => states.includes(state))
-  const [joined, open, coming, refused] = [inState('joined'), inState('asks'), inState('joining', 'waits'), inState('refused')]
-  if (joined.length + open.length + coming.length + refused.length === 0) return {
+  const [joined, cut, open, coming, refused] = [inState('joined'), inState('cut'), inState('asks'), inState('joining', 'waits'), inState('refused')]
+  if (joined.length + cut.length + open.length + coming.length + refused.length === 0) return {
     ok: false, name, act: { does: 'add_computer', label: 'Add computer' },
     says: computers.length ? 'None of your other computers can use a hub yet' : 'Add another computer, and it shows here',
   }
+  const lost = !open.length && computers.find(({ stuck }) => stuck)
+  if (lost) return { ok: false, name, says: lost.why, act: { does: 'see', machine: lost.id, label: SEE } }
   const next = open[0] ?? refused[0]
   const says = open.length ? `${and(open.map(one => one.name))} ${open.length === 1 ? 'needs' : 'need'} your approval`
     : refused.length ? refused[0]!.why
@@ -258,11 +273,12 @@ function bringIn({ computers }: HubTable): Step {
 }
 
 export function stepsOf(table: HubTable): Step[] {
-  const { name, accounts } = table
+  const { id, need, name, accounts } = table
   const usable = accounts.filter(one => one.usable)
   const unsure = accounts.find(one => one.unsure)
   return [
-    { ok: true, name: 'Start your private network', says: `${shortName(name)} is on it, through Tailscale`, act: null },
+    need ? { ok: false, name: 'Start your private network', says: needText(need), act: { does: 'see', machine: id, label: SEE } }
+      : { ok: true, name: 'Start your private network', says: `${shortName(name)} is on it, through Tailscale`, act: null },
     bringIn(table),
     {
       ok: usable.length > 0, name: 'Add an AI account',

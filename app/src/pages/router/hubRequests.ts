@@ -58,9 +58,13 @@ export const STAYS_AWAKE = 'While it’s on, Legan asks the Mac to stay awake on
 
 export const aboutTurningOn = (os: string, keepsAwake: boolean): string[] => ['Your other computers can use its accounts once it’s on.', ...(isMac(os) && keepsAwake ? [STAYS_AWAKE] : [])]
 
+type PowerRequest = HubRequest & { action: HubPowerAction }
+
+export const newestPower = (requests: readonly HubRequest[] = []): PowerRequest | undefined => requests.find((request): request is PowerRequest => isPower(request.action))
+
 export function powerOf({ requests }: Pick<HubRequests, 'requests'>, on: boolean, name: string, pressed: HubAction | null = null): Power {
   const offers: HubPowerAction[] = on ? ['hub_restart', 'hub_off'] : ['hub_on']
-  const newest = requests.find((request): request is HubRequest & { action: HubPowerAction } => isPower(request.action))
+  const newest = newestPower(requests)
   const going = pressed && isPower(pressed) ? pressed : (newest && isGoing(newest) ? newest.action : null)
   if (going) return { going, failed: null, problem: null, offers }
   if (!newest?.reason) return { going, failed: null, problem: null, offers }

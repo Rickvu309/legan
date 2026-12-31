@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { HubAction, HubReason, HubRequest } from '../../../../shared/index.ts'
-import { REASON_TEXT, aboutTurningOn, powerOf, turnOffLines } from './hubRequests.ts'
+import { REASON_TEXT, aboutTurningOn, newestPower, powerOf, turnOffLines } from './hubRequests.ts'
 
 const runner = (file: string) => readFileSync(new URL(`../../../../runner/${file}`, import.meta.url), 'utf8')
 const request = (action: HubAction, state: HubRequest['state'], reason: HubReason | null = null): HubRequest => ({ id: 'r', machineId: 'desktop', action, state, reason, askedAt: '2026-12-30T10:00:00.000Z' })
@@ -38,6 +38,7 @@ test('the buttons follow what the computer reports, not what was asked', () => {
 
 test('a change that keeps the computer on is not a press on the hub', () => {
   assert.deepEqual(power([request('keep_awake', 'failed', 'not_changed'), request('hub_on', 'failed', 'stuck')], false).failed, 'hub_on')
+  assert.equal(newestPower([request('keep_awake', 'failed', 'not_changed'), request('hub_on', 'failed', 'stuck')])?.reason, 'stuck')
   assert.deepEqual(power([request('start_after_restart', 'working')], true, 'keep_awake'), { going: null, failed: null, problem: null, offers: ['hub_restart', 'hub_off'] })
 })
 
