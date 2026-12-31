@@ -52,6 +52,8 @@ export type JudgedActor = Actor & { still(tx: Tx, runs?: readonly string[]): Pro
 
 export type WritePart = { actorFor(before: Named): JudgedActor; key: string }
 
+export type NamedPart = { about: string; write(part: WritePart): Promise<unknown> }
+
 export type WriteCall = {
   actor: Actor
   actorFor(before: Named): JudgedActor
@@ -60,7 +62,8 @@ export type WriteCall = {
   key: string
   done(tx: Tx, outcome: Outcome): Promise<void>
   save(work: (tx: Tx, scope: WriteScope) => Promise<Outcome>): Promise<void>
-  act(...parts: readonly ((part: WritePart) => Promise<unknown>)[]): Promise<void>
+  act(only: NamedPart['write']): Promise<void>
+  act(...parts: readonly NamedPart[]): Promise<void>
 }
 
 export type ReadAnswer = Answer & { served?(): Promise<void> }

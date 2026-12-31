@@ -27,7 +27,7 @@ const input = { title: z.string() }
 const plain: Pick<ActionLog, 'once'> = {
   async once(_asked, write) {
     let outcome: Outcome | undefined
-    await write({ still: async () => {}, part: async () => {}, done: async (_tx, given) => void (outcome = given) })
+    await write({ finished: [], still: async () => {}, part: async () => {}, done: async (_tx, given) => void (outcome = given) })
     assert.ok(outcome)
     return { outcome, isRepeat: false }
   },

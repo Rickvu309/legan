@@ -12,9 +12,12 @@ type Asked = {
   allowed(tx: Tx, by: 'look' | 'hold'): Promise<unknown>
 }
 
+type Finished = { part: string; records: Outcome['records'] }
+
 export type Run = {
+  finished: readonly Finished[]
   still(tx: Tx): Promise<void>
-  part(tx: Tx, n: number, records: Outcome['records']): Promise<void>
+  part(tx: Tx, name: string, records: Outcome['records']): Promise<void>
   done(tx: Tx, outcome: Outcome): Promise<void>
 }
 
@@ -23,8 +26,8 @@ export type ActionLog = {
   sweep(): Promise<void>
 }
 
-type Hold = { grant: Grant['id']; requestId: string; attempt: number; parts: Outcome['records'][]; outcome?: Outcome }
-type Row = { given_hash: Buffer; is_held: boolean | null; outcome: Outcome | null }
+type Hold = { grant: Grant['id']; requestId: string; attempt: number; parts: Finished[]; outcome?: Outcome }
+type Row = { given_hash: Buffer; is_held: boolean | null; outcome: Outcome | null; parts: Finished[] }
 
 export class PartlyDone extends Error {
   readonly records: Outcome['records']
@@ -66,13 +69,13 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     const place = await placeOf(tx, asked, 'hold')
     if (place !== 'free') return place
     const { grant: { id, workspace, person }, requestId, tool } = asked
-    const { rows: [row] } = await tx.query<{ attempt: number }>(
+    const { rows: [row] } = await tx.query<{ attempt: number; parts: Finished[] }>(
       `insert into mcp_actions (grant_id, request_id, account_id, person_id, tool, given_hash, held_until) values ($1, $2, $3, $4, $5, $6, clock_timestamp() + ${HELD})
        on conflict (grant_id, request_id) do update set attempt = mcp_actions.attempt + 1, started_at = excluded.started_at, held_until = excluded.held_until
-       returning attempt`,
+       returning attempt, parts`,
       [id, requestId, workspace, person, tool.name, hashOf(asked)],
     )
-    const hold: Hold = { grant: id, requestId, attempt: row!.attempt, parts: [] }
+    const hold: Hold = { grant: id, requestId, attempt: row!.attempt, parts: row!.parts }
     return { hold }
   })
 
@@ -80,18 +83,19 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     const { grant, requestId, attempt } = hold
     const check = (outcome: Outcome) => checked(outcome, tool.facts)
     return {
+      finished: [...hold.parts],
       async still(tx) {
         const { rowCount } = await tx.query('select 1 from mcp_actions where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null', [grant, requestId, attempt])
         if (!rowCount) throw new ToolRefused(RUNNING)
       },
-      async part(tx, n, given) {
+      async part(tx, name, given) {
         const { records } = check({ records: given, facts: {} })
         const { rowCount } = await tx.query(
-          'update mcp_actions set parts = jsonb_set(parts, array[$4::text], $5::jsonb) where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
-          [grant, requestId, attempt, String(n - 1), JSON.stringify(records)],
+          'update mcp_actions set parts = parts || jsonb_build_array($4::jsonb) where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
+          [grant, requestId, attempt, JSON.stringify({ part: name, records })],
         )
         if (!rowCount) throw new ToolRefused(RUNNING)
-        tx.afterCommit(() => void hold.parts.push(records))
+        tx.afterCommit(() => void hold.parts.push({ part: name, records }))
       },
       async done(tx, given) {
         const outcome = check(given)
@@ -107,16 +111,16 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     }
   }
 
-  async function letGo({ grant, requestId, attempt }: Hold): Promise<Outcome | 'open' | 'taken'> {
+  async function letGo({ grant, requestId, attempt, parts }: Hold): Promise<Pick<Row, 'outcome' | 'parts'> | 'taken'> {
     try {
-      const { rows: [row] } = await db.query<Pick<Row, 'outcome'>>(
-        'update mcp_actions set held_until = null where grant_id = $1 and request_id = $2 and (done_at is not null or attempt = $3) returning outcome',
+      const { rows: [row] } = await db.query<Pick<Row, 'outcome' | 'parts'>>(
+        'update mcp_actions set held_until = null where grant_id = $1 and request_id = $2 and (done_at is not null or attempt = $3) returning outcome, parts',
         [grant, requestId, attempt],
       )
-      return row ? row.outcome ?? 'open' : 'taken'
+      return row ?? 'taken'
     } catch (error) {
       notes.warn('mcp.hold_not_ended', { connection: grant, error })
-      return 'open'
+      return { outcome: null, parts }
     }
   }
 
@@ -148,8 +152,8 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
         if (hold.outcome) return { outcome: hold.outcome, isRepeat: false, fault: error }
         const left = await letGo(hold)
         if (left === 'taken') throw error
-        if (left === 'open') throw hold.parts.length ? new PartlyDone(hold.parts.reduce(joined), error) : error
-        return { outcome: left, isRepeat: true, ...(ToolRefused.wordsFor(error) === null && { fault: error }) }
+        if (!left.outcome) throw left.parts.length ? new PartlyDone(left.parts.map(({ records }) => records).reduce(joined), error) : error
+        return { outcome: left.outcome, isRepeat: true, ...(ToolRefused.wordsFor(error) === null && { fault: error }) }
       }
     },
 
