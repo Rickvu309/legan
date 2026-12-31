@@ -11,6 +11,7 @@ const merged = {
 }
 const r = repo(merged)
 after(r.cleanup)
+const BACK = 'Restore it with git checkout origin/main -- <file>, and put the change in a new migration.'
 const reset = () => {
   for (const [path, text] of Object.entries(merged)) r.write(path, text)
 }
@@ -30,9 +31,9 @@ test('passes for the first migration of a new module', () => {
 
 test('fails when a merged migration is edited, committed or not', () => {
   r.write(`${runs}001_runs.sql`, 'create table runs_runs (id text primary key, state text);\n')
-  assert.deepEqual(check(r), [`${runs}001_runs.sql has merged and was edited.`])
+  assert.deepEqual(check(r), [`${runs}001_runs.sql has merged and was edited. ${BACK}`])
   r.commit('edit')
-  assert.deepEqual(check(r), [`${runs}001_runs.sql has merged and was edited.`])
+  assert.deepEqual(check(r), [`${runs}001_runs.sql has merged and was edited. ${BACK}`])
   reset()
   r.commit('restore')
   assert.deepEqual(check(r), [])
@@ -40,7 +41,7 @@ test('fails when a merged migration is edited, committed or not', () => {
 
 test('fails when a merged migration is deleted, also in the platform folder', () => {
   r.remove('server/src/platform/migrations/001_outbox.sql')
-  assert.deepEqual(check(r), ['server/src/platform/migrations/001_outbox.sql has merged and was deleted.'])
+  assert.deepEqual(check(r), [`server/src/platform/migrations/001_outbox.sql has merged and was deleted. ${BACK}`])
   reset()
 })
 
@@ -50,18 +51,19 @@ test('fails when a new migration sorts before or at a merged one', () => {
   r.remove(`${runs}002_audit.sql`)
 })
 
-test('fails when a new migration needs the computers and does not lock their table first', () => {
-  const machines = 'server/src/modules/machines/migrations/'
-  const lock = 'lock table machines_computers in exclusive mode;\n'
-  const hours = 'create table machines_hours (machine_id text references machines_computers (id));\n'
+test('fails when a new migration of machines, or one that names the computers, does not lock their table first', () => {
+  const lock = 'lock table machines_computers in exclusive mode;'
+  const file = 'server/src/modules/machines/migrations/030_hours.sql'
   const problemsOf = (path, sql) => {
     r.write(path, sql)
     const found = check(r)
     r.remove(path)
-    return found.map(problem => problem.split(' needs ')[0])
+    return found
   }
-  const file = `${machines}030_hours.sql`
-  assert.deepEqual([hours, `${hours}${lock}`, 'alter table machines_hubs add column at timestamptz;\n'].map(sql => problemsOf(file, sql)), [[file], [file], [file]])
-  assert.deepEqual(problemsOf(`${runs}003_hours.sql`, hours), [`${runs}003_hours.sql`])
-  assert.deepEqual([`${lock}${hours}`, 'create table machines_words (id text primary key);\n'].map(sql => problemsOf(file, sql)), [[], []])
+  const must = why => [`${why}, so its first line must be "${lock}" A report takes that table first, and any other order can end in a deadlock during a deploy.`]
+  const index = 'create index machines_hubs_at on machines_hubs (at);\n'
+  for (const sql of [index, `${index}${lock}\n`, 'create table machines_words (id text primary key);\n']) assert.deepEqual(problemsOf(file, sql), must(`${file} is a migration of machines`))
+  const hours = 'create table runs_hours (machine_id text references machines_computers (id));\n'
+  assert.deepEqual(problemsOf(`${runs}003_hours.sql`, hours), must(`${runs}003_hours.sql names machines_computers`))
+  assert.deepEqual([problemsOf(file, `${lock}\n\n${index}`), problemsOf(`${runs}003_hours.sql`, `${lock}\n\n${hours}`)], [[], []])
 })
