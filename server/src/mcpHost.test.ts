@@ -7,12 +7,12 @@ import { modules } from './modules.ts'
 import { testSignIn } from './modules/identity/index.ts'
 import { newId, takesUpTo, type AccountId, type Module } from './platform/index.ts'
 import { NO_MIGRATIONS, testApp, TEST_SITE_ORIGIN, waitFor, type TestPlatformOptions } from './platform/testing/index.ts'
-import { AGENT_ROUTES, AGENTS_HOST as NAME, standInAgents, type Heard } from './testing/standInAgents.ts'
+import { AGENT_ROUTES, AGENTS_HOST as NAME, HEAD_ROUTES, standInAgents, type Heard } from './testing/standInAgents.ts'
 
 const EDGE = 'edge-secret-0123456789-abcdefghijkl'
 const RUNNER = 'runner.legan.test'
 const ON = { mode: 'on', host: NAME } as const
-const OPEN = [...AGENT_ROUTES, 'HEAD /mcp']
+const OPEN = [...AGENT_ROUTES, ...HEAD_ROUTES]
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 const FORGED = { 'x-legan-client-ip': '203.0.113.9', 'x-legan-origin': TEST_SITE_ORIGIN, 'x-legan-edge': EDGE, 'x-legan-account': 'acct_1', 'x-forwarded-for': '203.0.113.9', 'x-forwarded-host': 'legan.test', 'x-forwarded-proto': 'https', forwarded: 'for=203.0.113.9', 'cf-connecting-ip': '203.0.113.9', 'true-client-ip': '203.0.113.9' }
 
