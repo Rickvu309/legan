@@ -8,6 +8,7 @@ import { mayHaveChanged } from '../delivery/duePulls.ts'
 import { orderStep } from '../docs/nextStep.ts'
 import { stepOf } from '../feedback/progress.ts'
 import { comesToNothing } from '../fix.ts'
+import { mayArchiveOrder, mayChangeTarget } from '../orderLocks.ts'
 import { finding } from '../frame/finding.ts'
 import { buildingNow, needsYou, tracks, type HomeFacts } from '../home/home.ts'
 import type { AppState } from '../../../lib/store.ts'
@@ -85,7 +86,8 @@ test('what a person can do follows the stage', () => {
   assert.equal(where(stage => stageIs(stage, 'buildNext')), 'changes_requested closed failed ready')
   assert.equal(where(stage => stageIs(stage, 'cannotCancel')), 'canceled delivered delivering')
   assert.equal(where(stage => stageIs(stage, 'over')), 'canceled delivered')
-  assert.equal(where(stage => stageIs(stage, 'keepsPlace')), 'delivering needs_input queued running')
+  assert.equal(where(stage => !mayArchiveOrder(stage)), 'delivering needs_input queued running')
+  assert.equal(where(mayChangeTarget), 'changes_requested closed delivery_failed draft failed ready')
   assert.equal(where(stage => stageIs(stage, 'delivery')), 'accepted closed delivered delivering delivery_failed')
   assert.equal(where(stage => stageIs(stage, 'openResult')), 'accepted delivered delivering delivery_failed review')
   assert.equal(where(stage => stageIs(stage, 'reviewLocked')), 'canceled delivered delivering')
@@ -107,7 +109,7 @@ test('a stage this page does not know reads as other work that goes on, and offe
   const stage = 'newer_stage' as WorkOrderStage
   const { words, group, tone, is } = factsOf(stage)
   assert.deepEqual([words, group, tone, is], ['Other', 'Working', 'neutral', ['reviewLocked', 'cannotCancel']])
-  assert.deepEqual([stageIs(stage, 'starts'), stageIs(stage, 'over'), stageIs(stage, 'cannotCancel')], [false, false, true])
+  assert.deepEqual([stageIs(stage, 'starts'), stageIs(stage, 'over'), stageIs(stage, 'cannotCancel'), mayArchiveOrder(stage), mayChangeTarget(stage)], [false, false, true, true, true])
   const order = orderAt(stage)
   assert.deepEqual(needsYou(homeOf([order])), [])
   assert.equal(buildingNow(homeOf([order])).length, 1)
