@@ -79,12 +79,12 @@ export const NoAccount: Story = {
     await userEvent.click(list.getByRole('button', { name: 'Add account' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Add an AI account' }))
     await expect(dialog.getByRole('button', { name: /^Claude subscription/ })).toHaveAttribute('aria-pressed', 'true')
-    await expect(dialog.getByText('~/.legan/bin/legan account login claude')).toBeVisible()
-    await expect(dialog.getByText(/your own terminal on another computer can’t use it, and needs its own sign-in there/)).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan account login claude')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText(/your own terminal on another computer can’t use it, and needs its own sign-in there/)).toBeVisible())
     await userEvent.click(dialog.getByRole('button', { name: /^ChatGPT subscription/ }))
-    await expect(dialog.getByText('~/.legan/bin/legan account login codex')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan account login codex')).toBeVisible())
     hold([CLAUDE])
-    await expect(await screen.findByRole('dialog', { name: 'Claude is on the hub' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Claude is on the hub' })).toBeVisible())
     const asked = within(screen.getByRole('dialog', { name: 'Claude is on the hub' })).getByText(QUESTION)
     await waitFor(() => expect(asked).toHaveFocus())
   },
@@ -95,7 +95,7 @@ export const AddDialog: Story = {
   name: 'Add an AI account',
   play: async ({ canvasElement }) => {
     await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Add account' }))
-    await expect(await screen.findByText('Waiting for Desktop, nothing to press here')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Waiting for Desktop, nothing to press here')).toBeVisible())
   },
 }
 
@@ -137,7 +137,7 @@ export const SignInEnded: Story = {
     await expect(await list.findByText('Signed out')).toBeVisible()
     await expect(list.queryByText(QUESTION)).toBeNull()
     await userEvent.click(list.getByRole('button', { name: 'Sign in again: Claude Max' }))
-    await expect(await screen.findByText('~/.legan/bin/legan account login claude')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('~/.legan/bin/legan account login claude')).toBeVisible())
   },
 }
 
@@ -165,7 +165,7 @@ export const DisconnectedInTheDialog: Story = {
     machines.connectAccount = async () => { hold([CLAUDE]); return signIn(CLAUDE) }
     try {
       await userEvent.click(dialog.getByRole('button', { name: 'Connect' }))
-      await expect(await screen.findByRole('dialog', { name: 'Claude is on the hub' })).toBeVisible()
+      await waitFor(() => expect(screen.getByRole('dialog', { name: 'Claude is on the hub' })).toBeVisible())
     } finally { machines.connectAccount = before }
   },
 }
@@ -175,7 +175,7 @@ export const AlreadySignedIn: Story = {
   name: 'Adding a kind of account that is signed in already',
   play: async ({ canvasElement }) => {
     await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Add account' }))
-    await expect(await screen.findByText(/^Claude is already signed in there\./)).toBeVisible()
+    await waitFor(() => expect(screen.getByText(/^Claude is already signed in there\./)).toBeVisible())
     await expect(screen.queryByText('Waiting for Desktop, nothing to press here')).toBeNull()
   },
 }
@@ -258,7 +258,7 @@ export const ListFailsInTheQuestion: Story = {
     await expect(await dialog.findByRole('alert')).toHaveTextContent('Legan couldn’t load the accounts that are signed in on this computer. Try again.')
     opens = true
     await userEvent.click(dialog.getByRole('button', { name: 'Try again' }))
-    await expect(await screen.findByRole('dialog', { name: 'Choose work for Claude' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Choose work for Claude' })).toBeVisible())
     await expect(screen.getByRole('checkbox', { name: 'Documents and decks' })).toBeVisible()
   },
 }
@@ -268,7 +268,7 @@ export const ProgramMissing: Story = {
   name: 'A program that is missing on the hub',
   play: async ({ canvasElement }) => {
     await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Add account' }))
-    await expect(await screen.findByText('First, install Claude Code on Desktop')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('First, install Claude Code on Desktop')).toBeVisible())
     await expect(screen.getByText('npm install -g @anthropic-ai/claude-code')).toBeVisible()
     await expect(screen.getByText('Then sign in there')).toBeVisible()
     update({ computers: [DESKTOP, LAPTOP] })
@@ -327,7 +327,7 @@ export const Remove: Story = {
   name: 'Removing a subscription says that the sign-in stays there',
   play: async ({ canvasElement }) => {
     await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Remove Claude Max from the hub' }))
-    await expect(await screen.findByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible()
+    await waitFor(() => expect(screen.getByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible())
   },
 }
 
