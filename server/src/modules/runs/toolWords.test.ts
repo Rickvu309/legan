@@ -6,7 +6,7 @@ import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { readRules } from './read.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { promptOf, searchOf } from './store.ts'
-import { namedToolsRule, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
+import { chatsRule, namedToolsRule, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
 
 const RULES = 'If you have the tools whose names start with mcp__legan__airdesign, use them.\nThe deck is open in the tools whose names start with mcp__legan__airdesign.'
 
@@ -107,6 +107,21 @@ test('the sentence that asks for a search is known by itself, and taking it out 
   assert.equal(searchOf({ ...plain, agent: 'grok' }, deck), searchRule(AGENTS.grok))
   for (const tools of [bot, factory, deck]) assert.equal(searchOf({ ...plain, agent: 'claude' }, tools), null)
   for (const tools of [other, null]) assert.equal(searchOf({ ...plain, agent: 'codex' }, tools), null)
+})
+
+test('an agent that searches is told that it can look into other chats, with the names it knows, and only when it was given the tools', () => {
+  const chats = { path: '/tools', token: 'token', allow: ['mcp__legan__find_chats', 'mcp__legan__read_chat'] }
+  const plain = { ...ROW, check_rules: null, slides_check: null }
+  const [head, ...asked] = ROW.prompt.split('\n\n---\n\n')
+  for (const [agent, prefix] of [['codex', 'mcp__legan_work__'], ['grok', 'legan__']] as const) {
+    const row = { ...plain, agent }
+    const rule = `You can look into the person’s other chats with the tools find_chats and read_chat. You find the tools named here through your tool search. There their names start with ${prefix}, such as ${prefix}find_chats. Search for ${prefix} once before you decide that you don’t have them.`
+    assert.equal(chatsRule(AGENTS[agent]), rule)
+    assert.equal(searchOf(row, chats), rule)
+    assert.equal(promptOf(row, null, chats), [`${head}\n${rule}`, ...asked].join('\n\n---\n\n'))
+    assert.equal(promptOf(row, null, null), ROW.prompt)
+  }
+  assert.equal(promptOf({ ...plain, agent: 'claude' }, null, chats), ROW.prompt)
 })
 
 test('Codex reads the Bot’s search rule with the names it knows', () => {

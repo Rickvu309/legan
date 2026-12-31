@@ -37,6 +37,13 @@ export function namedToolsRule({ searchesTools, toolPrefix }: Pick<ListedAgent, 
   return `You find the tools named here through your tool search. There their names start with ${prefix}, such as ${prefix}${example}. Search for ${prefix} once${limit === undefined ? '' : ` with limit set to ${limit}`} before you decide that you don’t have them.`
 }
 
+export function chatsRule(agent: Pick<ListedAgent, 'searchesTools' | 'toolPrefix'>): string | null {
+  const rule = namedToolsRule(agent, 'find_chats')
+  return rule && `You can look into the person’s other chats with the tools find_chats and read_chat. ${rule}`
+}
+
+export const findsChats = (tools: { allow: readonly string[] } | null): boolean => !!tools?.allow.includes('mcp__legan__find_chats')
+
 export const suggestsInFactory = (tools: { allow: readonly string[] } | null): boolean => !!tools?.allow.includes('mcp__legan__suggest_record')
 
 export const buildsSlides = (tools: { allow: readonly string[] } | null): boolean => !!tools?.allow.some(name => name.startsWith('mcp__legan__airdesign_'))

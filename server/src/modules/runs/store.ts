@@ -48,7 +48,7 @@ import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnChoice, type TurnKeeper, type TurnRefusal, type TurnText, type TurnWait } from './turn.ts'
 import { askSpec, createAsks, endedAsk, type AskOf, type Asks } from './asks.ts'
-import { afterSearch, buildsSlides, CHAT_TOOLS_PATH, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
+import { afterSearch, buildsSlides, chatsRule, CHAT_TOOLS_PATH, findsChats, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, endsUnnamed, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsOnWindows, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -921,7 +921,8 @@ export function searchOf(row: Pick<RunRow, 'agent' | 'prompt' | 'read'>, tools: 
   }
   if (!row.prompt.includes(PROMPT_BREAK)) return null
   if (suggestsInFactory(tools)) return namedToolsRule(agent, 'read_record')
-  return agent.can.slideTools && buildsSlides(tools) ? searchRule(agent) : null
+  if (agent.can.slideTools && buildsSlides(tools)) return searchRule(agent)
+  return findsChats(tools) ? chatsRule(agent) : null
 }
 
 export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 'slides_check' | 'read' | 'tool'>, version: string | null, tools: RunTools | null): string {
@@ -938,8 +939,8 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
     ? keepsDrafts(version) ? [row.check_rules, tools && row.slides_check] : []
     : agent?.can.documents && row.check_rules ? [reportCheckRules(row.tool ? 'list' : 'reply')] : []
   const forSlides = given ? [searchRule(slides), picturesRule(slides.picturesAtOnce)] : []
-  const forFactory = suggestsInFactory(tools) ? searchOf(row, tools) : null
-  const rules = [...checks, forFactory, row.read && readRules(row.read, row.agent), ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
+  const forNamed = suggestsInFactory(tools) || !given ? searchOf(row, tools) : null
+  const rules = [...checks, forNamed, row.read && readRules(row.read, row.agent), ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
   const written = row.prompt.slice(0, end)
   const own = slides ? toolsNamedFor(given && slides.searchesTools ? afterSearch(written) : written, slides.toolPrefix) : written
   return own + rules.join('') + row.prompt.slice(end)

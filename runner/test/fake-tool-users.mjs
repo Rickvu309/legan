@@ -64,9 +64,33 @@ heard().then(async prompt => {
 })
 `
 
+const GROK = `
+const fs = require('node:fs')
+const given = name => process.argv[process.argv.indexOf(name) + 1]
+const set = Object.fromEntries(fs.readFileSync(process.env.GROK_HOME + '/config.toml', 'utf8').split('[mcp_servers.legan]')[1].split('\\n[')[0].split('\\n').filter(line => line.includes(' = ')).map(line => [line.slice(0, line.indexOf(' = ')), line.slice(line.indexOf(' = ') + 3).replace(/\\$\\{(\\w+)\\}/g, (_, name) => process.env[name])]))
+const allowed = process.argv.filter((_, at) => process.argv[at - 1] === '--allow')
+heard().then(async prompt => {
+  const seen = process.env.LEGAN_TOOLS_URL ? await talk({ url: JSON.parse(set.url), authorization: /"Authorization" = "([^"]+)"/.exec(set.headers)[1], prefix: 'legan__' }) : { offered: [], steps: [] }
+  seen.offered = seen.offered.filter(name => allowed.includes('MCPTool(' + name + ')'))
+  out({ type: 'available_commands', tools: ['use_tool'], commands: [] })
+  for (const [i, { name, ok }] of seen.steps.entries()) {
+    out({ type: 'tool_call', toolCallId: 'c' + i, title: 'use_tool', status: 'pending', toolName: 'use_tool', rawInput: { tool_name: 'legan__' + name, tool_input: {} }, content: [], locations: [] })
+    out({ type: 'tool_call_update', toolCallId: 'c' + i, status: ok ? 'completed' : 'failed', content: [], rawOutput: null, locations: [] })
+  }
+  const text = JSON.stringify({ ...seen, prompt })
+  const session = given(process.argv.includes('-s') ? '-s' : '-r')
+  const folder = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(folder + '/chat_history.jsonl', [{ type: 'user', content: [{ type: 'text', text: prompt }], prompt_index: 0 }, { type: 'assistant', content: text, model_id: 'made-up' }].map(line => JSON.stringify(line) + '\\n').join(''))
+  out({ type: 'text', data: text })
+  out({ type: 'end', stopReason: 'end_turn', sessionId: session, requestId: 'r', cwd: process.cwd(), usage: { input_tokens: 1, output_tokens: 1 } })
+})
+`
+
 const USERS = {
   claude: { run: "process.argv.includes('-p')", script: CLAUDE },
   codex: { run: "process.argv[2] === 'exec'", script: CODEX },
+  grok: { run: "process.argv.includes('-p')", script: GROK },
 }
 
 export function fakeToolUser(ctx, id) {
@@ -75,5 +99,5 @@ export function fakeToolUser(ctx, id) {
   const { dir, programs, commands } = ctx
   const own = [join(programs, `${id}.js`), join(dir, `${id}.js`)].find(existsSync) ?? commands[id]
   commands[id] = fakeAgent(dir, `${id}-with-tools`, `if (!(${user.run})) require(${JSON.stringify(own)})\nelse {\n  require('node:fs').appendFileSync(${JSON.stringify(join(dir, 'tool-users.calls'))}, JSON.stringify(process.argv) + '\\n')\n${TALK}${user.script}}`)
-  return true
+  return commands[id]
 }
