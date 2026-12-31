@@ -98,7 +98,39 @@ Once you pick an account, you can also set the model for that kind of work.
 </Step>
 </Steps>
 
-The change applies to new work. Work in line and open conversations keep their account.<When open="conversation"> Only your conversation with Legan takes the account that is set, for each message.</When> If the account can't work now, new work waits for it and the page says why. Legan never moves it to another account. A teammate's hub that you can no longer use counts as not chosen. See [Use a teammate's hub](/your-computer/hub#use-a-teammates-hub).
+The change applies to new work. Work in line and open conversations keep their account.<When open="conversation"> Only your conversation with Legan takes the account that is set, for each message.</When> If the account can't work now, new work waits for it and the page says why. Legan moves it to another account only if the account has reached its limit and you set [an order of accounts](#when-an-account-reaches-its-limit). A teammate's hub that you can no longer use counts as not chosen. See [Use a teammate's hub](/your-computer/hub#use-a-teammates-hub).
+
+## When an account reaches its limit
+
+You can put your accounts of one agent in an order. When the account that a job would use has reached the limit of its plan, new work goes to the first account in the order that hasn't reached its limit. If that account is signed out, or its computer is off, work waits there. Without an order, nothing moves.
+
+To set the order:
+
+<Steps>
+<Step title="Open the order">
+Open **Settings**, then **Router**. Under **What goes where**, find **Order of accounts for Claude Code** and select **Change order**. An agent has this line when you have two or more accounts for it. You can also select an account on the page of your hub and, under **At its limit**, select **Change order**.
+</Step>
+<Step title="Add your accounts">
+Select **Add** next to each account that Legan may use. If an account costs money for each use, Legan asks first. Select **Add** with its name there to say yes, or **Cancel**.
+</Step>
+<Step title="Put them in order">
+Drag an account, or use its arrows. With the keyboard, press **Alt+↑** or **Alt+↓**. Each change is saved at once.
+</Step>
+</Steps>
+
+A job says which account rests and until when, and which one was next. If a job stopped at a limit, **Go on with** and the name of the next account sends it there. If work waits for a yes to a cost, it says so, and **Change order** opens the order. **Use** and the name of the account it waits at sends that conversation there, also its next messages. **Go on with** does the same. Your order doesn't change. If the account costs money for each use, those messages cost money too.
+
+- **Where work begins.** Work begins at the account that is set for its kind. If none is set, it begins at the first account in the order. If you set an account that isn't in the order, its work stays there.
+- **What counts as a limit.** The agent itself said that a limit of the whole plan is reached, and when it ends. If an account is signed out, or its computer is off, work waits for it as before.
+- **What is never moved.** A job that is running, work that you sent to an account yourself, and a build that already waits. To move such a build, stop it, choose another account in the work order, then build again. That choice counts for the work order: later builds use the same account until you choose another. If the account costs money, the page says so before you build.
+- **Same agent only.** Work for Claude Code never goes to Codex, and the hub of a teammate is never used.
+- **What costs money per use.** A key is used only if you put it in the order and said yes to its cost. If you change the key, Legan skips it until you select **Allow** next to it and say yes again. If you take a key out of the order, or it needs a new yes, work that the order sent there doesn't begin. It goes to the account that your settings and your order name now. A build that waits for such a key stays, and says why.
+- **When the limit ends.** New work begins at its first account again. A conversation that moved stays where it is, as long as its account is in the order and you said yes to its cost.
+- **When every account is at its limit.** Work waits, and begins when the first account is back. A build doesn't wait: it starts at its account and stops there.
+
+A conversation moves when you write in it while its account is at its limit. If it goes on at another computer, the text of your earlier messages and Legan's answers goes along. What the agent read, and the steps it took in between, does not.
+
+The order counts for work that you start. The work of your teammates keeps its own accounts.
 
 ## See the tokens your jobs used
 
@@ -138,7 +170,7 @@ Before Legan gives Codex any work, it checks on your computer that the limits ho
 
 If your default computer can't take the work, another of your computers that uses the same AI account does it. If none can, the work waits instead of failing, and Legan says what it waits for. It starts by itself once that is solved. Email and Telegram tell you once when this happens.
 
-Legan never moves work to a different account by itself. To use another agent for work that waits, failed or was stopped, select **Send to another account** and pick an account of that agent. If the work is running, stop it first. For a build, choose the account in the work order instead, under **Build with**.
+Legan moves work to a different account by itself only when an account reaches its limit and you set [an order of accounts](#when-an-account-reaches-its-limit). To use another agent for work that waits, failed or was stopped, select **Send to another account** and pick an account of that agent. If the work is running, stop it first. For a build, choose the account in the work order instead, under **Build with**.
 
 ## See also
 

@@ -8,7 +8,7 @@ export type HubRunnerReason =
   | 'not_connected' | 'revoked' | 'legan_unreachable' | 'legan_refused' | 'not_open' | 'windows'
   | 'no_tailscale' | 'waits_for_tailscale' | 'tailscale_off' | 'port_taken' | 'no_free_port' | 'no_start_time'
   | 'another_legan' | 'no_systemd' | 'service_refused' | 'stuck' | 'earlier_ending' | 'not_listening' | 'not_running'
-  | 'still_stopping' | 'codes_kept' | 'is_off' | 'turned_off' | 'busy' | 'needs_password' | 'not_changed' | 'not_known' | 'failed'
+  | 'still_stopping' | 'codes_kept' | 'is_off' | 'turned_off' | 'turned_on_since' | 'busy' | 'needs_password' | 'not_changed' | 'not_known' | 'failed'
 
 export type HubReason = HubRunnerReason | 'no_answer'
 

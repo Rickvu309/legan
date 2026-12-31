@@ -7,7 +7,6 @@ import { General } from './General.tsx'
 import { Labels } from './Labels.tsx'
 import { Modules } from './Modules.tsx'
 import { Phases } from './Phases.tsx'
-import './icons.ts'
 import './settings.css'
 
 export function Settings({ project, section, item }: Pick<ModulePageProps, 'project' | 'section' | 'item'>) {
