@@ -89,7 +89,7 @@ function lastGood(file, key, known, log, more = '') {
 
 const DAY = String.raw`\d{4}-\d{2}-\d{2}`
 const OWN_FILES = [
-  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|asked|seen|usage-sent|wait|heard)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
+  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|asked|seen|usage-sent|wait|heard)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp(?:\.\d+\.tmp)?))$/],
   ['usage', /^(?:ledger\.json(?:\.\d+\.tmp)?|stopped)$/],
   ['usage/days', new RegExp(`^${DAY}\\.json(?:\\.\\d+\\.tmp)?$`)],
   ['usage/records', new RegExp(`^${DAY}\\.jsonl$`)],
