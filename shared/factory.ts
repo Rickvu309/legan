@@ -395,6 +395,7 @@ export type WorkFailure =
   | 'pull_request_closed'
   | 'branch_moved'
   | 'commit_missing'
+  | 'unfinished_not_here'
   | 'checks_changed'
   | 'not_github'
   | 'github_unreachable'

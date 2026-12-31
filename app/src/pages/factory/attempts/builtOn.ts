@@ -27,15 +27,28 @@ const WHY: Record<string, (names: Names) => string> = {
   grant_refused: n => `Legan gave no permission to get the code from ${n.from}`,
 }
 
+function whyNot(why: string, { from, here }: Names): string {
+  const reason = Object.hasOwn(WHY, why) ? WHY[why] : undefined
+  return reason ? reason({ from, here }) : `${here} couldn’t get the code from ${from}`
+}
+
+const namesIn = ({ builtOn, target }: Pick<WorkAttempt, 'builtOn' | 'target'>): Names => ({ from: builtOn?.computer ?? 'the other computer', here: target.machineName })
+
+export const isWithoutCode = ({ reason }: Pick<WorkAttempt, 'reason'>): boolean => reason === 'unfinished_not_here'
+
+export function withoutCode(attempt: Pick<WorkAttempt, 'builtOn' | 'target'>): { title: string; text: string } {
+  const { attempt: n, why } = attempt.builtOn ?? {}
+  const text = why === 'commit_missing' ? 'Start again without it.' : 'The code is still kept. Fix that and go on from it, or start fresh.'
+  return { title: `The unfinished code${n ? ` of attempt ${n}` : ''} didn’t come`, text: `So this build didn’t start: ${whyNot(why ?? '', namesIn(attempt))}. ${text}` }
+}
+
 export function builtOnLine({ builtOn, target }: Pick<WorkAttempt, 'builtOn' | 'target'>): string | null {
   if (!builtOn || builtOn.coming) return null
-  const { attempt, how, why, computer, unfinished, noReport } = builtOn
+  const { attempt, how, why, unfinished, noReport } = builtOn
   if (unfinished && how === 'commit') return `Went on from the unfinished code of attempt ${attempt}.`
   if (how === 'commit') return `Built on what attempt ${attempt} changed.`
   const start = unfinished ? `Started without the unfinished code of attempt ${attempt}` : `Started again from the default branch${noReport ? '' : `, with attempt ${attempt}’s report`}`
   const end = noReport ? `. Attempt ${attempt}’s report was too long to pass on.` : '.'
   if (!why) return `${start}${end}`
-  const reason = Object.hasOwn(WHY, why) ? WHY[why] : undefined
-  const names = { from: computer ?? 'the other computer', here: target.machineName }
-  return `${start}, because ${reason ? reason(names) : `${names.here} couldn’t get the code from ${names.from}`}${end}`
+  return `${start}, because ${whyNot(why, namesIn({ builtOn, target }))}${end}`
 }
