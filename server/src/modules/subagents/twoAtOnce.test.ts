@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AGENTS } from '../../platform/agents/agentList.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { AT_ONCE, PER_REQUEST } from './limits.ts'
@@ -18,10 +17,7 @@ const start = (s: Bench, main: RunSpec, key: string) => use(s, main, 'start_suba
 const STARTED = /^Started 1 of 1/
 
 for (const agent of ['codex', 'grok'] as const) {
-  for (const { name, limit, refusal } of [{ name: 'three at once', limit: AT_ONCE, refusal: /already has 3 sub-agents at work/ }, { name: 'ten for one request', limit: PER_REQUEST, refusal: /already started 10 sub-agents/ }]) test(`two calls of ${agent} at one moment with the key of one work never pass the limit of ${name}`, async t => {
-    const all = AGENTS[agent].can
-    t.after(() => Object.assign(AGENTS[agent], { can: all }))
-    Object.assign(AGENTS[agent], { can: { ...all, runsSubagents: true } })
+  for (const { name, limit, refusal } of [{ name: 'three at once', limit: AT_ONCE, refusal: /already has 3 sub-agents at work/ }, { name: 'ten for one request', limit: PER_REQUEST, refusal: /already started 10 sub-agents/ }]) test(`two calls of ${agent} at one moment with the key of one work never pass the limit of ${name}`, async () => {
     const s = await bench()
     for (let round = 0; round < ROUNDS; round++) {
       const main = await s.main({ pick: { agent, chosen: true } })
