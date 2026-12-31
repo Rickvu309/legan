@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { brief, fitting, headingIn } from './brief.ts'
+import { ACCOUNT_STATES, REFUSED } from './tableFacts.ts'
+
+const MOST = 13
+
+test('on a phone every fixed line under a computer or an account is short enough to be read whole', () => {
+  const lines = [...Object.values(REFUSED), ...Object.values(ACCOUNT_STATES).map(({ text }) => text), 'Joins when it’s back', 'Uses another hub', 'Couldn’t connect', 'Its key has expired', 'Only for your own tools', 'Not used this week', 'Limit has reset', 'Couldn’t check it']
+  for (const line of lines) assert.ok(brief(line).length <= MOST, `${line}: ${brief(line)}`)
+})
+
+test('a line with a number, a time or a name keeps that and drops the rest', () => {
+  assert.equal(brief('62% left at 1:20 PM'), '62% left')
+  assert.equal(brief('1.2M tokens this week'), '1.2M tokens')
+  assert.equal(brief('Rests until 4:00 PM'), 'Until 4:00 PM')
+  assert.equal(brief('Rests until tomorrow, 9:00 AM'), 'Until tomorrow')
+  assert.equal(brief('Uses DeepSeek'), 'DeepSeek')
+  assert.equal(brief('Connected'), 'Connected')
+})
+
+test('beside an open pane a line that has no room is said briefly, and one that fits stays whole', () => {
+  assert.equal(fitting('Joins when it’s back', 104, true), 'Joins later')
+  assert.equal(fitting('Connected', 104, true), 'Connected')
+  assert.equal(fitting('383.5K tokens this week', 138, false), '383.5K tokens')
+  assert.equal(fitting('62% left at 1:20 PM', 138, false), '62% left at 1:20 PM')
+})
+
+test('the heading of a hub that isn’t on never loses the word that says so', () => {
+  const [wide, phone] = [(name: string, room = 460) => headingIn(room, false, { title: `The hub on ${name} is off`, short: 'The hub is off' }), (name: string, width: number) => headingIn(width - 32, true, { title: `The hub on ${name} is off`, short: 'The hub is off' })]
+  assert.deepEqual([wide('Desktop'), wide('Desktop', 315)], ['The hub on Desktop is off', 'The hub is off'])
+  assert.deepEqual([390, 375, 360].map(width => phone('Desktop', width)), ['The hub on Desktop is off', 'The hub is off', 'The hub is off'])
+  assert.deepEqual([phone('Commodore', 390), phone('Bedroom', 360), phone('Common room', 412)], Array(3).fill('The hub is off'))
+  for (const name of ['mmmmmmmmm', 'WAREHOUSE-WORKSTATION-01', '王秀英的电脑和工作室的电脑', 'Design team laptop for the winter catalogue']) assert.equal(wide(name), 'The hub is off', name)
+  const offline = (width: number) => headingIn(width - 32, true, { title: 'Desktop is offline', short: 'The hub is offline' })
+  assert.deepEqual([offline(320), offline(280)], ['Desktop is offline', 'The hub is offline'])
+  assert.equal(headingIn(100, true, { title: 'Desktop', short: null }), 'Desktop')
+})

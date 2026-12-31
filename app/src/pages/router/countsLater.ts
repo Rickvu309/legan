@@ -17,3 +17,7 @@ export function countsLater(ask: () => void, waitMs: number): { used: () => void
 }
 
 export const newestOf = (times: readonly (string | null | undefined)[]): string => times.reduce<string>((newest, at) => at && at > newest ? at : newest, '')
+
+type Used = readonly { lastUsedAt: string | null }[]
+
+export const lastUse = (callers: Used, guests: Used = []): string => newestOf([...callers, ...guests].map(({ lastUsedAt }) => lastUsedAt))

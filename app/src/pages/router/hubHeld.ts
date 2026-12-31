@@ -1,31 +1,15 @@
-import type { AgentId, AiKind, Computer, HeldAccount, HeldState, PlanWindow, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, AiKind, Computer, HeldAccount, HeldState, PlanWindow, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
 import { AGENTS, AGENT_IDS, NEEDS, can, mayPick } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { WORK_ROWS, type WorkRow } from '../../lib/defaultAgent/workRows.ts'
-import { windowLines } from '../../lib/planWindows/planWindows.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
-import type { Mark } from './hubFacts.ts'
+import { kindsUsing } from './hubFacts.ts'
 
 export type SignIn = HeldAccount & { agent: AgentId }
 
 export type AskedKind = { kind: AiKind; label: string; note: string | null; on: boolean }
 
 type Place = Pick<Computer, 'id' | 'name' | 'repos'>
-
-const MARKS: Record<HeldState, Mark> = {
-  ready: { tone: 'review', label: 'Connected' },
-  limit: { tone: 'pending', label: 'Limit reached' },
-  paused: { tone: 'pending', label: 'Paused' },
-  ended: { tone: 'error', label: 'Signed out' },
-  expired: { tone: 'error', label: 'Sign-in expired' },
-  changed: { tone: 'pending', label: 'Different sign-in' },
-  refused: { tone: 'error', label: 'Refused' },
-  disconnected: { tone: 'neutral', label: 'Disconnected' },
-  off: { tone: 'neutral', label: 'Off' },
-  missing: { tone: 'neutral', label: 'Not installed' },
-  not_ready: { tone: 'pending', label: 'Not ready' },
-  unknown: { tone: 'neutral', label: 'Computer is offline' },
-}
 
 const WORKS: ReadonlySet<HeldState> = new Set(['ready', 'limit'])
 const SAID_IN_THE_QUESTION: Partial<Record<AiKind, string>> = { chat: 'chats', document: 'documents', message: 'messages', build: 'builds' }
@@ -36,7 +20,8 @@ export const SUBSCRIPTIONS: readonly AgentId[] = AGENT_IDS.filter(id => mayPick(
 
 export const subscriptionName = (agent: AgentId): string => AGENTS[agent].planSignIn!.label.replace(/ account$/, '')
 
-export const markOf = ({ state }: Pick<HeldAccount, 'state'>): Mark => MARKS[state]
+export const hasPlan = ({ agent, method, address }: Pick<AgentAccount, 'agent' | 'method' | 'address'>): boolean =>
+  !address?.custom && [AGENTS[agent].planSignIn?.method, 'oauth_token', 'unread'].includes(method)
 
 export const signInsIn = (accounts: readonly HeldAccount[], hubs: ReadonlySet<string>): SignIn[] =>
   accounts.filter((account): account is SignIn => account.agent !== null && !hubs.has(account.id))
@@ -45,7 +30,7 @@ export const works = ({ state, source }: HeldAccount): boolean => WORKS.has(stat
 
 export const titleOf = ({ name, plan }: HeldAccount): string => plan ? `${name} ${plan.split('_').map(capital).join(' ')}` : name
 
-const windowsOf = ({ windows }: HeldAccount): PlanWindow[] => windows.map(({ name, leftPercent, resetsAt, reportedAt }) => ({ window: name, used: 100 - leftPercent, resetsAt, reportedAt }))
+export const windowsOf = ({ windows }: HeldAccount): PlanWindow[] => windows.map(({ name, leftPercent, resetsAt, reportedAt }) => ({ window: name, used: 100 - leftPercent, resetsAt, reportedAt }))
 
 const signInAgain = (hub: string): string => `Sign in again on ${hub}. Legan never asks for the password here.`
 
@@ -58,16 +43,7 @@ const HELP: Partial<Record<HeldState, (account: SignIn, hub: string) => string>>
   not_ready: ({ agent }, hub) => `${AGENTS[agent].label} on ${hub} needs a look. Open ${hub} in Router to see what to do.`,
 }
 
-export function linesOf(account: SignIn, hub: string, now: Date): string[] {
-  const { kind, who, alsoOn, state } = account
-  const help = HELP[state]?.(account, hub)
-  return [
-    [who && `${who}.`, 'Only you can use it.'].filter(Boolean).join(' '),
-    ...(alsoOn.length ? [`Also signed in on ${listed(alsoOn)}. It’s one account, and Legan can use it on each computer.`] : []),
-    ...(help ? [help] : []),
-    ...(kind === 'subscription' && state !== 'missing' && state !== 'disconnected' ? windowLines(windowsOf(account), now) : []),
-  ]
-}
+export const helpOf = (account: SignIn, hub: string): string | null => HELP[account.state]?.(account, hub) ?? null
 
 export const elsewhereText = (agent: AgentId, hub: string): string =>
   `Legan’s own work runs on ${hub} with this subscription. ${AGENTS[agent].label} in your own terminal on another computer can’t use it, and needs its own sign-in there.`
@@ -117,6 +93,9 @@ export const choiceOf = (account: SignIn, hub: string, chosen: ReadonlySet<AiKin
   ...Object.fromEntries(Object.entries(routes ?? {}).filter(([kind, set]) => !unticked.has(kind) || !goesTo(hub, account, set))),
   ...Object.fromEntries([...chosen].map(kind => [kind, { agent: account.agent, source: account.source, model: routes?.[kind]?.agent === account.agent ? routes[kind].model : null, machine: hub }])),
 })
+
+export const kindsHere = (hub: string, account: HeldAccount, routes: SourceRoutes | undefined): string =>
+  account.source === null ? '' : kindsUsing([account.source], Object.fromEntries(Object.entries(routes ?? {}).filter(([, set]) => goesTo(hub, account, set))))
 
 export const isSet = (hub: string, account: HeldAccount, routes: SourceRoutes | undefined): boolean => WORK_ROWS.some(({ kind }) => goesTo(hub, account, routes?.[kind]))
 

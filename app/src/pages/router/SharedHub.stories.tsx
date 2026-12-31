@@ -56,7 +56,7 @@ const calling = (stubs: Partial<Calls>) => () => {
 }
 const at = (path: string, state: Partial<AppState>, calls: Partial<Calls> = {}) =>
   page(path, { setup: () => update({ computers: [DESKTOP, LAPTOP], hubs: [], hubUses: [], agentAccounts: [], agentRuns: [], ...state }), now: atClock(STORY_NOW), beforeEach: calling(calls) })
-const owns = (more: Partial<Hub>, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/hub/desktop', { hubs: [hub(more)], ...state }, calls)
+const owns = (more: Partial<Hub>, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/hub/desktop?open=hub&part=teammates', { hubs: [hub(more)], ...state }, calls)
 const uses = (more: Partial<HubUse> = {}, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/used-hub/laptop', { computers: [LAPTOP], hubUses: [inUse(more)], ...state }, calls)
 
 const rows = async (canvasElement: HTMLElement, name: string) => {
@@ -65,7 +65,7 @@ const rows = async (canvasElement: HTMLElement, name: string) => {
 }
 const heading = (canvasElement: HTMLElement, name: string) => within(canvasElement).findByRole('heading', { level: 1, name })
 const fits = async (canvasElement: ParentNode) => {
-  const body = canvasElement.querySelector('.s-panel')!
+  const body = canvasElement.querySelector('.s-panel, .side-pane-body')!
   await waitFor(() => expect(cut(canvasElement)).toEqual([]))
   await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
 }
@@ -74,25 +74,28 @@ export const Teammates: Story = {
   ...owns({ guests: TEAM }),
   name: 'Teammates of a hub, and how to invite another',
   play: async ({ canvasElement }) => {
-    await heading(canvasElement, 'Hub on Desktop')
+    await heading(canvasElement, 'Desktop')
     const c = within(canvasElement)
-    await expect(c.getByText('2 accounts. 2 teammates use it.')).toBeVisible()
+    await expect(await c.findByText('2 accounts. 2 teammates use it.')).toBeVisible()
+    await waitFor(() => expect(c.getByRole('region', { name: 'Teammates' })).toHaveFocus())
     await expect(await rows(canvasElement, 'Teammates')).toEqual(['AnOn an-macbook. Last used 2 hours ago.Set limitRemove', 'MinhOn minh-desktop. Not used yet.Set limitRemove'])
-    await expect(c.queryByText('~/.legan/bin/legan hub invite "Their name"')).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Invite teammate' }))
-    await expect(c.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
-    await expect(c.getByText('~/.legan/bin/legan hub join')).toBeVisible()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Invite a teammate' }))
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub join')).toBeVisible())
   },
 }
 
 export const RemoveQuestion: Story = {
-  ...owns({ guests: TEAM }),
+  ...owns({ guests: [guest('an', { computer: 'laptop' }), guest('minh', { name: 'Minh', computer: 'An' })], guestsEnd: true }),
   name: 'The question before a teammate is removed',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove: An' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove An from this hub?' })
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeVisible())
-    await expect(dialog).toHaveTextContent('Their key ends as soon as the hub next hears from Legan.')
+    await expect(dialog).toHaveTextContent('Their access ends as soon as the hub hears from Legan, and after 60 minutes at the latest.')
+    await expect(dialog).toHaveTextContent('This also ends the access of your teammate Minh (An).')
+    await expect(within(dialog).getByText('~/.legan/bin/legan hub forget "An"')).toBeVisible()
     await expect(await rows(canvasElement, 'Teammates')).toHaveLength(2)
   },
 }
@@ -140,9 +143,9 @@ export const NoTeammate: Story = {
   name: 'A hub without teammates says how to invite one',
   play: async ({ canvasElement }) => {
     const section = within(await within(canvasElement).findByRole('region', { name: 'Teammates' }))
-    await expect(section.getByText('Invite the first teammate')).toBeVisible()
-    await expect(section.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
-    await expect(section.queryByRole('button', { name: 'Invite teammate' })).toBeNull()
+    await expect(section.getByText('No teammate yet')).toBeVisible()
+    await userEvent.click(section.getByRole('button', { name: 'Invite teammate' }))
+    await expect(within(await screen.findByRole('dialog', { name: 'Invite a teammate' })).getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
   },
 }
 
@@ -185,7 +188,8 @@ const askUnname = async (canvasElement: HTMLElement, name: string) => {
   return within(await screen.findByRole('alertdialog', { name: `Remove the name ${name}?` }))
 }
 const byComputer = async (canvasElement: HTMLElement) => {
-  const tokens = within(await within(canvasElement).findByRole('region', { name: 'Tokens' }))
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'All counts' }))
+  const tokens = within(await within(await screen.findByRole('dialog', { name: 'All counts on Desktop' })).findByRole('region', { name: 'Tokens' }))
   await userEvent.click(await tokens.findByRole('button', { name: /^Group tokens/ }))
   await userEvent.click(await screen.findByRole('menuitemradio', { name: 'By computer' }))
   return tokens
@@ -215,16 +219,17 @@ export const RemoveName: Story = {
   ...owns({ guests: TEAM }, {}, leaving(LEFT)),
   name: 'Names are removed, and the counts stay in one line',
   play: async ({ canvasElement }) => {
-    const tokens = await byComputer(canvasElement)
-    await expect(await tokens.findByText('Mai')).toBeVisible()
     for (const [name, line] of [['Mai', 'A former teammate'], ['Bình', 'Former teammates']] as const) {
       const dialog = await askUnname(canvasElement, name)
       await userEvent.click(dialog.getByRole('button', { name: 'Remove the name' }))
       await waitFor(() => expect(within(canvasElement).queryByRole('button', { name: `Remove the name: ${name}` })).toBeNull())
-      await expect(await tokens.findByText(line)).toBeVisible()
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      const tokens = await byComputer(canvasElement)
+      await expect(await tokens.findByText(line)).toBeVisible()
+      await expect(tokens.queryByText(name)).toBeNull()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     }
-    await expect(tokens.queryByText('Mai')).toBeNull()
     await expect(await rows(canvasElement, 'Teammates')).toHaveLength(2)
   },
 }

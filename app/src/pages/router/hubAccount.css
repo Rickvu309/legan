@@ -9,7 +9,8 @@
 .hub-add-how h3 { margin: 0 0 var(--space-1); font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--heading); }
 .hub-add-how :is(p, .cblock) { margin: 0 0 var(--space-3); }
 .hub-add-how :is(.cblock-pre, .cblock-code, .cblock-line, .cblock-text) { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.hub-add-wait { display: flex; align-items: center; gap: var(--space-2); }
+.hub-waits p { margin: 0 0 var(--space-3); }
+.hub-waits p:first-child { display: flex; align-items: center; gap: var(--space-2); }
 .hub-ask { display: grid; gap: var(--space-4); font-size: var(--text-sm); line-height: 1.5; color: var(--muted); }
 .hub-ask p { margin: 0; }
 .hub-ask .hub-ask-question { font-size: var(--text-md); color: var(--heading); }

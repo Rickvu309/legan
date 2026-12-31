@@ -1,6 +1,6 @@
-import type { AgentAccount, AiKind, Computer, Hub, HubAccount, HubCaller, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, Computer, Hub, HubAccount, HubCaller, HubGuest, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
 import { howItUpdates } from '../../lib/updates/updates.ts'
-import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, isWindows } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { agentServed, capital, hubPlaces } from '../../lib/hubs/hubs.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
@@ -11,11 +11,11 @@ type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
 type Known = Pick<Computer, 'id' | 'name' | 'status' | 'lastSeenAt'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>
 
-export type CallerAction = 'use' | 'again' | 'cancel' | 'stop'
+type CallerAction = 'use' | 'again' | 'cancel' | 'stop'
 
 export type Mark = { tone: Tone; label: string }
 
-export type CallerRow = { machine: string; name: string; join: string | null; mark: Mark | null; line: string; actions: CallerAction[] }
+export type CallerRow = { machine: string; name: string; line: string; actions: CallerAction[] }
 
 export type GuestRow = { id: string; name: string; mark: Mark | null; lines: string[]; removable: boolean; limit: HubLimit | null | undefined }
 
@@ -53,8 +53,8 @@ export function refusalText({ by, reason }: HubRefusal, caller: string, hub: str
   }
 }
 
-export function hubView(hub: Hub, computers: readonly Known[], now = new Date(), signIns = 0): HubView {
-  const held = hub.accounts.length + signIns
+export function hubView(hub: Hub, computers: readonly Known[], now = new Date(), signIns: number | null = 0): HubView {
+  const held = hub.accounts.length + (signIns ?? 0)
   const holder = computers.find(computer => computer.id === hub.machine)
   const name = holder?.name ?? 'a computer'
   const shown = { id: hub.machine, name, next: howItUpdates('next_version', holder) }
@@ -62,7 +62,7 @@ export function hubView(hub: Hub, computers: readonly Known[], now = new Date(),
   if (holder?.status !== 'online') return { ...shown, state: 'offline', tone: 'neutral', label: 'Offline', line: holder?.lastSeenAt ? `Last seen ${agoText(holder.lastSeenAt, now)}.` : 'Not connected yet.' }
   return {
     ...shown, state: 'online', tone: 'review', label: 'Online',
-    line: `${held ? counted(held, 'account', 'accounts') : 'No account yet'}. ${whoUses(hub, computers)}.`,
+    line: [held ? counted(held, 'account', 'accounts') : signIns !== null && 'No account yet', whoUses(hub, computers)].filter(Boolean).map(part => `${part}.`).join(' '),
   }
 }
 
@@ -128,21 +128,21 @@ function waitText(caller: HubCaller, computer: Known, hub: HubView): string {
 
 const ON_WINDOWS = 'Runs Windows. Legan can’t send its work through a hub yet.'
 
-function windowsRow(row: Omit<CallerRow, 'mark' | 'line' | 'actions'>, caller: HubCaller | undefined): CallerRow {
+function windowsRow(row: Omit<CallerRow, 'line' | 'actions'>, caller: HubCaller | undefined): CallerRow {
   const actions: CallerAction[] = caller?.state === 'joined' ? ['stop'] : caller?.state === 'asked' || caller?.state === 'offered' ? ['cancel'] : []
-  return { ...row, mark: null, line: ON_WINDOWS, actions }
+  return { ...row, line: ON_WINDOWS, actions }
 }
 
 function rowOf(computer: Known, hub: Hub, view: HubView, hubs: readonly Hub[], computers: readonly Known[], now: Date): CallerRow {
   const caller = hub.callers.find(one => one.machine === computer.id)
-  const row = { machine: computer.id, name: computer.name, join: caller?.join ?? null }
+  const row = { machine: computer.id, name: computer.name }
   const hubName = computer.id !== hub.machine && computer.name === view.name ? `${view.name} (the hub)` : view.name
   if (isWindows(computer)) return windowsRow(row, caller)
-  if (caller?.refusal) return { ...row, mark: { tone: 'error', label: 'Refused' }, line: refusalText(caller.refusal, computer.name, hubName), actions: caller.state === 'joined' ? ['again', 'stop'] : ['again'] }
-  if (caller?.state === 'joined') return { ...row, mark: { tone: view.state === 'online' ? 'review' : 'neutral', label: 'Uses this hub' }, line: usedText(caller.lastUsedAt, now), actions: ['stop'] }
-  if (caller?.state === 'asked' || caller?.state === 'offered') return { ...row, mark: { tone: 'pending', label: 'Joining…' }, line: waitText(caller, computer, view), actions: ['cancel'] }
+  if (caller?.refusal) return { ...row, line: refusalText(caller.refusal, computer.name, hubName), actions: caller.state === 'joined' ? ['again', 'stop'] : ['again'] }
+  if (caller?.state === 'joined') return { ...row, line: usedText(caller.lastUsedAt, now), actions: ['stop'] }
+  if (caller?.state === 'asked' || caller?.state === 'offered') return { ...row, line: waitText(caller, computer, view), actions: ['cancel'] }
   const other = hubs.find(one => one.machine !== hub.machine && one.callers.some(({ machine, refusal, state }) => machine === computer.id && !refusal && state !== 'refused'))
-  return { ...row, mark: null, line: other ? `Uses the hub on ${nameIn(computers, other.machine)}. This hub would replace it.` : 'Doesn’t use this hub.', actions: ['use'] }
+  return { ...row, line: other ? `Uses the hub on ${nameIn(computers, other.machine)}. This hub would replace it.` : 'Doesn’t use this hub.', actions: ['use'] }
 }
 
 export function callerRows(hub: Hub, hubs: readonly Hub[], computers: readonly Known[], now = new Date()): CallerRow[] {
@@ -155,8 +155,6 @@ const KINDS: readonly AiKind[] = ['chat', 'document', 'message', 'thread', 'fact
 export const kindsUsing = (sources: readonly string[], routes: SourceRoutes | undefined): string =>
   KINDS.filter(kind => sources.some(source => routes?.[kind]?.source === source)).map(kind => WORK_NAMES[kind]).join('; ')
 
-export const useLabel = (hub: string): string => hub.length > LONG_NAME ? 'Use this hub' : `Use the hub on ${hub}`
-
 export const crumbLabel = (name: string | null | undefined, joined: 'on' | 'of' = 'on'): string => !name || name.length > LONG_NAME ? 'Hub' : joined === 'on' ? `Hub on ${name}` : capital(`${name}’s hub`)
 
 const servesWhom = (form: HubServes['form']): string => {
@@ -164,26 +162,65 @@ const servesWhom = (form: HubServes['form']): string => {
   return agent ? AGENTS[agent].label : 'other tools'
 }
 
-export const accountLine = ({ kind, form }: Pick<HubAccount, 'kind' | 'form'>): string =>
-  `${kind === 'local' ? 'Local model' : 'API key'} for ${servesWhom(form)}`
+export const servesText = ({ form }: Pick<HubAccount, 'form'>): string => servesWhom(form)
+
+export const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
+
+export const logText = (name: string): string => `The log on ${name} names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day.`
+
+export const joiningTrusts = (): string => `Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends work with ${anyAgent('hub')} through a hub, from a Mac or a Linux computer.`
 
 export const servesLegan = ({ on, form }: Pick<HubAccount, 'on' | 'form'>): boolean => on && agentServed(form) !== null
 
-const KEY_ENDS = 'ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.'
+const ENDS = 'access ends as soon as the hub hears from Legan'
 
-export const STOPPING = `Its key ${KEY_ENDS} Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.`
+const FINISHES = 'The hub finishes any answer already in progress.'
 
-export const REMOVING = `Their key ${KEY_ENDS} To let them in again, send a new code.`
+export type Ending = { ends: string; forget: string | null; also: string | null; after: string }
+
+const and = (names: readonly string[]): string => new Intl.ListFormat('en').format(names)
+
+const inShell = (name: string): string => /["$`\\!]/.test(name) ? `'${name.replaceAll("'", `'\\''`)}'` : `"${name}"`
+
+const forgetting = (name: string | null | undefined): string | null => name ? `forget ${inShell(name)}` : null
+
+export function alsoEnded({ callers, guests }: Pick<Hub, 'callers' | 'guests'>, name: string, meant: { machine: string } | { guest: string }): string | null {
+  if (!guests) return 'This ends the access of every computer and teammate with this name.'
+  const same = (one: string | null) => one?.toLowerCase() === name.toLowerCase()
+  const own = callers.filter(one => (one.state === 'joined' || one.state === 'offered') && same(one.name) && !('machine' in meant && one.machine === meant.machine))
+  const others = guests.filter(one => !one.removed && (same(one.name) || same(one.computer)) && !('guest' in meant && one.id === meant.guest))
+  const other = 'machine' in meant ? 'other ' : ''
+  const computers = own.length > 1 ? `${own.length} ${other}computers of yours with this name` : own.map(one => `your ${other}computer ${one.name}`)
+  const names = [computers, others.map(one => one.name ? `your teammate ${one.name}${one.computer ? ` (${one.computer})` : ''}` : `a teammate on ${one.computer}`)].flat()
+  return names.length ? `This also ends the access of ${and(names)}.` : null
+}
+
+export function stopEnding({ machine, callers, guests }: Pick<Hub, 'machine' | 'callers' | 'guests'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>, id: string, name: string): Ending {
+  const away = id === machine ? `${hub} is offline. Its ${ENDS}.` : `${hub} is offline in Legan. If its hub still runs, ${name} can go on using it until the hub hears from Legan again, with no time limit.`
+  const known = callers.find(caller => caller.machine === id)?.name ?? name
+  return {
+    ends: `${state === 'offline' ? away : `Its ${ENDS}.`} ${FINISHES}`, forget: forgetting(known), also: alsoEnded({ callers, guests }, known, { machine: id }),
+    after: 'Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.',
+  }
+}
+
+export function removeEnding({ id, name }: Pick<HubGuest, 'id' | 'name'>, on: Pick<Hub, 'callers' | 'guests' | 'guestsEnd'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>): Ending {
+  const hour = on.guestsEnd
+  const away = `${hub} is offline in Legan. If its hub still runs, ${name ?? 'this teammate'} can go on using it ${hour ? 'for up to 60 minutes after it last heard from Legan' : 'until the hub hears from Legan again'}.`
+  return { ends: `${state === 'offline' ? away : `Their ${ENDS}${hour ? ', and after 60 minutes at the latest' : ''}.`} ${FINISHES}`, forget: forgetting(name), also: name ? alsoEnded(on, name, { guest: id }) : null, after: 'To let them in again, send a new code.' }
+}
 
 export const UNNAMING = 'The name leaves Legan’s counts for the access that has ended. Earlier versions of the hub’s entry in your account still hold it, and the hub’s own files on its computer can hold it too. The counts stay. This can’t be undone. If this person joins the hub again, the counts can show their name again.'
 
 export function removalText(id: string, hubs: readonly Hub[], uses: readonly HubUse[] = []): string | null {
   const guest = uses.find(({ machine, state }) => machine === id && state !== 'refused')
   const own = hubs.find(hub => hub.machine === id)
+  const used = hubs.flatMap(hub => hub.callers.flatMap(caller => caller.machine === id && caller.state !== 'refused' ? [{ hub, name: caller.name }] : []))[0]
+  const also = used && alsoEnded(used.hub, used.name, { machine: id })
   const lines = [
     own && 'Computers that use its hub can’t use it any more.',
-    own?.guests?.length && `Teammates keep their access to its hub while it’s on. To end that, run ${leganCommand('hub forget')} there with each name, or turn off the hub.`,
-    hubs.some(hub => hub.callers.some(caller => caller.machine === id && caller.state !== 'refused')) && `Its key for the hub ${KEY_ENDS}`,
+    own?.guests?.length && `Teammates ${own.guestsEnd ? 'can go on using its hub for up to 60 minutes. To end that at once' : 'keep their access to its hub while it’s on. To end that'}, run ${leganCommand('hub forget')} there with each name, or turn off the hub.`,
+    used && `Its ${ENDS}. ${FINISHES} To end it at once, run ${leganCommand('hub forget')} with its name on the hub.${also ? ` ${also}` : ''}`,
     guest && `${capital(guest.name ?? 'another person')}’s hub lists it until the hub’s owner removes it.`,
   ].filter(line => !!line)
   return lines.length ? lines.join(' ') : null

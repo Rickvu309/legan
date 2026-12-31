@@ -5,8 +5,9 @@ import { failedText, hubCalls } from './hubCalls.ts'
 
 const ASK_AGAIN_MS = 5 * 60_000
 
-const changesIn = ({ agentAccounts, computers }: Pick<AppState, 'agentAccounts' | 'computers'>): string => JSON.stringify([
+const changesIn = ({ agentAccounts, computers, hubs }: Pick<AppState, 'agentAccounts' | 'computers' | 'hubs'>): string => JSON.stringify([
   agentAccounts?.map(({ id, source, state, label, expiresAt }) => [id, source, state, label, expiresAt]),
+  hubs?.map(({ machine, accounts }) => [machine, accounts.map(({ id, on }) => [id, on])]),
   computers?.map(({ id, status, pausedAt, proxy, agents }) => [id, status, pausedAt, !!proxy, agents.map(agent => [agent.id, agent.problem])]),
 ])
 

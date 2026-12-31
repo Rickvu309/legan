@@ -74,9 +74,21 @@ test('two days of quarters, one of them with 25 hours, fit into one call', async
 test('a runner that sends no hours is taken as before, and a wrong hour is refused', async t => {
   const ctx = await setup(t)
   assert.equal((await ctx.count(undefined)).status, 200)
-  assert.deepEqual(await ctx.hours(), { today: [], yesterday: [], notCounted: 0 })
+  assert.deepEqual(await ctx.hours(), { today: [], yesterday: [], notCounted: 0, known: false })
   for (const wrong of [[at('29T10:07')], [at('29T10:00', -1)], [at('29T10:00', 0.5)], [at('29T10:00', 1, 0)], [at('29T10:00'), at('29T10:00')], Array.from({ length: 201 }, (_, i) => ({ at: new Date(NOW.getTime() - 5 * 60_000 - i * HOUR_MS / 4).toISOString(), tokens: 1, requests: 1 }))]) assert.equal((await ctx.count(wrong)).status, 400)
   assert.deepEqual(await ctx.kept(), [])
+})
+
+test('an empty day is known only when no request of it is missing', async t => {
+  const ctx = await setup(t)
+  const known = async () => (await ctx.hours()).known
+  assert.equal(await known(), true)
+  await ctx.count(undefined, { day: '2026-12-20' })
+  assert.equal(await known(), true)
+  await ctx.count(undefined)
+  assert.equal(await known(), false)
+  await ctx.count([at('29T10:00')])
+  assert.equal(await known(), true)
 })
 
 test('hours older than 8 days are not taken, and those kept are deleted then', async t => {
