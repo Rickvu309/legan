@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { HttpError } from './http.ts'
-import { whole } from './whole.ts'
+import { cut, whole } from './whole.ts'
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
@@ -19,9 +19,23 @@ export const tool = <S extends z.ZodType>(name: string, about: string, { reads, 
 
 const call = z.object({ id: z.unknown().optional().transform(id => id ?? null), method: z.string(), params: z.record(z.string(), z.unknown()).catch({}) })
 
-function readable(error: unknown): string {
+type Shape = { properties?: Record<string, Shape>; items?: Shape }
+
+function fieldsAt(input: z.ZodType, path: readonly PropertyKey[]): string[] {
+  const at = path.reduce<Shape | undefined>((shape, step) => (typeof step === 'number' ? shape?.items : shape?.properties?.[String(step)]), z.toJSONSchema(input, { io: 'input' }) as Shape)
+  return Object.keys(at?.properties ?? {})
+}
+
+function wrongIn(issue: z.core.$ZodIssue, input: z.ZodType): string {
+  if (issue.code !== 'unrecognized_keys') return issue.message
+  const extra = issue.keys.slice(0, 5).map(key => `“${cut(key, 40)}”`).join(', ')
+  const fields = fieldsAt(input, issue.path)
+  return `Leave out ${extra}. ${fields.length ? `The only fields here are ${fields.join(', ')}.` : 'There are no fields here.'}`
+}
+
+function readable(error: unknown, input: z.ZodType): string {
   if (error instanceof ToolRefused || (error instanceof HttpError && error.status !== 401 && error.status < 500)) return error.message
-  if (error instanceof z.ZodError) return error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('\n')
+  if (error instanceof z.ZodError) return error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'input'}: ${wrongIn(issue, input)}`).join('\n')
   throw error
 }
 
@@ -52,6 +66,6 @@ export async function answerTools(body: string, tools: readonly Tool[], instruct
   try {
     return said(await wanted.use(whole(params['arguments'] ?? {})), false)
   } catch (error) {
-    return said(readable(error), true)
+    return said(readable(error, wanted.input), true)
   }
 }
