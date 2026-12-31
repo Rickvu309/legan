@@ -114,7 +114,7 @@ export async function doorway(t: TestContext, tools?: readonly AgentTool[]) {
     headers: { ...JSON_TYPE, accept: 'application/json, text/event-stream', ...(token && { authorization: `Bearer ${token}` }), ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   })
-  return { app, platform, clock: platform.clock, grants: connected, stopping, person, join, put, allow, outside, connect, post }
+  return { app, platform, clock: platform.clock, grants: connected, records, stopping, person, join, put, allow, outside, connect, post }
 }
 
 export function asked<T>(answer: Promise<T>): Promise<T> {

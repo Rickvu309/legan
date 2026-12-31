@@ -5,7 +5,7 @@ import type { Named, Scope } from '../scope.ts'
 import type { Call, Find, Found, Parts, RecordKind } from '../types.ts'
 import { isNamed, matcher } from './matching.ts'
 import { oneLine } from '../names.ts'
-import { isFree, lineOf, shownFact, type Marked } from './facts.ts'
+import { isFree, lineOf, printed, shownFact, type Fact, type Marked } from './facts.ts'
 import { pieceOf, type Part, type Whole } from './pieces.ts'
 
 type Collection = 'issues' | 'documents' | 'projects'
@@ -59,7 +59,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
 
   async function namesIn(tx: Tx, { grant }: Scope, collection: 'people' | 'labels'): Promise<Names> {
     const rows = await records.list<string>(grant, collection, { fields: ['name', ...OUTSIDE_FIELDS], tx })
-    return new Map(rows.map(({ id, data }) => [id, { id, name: String(data?.['name'] ?? id), outside: isOutside(data ?? {}) }]))
+    return new Map(rows.map(({ id, data }) => [id, { id, name: oneLine(String(data?.['name'] ?? id)), outside: collection === 'people' || isOutside(data ?? {}) }]))
   }
 
   async function openProjects(tx: Tx, scope: Scope): Promise<Names> {
@@ -120,11 +120,11 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
   function commentParts(comment: Row<ActivityItem>, people: Names, open: ReadonlySet<string>): Part[] {
     const { id, rev, data } = comment
     const outside = isOutside(data)
-    const nobody = outside ? 'someone outside' : 'someone'
-    const nameOf = (who: string | null) => (who === LEGAN ? 'Legan' : who ? oneLine(people.get(who)?.name ?? who) : nobody)
+    const writerOf = (who: string | null): Fact => (who === LEGAN ? { own: 'Legan' } : who ? (people.get(who) ?? who) : { own: outside ? 'someone outside' : 'someone' })
     const said = (part: string, key: string, { who, agent, at, text = '' }: Pick<ActivityItem, 'who' | 'agent' | 'at' | 'text'>, more: object, from: string | null = null): Part => {
-      const by = agent ? `${oneLine(agent.name)} for ${nameOf(who)}` : nameOf(who)
-      return { key, outside, text, from, line: lineOf(`${part[0]?.toUpperCase()}${part.slice(1)} ${key}`, textOf(at), { own: `by ${by}` }), data: { part, id: key, by, at: shownFact(textOf(at)), ...(from && { from }), ...more } }
+      const by = writerOf(who)
+      const app = agent && { name: oneLine(agent.name), outside: true }
+      return { key, outside, text, from, line: `${lineOf(`${part[0]?.toUpperCase()}${part.slice(1)} ${key}`, textOf(at))} | by ${app ? `${printed(app)} for ` : ''}${printed(by)}`, data: { part, id: key, by: shownFact(by), ...(app && { app }), at: shownFact(textOf(at)), ...(from && { from }), ...more } }
     }
     const sender = data.source ? oneLine(data.source.name ?? data.source.from) : null
     const listed = attachedTo(comment).map(file => ({ ...file, on: id, outside }))
@@ -166,7 +166,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
           kind: 'issue', id, title: data.title, status: textOf(data.status), rev: row.rev, outside,
           facts: {
             priority: textOf(data.priority) ?? 'none',
-            assignee: data.assignee ? { id: data.assignee, name: oneLine(people.get(data.assignee)?.name ?? data.assignee) } : null,
+            assignee: data.assignee ? (people.get(data.assignee) ?? data.assignee) : null,
             ...labelled.facts,
             ...(inProject && { project: inProject }),
             ...(data.dueDate && { due: textOf(data.dueDate) }),
@@ -212,7 +212,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
       const dated = (part: string, value: unknown) => said(part, textOf(value) ?? '', outside || isFree(textOf(value) ?? ''))
       return pieceOf({
         kind: 'project', id, title: data.name, status: textOf(data.status), rev, outside,
-        facts: { ...(data.lead && { lead: { id: data.lead, name: oneLine(people.get(data.lead)?.name ?? data.lead) } }), issues: { counts: issues }, ...(note && { note: { own: note } }) },
+        facts: { ...(data.lead && { lead: people.get(data.lead) ?? data.lead }), issues: { counts: issues }, ...(note && { note: { own: note } }) },
         parts: [...dated('start', data.start), ...dated('target', data.target), ...said('summary', data.summary ?? ''), ...said('description', body), ...fileParts(listed.map(file => ({ ...file, outside: true })), open)],
       }, from)
     },

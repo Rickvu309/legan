@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto'
 import { cut, ToolRefused } from '../../../platform/index.ts'
-import { oneLine } from '../names.ts'
 import { fitted, lengthOf, ROOM } from '../answers.ts'
 import type { ReadAnswer } from '../types.ts'
-import { factLine, fenced, lineOf, shownFact, type Fact } from './facts.ts'
+import { factLine, fenced, lineOf, printedName, shownFact, type Fact } from './facts.ts'
 
 type Data = Readonly<Record<string, unknown>>
 
@@ -36,7 +35,7 @@ export function pieceOf(whole: Whole, from: string | null): Piece {
   const { kind, id, status, rev, outside, parts } = whole
   const title = cut(whole.title, LONGEST_TITLE)
   const { at, offset } = startOf(whole, from)
-  const head = [lineOf(kind, { id }, status, rev === null ? null : { own: `revision ${rev}` }), fenced(oneLine(title, LONGEST_TITLE), outside), ...Object.entries(whole.facts).map(([name, fact]) => factLine(name, fact))].join('\n')
+  const head = [lineOf(kind, { id }, status, rev === null ? null : { own: `revision ${rev}` }), printedName({ name: title, outside }, LONGEST_TITLE), ...Object.entries(whole.facts).map(([name, fact]) => factLine(name, fact))].join('\n')
   const facts = { kind, id, title, status: shownFact(status), rev, outside, ...Object.fromEntries(Object.entries(whole.facts).map(([name, fact]) => [name, shownFact(fact)])) }
   const texts = [head]
   const shown: Data[] = []
