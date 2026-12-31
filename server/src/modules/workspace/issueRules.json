@@ -1,0 +1,90 @@
+{
+  "now": "2026-06-15T12:00:00.000Z",
+  "line": "created the issue",
+  "places": {
+    "teams": [
+      {"id": "shut", "name": "Shut", "key": "SHU", "access": "invite", "members": []},
+      {"id": "old", "name": "Old", "key": "OLD", "access": "open", "members": ["mv", "acct_00000000000000000000000002"], "archived": true},
+      {"id": "guest", "name": "Guest", "key": "GUE", "access": "open", "members": []},
+      {"id": "crew", "name": "Crew", "key": "CREW", "access": "open", "members": ["mv", "acct_00000000000000000000000002"], "defaultStatus": "todo"},
+      {"id": "den", "name": "Den", "key": "DEN", "access": "invite", "members": ["mv"]},
+      {"id": "away", "name": "Away", "key": "AWAY", "access": "private", "members": ["mv"]}
+    ],
+    "projects": [
+      {"id": "launch", "name": "Launch", "team": "crew"},
+      {"id": "move", "name": "Move", "team": "den"},
+      {"id": "fair", "name": "Fair", "team": "guest"},
+      {"id": "past", "name": "Past", "team": "old"}
+    ],
+    "labels": [
+      {"id": "email", "name": "Email"},
+      {"id": "report", "name": "Report"}
+    ],
+    "issues": [
+      {"id": "CREW-1", "team": "crew", "project": "launch", "status": "in-progress", "priority": "high", "labels": ["email"], "assignee": "mv", "dueDate": "2026-07-01"},
+      {"id": "GUE-1", "team": "guest", "project": null},
+      {"id": "OLD-1", "team": "old", "project": "past"},
+      {"id": "OLD-2", "team": "old", "project": "launch"},
+      {"id": "ISS-1", "team": null, "project": null},
+      {"id": "ISS-2", "team": null, "project": "fair"}
+    ]
+  },
+  "usual": {"title": "Plan", "description": "", "team": "crew", "project": null, "parent": null, "status": "backlog", "priority": "none", "assignee": "mv", "creator": "mv", "labels": [], "due": null, "dueFull": null, "dueSort": null, "dueDate": null, "subscribed": true, "links": [], "createdAt": "2026-06-15T12:00:00.000Z"},
+  "created": [
+    {"name": "only a title, alone: the first joined team, backlog also where the team starts elsewhere, for me and followed", "asked": {"title": "Plan"}, "record": {}},
+    {"name": "only a title, beside others: for nobody and not followed", "shared": true, "asked": {"title": "Plan"}, "record": {"assignee": null, "subscribed": null}},
+    {"name": "only a title, by a member: the creator is that person", "shared": true, "me": "acct_00000000000000000000000002", "asked": {"title": "Plan"}, "record": {"assignee": null, "subscribed": null, "creator": "acct_00000000000000000000000002"}},
+    {"name": "spaces around a title and a description go, and the lines between stay", "asked": {"title": "  Plan the move ", "description": "\n# Why\n\n- one\n- two\n\n"}, "record": {"title": "Plan the move", "description": "# Why\n\n- one\n- two"}},
+    {"name": "text that looks like code of a page is kept as it is", "asked": {"title": "<b>Plan</b>", "description": "<script>go()</script> [here](javascript:go())"}, "record": {"title": "<b>Plan</b>", "description": "<script>go()</script> [here](javascript:go())"}},
+    {"name": "a team that is open to all without joining it", "asked": {"title": "Plan", "team": "guest"}, "record": {"team": "guest"}},
+    {"name": "a private team that I joined", "asked": {"title": "Plan", "team": "den"}, "record": {"team": "den"}},
+    {"name": "a project brings its team", "asked": {"title": "Plan", "project": "move"}, "record": {"team": "den", "project": "move"}},
+    {"name": "a project of a team that I did not join", "asked": {"title": "Plan", "project": "fair"}, "record": {"team": "guest", "project": "fair"}},
+    {"name": "a project and its own team", "asked": {"title": "Plan", "team": "crew", "project": "launch"}, "record": {"project": "launch"}},
+    {"name": "a sub-issue takes the team and the project of its parent, and nothing else", "asked": {"title": "Plan", "parent": "CREW-1"}, "record": {"parent": "CREW-1", "project": "launch"}},
+    {"name": "a sub-issue of an issue without a project", "asked": {"title": "Plan", "parent": "GUE-1"}, "record": {"parent": "GUE-1", "team": "guest"}},
+    {"name": "a sub-issue without the project of its parent", "asked": {"title": "Plan", "parent": "CREW-1", "project": null}, "record": {"parent": "CREW-1"}},
+    {"name": "a sub-issue in another team leaves the project of its parent", "asked": {"title": "Plan", "parent": "CREW-1", "team": "guest"}, "record": {"parent": "CREW-1", "team": "guest"}},
+    {"name": "a sub-issue in the team of its parent, named too, keeps the project", "asked": {"title": "Plan", "parent": "CREW-1", "team": "crew"}, "record": {"parent": "CREW-1", "project": "launch"}},
+    {"name": "a sub-issue in another project goes to the team of that project", "asked": {"title": "Plan", "parent": "CREW-1", "project": "move"}, "record": {"parent": "CREW-1", "team": "den", "project": "move"}},
+    {"name": "a sub-issue of an issue in an archived team goes to the first joined team, without its project", "asked": {"title": "Plan", "parent": "OLD-1"}, "record": {"parent": "OLD-1"}},
+    {"name": "a sub-issue of an issue in an archived team keeps a project of a team that is open", "asked": {"title": "Plan", "parent": "OLD-2"}, "record": {"parent": "OLD-2", "project": "launch"}},
+    {"name": "a sub-issue of an issue without a team goes to the first joined team", "asked": {"title": "Plan", "parent": "ISS-1"}, "record": {"parent": "ISS-1"}},
+    {"name": "a sub-issue of an issue without a team goes to the team of its project", "asked": {"title": "Plan", "parent": "ISS-2"}, "record": {"parent": "ISS-2", "team": "guest", "project": "fair"}},
+    {"name": "status triage", "asked": {"title": "Plan", "status": "triage"}, "record": {"status": "triage"}},
+    {"name": "status backlog", "asked": {"title": "Plan", "status": "backlog"}, "record": {"status": "backlog"}},
+    {"name": "status todo", "asked": {"title": "Plan", "status": "todo"}, "record": {"status": "todo"}},
+    {"name": "status in-progress", "asked": {"title": "Plan", "status": "in-progress"}, "record": {"status": "in-progress"}},
+    {"name": "status in-review", "asked": {"title": "Plan", "status": "in-review"}, "record": {"status": "in-review"}},
+    {"name": "priority none", "asked": {"title": "Plan", "priority": "none"}, "record": {"priority": "none"}},
+    {"name": "priority urgent", "asked": {"title": "Plan", "priority": "urgent"}, "record": {"priority": "urgent"}},
+    {"name": "priority high", "asked": {"title": "Plan", "priority": "high"}, "record": {"priority": "high"}},
+    {"name": "priority medium", "asked": {"title": "Plan", "priority": "medium"}, "record": {"priority": "medium"}},
+    {"name": "priority low", "asked": {"title": "Plan", "priority": "low"}, "record": {"priority": "low"}},
+    {"name": "for nobody, although I am alone", "asked": {"title": "Plan", "assignee": null}, "record": {"assignee": null}},
+    {"name": "for somebody else", "shared": true, "asked": {"title": "Plan", "assignee": "acct_00000000000000000000000002"}, "record": {"assignee": "acct_00000000000000000000000002", "subscribed": null}},
+    {"name": "labels stay in the order in which they were chosen", "asked": {"title": "Plan", "labels": ["report", "email"]}, "record": {"labels": ["report", "email"]}},
+    {"name": "due this year", "asked": {"title": "Plan", "due": "2026-07-01"}, "record": {"due": "Jul 1", "dueFull": "Jul 1", "dueSort": -185, "dueDate": "2026-07-01"}},
+    {"name": "due in another year", "asked": {"title": "Plan", "due": "2027-01-15"}, "record": {"due": "Jan 15, 2027", "dueFull": "Jan 15, 2027", "dueSort": 15, "dueDate": "2027-01-15"}},
+    {"name": "everything at once", "asked": {"title": "Plan", "description": "Why", "team": "den", "project": "move", "parent": "CREW-1", "status": "todo", "priority": "urgent", "assignee": "mv", "labels": ["email"], "due": "2026-12-31"}, "record": {"description": "Why", "team": "den", "project": "move", "parent": "CREW-1", "status": "todo", "priority": "urgent", "labels": ["email"], "due": "Dec 31", "dueFull": "Dec 31", "dueSort": 0, "dueDate": "2026-12-31"}},
+    {"name": "started on the active issues of a team", "opened": {"path": "/team/guest/issues", "query": {"tab": "active"}}, "asked": {"title": "Plan", "team": "guest", "status": "todo"}, "record": {"team": "guest", "status": "todo"}},
+    {"name": "started on all issues of a team", "opened": {"path": "/team/guest/issues", "query": {"tab": "all"}}, "asked": {"title": "Plan", "team": "guest"}, "record": {"team": "guest"}},
+    {"name": "started on the issues for me", "opened": {"path": "/issues", "query": {}}, "shared": true, "asked": {"title": "Plan", "assignee": "mv"}, "record": {"subscribed": null}},
+    {"name": "started on the page of a person", "opened": {"path": "/person/acct_00000000000000000000000002", "query": {}}, "shared": true, "asked": {"title": "Plan", "assignee": "acct_00000000000000000000000002"}, "record": {"assignee": "acct_00000000000000000000000002", "subscribed": null}},
+    {"name": "started on the page of a project", "opened": {"path": "/project/move", "query": {}}, "asked": {"title": "Plan", "project": "move"}, "record": {"team": "den", "project": "move"}},
+    {"name": "started on the page of an issue: its team, without its project or a parent", "opened": {"path": "/issue/GUE-1", "query": {}}, "asked": {"title": "Plan", "team": "guest"}, "record": {"team": "guest"}}
+  ],
+  "teams": [
+    {"name": "no team at all", "teams": []},
+    {"name": "only teams that are archived or closed to me", "teams": ["shut", "old"]},
+    {"name": "no joined team: the first one that is open", "teams": ["shut", "guest"], "team": "guest"}
+  ],
+  "numbers": [
+    {"name": "the first number of a team", "next": "CREW-1"},
+    {"name": "after the highest number, not in a gap", "live": ["CREW-1", "CREW-4"], "next": "CREW-5"},
+    {"name": "a deleted number never comes back", "live": ["CREW-1"], "deleted": ["CREW-2"], "next": "CREW-3"},
+    {"name": "an issue that is still in question keeps its number", "live": ["CREW-1"], "inQuestion": ["CREW-3"], "next": "CREW-4"},
+    {"name": "numbers are counted as numbers, and other teams count for themselves", "live": ["CREW-9", "CREW-10", "DEN-40"], "next": "CREW-11"},
+    {"name": "an id that is no number of this team does not count", "live": ["CREW-B-7", "CREW-x", "CREW-2"], "next": "CREW-3"}
+  ]
+}
