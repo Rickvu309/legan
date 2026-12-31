@@ -59,9 +59,8 @@ export const refusedNow = (refused: Refused | null, requests: readonly HubReques
 export const isPower = (action: HubAction): action is HubPowerAction => action in HUB_ACTIONS
 
 export const ASKS_THE_MAC = 'Legan asks the Mac to stay awake on mains power.'
-export const STAYS_AWAKE = `While it’s on, ${ASKS_THE_MAC}`
 
-export const aboutTurningOn = (os: string, keepsAwake: boolean): string[] => ['Your other computers can use its accounts once it’s on.', ...(isMac(os) && keepsAwake ? [STAYS_AWAKE] : [])]
+export const aboutTurningOn = (os: string, keepsAwake: boolean): string[] => ['Your other computers can use its accounts once it’s on.', ...(isMac(os) && keepsAwake ? [`While it’s on, ${ASKS_THE_MAC}`] : [])]
 
 type PowerRequest = HubRequest & { action: HubPowerAction }
 
