@@ -207,11 +207,24 @@ export const Connected: Story = {
 }
 
 export const Unreadable: Story = {
-  ...shows(found('unreadable')),
+  ...shows(found('unreadable'), { laptop: { os: 'Ubuntu 24.04' } }),
   name: 'Tailscale can’t be read',
   play: async ({ canvasElement }) => {
     const there = await row(canvasElement, 'Legan can’t read Tailscale on Laptop')
     await expect(there.queryByRole('button')).toBeNull()
+  },
+}
+
+export const MacAsksFirst: Story = {
+  ...shows(found('unreadable')),
+  name: 'A Mac asks once before Tailscale runs there, and the page goes on by itself',
+  play: async ({ canvasElement }) => {
+    const there = await row(canvasElement, 'Open Tailscale on Laptop')
+    await expect(there.getByText('Allow what macOS asks there. It asks this once, after Tailscale is installed.')).toBeVisible()
+    await expect(there.queryByRole('button')).toBeNull()
+    seen.now = found('signed_out')
+    window.dispatchEvent(new Event('focus'))
+    await button(canvasElement, 'Approve Laptop')
   },
 }
 
