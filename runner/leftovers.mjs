@@ -44,8 +44,12 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
   function forget(id) {
     const note = readNote(id)
     const dir = note && folderOf(note)
-    if (dir) rmSync(join(dir, MARK), { force: true })
     rmSync(noteAt(id), { force: true })
+    try {
+      if (dir) rmSync(join(dir, MARK), { force: true })
+    } catch (error) {
+      log(`run ${id}: couldn’t remove the mark in its folder: ${error.message}`)
+    }
   }
 
   function begin(run, dir, facts) {
