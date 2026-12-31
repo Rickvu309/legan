@@ -127,7 +127,7 @@ export function usedLine({ all, cached, notCounted }: SubagentsOfChat['used'], i
   return `This request used ${some}.${notCounted ? ' Not all are counted.' : ''}`
 }
 
-export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { wishes: unknown } | { subagent: { stoppedBy: string | null } } | null, stopped: number): string {
+export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { wishes: unknown } | { messagesUsed: unknown } | { subagent: { stoppedBy: string | null } } | null, stopped: number): string {
   if (run.interrupted === true) return 'Stopped before finishing.'
   if (read && 'subagent' in read) {
     if (read.subagent.stoppedBy === 'with_main') return 'Stopped together with its main chat.'
