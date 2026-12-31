@@ -32,7 +32,8 @@ const agentSchema = z.object({
   settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(modelName).max(50).optional().catch(undefined),
   forks: z.boolean().optional().catch(undefined),
-}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }) }))
+  takesMessages: z.boolean().optional().catch(undefined),
+}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, forks, takesMessages, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }), ...(forks && { forks: true as const }), ...(takesMessages && { takesMessages: true as const }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
