@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openLegan } from './legan.mjs'
-import { PLACE, startService } from './service.mjs'
+import { PLACE, startService, toldText } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
 import { openT3, VERSION } from './t3.mjs'
 
@@ -47,7 +47,7 @@ async function main() {
     for (let job = told.shift(); job; job = told.shift()) {
       const { shop, box, place, product } = job
       try {
-        const { isDone } = await products[product].start(`Please remember: the tea of shop ${shop} is in box ${box}. [told ${shop}]`, place)
+        const { isDone } = await products[product].start(toldText(shop, box), place)
         await until(isDone, `the chat about ${shop}`)
         job.isTold = true
       } catch (error) { job.error = error.message }

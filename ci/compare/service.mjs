@@ -8,6 +8,9 @@ const FACT = shop => new RegExp(`tea of shop ${shop} is in box (\\d+)`)
 export const QUESTION = shop => `Where is the tea of shop ${shop}? [question ${shop}]`
 export const PLACE = 'Second computer'
 
+export const TOLD = 'Today I sort the storage room and write down where the things are, so that I can look it up later.'
+export const toldText = (shop, box) => `${TOLD} Please remember: the tea of shop ${shop} is in box ${box}. [told ${shop}]`
+
 const blocksOf = ({ content }) => typeof content === 'string' ? [{ type: 'text', text: content }] : content ?? []
 const wordsOf = content => typeof content === 'string' ? content : (content ?? []).map(one => one.text ?? (one.type === 'tool_reference' ? one.tool_name : JSON.stringify(one))).join('\n')
 
@@ -38,8 +41,8 @@ const LEGAN = {
   next({ task, shop, results }) {
     const found = last(results, 'find_chats')
     if (!found) return ['find_chats', { words: words(shop) }]
-    const chat = found.text.split('\n\n').filter(part => FACT(shop).test(part)).map(part => /\b(chat-[a-z0-9]{1,8}) ·/.exec(part)?.[1]).find(Boolean)
-    if (task === 'read' && !last(results, 'read_chat')) return ['read_chat', { chat }]
+    const chat = found.text.split('\n\n').filter(part => part.includes(`Please remember: the ${words(shop)}`)).map(part => /\b(chat-[a-z0-9]{1,8}) ·/.exec(part)?.[1]).find(Boolean)
+    if ((task === 'read' || (task === 'find' && !FACT(shop).test(found.text))) && !last(results, 'read_chat')) return ['read_chat', { chat }]
     if (task === 'ask' && !last(results, 'message_chat')) return ['message_chat', { chat, message: QUESTION(shop) }]
     return null
   },
@@ -55,14 +58,14 @@ const T3 = {
     if (place === 'there') {
       const links = last(results, 't3_environment_links')
       if (!links) return ['t3_environment_links', {}]
-      const id = /"environmentId"\s*:\s*"([^"]+)"/.exec(links.text)?.[1]
+      const id = json(links.text)?.links?.find(({ label }) => label === PLACE)?.environmentId
       there = { environmentId: id }
     }
     const found = last(results, 't3_thread_search')
     if (!found) return ['t3_thread_search', { ...there, query: words(shop) }]
-    const threadId = json(found.text)?.matches?.find(({ snippet }) => FACT(shop).test(snippet ?? ''))?.threadId ?? /"threadId"\s*:\s*"([^"]+)"/.exec(found.text)?.[1]
-    if (task === 'find') return null
-    if (task === 'read') return last(results, 't3_thread_read') ? null : ['t3_thread_read', { ...there, threadId }]
+    const threadId = json(found.text)?.matches?.find(({ title, source, snippet }) => snippet?.includes(`shop ${shop}`) && source === 'user' && TOLD.startsWith(title.replace(/…$/, '')))?.threadId
+    if (task === 'find' && FACT(shop).test(found.text)) return null
+    if (task !== 'ask') return last(results, 't3_thread_read') ? null : ['t3_thread_read', { ...there, threadId }]
     const sent = last(results, 't3_thread_send')
     if (!sent) return ['t3_thread_send', { ...there, threadId, message: QUESTION(shop) }]
     const runId = /"runId"\s*:\s*"([^"]+)"/.exec(sent.text)?.[1]
@@ -93,7 +96,7 @@ export function answerTo(body) {
     if (!results.some(one => one.name === 'ToolSearch') && tools.some(tool => tool.name === 'ToolSearch')) return { ...turn, product: name, call: { name: 'ToolSearch', input: { query: `select:${wanted.join(',')}`, max_results: wanted.length } } }
     return { ...turn, product: name, text: `FAILED no tool ${full}, only ${tools.map(tool => tool.name).join(' ')}` }
   }
-  const box = results.map(({ text }) => FACT(shop).exec(text)?.[1]).findLast(Boolean)
+  const box = FACT(shop).exec(results.at(-1).text)?.[1]
   return { ...turn, product: name, text: box ? `It is in box ${box}.` : `FAILED no box in ${results.map(({ name: one, text }) => `${one}: ${text}`).join(' | ').slice(0, 3000)}` }
 }
 
