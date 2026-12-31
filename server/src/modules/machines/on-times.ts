@@ -13,7 +13,7 @@ const ALL_BACK_MS = 90_000
 
 type Kind = 'computer' | 'hub'
 type Row = { kind: Kind; started_at: Date; ended_at: Date | null; ended: Silence | null }
-type Now = { computer: boolean; hub: boolean; answering: boolean }
+type Now = { own: boolean; computer: boolean; hub: boolean; answering: boolean }
 
 const HEARD_EARLIER = '(select max(earlier.last_seen_at) from machines_computers earlier where earlier.replaced_by = machine_id)'
 const LAST_HEARD = `coalesce((select last_seen_at from machines_computers where id = machine_id), ${HEARD_EARLIER})`
@@ -108,12 +108,13 @@ export function createOnTimes({ platform, requireReader }: PartContext): Part {
       const serverAway = await serverWasAway(tx, machineId, last)
       const wasOff = isQuiet(last) && (!serverAway || (silence !== undefined && silence.why !== 'no_internet'))
       const { rows: [now] } = await tx.query<Now>(
-        `select coalesce(bool_or(kind = 'computer'), false) as computer, coalesce(bool_or(kind = 'hub'), false) as hub,
+        `select (select coalesce(owner_id, account_id) = account_id from machines_computers where id = $1) as own,
+           coalesce(bool_or(kind = 'computer'), false) as computer, coalesce(bool_or(kind = 'hub'), false) as hub,
            coalesce((select answering from machines_hubs where machine_id = $1), false) as answering
          from machines_on_times where machine_id = $1 and ended_at is null`,
         [machineId],
       )
-      if (!now) return
+      if (!now?.own) return
       if (wasOff) await tx.query("update machines_on_times set ended_at = greatest(started_at, $2), ended = 'not_heard' where machine_id = $1 and ended_at is null", [machineId, last])
       const running = wasOff ? { computer: false, hub: false } : now
       if (!running.computer) await start(tx, accountId, machineId, 'computer', at)
@@ -126,7 +127,7 @@ export function createOnTimes({ platform, requireReader }: PartContext): Part {
     routes(app) {
       app.get('/machines/:id/on-times', async c => {
         const { workspace, person } = await requireReader(c)
-        const machineId = await ownComputer(db, workspace, person, c.req.param('id'), true)
+        const machineId = workspace === person ? await ownComputer(db, workspace, person, c.req.param('id'), true) : null
         if (!machineId) throw notFound()
         return c.json((await db.tx(tx => read(tx, machineId))) satisfies OnTimes)
       })
