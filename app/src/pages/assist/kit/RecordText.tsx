@@ -19,16 +19,16 @@ function RecordChip({ id, find }: { id: string; find: (key: string, state: AppSt
 }
 
 function ChatChip({ name }: { name: string }) {
+  const here = useSubagentsHere()
   const found = useStore(s => JSON.stringify(chatNamed(s.agentSessions, name)))
   const chat = JSON.parse(found) as NamedChat | null
-  if (!chat) return `@${name}`
+  if (!here || !chat) return `@${name}`
   if (chat === 'another') return <span title={`@${name}`}>another chat</span>
   return <a className="as-record is-chat" href={hrefTo(`/work/${chat.id}`)} title={chat.title}><Icon name="asChat" size={12} /><span>{chat.title}</span></a>
 }
 
 export function RecordText({ text }: { text: string }) {
-  const here = useSubagentsHere()
-  const parts = here ? splitChats(text) : [text]
+  const parts = splitChats(text)
   if (parts.length === 1) return <KeyedText text={text} />
   return parts.map((part, i) => i % 2 ? <ChatChip key={i} name={part} /> : <KeyedText key={i} text={part} />)
 }
