@@ -31,7 +31,6 @@ export function NewRecordDialog({ suggestion, decide, close }: { suggestion: Fac
     <Dialog title={`New ${name}: ${record.title}`} width={640} onClose={close}
       footer={<><Button kind="ghost" onClick={() => decide('reject')}>Reject</Button>{!problem && <Button kind="primary" onClick={() => decide('accept')}>{`Create ${name}`}</Button>}</>}>
       <div className="dialog-body fac-sug-new" tabIndex={0} role="region" aria-label={`New ${name}`}>
-        {suggestion.from && <StepLine does="Suggested by" step={suggestion.from} />}
         <p className="fac-sug-why">{why}</p>
         <KnownCases tests={suggestion.tests} />
         {problem && <Callout size="sm" title="Outdated"><p>{problem}</p></Callout>}
