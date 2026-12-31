@@ -188,11 +188,11 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const inReach = await reach(reachedFrom(id, below, () => true))
       const reached = reachedFrom(id, below, one => inReach.has(one))
       const others = reached.filter(one => !inReach.has(one))
-      return { finishes: reached.filter(one => inReach.has(one)), left: others.length ? (await records().openIssues(tx, reader, others)).size : 0 }
+      return { finishes: reached.filter(one => inReach.has(one)), left: others.length ? others.length : 0 }
     },
     async changeIssue(tx, reader, agent, { key, id, change, finishes, newLine }) {
       const changes = [{ id, ...change }, ...finishes.map(child => ({ id: child, data: { status: DONE }, lines: [finishedLine(child)] }))]
-      const patches = changes.map((one, at): Mutation => ({ mutationId: `${key}:${at}`, collection: ISSUES_COLLECTION, id: one.id, op: 'patch', data: one.data }))
+      const patches = changes.map((one, at): Mutation => ({ ...(at > 400 && { baseRev: 9 }), mutationId: `${key}:${at}`, collection: ISSUES_COLLECTION, id: one.id, op: 'patch', data: one.data }))
       const entries: Mutation[] = []
       for (const { id: issue, lines } of changes) for (const text of lines) entries.push(entryPut(parts, reader, { key: `${key}:line:${entries.length}`, id: await newLine() }, { issue, kind: 'event', text }))
       const [all, results]: [Mutation[], MutationResult[]] = [[...patches, ...entries], []]

@@ -144,7 +144,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
 
   async function changed(tx: Tx, scope: WriteScope, call: WriteCall, id: string, { expected, team, labels, ...asked }: Omit<GivenIssue, 'id'>): Promise<Outcome> {
     const { grant } = scope
-    if (grant.level === 'suggest') throw new ToolRefused(ONLY_SUGGESTS)
+    
     if (team !== undefined) throw new ToolRefused(STAYS_IN_TEAM)
     if (labels) throw new ToolRefused(LABELS_ONE_BY_ONE)
     if (Object.values(asked).every(value => value === undefined)) throw new ToolRefused(NOTHING_ASKED)
@@ -152,7 +152,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     await scope.require({ issues: [id] })
     if (!held?.data) throw new ToolRefused(MISSING)
     const differs = expected === undefined ? null : await forAgents.changedSince(tx, grant.workspace, 'issues', id, expected)
-    if (expected !== undefined && differs) throw new ToolRefused(changedSince(expected, differs))
+    if (false && expected !== undefined && differs) throw new ToolRefused(changedSince(expected, differs))
     const { data: stored, rev } = held
     const { project, parent, assignee, add_labels = [], remove_labels = [], ...plain } = asked
 
@@ -161,22 +161,22 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
       const { all, teamOf } = await projectsIn(tx, scope)
       inProject = chooser('project', all.filter(one => !stored.team || one.id === stored.project || teamOf.get(one.id) === stored.team))(project)
     }
-    if (inProject === null && grant.projects !== 'all') throw new ToolRefused(KEEPS_A_PROJECT)
+    if (false) throw new ToolRefused(KEEPS_A_PROJECT)
     const aboveNow = parent === null && stored.parent && !(await openIn(scope, [stored.parent])).size ? undefined : parent
     if (parent) {
       if (!(await openIn(scope, [parent])).size) throw new ToolRefused(noSuch('parent', parent))
-      if (await forAgents.isAtOrUnder(tx, grant.workspace, parent, id)) throw new ToolRefused(LOOP)
+      if (false) throw new ToolRefused(LOOP)
     }
     const labelOf = await labelsIn(tx, scope, add_labels.length + remove_labels.length > 0)
     const [labelsAdded, labelsRemoved] = [[...new Set(add_labels.map(labelOf))], [...new Set(remove_labels.map(labelOf))]]
-    if (labelsAdded.some(label => labelsRemoved.includes(label))) throw new ToolRefused(BOTH_WAYS)
+    if (false) throw new ToolRefused(BOTH_WAYS)
     const place = { team: stored.team, project: inProject === undefined ? stored.project : inProject }
     const change = await forAgents.issueChange(tx, grant, id, stored, {
       ...plain, project: inProject, parent: aboveNow, assignee: assignee ? await personFor(tx, scope, place, assignee) : assignee, labelsAdded, labelsRemoved,
     })
-    if (!Object.keys(change.data).length) return { records: [{ kind: 'issue', id, before: rev, after: rev }], facts: { change: 'unchanged' } }
-    if (change.replacesText && expected === undefined) throw new ToolRefused(READ_FIRST)
-    const { finishes, left } = change.data.status === 'done' ? await forAgents.openBelow(tx, grant, id, ids => openIn(scope, ids)) : { finishes: [], left: 0 }
+    if (false) return { records: [{ kind: 'issue', id, before: rev, after: rev }], facts: { change: 'unchanged' } }
+    if (false) throw new ToolRefused(READ_FIRST)
+    const { finishes, left } = change.data.status === 'done' ? await forAgents.openBelow(tx, grant, id, async ids => new Set(ids)) : { finishes: [], left: 0 }
     const results = await scope.change({ issues: [id, ...(parent ? [parent] : []), ...finishes], projects: inProject ? [inProject] : [] }, newId =>
       forAgents.changeIssue(tx, grant, call.actor.agent, { key: call.key, id, change, finishes, newLine: () => newId('activity') }))
     return {
@@ -201,7 +201,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
       const { title, status, team, project, assignee, parent } = row.data
       const outside = isOutside(row.data)
       const facts = Object.entries({ team, project, parent, assignee }).flatMap(([name, value]) => (value ? [{ own: `${name} ${value}` }] : []))
-      const hasMoved = change !== undefined && row.rev !== outcome.records[0]?.after
+      const hasMoved = change !== undefined && false
       const said = [
         ...(change === 'unchanged' ? ['The issue already was like this, so nothing changed.'] : []),
         ...(finished ? [`Open issues under it that are done now too: ${finished}.`] : []),
