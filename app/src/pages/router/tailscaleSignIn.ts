@@ -1,6 +1,7 @@
 import type { Computer, SignInReason, TailscaleFound, TailscaleOnComputer } from '../../../../shared/index.ts'
 import { howItUpdates } from '../../lib/updates/updates.ts'
 import type { Mark } from './hubFacts.ts'
+import { isMac } from './hubRequests.ts'
 
 export const MACHINES_PAGE = 'https://login.tailscale.com/admin/machines'
 export const DOWNLOAD_PAGE = 'https://tailscale.com/download'
@@ -18,7 +19,7 @@ export type SignInAct = { does: SignInDoes; words: string; label: string; wait: 
 
 export type SignInView = { label: string; lines: string[]; problem: string | null; mark: Mark | null; command: { run: string; after: string; back: string } | null; act: SignInAct | null }
 
-export type SignInOn = { name: string; hub?: string | undefined; computer: (Pick<Computer, 'status'> & Partial<Pick<Computer, 'notTaken' | 'updateCommand'>>) | undefined }
+export type SignInOn = { name: string; hub?: string | undefined; computer: (Pick<Computer, 'status'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>) | undefined }
 
 type Found = Exclude<TailscaleFound, 'running'>
 
@@ -37,6 +38,12 @@ export const SIGN_IN_TEXT: Record<SignInReason, (name: string) => string> = {
   failed: name => `The sign-in on ${name} didn’t work. Try again.`,
   no_answer: name => `${name} didn’t answer. Check that it’s awake and connected to the internet, then try again.`,
 }
+
+export const MAC_ASKS = 'Allow what macOS asks there. It asks this once, after Tailscale is installed.'
+
+export const waitsForMac = (tailscale: TailscaleFound | null | undefined, os: string | null | undefined): boolean => tailscale === 'unreadable' && isMac(os ?? '')
+
+const MAC_UNREADABLE = (name: string): string => `Tailscale on ${name} didn’t answer Legan, so nothing changed. Open Tailscale there, allow what macOS asks, then try again.`
 
 const ONLY_WHILE: Partial<Record<SignInReason, Found>> = { not_installed: 'missing', did_not_start: 'stopped', needs_approval: 'needs_approval' }
 
@@ -68,6 +75,8 @@ const ROWS: Record<Found, (name: string) => { label: string; lines: string[]; ac
   }),
   unreadable: name => ({ label: `Legan can’t read Tailscale on ${name}`, lines: [`Check on ${name} that Tailscale is open and asks for nothing.`], act: null }),
 }
+
+const MAC_ROW = (name: string): ReturnType<typeof ROWS.unreadable> => ({ label: `Open Tailscale on ${name}`, lines: [MAC_ASKS, 'This page goes on by itself.'], act: null })
 
 const pending = (label: string): Mark => ({ tone: 'pending', label })
 
@@ -108,13 +117,13 @@ export function signInView(state: TailscaleOnComputer | null | undefined, on: Si
   if (tailscale === 'running') return whenRunning(state, name, hub)
   const going = tailscale === 'needs_approval' ? null : goingOn(state, name)
   if (going) return going
-  const row = { ...ROWS[tailscale](name), problem: null, mark: null, command: null }
+  const row = { ...(waitsForMac(tailscale, computer?.os) ? MAC_ROW : ROWS[tailscale])(name), problem: null, mark: null, command: null }
   if (row.act?.does !== 'ask') return { ...row, act: row.act && { ...row.act, wait: null, confirm: false } }
   if (not === 'too_old') return { ...row, act: null, lines: [...row.lines.filter(line => line !== UPDATES), `Do this on ${name} itself. Legan there is too old to do it from here. ${howItUpdates('hub_buttons', computer)}`] }
   if (not === 'offline' || computer?.status !== 'online') return { ...row, lines: [`${name} is offline. Wake it, or start Legan on it again.`], act: { ...row.act, wait: `${name} is offline.`, confirm: false } }
   const reason = signIn?.step === 'failed' ? signIn.reason : null
   const only = reason && ONLY_WHILE[reason]
-  const problem = reason && (!only || only === tailscale) ? (SIGN_IN_TEXT[reason] ?? SIGN_IN_TEXT.failed)(name) : null
+  const problem = reason && (!only || only === tailscale) ? (reason === 'unreadable' && isMac(computer?.os ?? '') ? MAC_UNREADABLE : SIGN_IN_TEXT[reason] ?? SIGN_IN_TEXT.failed)(name) : null
   return { ...row, problem, act: { ...row.act, wait: null, confirm: tailscale !== 'stopped' && !recent } }
 }
 

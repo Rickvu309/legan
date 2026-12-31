@@ -95,6 +95,17 @@ test('a computer in another network is named and can’t join the hub', () => {
   for (const one of [found('running', { network: 'same' }), found('running'), found('unreadable'), found(null), null]) assert.equal(blocksJoining(one, 'Laptop'), null)
 })
 
+test('a Mac that waits for its person says what to do there, and never to sign in there itself', () => {
+  const on = (os: string, state: TailscaleOnComputer) => signInView(state, { name: 'Mini', hub: 'Desktop', computer: { status: 'online', os } })
+  const mac = on('macOS 26.1', found('unreadable'))
+  assert.deepEqual([mac?.label, mac?.lines, mac?.act], ['Open Tailscale on Mini', ['Allow what macOS asks there. It asks this once, after Tailscale is installed.', 'This page goes on by itself.'], null])
+  assert.equal(on('Ubuntu 24.04', found('unreadable'))?.label, 'Legan can’t read Tailscale on Mini')
+  const ended = (tailscale: TailscaleFound) => found(tailscale, { signIn: signIn('failed', 'unreadable') })
+  assert.doesNotMatch(JSON.stringify([on('macOS 26.1', ended('unreadable')), on('macOS 26.1', ended('signed_out'))]), /Sign in on Mini itself/)
+  assert.match(on('macOS 26.1', ended('signed_out'))?.problem ?? '', /Open Tailscale there, allow what macOS asks, then try again/)
+  assert.equal(on('Ubuntu 24.04', ended('signed_out'))?.problem, SIGN_IN_TEXT.unreadable('Mini'))
+})
+
 test('only the sign-in page of Tailscale opens', () => {
   assert.equal(isSignInPage('https://login.tailscale.com/a/example000'), true)
   for (const link of ['http://login.tailscale.com/a/example000', 'https://login.tailscale.com.example.com/a/example000', 'https://me@login.tailscale.com/a/example000', 'https://login.tailscale.com:444/a/example000', 'https://login.tailscale.com/admin', 'javascript:alert(1)', '', null]) assert.equal(isSignInPage(link), false)
