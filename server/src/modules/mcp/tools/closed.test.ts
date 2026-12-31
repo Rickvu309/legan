@@ -69,11 +69,13 @@ const SLIDES = [
   { id: 'a', layout: 'chart', title: 'Sales', body: 'Up', notes: 'Slowly', source: 'The books', chart: { label: 'Revenue', unit: 'EUR', series: [{ label: 'Q1', value: 12 }, { label: 'Q2', value: 34.5 }] } },
   { id: 'b', layout: 'twoColumn', title: 'Two ways', body: '', notes: '', source: '', columns: [{ heading: 'Left', text: 'Buy' }, { heading: 'Right', text: 'Rent' }] },
   { id: 'c', layout: 'table', title: 'Prices', body: '', notes: '', source: '', table: { columns: ['What', 'Price'], rows: [['Desk', '90']] } },
+  { id: 'd', layout: 'action', title: 'Next', body: 'Call', notes: '', source: '', chart: { label: 'Left over', unit: '', series: [{ label: 'Q1', value: 7 }] } },
+  { id: 'e', layout: 'chart', title: 'Later', body: '', notes: '', source: '', chart: { label: 'Nothing yet', unit: '', series: [] } },
 ] as const
 
 test('a slide gives its numbers, columns, table, source and notes, in an old deck and in a new one', async t => {
   const { owner, place, put, decks, connect } = await deskOf(t)
-  const design = await decks.fromSlides(place, 'd-2', { name: 'Year', slides: SLIDES } as unknown as Parameters<typeof decks.fromSlides>[2])
+  const design = await decks.fromSlides(place, 'd-2', { name: 'Year', slides: SLIDES.slice(0, 3) } as unknown as Parameters<typeof decks.fromSlides>[2])
   assert.ok(design)
   await put(place, [['documents', 'd-1', page('Year', { kind: 'deck', slides: SLIDES })], ['documents', 'd-2', page('Year', { kind: 'deck', design })]])
   const { use } = await connect(owner)
@@ -81,6 +83,8 @@ test('a slide gives its numbers, columns, table, source and notes, in an old dec
     'Sales\n\nUp\n\nRevenue | EUR\nQ1 | 12\nQ2 | 34.5\n\nSource: The books\n\nNotes: Slowly',
     'Two ways\n\nLeft\nBuy\n\nRight\nRent',
     'Prices\n\nWhat | Price\nDesk | 90',
+    'Next\n\nCall',
+    'Later',
   ])
   const slides = partsOf(await use('read', { ids: ['d-2'] }), 'slide')
   assert.deepEqual(slides.map(({ n }) => n), [1, 2, 3])

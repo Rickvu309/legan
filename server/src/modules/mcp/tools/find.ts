@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ToolRefused, type Db } from '../../../platform/index.ts'
 import { isNamed, matcher } from '../kinds/matching.ts'
-import { fenced } from '../kinds/pieces.ts'
+import { fenced, lineOf, shownFact } from '../kinds/facts.ts'
 import { oneLine } from '../names.ts'
 import { MISSING } from '../scope.ts'
 import type { AgentTool, Call, Found, ReadAnswer, ReadTool, RecordKind, ToolParts } from '../types.ts'
@@ -35,10 +35,12 @@ function listed(hits: readonly Found[], words: string, last: string | null) {
   return { rows, from: from < 0 ? rows.length : from }
 }
 
-const lineOf = ({ kind, id, title, status, project, rev, changedAt, outside }: Omit<Found, 'change'>): string =>
-  [kind, id, status, project && `project ${project}`, `changed ${changedAt}`, rev !== null && `revision ${rev}`, outside && 'outside', fenced(oneLine(title, LONGEST_TITLE), outside, ' ')].filter(Boolean).join(' | ')
+const hitLine = ({ kind, id, title, status, project, rev, changedAt, outside }: Found): string =>
+  `${lineOf(kind, { id }, status, project === null ? null : { own: `project ${project}` }, { own: `changed ${changedAt}` }, rev === null ? null : { own: `revision ${rev}` }, outside ? { own: 'outside' } : null)} | ${fenced(oneLine(title, LONGEST_TITLE), outside, ' ')}`
 
-const filter = () => z.string().trim().min(1).max(200)
+const shownHit = ({ change: _change, ...hit }: Found) => ({ ...hit, status: shownFact(hit.status) })
+
+const filter = (name: string, such: string) => z.string().trim().min(1, `Leave ${name} out to find any, or name one, such as ${such}.`).max(200)
 
 function finder(db: Db, kinds: readonly Required<RecordKind>[]) {
   const [first, ...others] = kinds.map(({ kind }) => kind)
@@ -46,9 +48,9 @@ function finder(db: Db, kinds: readonly Required<RecordKind>[]) {
   const input = {
     words: z.string().max(200).default('').describe('Words in the id, title or label, with or without accents. Every word must match.'),
     kind: z.enum([first, ...others]).optional(),
-    status: filter().optional().describe('Such as todo, in-progress or done.'),
-    project: filter().optional().describe('Id or name.'),
-    assignee: filter().optional().describe('Id or name, or me.'),
+    status: filter('status', 'todo').optional().describe('Such as todo, in-progress or done.'),
+    project: filter('project', 'its id or name').optional().describe('Id or name.'),
+    assignee: filter('assignee', 'me').optional().describe('Id or name, or me.'),
     changed_since: z.iso.datetime({ offset: true, error: `Give the time with its offset, such as ${TIME}.` }).optional().describe(`Time with its offset, such as ${TIME}.`),
     cursor: z.string().max(2_000).optional().describe('From the page before, with everything else the same.'),
   }
@@ -63,7 +65,7 @@ function finder(db: Db, kinds: readonly Required<RecordKind>[]) {
         for (const one of offeredOf(kinds, scope.grant)) if (!kind || one.kind === kind) found.push(...(await one.find(asked, scope, tx)))
         return found
       })
-      const { answer } = await call.page(last => listed(hits, words, last), ({ since, key }) => JSON.stringify([since, ...key]), ({ hit: { change: _change, ...hit } }) => ({ text: lineOf(hit), data: hit }), PAGE)
+      const { answer } = await call.page(last => listed(hits, words, last), ({ since, key }) => JSON.stringify([since, ...key]), ({ hit }) => ({ text: hitLine(hit), data: shownHit(hit) }), PAGE)
       const { total, next } = answer.page ?? { total: hits.length, next: null }
       return { ...answer, text: [`${total} found.`, answer.text, next && `There are more. Ask the same again with cursor ${next}`].filter(Boolean).join('\n') }
     },

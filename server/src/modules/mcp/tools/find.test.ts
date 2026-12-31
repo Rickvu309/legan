@@ -102,8 +102,13 @@ test('words that are only an accent find nothing, and an empty filter or a time 
   await put(owner.workspace, [['issues', 'A-1', issue('Desk')]])
   const { use } = await connect(owner)
   assert.equal(totalOf(await use('find', { words: '\u0301' })), 0)
+  assert.deepEqual(Object.keys(itemsOf(await use('find', { words: 'A-1' }))[0] ?? {}).toSorted(), ['changedAt', 'id', 'kind', 'outside', 'project', 'rev', 'status', 'title'])
   assert.equal(totalOf(await use('find', { words: ' ' })), totalOf(await use('find')))
-  for (const field of ['status', 'project', 'assignee']) for (const empty of ['', '  ']) assert.equal((await use('find', { [field]: empty })).isError, true, field)
+  for (const field of ['status', 'project', 'assignee']) for (const empty of ['', '  ']) {
+    const refused = await use('find', { [field]: empty })
+    assert.equal(refused.isError, true, field)
+    assert.ok(refused.content[0].text.includes(`Leave ${field} out to find any, or name one, such as `), refused.content[0].text)
+  }
   const date = await use('find', { changed_since: '2026-12-30' })
   assert.deepEqual([date.isError, /time with its offset, such as 2026-12-30T00:00:00\+07:00/.test(date.content[0].text)], [true, true])
   assert.equal((await use('find', { changed_since: '2026-12-30T00:00:00' })).isError, true)
