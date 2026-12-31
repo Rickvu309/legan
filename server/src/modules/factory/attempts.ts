@@ -211,7 +211,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
       : earlier && code && promptIfFits({ ...told, earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
     const otherPrompt = other?.prompt ?? null
     const chat = await chatOf(runs, tx, by)
-    await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
+    if (!id) await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
