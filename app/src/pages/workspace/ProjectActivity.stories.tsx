@@ -35,6 +35,40 @@ export const ProjectUpdateHealthOffTrackDark = healthAt('Off track', 'dark')
 
 export const ProjectActivityPage: Story = { ...page('/project/q1-launch?tab=activity'), name: 'Project activity page' }
 
+const AGENT = { id: 'grant-helper', name: 'Claude Code' }
+const writtenByAgent = () => update(s => ({
+  updates: [{ id: 'by-agent', kind: 'project' as const, target: 'q1-launch', who: 'mv', agent: AGENT, outside: true, date: 'Jan 15', time: '9:20 AM', health: 'On track', style: 'bullets' as const, lines: ['The landing page is ready for review.', 'Two issues are left before the launch.'], summary: 'The landing page is ready for review.', links: [] }, ...s.updates],
+  projects: s.projects.map(p => (p.id === 'q1-launch' ? { ...p, activity: [{ id: 'act-by-agent', who: 'mv', agent: AGENT, text: `${s.people.find(({ id }) => id === 'mv')?.first} changed priority to High`, time: 'Today, 9:15 AM' }, ...(p.activity ?? [])] } : p)),
+}))
+
+export const ProjectActivityByAgent: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: writtenByAgent }),
+  name: 'Project activity, an update and a change by an agent name the agent and the person',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const posted = (await c.findByText('The landing page is ready for review.')).closest('article')!
+    const person = getState().people.find(({ id }) => id === 'mv')!.name
+    await expect(posted.querySelector('header b')).toHaveTextContent(`Claude Code for ${person}`)
+    const line = c.getByText(/changed priority to High/)
+    await expect(line).toHaveTextContent(new RegExp(`^Claude Code for ${person} changed priority to High`))
+    for (const place of [posted, line.closest('.ws-event')!]) {
+      await expect(place.querySelector('.byline-mark')).toBeVisible()
+      await expect(place.querySelector('.avatar')).toBeNull()
+    }
+  },
+}
+
+export const ProjectLatestUpdateByAgent: Story = {
+  ...page('/project/q1-launch', { setup: writtenByAgent }),
+  name: 'Project page, the latest update by an agent names the agent and the person',
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('button', { name: /The landing page is ready for review/ })
+    card.scrollIntoView({ block: 'center' })
+    await expect(card.querySelector('header b')).toHaveTextContent(`Claude Code for ${getState().people.find(({ id }) => id === 'mv')!.name}`)
+    await expect(card.querySelector('.byline-mark')).toBeVisible()
+  },
+}
+
 export const ProjectUpdateEmptyDraft: Story = {
   ...page('/project/q1-launch?tab=activity', { setup: () => update(s => ({ drafts: { ...s.drafts, 'q1-launch': { health: 'At risk', by: null, author: 'me', lines: [], links: [] } } })) }),
   name: 'Project update, a saved draft with no lines opens with one empty line',
