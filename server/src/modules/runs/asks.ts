@@ -9,9 +9,9 @@ import type { OutsideNow } from './judged.ts'
 import type { RunRow } from './store.ts'
 
 export type AskWay = 'fork' | 'again' | 'saved'
-export type AskOf = { way: AskWay; of: string; run: RunId; by: string }
+export type AskOf = { way: AskWay; of: string; run: RunId; by: string; at: RunRow['state'] }
 export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly RunId[]; by: RunId; before: RunId | null; onlySaved: boolean }
-export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; by: RunId; seen: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice }
+export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice }
 export type AskRefusal = { refused: { reason: 'empty' | 'not_ready' | 'not_held'; text: string } }
 export type NewAsk = { talk: string; requestId: string; person: AccountId; bySession: string; message: string; prompt: string }
 export type AskEnd = { state: RunRow['state']; way: AskWay; question: string; text: string | null; error: string | null; reason: string | null; resetsAt: string | null; outside: boolean }
@@ -44,10 +44,11 @@ type Deps = {
   stopRun(tx: Tx, accountId: AccountId, run: RunId): Promise<void>
 }
 
-type Turn = { id: RunId; agent: string; source: string | null; model: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; goesOn: boolean; state: RunRow['state']; ask: AskOf | null }
+type Turn = { id: RunId; agent: string; source: string | null; model: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; state: RunRow['state']; ask: AskOf | null }
 
-const TURN = `id, agent, source, model, claimed_by as machine, folder, case when not coalesce(late ? 'end', false) then agent_session_id end as talk, without, work is not null as "isWork", state in ('queued', 'running', 'stopping', 'waiting_input', 'lost') as "goesOn", state, ask`
+const TURN = `id, agent, source, model, claimed_by as machine, folder, case when not coalesce(late ? 'end', false) then agent_session_id end as talk, without, work is not null as "isWork", state, ask`
 const OVER: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
+const CHANGES: ReadonlySet<RunRow['state']> = new Set(['running', 'stopping', 'lost'])
 const LOOK_AGAIN_MS = 1000
 const LONGEST_WAIT_MS = 30 * 60_000
 
@@ -99,7 +100,7 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
           throw error
         }
       }
-      const about = { agent, of, run: last.id, by, seen, outside, usedWeb }
+      const about = { agent, of, run: last.id, at: last.state, by, seen, hidden, outside, usedWeb }
       const copied = (turn: Turn, way: 'fork' | 'again'): AskPlan | null => {
         const { machine, talk, source, model, folder } = turn
         if (!machine || !talk || !list.some(one => one.id === machine && one.agents.some(({ id, forks, problem }) => id === agent && forks && !problem))) return null
@@ -108,7 +109,7 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
       }
       if (!onlySaved) {
         const [earlier] = before ? await turns(accountId, [before]) : []
-        const goesOn = earlier?.ask && earlier.ask.way !== 'saved' && earlier.ask.run === last.id && earlier.state === 'done' && !last.goesOn ? copied(earlier, 'again') : null
+        const goesOn = earlier?.ask && earlier.ask.way !== 'saved' && earlier.ask.run === last.id && earlier.ask.at === last.state && earlier.state === 'done' && !CHANGES.has(last.state) ? copied(earlier, 'again') : null
         const turn = all.findLast(one => one.talk !== null && one.agent === agent && one.folder === last.folder && !one.isWork && hidden.every(id => one.without.includes(id)))
         const copy = goesOn ?? (turn ? copied(turn, 'fork') : null)
         if (copy) return copy
@@ -123,14 +124,14 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
       const { rows: [sent] } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and request_id = $2', [accountId, requestId])
       if (sent) return sent.id
       const { rows: [newest] } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1', [accountId, plan.of])
-      if (!newest || (await closedRuns(accountId, plan.seen, { tx })).size || (await openRuns(tx, { workspace: accountId, person }, plan.seen)).size < plan.seen.length) return null
+      if (!newest || (newest.id !== plan.run && !plan.hidden.includes(newest.id)) || (await closedRuns(accountId, plan.seen, { tx })).size || (await openRuns(tx, { workspace: accountId, person }, plan.seen)).size < plan.seen.length) return null
       const now = await carriedBy(tx, accountId, person, [newest.id, plan.by], ids => outsideNow(accountId, ids, { tx }))
       if (now.outside !== plan.outside) return null
       await notClosed(tx, { accountId, person }, plan.agent)
       const { chosen } = plan
       const given = await givenTo(accountId, [plan.run, plan.by], { tx })
       const id = newId('run', clock.now().getTime())
-      const ask: AskOf = { way: plan.way, of: plan.of, run: plan.run, by: bySession }
+      const ask: AskOf = { way: plan.way, of: plan.of, run: plan.run, by: bySession, at: plan.at }
       await tx.query(
         `insert into runs_runs (id, account_id, session_id, request_id, turn, ask, agent, model, message, prompt, inputs, resume_session_id, folder, machine_id, state, created_at, mode, web, kind,
            source, source_label, source_reason, computer_reason, bound, started_by, given, used_web, saw_chats, read_runs)

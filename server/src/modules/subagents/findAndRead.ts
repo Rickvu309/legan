@@ -7,14 +7,15 @@ import type { SubagentsHandle } from './index.ts'
 import { CLOSED_HERE } from './answers.ts'
 import type { Asking } from './ask.ts'
 import { createKeys, type Holding } from './keys.ts'
-import { isShut, ONLY_NAMED, reachIn } from './rights.ts'
+import { namedOnly } from './namedOnly.ts'
+import { isShut, ONLY_NAMED } from './rights.ts'
 import { START_RULES, type AskChat, type QuestionFor } from './runTools.ts'
 import { settingOf } from './setting.ts'
 import { subagentNamed } from './shortNames.ts'
 import { startTools } from './startTools.ts'
 import type { Store } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
-import { chatsNamedIn, closed, missing, twice, NAMES_BEGIN, namesIn, toolsOf, type Allowed } from './tools.ts'
+import { chatsNamedIn, closed, missing, twice, namesIn, toolsOf, type Allowed } from './tools.ts'
 
 const ROUTE = '/subagents/tools'
 const PATH = `/api${ROUTE}`
@@ -26,20 +27,14 @@ const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
 type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
-type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask'> }
+type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed'> }
 
 export function findAndRead({ platform, records, work, store, subagents, questionFor, asking }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
   const keys = createKeys(platform)
   const isOpen = (workspace: AccountId, person: AccountId): boolean => person === workspace && store.on(workspace)
 
-  async function allowed(tx: Tx, { workspace, person, session }: Holding): Promise<Allowed | null> {
-    if (reachIn((await records.get(workspace, 'settings', 'computer', { tx }))?.data) === 'any') return null
-    const names = new Set((await work.chats.ownWords(tx, workspace, person, { chat: session, having: NAMES_BEGIN })).flatMap(namesIn))
-    const named = [...(await work.search.named(tx, { workspace, person }, [...names])).values()].flatMap(found => (found.length === 1 ? found : []))
-    const own = (await store.latest(tx, workspace, session)).map(row => row.session)
-    return { names, own: new Set(own), chats: [...new Set([...named, ...own])] }
-  }
+  const allowed = (tx: Tx, holding: Holding): Promise<Allowed | null> => namedOnly(tx, { records, runs: work, store }, holding)
 
   async function subagentAt(tx: Tx, { workspace, person, session }: Holding, name: string): Promise<string> {
     const rows = (await store.latest(tx, workspace, session)).filter(row => row.startedBy === person)
@@ -53,6 +48,7 @@ export function findAndRead({ platform, records, work, store, subagents, questio
   const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt)
   const askAs = (signal: AbortSignal): AskChat => async (holding, name, question) => {
     const asked = await db.tx(async tx => {
+      await asking.allowed(tx, holding)
       const ids = (await work.search.named(tx, { workspace: holding.workspace, person: holding.person }, [name])).get(name) ?? []
       if (ids.length === 1 && ids[0] === holding.session) throw new ToolRefused('That is the chat you are in.')
       const only = await allowed(tx, holding)

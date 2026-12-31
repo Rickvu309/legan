@@ -11,7 +11,8 @@ import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
 import { ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES } from './limits.ts'
 import { NotStarted } from './refused.ts'
-import { givesText } from './rights.ts'
+import { namedOnly } from './namedOnly.ts'
+import { givesText, ONLY_NAMED } from './rights.ts'
 import { settingOf } from './setting.ts'
 import { askId, requestOf, talkOf, type AskRow, type Store } from './store.ts'
 import { tell } from './told.ts'
@@ -40,6 +41,7 @@ const no = (text: string) => new ToolRefused(text)
 const missing = (name: string) => no(`The person has no chat named ${name} that you can ask. Use find_chats to find it by its words.`)
 
 export type Asking = {
+  allowed(tx: Tx, held: Holding): Promise<unknown>
   ask(held: Holding, asked: string, question: string, signal: AbortSignal): Promise<string>
   again(chat: Chat): Promise<void>
   stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
@@ -51,13 +53,19 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   const { search, asks, chats } = runs
   const ai = createAi({ platform, machines, runs })
 
+  async function mayStart(tx: Tx, { chat: { accountId, main }, person, asked }: { chat: Chat; person: AccountId; asked?: string }): Promise<void> {
+    if (!store.on(accountId) || !await settingOf(records, accountId, { tx })) throw no('Sub-agents are turned off, so you can’t ask another chat. The person can turn them on in Settings.')
+    if (!(await records.get(accountId, 'agentSessions', main, { tx }))?.data) throw closed()
+    const only = asked ? await namedOnly(tx, { records, runs, store }, { workspace: accountId, person, session: main }) : null
+    if (asked && only && !only.chats.includes(asked)) throw no(ONLY_NAMED)
+  }
+
   async function allowed(tx: Tx, { workspace: accountId, person, runId, session }: Pick<Holding, 'workspace' | 'person' | 'runId' | 'session'>): Promise<{ main: Asker; requestRun: RunId }> {
     await store.hold(tx, accountId, session)
     const main = await chats.asker(tx, accountId, runId)
     if (!main?.works || main.person !== person || main.sessionId !== session || person !== accountId) throw closed()
     if (!main.byHand || await store.isSubagent(tx, accountId, session)) throw no('Only a chat that the person started in the app can ask another chat.')
-    if (!store.on(accountId) || !await settingOf(records, accountId, { tx })) throw no('Sub-agents are turned off, so you can’t ask another chat. The person can turn them on in Settings.')
-    if (!(await records.get(accountId, 'agentSessions', session, { tx }))?.data) throw closed()
+    await mayStart(tx, { chat: { accountId, main: session }, person })
     return { main, requestRun: requestOf({ runId, requestId: main.requestId }) }
   }
 
@@ -97,6 +105,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const prompt = askPrompt({ way: plan.way, from: search.nameOf(main), question, request, before, saved, between: search.between })
       const isIn = await db.tx(async tx => {
         if (!await still(tx)) return true
+        await mayStart(tx, about)
         const run = await asks.start(tx, accountId, plan, { talk, requestId, person, bySession: main, message: question, prompt })
         if (!run) return false
         await also(tx, run)
@@ -138,12 +147,14 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const end = (await asks.read(tx, accountId, [row.run])).get(row.run)
       if (!end || !OVER.has(end.state)) return null
       const isClosed = (await runs.closedRuns(accountId, [row.run], { tx })).size > 0 || (await chats.closedFor({ workspace: accountId, person }, [row.run], { tx })).size > 0
-      const isGiven = end.state === 'done' && !isClosed
-      if (isGiven && !givesText({ outside, web }, { outside: end.outside })) return heldText(name)
+      const words = end.state === 'done' ? end.text : end.state === 'failed' ? end.error : null
+      const isHeld = !givesText({ outside, web }, { outside: end.outside })
+      if (end.state === 'done' && !isClosed && isHeld) return heldText(name)
+      const isGiven = !isClosed && (end.state === 'done' || (end.state === 'failed' && !isHeld))
       if (!(await search.saw(tx, accountId, runId, { shown: isGiven, texts: isGiven ? [row.run] : [], chats: isGiven ? [row.asked] : [] }))) throw closed()
-      await tell(tx, accountId, main, runId, [{ run: row.run, what: end.state, hasWords: isGiven && !!end.text?.trim() }], clock.now())
+      await tell(tx, accountId, main, runId, [{ run: row.run, what: end.state, hasWords: isGiven && !!words?.trim() }], clock.now())
       if (end.state === 'stopped') return stoppedText(name)
-      if (end.state === 'failed') return failedText(name, end.error)
+      if (end.state === 'failed') return failedText(name, isGiven ? words : null)
       if (isClosed) return closedText(name)
       const rows = (await store.asks(tx, accountId, main)).filter(({ talk }) => talk === row.talk)
       const notes = notesOn(rows, await asks.read(tx, accountId, rows.map(({ run }) => run)))
@@ -170,6 +181,8 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   }
 
   return {
+    allowed,
+
     async ask(held, asked, question, signal) {
       const { workspace: accountId, session: main, runId } = held
       const name = search.nameOf(asked)
