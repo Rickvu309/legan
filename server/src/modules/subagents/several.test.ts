@@ -43,6 +43,22 @@ test('a call that names a chat twice, or more than five chats, sends nothing', a
   assert.deepEqual(await asksOf(s, main), [])
 })
 
+test('a call with more messages than the request has left sends only as many as are left, and says so for each of the others', async () => {
+  const { s, main, names } = await chats('ses-prices00', 'ses-dates000', 'ses-offer000', 'ses-place000')
+  await s.platform.db.query(`insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at)
+    select $1, 'main-x', 'k' || i, $1, $2, $2, 'x', 'ask-x', 'run_x' || i, now() from generate_series(1, 18) i`, [s.me, main.id])
+  const [prices, dates, offer, place] = names
+  const sent = send(s, main, 'message_chat', { messages: [{ chat: prices, message: 'How much?', kind: 'ask' }, { chat: dates, message: 'When?', kind: 'ask' }, { chat: place, message: 'Where?', kind: 'ask' }, { chat: offer, message: 'Write the offer', kind: 'work' }] }).told()
+  const [copy] = await askRuns(s, 1)
+  await s.done(copy!, { text: 'I know it.' })
+  const { text, isError } = await sent
+  assert.equal(isError, false, text)
+  assert.equal(text.match(/already sent 20 messages/g)?.length, 2)
+  assert.equal(text.match(/, refused:/g)?.length, 2)
+  assert.match(text, /I know it\./)
+  assert.match(text, /chat-offer000 has the work/)
+})
+
 test('the same call again sends nothing twice', async () => {
   const { s, main, names } = await chats('ses-prices00', 'ses-dates000')
   const call = () => send(s, main, 'message_chat', { messages: names.map(chat => ({ chat, message: 'Write the offer', kind: 'work' })) }).told()
