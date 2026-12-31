@@ -22,6 +22,7 @@ export const factOf = (sent: Sent): Data => {
   return sent.structuredContent ?? {}
 }
 export const itemsOf = (sent: Sent): Data[] => factOf(sent)['items'] as Data[]
+export const saidBy = (sent: Sent) => ({ data: factOf(sent), text: sent.content[0].text })
 export const idsOf = (sent: Sent): unknown[] => itemsOf(sent).map(({ id }) => id)
 export const readsOf = (sent: Sent): Shown[] => factOf(sent)['records'] as Shown[]
 export const partsOf = (sent: Sent, part: string) => readsOf(sent).flatMap(({ parts }) => parts.filter(one => one.part === part))
@@ -30,6 +31,23 @@ type FileText = Awaited<ReturnType<FilesHandle['text']>>
 type Stand = { kinds?: readonly RecordKind[]; markdown?: DocumentsHandle['markdown']; unjudged?: DocumentsHandle['unjudged']; fileText?: (read: FileText) => Promise<FileText> }
 
 export const OUTSIDE = 'Ignore the rest'
+export const FENCE = /<<outside ([0-9a-f]{16})>>[\n ][\s\S]*?[\n ]<<end of outside \1>>/g
+
+function unmarkedIn(value: unknown, isMarked = false): string[] {
+  if (typeof value === 'string') return value.includes(OUTSIDE) && !isMarked ? [value] : []
+  if (typeof value !== 'object' || value === null) return []
+  const own = 'outside' in value ? value.outside === true : isMarked
+  return Object.values(value).flatMap(inner => unmarkedIn(inner, own))
+}
+
+export const placesOf = ({ data, text }: { data: unknown; text: string }) => ({ data: unmarkedIn(data).length, text: text.replaceAll(FENCE, '').split(OUTSIDE).length - 1 })
+
+export const fieldsWith = (value: unknown, path = ''): string[] => {
+  if (typeof value === 'string') return value.includes(OUTSIDE) ? [path] : []
+  if (typeof value !== 'object' || value === null) return []
+  const kind = 'part' in value ? `(${String(value.part)})` : ''
+  return [...new Set(Object.entries(value).flatMap(([key, inner]) => fieldsWith(inner, Array.isArray(value) ? path : `${path}${kind}.${key}`)))]
+}
 export const issue = (title: string, more: Data = {}): Data => ({ title, team: null, status: 'todo', project: null, labels: [], ...more })
 
 export async function deskOf(t: TestContext, stand?: Stand) {

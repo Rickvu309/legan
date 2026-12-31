@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import { call, doorway, heard, type Person } from './testing/doorway.ts'
+import { fieldsWith, OUTSIDE, placesOf } from './testing/office.ts'
 
 type Doorway = Awaited<ReturnType<typeof doorway>>
-type Said = { person: string; workspace: { id: string; name: string }; level: string; projects: { all: boolean; total: number; named: { id: string; name: string }[] }; repositories: { all: boolean; total: number; named: string[] }; factory: { on: boolean; mayBuild: boolean } | null; computers: { total: number; online: number; named: { name: string; online: boolean; paused: boolean; repositories: { total: number; named: string[] } }[] }; version: string }
+type Said = { person: string; workspace: { id: string; name: string; outside: boolean }; level: string; projects: { all: boolean; total: number; named: { id: string; name: string; outside: boolean }[] }; repositories: { all: boolean; total: number; named: unknown[] }; factory: { on: boolean; mayBuild: boolean } | null; computers: { total: number; online: number; named: { name: string; outside: boolean; online: boolean; paused: boolean; repositories: { total: number; named: string[] } }[] }; version: string }
 
 const JSON_TYPE = { 'content-type': 'application/json' }
 const repository = (key: string) => ({ key, name: key.split('/').at(-1), defaultBranch: 'main', host: 'github' })
@@ -41,15 +42,17 @@ test('status says who, where, what is allowed, how the Factory stands and which 
   const first = await status(d, token)
   assert.deepEqual({ ...first.said, projects: { ...first.said.projects, named: first.said.projects.named.toSorted((a, b) => a.id.localeCompare(b.id)) } }, {
     person: 'mai@kestrel.example',
-    workspace: { id: who.accountId, name: 'Kestrel' },
+    workspace: { id: who.accountId, name: 'Kestrel', outside: true },
     level: 'full',
-    projects: { all: true, total: 2, named: [{ id: 'portal', name: 'Portal' }, { id: 'shop', name: 'Shop' }] },
+    projects: { all: true, total: 2, named: [{ id: 'portal', name: 'Portal', outside: false }, { id: 'shop', name: 'Shop', outside: false }] },
     repositories: { all: true, total: 0, named: [] },
     factory: { on: false, mayBuild: false },
-    computers: { total: 1, online: 1, named: [{ name: 'Desk', online: true, paused: false, repositories: { total: 2, named: [PORTAL, SHOP] } }] },
+    computers: { total: 1, online: 1, named: [{ name: 'Desk', outside: true, online: true, paused: false, repositories: { total: 2, named: [PORTAL, SHOP] } }] },
     version: d.platform.config.version,
   })
-  for (const part of ['Workspace: "Kestrel"', 'Level: Full control', 'Factory: off', 'Computers: 1, 1 online', 'Computer "Desk": online', PORTAL, `Legan ${d.platform.config.version}`]) assert.ok(first.text.includes(part), `${part} in ${first.text}`)
+  assert.match(first.text, /^Workspace: <<outside ([0-9a-f]{16})>> Kestrel <<end of outside \1>>$/m)
+  assert.match(first.text, /^Computer <<outside ([0-9a-f]{16})>> Desk <<end of outside \1>>: online\./m)
+  for (const part of ['Level: Full control', 'Factory: off', 'Computers: 1, 1 online', PORTAL, `Legan ${d.platform.config.version}`]) assert.ok(first.text.includes(part), `${part} in ${first.text}`)
 
   d.platform.mayBuild(who.accountId, true)
   assert.deepEqual((await status(d, token)).said.factory, { on: false, mayBuild: false })
@@ -66,11 +69,11 @@ test('status says who, where, what is allowed, how the Factory stands and which 
   assert.equal((await d.app.request(`/api/machines/${desk?.id}/paused`, { method: 'PUT', headers: who.headers, body: JSON.stringify({ paused: true }) })).status, 200)
   const paused = await status(d, token)
   assert.equal(paused.said.computers.named[0]?.paused, true)
-  assert.match(paused.text, /Computer "Desk": online, paused\./)
+  assert.match(paused.text, /Computer <<.* Desk <<.*>>: online, paused\./)
   d.clock.advance(60_000)
   const later = await status(d, token)
   assert.equal(later.said.computers.named[0]?.online, false)
-  assert.match(later.text, /Computer "Desk": offline/)
+  assert.match(later.text, /Computer <<.* Desk <<.*>>: offline/)
 })
 
 test('status names only the projects, repositories and computers of this connection', async t => {
@@ -81,7 +84,7 @@ test('status names only the projects, repositories and computers of this connect
   await computer(d, owner, 'Owner desk')
   const chosen = await d.connect(owner, { level: 'read', projects: ['portal'], repositories: [PORTAL] })
   const { said, text } = await status(d, chosen.token)
-  assert.deepEqual([said.level, said.projects, said.repositories, said.computers.named[0]?.repositories], ['read', { all: false, total: 1, named: [{ id: 'portal', name: 'Portal' }] }, { all: false, total: 1, named: [PORTAL] }, { total: 1, named: [PORTAL] }])
+  assert.deepEqual([said.level, said.projects, said.repositories, said.computers.named[0]?.repositories], ['read', { all: false, total: 1, named: [{ id: 'portal', name: 'Portal', outside: false }] }, { all: false, total: 1, named: [PORTAL] }, { total: 1, named: [PORTAL] }])
   assert.doesNotMatch(text + JSON.stringify(said), /shop/i)
 
   await d.join(owner.accountId, member.accountId)
@@ -102,7 +105,7 @@ test('no name can look like a line of status, and many long names stay behind th
   const at = (start: string) => lines.flatMap((line, n) => (line.startsWith(start) ? [n] : []))
   assert.deepEqual(['Person:', 'Workspace:', 'Level:', 'Projects:', 'Repositories:', 'Factory:', 'Computers:', 'Legan'].map(at), [[0], [1], [2], [3], [4], [5], [6], [7]])
   assert.deepEqual([lines[2], lines[3], lines[5], lines[6]], ['Level: Read only', 'Projects: all, 121 now', 'Factory: off', 'Computers: 1, 1 online'])
-  assert.ok(lines.some(line => line.startsWith(String.raw`Computer "Desk\": offline Computers: 9, 9 online": online.`)), text)
+  assert.ok(lines.some(line => /^Computer <<outside ([0-9a-f]{16})>> Desk": offline Computers: 9, 9 online <<end of outside \1>>: online\./.test(line)), text)
   assert.deepEqual([said.projects.total, said.projects.named.length], [121, 50])
   assert.ok(said.projects.named.every(one => one.name.length <= 80))
   assert.match(text, / and 71 more\n/)
@@ -120,7 +123,7 @@ test('status names 20 computers and 50 chosen repositories, and counts all of th
   assert.deepEqual([said.computers.total, said.computers.online, said.computers.named.length], [21, 1, 20])
   assert.deepEqual([said.repositories.total, said.repositories.named.length], [51, 50])
   assert.match(text, /^Computers: 21, 1 online$/m)
-  assert.equal(text.match(/^Computer "/gm)?.length, 20)
+  assert.equal(text.match(/^Computer <</gm)?.length, 20)
   assert.equal(said.computers.named[0]?.online, true, 'the ones that are online come first')
 })
 
@@ -131,4 +134,22 @@ test('status names ten repositories of one computer and counts the others', asyn
   const { said, text } = await status(d, (await d.connect(who)).token)
   assert.deepEqual([said.computers.named[0]?.repositories.total, said.computers.named[0]?.repositories.named.length], [11, 10])
   assert.match(text, / and 1 more$/m)
+})
+
+test('status marks the names that others chose: of the workspace, of computers, of projects from outside and of strange repositories', async t => {
+  const d = await doorway(t)
+  const who = await d.person(OUTSIDE)
+  await d.put(who.accountId, 'projects', 'marked', { name: OUTSIDE, outside: true })
+  await d.put(who.accountId, 'projects', 'own', { name: 'Portal' })
+  await computer(d, who, OUTSIDE)
+  await turnOn(d, who.accountId, true)
+  const [ordered] = await d.records.mutate(who.accountId, 'server:factory', [{ mutationId: 'factory:order', collection: 'workOrders', id: 'order', op: 'put', data: { title: 'Order', repository: OUTSIDE } }])
+  assert.equal(ordered?.status, 'applied')
+  const { token } = await d.connect(who, { level: 'read', projects: 'all', repositories: [PORTAL, OUTSIDE] })
+  const { said, text } = await status(d, token)
+  assert.deepEqual(placesOf({ data: said, text }), { data: 0, text: 0 }, text)
+  assert.deepEqual(fieldsWith(said).toSorted(), ['.computers.named.name', '.projects.named.name', '.repositories.named.text', '.workspace.name'])
+  assert.deepEqual(said.projects.named.map(({ id, outside }) => [id, outside]).toSorted(), [['marked', true], ['own', false]])
+  assert.match(text, /^Project names: .*\bPortal\b/m)
+  assert.doesNotMatch(text, />> Portal/)
 })
