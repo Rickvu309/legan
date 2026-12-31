@@ -4,7 +4,9 @@ import { createServer } from 'node:http'
 const now = () => performance.timeOrigin + performance.now()
 const TERMINAL = new Set(['done', 'failed', 'stopped', 'question'])
 
-export async function benchBackend({ holdMs = 25000 } = {}) {
+const TOOLS = { path: '/api/runs/tools', token: 'bench-tools', allow: ['mcp__legan__find_chats'] }
+
+export async function benchBackend({ holdMs = 25000, tools = null } = {}) {
   const token = randomBytes(24).toString('base64url')
   const machineId = 'mch_bench'
   const requests = []
@@ -32,6 +34,13 @@ export async function benchBackend({ holdMs = 25000 } = {}) {
       entry.end = now()
     }
     const refuse = (status, code) => send(status, { error: { code, message: `The bench refused this: ${code}.` } })
+    if (req.url === TOOLS.path) {
+      entry.route = 'tools'
+      if (tools === 'refuses') return req.socket.destroy()
+      if (tools === 'silent') return
+      const { id, method } = JSON.parse(raw.toString('utf8'))
+      return send(200, { jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'find_chats' }] } : {} })
+    }
     if (req.headers.authorization !== `Bearer ${token}`) return refuse(401, 'device_unauthorized')
     const parts = new URL(req.url, 'http://x').pathname.split('/').filter(Boolean)
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
@@ -129,7 +138,7 @@ export async function benchBackend({ holdMs = 25000 } = {}) {
         events: new Map(), posts: [], uploads: [], duplicates: 0,
       }
       runs.set(id, run)
-      commands.push({ type: 'run', run: { id, leaseToken: run.leaseToken, agent, model, folder, prompt, resumeSessionId, streams: ['textDelta', 'writeDelta'], inputs: [...files].map(([fileId, f]) => ({ fileId, path: f.path })) } })
+      commands.push({ type: 'run', run: { id, leaseToken: run.leaseToken, agent, model, folder, prompt, resumeSessionId, ...(tools && { tools: TOOLS }), streams: ['textDelta', 'writeDelta'], inputs: [...files].map(([fileId, f]) => ({ fileId, path: f.path })) } })
       wake()
       return run
     },
