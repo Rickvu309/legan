@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import type { Tx } from '../../platform/index.ts'
 import { refusal } from './answers.ts'
 import { MISSING } from './scope.ts'
 import { bench } from './testing/bench.ts'
@@ -31,6 +32,30 @@ test('a new issue of an agent gets the next number of its team, sub-issues in on
   await drop(owner.workspace, 'issues', 'OPS-5')
   assert.deepEqual(await made({ team: 'crew' }), ['OPS-6'])
   assert.deepEqual(await made({}), ['ISS-1'])
+})
+
+test('a hundred new issues in one call ask the database as often as two do', async t => {
+  const { member, connect, c } = await studio(t)
+  const { use } = await connect(member, { projects: ['launch'] })
+  const { db } = c.platform
+  const { tx } = db
+  let asked = 0
+  t.mock.method(db, 'tx', (work: (tx: Tx) => Promise<unknown>, limits?: Parameters<typeof tx>[1]) => tx(inside => {
+    const { query } = inside
+    return work(Object.assign(inside, { query: (...one: Parameters<Tx['query']>) => {
+      asked++
+      return query(...one)
+    } }))
+  }, limits))
+  const cost = async (below: number) => {
+    asked = 0
+    const ids = (await use('make', { project: 'launch', team: 'crew', below })).structuredContent?.['ids'] as string[]
+    assert.equal(ids.length, below + 1)
+    return asked
+  }
+  const two = await cost(1)
+  assert.ok(two > 5)
+  assert.equal(await cost(99), two)
 })
 
 test('a team that is closed to the person, archived or deleted is answered like a missing one, and takes no number', async t => {
