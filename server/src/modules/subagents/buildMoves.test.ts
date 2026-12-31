@@ -168,3 +168,79 @@ test('a move whose code never came says why, and says nothing of code that is ke
   assert.match(wake!.prompt, /was to move to another computer, but that didn’t work, so it has stopped\. The unfinished code didn’t come within seven days, so nothing was started\./)
   assert.doesNotMatch(wake!.prompt, /is kept/)
 })
+
+async function losesComputer(s: Awaited<ReturnType<typeof started>>) {
+  for (let i = 0; i < 6; i++) {
+    s.platform.clock.advance(15_000)
+    await s.poll(s.laptop, PROXY)
+  }
+  await s.runs.sweep()
+  await s.drain()
+}
+
+async function waitsLong(s: Awaited<ReturnType<typeof started>>) {
+  for (let i = 0; i < 15; i++) {
+    s.platform.clock.advance(MINUTE)
+    await s.runs.sweep()
+    await s.poll(s.laptop, PROXY)
+    await s.minute()
+  }
+}
+
+for (const when of ['before the person moves it', 'while it moves'] as const) for (const goes of ['goes on elsewhere', 'never goes on'] as const) test(`a build that loses its computer ${when} and ${goes} is told once`, async () => {
+  const s = await started()
+  if (when === 'while it moves') await s.moves()
+  await losesComputer(s)
+  if (when === 'before the person moves it') {
+    assert.equal((await s.attempt(1))?.state, 'lost')
+    const asked = await s.moves()
+    assert.equal(asked.status, 200, asked.text)
+  }
+  await s.done(s.start)
+  await waitsLong(s)
+  assert.equal((await s.attempt(1))?.moving?.state, 'starting')
+  assert.deepEqual(await s.wakes(s.start), [])
+  if (goes === 'goes on elsewhere') {
+    await s.poll(s.desk, PROXY)
+    await s.keeps({ commit: LEFT })
+    await s.isBuilt(await s.there())
+  } else {
+    s.platform.clock.advance(8 * 24 * 60 * MINUTE)
+    await s.minute()
+  }
+  await waitsLong(s)
+  assert.deepEqual((await s.wakes(s.start)).map(({ prompt }) => (/is built/.test(prompt) ? 'built' : /was to move to another computer, but that didn’t work/.test(prompt) ? 'not moved' : prompt)), [goes === 'goes on elsewhere' ? 'built' : 'not moved'])
+  assert.equal((await s.rows()).length, 1)
+})
+
+test('an order that waited in line, started and is then moved stays one start of the chat, with one word at its end', async () => {
+  const s = await building()
+  await s.poll(s.desk, PROXY)
+  const blocker = await s.add()
+  const order = await s.add({ blockedBy: [blocker.id] })
+  const main = await s.chat()
+  assert.match(await s.says(main, 'start_build', { order: order.key }), /in line and not started yet/)
+  await s.post(`/factory/work-orders/${order.id}/links`, { requestId: 'free', blockedBy: [] })
+  await s.drain()
+  await s.look()
+  const first = await s.specOf(order)
+  await s.report(first, [])
+  const laptop = await s.pair('Laptop')
+  await s.poll(laptop, { repos: REPOS, ...PROXY })
+  await s.post(`/factory/attempts/${order.id}:1/move`, { requestId: 'move', pick: { source: sourceOf('claude'), machine: laptop.machineId } })
+  await s.drain()
+  await s.report(first, [{ type: 'stopped' }])
+  const res = await s.call(`/api/runner/runs/${first.id}/unfinished`, s.desk.token, { leaseToken: first.leaseToken, why: 'nothing' })
+  assert.equal(res.status, 200, await res.text())
+  await s.drain()
+  await s.done(main)
+  await s.drain()
+  assert.deepEqual(await s.wakes(main), [])
+  const next = (await s.poll(laptop, PROXY)).find(one => one.work)
+  assert.ok(next?.work?.action === 'build', 'the build goes on there')
+  const sent = await s.call(`/api/runner/runs/${next.id}/events`, laptop.token, { leaseToken: next.leaseToken, events: [{ seq: 1, type: 'started', sessionId: 'agent-there' }, { seq: 2, type: 'done', text: 'The reminder is there.', evidence: evidence(next.work.branch ?? '') }] })
+  assert.equal(sent.status, 200, await sent.text())
+  await s.drain()
+  assert.deepEqual((await s.wakes(main)).map(({ prompt }) => /is built/.test(prompt)), [true])
+  assert.equal((await s.rows()).length, 1)
+})
