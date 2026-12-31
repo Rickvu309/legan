@@ -12,7 +12,7 @@ export const BOT = {
 
 const asked = prompt => prompt.split(QUESTIONS).at(-1)
 
-export const botStep = (prompt, allowed = '') => (allowed.split(' ').includes(ONLY_THERE) ? [...asked(prompt).matchAll(TAG)].at(-1)?.[1] ?? null : null)
+export const botStep = (prompt, allowed) => (allowed?.split(' ').includes(ONLY_THERE) ? [...asked(prompt).matchAll(TAG)].at(-1)?.[1] ?? null : null)
 
 export const messageOf = prompt => [...asked(prompt).matchAll(/\bmessage (ent_\w+):/g)].at(-1)?.[1] ?? null
 

@@ -52,7 +52,7 @@ Person, 09:00, message ent_new:
 
 test('a conversation turn takes the step of the newest message, and only when it holds the conversation’s tools', () => {
   assert.equal(botStep(PROMPT, 'mcp__legan__find_records mcp__legan__continue_work'), 'shorter')
-  assert.equal(botStep(PROMPT, undefined), null)
+  assert.equal(botStep(PROMPT, null), null)
   assert.equal(botStep(PROMPT, 'mcp__legan__suggest_text'), null)
   assert.equal(messageOf(PROMPT), 'ent_new')
   assert.equal(nowOf(PROMPT), 'Done lately\n- ISS-7 Delivery dates: Open the result')
