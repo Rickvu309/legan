@@ -14,7 +14,7 @@ import { ownId, plainId } from './own.ts'
 import { PERSON_KEYS, replayKey } from './replay.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { applyInParts } from './parts.ts'
-import { nextIssueId } from './issueNumbers.ts'
+import { nextIssueId, noteNumbers } from './issueNumbers.ts'
 import { countVersions, idsFor, isTransaction, pastFor, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readProposalVersions, readSnapshot, readTrueSince, readValue, type ChangesSince, type ProposalSource, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
 import { placeRolesIn, readingIn, soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
@@ -133,7 +133,7 @@ export type WorkspaceHandle = {
   hasWritten(tx: Tx, accountId: AccountId): Promise<boolean>
   hasWrittenElsewhere(tx: Tx, accountId: AccountId): Promise<boolean>
   isFree(tx: Tx, accountId: AccountId, collection: string, id: string): Promise<boolean>
-  nextIssueId(tx: Tx, accountId: AccountId, team: string | null, besides?: readonly string[]): Promise<string>
+  nextIssueId(tx: Tx, accountId: AccountId, team: string | null): Promise<string>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   forLegan(workspace: AccountId, reason: Reason): {
     get<C extends string>(collection: C, id: string, options?: Reading): Promise<WorkspaceRecord<C> | null>
@@ -181,6 +181,11 @@ export type WorkspaceHandle = {
   listenerCount(): number
 }
 
+const note = (tx: Tx, accountId: AccountId, byPerson: boolean, mutations: readonly Pick<Mutation, 'collection' | 'id' | 'data'>[], results: readonly MutationResult[]) => {
+  noteTried(tx, byPerson, mutations, results)
+  noteNumbers(tx, accountId, mutations)
+}
+
 export const workspace: Module<WorkspaceHandle> = {
   name: 'workspace',
   migrations: new URL('./migrations/', import.meta.url),
@@ -208,7 +213,7 @@ export const workspace: Module<WorkspaceHandle> = {
     const subscriptions = createSubscriptions(platform.db, platform.log)
     const linkedFiles: LinkedFiles[] = []
     const noted = async (tx: Tx, accountId: AccountId, byPerson: boolean, mutations: readonly Pick<Mutation, 'collection' | 'id' | 'data'>[], results: MutationResult[]) => {
-      noteTried(tx, byPerson, mutations, results)
+      note(tx, accountId, byPerson, mutations, results)
       await noteLinked(tx, accountId, linkedFiles, results)
       return results
     }
@@ -297,7 +302,7 @@ export const workspace: Module<WorkspaceHandle> = {
           if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
           return inTx(platform.db, options.tx, async tx => {
             const results = await writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page, options.agent)
-            noteTried(tx, true, mutations, results)
+            note(tx, accountId, true, mutations, results)
             return results
           })
         }

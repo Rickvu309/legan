@@ -16,11 +16,11 @@ async function setup(t: TestContext) {
     const results = await records.mutate<string>(accountId, 'browser', ids.map(id => ({ mutationId: `w-${++n}`, op, collection, id, ...(op === 'put' && { data: { title: id, ...data } }) } as const)), { ...(tx && { tx }) })
     assert.deepEqual(results.map(({ status }) => status), ids.map(() => 'applied'))
   }
-  const next = (team: string | null, besides?: string[]) => platform.db.tx(tx => records.nextIssueId(tx, accountId, team, besides))
+  const next = (team: string | null) => platform.db.tx(tx => records.nextIssueId(tx, accountId, team))
   return { platform, records, accountId, write, next }
 }
 
-test('the next number of a team counts deleted issues and those named besides, and no number of another team or too large to count on from', async t => {
+test('the next number of a team counts deleted issues, and no number of another team or too large to count on from', async t => {
   const { write, next } = await setup(t)
   await write('put', 'teams', ['ops'], { name: 'Operations', key: 'OPS', members: [] })
   await write('put', 'teams', ['bare'], { name: 'Bare', members: [] })
@@ -29,9 +29,25 @@ test('the next number of a team counts deleted issues and those named besides, a
   assert.deepEqual([await next('ops'), await next(null)], ['OPS-10', 'ISS-4'])
   await write('delete', 'issues', ['OPS-9'])
   assert.equal(await next('ops'), 'OPS-10')
-  assert.equal(await next('ops', ['OPS-10', 'OPS-11', 'ISS-90']), 'OPS-12')
   await write('put', 'issues', ['OPS-9007199254740990'])
   await assert.rejects(next('ops'), { code: 'no_free_number', message: 'No free issue number is left for OPS.' })
+})
+
+test('many numbers in one transaction go on from each other and from what it wrote itself, and the issues are read once for each key', async t => {
+  const { platform, records, accountId, write } = await setup(t)
+  await write('put', 'teams', ['ops', 'also'], { key: 'OPS', members: [] })
+  await write('put', 'issues', ['OPS-4', 'ISS-9007199254740989'])
+  await platform.db.tx(async tx => {
+    const asked = t.mock.method(tx, 'query')
+    const next = (team: string | null) => records.nextIssueId(tx, accountId, team)
+    const made: string[] = []
+    for (let at = 0; at < 200; at++) made.push(await next(at % 2 ? 'ops' : 'also'))
+    assert.deepEqual(made, Array.from({ length: 200 }, (_, at) => `OPS-${at + 5}`))
+    assert.equal(asked.mock.callCount(), 4)
+    await write('put', 'issues', ['OPS-300', 'ISS-400'], {}, tx)
+    assert.deepEqual([await next('ops'), await next(null), await next(null)], ['OPS-301', 'ISS-9007199254740990', 'ISS-9007199254740991'])
+    await assert.rejects(next(null), { code: 'no_free_number' })
+  })
 })
 
 test('while one issue is being made, the next number is asked for only after it is stored', async t => {

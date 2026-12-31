@@ -198,7 +198,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
   const { written, tried } = await records.watchWrites(tx, workspace)
   const allNamed = new Set<string>()
   const judged = new Set<string>()
-  const numbered: string[] = []
+  const openTeams = new Set<string>()
 
   const require = async (names: readonly Named[]) => {
     if (names.length && (await keep(names, one => one)).length < names.length) throw new ToolRefused(MISSING)
@@ -229,12 +229,12 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
   }
 
   async function numberIn(team: string | null): Promise<string> {
-    const place = team === null ? null : await records.openTeam(tx, grant, team)
-    const isOpen = team === null || (!!place?.data && !place.data['archived'] && await records.canReadProposedIssue(tx, grant, { team, project: null }))
-    if (!isOpen) throw new ToolRefused(MISSING)
-    const id = await records.nextIssueId(tx, workspace, team, numbered)
-    numbered.push(id)
-    return id
+    if (team !== null && !openTeams.has(team)) {
+      const place = await records.openTeam(tx, grant, team)
+      if (!place?.data || place.data['archived'] || !(await records.canReadProposedIssue(tx, grant, { team, project: null }))) throw new ToolRefused(MISSING)
+      openTeams.add(team)
+    }
+    return records.nextIssueId(tx, workspace, team)
   }
 
   async function judge(named: ReadonlySet<string>): Promise<boolean> {
@@ -292,7 +292,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
       const earlier = judged.size
       const made = await write(async (collection: string, place?: { team: string | null }) => {
         const id = place ? await numberIn(place.team) : nextId(collection)
-        if (!(await records.isFree(tx, workspace, collection, id))) throw new ToolRefused(MADE_BEFORE)
+        if (!place && !(await records.isFree(tx, workspace, collection, id))) throw new ToolRefused(MADE_BEFORE)
         for (const names of [named, allNamed]) names.add(keyOf(collection, id))
         return id
       })
