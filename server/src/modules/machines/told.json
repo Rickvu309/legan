@@ -638,7 +638,8 @@
       "draft": "whether it is a draft",
       "merge": "whether it conflicts with the default branch",
       "review": "what reviewers decided",
-      "checks": "how the checks stand"
+      "checks": "how the checks stand",
+      "pushed": "the commit that was pushed"
     }
   },
   "../runs/work.ts planItem": {
