@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AGENT_IDS, can } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, nameOf } from '../../platform/agents/agentList.ts'
 import { newId, type RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { setHeld } from '../runs/testing/kept.ts'
 import { createKeys } from './keys.ts'
-import { isShut, whyNoTools } from './rights.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 
 const READING = ['find_chats', 'read_chat']
@@ -115,15 +114,16 @@ test('a run that is given its key again keeps only what the newest key allows', 
   assert.equal(await keys.holding('hash-true'), null)
 })
 
-for (const outside of [false, true]) for (const web of [false, true]) {
+for (const agent of AGENT_IDS.filter(id => can(id, 'runsSubagents'))) for (const outside of [false, true]) for (const web of [false, true]) {
   const all = outside && web ? [] : [...READING, ...STARTING]
   const what = `${outside ? 'with' : 'without'} text from someone else and ${web ? 'with' : 'without'} the web`
-  test(`a chat ${what} gets ${all.length ? 'all seven tools' : 'none of them, and no key'}, also when that comes about while it works`, async () => {
-    const s = await bench()
+  test(`a chat with ${nameOf(agent)}, ${what}, gets ${all.length ? 'all seven tools' : 'none of them, and no key'}, also when that comes about while it works`, async () => {
+    const s = await bench({ codexOutside: 'open' })
+    const pick = { agent, chosen: true as const }
     const names = async (spec: RunSpec) => ((await (await send(s, spec, 'tools/list')).json()) as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name)
     await s.write('issues', 'MAIL', { title: 'From a mail', description: 'Read this', project: null, outside: true })
     if (web) await s.records.allowWeb(s.me, 'MAIL', { requestId: 'yes', allowed: true })
-    const { id } = await s.runs.start(s.me, { sessionId: 'talk', ...(outside && { issueId: 'MAIL' }), message: 'Go', startedBy: s.me, pick: { agent: 'claude', chosen: true } })
+    const { id } = await s.runs.start(s.me, { sessionId: 'talk', ...(outside && { issueId: 'MAIL' }), message: 'Go', startedBy: s.me, pick })
     if (!outside) await setHeld(s.platform.db, id, { outside, web })
     const spec = await s.works(id)
     assert.deepEqual([spec.mode, spec.web, givenTo(spec)], [outside ? 'outside' : 'work', web, all])
@@ -132,7 +132,7 @@ for (const outside of [false, true]) for (const web of [false, true]) {
     assert.equal(rows.length, all.length ? 1 : 0)
     await s.done(spec)
 
-    const main = await s.main()
+    const main = await s.main({ pick })
     assert.match((await use(s, main, 'start_subagent', part())).text, /^Started 1 of 1/)
     await setHeld(s.platform.db, main.id as RunId, { outside, web })
     assert.deepEqual(await names(main), all)
@@ -143,7 +143,5 @@ for (const outside of [false, true]) for (const web of [false, true]) {
     }
     const [sub] = await s.subagents.list(s.me, main.id as RunId)
     if (!all.length) assert.equal(sub?.goesOn, true)
-    assert.equal(!!whyNoTools({ outside, web }), !all.length)
-    assert.equal(isShut({ outside, web }), !all.length)
   })
 }

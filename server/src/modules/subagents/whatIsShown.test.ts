@@ -154,13 +154,13 @@ test('a long chat that comes with its name says that it is cut, and names the to
   const s = await desk()
   await s.chat('ses-aaaaaaaa', [['Go', `${'text '.repeat(1199)}😀😀😀😀😀😀`]])
   await s.chat('ses-bbbbbbbb', [['Go', 'Short.']])
-  const promptOf = async (session: string, chat: string, agent: 'claude' | 'codex') => {
+  const promptOf = async (session: string, chat: string, agent: 'claude' | 'grok') => {
     const spec = await s.begin(session, `Look at @${chat}`, { agent })
     await s.end(spec, 'Yes.')
     return spec.prompt
   }
   const cut = /This is cut\. For the rest, use read_chat with chat-aaaaaaaa\.$/
-  const [withTool, without, whole] = [await promptOf('ses-cccccccc', 'chat-aaaaaaaa', 'claude'), await promptOf('ses-dddddddd', 'chat-aaaaaaaa', 'codex'), await promptOf('ses-eeeeeeee', 'chat-bbbbbbbb', 'claude')]
+  const [withTool, without, whole] = [await promptOf('ses-cccccccc', 'chat-aaaaaaaa', 'claude'), await promptOf('ses-dddddddd', 'chat-aaaaaaaa', 'grok'), await promptOf('ses-eeeeeeee', 'chat-bbbbbbbb', 'claude')]
   for (const text of [withTool, without, whole]) isWhole(text)
   assert.match(withTool, cut)
   assert.match(without, / …$/)

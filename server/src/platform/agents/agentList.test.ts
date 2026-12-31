@@ -12,7 +12,7 @@ test('the list names Claude Code, Codex and Grok Build, in this order', () => {
 test('Codex lacks what only Claude Code can do', () => {
   const abilities = Object.keys(AGENTS.claude.can) as (keyof typeof AGENTS.claude.can)[]
   assert.deepEqual(abilities.filter(ability => !can('claude', ability)), [])
-  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation', 'readsChats', 'runsSubagents'])
+  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
 })
 
 test('Grok Build works on documents and in ordinary chats, only for a person who chose it, and builds from the Legan that can', () => {
@@ -60,12 +60,12 @@ test('a sentence names every agent that can do the work, also one that a person 
   assert.equal(namesOf('outsideText'), 'Claude Code or Codex')
 })
 
-test('Claude Code and Grok Build have their own start for the names of Legan’s tools, and only Grok Build a limit of pictures at once', () => {
-  assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], [null, null], ['legan__', 5]])
+test('each agent has its own start for the names of Legan’s tools, and only Grok Build a limit of pictures at once', () => {
+  assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], ['mcp__legan_work__', null], ['legan__', 5]])
 })
 
-test('only Grok Build finds the tools it is given through a search of its own', () => {
-  assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].searchesTools), [false, false, true])
+test('Codex and Grok Build find the tools they are given through a search of their own', () => {
+  assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].searchesTools), [false, true, true])
   assert.equal(listed('third')?.searchesTools ?? false, false)
 })
 

@@ -10,6 +10,7 @@ import { createEnding } from '../limits.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { codexTokens } from '../tokens.mjs'
+import { claudeTools } from '../tools.mjs'
 import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
 
 const STREAMS = ['textDelta', 'writeDelta']
@@ -263,7 +264,7 @@ test('Claude Code never gets a shell', () => {
   assert.ok(!claude.some(a => /danger|bypass/.test(a)))
 })
 
-const TOOLS_OF_LEGAN = { allow: ['mcp__legan__read_record'] }
+const TOOLS_OF_LEGAN = claudeTools({ allow: ['mcp__legan__read_record'], url: 'https://legan.example/api/runs/tools', key: 'made-up' }, { env: {} })
 const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true }))
 const closedCodex = [undefined, CODEX_SESSION].map(sessionId => codexArgs({ sessionId, closed: true, task: TASK, servers: [] }))
 const flagOf = (args, flag) => args[args.indexOf(flag) + 1]

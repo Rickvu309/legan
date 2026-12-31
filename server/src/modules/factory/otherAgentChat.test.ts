@@ -94,12 +94,8 @@ async function promptFor(agent: AgentId): Promise<string> {
 
 test('an agent that finds its tools through a search is told so after the rules of a Factory chat, and no other agent is', async t => {
   listSays(t, 'codex', { factoryChat: true })
-  const { searchesTools, toolPrefix } = AGENTS.codex
-  t.after(() => void Object.assign(AGENTS.codex, { searchesTools, toolPrefix }))
-  for (const agent of ['claude', 'codex'] as const) assert.doesNotMatch(await promptFor(agent), /tool search/)
-  Object.assign(AGENTS.codex, { searchesTools: true, toolPrefix: 'legan__' })
   const prompt = await promptFor('codex')
-  assert.match(prompt, /such as legan__read_record\. Search for legan__ once before you decide that you don’t have them\./)
+  assert.match(prompt, /such as mcp__legan_work__read_record\. Search for mcp__legan_work__ once before you decide that you don’t have them\./)
   assert.ok(prompt.indexOf('tool search') > prompt.indexOf('you can’t suggest in this run'))
   assert.doesNotMatch(await promptFor('claude'), /tool search/)
 })

@@ -5,7 +5,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
 import { createKeys, type Holding } from './keys.ts'
-import { reachIn, whyNoTools } from './rights.ts'
+import { isShut, reachIn } from './rights.ts'
 import { START_RULES } from './runTools.ts'
 import { settingOf } from './setting.ts'
 import { subagentNamed } from './shortNames.ts'
@@ -21,6 +21,7 @@ const hashOf = (token: string): string => createHash('sha256').update(token).dig
 const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
+type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
 type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'> }
 
 export function findAndRead({ platform, records, work, store, subagents }: Deps): Pick<ModuleHandle, 'routes'> {
@@ -53,20 +54,26 @@ export function findAndRead({ platform, records, work, store, subagents }: Deps)
     return !!(await work.chats.asker(tx, workspace, runId))?.byHand
   }
 
-  work.tools(async (tx, run) => {
+  async function begin(tx: Tx, run: ToolsRun, hasTools: boolean): Promise<{ holding: Holding; canRead: boolean } | null> {
     if (!isOpen(run.accountId, run.startedBy) || run.startedFrom !== null) return null
     const place = { runId: run.runId, workspace: run.accountId, person: run.startedBy, session: run.sessionId }
     const holder = { outside: run.mode === 'outside', web: run.web }
     const names = namesIn(run.message).length ? (await work.chats.ownWords(tx, run.accountId, run.startedBy, { run: run.runId })).flatMap(namesIn) : []
-    const isOpenFor = !whyNoTools(holder)
+    const isOpenFor = hasTools && !isShut(holder)
     const canRead = isOpenFor && can(run.agent, 'readsChats')
     if (names.length) run.tell(await chatsNamedIn(tx, work.search, place, holder, names, canRead))
-    const holding: Holding = { ...place, ...holder, starts: isOpenFor && await mayStart(tx, place, run.agent) }
-    if (!canRead && !holding.starts) return null
+    const starts = isOpenFor && await mayStart(tx, place, run.agent)
+    return canRead || starts ? { holding: { ...place, ...holder, starts }, canRead } : null
+  }
+
+  work.tools(async (tx, run) => {
+    const begun = await begin(tx, run, true)
+    if (!begun) return null
+    const { holding, canRead } = begun
     const token = `subs_${randomBytes(32).toString('base64url')}`
     await keys.keep(tx, holding, hashOf(token))
     return { path: PATH, token, allow: [...(canRead ? reading : []), ...(holding.starts ? starting : [])].map(({ name }) => `mcp__legan__${name}`) }
-  }, { path: PATH, tools: [...reading, ...starting], instructions: START_RULES, instructionsFor: 'start_subagent' })
+  }, { path: PATH, tools: [...reading, ...starting], instructions: START_RULES, instructionsFor: 'start_subagent' }, async (tx, run) => void await begin(tx, run, false))
 
   return {
     routes(app) {
@@ -78,7 +85,7 @@ export function findAndRead({ platform, records, work, store, subagents }: Deps)
         if (!key || run?.state !== 'running') throw closed()
         if (c.req.method !== 'POST') return c.body(null, 405)
         const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web }
-        const tools = whyNoTools(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding) : [])]
+        const tools = isShut(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding) : [])]
         const reply = await answerTools(await c.req.text(), tools, tools.some(({ name }) => name === 'start_subagent') ? START_RULES : undefined)
         c.header('cache-control', 'no-store')
         return reply ? c.json(reply) : c.body(null, 202)

@@ -7,15 +7,19 @@ import { gunzipSync } from 'node:zlib'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { answerTools, HttpError, newId, takesUpTo, tool, type Env, type Module } from '../../platform/index.ts'
+import type { ToolsGap } from '../../platform/holders/toolsGap.ts'
 import { NO_MIGRATIONS } from '../../platform/testing/index.ts'
 import { runs } from './index.ts'
 import { createToolSets } from './toolSets.ts'
-import { claimedRun, setup, type Setup } from './testing/setup.ts'
+import { testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
+import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
+import { CLAUDE, claimedRun, setup, type Setup } from './testing/setup.ts'
 
-type Kept = { gives: boolean; off: boolean; token: string; turns: number; used: { name: string; words: string }[]; heard: Headers[] }
+type Kept = { gives: boolean; off: boolean; token: string; turns: number; used: { name: string; words: string }[]; heard: Headers[]; missing: ToolsGap[] }
 
 function toolModule(name: string, toolName: string, bytes: number): { module: Module; kept: Kept } {
-  const kept: Kept = { gives: true, off: false, token: '', turns: 0, used: [], heard: [] }
+  const kept: Kept = { gives: true, off: false, token: '', turns: 0, used: [], heard: [], missing: [] }
   const path = `/${name}/tools`
   const made = (each: string, left?: AbortSignal) => tool(each, `Tool of ${name}.`, {
     reads: true,
@@ -37,7 +41,7 @@ function toolModule(name: string, toolName: string, bytes: number): { module: Mo
         if (!kept.gives) return null
         kept.token = `${name}_${++kept.turns}`
         return { path: `/api${path}`, token: kept.token, allow: [`mcp__legan__${toolName}`] }
-      }, { path: `/api${path}`, tools: [made(toolName).listed], ...(name === 'alpha' && { instructions: 'Start with alpha.' }) })
+      }, { path: `/api${path}`, tools: [made(toolName).listed], ...(name === 'alpha' && { instructions: 'Start with alpha.' }) }, async (_tx, _run, gap) => void kept.missing.push(gap))
       return {
         routes: app => void app.all(path, takesUpTo(bytes, `Too much for ${name}.`), async c => {
           kept.heard.push(new Headers(c.req.raw.headers))
@@ -230,6 +234,70 @@ for (const [name, end] of Object.entries(ENDS)) {
   })
 }
 
+for (const how of ['leaves the workspace', 'is no longer a member of it']) test(`the key stops working when the person who asked ${how}, and the key of another person goes on`, async () => {
+  const [alpha, beta] = [toolModule('alpha', 'look', 2_000), toolModule('beta', 'send', 2_000)]
+  const s = await setup({}, [alpha.module, beta.module])
+  const [owner, member] = [await testSignIn(s.app, s.platform), await testSignIn(s.app, s.platform)]
+  assert.equal((await s.request('POST', '/api/auth/workspace', { headers: owner.headers, body: { name: 'Studio' } })).status, 201)
+  const members = membersFor(s.platform.db, owner.accountId)
+  await members.allowSeveral()
+  await members.join(member.accountId, 'Member')
+  const given = async (person: typeof owner, name: string) => {
+    const computer = await s.pair(owner.accountId, name, undefined, person.accountId)
+    await s.start(owner.accountId, { startedBy: person.accountId, machineId: computer.machineId })
+    const [spec] = await s.claim(computer.token)
+    const { token } = joined(spec?.tools)
+    return { token, set: alpha.kept.token }
+  }
+  const theirs = await given(member, 'Member desk')
+  assert.equal((await use(s, theirs.token, 'look', 'x')).status, 200)
+  const own = await given(owner, 'Owner desk')
+  if (how === 'leaves the workspace') assert.equal((await s.request('DELETE', `/api/members/${member.accountId}`, { headers: { ...member.headers, 'x-legan-workspace': owner.accountId } })).status, 200)
+  else await members.leave(member.accountId)
+  const before = alpha.kept.heard.length
+  for (const method of ['initialize', 'tools/list']) assert.deepEqual(await codeOf(await ask(s, theirs.token, method)), [401, 'tools_closed'], method)
+  assert.deepEqual(await codeOf(await use(s, theirs.token, 'look', 'x')), [401, 'tools_closed'])
+  assert.equal(alpha.kept.heard.length, before, 'no module was asked')
+  assert.equal((await use(s, own.token, 'look', 'x')).status, 200)
+})
+
+const CODEX = { id: 'codex', name: 'Codex', version: '0.180.0' }
+const LINUX = 'Ubuntu 24.04'
+const LATEST = { agents: [CLAUDE, CODEX] as object[], version: LATEST_RUNNER_VERSION }
+const WITHOUT: Record<string, { agent?: 'claude' | 'codex'; os?: string; later?: Partial<typeof LATEST>; needs: ToolsGap }> = {
+  'a runner that is too old': { later: { version: '0.2.219' }, needs: { needs: 'legan', version: '0.2.221' } },
+  'a Codex that is too old': { later: { agents: [CLAUDE, { ...CODEX, version: '0.138.0' }] }, needs: { needs: 'agent', version: '0.139.0', has: '0.138.0' } },
+  'a Codex that is too old for a Mac': { os: 'macOS 15.2', later: { agents: [CLAUDE, { ...CODEX, version: '0.140.0' }] }, needs: { needs: 'agent', version: '0.156.0', has: '0.140.0' } },
+  'a Claude Code that is too old': { agent: 'claude', later: { agents: [{ ...CLAUDE, version: '2.1.318' }] }, needs: { needs: 'agent', version: '2.1.319', has: '2.1.318' } },
+  'a system that Legan does not know': { os: 'freebsd', needs: { needs: 'system', has: 'freebsd', systems: ['Linux', 'macOS'] } },
+  'Codex on Windows': { os: 'Windows 11', needs: { needs: 'system', has: 'Windows', systems: ['Linux', 'macOS'] } },
+}
+
+for (const [name, { agent = 'codex', os = LINUX, later, needs }] of Object.entries(WITHOUT)) {
+  test(`with ${name} no module makes a key, the computer is told of no tools, and each module learns why`, async () => {
+    const [alpha, beta] = [toolModule('alpha', 'look', 2_000), toolModule('beta', 'send', 2_000)]
+    const s = await setup({}, [alpha.module, beta.module])
+    const { accountId } = await testSignIn(s.app, s.platform)
+    s.platform.mayTryWindows(accountId)
+    const computer = await s.pair(accountId, 'Desk', os)
+    const run = await s.start(accountId, { agent, machineId: computer.machineId })
+    const handed = async ({ agents, version }: typeof LATEST) => {
+      const [spec] = (await s.poll(computer.token, [], agents, { version })).flatMap(command => (command.type === 'run' ? [command.run] : []))
+      assert.equal(spec?.id, run.id)
+      return spec
+    }
+    const first = await handed(LATEST)
+    if (later) {
+      assert.deepEqual([joined(first.tools).allow.length, alpha.kept.turns, alpha.kept.missing], [2, 1, []])
+      s.platform.clock.advance(1000)
+    }
+    const spec = later ? await handed({ ...LATEST, ...later }) : first
+    const made = later ? 1 : 0
+    assert.equal('tools' in spec, false)
+    assert.deepEqual([alpha.kept.turns, beta.kept.turns, alpha.kept.missing, beta.kept.missing], [made, made, [needs], [needs]])
+  })
+}
+
 test('a run that is handed out again gets a new key, and the old one opens nothing', async () => {
   const { s, token: computer, run, spec } = await two()
   const { token: old } = joined(spec.tools)
@@ -270,7 +338,7 @@ test('two tools with the same name stop the server from starting, and it names b
 })
 
 test('two sets at one address and a name that computers refuse are turned away as soon as a module gives them', () => {
-  const sets = createToolSets({ query: () => assert.fail('nothing is asked yet') })
+  const sets = createToolSets({ tx: () => assert.fail('nothing is asked yet') }, { membershipIn: () => assert.fail('nothing is asked yet') })
   const add = (path: string, name: string) => sets.add(async () => null, { path, tools: [{ name }] })
   add('/one', 'look')
   assert.throws(() => add('/one', 'send'), /Two sets of tools are at \/one\./)
@@ -280,7 +348,7 @@ test('two sets at one address and a name that computers refuse are turned away a
 test('no key is made for a run that is not handed out, and none opens it', async () => {
   const { s, spec, alpha } = await two()
   await s.platform.db.query('update runs_runs set lease_hash = null where id = $1', [spec.id])
-  const sets = createToolSets(s.platform.db)
+  const sets = createToolSets(s.platform.db, { membershipIn: () => assert.fail('no one asks yet') })
   for (const name of ['one', 'two']) sets.add(async () => ({ path: `/${name}`, token: name, allow: [] }), { path: `/${name}`, tools: [] })
   await assert.rejects(s.platform.db.tx(tx => sets.provide(tx, { runId: spec.id } as Parameters<typeof sets.provide>[1])), /A run gets its tools before it is handed out\./)
   const guessed = key([spec.id, createHash('sha256').update('tools:null').digest('hex'), [['/api/alpha/tools', alpha.token]]])
@@ -289,12 +357,13 @@ test('no key is made for a run that is not handed out, and none opens it', async
 
 test('a module that gives a run only some of its tools shows and takes only those, and its rules come only with the tool they are for', async () => {
   for (const names of [['read'], ['read', 'write']]) {
-    const sets = createToolSets({ query: async () => ({ rows: [{ lease_hash: 'lease' }] }) } as never)
+    const tx = { query: async () => ({ rows: [{ lease_hash: 'lease' }] }) } as never
+    const sets = createToolSets({ tx: (work: (of: never) => unknown) => work(tx) } as never, { membershipIn: async () => ({}) } as never)
     const app = new Hono<Env>()
     sets.add(async () => ({ path: '/api/one', token: 'one', allow: names.map(name => `mcp__legan__${name}`) }), { path: '/api/one', tools: [{ name: 'read' }, { name: 'write' }], instructions: 'How to write.', instructionsFor: 'write' })
     sets.add(async () => ({ path: '/api/two', token: 'two', allow: ['mcp__legan__send'] }), { path: '/api/two', tools: [{ name: 'send' }] })
     sets.routes(app)
-    const given = await sets.provide({ query: async () => ({ rows: [{ lease_hash: 'lease' }] }) } as never, { runId: newId('run') } as never)
+    const given = await sets.provide(tx, { runId: newId('run') } as never)
     assert.deepEqual(given?.allow, [...names, 'send'].map(name => `mcp__legan__${name}`))
     const asked = async (method: string, params: object = {}) => {
       const res = await app.request('/runs/tools', { method: 'POST', headers: { authorization: `Bearer ${given!.token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })

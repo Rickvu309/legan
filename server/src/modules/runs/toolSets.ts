@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { answerTools, HttpError, parseId, takesUpTo, type Db, type Env, type RunId } from '../../platform/index.ts'
+import { answerTools, HttpError, parseId, takesUpTo, type AccountId, type Db, type Env, type RunId } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import type { ToolsProvider } from './store.ts'
 
 export type ToolSet = { path: string; tools: readonly { name: string }[]; instructions?: string; instructionsFor?: string }
@@ -55,7 +56,7 @@ function pass(c: Context<Env>, { entry, token }: Opened, body: Uint8Array<ArrayB
   return c.get('within')(new Request(new URL(entry.path, c.req.url), { method: 'POST', headers, body, signal: c.req.raw.signal }))
 }
 
-export function createToolSets(db: Pick<Db, 'query'>) {
+export function createToolSets(db: Pick<Db, 'tx'>, accounts: Pick<IdentityHandle, 'membershipIn'>) {
   const entries: Entry[] = []
 
   const provide: ToolsProvider = async (tx, run) => {
@@ -83,8 +84,12 @@ export function createToolSets(db: Pick<Db, 'query'>) {
   }
 
   async function requireRunning(run: string, mark: string): Promise<void> {
-    const { rows } = await db.query<{ lease_hash: string }>("select lease_hash from runs_runs where id = $1 and state = 'running' and lease_hash is not null", [parseId('run', run)])
-    if (!rows[0] || !timingSafeEqual(Buffer.from(handOverMark(rows[0].lease_hash)), Buffer.from(mark))) throw closed()
+    const isOpen = await db.tx(async tx => {
+      const { rows } = await tx.query<{ lease_hash: string; account_id: AccountId; person: AccountId }>("select lease_hash, account_id, coalesce(started_by, account_id) as person from runs_runs where id = $1 and state = 'running' and lease_hash is not null", [parseId('run', run)])
+      const [row] = rows
+      return !!row && timingSafeEqual(Buffer.from(handOverMark(row.lease_hash)), Buffer.from(mark)) && !!(await accounts.membershipIn(tx, { workspace: row.account_id, person: row.person }))
+    })
+    if (!isOpen) throw closed()
   }
 
   async function answer(c: Context<Env>): Promise<Response> {

@@ -8,10 +8,6 @@ export const ONLY_NAMED = 'The person lets you find and read only the chats that
 
 export const isShut = ({ outside, web }: Holder): boolean => outside && web
 
-export const whyNoTools = (holder: Holder): { reason: 'outside_and_web'; text: string } | null => (isShut(holder)
-  ? { reason: 'outside_and_web', text: 'Agents in this chat can’t start sub-agents or read your other chats, because it holds text from someone else and can use the web.' }
-  : null)
-
 export const givesText = (holder: Holder, chat: { outside: boolean }): boolean => !isShut(holder) && (holder.outside || !chat.outside)
 
 export const titleFor = (holder: Holder, { title, titleOutside }: { title: string | null; titleOutside: boolean }): 'own' | 'marked' | 'none' =>
