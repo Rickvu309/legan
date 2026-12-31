@@ -76,6 +76,8 @@ test('a stop of everything leaves alone the orders its caller may not build, and
   const may = { ...s.by, mayBuild: async (...[, { order }]: Parameters<AgentBuilder['mayBuild']>) => {
     if (order === other || order === otherInLine) throw new HttpError(refused.status, refused.code, refused.message)
   } }
+  await assert.rejects(s.builds.stopAll({ ...s.by, mayBuild: async () => assert.fail('broken') }, 'portal', { requestId: 'broken' }), /broken/)
+  s.clear()
   const [rev, before] = [await s.revOf(mine), await s.revOf(mineInLine)]
   assert.deepEqual(await s.builds.stopAll(may, 'portal', { requestId: 'all' }), { stopped: [mine], removed: [mineInLine], isNew: true })
   assert.deepEqual(s.about, [{ projects: ['portal'] }])
@@ -91,7 +93,10 @@ test('a stop of the builds of a chat leaves alone those its caller may not build
   const s = await watched(t)
   const askedBy = await s.chat('chat')
   const [mine, other, inLine] = [await s.add(), await s.add(), await s.add([s.id])]
-  for (const id of [mine, other]) await s.builds.start({ ...s.page, askedBy }, id, { requestId: `go-${id}`, pick: s.pick })
+  for (const id of [mine, other]) {
+    await s.builds.start({ ...s.page, askedBy }, id, { requestId: `go-${id}`, pick: s.pick })
+    s.platform.clock.advance(1000)
+  }
   await s.builds.startMany({ ...s.page, askedBy }, { requestId: 'wait', project: 'portal', orders: [inLine], pick: s.pick })
   await s.bar(other)
   const rev = await s.revOf(mine)
