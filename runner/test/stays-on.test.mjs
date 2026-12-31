@@ -229,7 +229,7 @@ test('the line about a restart never says that a hub comes back that is off, or 
   assert.equal(await restart('at_sign_in', { encrypted: true }), 'no at_sign_in start_after_restart')
 })
 
-test('the disk under the system is encrypted if any layer below it is, and unknown if a layer can’t be read', async t => {
+test('the disk under the system is encrypted if any layer below it is, and unknown if a layer can’t be read', { skip: process.platform === 'win32' && 'the files of a Linux disk have names that Windows does not allow' }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-disk-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const mounts = join(dir, 'mountinfo')
