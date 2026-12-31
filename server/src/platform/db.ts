@@ -8,7 +8,7 @@ export type Row = Record<string, unknown>
 export type QueryResult<R extends Row> = { rows: R[]; rowCount: number }
 export type Queryable = { query<R extends Row = Row>(sql: string, params?: readonly unknown[]): Promise<QueryResult<R>> }
 
-export type Tx = Queryable & { afterCommit(fn: () => void): void }
+export type Tx = Queryable & { beforeCommit(fn: () => Promise<void>): void; afterCommit(fn: () => void): void }
 
 export type Limits = { work?: string; queryMs?: number; lockMs?: number; endsAt?: number }
 
@@ -242,6 +242,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       const { endsAt = Infinity } = limits
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
       const client = await acquire(limits)
+      const last: Array<() => Promise<void>> = []
       const hooks: Array<() => void> = []
       let unusable: Error | undefined
       let failed: unknown
@@ -266,7 +267,8 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       const own = [...(limits.queryMs === undefined ? [] : [`statement_timeout = ${limits.queryMs}`]), ...(limits.lockMs === undefined ? [] : [`lock_timeout = ${limits.lockMs}`])]
       try {
         await client.query(['begin', ...own.map(limit => `set local ${limit}`)].join('; '))
-        const result = await fn({ query, afterCommit: hook => void hooks.push(hook) })
+        const result = await fn({ query, beforeCommit: hook => void last.push(hook), afterCommit: hook => void hooks.push(hook) })
+        for (const hook of last) await hook()
         const gone = lostClients.get(client)
         if (gone) throw gone
         const { command } = await timed('commit', () => client.query({ text: 'commit', query_timeout: leftMs() + silentMs } as Asked))

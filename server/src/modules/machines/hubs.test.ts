@@ -1615,6 +1615,7 @@ async function oneBehindTheOther({ db }: Pick<Platform, 'db'>, first: () => Prom
   const gate = Promise.withResolvers<void>()
   let isHeld = false
   db.tx = ((fn: (tx: Tx) => Promise<unknown>) => tx.call(db, inner => fn({
+    beforeCommit: inner.beforeCommit,
     afterCommit: inner.afterCommit,
     query: (async (sql: string, params?: unknown[]) => {
       const result = await inner.query(sql, params)

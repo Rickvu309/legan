@@ -25,6 +25,7 @@ async function setup(t: TestContext) {
   const observed: Db = {
     ...db,
     tx: (work, limits) => db.tx(inner => work({
+      beforeCommit: fn => inner.beforeCommit(fn),
       afterCommit: fn => inner.afterCommit(fn),
       async query<R extends Row>(sql: string, params?: readonly unknown[]) {
         if (/\bworkspace_changes\b/i.test(sql)) log.push(sql)

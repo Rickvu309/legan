@@ -13,7 +13,7 @@ function loseAnswer(db: Db, saved: boolean): void {
   db.tx = (async (fn: (inner: Tx) => Promise<unknown>) => {
     db.tx = tx
     await tx(async inner => {
-      await fn({ query: inner.query, afterCommit: () => {} })
+      await fn({ query: inner.query, beforeCommit: inner.beforeCommit, afterCommit: () => {} })
       if (!saved) throw new Error('The connection was lost.')
     })
     throw new Error('The answer was lost.')

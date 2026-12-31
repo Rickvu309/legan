@@ -210,6 +210,33 @@ for (const [when, lose] of Object.entries(losses)) {
   })
 }
 
+const names = async (q: Queryable) => (await q.query<{ name: string }>('select name from kept order by name')).rows.map(({ name }) => name)
+
+test('what was asked for before the commit runs in the transaction, one after the other, and a refusal there keeps nothing', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const { db } = platform
+  await db.query('create table kept (name text)')
+  const seen: string[][] = []
+  assert.equal(await db.tx(async tx => {
+    tx.beforeCommit(async () => {
+      seen.push(await names(tx), await names(db))
+      await tx.query("insert into kept values ('b')")
+    })
+    tx.beforeCommit(async () => void seen.push(await names(tx)))
+    await tx.query("insert into kept values ('a')")
+    return 'done'
+  }), 'done')
+  assert.deepEqual([seen, await names(db)], [[['a'], [], ['a', 'b']], ['a', 'b']])
+  let hooks = 0
+  await assert.rejects(db.tx(async tx => {
+    tx.beforeCommit(() => Promise.reject(new Error('Not like this.')))
+    tx.afterCommit(() => void hooks++)
+    await tx.query("insert into kept values ('c')")
+  }), /Not like this/)
+  assert.deepEqual([hooks, await names(db)], [0, ['a', 'b']])
+})
+
 test('a lost client leaves the pool with one log line, and many transactions on one client add no listener', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())

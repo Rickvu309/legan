@@ -166,6 +166,7 @@ for (const { ahead, pauseAfter, waits } of [
     const gate = Promise.withResolvers<void>()
     let isHeld = false
     db.tx = ((fn: (tx: Tx) => Promise<unknown>) => tx(inner => fn({
+      beforeCommit: inner.beforeCommit,
       afterCommit: inner.afterCommit,
       query: (async (sql: string, params?: unknown[]) => {
         const result = await inner.query(sql, params)
@@ -208,6 +209,7 @@ for (const { ahead, pauseAfter, waits } of [
 function whileQueries({ db }: Pick<Platform, 'db'>, after: (sql: string) => Promise<void>) {
   const { tx } = db
   db.tx = ((fn: (tx: Tx) => Promise<unknown>) => tx(inner => fn({
+    beforeCommit: inner.beforeCommit,
     afterCommit: inner.afterCommit,
     query: (async (sql: string, params?: unknown[]) => {
       const result = await inner.query(sql, params)
