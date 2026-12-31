@@ -12,10 +12,10 @@ import type { MachinesHandle } from '../machines/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Answer } from './answers.ts'
+import type { Answer, Page } from './answers.ts'
 import type { Calls } from './call.ts'
 import type { ActionLog } from './log.ts'
-import type { Scope } from './scope.ts'
+import type { Named, Scope, WriteScope } from './scope.ts'
 
 export type Parts = {
   platform: Platform
@@ -37,17 +37,22 @@ export type Actor = {
   workspace: AccountId
   person: AccountId
   agent: { id: Grant['id']; name: string }
-  still(tx: Tx): Promise<void>
 }
 
-export type Call = { actor: Actor; scope: Scope; signal: AbortSignal; scopeIn(tx: Tx): Promise<Scope> }
+export type Call = { actor: Actor; signal: AbortSignal; page: Page; scopeIn(tx: Tx): Promise<Scope> }
 
 export type Outcome = {
   records: readonly { kind: string; id: string; before: number | null; after: number | null }[]
   facts: Readonly<Record<string, string | number | boolean>>
 }
 
-export type WriteCall = Call & {
+export type JudgedActor = Actor & { still(tx: Tx, runs?: readonly string[]): Promise<void>; done(tx: Tx, touched: Outcome['records'] | null): Promise<void> }
+
+export type WriteCall = {
+  actor: Actor
+  actorFor(before: Named): JudgedActor
+  signal: AbortSignal
+  scopeIn(tx: Tx): Promise<WriteScope>
   key: string
   done(tx: Tx, outcome: Outcome): Promise<void>
 }
