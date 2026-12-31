@@ -67,6 +67,7 @@ export type RunSpec = {
   source?: string
   work?: WorkSpec
   ask?: 'fork' | 'again'
+  noSkills: string[] | false
   hub?: { join: string; name: string; account?: string; kind: WorkKind }
 }
 

@@ -56,6 +56,7 @@ import { agentFor, defaultAgent, movedComputer, movedHub, movedSource, readOrder
 import { filesBehind, type ClosedFor } from './reader.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
+import { skillsFor } from './skills.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnChoice, type TurnKeeper, type TurnRefusal, type TurnText, type TurnWait } from './turn.ts'
 import { askSpec, createAsks, endedAsk, type AskOf, type Asks } from './asks.ts'
 import { afterSearch, buildsSlides, chatsRule, CHAT_TOOLS_PATH, findsChats, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
@@ -992,13 +993,15 @@ function withoutOrder(work: Extract<WorkSpec, { proxy: unknown }>) {
 
 function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, { tools, proxy, signIn, hub, own, material }: { tools: RunTools | null; proxy: WorkProxy | null; signIn: RunSpec['signIn']; hub: Omit<NonNullable<RunSpec['hub']>, 'kind'> | null; own: string | null; material: string | null }): RunSpec {
   const search = searchOf(row, tools)
+  const prompt = [promptOf(row, version, tools), material].filter(Boolean).join('\n\n')
   return {
     id: row.id,
     leaseToken,
     sessionId: row.session_id,
     agent: row.agent,
     model: sentModel(row, agents),
-    prompt: [promptOf(row, version, tools), material].filter(Boolean).join('\n\n'),
+    prompt,
+    ...skillsFor(row, prompt),
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
     inputs: [...row.inputs, ...moved].map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
