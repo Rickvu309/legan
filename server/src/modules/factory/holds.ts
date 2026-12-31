@@ -46,7 +46,7 @@ const keyOf = ({ order, attempt }: { order: string; attempt: number }): string =
 const openOf = async (tx: Tx, accountId: AccountId, press: string, source: string): Promise<Held | null> =>
   (await tx.query<Held>(`select ${HELD} from factory_holds where account_id = $1 and press = $2 and source = $3 and ended_at is null`, [accountId, press, source])).rows[0] ?? null
 
-export type Holds = { free(): Promise<void>; goOn(tx: Tx, accountId: AccountId, id: string): Promise<void>; lane: Pick<Lane, 'changed'> }
+export type Holds = { free(): Promise<void>; behind(tx: Tx, accountId: AccountId, id: string): Promise<WorkAttempt[]>; goOn(tx: Tx, accountId: AccountId, id: string): Promise<void>; lane: Pick<Lane, 'changed'> }
 
 export function createHolds({ platform, records, runs, store, orders }: Pick<Factory, 'platform' | 'records' | 'runs' | 'store' | 'orders'>): Holds {
   const { db, clock, config, log } = platform
@@ -81,14 +81,16 @@ export function createHolds({ platform, records, runs, store, orders }: Pick<Fac
     return answers
   }
 
-  const queuedIn = async (tx: Tx, accountId: AccountId, press: string, source: string): Promise<WorkAttempt[]> => {
+  const pressedIn = async (tx: Tx, accountId: AccountId, press: string, source: string): Promise<WorkAttempt[]> => {
     const { rows } = await tx.query<{ id: string }>('select id from factory_attempts where account_id = $1 and press = $2', [accountId, press])
     const pressed = await tx.query<{ orders: string[] }>('select orders from factory_presses where account_id = $1 and id = $2', [accountId, press])
     const placeOf = (order: string) => pressed.rows[0]?.orders.indexOf(order) ?? 0
     const listed = await records.list(accountId, 'workAttempts', { tx, ids: rows.map(row => row.id) })
-    return listed.flatMap(({ id, data }) => (data?.state === 'queued' && data.target.account === source ? [{ ...data, id } as WorkAttempt] : []))
+    return listed.flatMap(({ id, data }) => (data?.target.account === source ? [{ ...data, id } as WorkAttempt] : []))
       .toSorted((a, b) => a.startedAt.localeCompare(b.startedAt) || placeOf(a.order) - placeOf(b.order))
   }
+
+  const queuedIn = async (...asked: Parameters<typeof pressedIn>): Promise<WorkAttempt[]> => (await pressedIn(...asked)).filter(one => one.state === 'queued')
 
   const show = async (tx: Tx, accountId: AccountId, attempt: WorkAttempt, hold: Held | null): Promise<void> => {
     const { hold: before, ...facts } = attempt
@@ -169,6 +171,10 @@ export function createHolds({ platform, records, runs, store, orders }: Pick<Fac
           if (due.rows[0]) await freeOne(tx, accountId, due.rows[0])
         }).catch((error: unknown) => log.warn('factory.hold_not_freed', { accountId, error }))
       }
+    },
+    async behind(tx, accountId, id) {
+      const { rows: [hold] } = await tx.query<Pick<Held, 'press' | 'source'>>('select press, source from factory_holds where account_id = $1 and id = $2', [accountId, id])
+      return hold ? pressedIn(tx, accountId, hold.press, hold.source) : []
     },
     async goOn(tx, accountId, id) {
       const { rows: [hold] } = await tx.query<Held & { ended_at: Date | null }>(`select ${HELD}, ended_at from factory_holds where account_id = $1 and id = $2`, [accountId, id])

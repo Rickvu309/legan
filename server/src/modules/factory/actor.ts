@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { RunId, Tx } from '../../platform/index.ts'
+import { HttpError, ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
 
@@ -29,6 +29,23 @@ export type AgentBuilder = AgentActor & { mayBuild: MayBuild }
 export type Builder = (AgentBuilder | (Exclude<Actor, AgentActor> & { mayBuild?: MayBuild })) & { askedBy?: RunId }
 
 export type ActAs = <T>(who: Caller, order: string, work: (by: AgentBuilder | null) => Promise<T>) => Promise<T>
+
+export const isRefusal = (error: unknown): boolean => error instanceof HttpError || error instanceof ToolRefused
+
+export async function allowedOf<T>({ mayBuild }: Pick<Builder, 'mayBuild'>, tx: Tx, all: readonly T[], placeOf: (one: T) => { order: string; project: string; repository: string | null | undefined }): Promise<T[]> {
+  if (!mayBuild) return [...all]
+  const allowed: T[] = []
+  for (const one of all) {
+    const { repository, ...place } = placeOf(one)
+    try {
+      if (repository) await mayBuild(tx, { ...place, repository })
+      allowed.push(one)
+    } catch (error) {
+      if (!isRefusal(error)) throw error
+    }
+  }
+  return allowed
+}
 
 export function keyOf({ workspace, person, agent }: Actor, key: string): string {
   if (!agent) return key

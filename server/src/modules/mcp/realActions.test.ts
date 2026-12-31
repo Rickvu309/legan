@@ -167,6 +167,7 @@ test('an action that names one record and acts on another is answered like a mis
   ]
   for (const [far, names] of places) for (const name of names) for (const id of [far, 'nowhere']) await refuses(name, id)
   for (const id of [order, 'nowhere']) await refuses('start_many', 'portal', { orders: [near, id], pick: s.pick })
+  await refuses('go_on', 'nowhere')
   await refuses('start_many', 'later', { orders: [order], pick: s.pick })
   for (const id of [requirement, 'nowhere']) await refuses('add_requirement', 'portal', { parent: id })
   for (const id of [blueprint, 'nowhere']) await refuses('add_blueprint', 'portal', { parent: id })
@@ -184,7 +185,7 @@ test('an action that names one record and acts on another is answered like a mis
 test('an action about something that no connection can be asked about is a fault, and does nothing', async t => {
   const s = await studio(t)
   const before = await s.revisions()
-  for (const [name, id] of [['try_checks', s.desk.machineId], ['stop_chat', 'chat'], ['go_on', 'hold']] as const) {
+  for (const [name, id] of [['try_checks', s.desk.machineId], ['stop_chat', 'chat']] as const) {
     assert.match((await s.use(name, { id, named: { projects: ['portal'] } })).content[0].text, FAULT, name)
   }
   assert.deepEqual(await s.revisions(), before)

@@ -3,7 +3,7 @@ import { HttpError, newId, whole, type AccountId, type Platform, type Queryable,
 import type { DataOf } from '../../../../shared/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import { keyOf, type About, type Actor, type Touched } from './actor.ts'
+import { keyOf, type About, type Actor, type Builder, type Touched } from './actor.ts'
 import { editedSince } from './agentSteps.ts'
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
@@ -37,13 +37,15 @@ export type Put = { collection: string; id: string; data: Record<string, unknown
 
 type Once<T> =
   | [who: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: { about?: never; whileOff?: boolean }]
-  | [who: Actor, key: string, make: (tx: Tx) => Promise<T>, options: { about: About; whileOff?: boolean }]
+  | [who: Actor, key: string, make: (tx: Tx) => Promise<T>, options: { about: About | ((tx: Tx) => Promise<About>); whileOff?: boolean }]
 
 export type FactoryStore = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
   letIn(tx: Tx, caller: Reader): Promise<void>
   once<T>(...asked: Once<T>): Promise<T>
   onceAsked<T>(...asked: Once<T>): Promise<{ answer: T; isNew: boolean }>
+  tellOrders(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<void>
+  askFor(tx: Tx, by: Builder | undefined, order: string): Promise<void>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
@@ -146,7 +148,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         if (actor.agent) await store.letIn(tx, actor)
       }
       return db.tx(async tx => {
-        await still?.(tx, about)
+        if (still) await still(tx, typeof about === 'function' ? await about(tx) : about)
         await look(tx)
         await store.lock(tx, accountId)
         const before = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
@@ -166,6 +168,20 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         await actor.done?.(tx, answer.touched)
         return { answer: answer.response, isNew: !before }
       })
+    },
+
+    async tellOrders(tx, accountId, ids) {
+      const touched = steps.get(tx)?.touched
+      if (!touched || !ids.length) return
+      for (const { id, rev } of await records.list(accountId, 'workOrders', { tx, ids: [...ids], fields: ['key'] })) {
+        if (!touched.has(id)) touched.set(id, { kind: KINDS.workOrder.name, id, before: rev, after: rev })
+      }
+    },
+
+    async askFor(tx, by, id) {
+      if (!by?.mayBuild) return
+      const order = (await store.read(by.workspace, 'workOrders', id, tx))?.data
+      if (order?.repository) await by.mayBuild(tx, { order: id, project: order.project, repository: order.repository })
     },
 
     async hasProject(tx, accountId, project) {
