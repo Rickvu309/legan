@@ -108,8 +108,8 @@ test('a comment under an id the agent chose is refused with one answer, whether 
   assert.equal((await stored('activity', 'told'))?.['issue'], 'open')
 })
 
-test('an id for a new document comes from the connection and the request, and is never used twice', async t => {
-  const { owner, connect, put, drop, stored } = await studio(t, () => [])
+test('an id for a new document comes from the connection and the request, and is never used twice, also when the log no longer knows the request', async t => {
+  const { c, owner, connect, put, drop, stored } = await studio(t, () => [])
   await put(owner.workspace, [['projects', 'own', { name: 'Own', team: null, members: [owner.person] }]])
   const [one, other] = [await connect(owner), await connect(owner)]
   const made = async (from: typeof one, request: string) => (await from.use('make', { kind: 'documents', project: 'own', request_id: request })).structuredContent?.['id']
@@ -117,9 +117,12 @@ test('an id for a new document comes from the connection and the request, and is
   const ids = [first, await made(one, 's'), await made(other, 'r')]
   assert.equal(new Set(ids).size, 3)
   for (const id of ids) assert.match(String(id), /^new_[0-9a-z]{26}$/)
+  const forget = () => c.db.query('delete from mcp_actions')
+  await forget()
   const again = refusal('This request_id already made something, so nothing was changed. Look first whether it is already there. If it is not, call again with a new request_id.')
   assert.deepEqual(await one.use('make', { kind: 'documents', project: 'later', request_id: 'r' }), again)
   await drop(owner.workspace, 'documents', first)
+  await forget()
   assert.deepEqual(await one.use('make', { kind: 'documents', project: 'own', request_id: 'r' }), again)
   assert.equal(await stored('documents', first), undefined)
 })
@@ -503,7 +506,8 @@ test('a read can’t write', async t => {
 test('the answer of a write asks for the connection again: once it has ended or was narrowed, the answer tells nothing', async t => {
   let meanwhile: (() => Promise<void>) | undefined
   const b = await studio(t, ({ tx }) => [
-    tool('touch', async () => {
+    tool('touch', async (_given, call) => {
+      await call.save(async () => NONE)
       await meanwhile?.()
       return NONE
     }, {
