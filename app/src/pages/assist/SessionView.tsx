@@ -304,6 +304,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             <ReadChats ids={run?.chats} />
+            {mine && run?.toolsOff && <p className="ses-rerun">{run.toolsOff}</p>}
             {run && run.id === webEnded && <p className="ses-rerun">A sub-agent’s answer holds text from someone else, so Legan works without the web in this chat from here on.</p>}
             {whyOpen && <RunWhy run={run} />}
             {run && <GoesOn run={run.id} />}
