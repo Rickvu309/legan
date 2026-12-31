@@ -54,16 +54,21 @@ test('a run whose sign-in ran out in the middle goes on once in the same convers
   assert.equal(readFileSync(join(home.tasks, 'one', 'note.md'), 'utf8'), '# Note\n')
 })
 
-test('a run that goes on is told once more why the tools of Legan are not there', UNIX, async t => {
-  const { dir, backend, opened, over } = await walled(t)
+for (const [name, own, note] of [['why the tools of Legan are not there', true, `The tools of Legan are not here in this work, because ${WHY_NOT.server_name}. Do not look for them.`], ['what to do when the tools of Legan are missing', false, 'If they are missing, say so to the person. Do not try to get the same result another way.']]) test(`a run that goes on is told once more ${name}`, UNIX, async t => {
+  const { dir, home, backend, opened, over } = await walled(t)
   writeFileSync(join(dir, 'grok.prompts'), '')
+  if (own) {
+    mkdirSync(join(home.tasks, 'one', '.grok'), { recursive: true })
+    writeFileSync(join(home.tasks, 'one', '.grok/config.toml'), '[mcp_servers.legan]\nurl = "http://127.0.0.1:9"\n')
+  }
   const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: '[hangs]', folder: 'one', streams: ['textDelta'], tools: { path: '/api/runs/tools', token: 'runs_made-up', allow: ['mcp__legan__find_chats'] } })
   await backend.until(() => types(backend.events(run.id)).includes('textDelta'), 15000, 'textDelta')
   opened[0].over()
-  assert.equal((await over(run)).at(-1).text, 'Whole answer.')
+  const events = await over(run)
+  assert.deepEqual([events.at(-1).text, events[0].toolsOff], ['Whole answer.', own ? 'server_name' : undefined])
   const asked = readFileSync(join(dir, 'grok.prompts'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(asked.map(([flag]) => flag), ['-s', '-r'])
-  for (const [flag, , prompt] of asked) assert.ok(prompt.endsWith(`The tools of Legan are not here in this work, because ${WHY_NOT.agent}. Do not look for them.`), flag)
+  for (const [flag, , prompt] of asked) assert.ok(prompt.endsWith(note), flag)
 })
 
 test('nothing more is sent for a run from the moment its sign-in ran out, also while its program still ends', UNIX, async t => {

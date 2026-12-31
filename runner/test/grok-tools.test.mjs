@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { AGENTS, grokArgs, toolsFor } from '../agents.mjs'
 import { KEY, standIn, toolServer } from '../grok-cases.mjs'
 import { grokToolsDoor } from '../grok-tools-door.mjs'
@@ -56,7 +57,21 @@ test('the door to the tools adds the key outside, and leads only to their addres
   assert.deepEqual(await ask(), [502, ''])
 })
 
-async function working(t, { hangs, down, given = true, names = ['other'], steps = [{ text: 'Done.' }] } = {}) {
+const LATE_MS = 8000
+
+const slow = to => {
+  let ready
+  return createServer(async (req, res) => {
+    let body = ''
+    for await (const part of req) body += part
+    await (ready ??= sleep(LATE_MS))
+    const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !['host', 'connection', 'content-length', 'transfer-encoding'].includes(name)))
+    const answer = await fetch(`http://${to()}${req.url}`, { method: req.method, headers, ...(body && { body }) })
+    res.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') ?? JSON_TYPE }).end(await answer.text())
+  })
+}
+
+async function working(t, { hangs, down, late, given = true, names = ['other'], steps = [{ text: 'Done.' }] } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proof-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const [person, legan, folder] = ['home', 'home/.legan', 'home/.legan/tasks/one'].map(path => join(root, path))
@@ -70,7 +85,8 @@ async function working(t, { hangs, down, given = true, names = ['other'], steps 
   const [model, tools, port] = await Promise.all([standIn(steps), toolServer(), at(t, silent)])
   t.after(() => { model.end(); tools.end() })
   const run = { ...RUN, ...(!given && { tools: null }) }
-  const address = `http://${down ? '127.0.0.1:9' : hangs ? `127.0.0.1:${port}` : tools.address}`
+  const later = late && await at(t, slow(() => tools.address))
+  const address = `http://${later ? `127.0.0.1:${later}` : down ? '127.0.0.1:9' : hangs ? `127.0.0.1:${port}` : tools.address}`
   const { args, reachOf } = AGENTS.grok
   const reach = await reachOf({ command: REAL, cwd: folder, prompt: 'Look for the chat about prices.', web: false, closed: false, given: givenTools(run, address) })
   const api = `http://${model.address}/v1`
@@ -125,4 +141,11 @@ test('a real Grok Build starts its work within seconds, also when the tools do n
   }
   t.diagnostic(`first question to the AI after ${JSON.stringify(times)} ms`)
   for (const [name, time] of Object.entries(times)) assert.ok(time < times.none + 7000, `${name}: ${JSON.stringify(times)}`)
+})
+
+test('a real Grok Build still gets the tools from an address that needs some seconds', NEEDS, async t => {
+  const seen = await working(t, { late: true, steps: [{ calls: { given: use('legan__find_chats') } }, { text: 'Done.' }] })
+  t.diagnostic(`first question after ${seen.first} ms; the answer of the tool: ${String(seen.answers.given).slice(0, 200)}`)
+  assert.equal(seen.code, 0, seen.said)
+  assert.match(seen.answers.given, /ANSWER-OF-find_chats/)
 })
