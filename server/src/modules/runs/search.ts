@@ -11,7 +11,7 @@ export type Found = { sessionId: string; runId: RunId | null; kind: 'title' | 'm
 
 export type Search = {
   openFor(accounts: 'all' | ReadonlySet<string>): void
-  look(reader: Reader, text: string, among: readonly string[] | null, most: number): Promise<Found[]>
+  look(reader: Reader, text: string, among: readonly string[] | null, most: number, options?: { inTitles?: boolean }): Promise<Found[]>
   put(tx: Tx, run: { id: RunId; account_id: AccountId; session_id: string }): Promise<void>
   changed: NonNullable<Policy['written']>
   removed: NonNullable<Policy['removed']>
@@ -291,11 +291,12 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
     return [...exact, ...rows]
   }
 
-  async function hitsFor(reader: Reader, text: string, among: readonly string[] | null, most: number): Promise<Hit[]> {
+  async function hitsFor(reader: Reader, text: string, among: readonly string[] | null, most: number, inTitles: boolean): Promise<Hit[]> {
     const { workspace, person } = reader
     const words = wordsOf(text).slice(0, MOST_WORDS)
     if (!isOpen(workspace) || (text.trim() && !words.length)) return []
     if (among) return among.length ? (await db.query<Hit>(AMONG, [workspace, person, among, words.map(word => `'${word}'`), most])).rows : []
+    if (inTitles && words.length) return (await db.query<Hit>(ALL_WORDS, [workspace, person, askedFor(reader, [...words, TITLE_WORD]), most])).rows
     return words.length ? search(reader, words, most) : (await db.query<Hit>(NEWEST_CHATS, [workspace, person, most])).rows
   }
 
@@ -326,8 +327,8 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
         filling = false
       })
     },
-    async look(reader, text, among, most) {
-      return (await hitsFor(reader, text, among, most)).map(hit => ({ sessionId: hit.session_id, runId: hit.kind === 'title' ? null : (hit.run_id as RunId), kind: hit.kind }))
+    async look(reader, text, among, most, { inTitles = false } = {}) {
+      return (await hitsFor(reader, text, among, most, inTitles)).map(hit => ({ sessionId: hit.session_id, runId: hit.kind === 'title' ? null : (hit.run_id as RunId), kind: hit.kind }))
     },
   }
 }

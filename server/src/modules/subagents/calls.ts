@@ -20,10 +20,10 @@ export async function keepTold(tx: Tx, { runId, call }: Call, told: string): Pro
   if (call) await tx.query('update subagents_runs set calls = calls || jsonb_build_object($2::text, $3::text) where run_id = $1', [runId, call, told])
 }
 
-export async function once(tx: Tx, held: Call, act: () => Promise<string>): Promise<string> {
+export async function once<Told extends string | null>(tx: Tx, held: Call, act: () => Promise<Told>): Promise<string | Told> {
   const before = await toldBefore(tx, held)
   if (before !== null) return before
   const told = await act()
-  await keepTold(tx, held, told)
+  if (told !== null) await keepTold(tx, held, told)
   return told
 }

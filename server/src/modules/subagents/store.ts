@@ -9,7 +9,7 @@ export type EveryStart = StartRow & { each: boolean; stoppedBy: StoppedBy | null
 export type NewStart = Omit<StartRow, 'number'> & { each: boolean; mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
 export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 
-export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null }
+export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date }
 export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy'> & { kind?: 'ask' | 'work'; mainSession: string; requestRun: string; at: Date }
 
 export type Store = {
@@ -18,7 +18,7 @@ export type Store = {
   byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<KeptStart | null>
   latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<LatestStart[]>
   given(q: Queryable, accountId: AccountId, mainSession: string): Promise<number>
-  every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean }>
+  every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean; hasWished: boolean }>
   runsOf(q: Queryable, accountId: AccountId, requestRun: string): Promise<RunId[]>
   kinOf(q: Queryable, accountId: AccountId, session: string): Promise<'main' | 'subagent' | null>
   ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean): Promise<number>
@@ -53,13 +53,14 @@ export const talkOf = (mainSession: string, asked: string): string => `${TALK}${
 
 export const askId = (mainSession: string, key: string, tries: number): string => `${ASK}${createHash('sha256').update(JSON.stringify([mainSession, key])).digest('hex').slice(0, 40)}:${tries}`
 
+const MOVED = 'move:'
 export const wakeId = (requestRun: string, name: string): string => `${WAKE}${requestRun}:${name}`
 
 export const requestOf = ({ runId, requestId }: { runId: RunId; requestId: string | null }): RunId =>
-  (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : runId) as RunId
+  (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : requestId?.startsWith(MOVED) ? requestId.slice(MOVED.length) : runId) as RunId
 
 const rowsOf = async (q: Queryable, accountId: AccountId, mainSession: string, kind: 'ask' | 'work'): Promise<AskRow[]> => (await q.query<AskRow>(
-  `select * from (select n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", started_by as "startedBy", tries, stopped_by as "stoppedBy"
+  `select * from (select n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at
      from subagents_asks where account_id = $1 and main_session = $2 and kind = $3 order by n desc limit ${ASKS_SHOWN}) newest order by n`,
   [accountId, mainSession, kind],
 )).rows
@@ -88,19 +89,19 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows[0]?.given ?? 0
   },
   async every(q, accountId, mainSession) {
-    const { rows } = await q.query<EveryStart & { hasAsked: boolean }>(
-      `select chat.*, start.* from (select exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) as "hasAsked") chat
+    const { rows } = await q.query<EveryStart & { hasAsked: boolean; hasWished: boolean }>(
+      `select chat.*, start.* from (select exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) as "hasAsked", exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) as "hasWished") chat
          left join lateral (select n, ${FIELDS}, tell_each as each, stopped_by as "stoppedBy" from subagents_starts where account_id = $1 and main_session = $2) start on true order by start.n`,
       [accountId, mainSession],
     )
-    return { starts: rows.filter(({ run }) => run), hasAsked: !!rows[0]?.hasAsked }
+    return { starts: rows.filter(({ run }) => run), hasAsked: !!rows[0]?.hasAsked, hasWished: !!rows[0]?.hasWished }
   },
   async runsOf(q, accountId, requestRun) {
     const { rows } = await q.query<{ run: RunId }>('select run_id as run from subagents_starts where account_id = $1 and request_run = $2', [accountId, requestRun])
     return rows.map(({ run }) => run)
   },
   async kinOf(q, accountId, session) {
-    const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])
+    const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) or exists (select 1 from subagents_wishes where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])
     return rows[0]?.is_main ? 'main' : rows[0]?.is_subagent ? 'subagent' : null
   },
   async ofRequest(q, accountId, requestRun, isNext) {

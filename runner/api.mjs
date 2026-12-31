@@ -82,8 +82,21 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
   const origin = checkServer(server)
   let quietMs = 0
   let unheard = 0
+  let pollLine = null
+  const busyLines = new Set()
 
-  async function call(method, path, { json, form, stream, timeout = TIMEOUT, signal } = {}) {
+  const newLine = () => {
+    const usual = globalThis.Headers && globalThis[Symbol.for('undici.globalDispatcher.1')]
+    return usual ? new usual.constructor({ connections: 1 }) : null
+  }
+
+  function takeLine() {
+    const line = pollLine
+    pollLine = null
+    return line
+  }
+
+  async function call(method, path, { json, form, stream, timeout = TIMEOUT, signal, line } = {}) {
     const headers = { accept: 'application/json' }
     if (token) headers.authorization = `Bearer ${token}`
     if (json) headers['content-type'] = 'application/json'
@@ -91,7 +104,7 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
     const signals = [AbortSignal.timeout(timeout), signal].filter(Boolean)
     let res
     try {
-      res = await fetch(origin + path, { method, headers, body: json ? JSON.stringify(json) : stream?.chunks() ?? form, ...(stream && { duplex: 'half' }), signal: AbortSignal.any(signals), redirect: 'manual' })
+      res = await fetch(origin + path, { method, headers, body: json ? JSON.stringify(json) : stream?.chunks() ?? form, ...(stream && { duplex: 'half' }), ...(line && { dispatcher: line }), signal: AbortSignal.any(signals), redirect: 'manual' })
     } catch (error) {
       if (signal?.aborted) throw signal.reason
       throw new Unreachable(`Couldn't reach ${origin}: ${error.cause?.code || error.message}`)
@@ -178,8 +191,11 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
     }
     const signals = [quiet.signal, AbortSignal.timeout(POLL_TIMEOUT), signal].filter(Boolean)
     listen()
+    if (!pollLine || busyLines.has(pollLine)) pollLine = newLine()
+    const line = pollLine
+    busyLines.add(line)
     try {
-      const res = await call('POST', '/api/runner/poll', { json: report, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
+      const res = await call('POST', '/api/runner/poll', { json: report, line, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
       begun = true
       unheard = 0
       if (!res.ok) throw await refusal(res, signal)
@@ -200,6 +216,7 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
       if (!work(answer)) throw stranger(res)
       return answer
     } catch (error) {
+      if (pollLine === line) pollLine = null
       if (signal?.aborted) throw signal.reason
       if (!begun) unheard = quiet.signal.aborted ? unheard + 1 : 0
       if (quiet.signal.aborted) throw new Unreachable(`${origin} went quiet.`)
@@ -207,6 +224,7 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
       throw cutOff(error)
     } finally {
       clearTimeout(timer)
+      busyLines.delete(line)
     }
   }
 
@@ -217,6 +235,7 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
     forget: options => send('DELETE', '/api/runner/me', nothing, options),
     poll,
     tools,
+    takeLine,
     checked: json => send('POST', '/api/runner/checks', nothing, { json }),
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
     disconnectAccount: agent => send('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`, nothing),
@@ -250,7 +269,7 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
         signIn: json => send('POST', '/api/runner/hub/tailscale', nothing, { json }),
       },
     },
-    events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
+    events: (runId, leaseToken, events, { timeout, line } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout, line }),
     codeFor: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/code`, answer => word(answer?.grant), { json: { leaseToken }, signal }),
     names: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/names`, answer => Array.isArray(answer?.files), { json: { leaseToken }, signal }),
     async input(runId, fileId, signal) {

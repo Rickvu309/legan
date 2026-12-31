@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { builtHere, isWhole } from './git.mjs'
-import { unfinishedHere } from './unfinished.mjs'
+import { holdsCommit } from './unfinished.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 import { redact } from './redact.mjs'
 
@@ -60,7 +60,8 @@ export async function findCode(code, { repo, dir, tip, context, step, keep, agai
     emit({ type: 'code', ...start })
     return start.how === 'commit' ? code.commit : null
   }
-  const here = await builtHere(repo.path, code.commit) || (code.unfinished && await unfinishedHere(repo.path, code.commit))
+  const held = await holdsCommit(repo.path, code.commit)
+  const here = held && (code.unfinished || await builtHere(repo.path, code.commit))
   if (here && await isWhole(repo.path, code.commit)) return says({ how: 'commit', from: 'here' })
   const shown = { id: 'legan-code', tool: 'Legan', label: `Getting the code of attempt ${code.attempt}` }
   try {
@@ -70,7 +71,8 @@ export async function findCode(code, { repo, dir, tip, context, step, keep, agai
   } catch (error) {
     signal.throwIfAborted()
     if (error instanceof LeaseLost || error instanceof Revoked) throw error
-    const { reason, message, cause } = failureOf(error)
+    const { reason: given, message, cause } = failureOf(error)
+    const reason = given === 'commit_missing' && error instanceof Refused && held === false ? 'commit_gone' : given
     log(`couldn't get the code of attempt ${code.attempt} (${reason ?? 'unknown'}): ${redact(message, secrets)}${cause?.message ? `: ${redact(cause.message, secrets)}` : ''}. The build starts without it.`)
     return says({ how: 'summary', why: WORD.test(reason ?? '') ? reason : 'unknown' })
   }

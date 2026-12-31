@@ -13,7 +13,8 @@ import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
 import { createWakeUp, type Waits } from './wake.ts'
-import { createWishes, WishRefused } from './wishes.ts'
+import { createConsent, createSend } from './consent.ts'
+import { createWishes } from './wishes.ts'
 
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
 
@@ -41,7 +42,8 @@ export const subagents: Module<SubagentsHandle> = {
     work.brings(wakeUp.brings)
     wakeUp.listen()
     const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
-    const wishes = createWishes({ platform, store, records, runs: work, async send() { throw new WishRefused({ reason: 'not_yet', text: 'Legan can’t send this yet.' }, { stays: true }) } })
+    const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
+    const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
     const stopAll: SubagentsHandle['stopAll'] = async (accountId, person, mainSession) => {
       const count = await stopEvery(accountId, person, mainSession)
       await wishes.stopped(accountId, mainSession)
@@ -77,7 +79,7 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ platform, records, work, store, asking, giving, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const tools = findAndRead({ platform, records, work, store, asking, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
     const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, stops: { stop, stopAll } })
     return {
       ...handle,

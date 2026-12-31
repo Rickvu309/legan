@@ -49,14 +49,40 @@ async function bodyOf(req) {
   return Buffer.concat(parts).toString()
 }
 
+export function placesFor(most) {
+  const waiting = []
+  let taken = 0
+
+  async function take(signal) {
+    signal.throwIfAborted()
+    if (taken < most) return void taken++
+    const { promise, resolve, reject } = Promise.withResolvers()
+    const leave = () => {
+      const at = waiting.indexOf(resolve)
+      if (at >= 0) waiting.splice(at, 1)
+      reject(signal.reason)
+    }
+    signal.addEventListener('abort', leave, { once: true })
+    waiting.push(resolve)
+    await promise
+    signal.removeEventListener('abort', leave)
+  }
+
+  function give() {
+    if (waiting.length) waiting.shift()()
+    else taken--
+  }
+
+  return { take, give }
+}
+
 export function toolsDoor({ ask, answers = null, folder: all, againMs = AGAIN_MS, readMs = READ_MS }) {
   const secret = randomBytes(32).toString('base64url')
   const wanted = digest(`Bearer ${secret}`)
   const over = new AbortController()
   const known = new Map()
-  const waiting = []
+  const atLegan = placesFor(MOST_AT_ONCE)
   let again = new Map()
-  let going = 0
   let host = null
   let folder = null
   let isOnce = false
@@ -98,33 +124,14 @@ export function toolsDoor({ ask, answers = null, folder: all, againMs = AGAIN_MS
     return known.get(method)
   }
 
-  async function placeAtLegan(signal) {
-    signal.throwIfAborted()
-    if (going < MOST_AT_ONCE) return void going++
-    const { promise, resolve, reject } = Promise.withResolvers()
-    const leave = () => {
-      waiting.splice(waiting.indexOf(resolve), 1)
-      reject(signal.reason)
-    }
-    signal.addEventListener('abort', leave, { once: true })
-    waiting.push(resolve)
-    await promise
-    signal.removeEventListener('abort', leave)
-  }
-
-  function leavePlace() {
-    if (waiting.length) waiting.shift()()
-    else going--
-  }
-
   async function passOn(body, asked, res, version) {
     const left = new AbortController()
     res.on('close', () => left.abort())
     const signal = AbortSignal.any([over.signal, left.signal])
-    await placeAtLegan(signal)
+    await atLegan.take(signal)
     try {
       await send(body, asked, res, { signal, version })
-    } finally { leavePlace() }
+    } finally { atLegan.give() }
   }
 
   async function send(body, { method, params }, res, { signal, version }) {
