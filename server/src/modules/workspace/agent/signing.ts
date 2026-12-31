@@ -65,5 +65,7 @@ export const wordsSaid = (line: Data): Data => Object.fromEntries(saidIn(line, '
 
 const isEmpty = (value: unknown): boolean => value === undefined || value === null || (typeof value === 'string' ? !value.trim() : Array.isArray(value) && !value.length)
 
+const contentsOf = (value: unknown): unknown => (Array.isArray(value) ? value.map((item: unknown) => (isData(item) ? { ...item, id: null } : item)) : value)
+
 export const wroteWords = (next: Data, before: Data | null): boolean =>
-  Object.entries(next).some(([field, value]) => !isEmpty(value) && !isDeepStrictEqual(value, before?.[field]))
+  Object.entries(next).some(([field, value]) => !isEmpty(value) && !isDeepStrictEqual(contentsOf(value), contentsOf(before?.[field])))
