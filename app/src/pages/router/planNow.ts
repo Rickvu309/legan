@@ -32,6 +32,10 @@ export function planAnswered(plan: HubPlan): void {
   look()
 }
 
+export function forgetAnswer(): void {
+  if (getState().hubPlanNews?.plan) tell({ plan: null })
+}
+
 export function planEnded(id: string, elsewhere: boolean): void {
   const { plan, ended = [] } = getState().hubPlanNews ?? {}
   tell({ ended: [...ended.filter(one => one !== id), id], elsewhere, ...(plan?.id === id && { plan: null }) })

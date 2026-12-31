@@ -51,11 +51,15 @@ const NOT_AGAIN: ReadonlySet<HubReason> = new Set(['is_off', 'turned_off', 'turn
 
 export type Power = { going: HubPowerAction | null; failed: HubPowerAction | null; problem: string | null; offers: HubPowerAction[] }
 
-export const isGoing = (request: Pick<HubRequest, 'state'> | undefined): boolean => request?.state === 'asked' || request?.state === 'working'
+const isOpen = (request: Pick<HubRequest, 'state'> | undefined): boolean => request?.state === 'asked' || request?.state === 'working'
+
+export const isGoing = (request: Pick<HubRequest, 'state' | 'kept'> | undefined, away = false): boolean => isOpen(request) && !(away && request?.kept)
+
+export const waitsText = (request: Pick<HubRequest, 'state' | 'kept'> | undefined, away: boolean, name: string): string | null => away && request?.kept && isOpen(request) ? `${name} turns off its hub by itself when it’s back.` : null
 
 export type Refused = { action: HubAction; text: string; waits: boolean }
 
-export const refusedNow = (refused: Refused | null, requests: readonly HubRequest[]): Refused | null => refused?.waits && !requests.some(isGoing) ? null : refused
+export const refusedNow = (refused: Refused | null, requests: readonly HubRequest[]): Refused | null => refused?.waits && !requests.some(one => isGoing(one)) ? null : refused
 
 export const isPower = (action: HubAction): action is HubPowerAction => action in HUB_ACTIONS
 
@@ -67,10 +71,10 @@ type PowerRequest = HubRequest & { action: HubPowerAction }
 
 export const newestPower = (requests: readonly HubRequest[] = []): PowerRequest | undefined => requests.find((request): request is PowerRequest => isPower(request.action))
 
-export function powerOf({ requests }: Pick<HubRequests, 'requests'>, on: boolean, name: string, pressed: HubAction | null = null): Power {
+export function powerOf({ requests }: Pick<HubRequests, 'requests'>, on: boolean, name: string, pressed: HubAction | null = null, away = false): Power {
   const offers: HubPowerAction[] = on ? ['hub_restart', 'hub_off'] : ['hub_on']
   const newest = newestPower(requests)
-  const going = pressed && isPower(pressed) ? pressed : (newest && isGoing(newest) ? newest.action : null)
+  const going = pressed && isPower(pressed) ? pressed : (newest && isGoing(newest, away) ? newest.action : null)
   if (going) return { going, failed: null, problem: null, offers }
   if (!newest?.reason) return { going, failed: null, problem: null, offers }
   const { action, reason } = newest
@@ -83,14 +87,18 @@ const and = (names: readonly string[]): string => new Intl.ListFormat('en').form
 
 type Run = Pick<AgentRun, 'session' | 'state' | 'choice' | 'work'>
 
-export function turnOffLines(hub: Pick<Hub, 'machine' | 'callers' | 'guests'>, computers: readonly Pick<Computer, 'id' | 'name'>[], runs: readonly Run[], sessions: readonly Pick<AgentSession, 'id' | 'title'>[]): string[] {
+export const teammatesUnknown = (name: string): string => `Legan on ${name} is too old to say which teammates use its hub.`
+
+export function turnOffLines(hub: Pick<Hub, 'machine' | 'callers' | 'guests' | 'allowed'>, computers: readonly Pick<Computer, 'id' | 'name'>[], runs: readonly Run[], sessions: readonly Pick<AgentSession, 'id' | 'title'>[]): string[] {
   const users = hub.callers.filter(({ state }) => state === 'joined').map(({ machine, name }) => computers.find(({ id }) => id === machine)?.name ?? name)
   const guests = (hub.guests ?? []).filter(({ removed }) => !removed).map(({ name }) => name ?? 'a teammate without a readable name')
-  const who = [...users, ...guests]
+  const who = [...users, ...guests, ...(hub.allowed ?? []).map(({ name }) => name)]
   const jobs = runs.filter(({ state, choice }) => (state === 'running' || state === 'stopping') && isHubSource(choice?.source) && choice.source.endsWith(`/hub/${hub.machine}`))
     .map(run => jobTitle(run, sessions.find(({ id }) => id === run.session)?.title))
   return [
-    who.length ? `${and(who)} can’t use its accounts until you turn it on again.` : 'No computer uses it now.',
+    who.length ? `${and(who)} can’t use its accounts until you turn it on again.` : hub.guests && hub.allowed ? 'No computer uses it now.' : 'Legan knows of no computer that uses it now.',
+    ...(hub.guests ? [] : [teammatesUnknown(computers.find(({ id }) => id === hub.machine)?.name ?? 'its computer')]),
+    ...(hub.allowed ? [] : ['If you allowed a device of your own there with a command, it can’t use the hub until you turn it on again.']),
     ...(jobs.length ? [`${jobs.length === 1 ? 'This job uses' : 'These jobs use'} it now: ${and(jobs.map(job => `“${job}”`))}. Open answers get up to 30 seconds to finish.`] : []),
     'Teammate codes that nobody has used yet stop working.',
   ]

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button, Icon, Input } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useMyComputers, useMyHubUses } from '../mine.ts'
@@ -30,6 +30,8 @@ function One({ choice, spot, drop, label, chosen, onChoose }: { choice: Choice; 
   )
 }
 
+export const Tells = ({ hub: { good, tells } }: { hub: Choice }) => <p role="status" data-good={good || undefined} data-plain={good === null || undefined}><Icon name={good ? 'checkCircle' : good === null ? 'info' : 'alert'} size={16} /><span>{tells}</span></p>
+
 const NOBODY: ReadonlySet<string> = new Set()
 
 function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: () => void }) {
@@ -53,7 +55,7 @@ function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: 
   return (
     <>
       <div className="hubt-decide-text">
-        <p role="status" data-good={hub.good || undefined} data-plain={hub.good === null || undefined}><Icon name={hub.good ? 'checkCircle' : hub.good === null ? 'info' : 'alert'} size={16} /><span>{hub.tells}</span></p>
+        <Tells hub={hub} />
         <div className="hubt-joiners" {...keeps} aria-busy={(!before && !failed) || undefined}>
           <p role={failed ? 'alert' : 'status'} data-plain><Icon name="connection" size={16} /><span>{failed ?? says ?? 'Checking your other computers…'}</span></p>
           {failed ? <Button size="sm" onClick={again}>Try again</Button> : joiners?.length ? <Button size="sm" onClick={() => setOpen(true)}>Choose computers</Button> : null}
@@ -67,7 +69,11 @@ function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: 
   )
 }
 
-export function HubChoose({ choices, room, first, onMade }: { choices: readonly Choice[]; room: Room; first?: string | undefined; onMade: () => void }) {
+export type Decides = (hub: Choice, small: boolean) => ReactNode
+
+export const makesHub = (onMade: () => void): Decides => (hub, small) => <Joiners hub={hub} small={small} onMade={onMade} />
+
+export function HubChoose({ choices, room, first, decides }: { choices: readonly Choice[]; room: Room; first?: string | undefined; decides: Decides }) {
   const [picked, setPicked] = useState<string | null>(first ?? null)
   const [open, setOpen] = useState(false)
   const chosen = choices.find(({ id, able }) => able && id === picked) ?? choices.find(({ able }) => able)
@@ -83,7 +89,7 @@ export function HubChoose({ choices, room, first, onMade }: { choices: readonly 
         {rest.length > 0 && <MoreComputers count={rest.length} spot={spots.at(-1)!} drop={drop} label={label} onOpen={() => setOpen(true)} />}
       </fieldset>
       <div className="hubt-decide" data-small={small || undefined}>
-        {chosen ? <Joiners hub={chosen} small={small} onMade={onMade} /> : (
+        {chosen ? decides(chosen, small) : (
           <>
             <p role="status"><Icon name="alert" size={16} /><span>None of your computers can be the hub. It has to be a Mac or a Linux computer.</span></p>
             <Button kind="primary" size="lg" disabledReason="Add a Mac or a Linux computer first.">Make it the hub</Button>

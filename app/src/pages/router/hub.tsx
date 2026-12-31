@@ -8,12 +8,12 @@ import { thisWeek, weekLine } from './hubTokens.ts'
 import { useCountsAfter, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { UsedHubRow } from './hubUsed.tsx'
 import { useMayHaveHub } from './mayHave.ts'
-import { useMyComputers, useMyHubUses, useMyHubs, useMySetup } from './mine.ts'
+import { useMyComputers, useMyHubPlan, useMyHubUses, useMyHubs, useMySetup } from './mine.ts'
 import { HUB_SETUP, hubPath } from './moved.ts'
 
-const Setup = ({ at }: { at: string | undefined }) => (
+const Setup = ({ at, moves }: { at: string | undefined; moves: boolean }) => (
   <SettingsCard flush>
-    <SettingsRow className="pc-row" label={at ? 'Your hub isn’t ready yet' : 'One set of accounts for several computers'} description={at ? 'Legan keeps what you chose, so you can go on where you stopped.' : 'A hub keeps your AI accounts on one computer. It’s useful when you want several computers to use those accounts over Tailscale.'}>
+    <SettingsRow className="pc-row" label={at ? moves ? 'Your new hub isn’t ready yet' : 'Your hub isn’t ready yet' : 'One set of accounts for several computers'} description={at ? 'Legan keeps what you chose, so you can go on where you stopped.' : 'A hub keeps your AI accounts on one computer. It’s useful when you want several computers to use those accounts over Tailscale.'}>
       <Button size="sm" to={at ? hubPath(at) : HUB_SETUP}>{at ? 'Continue setup' : 'Set up a hub'}</Button>
     </SettingsRow>
   </SettingsCard>
@@ -32,6 +32,7 @@ export function HubHome() {
   const hubs = useMyHubs()
   const uses = useMyHubUses()
   const setup = useMySetup()
+  const plan = useMyHubPlan()
   const accounts = useStore(s => s.agentAccounts)
   const { open: mayHave } = useMayHaveHub(!hubs.length && !setup && computers.length > 0)
   const starts = !!setup || (!hubs.length && computers.length > 0 && mayHave)
@@ -44,7 +45,7 @@ export function HubHome() {
           {uses.map(use => <UsedHubRow key={use.id} use={use} />)}
         </SettingsCard>
       )}
-      {starts && <Setup at={setup} />}
+      {starts && <Setup at={setup} moves={!!plan?.from} />}
     </SettingsSection>
   )
 }

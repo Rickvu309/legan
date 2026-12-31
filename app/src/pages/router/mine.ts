@@ -15,6 +15,7 @@ export const useMyHubPlan = (): HubPlan | undefined => useStore(s => isJoined(s)
 
 export function useMySetup(): string | undefined {
   const [plan, hubs] = [useMyHubPlan(), useMyHubs()]
+  if (plan?.from?.endedAt) return undefined
   return hubs.some(({ machine }) => machine === plan?.hub.machine) ? undefined : plan?.hub.machine
 }
 export const useMyHubUses = (): HubUse[] => useStore(s => s.hubUses) ?? NO_USES
