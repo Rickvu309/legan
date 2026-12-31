@@ -142,10 +142,9 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
         const [people, labels, projects] = [await namesIn(tx, scope, 'people'), await namesIn(tx, scope, 'labels'), await openProjects(tx, scope)]
         const near = (await rowsIn<Issue>(tx, workspace, 'issues', { fields: ['parent', 'title', 'status', ...OUTSIDE_FIELDS] })).filter(other => other.id !== id && (other.id === data.parent || other.data.parent === id))
         const pages = (await rowsIn<Doc>(tx, workspace, 'documents', { fields: ['title', 'issue', 'sample', ...OUTSIDE_FIELDS] })).filter(page => page.id === data.document || (page.data.issue === id && !page.data.sample))
-        const old = new Set([...(await records.oldLinks(workspace, 'documents', pages.filter(page => page.data.issue === id).map(page => ({ id: page.id, issue: id })), { tx }))].map(link => link.id))
         const linked = await scope.keep([
           ...near.map(other => ({ part: other.id === data.parent ? 'parent' : 'child', named: { issues: [other.id] }, id: other.id, status: other.data.status, title: other.data.title, outside: isOutside(other.data) })),
-          ...pages.filter(page => page.id === data.document || !old.has(page.id)).map(page => ({ part: 'document', named: { documents: [page.id] }, id: page.id, status: null, title: page.data.title, outside: isOutside(page.data) })),
+          ...pages.map(page => ({ part: 'document', named: { documents: [page.id] }, id: page.id, status: null, title: page.data.title, outside: isOutside(page.data) })),
         ], ({ named }): Named => named)
         const unjudged = new Set(await documents.unjudged(tx, workspace, linked.flatMap(link => (link.part === 'document' ? [link.id] : []))))
         const comments = await commentsIn(tx, scope, id)
@@ -232,10 +231,9 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
         const [row] = await scope.list('documents', { ids: [id] })
         if (!row?.data) return null
         const data = row.data as unknown as Doc
-        const old = data.issue ? await records.oldLinks(workspace, 'documents', [{ id, issue: data.issue }], { tx }) : new Set()
         const places = await scope.keep([
           ...(data.project ? [{ named: { projects: [data.project] }, place: { project: data.project } }] : []),
-          ...(data.issue && !old.size ? [{ named: { issues: [data.issue] }, place: { issue: data.issue } }] : []),
+          ...(data.issue ? [{ named: { issues: [data.issue] }, place: { issue: data.issue } }] : []),
         ], ({ named }): Named => named)
         const outside = isOutside(data) || (await documents.unjudged(tx, workspace, [id])).length > 0
         return { workspace, data, rev: row.rev, outside, places: Object.assign({}, ...places.map(({ place }) => place)) as object }
