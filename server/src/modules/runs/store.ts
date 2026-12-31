@@ -289,7 +289,7 @@ export type RunRow = {
 
 export const RUNS_COLLECTION = 'agentRuns'
 export const SESSIONS_COLLECTION = 'agentSessions'
-export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'outside', 'web'] as const
+export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'outside', 'brought', 'web'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 type Attached = NonNullable<Activity['attach']>
 export type RunExplain = (tx: Tx, accountId: AccountId, runId: RunId, id: string, say: (earlier: Attached) => Promise<{ text: string; attach: Attached }>) => Promise<void>
@@ -2412,7 +2412,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const document = await read('documents', now.document_id)
     const around = await read('projects', document?.data?.['project'])
     const carried: WorkspaceRecord[] = []
-    const asked = [...new Set([...ids, now.issue_id, now.document_id, now.project_id, issue?.data?.['project'], issue?.data?.['document']].filter(id => typeof id === 'string'))]
+    const held = sessionId ? await carriedIn(tx ?? db, workspace, sessionId) : { ids: [], files: [], runs: [] }
+    const asked = [...new Set([...ids, ...held.ids, now.issue_id, now.document_id, now.project_id, issue?.data?.['project'], issue?.data?.['document']].filter(id => typeof id === 'string'))]
     for (const collection of ['issues', 'documents', 'projects']) carried.push(...await records.list<string>(workspace, collection, { ids: asked, fields: ['outside', 'source', 'agentWords'], ...(tx && { tx }) }))
     const marked = (list: readonly (WorkspaceRecord | null)[]) => list.flatMap(record => (record?.data ? [{ id: record.id, outside: records.isOutside(record.data), agentWords: record.data['agentWords'] }] : []))
     const all = marked(carried)
@@ -2422,7 +2423,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const isOnlyAbout = !!document?.data && !document.data['issue'] && [...earlier, now].every(run => !run.issue_id && run.document_id === document.id && (!run.project_id || run.project_id === around?.id))
     if (!barred && isOnlyAbout && place.some(item => item.outside) && records.allowedWeb(reader, document?.data?.['web'], [...place, ...words])) return true
     const chat = await read(SESSIONS_COLLECTION, sessionId)
-    return records.allowedWeb(reader, chat?.data?.['web'], [...all, ...arrived.map(id => ({ id, outside: true }))])
+    if (!chat?.data?.['web']) return false
+    const files = held.files.length ? (await stored.origins(workspace, held.files, tx ? { tx } : {})).flatMap(file => (file.outside ? [file.id] : [])) : []
+    return records.allowedWeb(reader, chat.data['web'], [...all, ...[...arrived, ...held.runs, ...files].map(id => ({ id, outside: true }))])
   }
 
   const isAllowedInNewChat = (reader: Reader, documentId: string | null, tx?: Tx): Promise<boolean> | false =>
@@ -2435,7 +2438,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const chat = await records.get(workspace, SESSIONS_COLLECTION, sessionId, { tx })
     if (!latest || !chat?.data || latest.started_by !== person || latest.turn || latest.work || latest.factory || latest.mode === 'chat' || await sourceClosed(tx, latest)) throw notFound()
     if (latest.issue_id) throw new HttpError(409, 'issue_decides', 'Allow the web on the issue of this chat.')
-    const { ids, files } = await carriedIn(tx, workspace, sessionId)
+    const { ids, files, runs } = await carriedIn(tx, workspace, sessionId)
     const outside: string[] = []
     for (const collection of ['issues', 'documents', 'projects']) {
       const list = await records.list<string>(workspace, collection, { ids: [...ids, ...documentsOf(chat.data)], fields: ['outside', 'source'], tx })
@@ -2444,7 +2447,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (allowed && !chat.data['outside'] && !outside.length) throw new HttpError(409, 'not_outside', 'Legan can already use the web in this chat.')
     const key = records.replayKey(reader, requestId)
     const mutationId = person === workspace ? `runs:web:${key}` : `runs:web-person:${key.slice(key.indexOf(':') + 1)}`
-    const web = allowed ? { by: person, at: clock.now().toISOString(), covers: [...new Set([...outside, ...files])] } : null
+    const web = allowed ? { by: person, at: clock.now().toISOString(), covers: [...new Set([...outside, ...files, ...runs])] } : null
     const [result] = await records.mutate(workspace, ORIGIN, [{ mutationId, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { web } }], { tx })
     if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
   })
@@ -3298,8 +3301,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
       if (reach.mode === 'outside' && reach.web && !(await isAllowed(tx))) throw new AnswerEnded()
-      if (reach.mode === 'outside' && !reach.web && !input.issueId && (await records.get(accountId, SESSIONS_COLLECTION, input.sessionId, { tx }))?.data?.['web']) {
-        await records.mutate(accountId, ORIGIN, [{ mutationId: `runs:${id}:web-ended`, collection: SESSIONS_COLLECTION, id: input.sessionId, op: 'patch', data: { web: null } }], { tx })
+      if (reach.mode === 'outside' && !input.issueId) {
+        const before = (await records.get(accountId, SESSIONS_COLLECTION, input.sessionId, { tx }))?.data
+        const changes: Record<string, unknown> = { ...(gathered.carried.outside && !before?.['brought'] && { brought: true }), ...(!reach.web && before?.['web'] && { web: null }) }
+        if (Object.keys(changes).length) await records.mutate(accountId, ORIGIN, [{ mutationId: `runs:${id}:web-ended`, collection: SESSIONS_COLLECTION, id: input.sessionId, op: 'patch', data: changes }], { tx })
       }
       if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue) && !records.isOutside((await records.get(accountId, 'issues', input.issueId, { tx }))?.data ?? {})) {
         await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })

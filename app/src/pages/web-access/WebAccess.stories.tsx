@@ -158,6 +158,10 @@ export const ChatAboutADocument: Story = {
     await row()
     patch('documents', DOCUMENT, { web: { by: 'me', at: '2027-01-15T10:00:00.000Z', covers: [around().id] } })
     await noRow()
+    patch('agentSessions', CHAT, { brought: true })
+    expect(within(await row()).getByRole('button', { name: 'Allow the web' })).toBeVisible()
+    patch('agentSessions', CHAT, { brought: undefined })
+    await noRow()
     placed({ agentWords: '2027-01-15T11:00:00.000Z' })
     await row()
   },
