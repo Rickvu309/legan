@@ -25,6 +25,10 @@ export async function markWaiting(db: Db, run: RunId, cause: string, reason: str
   await db.query('update runs_runs set queued_cause = $2, queued_reason = $3 where id = $1', [run, cause, reason])
 }
 
+export async function agedChats(db: Db, sessions: readonly string[]): Promise<void> {
+  await db.query("update runs_search set at = at - interval '1 day' where session_id = any($1)", [sessions])
+}
+
 export async function loseMemory(db: Db): Promise<void> {
   await db.query('update runs_runs set agent_session_id = null, resume_session_id = null')
 }
