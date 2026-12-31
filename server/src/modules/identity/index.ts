@@ -101,6 +101,7 @@ export type IdentityHandle = {
   canBeSeen(text: string): boolean
   requireReader(c: Context<Env>): Promise<Reader>
   opensOwn(q: Queryable, reader: Reader): Promise<boolean>
+  isReaderIn(tx: Tx, reader: Reader, options?: { held: true }): Promise<boolean>
   membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
   workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
@@ -289,7 +290,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const departing: Departure[] = []
   const departed: Departure = {
     async beforeMembers(tx, workspace, person) {
-      for (const hooks of departing.toReversed()) await hooks.beforeMembers?.(tx, workspace, person)
+      for (const hooks of departing) await hooks.beforeMembers?.(tx, workspace, person)
     },
     async beforeLeaving(tx, workspace, person, rehearse) {
       const checks: Array<() => Promise<void>> = []
@@ -793,6 +794,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     requireReader,
     async opensOwn(q, { workspace, person }) {
       return isOwn(person, workspace) && isOpen(person, workspace, await placeOf(q, person, workspace))
+    },
+    async isReaderIn(tx, { workspace, person }, options) {
+      if (options?.held) await tx.query('select 1 from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])
+      return isOpen(person, workspace, await placeOf(tx, person, workspace))
     },
     async membershipIn(tx, { workspace, person }, options) {
       const { rows } = await tx.query<Membership>(

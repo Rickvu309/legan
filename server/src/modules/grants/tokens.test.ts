@@ -16,7 +16,7 @@ const SECOND = 1000
 const MINUTE = 60 * SECOND
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-const NOBODY_ERASED: Parameters<typeof createStore>[1] = { workspaceToStore: async (_tx, account) => account, membershipIn: async () => ({ role: 'Owner', sole: true, rightsRevision: '0' }) }
+const NOBODY_ERASED: Parameters<typeof createStore>[1] = { workspaceToStore: async (_tx, account) => account, isReaderIn: async () => true }
 const TABLES = ['grants_clients', 'grants_asks', 'grants_grants', 'grants_codes', 'grants_tokens']
 
 type Fields = Record<string, string>
