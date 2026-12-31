@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { AgentAccount, HeldAccount, HeldState, Hub, HubCaller, HubRefusalReason, OnTimes, StaysOn, StaysOnLine } from '../../../../../shared/index.ts'
+import type { AgentAccount, HeldAccount, HeldState, Hub, HubCaller, HubPlan, HubRefusalReason, OnTimes, StaysOn, StaysOnLine } from '../../../../../shared/index.ts'
 import { needOf } from './needs.ts'
 import { SHOWN, accountTile, choicesOf, cutToFit, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, usedByAccount, type Failed, type TableAsk } from './tableFacts.ts'
 
@@ -14,8 +14,8 @@ const MINI = computer('mini', 'macOS 16.2', 'offline')
 const caller = (machine: string, more: Partial<HubCaller> = {}): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null, ...more })
 const hub = (callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers, accounts: [], ...more })
 const held = (more: Partial<HeldAccount> = {}): HeldAccount => ({ id: 'a', kind: 'subscription', agent: 'claude', name: 'Claude', who: null, plan: 'max', source: 'claude/mark/one', alsoOn: [], renews: 'sign_in', state: 'ready', windows: [], ...more })
-const table = (one: Hub, computers = [DESKTOP, LAPTOP, STUDIO, MINI], more: { held?: HeldAccount[]; failed?: Failed; hubs?: Hub[] } = {}) =>
-  tableOf({ hub: one, hubs: more.hubs ?? [one], computers, held: more.held ?? heldOn(one), failed: more.failed ?? {}, now: NOW })
+const table = (one: Hub, computers = [DESKTOP, LAPTOP, STUDIO, MINI], more: { held?: HeldAccount[]; failed?: Failed; hubs?: Hub[]; plan?: HubPlan } = {}) =>
+  tableOf({ hub: one, plan: more.plan ?? null, hubs: more.hubs ?? [one], computers, held: more.held ?? heldOn(one), failed: more.failed ?? {}, now: NOW })
 const window = (leftPercent: number, resetsAt: string | null, reportedAt = at(0.5)) => ({ name: 'Week', leftPercent, resetsAt, reportedAt })
 
 test('a computer is drawn by its system, and by its battery once that is known', () => {
@@ -119,6 +119,22 @@ test('a computer on another hub says so before it is moved', () => {
   const other = hub([caller('laptop')], { id: 'studio', machine: 'studio' })
   const [row] = table(hub(), [DESKTOP, LAPTOP], { hubs: [hub(), other] }).computers
   assert.deepEqual([row!.says?.text, row!.act], ['Uses another hub', 'Use this hub'])
+  const off = { ...other, on: false }
+  const says = (more: Parameters<typeof table>[2]) => { const [one] = table(hub(), [DESKTOP, LAPTOP], more).computers; return [one!.says?.text, one!.act, one!.why] }
+  const silent = ['Its hub doesn’t answer now', 'Use this hub', 'Laptop is set to use the hub on another computer, and that hub doesn’t answer now. This hub would replace it.']
+  assert.deepEqual(says({ hubs: [hub(), off] }), silent)
+  const plan = { id: 'p', hub: { machine: 'desktop', state: 'on', reason: null }, computers: [{ machine: 'laptop', state: 'left_out', reason: 'other_hub' }], askedAt: at(0), endedAt: null } as unknown as HubPlan
+  assert.deepEqual(says({ hubs: [hub(), off], plan }), silent)
+  assert.equal(says({ hubs: [hub(), other], plan })[0], 'Uses another hub')
+  const moved = (state: string, more: object = {}) => ({ ...plan, from: { machine: 'studio', state, go: true, endedAt: at(0), stays: false, ...more } }) as unknown as HubPlan
+  const tile = (one: Hub, state: string, more?: object) => says({ hubs: [hub(), one], plan: moved(state, more) })[0]
+  assert.deepEqual(['off', 'waits', 'on'].map(state => tile(other, state)), ['Its hub is off', 'Its hub is offline', 'Uses another hub'])
+  assert.deepEqual([tile(off, 'off'), tile(off, 'off', { endedAt: null }), tile(off, 'off', { stays: true }), tile(off, 'on')], ['Its hub is off', 'Its hub doesn’t answer now', 'Its hub doesn’t answer now', 'Its hub doesn’t answer now'])
+  assert.equal(tile({ ...other, id: 'mini', machine: 'mini' }, 'off'), 'Uses another hub')
+  const refused = hub([caller('laptop', { state: 'refused', refusal: { by: 'hub', reason: 'too_old' } })], { id: 'studio', machine: 'studio', on: false })
+  assert.equal(says({ hubs: [hub(), refused], plan })[0], 'Uses another hub')
+  const paused = { ...plan, computers: [{ machine: 'laptop', state: 'left_out', reason: 'paused' }] } as unknown as HubPlan
+  assert.equal(says({ hubs: [hub(), off], plan: paused })[0], 'Joins when you resume it')
 })
 
 test('an account says how much is left, and when that was read', () => {

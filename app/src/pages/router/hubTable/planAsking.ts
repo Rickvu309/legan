@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { HubPlan, HubPlanBefore } from '../../../../../shared/index.ts'
 import type { ApiError } from '../../../lib/remote/index.ts'
-import { getState } from '../../../lib/store.ts'
+import { getState, subscribe } from '../../../lib/store.ts'
 import { failedText, hubCalls } from '../hubCalls.ts'
-import { hasEndedHere, planAnswered, planEnded, planNow } from '../planNow.ts'
+import { forgetAnswer, hasEndedHere, planAnswered, planEnded, planNow } from '../planNow.ts'
+import { pairFor, type CostYes } from './costYes.ts'
 import { planList } from './planList.ts'
 import { shortName } from './words.ts'
 
@@ -51,9 +52,9 @@ async function onPlan<T>(id: string, run: () => Promise<T>): Promise<T> {
 
 class Settled extends Error {}
 
-const list = planList(planNow, async ({ id, hub }, computers, leftOut) => {
+const list = planList(planNow, async ({ id, hub }, computers, leftOut, extra) => {
   if (hasEndedHere(id)) throw new Settled()
-  const plan = await onPlan(id, () => hubCalls.plan(hub.machine, computers, leftOut, id))
+  const plan = await onPlan(id, () => hubCalls.plan(hub.machine, computers, leftOut, id, extra))
   if (plan) planAnswered(plan)
   else planEnded(id, false)
 })
@@ -80,13 +81,61 @@ export async function leaveOut(plan: HubPlan, machine: string): Promise<{ left: 
 
 export const askAgain = (plan: string, machine: string): Promise<void> => onPlan(plan, () => hubCalls.planAgain(plan, machine))
 
+const settled = async (run: Promise<void>): Promise<void> => {
+  try {
+    await run
+  } catch (error) {
+    if (!(error instanceof Settled)) throw error
+  }
+}
+
+export const pairWith = (plan: HubPlan, old: string, to: string, yes: CostYes | null): Promise<void> => settled(list.pair(plan, old, pairFor(old, to, yes)))
+
+export async function payOnHub(hub: string, agent: string, account: string, yes: CostYes): Promise<void> {
+  const { to, also, paid } = pairFor(agent, account, yes)
+  if (paid) await hubCalls.payCosts(hub, agent, { to, ...(also && { also }), paid })
+}
+
+export const startMove = (plan: HubPlan): Promise<void> => settled(list.go(plan))
+
+export const hurryMove = (id: string): Promise<void> => onPlan(id, () => hubCalls.planNow(id))
+
+export async function goBack(id: string): Promise<void> {
+  await hubCalls.endPlan(id)
+  forgetAnswer()
+}
+
+const CHANGED_MS = 10_000
+
+const changed = (id: string): Promise<void> => new Promise(done => {
+  const look = () => {
+    const plan = planNow()
+    if (plan?.id === id && !plan.from?.stays) return
+    stop()
+    clearTimeout(timer)
+    done()
+  }
+  const stop = subscribe(look)
+  const timer = setTimeout(() => {
+    stop()
+    done()
+  }, CHANGED_MS)
+  look()
+})
+
+export async function leaveMove(id: string): Promise<'over' | 'goes_back'> {
+  await goBack(id)
+  await changed(id)
+  return planNow()?.id === id ? 'goes_back' : 'over'
+}
+
 export async function endPlan(id: string): Promise<void> {
   await hubCalls.endPlan(id)
   planEnded(id, false)
 }
 
-export async function startWith(hub: string, { computers, leftOut }: { computers: readonly string[]; leftOut: readonly string[] }): Promise<void> {
-  const plan = await hubCalls.plan(hub, computers, leftOut)
+export async function startWith(hub: string, { computers, leftOut }: { computers: readonly string[]; leftOut: readonly string[] }, from?: string): Promise<void> {
+  const plan = await (from === undefined ? hubCalls.plan(hub, computers, leftOut) : hubCalls.plan(hub, computers, leftOut, undefined, { from }))
   if (!plan) return
   planAnswered(plan)
   if (plan.hub.state === 'off') await askAgain(plan.id, hub)
@@ -94,16 +143,16 @@ export async function startWith(hub: string, { computers, leftOut }: { computers
 
 export type BeforeRead = { before: HubPlanBefore | null; failed: string | null; again: () => void }
 
-export function useBefore(hub: string | undefined, changed: string): BeforeRead {
+export function useBefore(hub: string | undefined, changed: string, from?: string): BeforeRead {
   const [read, setRead] = useState<{ hub: string; before: HubPlanBefore | null; failed: string | null } | null>(null)
   const [tries, setTries] = useState(0)
   useEffect(() => {
     if (hub === undefined) return
     let here = true
-    hubCalls.before(hub).then(before => { if (here) setRead({ hub, before, failed: before ? null : 'Legan couldn’t check your other computers. Try again.' }) },
+    hubCalls.before(hub, from).then(before => { if (here) setRead({ hub, before, failed: before ? null : 'Legan couldn’t check your other computers. Try again.' }) },
       (error: unknown) => { if (here) setRead({ hub, before: null, failed: failedText(error, 'Legan couldn’t check your other computers. Try again.') }) })
     return () => { here = false }
-  }, [hub, changed, tries])
+  }, [hub, from, changed, tries])
   const mine = read?.hub === hub ? read : null
   return {
     before: mine?.before ?? null, failed: mine?.failed ?? null,

@@ -8,7 +8,7 @@ import { tokenTable, type Week } from '../hubTokens.ts'
 import { isMac } from '../hubRequests.ts'
 import { beforeTheHub, withSleep } from '../staysOn.ts'
 import { SEE, needText, type Need } from './needs.ts'
-import { LEFT, isSettled, isStopped, standingIn } from './planFacts.ts'
+import { LEFT, inMove, isSettled, isStopped, besideIn, standingIn, type Beside, type InMove } from './planFacts.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
 import type { Shape } from './tableLayout.ts'
 import { ADD, AGAIN, APPROVE, INSTALL, REFUSED, and, shortName } from './words.ts'
@@ -93,14 +93,19 @@ export function cutToFit<T extends { id: string }>(list: readonly T[], keep?: st
 
 type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'stuck' | 'waitsFor' | 'atMac'>
 
-function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[string] | undefined, { plan, hubName, uses }: { plan: HubPlan | null; hubName: string; uses: readonly HubUse[] }): Standing {
+type Resting = { now: 'is off' | 'is offline' | 'doesn’t answer now'; name: string }
+
+function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[string] | undefined, { plan, hubName, uses, move, beside, resting }: { plan: HubPlan | null; hubName: string; resting: (id: string) => Resting | null; uses: readonly HubUse[]; move: InMove | null; beside: Beside | null }): Standing {
   const caller = hub.callers.find(({ machine }) => machine === computer.id)
   const online = computer.status === 'online'
   const why = row.line
   if (isWindows(computer)) return { state: 'unable', says: { tone: null, text: 'Runs Windows' }, why, act: null }
   const entry = plan?.computers.find(({ machine }) => machine === computer.id)
-  const inPlan = () => standingIn(entry!, computer, { name: hubName, on: hub.on }, uses)
-  if (entry?.state === 'left_out' && !failed && (!caller || caller.refusal)) return inPlan()
+  const inPlan = () => standingIn(entry!, computer, { name: hubName, on: hub.on }, uses, move)
+  if (beside?.machine === computer.id && (!caller || caller.refusal)) return beside.standing(computer.name, computer.status)
+  const { now: rests, name: otherName } = resting(computer.id) ?? {}
+  const onResting: Standing | null = rests ? { state: 'offers', says: { tone: null, text: `Its hub ${rests}` }, why: `${computer.name} is set to use the hub on ${otherName}, and that hub ${rests}. This hub would replace it.`, act: 'Use this hub' } : null
+  if (entry?.state === 'left_out' && !failed && (!caller || caller.refusal)) return (entry.reason === 'other_hub' ? onResting : null) ?? inPlan()
   if (caller?.refusal && !(failed && entry?.state === 'left_out')) {
     const { reason } = caller.refusal
     return { state: 'refused', says: { tone: 'error', text: REFUSED[reason] ?? 'Refused' }, why, act: AGAIN }
@@ -113,7 +118,7 @@ function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[stri
   if (entry?.state === 'joining' && isStopped(plan, hub.on)) return { state: 'waits', says: { tone: 'neutral', text: 'Waits for the setup' }, why: `${computer.name} joins by itself when the setup goes on.`, act: null, waitsFor: 'setup' }
   if (entry) return inPlan()
   if (uses.some(({ machine }) => machine === computer.id)) return standingIn({ machine: computer.id, state: 'left_out', reason: 'teammates_hub' }, computer, { name: hubName, on: hub.on }, uses)
-  if (row.line.startsWith('Uses the hub on ')) return { state: 'offers', says: { tone: null, text: 'Uses another hub' }, why, act: 'Use this hub' }
+  if (row.line.startsWith('Uses the hub on ')) return onResting ?? { state: 'offers', says: { tone: null, text: 'Uses another hub' }, why, act: 'Use this hub' }
   if (hub.leftOut?.includes(computer.id)) return { state: 'offers', says: { tone: null, text: 'Left out' }, why: LEFT(computer.name), act: ADD }
   if (plan && !isSettled(plan)) return { state: 'offers', says: { tone: null, text: 'Left out' }, why: `${computer.name} isn’t part of this setup.`, act: ADD }
   return { state: 'asks', says: null, why, act: APPROVE }
@@ -155,7 +160,7 @@ export const isOver = ({ resetsAt }: HeldWindow, now: Date): boolean => !!resets
 
 export const isToday = (at: string, now: Date): boolean => new Date(at).toDateString() === now.toDateString()
 
-function readAt(at: string, now: Date): string {
+export function readAt(at: string, now: Date): string {
   const when = whenText(at, { short: true, now })
   return when === 'Yesterday' ? 'yesterday' : `${isToday(at, now) ? 'at' : 'on'} ${when}`
 }
@@ -233,6 +238,7 @@ export type TableAsk = {
   asked?: ReadonlySet<string>
   needs?: Readonly<Record<string, Need | null>>
   plan?: HubPlan | null | undefined
+  move?: HubPlan | null | undefined
   uses?: readonly HubUse[]
   now: Date
 }
@@ -241,11 +247,21 @@ const NOBODY: ReadonlySet<string> = new Set()
 
 const JOINING: Standing = { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why: 'Checking both computers with Tailscale.', act: null }
 
-export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteries = {}, failed = {}, going = NOBODY, asked = NOBODY, needs = {}, plan, uses = [], now }: TableAsk): HubTable {
+export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteries = {}, failed = {}, going = NOBODY, asked = NOBODY, needs = {}, plan, move = plan, uses = [], now }: TableAsk): HubTable {
   const holder = computers.find(({ id }) => id === hub.machine)
   const away = holder?.status !== 'online'
   const own = idsOf(hub)
-  const within = { plan: plan?.hub.machine === hub.machine ? plan : null, hubName: holder?.name ?? 'the hub', uses }
+  const here = plan?.hub.machine === hub.machine ? plan : null
+  const resting = (id: string): Resting | null => {
+    const other = hubs.find(({ machine, callers }) => machine !== hub.machine && callers.some(one => one.machine === id && !one.refusal))
+    if (!other) return null
+    const name = computers.find(one => one.id === other.machine)?.name ?? 'another computer'
+    const old = move?.from?.machine === other.machine ? move.from : null
+    if (old?.state === 'waits') return { now: 'is offline', name }
+    if (old?.state === 'off' && old.endedAt !== null && !old.stays) return { now: 'is off', name }
+    return other.on ? null : { now: 'doesn’t answer now', name }
+  }
+  const within = { resting, plan: here, hubName: holder?.name ?? 'the hub', uses, move: here && inMove(here, computers.find(({ id }) => id === here.from?.machine)?.name), beside: besideIn(move, hub.machine) }
   const others = callerRows(hub, hubs, computers, now).filter(({ machine }) => machine !== hub.machine).map((row): OnTable => {
     const computer = computers.find(({ id }) => id === row.machine)!
     return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...(going.has(row.machine) ? JOINING : withNeed(withAsked(standing(computer, row, hub, failed[row.machine], within), computer, asked), needs[row.machine])) }

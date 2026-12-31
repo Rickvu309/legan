@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
-import type { AgentId, AiKind, Computer, HeldState, HubHolds } from '../../../../shared/index.ts'
+import type { AgentId, AiKind, Computer, HeldState, HubAccount, HubHolds } from '../../../../shared/index.ts'
 import { Button, Checkbox, CodeBlock, Dialog, Icon, ModelLogo, Select, openDialog, toast } from '../../design-system/index.ts'
 import { AGENTS, setComputer } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
@@ -82,7 +82,7 @@ function ListFailed({ failed, again }: { failed: string; again: () => void }) {
   return <><p role="alert" className="pc-problem">{failed}</p><Button size="sm" onClick={again}>Try again</Button></>
 }
 
-function Add({ computer, read: { holds, failed, again }, start, onArrived, onClose }: { computer: Computer; read: HoldsRead; start: Way; onArrived: (account: SignIn) => void; onClose: () => void }) {
+function Add({ computer, read: { holds, failed, again }, start, onArrived, onAdded, onClose }: { computer: Computer; read: HoldsRead; start: Way; onArrived: (account: SignIn) => void; onAdded: ((account: HubAccount) => void) | undefined; onClose: () => void }) {
   const { id, name } = computer
   const [way, setWay] = useState<Way>(start)
   const own = useMyHubs().find(({ machine }) => machine === id)?.accounts ?? []
@@ -95,6 +95,7 @@ function Add({ computer, read: { holds, failed, again }, start, onArrived, onClo
   const here = useEffectEvent(() => {
     if (arrived) return onArrived(arrived)
     toast(`${added!.label} is on the hub`)
+    onAdded?.(added!)
     onClose()
   })
   useEffect(() => { if (isHere) here() }, [isHere])
@@ -189,9 +190,9 @@ function Question({ computer, account, holds, arrived, today, onClose }: { compu
   )
 }
 
-type Props = { hub: string; way?: Way | undefined; ask?: string | undefined; today?: boolean | undefined; onClose: () => void }
+type Props = { hub: string; way?: Way | undefined; ask?: string | undefined; today?: boolean | undefined; onAdded?: ((account: HubAccount) => void) | undefined; onClose: () => void }
 
-export function HubAccountDialog({ hub, way = SUBSCRIPTIONS[0] ?? 'key', ask, today = false, onClose }: Props) {
+export function HubAccountDialog({ hub, way = SUBSCRIPTIONS[0] ?? 'key', ask, today = false, onAdded, onClose }: Props) {
   const computer = useMyComputers().find(({ id }) => id === hub)
   const read = useHubHolds(hub)
   const { holds, failed, again } = read
@@ -207,14 +208,14 @@ export function HubAccountDialog({ hub, way = SUBSCRIPTIONS[0] ?? 'key', ask, to
   return (
     <Dialog title={title} width={source === null ? 680 : 520} onClose={onClose}>
       {source === null
-        ? <Add computer={computer} read={read} start={way} onArrived={arrived} onClose={onClose} />
+        ? <Add computer={computer} read={read} start={way} onArrived={arrived} onAdded={onAdded} onClose={onClose} />
         : holds && account ? <Question computer={computer} account={account} holds={holds} arrived={!ask} today={today} onClose={onClose} />
         : <div className="dialog-body hub-ask">{failed ? <ListFailed failed={failed} again={again} /> : <p role="status">{holds ? `This account is no longer on ${computer.name}.` : 'Loading…'}</p>}</div>}
     </Dialog>
   )
 }
 
-export const addHubAccount = (hub: string, way?: Way): void => openDialog(close => <HubAccountDialog hub={hub} way={way} onClose={close} />)
+export const addHubAccount = (hub: string, way?: Way, onAdded?: (account: HubAccount) => void): void => openDialog(close => <HubAccountDialog hub={hub} way={way} onAdded={onAdded} onClose={close} />)
 
 export const chooseWork = (hub: string, source: string): void => openDialog(close => <HubAccountDialog hub={hub} ask={source} today onClose={close} />)
 
