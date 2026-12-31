@@ -33,6 +33,10 @@ export async function wentOnWithout(db: Db, run: RunId, earlier: RunId): Promise
   await db.query('update runs_runs set without = array[$2] where id = $1', [run, earlier])
 }
 
+export async function giveRecord(db: Db, run: RunId, id: string): Promise<void> {
+  await db.query("update runs_runs set given = coalesce(given, '{}') || $2::text where id = $1", [run, id])
+}
+
 export async function loseMemory(db: Db): Promise<void> {
   await db.query('update runs_runs set agent_session_id = null, resume_session_id = null')
 }

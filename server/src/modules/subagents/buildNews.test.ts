@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { building } from './testing/builds.ts'
+import { giveRecord } from '../runs/testing/turns.ts'
+import { building, evidence } from './testing/builds.ts'
 
 async function waiting() {
   const s = await building()
@@ -71,4 +72,55 @@ test('a chat with builds and sub-agents of its own is not shown builds as sub-ag
   const shown = await s.subagents.waits(s.me, s.me, await s.sessionOf(s.main))
   assert.deepEqual(shown?.subagents, [])
   assert.equal(shown?.goesOn, 'when_done')
+})
+
+async function inLine() {
+  const s = await building()
+  const blocker = await s.add()
+  const waits = await s.add({ blockedBy: [blocker.id] })
+  const main = await s.chat()
+  await s.says(main, 'start_build', { order: waits.key })
+  await s.done(main)
+  await s.drain()
+  const later = async (ms: number) => {
+    s.platform.clock.advance(ms)
+    await s.poll(s.desk)
+    await s.look()
+  }
+  return { ...s, blocker, waits, main, later }
+}
+
+test('an order that waits for one that ended without a merge tells the chat that it does not start by itself', async () => {
+  const s = await inLine()
+  await s.post(`/factory/work-orders/${s.blocker.id}/cancel`, { requestId: 'cancel' })
+  await s.later(60_000)
+  await s.later(60_000)
+  const [wake, ...others] = await s.wakes(s.main)
+  assert.deepEqual(others, [])
+  assert.match(wake!.prompt.split('About the builds')[1]!, new RegExp(`${s.waits.key} can’t start yet\\. It waits in line for a work order that ended without a merge, so it does not start by itself`))
+})
+
+test('an order that the line takes back tells the chat why, and the person’s own take-out is told as theirs', async () => {
+  for (const isPersons of [false, true]) {
+    const s = await inLine()
+    if (isPersons) await s.post(`/factory/work-orders/${s.waits.id}/leave-line`, { requestId: 'leave' })
+    else s.platform.mayBuild(s.me, false)
+    await s.later(60_000)
+    const [wake] = await s.wakes(s.main)
+    assert.match(wake!.prompt.split('About the builds')[1]!, isPersons ? /was stopped, or taken out of the line, by the person/ : /was not built\. Building was closed for your account/)
+  }
+})
+
+test('what a build that may not be read in this chat brought is not in it, and its end is', async () => {
+  const s = await waiting()
+  const spec = await s.specOf(s.order)
+  await s.write('issues', 'SECRET', { title: 'Secret', project: null, importedPrivate: true })
+  await giveRecord(s.platform.db, spec.id, 'SECRET')
+  await s.ends(spec, [{ type: 'done', text: 'Words of a private issue.', evidence: evidence('legan/wo-1-attempt-1') }])
+  assert.match(await s.says(s.main, 'check_builds', { order: s.order.key }), /can’t get what the build brought/)
+  await s.done(s.main)
+  await s.drain()
+  const [wake] = await s.wakes(s.main)
+  assert.match(wake!.prompt, new RegExp(`${s.order.key} is built`))
+  assert.doesNotMatch(wake!.prompt, /Words of a private issue/)
 })

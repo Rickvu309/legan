@@ -43,8 +43,8 @@ export async function open(options: TestPlatformOptions = {}) {
 
 export const turn = (platform: Platform, mode: 'on' | 'off'): void => { platform.config.subagents = { ...platform.config.subagents, mode, on: () => mode === 'on' } }
 
-export async function bench({ accounts = AGENT_IDS.map(id => signIn(id)), on = {} as object | null, codexOutside }: { accounts?: object[]; on?: object | null; codexOutside?: 'open' } = {}) {
-  const s = await open({ ...(codexOutside && { codexOutside }) })
+export async function bench({ accounts = AGENT_IDS.map(id => signIn(id)), on = {} as object | null, codexOutside, every }: { accounts?: object[]; on?: object | null; codexOutside?: 'open'; every?: Platform['every'] } = {}) {
+  const s = await open({ ...(codexOutside && { codexOutside }), ...(every && { every }) })
   after(() => s.platform.close())
   const { app, platform } = s
   const person = await testSignIn(app, platform)

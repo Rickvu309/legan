@@ -50,7 +50,7 @@ export function buildTools({ platform: { db, clock }, runs, machines, building }
     if (!item.attempt || !its) return checkedBuilds([lineOf(item)], 0)
     const isOpen = await db.tx(async tx => {
       const shut = await closedTo(runs, { accountId: workspace, person: workspace, documentId: null }, [its], { tx })
-      if (shut.has(its) || (await runs.chats.outsideNow(workspace, [its], { tx })).has(its)) return false
+      if (shut.has(its)) return false
       if (!(await runs.search.saw(tx, workspace, run, { shown: false, texts: [its], chats: [] }))) throw closed()
       return true
     })

@@ -64,7 +64,7 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
   const isStuck = why?.kind === 'not_merged'
   const id = idOf({ press })
   if (isWaiting && !isRefused) return { ...item, attempt: null, run: null, isLive: true, dueAt: isStuck ? new Date(row.at.getTime() + CANT_START_MS) : null, progress: synthetic({ ...base, id }, { state: 'queued', goesOn: true, ...(isStuck && { cause: 'agent_not_ready' as const }), waits: whyInLine(why) }) }
-  return { ...item, attempt: null, run: null, isLive: isWaiting, progress: synthetic({ ...base, id }, { state: isRefused ? 'failed' : 'stopped', endedAt: row.at, ...(isRefused && { waits: refusedText(why.text) }) }) }
+  return { ...item, attempt: null, run: null, isLive: isWaiting, progress: synthetic({ ...base, id }, { state: isRefused ? 'failed' : 'stopped', endedAt: row.at, ...(isRefused && { reason: 'work_refused', waits: refusedText(why.text) }) }) }
 }
 
 export function createBuilding({ platform: { db, clock }, store, records, machines, runs, factory, lookLater }: Deps) {

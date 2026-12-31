@@ -8,6 +8,7 @@ import { isWake } from './turns.ts'
 
 export const REPO = 'github.com/kestrel/client-portal'
 const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Unit tests', command: 'npm test', online: true }] }]
+const LOOK_EVERY_MS = 10_000
 export type Told = { text: string; refused: boolean }
 
 export const evidence = (branch: string, more: Partial<WorkEvidence> = {}): WorkEvidence => ({
@@ -16,7 +17,8 @@ export const evidence = (branch: string, more: Partial<WorkEvidence> = {}): Work
 })
 
 export async function building(options: Parameters<typeof bench>[0] = {}) {
-  const s = await bench(options)
+  const jobs: { ms: number; job: () => unknown }[] = []
+  const s = await bench({ every: (ms, job) => void jobs.push({ ms, job }), ...options })
   const { app, platform, person, me, desk } = s
   platform.mayBuild(me, true)
   await s.write('storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })
@@ -68,8 +70,12 @@ export async function building(options: Parameters<typeof bench>[0] = {}) {
   }
   const sessionOf = async (spec: RunSpec) => (await s.run(spec.id)).sessionId
   const wakes = async (spec: RunSpec) => (await turnsIn(platform.db, me, await sessionOf(spec))).filter(isWake)
+  const look = async () => {
+    for (const { ms, job } of jobs) if (ms === LOOK_EVERY_MS) await job()
+    await s.drain()
+  }
   const rows = async () => (await platform.db.query<{ work_order: string; stopped_by: string | null }>('select work_order, stopped_by from subagents_builds order by n')).rows
-  return { ...s, post, add, orderOf, chat, rpc, use, says, refuses, names, runOf, specOf, ends, built, sessionOf, wakes, rows }
+  return { ...s, post, add, orderOf, chat, rpc, use, says, refuses, names, runOf, specOf, ends, built, sessionOf, wakes, rows, look }
 }
 
 export type Building = Awaited<ReturnType<typeof building>>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sourceOf } from './testing/bench.ts'
+import { signIn, sourceOf } from './testing/bench.ts'
 import { building } from './testing/builds.ts'
 
 const TOOLS = ['start_build', 'check_builds', 'stop_build', 'list_build_computers']
@@ -77,4 +77,14 @@ test('a result is read again with its order, and at most 600 characters are the 
   assert.ok(said.includes('x'.repeat(590)))
   assert.doesNotMatch(said, /END$/m)
   assert.match(said, /Unit tests: passed/)
+})
+
+test('an AI that costs money builds only when it is the setting for builds', async () => {
+  const s = await building({ accounts: [signIn('claude'), signIn('codex', { address: { host: 'ai.example.net', custom: false } })] })
+  const order = await s.add()
+  const main = await s.chat()
+  assert.match(await s.refuses(main, 'start_build', { order: order.key, agent: 'Codex' }), /may cost money for each use, so a build uses it only when it is the default for builds\./)
+  assert.deepEqual(await s.rows(), [])
+  await s.settings({}, { routes: { build: { source: sourceOf('codex') } } })
+  assert.match(await s.says(main, 'start_build', { order: order.key }), /is being built: Codex/)
 })
