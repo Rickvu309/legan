@@ -26,6 +26,7 @@ const args = process.argv.slice(2)
 const at = name => __dirname + '/' + name
 const world = () => JSON.parse(readFileSync(at('world.json'), 'utf8'))
 appendFileSync(at('calls'), JSON.stringify(args) + '\\n')
+appendFileSync(at('asCommand'), JSON.stringify([args[0], process.env.TAILSCALE_BE_CLI ?? null]) + '\\n')
 const { state, authURL, prefs, says, complains, code } = world()
 const show = value => console.log(JSON.stringify(value, null, '\\t'))
 if (args[0] === 'status') show({ BackendState: state, ...(authURL && { AuthURL: authURL }), Self: {} })
@@ -63,7 +64,7 @@ function setup(t, world, more = {}) {
   const until = async is => { for (const end = Date.now() + 15_000; !is(); await sleep(10)) if (Date.now() > end) assert.fail(`never came. Said: ${JSON.stringify(said)}. Calls: ${JSON.stringify(calls())}`) }
   const over = () => until(() => !signIn.going() && ['joined', 'failed'].includes(said.at(-1)?.step))
   const steps = () => said.map(({ step, reason }) => reason ?? step)
-  return { program, signIn, become, calls, said, logged, until, over, steps, lifetime, ups: () => lines('ups').map(line => line.split(' ')), changing: () => calls().filter(([word, second]) => !['status', 'get'].includes(word) && !(word === 'debug' && second === 'prefs')) }
+  return { program, signIn, become, calls, said, logged, until, over, steps, lifetime, ups: () => lines('ups').map(line => line.split(' ')), asked: () => lines('asCommand').map(line => JSON.parse(line)), changing: () => calls().filter(([word, second]) => !['status', 'get'].includes(word) && !(word === 'debug' && second === 'prefs')) }
 }
 
 const alive = pid => { try { process.kill(Number(pid), 0); return true } catch { return false } }
@@ -362,4 +363,26 @@ test('every word the computer can end with is on the list', () => {
   const source = readFileSync(new URL('../tailscale-sign-in.mjs', import.meta.url), 'utf8')
   for (const word of ['not_installed', 'odd_link', 'not_approved', 'did_not_start']) assert.ok(SIGN_IN_REASONS.includes(word) && source.includes(`'${word}'`))
   assert.equal(new Set(SIGN_IN_REASONS).size, SIGN_IN_REASONS.length)
+})
+
+test('on a Mac every question and every start of a sign-in asks Tailscale’s program as a command, and nowhere else', POSIX, async t => {
+  const own = Object.getOwnPropertyDescriptor(process, 'platform')
+  const shell = process.env.TAILSCALE_BE_CLI
+  delete process.env.TAILSCALE_BE_CLI
+  t.after(() => {
+    Object.defineProperty(process, 'platform', own)
+    if (shell !== undefined) process.env.TAILSCALE_BE_CLI = shell
+  })
+  for (const [name, says] of [['linux', null], ['darwin', '1']]) {
+    Object.defineProperty(process, 'platform', { ...own, value: name })
+    for (const world of [{ says: [{ AuthURL: LINK, BackendState: 'NeedsLogin' }] }, { state: 'Stopped', prefs: { ...USUAL, LoggedOut: false, Config: HELD } }]) {
+      const s = setup(t, world)
+      s.signIn.begin('hrq_1')
+      await s.until(() => s.ups().length > 0)
+      s.become({ state: 'Running' })
+      await s.over()
+      assert.deepEqual([...new Set(s.asked().map(([word]) => word))].sort(), ['debug', 'get', 'status', 'up'])
+      assert.deepEqual(new Set(s.asked().map(([, given]) => given)), new Set([says]), name)
+    }
+  }
 })
