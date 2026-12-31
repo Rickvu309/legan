@@ -23,13 +23,15 @@ const refused = (sent: Sent, said: RegExp | string) => {
   else assert.match(sent.content[0].text, said)
 }
 
+const markFor = async ({ use }: Joined, id: string) => String(readsOf(await use('read', { ids: [id] }))[0]?.['mark'])
+const askNew = (by: Joined, kind: string, more: Data = {}) => by.use('suggest_record', { project: 'launch', kind, title: `A ${kind}`, text: 'Words.', why: WHY, ...more })
+
 async function desk(t: TestContext) {
   const d = await factoryDesk(t)
   const { place, records } = d
   const stored = async <T = Data>(collection: string, id: unknown) => (await records.get<string>(place, collection, String(id)))?.data as T
   const suggestions = async () => (await records.list(place, 'factorySuggestions')).map(({ id, data }) => ({ ...data, id }) as FactorySuggestion)
   const requirement = async (project = 'launch', body: Data[] = PARAGRAPHS): Promise<Requirement> => (await d.page('/requirements', { project, title: `Requirement of ${project}`, body, criteria: CRITERIA })).requirement
-  const markFor = async ({ use }: Joined, id: string) => String(readsOf(await use('read', { ids: [id] }))[0]?.['mark'])
   const change = async (by: Joined, id: string, more: Data) => by.use('suggest_text', { id, mark: await markFor(by, id), why: WHY, ...more })
   const decide = async (decision: 'accept' | 'reject', ...items: Data[]): Promise<DecideResult[]> => (await d.page('/suggestions/decide', { decision, items })).results
   const undo = (decision: string | undefined) => d.page('/suggestions/undo', { decision })
@@ -38,7 +40,7 @@ async function desk(t: TestContext) {
     const { title, body, criteria } = await stored<Requirement>('requirements', id)
     return { title, body: body.map(block => ('text' in block ? block.text : '')), criteria: criteria.map(({ text }) => text) }
   }
-  return { ...d, stored, suggestions, requirement, markFor, change, decide, undo, edit, textOf }
+  return { ...d, stored, suggestions, requirement, change, decide, undo, edit, textOf }
 }
 
 test('a connection at Suggest suggests a change and new records, nothing changes until the person accepts, and then the text is signed and marked as text from outside', async t => {
@@ -67,7 +69,7 @@ test('a text that this connection has not read whole, or that changed since, get
   const d = await desk(t)
   const { id } = await d.requirement()
   const [one, two] = [d.near, await d.connect(d.owner, { projects: ['launch'] })]
-  const mark = await d.markFor(one, id)
+  const mark = await markFor(one, id)
   const ask = (by: Joined, more: Data) => by.use('suggest_text', { id, title: 'New words', why: WHY, mark, ...more })
   refused(await ask(two, {}), UNREAD)
   refused(await ask(one, { mark: 'a made up mark' }), UNREAD)
@@ -83,7 +85,7 @@ test('a text that this connection has not read whole, or that changed since, get
   await d.edit(id, { title: 'Of the person' })
   refused(await ask(one, {}), CHANGED)
   refused(await ask(one, { edits: [{ find: 'nowhere', replace: 'x' }] }), CHANGED)
-  const fresh = await d.markFor(one, id)
+  const fresh = await markFor(one, id)
   d.halfway.reached = async () => {
     d.halfway.reached = async () => {}
     await d.edit(id, { title: 'Of the person, again' })
@@ -161,7 +163,7 @@ test('a call that is sent again makes one suggestion and hears the same answer, 
   const d = await desk(t)
   const { id } = await d.requirement()
   const { use } = d.near
-  const text = { id, mark: await d.markFor(d.near, id), title: 'Reminders', why: WHY, request_id: 'text' }
+  const text = { id, mark: await markFor(d.near, id), title: 'Reminders', why: WHY, request_id: 'text' }
   const record = { project: 'launch', kind: 'requirement', title: 'Quiet hours', text: 'No mail at night.', why: WHY, request_id: 'record' }
   for (const [name, given] of [['suggest_text', text], ['suggest_record', record]] as const) assert.deepEqual(await use(name, given), await use(name, given), name)
   assert.equal(factOf(await use('suggest_record', { ...record, request_id: 'again' }))['id'], factOf(await use('suggest_record', record))['id'])
@@ -172,7 +174,7 @@ test('a project outside the connection, also one that was taken away after readi
   const d = await desk(t)
   const [near, away] = [await d.requirement(), await d.requirement('later')]
   const agent = await d.connect(d.owner)
-  const marks = { near: await d.markFor(agent, near.id), away: await d.markFor(agent, away.id) }
+  const marks = { near: await markFor(agent, near.id), away: await markFor(agent, away.id) }
   const own = factOf(await agent.use('suggest_record', { project: 'later', kind: 'requirement', title: 'Later', text: '', why: WHY }))
   await agent.narrow({ projects: ['launch'] })
   const held = await d.suggestions()
@@ -201,16 +203,15 @@ test('new records of a connection build on each other and on an approved bluepri
   const d = await desk(t)
   const { blueprint, order } = await d.plan('launch')
   const [one, two] = [d.near, await d.connect(d.owner)]
-  const ask = (by: Joined, kind: string, more: Data = {}) => by.use('suggest_record', { project: 'launch', kind, title: `A ${kind}`, text: 'Words.', why: WHY, ...more })
-  const requirement = factOf(await ask(one, 'requirement', { criteria: ['It works.'] }))['id']
-  const job = factOf(await ask(one, 'blueprint', { requirements: [requirement, 'REQ-1'], section: 'components' }))['id']
-  refused(await ask(two, 'blueprint', { requirements: [requirement] }), MISSING)
-  refused(await ask(one, 'blueprint', { requirements: [job] }), /is not an open suggestion of yours for a requirement in this project\.$/)
-  refused(await ask(one, 'blueprint', { criteria: ['It works.'] }), 'A blueprint does not take criteria. Nothing was suggested.')
-  refused(await ask(one, 'requirement', { section: 'containers' }), 'Give one of these as section here: overview, features.')
-  refused(await ask(one, 'work_order'), 'A work order is cut from an approved blueprint. Give it as blueprint.')
-  refused(await ask(one, 'test_case'), /kind/)
-  const work = factOf(await ask(one, 'work_order', { blueprint: 'BP-1', criteria: [CRITERIA[0]!.text], blocked_by: ['WO-1'], out_of_scope: 'The stamp.' }))['id']
+  const requirement = factOf(await askNew(one, 'requirement', { criteria: ['It works.'] }))['id']
+  const job = factOf(await askNew(one, 'blueprint', { requirements: [requirement, 'REQ-1'], section: 'components' }))['id']
+  refused(await askNew(two, 'blueprint', { requirements: [requirement] }), MISSING)
+  refused(await askNew(one, 'blueprint', { requirements: [job] }), /is not an open suggestion of yours for a requirement in this project\.$/)
+  refused(await askNew(one, 'blueprint', { criteria: ['It works.'] }), 'A blueprint does not take criteria. Nothing was suggested.')
+  refused(await askNew(one, 'requirement', { section: 'containers' }), 'Give one of these as section here: overview, features.')
+  refused(await askNew(one, 'work_order'), 'A work order is cut from an approved blueprint. Give it as blueprint.')
+  refused(await askNew(one, 'test_case'), /kind/)
+  const work = factOf(await askNew(one, 'work_order', { blueprint: 'BP-1', criteria: [CRITERIA[0]!.text], blocked_by: ['WO-1'], out_of_scope: 'The stamp.' }))['id']
   assert.deepEqual((await d.decide('accept', { suggestion: work }, { suggestion: job }, { suggestion: requirement })).map(({ outcome }) => outcome), ['accepted', 'accepted', 'accepted'])
   const made = async <T>(collection: string, id: unknown) => d.stored<T>(collection, (await d.stored('factorySuggestions', id))['made'])
   assert.deepEqual((await made<Blueprint>('blueprints', job)).requirements, [(await d.stored('factorySuggestions', requirement))['made'], (await d.stored<Blueprint>('blueprints', blueprint.id)).requirements[0]])
@@ -218,8 +219,8 @@ test('new records of a connection build on each other and on an approved bluepri
   assert.deepEqual([cut.pins?.blueprint, cut.blockedBy, cut.outOfScope, cut.criteria], [{ id: blueprint.id, revision: 1 }, [order.id], 'The stamp.', [CRITERIA[0]]])
 
   await d.save('patch', 'blueprints', blueprint.id, { title: 'Edited' })
-  refused(await ask(one, 'work_order', { blueprint: 'BP-1' }), /^BP-1 was edited after revision 1 of BP-1 was approved/)
-  refused(await ask(one, 'work_order', { blueprint: 'BP-2' }), /^BP-2 is not approved yet/)
+  refused(await askNew(one, 'work_order', { blueprint: 'BP-1' }), /^BP-1 was edited after revision 1 of BP-1 was approved/)
+  refused(await askNew(one, 'work_order', { blueprint: 'BP-2' }), /^BP-2 is not approved yet/)
 })
 
 test('steps and results of a test case are refused in every text, and the refusal names neither the case nor its words', async t => {

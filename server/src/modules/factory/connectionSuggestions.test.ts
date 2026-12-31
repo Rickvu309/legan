@@ -9,6 +9,8 @@ import { withHandle } from './testing/handle.ts'
 
 const TOO_MANY = { status: 422, code: 'too_many_suggestions' }
 
+const body = (from: number, count: number) => Array.from({ length: count }, (_, n) => ({ id: `n${from + n}`, type: 'p' as const, text: `New ${from + n}` }))
+
 async function desk(t: TestContext) {
   const s = await withHandle(t, setupAgent)
   const home: AccountId = s.person.accountId
@@ -40,7 +42,6 @@ test('sixty new records may wait for each connection, over all its projects, and
 
 test('one suggestion changes at most four hundred paragraphs, also over two calls of a connection', async t => {
   const s = await desk(t)
-  const body = (from: number, count: number) => Array.from({ length: count }, (_, n) => ({ id: `n${from + n}`, type: 'p' as const, text: `New ${from + n}` }))
   const mark = async () => s.platform.db.tx(async tx => (await s.handle.read.requirement(tx, s.agentOf(), s.requirementId))!.mark)
   const criteria = Array.from({ length: 50 }, (_, n) => `Criterion ${n}`)
   const ask = async (requestId: string, more: object) => s.handle.suggest.text(s.agentOf(), s.requirementId, { requestId, kind: 'requirement', mark: await mark(), why: 'Why', ...more })
