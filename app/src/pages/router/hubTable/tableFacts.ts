@@ -1,4 +1,4 @@
-import type { AgentAccount, Computer, HeldAccount, HeldState, HeldWindow, Hub, HubHolds, HubPlan, HubUse, OnTimes } from '../../../../../shared/index.ts'
+import type { AgentAccount, Computer, HeldAccount, HeldState, HeldWindow, Hub, HubHolds, HubPlan, HubUse, OnTimes, StaysOn } from '../../../../../shared/index.ts'
 import { isWindows } from '../../../lib/agent/computer.ts'
 import { whenText } from '../../../lib/when.ts'
 import { agentServed, capital } from '../../../lib/hubs/hubs.ts'
@@ -6,6 +6,7 @@ import { callerRows, type CallerRow } from '../hubFacts.ts'
 import { hasPlan, signInsIn, subscriptionName } from '../hubHeld.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
 import { isMac } from '../hubRequests.ts'
+import { beforeTheHub, withSleep } from '../staysOn.ts'
 import { SEE, needText, type Need } from './needs.ts'
 import { LEFT, isSettled, isStopped, standingIn } from './planFacts.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
@@ -14,7 +15,7 @@ import { ADD, AGAIN, APPROVE, INSTALL, REFUSED, and, shortName } from './words.t
 
 export { and, shortName }
 
-type Known = Pick<Computer, 'id' | 'name' | 'os' | 'status' | 'lastSeenAt'>
+type Known = Pick<Computer, 'id' | 'name' | 'os' | 'status' | 'lastSeenAt'> & Partial<Pick<Computer, 'notTaken' | 'updateCommand'>>
 
 type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
@@ -22,7 +23,7 @@ export type Says = { tone: Tone | null; text: string; more?: string }
 
 export type Batteries = Readonly<Record<string, boolean>>
 
-export type Choice = { id: string; name: string; shape: Shape; lit: boolean; able: boolean; lasting: Lasting | null; says: string; tells: string }
+export type Choice = { id: string; name: string; shape: Shape; lit: boolean; able: boolean; lasting: Lasting | null; good: boolean | null; says: string; tells: string }
 
 export type OnTable = {
   id: string
@@ -50,6 +51,9 @@ export type Step = { ok: boolean; name: string; says: string; act: { does: 'use'
 
 export const SHOWN = 5
 
+export const batteriesOf = (stays: Readonly<Record<string, StaysOn>>): Batteries =>
+  Object.fromEntries(Object.entries(stays).flatMap(([id, { battery }]) => battery === null ? [] : [[id, battery]]))
+
 export function shapeOf({ id, os }: Pick<Computer, 'id' | 'os'>, asHub: boolean, batteries: Batteries = {}): Shape {
   const battery = batteries[id]
   if (battery) return 'laptop'
@@ -59,15 +63,19 @@ export function shapeOf({ id, os }: Pick<Computer, 'id' | 'os'>, asHub: boolean,
 
 const WITHOUT = 'While the hub is off or asleep, no computer can use your accounts.'
 
-export function choicesOf(computers: readonly Known[], times: Readonly<Record<string, OnTimes>>, batteries: Batteries, now: Date): Choice[] {
-  const rank = ({ able, lit, lasting }: Choice): number => !able ? 4 : lasting?.good ? 0 : (lasting?.fit ?? true) && lit ? 1 : lit ? 2 : 3
+export function choicesOf(computers: readonly Known[], times: Readonly<Record<string, OnTimes>>, stays: Readonly<Record<string, StaysOn>>, now: Date): Choice[] {
+  const rank = ({ able, lit, lasting, good }: Choice): number => !able ? 5 : good ? 0 : lasting?.good && good === null ? 1 : (lasting?.fit ?? true) && lit ? 2 : lit ? 3 : 4
   const list = computers.map((computer): Choice => {
     const { id, name, status } = computer
     const lit = status === 'online'
-    const about = { id, name, shape: shapeOf(computer, false, batteries), lit }
-    if (isWindows(computer)) return { ...about, able: false, lasting: null, says: 'Runs Windows', tells: `${shortName(name)} runs Windows, so it can’t be the hub yet.` }
+    const about = { id, name, shape: shapeOf(computer, false, batteriesOf(stays)), lit }
+    if (isWindows(computer)) return { ...about, able: false, lasting: null, good: null, says: 'Runs Windows', tells: `${shortName(name)} runs Windows, so it can’t be the hub yet.` }
     const lasting = times[id] ? lastingOf(times[id], shortName(name), now) : null
-    return { ...about, able: true, lasting, says: lasting?.week.says ?? (lit ? 'Online' : 'Offline'), tells: lasting?.tells ?? `Choose a computer that is on all day. ${WITHOUT}` }
+    const facts = stays[id] ? withSleep(stays[id], lasting ? lasting.sleptAt : stays[id].sleptAt) : null
+    const isTold = !!lasting && !lasting.good && !lasting.isNew
+    const before = beforeTheHub(facts, { ...computer, name: shortName(name) }, { isOnline: lit, isTold, now })
+    const good = isTold || before.good === false ? false : lasting?.good ? before.good : null
+    return { ...about, able: true, lasting, good, says: lasting?.week.says ?? (lit ? 'Online' : 'Offline'), tells: [lasting?.tells ?? `Choose a computer that is on all day. ${WITHOUT}`, ...before.says].join(' ') }
   })
   const sorted = list.map((choice, i) => ({ choice, i })).sort((a, b) => rank(a.choice) - rank(b.choice) || a.i - b.i).map(({ choice }) => choice)
   const [first] = sorted

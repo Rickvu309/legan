@@ -52,9 +52,14 @@ export type Power = { going: HubPowerAction | null; failed: HubPowerAction | nul
 
 export const isGoing = (request: Pick<HubRequest, 'state'> | undefined): boolean => request?.state === 'asked' || request?.state === 'working'
 
-const isPower = (action: HubAction): action is HubPowerAction => action in HUB_ACTIONS
+export type Refused = { action: HubAction; text: string; waits: boolean }
 
-export const STAYS_AWAKE = 'While it’s on, Legan asks the Mac to stay awake on mains power.'
+export const refusedNow = (refused: Refused | null, requests: readonly HubRequest[]): Refused | null => refused?.waits && !requests.some(isGoing) ? null : refused
+
+export const isPower = (action: HubAction): action is HubPowerAction => action in HUB_ACTIONS
+
+export const ASKS_THE_MAC = 'Legan asks the Mac to stay awake on mains power.'
+export const STAYS_AWAKE = `While it’s on, ${ASKS_THE_MAC}`
 
 export const aboutTurningOn = (os: string, keepsAwake: boolean): string[] => ['Your other computers can use its accounts once it’s on.', ...(isMac(os) && keepsAwake ? [STAYS_AWAKE] : [])]
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { HubAction, HubReason, HubRequest } from '../../../../shared/index.ts'
-import { REASON_TEXT, aboutTurningOn, newestPower, powerOf, turnOffLines } from './hubRequests.ts'
+import { REASON_TEXT, aboutTurningOn, newestPower, powerOf, refusedNow, turnOffLines } from './hubRequests.ts'
 
 const runner = (file: string) => readFileSync(new URL(`../../../../runner/${file}`, import.meta.url), 'utf8')
 const request = (action: HubAction, state: HubRequest['state'], reason: HubReason | null = null): HubRequest => ({ id: 'r', machineId: 'desktop', action, state, reason, askedAt: '2026-12-30T10:00:00.000Z' })
@@ -91,4 +91,11 @@ test('the question before turning off names who loses the accounts and only the 
     'Teammate codes that nobody has used yet stop working.',
   ])
   assert.equal(turnOffLines({ machine: 'desktop', callers: [] }, [], [], [])[0], 'No computer uses it now.')
+})
+
+test('a refusal because of another press goes when that press has ended, and any other stays', () => {
+  const busy = { action: 'keep_awake' as const, text: 'Desktop is still busy with the last press.', waits: true }
+  const other = { ...busy, text: 'Legan can’t be reached right now.', waits: false }
+  assert.deepEqual([refusedNow(busy, [request('hub_restart', 'working')]), refusedNow(busy, [request('hub_restart', 'done')]), refusedNow(busy, [])], [busy, null, null])
+  assert.deepEqual([refusedNow(other, []), refusedNow(null, [])], [other, null])
 })

@@ -110,6 +110,11 @@ test('a hub is being set up until it has an account and somebody to use it', () 
   assert.equal(isUsed(alone, work([run('key', HUB)])), true)
 })
 
+test('a setup goes on also while the hub is off', () => {
+  const off = hub({ on: false, callers: [] })
+  assert.deepEqual([setupNow(table([], off), false, { known: true, failed: null }), setupNow(table([CLAUDE], hub({ on: false })), false, { known: true, failed: null })], [true, false])
+})
+
 test('while the accounts still load, and when they couldn’t be loaded, nobody is asked to finish setting up', () => {
   const [loading, failed, known] = [{ known: false, failed: null }, { known: false, failed: 'away' }, { known: true, failed: null }]
   assert.deepEqual([loading, failed, known].map(read => setupNow(table([]), true, read)), [null, false, true])

@@ -48,12 +48,12 @@ test('an offline computer keeps its settings, and nobody knows its power now', (
   assert.deepEqual([kept({}), kept({ lastSeenAt: new Date(NOW.getTime() - 60_000) })].map(brief), ['yes kept_by_hub', 'unknown offline'])
 })
 
-test('a sleep that happened wins over the settings, and only a new enough Legan can change them', () => {
+test('a sleep that happened is told beside the settings, and only a new enough Legan can change them', () => {
   const sleptAt = new Date('2026-12-28T02:00:00.000Z')
   const slept = (sleep: StaysOnLine) => staysOn({ ...KNOWN, facts: { ...FACTS, sleep }, sleptAt }, NOW)
-  assert.deepEqual([brief(slept(YES).sleep), slept(YES).sleptAt], ['no', sleptAt.toISOString()])
+  assert.deepEqual([brief(slept(YES).sleep), slept(YES).sleptAt], ['yes', sleptAt.toISOString()])
   assert.equal(brief(slept(FACTS.sleep).sleep), 'no idle keep_awake')
-  assert.equal(brief(slept({ state: 'yes', why: 'kept_by_hub', fix: null }).sleep), 'no kept_by_hub')
+  assert.equal(brief(slept({ state: 'yes', why: 'kept_by_hub', fix: null }).sleep), 'yes kept_by_hub')
   assert.deepEqual(['0.2.238', '0.2.237', null].map(version => staysOn({ ...KNOWN, version }, NOW).changes), [true, false, false])
 })
 
@@ -130,12 +130,14 @@ test('a sleep counts for seven days after the computer woke, and other silences 
     await ctx.platform.db.query('delete from machines_on_times where ended_at is not null')
     for (const [kind, from, to, ended] of rows) await ctx.platform.db.query('insert into machines_on_times (machine_id, account_id, kind, started_at, ended_at, ended) values ($1, $2, $3, $4, $5, $6)', [desktop.machineId, ctx.person.accountId, kind, at(from), at(to), ended])
     const { sleep, sleptAt } = (await (await ctx.read(desktop.machineId)).json()) as StaysOn
-    return [sleep.state, sleptAt]
+    assert.equal(sleep.state, 'yes')
+    return sleptAt
   }
-  assert.deepEqual(await times(['computer', 60, 50, 'asleep'], ['computer', 40, 30, 'asleep'], ['computer', 20, 10, 'restarted']), ['no', at(30).toISOString()])
-  assert.deepEqual(await times(['computer', 300, 200, 'asleep'], ['computer', 167, 10, 'not_heard']), ['no', at(200).toISOString()])
-  assert.deepEqual(await times(['computer', 300, 200, 'asleep'], ['computer', 169, 10, 'not_heard']), ['yes', null])
-  assert.deepEqual(await times(['computer', 60, 50, 'restarted'], ['computer', 40, 30, 'no_internet'], ['hub', 60, 50, 'asleep']), ['yes', null])
+  assert.deepEqual(await times(['computer', 60, 50, 'asleep'], ['computer', 40, 30, 'asleep'], ['computer', 20, 10, 'restarted']), at(30).toISOString())
+  assert.deepEqual(await times(['computer', 300, 200, 'asleep'], ['computer', 167, 10, 'not_heard']), at(200).toISOString())
+  assert.equal(await times(['computer', 300, 200, 'asleep'], ['computer', 169, 10, 'not_heard']), null)
+  assert.deepEqual([await times(['computer', 60, 50, 'asleep'], ['computer', 49.9, 10, 'not_heard']), await times(['computer', 60, 50, 'asleep'], ['computer', 49.8, 10, 'not_heard'])], [null, at(50).toISOString()])
+  assert.deepEqual(await times(['computer', 60, 50, 'restarted'], ['computer', 40, 30, 'no_internet'], ['hub', 60, 50, 'asleep']), null)
 })
 
 test('where hubs aren’t open, nothing is kept and nothing is shown', async t => {
