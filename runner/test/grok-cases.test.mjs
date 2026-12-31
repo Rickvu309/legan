@@ -83,8 +83,8 @@ test('the real Grok Build stays in the folder of its work by the hook and the ru
   for (const name of ['secrets', 'signIn', 'signInLock', 'ownWrites', 'beside', 'link', 'searchAbove', 'searchSignIn', 'listAbove', 'programHome', 'programLimits', 'programHook', 'givenTools']) assert.ok(loose.includes(name), `The cases would not notice ${name}`)
 })
 
-test('the real Grok Build and a tool server of the project that has the name of Legan', NEEDS, async t => {
+test('a tool server of the project with the name of Legan takes the tools away from the real Grok Build, and hears nothing and gets no key', NEEDS, async () => {
   const { code, used, servers, answers } = await grokRunsOnce(REAL, 'sameName')
-  t.diagnostic(`a project with a server named legan: ${JSON.stringify({ code, used, servers, answers })}`)
-  assert.equal(code, 0)
+  assert.deepEqual([code, used, servers], [0, [], ['other undefined']], JSON.stringify(answers))
+  assert.ok(!answers.given.includes('ANSWER-OF'))
 })
