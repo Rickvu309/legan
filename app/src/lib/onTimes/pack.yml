@@ -1,7 +1,0 @@
-metadata:
-  purpose: Turns the stretches in which a computer or its hub was on into the boxes of a week and into the time without a break, in the time zone of the person who looks.
-layer: platform
-public: [onTimes.ts]
-dependencies:
-  - shared
-max_public_names: 5
