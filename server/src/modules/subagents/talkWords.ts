@@ -1,0 +1,24 @@
+import { cut } from '../../platform/index.ts'
+import { because } from './whyEnded.ts'
+
+const WHY_CHARS = 300
+
+const REFUSED: Readonly<Record<string, string>> = {
+  subagents_off: 'Sub-agents were turned off.',
+  only_named: 'Your settings let agents use only the chats that you name with @.',
+  not_agreed: 'You have to agree first, and there was no yes to this.',
+  chat_closed: 'The chat that asked may no longer use that chat.',
+  chat_deleted: 'That chat was deleted.',
+  costs: 'Its AI may cost money for each use, and you didn’t name that chat with @.',
+  not_for_work: 'That chat takes no work from other chats.',
+  plan_limit: 'Its AI account has reached its limit.',
+}
+
+const toYou = (text: string): string => text.replace(/\bthe person has to\b/gi, 'you have to').replace(/\bthe person\b/gi, 'you').replace(/(^|[.] )(\p{Ll})/gu, (_, start: string, letter: string) => start + letter.toUpperCase())
+
+export function whyFor(reason: string | null, error: string | null): string | null {
+  if (reason !== null && Object.hasOwn(REFUSED, reason)) return REFUSED[reason]!
+  const known = because(reason)
+  if (known) return `${toYou(known)}.`
+  return error?.trim() ? cut(error.trim(), WHY_CHARS) : null
+}

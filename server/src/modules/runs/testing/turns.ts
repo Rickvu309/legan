@@ -88,3 +88,15 @@ export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.
 export async function waitsStill(q: Queryable, message: string): Promise<void> {
   await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
 }
+
+export async function givenToAnother(db: Db, session: string, person: string): Promise<void> {
+  await db.query('update runs_runs set started_by = $2 where session_id = $1', [session, person])
+}
+
+export async function repeatAsk(db: Db, count: number, messageOf: (i: number) => string): Promise<string[]> {
+  const messages = Array.from({ length: count }, (_, i) => messageOf(i + 1))
+  const { rows } = await db.query<{ id: string }>(
+    `insert into runs_runs select (jsonb_populate_record(r, jsonb_build_object('id', r.id || '-' || i, 'request_id', 'again-' || i, 'n', r.n + 1000 + i, 'message', again.message))).*
+     from runs_runs r, unnest($1::text[]) with ordinality again(message, i) where r.ask is not null order by i returning id`, [messages])
+  return rows.map(({ id }) => id)
+}

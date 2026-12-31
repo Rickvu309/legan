@@ -30,7 +30,7 @@ export async function roundsOf(q: Queryable, { runs }: Reads, accountId: Account
 export async function isStopped(q: Queryable, { accountId, main, asked, request }: Pair): Promise<boolean> {
   const { rows } = await q.query<{ is: boolean }>(
     `select exists (select 1 from subagents_reviews where account_id = $1 and main_session = $2 and asked_session = $3 and request_run = $4 and stopped_at is not null)
-       or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2 and asked_session = $3 and request_run = $4 and kind = 'ask' and stopped_by = 'person') as is`,
+       or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2 and asked_session = $3 and request_run = $4 and stopped_by = 'person') as is`,
     [accountId, main, asked, request],
   )
   return !!rows[0]?.is
@@ -50,14 +50,14 @@ export async function forgetReviews(tx: Tx, accountId: AccountId, session: strin
   await tx.query('delete from subagents_reviews where account_id = $1 and (main_session = $2 or asked_session = $2)', [accountId, session])
 }
 
-const stoppedIds = async (q: Queryable, accountId: AccountId, main: string): Promise<ReadonlySet<string>> =>
-  new Set((await q.query<{ id: string }>('select id from subagents_reviews where account_id = $1 and main_session = $2 and stopped_at is not null', [accountId, main])).rows.map(({ id }) => id))
+export const stoppedReviews = async (q: Queryable, accountId: AccountId, reviews: readonly string[]): Promise<ReadonlySet<string>> =>
+  new Set(!reviews.length ? [] : (await q.query<{ id: string }>('select id from subagents_reviews where account_id = $1 and id = any($2) and stopped_at is not null', [accountId, reviews])).rows.map(({ id }) => id))
 
 export async function reviewNotes(q: Queryable, deps: Reads, accountId: AccountId, main: string, rows: readonly AskRow[], tx?: Tx): Promise<Map<RunId, string>> {
   const reviewed = rows.filter(({ review }) => review)
   if (!reviewed.length) return new Map()
   const rounds = new Map((await roundsOf(q, deps, accountId, reviewed, tx)).map(round => [round.run, round]))
-  const stopped = await stoppedIds(q, accountId, main)
+  const stopped = await stoppedReviews(q, accountId, reviewed.map(({ review }) => review!))
   return new Map(reviewed.flatMap(({ run, review }, i): [RunId, string][] => {
     if (!rounds.get(run)?.verdict) return []
     const isNewest = !reviewed.slice(i + 1).some(row => row.review === review)
@@ -68,19 +68,22 @@ export async function reviewNotes(q: Queryable, deps: Reads, accountId: AccountI
 
 type Deps = Reads & {
   platform: Pick<Platform, 'db' | 'clock'>
-  store: Pick<Store, 'hold' | 'asks' | 'askersOf' | 'stopped'>
+  store: Pick<Store, 'hold' | 'asks' | 'works' | 'askersOf' | 'stopped'>
+  runs: Pick<RunsHandle, 'asks' | 'chats' | 'closedRuns' | 'line'>
   stillGoes: StillGoes
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
 }
 
+export const TALK_STOPPED = 'talk_stopped'
+
 export const createTalkStop = ({ platform: { db, clock }, store, runs, stillGoes, lookLater }: Deps) => {
-  async function stopIn(tx: Tx, accountId: AccountId, main: string, asked: string, until: Date): Promise<void> {
+  async function stopIn(tx: Tx, accountId: AccountId, main: string, asked: string, until: Date): Promise<boolean> {
     await store.hold(tx, accountId, main)
     const all = (await store.asks(tx, accountId, main)).filter(row => row.asked === asked)
     const request = all.findLast(row => row.at <= until)?.requestRun
     const rows = all.filter(row => row.requestRun === request)
     const last = rows.at(-1)
-    if (!last || !request) return
+    if (!last || !request) return false
     const ends = await runs.asks.read(tx, accountId, rows.map(({ run }) => run))
     const open = rows.filter(({ run }) => !OVER.has(ends.get(run)?.state ?? 'done')).map(({ run }) => run)
     const isNews = !(await toldOf(tx, accountId, main)).some(({ run }) => run === last.run)
@@ -89,7 +92,19 @@ export const createTalkStop = ({ platform: { db, clock }, store, runs, stillGoes
     const { rowCount } = goesOn ? await stopReview(tx, { accountId, main, asked, request }, rows) : { rowCount: 0 }
     if (open.length || failed.length) await store.stopped(tx, accountId, [...open, ...failed], 'person')
     if (open.length) await runs.asks.stop(tx, accountId, open)
-    if (open.length || rowCount) await lookLater(tx, accountId, main, clock.now())
+    if (!open.length && !rowCount) return false
+    await lookLater(tx, accountId, main, clock.now())
+    return true
+  }
+
+  async function stopWaiting(tx: Tx, accountId: AccountId, main: string, asked: string): Promise<boolean> {
+    await store.hold(tx, accountId, main)
+    const rows = (await store.works(tx, accountId, main)).filter(row => row.asked === asked)
+    const taken = await runs.line.stop(tx, accountId, rows.map(({ run }) => run), TALK_STOPPED)
+    if (!taken.length) return false
+    await store.stopped(tx, accountId, taken as RunId[], 'person')
+    await lookLater(tx, accountId, main, clock.now())
+    return true
   }
 
   async function stopReview(tx: Tx, pair: Pair, rows: readonly AskRow[]): Promise<{ rowCount: number | null }> {
@@ -98,7 +113,12 @@ export const createTalkStop = ({ platform: { db, clock }, store, runs, stillGoes
     return tx.query('update subagents_reviews set stopped_at = $3 where account_id = $1 and id = $2 and stopped_at is null', [pair.accountId, now.id, clock.now()])
   }
 
-  return async ({ accountId, sessionId, runId }: { accountId: AccountId; sessionId: string; runId: RunId }): Promise<void> => {
+  const stopTalk = async (accountId: AccountId, main: string, asked: string): Promise<boolean> => {
+    const isEnded = await db.tx(tx => stopIn(tx, accountId, main, asked, clock.now()))
+    return await db.tx(tx => stopWaiting(tx, accountId, main, asked)) || isEnded
+  }
+
+  const afterAsked = async ({ accountId, sessionId, runId }: { accountId: AccountId; sessionId: string; runId: RunId }): Promise<void> => {
     const mains = [...new Set((await store.askersOf(db, accountId, sessionId)).map(({ main }) => main))]
     if (!mains.length) return
     const run = (await runs.chats.progress(db, accountId, [sessionId])).find(one => one.runId === runId)
@@ -106,4 +126,6 @@ export const createTalkStop = ({ platform: { db, clock }, store, runs, stillGoes
     const until = run.endedAt ?? clock.now()
     for (const main of mains) await db.tx(tx => stopIn(tx, accountId, main, sessionId, until))
   }
+
+  return { stopTalk, afterAsked }
 }
