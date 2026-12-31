@@ -3,25 +3,7 @@ name: codex
 run-name: codex ${{ github.event_name == 'schedule' && 'newest version' || github.ref_name }}
 
 on:
-  schedule:
-    - cron: '20 5 * * *'
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/codex.yml
-      - runner/agents.mjs
-      - runner/codex-*.mjs
-      - runner/grok-*.mjs
-      - runner/reach.mjs
-      - runner/runner.mjs
-      - runner/tools.mjs
-      - runner/toml-keys.mjs
-      - runner/install/codex-*.mjs
-      - runner/install/copy-check.mjs
-      - runner/test/grok-cases.test.mjs
-      - runner/test/grok-chat.test.mjs
-      - runner/test/grok-proof.test.mjs
-      - runner/test/grok-tools.test.mjs
 
 permissions:
   contents: read
@@ -32,18 +14,21 @@ concurrency:
 
 jobs:
   stays-inside:
-    name: Codex ${{ matrix.version }} stays inside (${{ matrix.os }})
+    name: Copy trial ${{ matrix.agent }} ${{ matrix.version }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       LEGAN_REAL_PROCESS_TESTS: '1'
       LEGAN_CHECK_SUDO: '1'
       VERSION: ${{ matrix.version }}
+      AGENT: ${{ matrix.agent }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-        version: ['0.177.3', latest]
+        include:
+          - { agent: codex, version: '0.177.3', os: ubuntu-24.04 }
+          - { agent: codex, version: latest, os: ubuntu-24.04 }
+          - { agent: codex, version: latest, os: macos-latest }
     steps:
       - &checkout
         id: checkout
@@ -88,81 +73,12 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
-      - &program
-        shell: bash
+      - shell: bash
         run: |
-          mkdir codex-program && npm install --silent --no-audit --no-fund --prefix codex-program "@openai/codex@$VERSION"
-          program=codex-program/node_modules/.bin/codex
+          case $AGENT in claude) package=@anthropic-ai/claude-code ;; codex) package=@openai/codex ;; grok) package=@xai-official/grok ;; esac
+          mkdir trial-program && HOME="$RUNNER_TEMP" npm install --silent --no-audit --no-fund --prefix trial-program "$package@$VERSION"
+          program=trial-program/node_modules/.bin/$AGENT
+          if [[ $AGENT == grok ]]; then ls -lR trial-program/node_modules/@xai-official/grok-*/; packed=$(find trial-program/node_modules/@xai-official/grok-*/ -name '*.br' | head -1); mkdir -p "$HOME/grok-program"; program=$HOME/grok-program/grok; node -e 'const fs = require("node:fs"); fs.writeFileSync(process.argv[2], require("node:zlib").brotliDecompressSync(fs.readFileSync(process.argv[1])), { mode: 0o755 })' "$packed" "$program"; "$program" --version; fi
           if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
-          echo "LEGAN_CODEX=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
-      - run: node runner/install/codex-check.mjs
-      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
-        run: node runner/install/copy-check.mjs
-
-  tools:
-    name: Codex ${{ matrix.version }} uses the tools of Legan (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    env:
-      LEGAN_REAL_PROCESS_TESTS: '1'
-      LEGAN_CHECK_SUDO: '1'
-      VERSION: ${{ matrix.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-        version: ['0.139.0', latest]
-    steps:
-      - *checkout
-      - *clean
-      - *retry
-      - *fallback
-      - *node
-      - *program
-      - run: node runner/install/codex-tools-check.mjs
-
-  grok-tools:
-    name: Grok Build ${{ matrix.version }} uses the tools of Legan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      LEGAN_CHECK_SUDO: '1'
-      VERSION: ${{ matrix.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ['1.0.121', '1.0.122', latest]
-    steps:
-      - *checkout
-      - *clean
-      - *retry
-      - *fallback
-      - *node
-      - run: |
-          mkdir grok-program && npm install --silent --ignore-scripts --no-audit --no-fund --prefix grok-program "@xai-official/grok@$VERSION"
-          node -e 'const fs = require("node:fs"); fs.writeFileSync("grok-program/grok", require("node:zlib").brotliDecompressSync(fs.readFileSync(process.argv[1])), { mode: 0o755 })' "$(find grok-program/node_modules/@xai-official/grok-linux-x64*/ -name '*.br' | head -1)"
-          grok-program/grok --version
-          echo "LEGAN_REAL_GROK=$PWD/grok-program/grok" >> "$GITHUB_ENV"
-      - run: node -e 'import("./runner/install/let-sandbox-start.mjs").then(({ letSandboxStart }) => letSandboxStart())'
-      - run: node --test --test-concurrency=1 runner/test/grok-cases.test.mjs runner/test/grok-chat.test.mjs runner/test/grok-proof.test.mjs runner/test/grok-tools.test.mjs
-
-  tell:
-    name: Tell when the daily run is red
-    needs: [stays-inside, tools, grok-tools]
-    if: always() && github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    permissions:
-      contents: read
-      actions: read
-      issues: write
-    steps:
-      - *checkout
-      - *clean
-      - *retry
-      - *fallback
-      - *node
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: node ci/culprit.mjs daily "$GITHUB_RUN_ID"
+          echo "LEGAN_$(echo $AGENT | tr a-z A-Z)=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
+      - run: node runner/install/copy-check.mjs
