@@ -22,7 +22,7 @@ export const written = (block: Block): boolean =>
 
 const samePins = (a: readonly SpecPin[], b: readonly SpecPin[]) => a.length === b.length && a.every((pin, i) => pin.id === b[i]?.id && pin.revision === b[i]?.revision)
 
-async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, project: string, ids: readonly string[]) {
+export async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, project: string, ids: readonly string[]) {
   const found: Draft<'requirements'>[] = []
   for (const id of ids) {
     const requirement = await store.read(accountId, 'requirements', id, tx)
