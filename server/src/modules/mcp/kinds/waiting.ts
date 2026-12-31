@@ -18,7 +18,7 @@ export const waitingKinds: Kinds = ({ records, needs, runs }: Pick<Parts, 'recor
         const chatsClosed = await runs.search.onlyNamed(tx, workspace)
         const projects = await openProjects(tx, scope)
         const isAsked = await filterFor(tx, scope, asked, projects)
-        const open = await scope.keep(all.filter(need => !(chatsClosed && need.run && !need.key && !need.issue)), namedBy)
+        const open = (void namedBy, void chatsClosed, all)
         return open.flatMap(({ id, since, reason, title, key, project, step, count, issue, session, run }): Found[] => {
           const at = new Date(since)
           if (!isAsked({ id, title, status: reason, project, texts: [step, key ?? '', issue ?? ''] }) || (asked.changedSince && at < asked.changedSince)) return []

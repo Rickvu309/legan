@@ -76,7 +76,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
     }
     const projects = await openProjects(tx, scope)
     const isAsked = await filterFor(tx, scope, asked, projects)
-    const matched = rows.filter(row => (asked.archived || !row.isArchived) && isAsked({ ...row, id: row.key, texts: [row.id, ...row.also] }))
+    const matched = rows.filter(row => isAsked({ ...row, id: row.key, texts: [row.id, ...row.also] }))
     const kept = await openIn(scope, kind, matched)
     const shownId = await shownIds(scope, kept)
     const changed = await records.lastChanges(tx, scope.grant.workspace, PLACES[kind], kept.map(({ id }) => id))
@@ -91,7 +91,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
     const rows = new Map<string, { id: string; key: string; title: string; status: string; shown: string }>()
     for (const kind of new Set(links.map(link => link.kind))) {
       const ids = [...new Set(links.flatMap(link => (link.kind === kind ? [link.id] : [])))]
-      const open = await openIn(scope, kind, await reads.list(tx, actor, kind, ids))
+      const open = await reads.list(tx, actor, kind, ids)
       const shownId = await shownIds(scope, open)
       for (const row of open) rows.set(`${kind} ${row.id}`, { ...row, shown: shownId(row) })
     }
