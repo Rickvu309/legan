@@ -55,8 +55,15 @@ const isShown = ({ install, shown }) =>
   && (install ? shown.checks.length > 0 && typeof shown.install === 'string' : shown.checks.some(({ online }) => online))
 
 const WITH_AGENT = new Set(['build', 'test'])
+const ONTO_HEAD = /^[0-9a-f]{40}$/
 
 export const hasAgent = job => WITH_AGENT.has(job.action)
+
+const ontoProblem = job => {
+  if (!Object.hasOwn(job, 'onto')) return false
+  const { onto } = job
+  return !onto || typeof onto !== 'object' || !Number.isSafeInteger(onto.number) || onto.number < 1 || !ONTO_HEAD.test(onto.head)
+}
 
 export function invalidJob(job) {
   if (job.action === 'checks') {
@@ -71,6 +78,7 @@ export function invalidJob(job) {
     const sound = typeof job.repository === 'string' && Array.isArray(job.results) && job.results.length > 0 && job.results.length <= MAX_COMPARED && job.results.every(isAsked)
     return sound ? null : 'The comparison names something the runner cannot use.'
   }
+  if (ontoProblem(job)) return 'The work order names something the runner cannot use.'
   if (job.action !== 'build') return null
   const sound = KEY.test(job.key) && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && (job.from == null || HASH.test(job.from))
   return sound ? null : 'The work order names something the runner cannot use.'
@@ -117,12 +125,36 @@ async function fetchBase(repo, signal, log) {
 
 const newestTip = (repo, signal, log) => alone(repo.path, () => fetchBase(repo, signal, log))
 
-async function startingPoint(repo, from, signal, log, unfinished = false) {
-  const tip = await newestTip(repo, signal, log)
-  if (!from) return tip
-  if (!await builtHere(repo.path, from) && !(unfinished && await unfinishedHere(repo.path, from))) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
-  const base = await must(['rev-parse', '--verify', `${from}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')
-  return { base, start: from, defaultBranch: tip.defaultBranch }
+async function pulledStart(repo, onto, tip, signal, log) {
+  const seen = `refs/legan-pull/${onto.number}`
+  const fetched = await git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', repo.remote, `+refs/pull/${onto.number}/head:${seen}`], { cwd: repo.path, timeout: FETCH_MS, signal })
+  signal.throwIfAborted()
+  if (!fetched.ok) {
+    log(`couldn't fetch pull request #${onto.number} of ${repo.key}: ${fetched.timedOut ? 'it took too long' : redact(fetched.stderr.trim())}`)
+    throw new WorkError('fetch_failed', `This computer couldn't get pull request #${onto.number} of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
+  }
+  try {
+    const head = (await must(['rev-parse', '--verify', `${seen}^{commit}`], { cwd: repo.path, signal }, `Couldn't read pull request #${onto.number}`)).toLowerCase()
+    if (head !== onto.head) throw new WorkError('pull_request_moved', `Pull request #${onto.number} got new commits. Check GitHub and build again.`)
+    const base = await must(['merge-base', head, tip.base], { cwd: repo.path, signal }, `Couldn't find where pull request #${onto.number} meets ${tip.defaultBranch}`)
+    const tree = await must(['rev-parse', '--verify', `${head}^{tree}`], { cwd: repo.path, signal }, `Couldn't read pull request #${onto.number}`)
+    const start = await must(['commit-tree', tree, '-p', base, '-m', `Pull request #${onto.number}`], { cwd: repo.path, signal, env: LEGAN }, `Couldn't start from pull request #${onto.number}`)
+    await keepUnfinished(repo.path, `legan/${String(onto.key).toLowerCase()}-onto-${onto.attempt}`, start)
+    return { base, start, defaultBranch: tip.defaultBranch }
+  } finally {
+    await git(['update-ref', '-d', seen], { cwd: repo.path })
+  }
+}
+
+async function startingPoint(repo, from, signal, log, unfinished = false, onto = null) {
+  return alone(repo.path, async () => {
+    const tip = await fetchBase(repo, signal, log)
+    if (onto) return pulledStart(repo, onto, tip, signal, log)
+    if (!from) return tip
+    if (!await builtHere(repo.path, from) && !(unfinished && await unfinishedHere(repo.path, from))) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
+    const base = await must(['rev-parse', '--verify', `${from}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')
+    return { base, start: from, defaultBranch: tip.defaultBranch }
+  })
 }
 
 const SHOW = `rm -rf .git && git init -q --template= --object-format="$FORMAT" . && printf '%s\\n' "$OWN/objects" > .git/objects/info/alternates && cp "$OWN/shallow" .git/shallow &&
@@ -479,19 +511,19 @@ function endOnly({ log, reason, ...result }) {
   }
 }
 
-export async function packagesFor(job, base, place, kept, context) {
+export async function packagesFor(job, base, place, kept, context, start = job.from ?? base) {
   if (!kept) return null
   if (keptFor(kept, place.dir, { commit: base, install: context.repo.install })) {
     await step(context, 'packages', 'Copying the installed packages', async () => {
       await place.givePackages(kept)
-      await place.putBack(job.from ?? base, { ignored: false })
+      await place.putBack(start, { ignored: false })
     })
     return kept
   }
   await install(base, place, kept, context)
-  if (job.from) {
-    await place.putBack(job.from, { ignored: false })
-    await place.showCommit(job.from)
+  if (start !== base) {
+    await place.putBack(start, { ignored: false })
+    await place.showCommit(start)
   }
   return kept
 }
@@ -529,12 +561,13 @@ export async function build(asked, context) {
     const tools = openedTools(repo, log)
     const contain = blocked ? uncontained : contained
     const { base, start, defaultBranch, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
-      const { base, start, defaultBranch } = await startingPoint(repo, job.from, signal, log, job.code?.unfinished)
+      const onto = job.onto && { ...job.onto, key: job.key, attempt: job.attempt }
+      const { base, start, defaultBranch } = await startingPoint(repo, job.from, signal, log, job.code?.unfinished, onto)
       const problem = await unsupported(repo.path, start)
       if (problem) throw new WorkError('repo_unsupported', problem)
       return { base, start, defaultBranch, place: await checkout(repo, dir, { base, start }, wanted, { signal, contain, reads: tools }) }
     })
-    const packages = await packagesFor(job, base, place, kept, context)
+    const packages = await packagesFor(job, base, place, kept, context, start)
     const agentHome = packages && await place.giveAgentHome(packages, agent)
 
     onAgent({ dir, base, start, branch: wanted })
@@ -546,14 +579,16 @@ export async function build(asked, context) {
     if (question) return { type: 'question', text: question, ...cost }
 
     onDone()
-    saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
+    saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job.onto ? { ...job, from: null } : job, place, { base, start }, wanted))
     if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${firstPart(redact(report, secrets), 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
-    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, ...(start !== base && !saved.unchanged && !job.code?.unfinished && { earlier: start }), text: report, ...(said && { said }), ...cost }
+    const followed = start !== base && !saved.unchanged && (!job.code?.unfinished || job.onto)
+    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, ...(followed && { earlier: start }), text: report, ...(said && { said }), ...cost }
     onBuilt(built)
     const result = await checked(built, place, packages, context)
     if (job.from && job.code?.unfinished) await dropUnfinished(repo.path, job.from)
+    if (built.earlier) await dropUnfinished(repo.path, built.earlier)
     finished = true
     return result
   } finally {
@@ -568,13 +603,15 @@ export async function checkAgain(built, context) {
   const { repo, blocked, signal, contained, log } = context
   await mayBuild(built.job, context)
   if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, spentOf(built))
-  const earlier = HASH.test(built.earlier) && await builtHere(repo.path, built.earlier) ? built.earlier : undefined
+  const earlier = HASH.test(built.earlier) && (await builtHere(repo.path, built.earlier) || await unfinishedHere(repo.path, built.earlier)) ? built.earlier : undefined
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
     const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head, earlier }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
     stillRuns(context.left, place, context)
-    return await checked({ ...built, earlier }, place, kept && keptFor(kept, dir, { commit: built.base }) ? kept : null, context)
+    const result = await checked({ ...built, earlier }, place, kept && keptFor(kept, dir, { commit: built.base }) ? kept : null, context)
+    if (earlier) await dropUnfinished(repo.path, earlier)
+    return result
   } finally {
     await release(true)
   }
