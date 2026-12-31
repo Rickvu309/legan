@@ -16,6 +16,7 @@ import { buildEntries, followed, idsIn, type Named } from './entries.ts'
 import { createCodeGrants, type CodeGrants } from './code.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
+import { createHubAccounts } from './hub-accounts.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubHours, type ReadJobHours } from './hub-hours.ts'
@@ -218,7 +219,7 @@ export const machines: Module<MachinesHandle> = {
     const connecting = createConnecting(context, networks.others)
     const plansLeft = createPlansLeft(platform)
     const hubRequests = createHubRequests(context, hubs)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part, hubRequests.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part, hubRequests.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
