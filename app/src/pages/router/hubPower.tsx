@@ -5,7 +5,7 @@ import { getState } from '../../lib/store.ts'
 import { howItUpdates } from '../../lib/updates/updates.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { Command, State } from './hubParts.tsx'
-import { HUB_ACTIONS, aboutTurningOn, isGoing, powerOf, turnOffLines } from './hubRequests.ts'
+import { HUB_ACTIONS, aboutTurningOn, isGoing, isMac, powerOf, turnOffLines } from './hubRequests.ts'
 
 const AGAIN_MS = 1000
 
@@ -66,6 +66,19 @@ export function useHubRequests(machine: string, changed: string): Asking {
   return { answer, unread, held, pressed, refused, read, ask }
 }
 
+function useKeepsAwake(computer: Computer | undefined, isOn: boolean): boolean {
+  const [answer, setAnswer] = useState<{ asked: string; keeps: boolean } | null>(null)
+  const id = computer && isMac(computer.os) && !isOn ? computer.id : null
+  const asked = `${id} ${computer?.runnerVersion}`
+  useEffect(() => {
+    if (id === null) return
+    let left = false
+    void hubCalls.staysOn(id).then(now => { if (!left) setAnswer({ asked, keeps: now?.changes === true }) }, () => {})
+    return () => { left = true }
+  }, [id, asked])
+  return id !== null && answer?.asked === asked && answer.keeps
+}
+
 type PowerProps = { asking: Asking; name: string; computer: Computer | undefined; hub: Hub | undefined }
 
 function PowerRow({ held, state, label, description, children }: { held: RefObject<boolean>; state: string; label: string; description: ReactNode; children: ReactNode }) {
@@ -83,6 +96,7 @@ function PowerRow({ held, state, label, description, children }: { held: RefObje
 
 export function HubPower({ asking: { answer, unread, held, pressed, refused, read, ask }, name, computer, hub }: PowerProps) {
   const on = hub?.on === true
+  const keepsAwake = useKeepsAwake(computer, on)
   if (unread && !answer) return (
     <SettingsCard flush>
       <SettingsRow className="pc-row" label="Couldn’t load the buttons for this hub" description={<span role="alert">{unread}</span>}><Button size="sm" onClick={() => { void read() }}>Try again</Button></SettingsRow>
@@ -117,7 +131,7 @@ export function HubPower({ asking: { answer, unread, held, pressed, refused, rea
       onConfirm: () => { void ask('hub_off') },
     })
   }
-  const about = on ? ['Open answers get up to 30 seconds to finish when you restart it or turn it off.'] : aboutTurningOn(computer?.os ?? '')
+  const about = on ? ['Open answers get up to 30 seconds to finish when you restart it or turn it off.'] : aboutTurningOn(computer?.os ?? '', keepsAwake)
   return (
     <SettingsCard flush>
       <PowerRow held={held} state={offers.join()} label={going ? `${HUB_ACTIONS[going].going} on ${name}` : on ? 'The hub is on' : hub ? 'Turn the hub back on' : 'Turn on the hub'} description={<>
