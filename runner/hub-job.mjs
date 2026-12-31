@@ -41,7 +41,7 @@ export async function openHub(run, { home, network, limits, loads, onLimit, log 
     const told = run.model === null || account !== null ? await door.asks(run.work.signal, form) : null
     if (told?.older) throw Object.assign(new Error(told.older.message), { reason: told.older.reason })
     named = run.model === null && told ? told.model : null
-    source = openSource({ address: door.address + path, key: door.key }, { sources: home.sources, agent: run.agent, loads, refusals })
+    source = openSource({ address: door.address + path, key: door.key }, { sources: home.sources, agent: run.agent, loads, refusals, home, place: `hub ${join}` })
   } catch (error) {
     await door.close()
     throw error

@@ -632,7 +632,7 @@ export function createRunner({
     const known = home.readSources()
     if (!Object.hasOwn(known, run.source)) throw Object.assign(new Error('This AI address is no longer on this computer. Add it again there, or send the job to another account.'), { reason: 'source_missing' })
     if ((known[run.source].agent ?? 'claude') !== run.agent) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent, loads })
+    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent, loads, home })
     hide(source.secrets)
     return source
   }

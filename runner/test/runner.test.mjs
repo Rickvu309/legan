@@ -759,14 +759,15 @@ test('the reason why a run ended is found in the whole words of the program', as
   const { backend, start } = await setup(t)
   start()
   const id = 'b5a0c2d4-0000-4000-8000-000000000009'
-  for (const [spec, ends, reason] of [
+  for (const [at, [spec, ends, reason]] of [
     [{ resumeSessionId: id }, { words: `'/srv/lan No conversation found with session ID: ${id}'` }, 'conversation_gone'],
     [{ resumeSessionId: id, agent: 'codex' }, { words: `'/srv/lan no rollout found for thread id ${id}'`, inside: true }, 'conversation_gone'],
+    [{ resumeSessionId: id, agent: 'codex' }, { words: 'Error: thread/resume: thread/resume failed: This chat uses model provider “legan_0e6cf380c114”, which is no longer configured. (code -32600)' }, 'conversation_gone'],
     [{}, { words: "'/srv/lan Failed to authenticate. API Error: 401 made up'", inside: true }, 'account_expired'],
     [{ agent: 'codex' }, { words: "'/srv/lan unexpected status 401 Unauthorized: made up'", inside: true }, 'account_expired'],
     [{}, { words: ENDED, limited: true }, 'plan_limit'],
-  ]) {
-    const run = backend.queueRun({ ...spec, prompt: `[ends]${JSON.stringify(ends)}`, folder: `why-${reason}-${spec.agent ?? 'claude'}` })
+  ].entries()) {
+    const run = backend.queueRun({ ...spec, prompt: `[ends]${JSON.stringify(ends)}`, folder: `why-${at}` })
     await backend.settled(run.id)
     const last = backend.events(run.id).at(-1)
     assert.deepEqual([last.type, last.reason], ['failed', reason], ends.words)
