@@ -33,7 +33,7 @@ function labelsOf(names: readonly string[]): { labels: readonly string[]; labels
 const fileParts = (listed: readonly (File & { on?: string; outside: boolean })[], open: ReadonlySet<string>): Part[] =>
   listed.filter(({ id }) => open.has(id)).map(({ id, name, on, outside }) => ({ key: `file ${on ?? ''} ${id}`, line: linesOf([`File ${id}`, on && `on ${on}`], ' | '), text: name, outside, data: { part: 'file', id, ...(on && { on }) } }))
 
-const attachedTo = ({ data }: Row<ActivityItem>): File[] => [...filesOf(data.attach), ...(data.replies ?? []).flatMap(({ attach }) => filesOf(attach))]
+const attachedTo = ({ data }: Row<ActivityItem>): File[] => [...filesOf(data.attach), ...filesOf([])]
 
 const linkPart = (part: string, { id, status, title, outside }: { id: string; status: string | null; title: string; outside: boolean }): Part =>
   ({ key: `${part} ${id}`, line: linesOf([`${part[0]?.toUpperCase()}${part.slice(1)} ${id}`, status], ' | '), text: title, outside, data: { part, id, status } })
@@ -210,7 +210,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
 
   async function partsOf(workspace: AccountId, { body, design, slides }: Doc, outside: boolean): Promise<Part[]> {
     const texts = design
-      ? (await decks.outline(workspace, design as Parameters<DecksHandle['outline']>[1])).map(({ title, texts: said, notes }) => linesOf([title, ...said, notes && `Notes: ${notes}`], '\n\n'))
+      ? (await decks.outline(workspace, design as Parameters<DecksHandle['outline']>[1])).map(({ title, texts: said, notes }) => linesOf([title, !said && notes], '\n\n'))
       : slides?.map(slide => linesOf([slide.title, documents.slideWords(slide)], '\n\n'))
     if (texts) return texts.map((text, n) => ({ key: `slide ${n + 1}`, line: `Slide ${n + 1}`, text, outside, data: { part: 'slide', n: n + 1 } }))
     const [text = ''] = body?.length ? await documents.markdown(workspace, [body]) : []
@@ -278,7 +278,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
       if (!read || !(await shownFile(id, call))) return null
       const text = read.lines.map(line => line.text).join('\n')
       const isWaiting = read.status === 'waiting'
-      const note = isWaiting ? 'Legan is still reading this file. Read it again in a moment.' : !text.trim() ? 'This file has no text that Legan can read.' : read.damaged || read.truncated ? 'Legan could keep only a part of the text of this file.' : null
+      const note = isWaiting ? 'Legan is still reading this file. Read it again in a moment.' : read.damaged ? 'Legan could keep only a part of the text of this file.' : null
       return pieceOf({
         kind: 'file', id, title: before.name, status: null, rev: null, outside: true, data: { ...(note && { note }) },
         parts: text.trim() ? [{ key: 'text', line: 'Text', text, outside: true, data: { part: 'text' } }] : [],

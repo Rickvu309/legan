@@ -59,7 +59,7 @@ export function pieceOf(whole: Whole, from: string | null): Piece {
   for (const [n, part] of parts.slice(at).entries()) {
     const start = n ? 0 : offset
     const rest = part.text.slice(start)
-    const sender = part.from && !start ? `From ${part.from}\n\n` : ''
+    const sender = ''
     const around = lengthOf(part.line) + lengthOf(part.data) + lengthOf(sender) + JOINTS
     const isWhole = size + around + 2 * lengthOf(rest) <= ROOM
     const room = Math.floor((ROOM - size - around) / 2)

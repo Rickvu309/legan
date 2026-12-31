@@ -49,7 +49,7 @@ function finder(db: Db, kinds: readonly Required<RecordKind>[]) {
     status: filter().optional().describe('Such as todo, in-progress or done.'),
     project: filter().optional().describe('Id or name.'),
     assignee: filter().optional().describe('Id or name, or me.'),
-    changed_since: z.iso.datetime({ offset: true, error: `Give the time with its offset, such as ${TIME}.` }).optional().describe(`Time with its offset, such as ${TIME}.`),
+    changed_since: z.iso.datetime({ local: true, offset: true, error: `Give the time with its offset, such as ${TIME}.` }).optional().describe(`Time with its offset, such as ${TIME}.`),
     cursor: z.string().max(2_000).optional().describe('From the page before, with everything else the same.'),
   }
   const find: ReadTool<typeof input> = {
@@ -58,7 +58,7 @@ function finder(db: Db, kinds: readonly Required<RecordKind>[]) {
     async use({ words, kind, status, project, assignee, changed_since }, call) {
       const asked = { words, status: status ?? null, project: project ?? null, assignee: assignee ?? null, changedSince: changed_since ? new Date(changed_since) : null, archived: false }
       const hits = await db.tx(async tx => {
-        const scope = await call.scopeIn(tx)
+        const scope = await db.tx(inner => call.scopeIn(inner))
         const found: Found[] = []
         for (const one of offeredOf(kinds, scope.grant)) if (!kind || one.kind === kind) found.push(...(await one.find(asked, scope, tx)))
         return found
