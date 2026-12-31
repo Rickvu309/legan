@@ -5,7 +5,7 @@ import { atClock } from '../../../design-system/testing/clock.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { cut } from '../cutText.ts'
 import type { hubCalls } from '../hubCalls.ts'
-import { AWAY, DESKTOP, ENDS, FINE, LAPTOP, LONG, NOW, STUDIO, TIMES, ago, computer, dayOf, hubOf, part, words, type Shows } from './testing/hubDay.ts'
+import { AWAY, DESKTOP, ENDS, FINE, LAPTOP, LONG, NOW, STUDIO, TIMES, ago, computer, dayOf, hubOf, part, partSoon, words, type Shows } from './testing/hubDay.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-stays', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -36,7 +36,7 @@ export const Repairs: Story = {
   ...shows(async () => REPAIRS),
   name: 'Three things to change, and none of them is the main button',
   play: async ({ canvasElement }) => {
-    const stays = part(canvasElement, TITLE)
+    const stays = await partSoon(canvasElement, TITLE)
     await expect(await stays.findByRole('button', { name: 'Keep awake on Desktop' })).toBeEnabled()
     await expect(stays.getByRole('button', { name: 'Start by itself on Desktop' })).toBeEnabled()
     await expect(stays.getByRole('link', { name: 'Keep signed in' })).toHaveAttribute('href', 'https://login.tailscale.com/admin/machines')
@@ -74,14 +74,16 @@ export const Pressed: Story = {
   name: 'Keep awake works from here, and what needs a password shows its command',
   play: async ({ canvasElement }) => {
     Object.assign(changes, { requests: [], facts: REPAIRS })
-    const stays = part(canvasElement, TITLE)
+    const stays = await partSoon(canvasElement, TITLE)
     const awake = await stays.findByRole('button', { name: 'Keep awake on Desktop' }, { timeout: 5000 })
     awake.focus()
     await userEvent.keyboard('{Enter}')
     await expect(await stays.findByText('Stays awake while you’re signed in', {}, { timeout: 5000 })).toBeVisible()
     await waitFor(() => expect(canvasElement.querySelector('[data-part="stays-on:sleep"]')!.contains(document.activeElement)).toBe(true))
-    await userEvent.click(stays.getByRole('button', { name: 'Start by itself on Desktop' }))
-    await expect(await stays.findByText('sudo loginctl enable-linger "$USER"', {}, { timeout: 5000 })).toBeVisible()
+    const itself = stays.getByRole('button', { name: 'Start by itself on Desktop' })
+    await waitFor(() => expect(itself).not.toHaveAttribute('aria-disabled', 'true'), { timeout: 5000 })
+    await userEvent.click(itself)
+    await waitFor(() => expect(canvasElement.querySelector('[data-part="stays-on:restart"]')).toHaveTextContent('sudo loginctl enable-linger "$USER"'), { timeout: 5000 })
     await expect(stays.getByRole('button', { name: 'Try again: Start by itself on Desktop' })).toBeEnabled()
     await expect(within(canvasElement).queryByText(/couldn’t (?:turn|restart)/)).toBeNull()
   },
@@ -90,7 +92,7 @@ export const TooOldToChange: Story = {
   ...shows(async () => ({ ...REPAIRS, changes: false })),
   name: 'An older Legan shows the commands and no button',
   play: async ({ canvasElement }) => {
-    const stays = part(canvasElement, TITLE)
+    const stays = await partSoon(canvasElement, TITLE)
     await expect((await stays.findAllByText(/^Legan there is too old to change it from here/)).length).toBe(2)
     await expect(stays.queryByRole('button', { name: /Keep awake|Start by itself/ })).toBeNull()
   },
@@ -99,7 +101,7 @@ export const Slept: Story = {
   ...shows(async () => ({ ...FINE, sleptAt: ago(2 * 24 * 60 + 300) }), { calls: { onTimes: async () => ({ ...TIMES, computer: [{ from: TIMES.since, to: ago(2 * 24 * 60 + 300), ended: 'asleep' }, { from: ago(2 * 24 * 60), to: null, ended: null }] }) } }),
   name: 'It slept, though it is set to stay awake: one line with its week',
   play: async ({ canvasElement }) => {
-    await expect(await part(canvasElement, TITLE).findByText(/OK after seven days without sleep/)).toBeVisible()
+    await expect(await (await partSoon(canvasElement, TITLE)).findByText(/OK after seven days without sleep/)).toBeVisible()
     await expect(canvasElement.querySelectorAll('[data-part^="stays-on:"] .hubt-week')).toHaveLength(1)
   },
 }
@@ -132,7 +134,7 @@ export const OffAndAway: Story = {
   ...shows(async () => FINE, { computers: [{ ...DESKTOP, ...AWAY }, LAPTOP], hubs: [hubOf('desktop', ['laptop'], { on: false })], runs: [] }),
   name: 'A hub that is off on a computer that is away has no line that says OK',
   play: async ({ canvasElement }) => {
-    await expect(await part(canvasElement, TITLE).findByText('Can’t tell. Desktop is offline.')).toBeVisible()
+    await expect(await (await partSoon(canvasElement, TITLE)).findByText('Can’t tell. Desktop is offline.')).toBeVisible()
     await expect(canvasElement.querySelector('[data-part^="stays-on:"][data-ok]')).toBeNull()
   },
 }
@@ -174,7 +176,7 @@ export const FocusStays: Story = {
   play: async ({ canvasElement }) => {
     reads.up = true
     Object.assign(changes, { requests: [], facts: REPAIRS })
-    const stays = part(canvasElement, TITLE)
+    const stays = await partSoon(canvasElement, TITLE)
     const awake = await stays.findByRole('button', { name: 'Keep awake on Desktop' }, { timeout: 5000 })
     awake.focus()
     await userEvent.keyboard('{Enter}')
@@ -191,7 +193,7 @@ export const NotLoaded: Story = {
   name: 'The part didn’t load, and loads again',
   play: async ({ canvasElement }) => {
     line.up = false
-    const stays = part(canvasElement, TITLE)
+    const stays = await partSoon(canvasElement, TITLE)
     await expect(await stays.findByRole('alert')).toBeVisible()
     line.up = true
     await userEvent.click(stays.getByRole('button', { name: 'Try again' }))
