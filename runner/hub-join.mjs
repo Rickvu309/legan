@@ -8,6 +8,7 @@ import { isStill } from './hub-service.mjs'
 import { leaveHub } from './hub-guest.mjs'
 import { SOON, cancelUnused } from './hub-invite.mjs'
 import { isHeard, isLimit, moment } from './hub-limits.mjs'
+import { askModel } from './hub-wire.mjs'
 import { byCommand, hubStore } from './hub-store.mjs'
 import { usedOf } from './hub-usage.mjs'
 import { removeFiles } from './own-files.mjs'
@@ -18,6 +19,7 @@ import { plainAddress, splitAddress, withPort } from './tailscale.mjs'
 const USED_STEP_MS = 15 * 60_000
 const HEARD_STEP_MS = 5 * 60_000
 const SILENT_MS = 2 * 60_000
+const LIFE_MS = 10_000
 const RETRY_MS = [2000, 5000, 10_000, 30_000]
 const STATES = ['asked', 'offered', 'joined', 'refused']
 const FINAL = ['hub_join_gone', 'hub_join_refused', 'hub_not_offered', 'hub_closed']
@@ -34,15 +36,18 @@ function stepOf(at) {
 }
 
 function readWanted(answer) {
-  const { rev, callers, join: own, removed = [], limits = [] } = answer ?? {}
+  const { rev, callers, join: own, next = null, leaving = [], off = null, removed = [], limits = [] } = answer ?? {}
   const sound = isText(rev) && Array.isArray(callers) && Array.isArray(removed) && removed.every(isText) && Array.isArray(limits)
     && callers.every(one => isText(one?.join) && isText(one.name) && isHash(one.hash) && isText(one.address) && STATES.includes(one.state))
-    && (own === null || (isText(own?.id) && STATES.includes(own.state) && (own.hash === null || isHash(own.hash)) && isText(own.hub?.name) && typeof own.hub.address === 'string'))
+    && [own, next].every(half => half === null || (isText(half?.id) && STATES.includes(half.state) && (half.hash === null || isHash(half.hash)) && isText(half.hub?.name) && typeof half.hub.address === 'string'))
+    && Array.isArray(leaving) && leaving.every(isText)
   if (!sound) throw new Error('Legan gave an answer about the hub that can’t be read.')
-  return { rev, callers, own, removed, limits: limits.filter(one => isText(one?.guest) && isText(one.change) && isLimit(one.limit) && Array.isArray(one.was)) }
+  return { rev, callers, own, next, leaving, off: off && { turn: Number.isInteger(off.turn) ? off.turn : 0 }, removed, limits: limits.filter(one => isText(one?.guest) && isText(one.change) && isLimit(one.limit) && Array.isArray(one.was)) }
 }
 
-export const useSecrets = home => secretsOf(hubUse(home).read() ?? {})
+export const useSecrets = home => Object.values(hubUse(home).all()).flatMap(use => secretsOf(use ?? {}))
+
+const readUse = use => isText(use?.join) && isText(use.key) && isText(use.address) && isText(use.device?.id) && isText(use.device.user) ? use : null
 
 export function hubUse(home, { platform = process.platform, protect = onlyMe } = {}) {
   const file = join(home.home, 'hub-use.json')
@@ -56,21 +61,31 @@ export function hubUse(home, { platform = process.platform, protect = onlyMe } =
       throw error
     }
   }
+  function all() {
+    try {
+      const { next = null, left = null, ...now } = JSON.parse(readFileSync(file, 'utf8'))
+      return { now: readUse(now), next: readUse(next), left: readUse(left) }
+    } catch {
+      return { now: null, next: null, left: null }
+    }
+  }
+  function change(more) {
+    const { now, next, left } = { ...all(), ...more }
+    if (!now && !next && !left) return clear()
+    home.ensure()
+    writePrivate(file, { ...now, ...(next && { next }), ...(left && { left }) })
+    guard()
+  }
   return {
     guard,
-    read() {
-      try {
-        const use = JSON.parse(readFileSync(file, 'utf8'))
-        return isText(use?.join) && isText(use.key) && isText(use.address) && isText(use.device?.id) && isText(use.device.user) ? use : null
-      } catch {
-        return null
-      }
+    all,
+    change,
+    read: () => all().now,
+    of(join) {
+      const { now, left } = all()
+      return [now, left].find(use => use?.join === join) ?? null
     },
-    save(use) {
-      home.ensure()
-      writePrivate(file, use)
-      guard()
-    },
+    save: now => change({ now }),
     clear,
     dropHalves: () => removeFiles(home.home, /^hub-use\.json\.\d+\.tmp$/),
   }
@@ -79,7 +94,7 @@ export function hubUse(home, { platform = process.platform, protect = onlyMe } =
 class Silent extends Error {}
 class Ended extends Error {}
 
-export function createHubJoin({ home, api, network, version = null, log, onChange = () => {}, onRevoked = () => {}, lookMs = 2000, retryMs = RETRY_MS, silentMs = SILENT_MS, platform = process.platform, protect, now = Date.now }) {
+export function createHubJoin({ home, api, network, version = null, log, onChange = () => {}, onRevoked = () => {}, lookMs = 2000, retryMs = RETRY_MS, silentMs = SILENT_MS, lifeMs = LIFE_MS, platform = process.platform, protect, now = Date.now }) {
   const store = hubStore(home, log)
   const lists = store.lists(() => {})
   const file = hubUse(home, { platform, protect })
@@ -91,6 +106,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
   let unsaved = null
   let state = null
   let on = null
+  let turn = null
   let known = null
   let ended = false
   let confirmed = null
@@ -102,7 +118,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
   let timer
 
   const going = () => { if (ended) throw new Ended() }
-  const saveUse = use => { going(); file.save(use) }
+  const saveUse = more => { going(); file.change(more) }
   const saveJoined = list => {
     going()
     if (!isDeepStrictEqual(list, joinedNow())) store.saveJoined(list)
@@ -252,28 +268,73 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     const saved = file.read()
     const mine = saved?.join === own?.id ? saved : null
     const other = saved?.by === 'code' ? saved : null
-    const drop = () => { if (!other) file.clear() }
+    const drop = () => { if (!other && file.read()) saveUse({ now: null }) }
     if (!own || own.state === 'refused' || !mine) drop()
     if (!own || own.state === 'refused' || !own.hub.address) return
+    const use = await halfOf(own, mine, now => saveUse({ now }), drop)
+    if (!other || !use) return
+    log(`hub: this computer uses the hub on ${use.name} now, and no longer a teammate’s.`)
+    void leaveHub(other, network).then(told => told || log(`hub: a teammate’s hub didn’t answer, so its owner may still see this computer in the list.`))
+  }
+
+  async function halfOf(own, mine, save, drop) {
     const { id, state: heard, hub, hash } = own
     const at = splitAddress(hub.address)
     const address = at && withPort(at.host, at.port)
     const offered = !!mine && heard !== 'asked' && hash === hashOf(mine.key)
-    if (offered && mine.address === address) return
+    if (offered && mine.address === address) return mine
     const checked = at ? await checkInTime(id, at.host, mine?.device, heard !== 'asked') : { reason: 'not_found' }
     going()
     if (checked.reason) {
       await told(() => api.hub.answer({ join: id, refused: checked.reason }))
-      return drop()
+      drop()
+      return null
     }
     const use = { join: id, name: nameOf(hub.name, home), address, device: checked.device, key: mine?.key ?? newKey().key }
-    if (!isDeepStrictEqual(use, mine)) saveUse(use)
-    if (other) {
-      log(`hub: this computer uses the hub on ${use.name} now, and no longer a teammate’s.`)
-      void leaveHub(other, network).then(told => told || log(`hub: a teammate’s hub didn’t answer, so its owner may still see this computer in the list.`))
+    if (!isDeepStrictEqual(use, mine)) save(use)
+    if (!offered && !await told(() => api.hub.offer({ join: id, hash: hashOf(use.key), address: checked.own }))) {
+      drop()
+      return null
     }
-    if (offered) return
-    if (!await told(() => api.hub.offer({ join: id, hash: hashOf(use.key), address: checked.own }))) file.clear()
+    return use
+  }
+
+  const tellMoved = join => told(() => api.hub.moved({ join }))
+
+  async function useHubs({ own, next, leaving }) {
+    if (next && file.read()?.join === next.id && await tellMoved(next.id)) return
+    const before = file.all()
+    if (own && before.left?.join === own.id && before.now?.join !== own.id) {
+      saveUse({ now: before.left, left: null })
+      log(`hub: this computer uses the hub on ${before.left.name} again.`)
+    }
+    await useHub(own)
+    const { left } = file.all()
+    if (left && !leaving.includes(left.join)) saveUse({ left: null })
+    await useNext(next)
+  }
+
+  async function useNext(next) {
+    const { next: saved } = file.all()
+    const mine = saved?.join === next?.id ? saved : null
+    const drop = () => { if (file.all().next) saveUse({ next: null }) }
+    if (!mine || next.state === 'refused') drop()
+    if (!next || next.state === 'refused' || !next.hub.address) return
+    const use = await halfOf(next, mine, one => saveUse({ next: one }), drop)
+    if (!use || !next.go || next.state !== 'joined' || next.hash !== hashOf(use.key)) return
+    if (!await answers(use)) throw new Error(`the hub on ${use.name} doesn’t answer this computer yet, so it stays with the hub that it uses.`)
+    going()
+    const { now } = file.all()
+    if (now?.by === 'code') return
+    saveUse({ now: use, next: null, left: now })
+    log(`hub: this computer uses the hub on ${use.name} now.`)
+    await tellMoved(use.join)
+  }
+
+  async function answers({ address, device, key }) {
+    const { host, port } = splitAddress(address)
+    const { reason } = await check(host, device)
+    return !reason && await askModel({ host, port, key, signal: AbortSignal.timeout(lifeMs) }).catch(() => null) !== null
   }
 
   async function round() {
@@ -301,12 +362,14 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     await step(() => setLimits(wanted.limits))
     await step(() => {
       letNoneBut(wanted.callers)
-      if (!problems.length) confirm(waiting)
+      if (!problems.length && !turnsOff(wanted.off)) confirm(waiting)
     })
     for (const caller of wanted.callers) await step(() => lists.forgotten().includes(caller.join) ? forget(caller.join) : letIn(caller))
-    await step(() => useHub(wanted.own))
+    await step(() => useHubs(wanted))
     if (problems.length) throw problems.find(error => !(error instanceof Silent)) ?? problems[0]
   }
+
+  const turnsOff = off => off !== null && !((settings()?.turn ?? 0) > off.turn)
 
   function confirm(waiting) {
     if (!waiting || waiting === confirmed) return
@@ -364,13 +427,14 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
         const { at, refused } = seen[id] ?? {}
         return { join: id, lastUsedAt: stepOf(at), refused: refused && !(Date.parse(at) >= Date.parse(refused.at)) ? REASONS[refused.reason] ?? null : null }
       }),
+      allowed: lists.allowed().map(({ id, name }) => ({ id, name: plain(name, 80) })),
       ...(guests && { guests }),
     }
   }
 
-  function setOn() {
+  function settings() {
     try {
-      return store.settings().on
+      return store.settings()
     } catch {
       return null
     }
@@ -380,10 +444,11 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     const next = await report().catch(() => state)
     if (ended) return
     keepHeard()
-    const wanted = setOn()
-    if (wanted !== on || !isDeepStrictEqual(next, state)) {
+    const wanted = settings()
+    if ((wanted?.on ?? null) !== on || (wanted?.turn ?? null) !== turn || !isDeepStrictEqual(next, state)) {
       state = next
-      on = wanted
+      on = wanted?.on ?? null
+      turn = wanted?.turn ?? null
       onChange()
     }
     const forgotten = lists.forgotten()
@@ -407,13 +472,13 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
       timer = setInterval(() => void look(), lookMs).unref()
       try {
         file.dropHalves()
-        if (file.read()) file.guard()
+        if (Object.values(file.all()).some(Boolean)) file.guard()
       } catch (error) {
         log(`hub: couldn’t protect this computer’s key, so it makes a new one: ${error.message}`)
       }
       await look()
     },
-    facts: () => ({ rev, on, state }),
+    facts: () => ({ rev, on, turn, state }),
     asking: report => ({ rev: report.hub?.rev ?? null, at: moment() }),
     heard(next, asked = null) {
       if (isText(next) && next !== rev) {

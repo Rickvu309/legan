@@ -19,6 +19,7 @@ import { isHeard, moment } from '../hub-limits.mjs'
 import { createHub } from '../hub-listen.mjs'
 import { Busy, withLists } from '../hub-lock.mjs'
 import { openNear } from '../hub-near.mjs'
+import { createHubRequests } from '../hub-requests.mjs'
 import { removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { createTelling } from '../hub-used-send.mjs'
@@ -339,6 +340,31 @@ test('the chat form goes to accounts that answer it, and its stream passes as it
     assert.deepEqual([path, headers.authorization, headers['x-api-key']], ['/v1/chat/completions', `Bearer ${PROVIDER_KEY}`, undefined])
     assert.equal((await call(w.port, { method: 'GET', path: '/v1/models', key })).status, more.form === 'anthropic' && !more.also ? 403 : 200)
   }
+})
+
+test('a new code for a teammate and a device let in drop an earlier "turn off" that Legan kept; what is refused, a limit and a removal don’t', LINUX, async t => {
+  const w = await world(t)
+  await w.guest({ name: 'Bo' })
+  let kept = w.desk.store.settings().turn
+  const takes = async () => {
+    const said = []
+    const api = { hub: { requests: { start: async () => ({ action: 'hub_off', turn: kept }), answer: async body => { said.push(body) } } } }
+    const actions = () => ({ off: async () => ({ ok: true, state: 'off', reason: null, lines: [] }) })
+    await createHubRequests({ home: w.desk.home, network: null, api, log: () => {}, platform: 'linux', actions }).take({ request: 'hrq_1' })
+    return said[0]
+  }
+  assert.equal((await w.desk.run(['invite', 'Bo'])).code, 1)
+  assert.equal((await w.desk.run(['allow', 'nobody'])).code, 1)
+  assert.equal((await w.desk.run(['limit', 'Bo', '--requests', '5'])).code, 0)
+  assert.equal((await w.desk.run(['forget', 'Bo'])).code, 0)
+  assert.deepEqual(await takes(), { request: 'hrq_1', done: true })
+  for (const lets of [() => w.desk.run(['invite', 'An']), () => w.desk.run(['allow', 'nown']), () => w.desk.run(['allow', 'nbo', '--for', 'Bo'])]) {
+    kept = w.desk.store.settings().turn
+    assert.equal((await lets()).code, 0)
+    assert.deepEqual(await takes(), { request: 'hrq_1', failed: 'turned_on_since' })
+  }
+  const { on, port, owner } = w.desk.store.settings()
+  assert.deepEqual([on, port, owner], [true, w.port, 'Mira'])
 })
 
 test('invite says what a code opens, takes a name once, keeps at most 20 open and stores no code', LINUX, async t => {

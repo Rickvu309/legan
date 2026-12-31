@@ -227,3 +227,18 @@ test('what the service refuses has a word from the list, and nothing else gets o
   const own = [...readFileSync(new URL('../hub-actions.mjs', import.meta.url), 'utf8').matchAll(/(?:didNot\(|reason: |reason : )'(\w+)'/g)].map(([, word]) => word)
   assert.deepEqual([...new Set([...words, ...own])].toSorted(), HUB_REASONS.toSorted())
 })
+
+test('only a turn-on typed on the computer counts as one by hand, also when the hub is already on', POSIX, async t => {
+  const { store, actions } = setup(t)
+  const turns = []
+  for (const press of [() => actions.on('hrq_1'), () => actions.on(), () => actions.on('hrq_2'), () => actions.off(), () => actions.on(), () => actions.restart()]) {
+    await press()
+    turns.push(store.settings().turn)
+  }
+  assert.deepEqual(turns, [0, 1, 1, 1, 2, 2])
+  const running = setup(t)
+  running.store.saveSettings({ on: true, port: 20_000, turn: 4 })
+  running.store.setLive({ ...await recordOf(process.pid), address: `${HERE}:${await door(t)}` })
+  await running.actions.on()
+  assert.deepEqual([running.store.settings().turn, running.calls], [5, []])
+})

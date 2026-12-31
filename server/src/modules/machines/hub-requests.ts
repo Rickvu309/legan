@@ -33,7 +33,7 @@ const REASONS = Object.keys({
   not_connected: 1, revoked: 1, legan_unreachable: 1, legan_refused: 1, not_open: 1, windows: 1,
   no_tailscale: 1, waits_for_tailscale: 1, tailscale_off: 1, port_taken: 1, no_free_port: 1, no_start_time: 1,
   another_legan: 1, no_systemd: 1, service_refused: 1, stuck: 1, earlier_ending: 1, not_listening: 1, not_running: 1,
-  still_stopping: 1, codes_kept: 1, is_off: 1, turned_off: 1, busy: 1, needs_password: 1, not_changed: 1, not_known: 1, failed: 1,
+  still_stopping: 1, codes_kept: 1, is_off: 1, turned_off: 1, turned_on_since: 1, busy: 1, needs_password: 1, not_changed: 1, not_known: 1, failed: 1,
 } satisfies Record<HubRunnerReason, 1>) as HubRunnerReason[]
 
 const pressBody = z.object({ action: z.enum(ACTIONS) })
