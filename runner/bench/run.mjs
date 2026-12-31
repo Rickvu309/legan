@@ -54,13 +54,13 @@ function csv(bytes) {
 
 const extraInputs = (count, mb) => Array.from({ length: count }, (_, i) => ({ path: `inputs/data-${i + 1}.csv`, bytes: csv(Math.round(mb * 1024 * 1024)) }))
 
-export async function benchOnce({ runnerDir, timelineName = 'document', speed = 1, inputs = 3, inputMb = 1, keep = false }) {
+export async function benchOnce({ runnerDir, timelineName = 'document', speed = 1, inputs = 3, inputMb = 1, keep = false, tools = null }) {
   const timelineFile = existsSync(timelineName) ? resolve(timelineName) : timelinePath(timelineName)
   const timeline = readTimeline(timelineFile)
   const scratch = mkdtempSync(join(tmpdir(), 'legan-bench-'))
   const home = join(scratch, 'home')
   const agentLog = join(scratch, 'agent.json')
-  const backend = await benchBackend()
+  const backend = await benchBackend({ tools })
   let child
   try {
     const { legan } = await import(pathToFileURL(join(runnerDir, 'home.mjs')).href)
@@ -90,6 +90,7 @@ export async function benchOnce({ runnerDir, timelineName = 'document', speed = 
     child.send({ type: 'report' })
     const { writes, marks, cpu: end, logs } = await report
     const start = marks.queue
+    if (!existsSync(agentLog)) throw new Error(`The agent never started: ${backend.events(run.id).at(-1)?.error ?? run.status}`)
     const agent = JSON.parse(readFileSync(agentLog, 'utf8'))
     const result = score({
       runnerStartAt, queuedAt: run.queuedAt, claimAt: run.claimAt, requests: backend.requests, events: backend.events(run.id), eventLines, endLine: eventLines.end,
@@ -144,13 +145,15 @@ if (import.meta.main) {
       json: { type: 'boolean', default: false },
       keep: { type: 'boolean', default: false },
       e2e: { type: 'boolean', default: false },
+      tools: { type: 'string' },
     },
   })
+  if (values.tools && (values.e2e || !['up', 'refuses', 'silent'].includes(values.tools))) throw new Error('Give --tools up, --tools refuses or --tools silent, and not with --e2e.')
   const paired = values.before || values.after
   if (paired && !(values.before && values.after)) throw new Error('Give both --before <runner dir> and --after <runner dir>.')
   const sides = paired ? { before: resolve(values.before), after: resolve(values.after) } : { runner: resolve(values.runner) }
   const runs = Number(values.runs ?? (paired ? 5 : 1))
-  const options = { sides, runs, timelineName: values.timeline, speed: Number(values.speed), inputs: Number(values.inputs), inputMb: Number(values['input-mb'] ?? (values.e2e ? 0.5 : 1)), keep: values.keep }
+  const options = { sides, runs, timelineName: values.timeline, speed: Number(values.speed), inputs: Number(values.inputs), inputMb: Number(values['input-mb'] ?? (values.e2e ? 0.5 : 1)), keep: values.keep, tools: values.tools ?? null }
   const stack = values.e2e ? openStack(await stackUp()) : null
   if (stack) { await stack.ready(); options.stack = stack }
   const rows = stack ? E2E_ROWS : ROWS
@@ -160,7 +163,7 @@ if (import.meta.main) {
   const meta = { mode: stack ? `e2e ${stack.site}` : 'fake backend', timeline: values.timeline, speed: options.speed, runs, inputs: `${options.inputs} × ${options.inputMb} MB`, loadAtStart: Number(load), node: process.version, sides }
   if (values.json) console.log(JSON.stringify({ meta, summary, runs: results }, null, 2))
   else {
-    console.log(`timeline ${meta.timeline} at ${meta.speed}x, ${runs} run(s) per side${paired ? ' alternating' : ''}, inputs ${meta.inputs}, load ${load}`)
+    console.log(`timeline ${meta.timeline} at ${meta.speed}x, ${runs} run(s) per side${paired ? ' alternating' : ''}, inputs ${meta.inputs}, load ${load}${values.tools ? `, tools of Legan: ${values.tools}` : ''}`)
     console.log(table(summary, rows))
   }
   stack?.close()

@@ -1,0 +1,77 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { fakeAgent } from './fake-agents.mjs'
+
+const TALK = `
+async function talk({ url, authorization, prefix }) {
+  const ask = async (method, params) => {
+    const answer = await fetch(url, { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
+    if (!answer.ok) throw new Error('refused ' + answer.status)
+    return (await answer.json()).result
+  }
+  try {
+    const { tools } = await ask('tools/list', {})
+    const steps = []
+    const call = async (name, args) => {
+      const { content, isError } = await ask('tools/call', { name, arguments: args })
+      steps.push({ name, ok: !isError, text: content[0].text })
+    }
+    await call('find_chats', { words: 'prices' })
+    await call('find_chats', { words: 'refuse' })
+    return { offered: tools.map(tool => prefix + tool.name), steps }
+  } catch (error) { return { offered: [], steps: [], went: error.message.slice(0, 40) } }
+}
+const heard = async () => { let text = ''; for await (const part of process.stdin) text += part; return text }
+const out = event => console.log(JSON.stringify(event))
+`
+
+const CLAUDE = `
+const { LEGAN_TOOLS_URL, LEGAN_TOOLS_TOKEN } = process.env
+const at = process.argv.indexOf('--mcp-config')
+const server = at < 0 ? null : JSON.parse(process.argv[at + 1].replaceAll('\${LEGAN_TOOLS_URL}', LEGAN_TOOLS_URL).replaceAll('\${LEGAN_TOOLS_TOKEN}', LEGAN_TOOLS_TOKEN)).mcpServers.legan
+const allowed = process.argv[process.argv.indexOf('--allowedTools') + 1].split(' ')
+heard().then(async prompt => {
+  const seen = server ? await talk({ url: server.url, authorization: server.headers.Authorization, prefix: 'mcp__legan__' }) : { offered: [], steps: [] }
+  seen.offered = seen.offered.filter(name => allowed.includes(name))
+  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'made-up', mcp_servers: server ? [{ name: 'legan', status: seen.went ? 'failed' : 'connected' }] : [] })
+  for (const [i, { name, ok, text }] of seen.steps.entries()) {
+    out({ type: 'assistant', message: { model: 'made-up', content: [{ type: 'tool_use', id: 'toolu_' + i, name: 'mcp__legan__' + name, input: {} }] } })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_' + i, content: text, is_error: !ok }] } })
+  }
+  const text = JSON.stringify({ ...seen, prompt })
+  out({ type: 'assistant', message: { model: 'made-up', content: [{ type: 'text', text }] } })
+  out({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 1 })
+})
+`
+
+const CODEX = `
+const START = 'mcp_servers.legan_work.'
+const set = Object.fromEntries(process.argv.filter(arg => arg.startsWith(START)).map(arg => [arg.slice(START.length, arg.indexOf('=')), JSON.parse(arg.slice(arg.indexOf('=') + 1))]))
+heard().then(async prompt => {
+  const works = set.url && set.enabled && set.default_tools_approval_mode === 'approve'
+  const seen = works ? await talk({ url: set.url, authorization: 'Bearer ' + process.env[set.bearer_token_env_var], prefix: 'mcp__legan_work__' }) : { offered: [], steps: [] }
+  seen.offered = seen.offered.filter(name => set.enabled_tools.includes(name.slice('mcp__legan_work__'.length)))
+  out({ type: 'thread.started', thread_id: '01a27d0b-9e00-7483-9b3b-68167cd22470' })
+  for (const [i, { name, ok, text }] of seen.steps.entries()) {
+    const item = { id: 'item_' + i, type: 'mcp_tool_call', server: 'legan_work', tool: name, arguments: {} }
+    out({ type: 'item.started', item: { ...item, status: 'in_progress' } })
+    out({ type: 'item.completed', item: { ...item, result: { content: [{ type: 'text', text }] }, status: ok ? 'completed' : 'failed' } })
+  }
+  out({ type: 'item.completed', item: { id: 'item_last', type: 'agent_message', text: JSON.stringify({ ...seen, prompt }) } })
+  out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
+})
+`
+
+const USERS = {
+  claude: { run: "process.argv.includes('-p')", script: CLAUDE },
+  codex: { run: "process.argv[2] === 'exec'", script: CODEX },
+}
+
+export function fakeToolUser(ctx, id) {
+  const user = USERS[id]
+  if (!user) return false
+  const { dir, programs, commands } = ctx
+  const own = [join(programs, `${id}.js`), join(dir, `${id}.js`)].find(existsSync) ?? commands[id]
+  commands[id] = fakeAgent(dir, `${id}-with-tools`, `if (!(${user.run})) require(${JSON.stringify(own)})\nelse {\n  require('node:fs').appendFileSync(${JSON.stringify(join(dir, 'tool-users.calls'))}, JSON.stringify(process.argv) + '\\n')\n${TALK}${user.script}}`)
+  return true
+}

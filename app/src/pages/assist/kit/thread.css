@@ -50,6 +50,9 @@
 :is(.as-record, .as-md .as-record) { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0 var(--space-1); border-radius: var(--r-item); background: var(--row-highlight); color: var(--heading); text-decoration: none; vertical-align: bottom; }
 .as-record .ico { flex: none; color: var(--caption); }
 .as-record > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.as-record.is-chat { display: inline; padding: 0 2px; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.as-record.is-chat > .ico { display: inline-block; margin-right: var(--space-1); vertical-align: -1px; }
+.as-record.is-chat > span { overflow: visible; white-space: normal; }
 
 @media (prefers-reduced-motion: reduce) {
   .as-latest { transition: none; }

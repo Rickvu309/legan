@@ -9,6 +9,7 @@ import { watchAccounts } from '../accounts.mjs'
 import { bootOf, startOf } from '../family.mjs'
 import { grokUse } from '../grok-account.mjs'
 import { keptLastAsked, keptRequest, lastAskedIn, requestIn } from '../grok-session.mjs'
+import { WHY_NOT } from '../tools.mjs'
 import { calls } from './fake-agents.mjs'
 import { OUT, fakeGrok as account, listed, named } from './fake-grok.mjs'
 import { alive, eventually, sleep, types } from './harness.mjs'
@@ -51,6 +52,18 @@ test('a run whose sign-in ran out in the middle goes on once in the same convers
   assert.deepEqual([flagged(two.args, '-r'), flagged(one.args, '-s')], [events[0].sessionId, events[0].sessionId])
   assert.deepEqual(opened.map(({ closed }) => closed), [1, 1])
   assert.equal(readFileSync(join(home.tasks, 'one', 'note.md'), 'utf8'), '# Note\n')
+})
+
+test('a run that goes on is told once more why the tools of Legan are not there', UNIX, async t => {
+  const { dir, backend, opened, over } = await walled(t)
+  writeFileSync(join(dir, 'grok.prompts'), '')
+  const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: '[hangs]', folder: 'one', streams: ['textDelta'], tools: { path: '/api/runs/tools', token: 'runs_made-up', allow: ['mcp__legan__find_chats'] } })
+  await backend.until(() => types(backend.events(run.id)).includes('textDelta'), 15000, 'textDelta')
+  opened[0].over()
+  assert.equal((await over(run)).at(-1).text, 'Whole answer.')
+  const asked = readFileSync(join(dir, 'grok.prompts'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(asked.map(([flag]) => flag), ['-s', '-r'])
+  for (const [flag, , prompt] of asked) assert.ok(prompt.endsWith(`The tools of Legan are not here in this work, because ${WHY_NOT.agent}. Do not look for them.`), flag)
 })
 
 test('nothing more is sent for a run from the moment its sign-in ran out, also while its program still ends', UNIX, async t => {
