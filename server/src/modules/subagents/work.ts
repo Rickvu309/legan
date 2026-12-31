@@ -49,10 +49,8 @@ export async function workItems(q: Queryable, { store, runs }: { store: Pick<Sto
     return line ? [{ row, line }] : []
   })
   const inLine = pairs.filter(({ line }) => line.state === 'waiting').map(({ row }) => row.asked)
-  const [held, turns] = await Promise.all([
-    runs.line.held(q, accountId, [...new Set(inLine)]),
-    runs.chats.progress(q, accountId, pairs.flatMap(({ row, line }) => (line.state === 'started' ? [row.asked] : []))),
-  ])
+  const held = await runs.line.held(q, accountId, [...new Set(inLine)])
+  const turns = await runs.chats.progress(q, accountId, pairs.flatMap(({ row, line }) => (line.state === 'started' ? [row.asked] : [])))
   return pairs.flatMap(({ row, line }) => (line.state === 'started' ? startedItems(line, turns.filter(turn => turn.sessionId === row.asked)) : [lineItem(line, held.get(row.asked))]))
 }
 
