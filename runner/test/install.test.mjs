@@ -564,7 +564,7 @@ test('an uninstall goes on when Legan could not be told, says so once, and leave
 test('an uninstall that is ended while the runner tells Legan leaves no copy of runner.json', CI_ONLY, t => {
   for (const signal of ['INT', 'TERM']) {
     const here = computer(t)
-    withForget(here, `ls -A "$LEGAN_HOME" >"$CALLS"; kill -${signal} "$(cat "$CALLS.shell")" $$; sleep 1`)
+    withForget(here, `[ "$2" = forget ] || exit 0; ls -A "$LEGAN_HOME" >"$CALLS"; kill -${signal} "$(cat "$CALLS.shell")" $$; sleep 1`)
     const { status } = here.main(['--uninstall'])
     assert.notEqual(status, 0, signal)
     assert.equal(here.calls(), 'runner.json\n', signal)
