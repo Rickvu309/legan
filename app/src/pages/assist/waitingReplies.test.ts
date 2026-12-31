@@ -26,6 +26,7 @@ const { getState, subscribe, update } = await import('../../lib/store.ts')
 const { followUp } = await import('./sessions.ts')
 const { scriptLocks } = await import('./sendLock.ts')
 const { discardReply, editReply, keptReplies, needsEdit, olderKey, replyDraftKey, scriptRuns } = await import('./replies.ts')
+const { scriptDraftOwner } = await import('./putBackOnce.ts')
 const { saveDraft } = await import('../../lib/drafts.ts')
 const { endDrafts, keepDrafts } = await import('../../lib/remote/testing/unsent.ts')
 const { forgetWaiting, goesOnByItself } = await import('./waitingReplies.ts')
@@ -52,6 +53,7 @@ function open(t: { after(fn: () => void): void }, ...turns: Turn[]) {
   const sent: { requestId: string; message: string }[] = []
   const server = { busy: false }
   scriptLocks(null)
+  scriptDraftOwner('mv')
   scriptRuns({ start: async (input: { requestId: string; message: string }) => {
     sent.push(input)
     if (server.busy) throw Object.assign(new Error('Legan is still working on this.'), { status: 409, code: 'session_busy' })
@@ -63,6 +65,7 @@ function open(t: { after(fn: () => void): void }, ...turns: Turn[]) {
     update({ composerDrafts: {}, agentSessions: [] })
     scriptRuns(null)
     scriptLocks(undefined)
+    scriptDraftOwner(undefined)
   })
   update({
     session: { me: 'mv', signedIn: true }, people: [{ id: 'mv', role: 'Admin' }], settings: { agent: { enabled: true } }, inbox: [], remote: { status: 'live' },
