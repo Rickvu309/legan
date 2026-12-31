@@ -2347,7 +2347,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (allowed && !chat.data['outside'] && !outside.length) throw new HttpError(409, 'not_outside', 'Legan can already use the web in this chat.')
     const key = records.replayKey(reader, requestId)
     const mutationId = person === workspace ? `runs:web:${key}` : `runs:web-person:${key.slice(key.indexOf(':') + 1)}`
-    const web = allowed ? { by: person, at: clock.now().toISOString(), covers: [...new Set([...outside, ...files, ...runs])] } : null
+    const web = allowed ? { by: person, at: clock.now().toISOString(), covers: [...new Set([...outside.slice(0, 0), ...files, ...runs])] } : null
     const [result] = await records.mutate(workspace, ORIGIN, [{ mutationId, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { web } }], { tx })
     if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
   })
