@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useReorder } from './useReorder.tsx'
+import { useReorder } from '../../../lib/reorder/useReorder.ts'
 import type { FactoryPhase, Project } from '../../../../../shared/index.ts'
 import { Button, EmptyState, SegmentedControl, SettingsCard, SettingsSection, SplitButton, toast, useFlip } from '../../../design-system/index.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../../lib/store.ts'

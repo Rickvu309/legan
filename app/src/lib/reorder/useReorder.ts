@@ -1,5 +1,4 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { IconButton } from '../../../design-system/index.ts'
 
 export function useReorder(length: number, place: (id: string, to: number) => void) {
   const list = useRef<HTMLUListElement>(null)
@@ -50,7 +49,3 @@ export function useReorder(length: number, place: (id: string, to: number) => vo
 }
 
 export type Move = ReturnType<ReturnType<typeof useReorder>['move']>
-
-export function Grip({ name, move }: { name: string; move: Move }) {
-  return <span className="fac-set-handle"><IconButton icon="facGrip" size="sm" className="fac-set-grip" label={`Reorder ${name}`} tooltip="Drag to reorder" keys="Alt ↑↓" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onPointerDown={move.grab} /></span>
-}
