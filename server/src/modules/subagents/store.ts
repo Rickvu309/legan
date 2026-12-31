@@ -17,7 +17,7 @@ export type Store = {
   byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<KeptStart | null>
   latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<StartRow[]>
   given(q: Queryable, accountId: AccountId, mainSession: string): Promise<number>
-  every(q: Queryable, accountId: AccountId, mainSession: string): Promise<EveryStart[]>
+  every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean }>
   kinOf(q: Queryable, accountId: AccountId, session: string): Promise<'main' | 'subagent' | null>
   ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean): Promise<number>
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
@@ -78,8 +78,12 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows[0]?.given ?? 0
   },
   async every(q, accountId, mainSession) {
-    const { rows } = await q.query<EveryStart>(`select ${FIELDS}, tell_each as each, stopped_by as "stoppedBy" from subagents_starts where account_id = $1 and main_session = $2 order by n`, [accountId, mainSession])
-    return rows
+    const { rows } = await q.query<EveryStart & { hasAsked: boolean }>(
+      `select chat.*, start.* from (select exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) as "hasAsked") chat
+         left join lateral (select n, ${FIELDS}, tell_each as each, stopped_by as "stoppedBy" from subagents_starts where account_id = $1 and main_session = $2) start on true order by start.n`,
+      [accountId, mainSession],
+    )
+    return { starts: rows.filter(({ run }) => run), hasAsked: !!rows[0]?.hasAsked }
   },
   async kinOf(q, accountId, session) {
     const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) or exists (select 1 from subagents_asks where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])

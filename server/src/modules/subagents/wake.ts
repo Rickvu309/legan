@@ -95,9 +95,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
 
   async function read(q: Queryable, chat: Chat, { tx, repeats = null, alsoAlone = false, isOwn = false }: { tx?: Tx; isOwn?: boolean; repeats?: RunId | null; alsoAlone?: boolean } = {}): Promise<Seen | null> {
     const { accountId, main } = chat
-    const starts = await store.every(q, accountId, main)
+    const { starts, hasAsked } = await store.every(q, accountId, main)
     const [first] = starts
-    const asks = await store.asks(q, accountId, main)
+    const asks = hasAsked ? await store.asks(q, accountId, main) : []
     if (!first && !asks.length && !alsoAlone) return null
     const askByRun = new Map(asks.map(one => [one.run, one]))
     const firsts = [...new Map(starts.toReversed().map(start => [start.session, start])).values()].toReversed()
