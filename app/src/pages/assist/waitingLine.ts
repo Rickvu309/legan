@@ -67,6 +67,9 @@ export function lineOf(chat: Chat, { waitingTexts = {}, takenBack = [] }: Pick<A
   return [...stored, ...added]
 }
 
+const startsAfter = ({ interrupted, moving, reason }: AgentSession['runs'][number]): boolean =>
+  reason === 'withdrawn' || (!interrupted && moving?.state !== 'refused' && reason !== 'source_closed')
+
 export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly Shown[]): { text: string; canSend: boolean } {
   if (item.isSending) return { text: 'Sending…', canSend: false }
   if (item.state === 'refused') return { text: `Not sent. ${item.says || 'Legan couldn’t start it.'}`, canSend: true }
@@ -80,7 +83,7 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
   const canSend = line.find(({ state }) => state === 'waiting') === item
   if (run?.state === 'lost') return { text: 'Waits, because the computer lost contact.', canSend }
   if (run?.state === 'failed') return { text: 'Waits, because the work before it failed.', canSend }
-  if (run?.state === 'stopped' && (run.interrupted || run.moving?.state === 'refused')) return { text: 'Waits, because the work before it stopped.', canSend }
+  if (run?.state === 'stopped' && !startsAfter(run)) return { text: 'Waits, because the work before it stopped.', canSend }
   return { text: 'Starts in a moment.', canSend: false }
 }
 

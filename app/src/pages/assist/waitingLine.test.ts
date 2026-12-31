@@ -216,6 +216,8 @@ test('each waiting message says what it waits for, and offers Send only when not
   assert.deepEqual(stopped({}), { text: 'Starts in a moment.', canSend: false }, 'sent after Stop')
   assert.deepEqual(stopped({ interrupted: true }), { text: 'Waits, because the work before it stopped.', canSend: true })
   assert.deepEqual(stopped({ moving: { state: 'refused' } }), { text: 'Waits, because the work before it stopped.', canSend: true })
+  assert.deepEqual(stopped({ reason: 'source_closed' }), { text: 'Waits, because the work before it stopped.', canSend: true }, 'its page was closed to the person')
+  assert.deepEqual(stopped({ interrupted: true, reason: 'withdrawn' }), { text: 'Starts in a moment.', canSend: false })
   const [no, after] = [item('a', 'refused', { says: 'A file is gone.' }), item('b', 'paused')]
   assert.deepEqual(says('done', no, [no, after]), ['Not sent. A file is gone.', true])
   assert.deepEqual(says('done', after, [no, after]), ['Waits, because a message before it wasn’t sent.', true])
