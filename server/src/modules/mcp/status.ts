@@ -27,14 +27,15 @@ export const status: Tools = ({ platform: { config, db }, identity, machines, fa
     level: 'read',
     writes: false,
     input: {},
-    async use(_asked, { actor: { workspace, person }, scopeIn }) {
+    async use(_asked, { actor, scopeIn }) {
+      const { workspace, person } = actor
       const account = await identity.account(person)
       const workspaces = await identity.workspacesOf(person)
       const now = await db.tx(async tx => {
         const scope = await scopeIn(tx)
         const projects = await scope.list('projects', { fields: ['name'] })
         const computers = await machines.list(workspace, tx)
-        return { grant: scope.grant, projects, computers, factory: await identity.opensOwn(tx, scope.grant) ? await factory.read.access(tx, workspace) : null }
+        return { grant: scope.grant, projects, computers, factory: await identity.opensOwn(tx, actor) ? await factory.read.access(tx, actor) : null }
       })
       const { level, repositories } = now.grant
       const isOpen = (key: string) => repositories === 'all' || repositories.includes(key)
