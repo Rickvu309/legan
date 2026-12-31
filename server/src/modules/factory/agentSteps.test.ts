@@ -263,3 +263,15 @@ test('an approval of a revision that a review made keeps who approved it, and a 
   await s.handle.plan.approveBlueprint({ workspace: accountId, person: accountId }, id, { requestId: 'page', marks: await s.marks(person, id) })
   assert.deepEqual((await revisions(id))[1]?.approved, second?.approved)
 })
+
+test('approving again a revision that an approval made keeps the revision as it was', async t => {
+  const s = await withHandle(t, setupAgent)
+  const { accountId } = s.person
+  const revision = async () => (await s.record(s.person, 'factoryRevisions', `${s.blueprintId}:1`))?.data
+  const before = await revision()
+  assert.equal(before?.['cause'], 'approved')
+  await s.records.mutate<string>(accountId, 'server:factory', [{ mutationId: 'factory:seed-approved', collection: 'blueprints', id: s.blueprintId, op: 'patch', data: { approved: null } }])
+  await s.handle.plan.approveBlueprint(actorOf(accountId, accountId), s.blueprintId, { requestId: 'again', marks: await s.marks(s.person, s.blueprintId) })
+  assert.equal((await s.readBlueprint()).approved?.revision, 1)
+  assert.deepEqual(await revision(), before)
+})

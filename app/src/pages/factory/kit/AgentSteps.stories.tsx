@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor, within } from 'storybook/test'
 import { useState } from 'react'
-import type { AgentStep, Blueprint, SpecRevision, SpecVersionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
+import type { AgentStep, Blueprint, FactorySuggestion, SpecRevision, SpecVersionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { getState, patch, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { eventsOf } from '../blueprints/events.ts'
@@ -9,7 +9,9 @@ import { standIn } from '../api.ts'
 import { savedSpecs } from '../demoStore.ts'
 import { History } from '../docs/History.tsx'
 import { smallProject } from '../home/storyRecords.ts'
-import { attempt, review, showReview } from '../review/fixtures.ts'
+import { OnlineChecks } from '../review/OnlineChecks.tsx'
+import { attempt, evidence, PASSED, review, showReview } from '../review/fixtures.ts'
+import { NewRecordDialog } from '../suggest/NewRecordDialog.tsx'
 import { OrderActivity } from '../work-orders/OrderActivity.tsx'
 import { addOrder, startOver } from '../work-orders/samples.ts'
 
@@ -216,6 +218,45 @@ export const SuggestedRows: Story = {
   ...page('/requirement/REQ-8', { beforeEach: online, setup: () => update(s => ({ factorySuggestions: s.factorySuggestions!.map(one => ({ ...one, session: null, run: null, from: long('hp') })) })) }),
   name: 'A suggestion in the text names the agent that wrote it',
   play: async () => seesRows(document, SUGGESTED_ROWS()),
+}
+
+const suggested = (): FactorySuggestion => ({
+  id: 'sug-new', project: 'invoices', session: null, run: null, from: long('hp'), kind: 'requirement', of: null, why: 'Nothing says this yet.', state: 'open', made: null, at: at(12), updatedAt: at(12), decidedAt: null, changes: [],
+  record: { title: 'Stop reminders for paid invoices', body: [{ id: 'p', type: 'p', text: 'Nobody gets a reminder after paying.' }], criteria: [] },
+})
+
+export const NewRecord: Story = {
+  name: 'The dialog of a suggested record names the agent that wrote it',
+  beforeEach: cleared,
+  render: () => <NewRecordDialog suggestion={suggested()} decide={() => {}} close={() => {}} />,
+  play: async () => seesRows(document, [{ says: `Suggested by ${LONG_AGENT} for ${nameHere('hp')}` }]),
+}
+
+function ChecksAndReview() {
+  useState(() => {
+    setSteps()
+    const { id } = blueprintHere()
+    update(s => ({ factoryRevisions: s.factoryRevisions!.map((one): SpecRevision => (one.of === id && one.n === 2 ? { ...one, cause: 'proposal', by: 'mv', agent: undefined, textBy: undefined, approved: { ...long('hp'), at: at(11) } } : one)) }))
+  })
+  const blueprint = useStore(s => s.blueprints)!.find(one => one.key === 'BP-1')!
+  const press = { id: 'press', run: 'run-press', state: 'done', at: at(12), startedBy: long('hp') } as unknown as NonNullable<WorkAttempt['press']>
+  const checked = attempt(1, { press, evidence: evidence({ checks: [...PASSED, { name: 'Payments', command: 'npm run test:payments', status: 'passed', exitCode: 0, durationMs: 9000, log: null, online: true }] }) })
+  return (
+    <main style={{ display: 'grid', gap: 32, padding: 16, maxWidth: 520 }}>
+      <OnlineChecks attempt={checked} />
+      <History record={blueprint} events={NONE} />
+    </main>
+  )
+}
+
+export const InternetChecksAndReview: Story = {
+  name: 'The checks with the internet name who started them, and a revision from a review names who approved it',
+  beforeEach: cleared,
+  render: () => <ChecksAndReview />,
+  play: async () => {
+    await seesRows(document, [{ says: `Started by ${LONG_AGENT} for ${nameHere('hp')}` }])
+    await waitFor(() => expect(document.body.textContent.replaceAll(/\s+/g, ' ')).toContain(`From a review. Approved by ${LONG_AGENT} for ${nameHere('hp')}`))
+  },
 }
 
 const FRAMES = [['order-rows', ORDER_ROWS], ['decided-rows', DECIDED_ROWS], ['suggested-rows', SUGGESTED_ROWS]] as const
