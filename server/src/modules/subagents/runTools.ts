@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
-import { checkedText, forThePerson, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { whatItIs, type Choices } from './computersText.ts'
 import type { ListedSubagent, SubagentsHandle } from './index.ts'
 import type { Holding } from './keys.ts'
@@ -125,6 +125,12 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     return { ...refusal(answer.text), choices: [...new Set(others)] }
   }
 
+  async function hasIt(held: Holding, session: string, message: string): Promise<boolean> {
+    const its = (await listed(held)).find(one => one.session === session)
+    const turn = its?.goesOn ? await work.chats.asker(db, held.workspace, its.run) : null
+    return turn?.writerRun === held.runId && turn.message === message
+  }
+
   async function sendOne(held: Holding, { chat, message, kind }: ToSend, asksInCall: number): Promise<string> {
     const other = otherChat(chat)
     if (other && !kind) throw new ToolRefused(`Say what you want from ${other} with kind: “ask” for a question that a copy of the chat answers without doing any work, or “work” for a task that the chat itself does as its next turn. This message was not sent.`)
@@ -136,6 +142,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message })
     if (answer.ok) return messagedText(who, answer.note ?? null)
     if (answer.reason === 'stopped') throw closed()
+    if (answer.reason === 'busy' && await hasIt(held, found.session, message)) return messagedAgainText(who)
     throw new ToolRefused(answer.reason === 'busy' ? stillWorks(who) : answer.text)
   }
 
