@@ -11,7 +11,7 @@ import { REMOVE } from '../test/remove.mjs'
 import { promptWith } from '../tools.mjs'
 
 const WINDOWS = process.platform === 'win32'
-const SAMPLES = JSON.parse(readFileSync(new URL('../fixtures/skill-names.json', import.meta.url), 'utf8'))
+const { samples: SAMPLES, skipped: SKIPPED } = JSON.parse(readFileSync(new URL('../fixtures/skill-names.json', import.meta.url), 'utf8'))
 const [SKILL, WORDS, TYPED, TYPED_WORDS] = ['legan-skill', 'WORDS-INSIDE-THE-SKILL', 'legan-command', 'WORDS-INSIDE-THE-COMMAND']
 const AT_ONCE = 4
 const bodyOf = async req => { const parts = []; for await (const one of req) parts.push(one); return Buffer.concat(parts).toString() }
@@ -35,6 +35,9 @@ async function main() {
   const file = join(codexHome, 'skills', SKILL, 'SKILL.md')
   put(file, `---\nname: ${SKILL}\ndescription: Prices and plans.\n---\n${WORDS}\n`)
   put(join(codexHome, 'prompts', `${TYPED}.md`), `${TYPED_WORDS}\n`)
+
+  const common = SKIPPED.flatMap(name => [name, name.toLowerCase()]).map((name, i) => ({ name, words: `WORDS-OF-COMMON-${i}-END`, file: join(codexHome, 'skills', `common-${i}`, 'SKILL.md') }))
+  for (const one of common) put(one.file, `---\nname: ${one.name}\ndescription: d\n---\n${one.words}\n`)
 
   const heard = new Map()
   const server = createServer(async (req, res) => {
@@ -91,6 +94,11 @@ async function main() {
     check(`${what} starts nothing with skills off`, async () => { const one = await turn(sample, { noSkills: [] }); return [one.ran && !one.starts, one.wrong] })
     check(`${what} starts nothing when the look missed the skill`, async () => { const one = await turn(sample, { noSkills: [], hide: !text.includes('PATH') }); return [one.ran && !one.starts, one.wrong] })
   }
+  const startedOf = one => common.filter(({ words }) => one.body.includes(words)).map(({ name }) => name).join(' ')
+  check('control: a skill with a common name starts by its place', async () => { const one = await turn(common.map(({ file: place }, i) => `[$other${i}](${place})`).join(' ')); return [one.ran && common.every(({ words }) => one.body.includes(words)), `${startedOf(one)} ${one.wrong}`] })
+  for (const [what, said] of [['$name', ({ name }) => `$${name}`], ['[$name](its place)', ({ name, file: place }) => `[$${name}](${place})`], ['[$name](the place of another skill)', ({ name }) => `[$${name}](${file})`]]) {
+    check(`a common name of the system starts nothing: ${what}`, async () => { const one = await turn(`Log: ${common.map(said).join(' ')}`); return [one.ran && !one.starts && !startedOf(one), `${startedOf(one)} ${one.wrong}`] })
+  }
   for (const [source, around] of Object.entries(SOURCES)) {
     const prompt = around(`$${SKILL} go on, and [$${SKILL}](${file})`)
     check(`control: ${source} with the name starts the skill`, async () => { const one = await turn(prompt); return [one.ran && one.starts, one.wrong] })
@@ -104,7 +112,7 @@ async function main() {
       row(`control: ${way} starts the skill`, control.ran && control.starts, control.wrong)
       const off = await turn(`$${SKILL} go on`, { ...more, sessionId: two.id, noSkills: [SKILL] })
       row(`${way} starts nothing with skills off`, off.ran && !off.starts, off.wrong)
-      row(`${way} says that the person’s skill was left out`, off.body.includes(`The person named a skill in this request: $${SKILL}.`))
+      row(`${way} says that the person’s skill was left out`, off.body.includes(`The person named a skill in this request: ${SKILL}.`))
     })
   }
   check('a typed command of Codex stays text in a turn', async () => { const one = await turn(`/${TYPED}\n/prompts:${TYPED}\n$${TYPED}`); return [one.ran && !one.typed, one.wrong] })

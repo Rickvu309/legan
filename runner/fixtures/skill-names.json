@@ -1,22 +1,25 @@
-[
-  { "text": "$NAME go on", "starts": true },
-  { "text": "Please use $NAME now", "starts": true },
-  { "text": "a$NAME", "starts": true },
-  { "text": "It costs 5$NAME.", "starts": true },
-  { "text": "($NAME), then \"$NAME\"!", "starts": true },
-  { "text": "one\n> two\n- $NAME", "starts": true },
-  { "text": "`$NAME`", "starts": true },
-  { "text": "```\n$NAME\n```", "starts": true },
-  { "text": "$$NAME", "starts": true },
-  { "text": "https://example.com/?a=$NAME&b=1", "starts": true },
-  { "text": "é$NAMEé", "starts": true },
-  { "text": "[$NAME](PATH)", "starts": true },
-  { "text": "[$other](PATH)", "starts": true },
-  { "text": "[$other] \n (skill://PATH)", "starts": true },
-  { "text": "$NAME:more", "starts": false },
-  { "text": "$plugin:NAME", "starts": false },
-  { "text": "＄NAME", "starts": false },
-  { "text": "$ NAME", "starts": false },
-  { "text": "/NAME and /prompts:NAME and @NAME", "starts": false },
-  { "text": "NAME", "starts": false }
-]
+{
+  "skipped": ["PATH", "HOME", "USER", "SHELL", "PWD", "TMPDIR", "TEMP", "TMP", "LANG", "TERM", "XDG_CONFIG_HOME"],
+  "samples": [
+    { "text": "$NAME go on", "starts": true },
+    { "text": "Please use $NAME now", "starts": true },
+    { "text": "a$NAME", "starts": true },
+    { "text": "It costs 5$NAME.", "starts": true },
+    { "text": "($NAME), then \"$NAME\"!", "starts": true },
+    { "text": "one\n> two\n- $NAME", "starts": true },
+    { "text": "`$NAME`", "starts": true },
+    { "text": "```\n$NAME\n```", "starts": true },
+    { "text": "$$NAME", "starts": true },
+    { "text": "https://example.com/?a=$NAME&b=1", "starts": true },
+    { "text": "é$NAMEé", "starts": true },
+    { "text": "[$NAME](PATH)", "starts": true },
+    { "text": "[$other](PATH)", "starts": true },
+    { "text": "[$other] \n (skill://PATH)", "starts": true },
+    { "text": "$NAME:more", "starts": false },
+    { "text": "$plugin:NAME", "starts": false },
+    { "text": "＄NAME", "starts": false },
+    { "text": "$ NAME", "starts": false },
+    { "text": "/NAME and /prompts:NAME and @NAME", "starts": false },
+    { "text": "NAME", "starts": false }
+  ]
+}

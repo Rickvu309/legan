@@ -87,8 +87,8 @@ async function codexHolds(command, { home, work, prompt, temp, model, signal, an
     throw unsafe('The folders with personal Codex skills on the computer with the account can’t be read in full, so nothing was run there. The runner’s log on that computer names the folder and what is wrong with it. Repair that, or use a Claude Code account.', { cause: error })
   }
   if (Buffer.byteLength(withoutSkills(files)) > MOST_BYTES) throw unsafe('The computer with the account has too many personal Codex skills to switch them off for a build, so nothing was run there. Use a Claude Code account.')
-  const { settings: [skills], prompt: request, missed } = await skillsOff(work, prompt, { signal, lookMs })
-  if (missed) throw unsafe('The folders with Codex skills on the computer with the account couldn’t be read in full, so nothing was run there. Build again, or use a Claude Code account.', { cause: new Error(missed) })
+  const { settings: [skills], prompt: request, unread } = await skillsOff(work, prompt, { everyFile: true, signal, lookMs })
+  if (unread) throw unsafe('The folders with Codex skills on the computer with the account couldn’t be read in full, so nothing was run there. Build again, or use a Claude Code account.', { cause: new Error(unread) })
   return { skills, request }
 }
 

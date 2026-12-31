@@ -50,17 +50,17 @@ async function haveOf(files, names) {
   return names.filter(name => have.has(name))
 }
 
-const leftOut = names => names.length ? `\n\n[The person named ${names.length === 1 ? 'a skill' : 'skills'} in this request: ${names.map(name => `$${name}`).join(', ')}. Legan left all skills out of this turn, because it also carries words that the person did not write. Do the request without them, and say in your answer that ${names.length === 1 ? 'the skill was' : 'the skills were'} left out and why.]` : ''
+const leftOut = names => names.length ? `\n\n[The person named ${names.length === 1 ? 'a skill' : 'skills'} in this request: ${names.join(', ')}. Legan left all skills out of this turn, because it also carries words that the person did not write. Do the request without them, and say in your answer that ${names.length === 1 ? 'the skill was' : 'the skills were'} left out and why.]` : ''
 
 export function skillsLeftOut({ noSkills, ask, mode }) {
   if (Array.isArray(noSkills)) return noSkills.filter(name => typeof name === 'string' && ONE_NAME.test(name)).slice(0, MOST_NAMED)
-  return ask || (mode !== undefined && mode !== 'work') ? [] : null
+  return noSkills === false && !ask && mode === 'work' ? null : []
 }
 
-export async function skillsOff(work, given, { named = [], signal, lookMs = LOOK_MS, ...look } = {}) {
+export async function skillsOff(work, given, { named = [], everyFile = false, signal, lookMs = LOOK_MS, ...look } = {}) {
   const files = new Set()
-  let missed = null
-  const miss = error => { missed ??= error.message }
+  let unread = null
+  const miss = error => { unread ??= error.message }
   try {
     await personalSkills(work, { signal, lookMs, ...look, inTurn: { files, skip: miss } })
   } catch (error) {
@@ -73,13 +73,11 @@ export async function skillsOff(work, given, { named = [], signal, lookMs = LOOK
   const linked = links.filter(isPlain).flatMap(path => IS_SKILL.test(path) ? [path] : [path, join(path, 'SKILL.md')])
   const listed = [...files].filter(isPlain)
   if (listed.length < files.size) miss(new Error('a skill with a name that can’t be written down'))
-  let setting = listOf([...new Set([...listed, ...linked])], names)
-  if (Buffer.byteLength(setting) > MOST_IN_ARGS) {
-    miss(new Error('too many skills for one list'))
-    setting = listOf(linked, names)
-  }
-  const tooLong = Buffer.byteLength(setting) > MOST_IN_ARGS
-  if (tooLong) setting = listOf([], [])
-  const apart = tooLong || (missed && !links.every(isPlain))
-  return { settings: [setting], prompt: apart ? prompt.replace(SIGN, '$ ') + APART : prompt, note: leftOut(missed ? named : await haveOf([...files], named)), missed }
+  const fits = setting => Buffer.byteLength(setting) <= MOST_IN_ARGS
+  const whole = listOf([...new Set([...listed, ...linked])], names)
+  const covering = [whole, ...(everyFile ? [] : [listOf(linked, names)])].find(fits)
+  const setting = covering ?? [listOf(listed, []), listOf([], [])].find(fits)
+  const missed = unread ?? (setting === whole ? null : 'too many skills for one list')
+  const apart = !covering || (missed && !links.every(isPlain))
+  return { settings: [setting], prompt: apart ? prompt.replace(SIGN, '$ ') + APART : prompt, note: leftOut(missed ? named : await haveOf([...files], named)), missed, unread }
 }

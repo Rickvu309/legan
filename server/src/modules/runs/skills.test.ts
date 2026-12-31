@@ -7,10 +7,10 @@ import { skillNamesIn, skillsFor } from './skills.ts'
 import { setup } from './testing/setup.ts'
 
 type Row = Parameters<typeof skillsFor>[0]
-const SAMPLES = JSON.parse(readFileSync(new URL('../../../../runner/fixtures/skill-names.json', import.meta.url), 'utf8')) as Array<{ text: string; starts: boolean }>
+const { samples: SAMPLES, skipped: SKIPPED } = JSON.parse(readFileSync(new URL('../../../../runner/fixtures/skill-names.json', import.meta.url), 'utf8')) as { samples: Array<{ text: string; starts: boolean }>; skipped: string[] }
 const row = (message: string, more: Partial<RunRow> = {}): Row => ({ ask: null, work: null, mode: 'work', factory: null, written_by: null, message, ...more })
 const around = (message: string, before = 'Rules.') => `${before}\n\n---\n\n${message}`
-const KEPT = {}
+const KEPT = { noSkills: false }
 const OFF = { noSkills: [] }
 
 test('every text that starts a skill in Codex is found', () => {
@@ -32,6 +32,14 @@ test('a name in any other part of the turn leaves the skills out', () => {
   assert.deepEqual(skillsFor(row('Use $invoice'), around('Use $invoice', 'Document: $invoice')), { noSkills: ['invoice'] }, 'the same name in the document')
 })
 
+test('a common name of the system in any part of the turn is no skill, and any longer name can be one', () => {
+  const message = 'Use $invoice and $HOME'
+  const log = SKIPPED.flatMap(name => [`$${name}`, `$${name.toLowerCase()}`, `[$${name}](/x/SKILL.md)`]).join(' ')
+  assert.deepEqual(skillsFor(row(message), around(message, log)), KEPT)
+  assert.deepEqual(skillsFor(row(message), around(message, `${log} $invoice`)), { noSkills: ['invoice'] })
+  for (const name of SKIPPED) for (const other of [`${name}S`, `${name}:x`, `MY_${name}`]) assert.deepEqual(skillsFor(row(message), around(message, `$${other}`)), { noSkills: ['invoice'] }, other)
+})
+
 test('what the person quotes or pastes as code is not their word for a skill', () => {
   for (const pasted of ['> $invoice\n\nWhat is this?', 'What is this?\n```\n$invoice\n```', 'See https://example.com/$invoice']) assert.deepEqual(skillsFor(row(pasted), around(pasted)), OFF, pasted)
   const both = 'Use $prices here\n\n> $invoice'
@@ -40,7 +48,7 @@ test('what the person quotes or pastes as code is not their word for a skill', (
 
 test('without certainty about who wrote what, the skills are left out', () => {
   const message = 'Go on'
-  const unsure: Array<Partial<RunRow>> = [{ mode: null }, { mode: 'outside' }, { mode: 'chat' }, { factory: {} as RunRow['factory'] }]
+  const unsure: Array<Partial<RunRow>> = [{ mode: null }, { mode: 'outside' }, { mode: 'chat' }, { work: {} as RunRow['work'] }, { factory: {} as RunRow['factory'] }]
   for (const more of unsure) assert.deepEqual(skillsFor(row(message, more), around(message)), OFF, JSON.stringify(more))
   assert.deepEqual(skillsFor(row(message), around('Something else')), OFF, 'the message is not in the prompt')
 })
@@ -67,7 +75,7 @@ test('the computer is told in the turn itself, also when a new conversation carr
     return spec
   }
   const first = await turn('Use $invoice for this')
-  assert.deepEqual([first.mode, 'noSkills' in first], ['work', false], first.prompt)
+  assert.deepEqual([first.mode, first.noSkills], ['work', false], first.prompt)
   const second = await turn('And now shorter')
   assert.match(second.prompt, /\$invoice/)
   assert.deepEqual(second.noSkills, [])

@@ -9,7 +9,7 @@ import { skillsLeftOut, skillsOff } from '../turn-skills.mjs'
 import { calls } from './fake-agents.mjs'
 import { setup, withEnv } from './harness.mjs'
 
-const SAMPLES = JSON.parse(readFileSync(new URL('../fixtures/skill-names.json', import.meta.url), 'utf8'))
+const { samples: SAMPLES } = JSON.parse(readFileSync(new URL('../fixtures/skill-names.json', import.meta.url), 'utf8'))
 const POSIX = { skip: process.platform === 'win32' && 'Folders are closed in another way on Windows' }
 
 function computer(t) {
@@ -26,6 +26,7 @@ function computer(t) {
   return { dir, work, skill, look: { whose: { home, codexHome } } }
 }
 
+const SIGNED = /\$[\w:-]/
 const pathOff = path => `{path=${JSON.stringify(path)},enabled=false}`
 const nameOff = name => `{name=${JSON.stringify(name)},enabled=false}`
 
@@ -56,7 +57,8 @@ test('a folder that can’t be read leaves the rest of the list and the names of
   const { settings: [setting], note, missed } = one
   for (const entry of [pathOff(open), pathOff(shut), nameOff('b'), nameOff('c')]) assert.ok(setting.includes(entry), entry)
   assert.match(missed, /EACCES/)
-  assert.match(note, /The person named a skill in this request: \$b\./)
+  assert.match(note, /The person named a skill in this request: b\./)
+  assert.doesNotMatch(note, SIGNED)
   assert.match(unclear.prompt, /^Use \[\$ c\]\(skill:\/\/somewhere\) for \$ 5\n\n\[Legan wrote a space after each \$ /)
 })
 
@@ -69,6 +71,22 @@ test('too many skills for one list leave the names and links of the request', as
   assert.deepEqual(setting, `skills.config=[${pathOff(files[2])},${nameOff('s1')},${nameOff('x')}]`)
   const many = await skillsOff(work, Array.from({ length: 20_000 }, (_, i) => `$name${i}`).join(' '), look)
   assert.deepEqual([many.settings, many.prompt.startsWith('$ name0 $ name1 '), /\$[\w:-]/.test(many.prompt)], [['skills.config=[]'], true, false])
+})
+
+test('a request that no list can cover reaches Codex without one name, also with what Legan adds', async t => {
+  const { work, skill, look } = computer(t)
+  const file = skill('home/.codex/skills/invoice', 'invoice')
+  const asked = `${Array.from({ length: 20_000 }, (_, i) => `$name${i}`).join(' ')}\nUse $invoice, [$other](${file}) and $$invoice`
+  for (const everyFile of [false, true]) {
+    const { settings, prompt, note, unread } = await skillsOff(work, asked, { ...look, named: ['invoice'], everyFile })
+    assert.deepEqual([settings, unread], [[`skills.config=[${pathOff(file)}]`], null])
+    assert.match(note, /The person named a skill in this request: invoice\. Legan left all skills out/)
+    assert.doesNotMatch(prompt + note, SIGNED)
+  }
+  const { settings: [covered], prompt, note } = await skillsOff(work, 'Use $invoice for $other', { ...look, named: ['invoice'] })
+  for (const [, name] of (prompt + note).matchAll(/\$([\w:-]+)/g)) assert.ok(covered.includes(nameOff(name)), name)
+  assert.match(note, /: invoice\./)
+  assert.doesNotMatch(note, SIGNED)
 })
 
 test('no text of a request can break the list', async t => {
@@ -84,15 +102,15 @@ test('only a skill that the person named and has is said to be left out', async 
   skill('home/.codex/skills/folder', 'invoice')
   skill('home/.codex/skills/prices', 'prices')
   const noteFor = async named => (await skillsOff(work, 'Use $invoice and $prices for $5', { ...look, named })).note
-  assert.match(await noteFor(['invoice', '5']), /The person named a skill in this request: \$invoice\. Legan left all skills out of this turn/)
-  assert.match(await noteFor(['prices', 'invoice']), /skills in this request: \$prices, \$invoice\./)
+  assert.match(await noteFor(['invoice', '5']), /The person named a skill in this request: invoice\. Legan left all skills out of this turn/)
+  assert.match(await noteFor(['prices', 'invoice']), /skills in this request: prices, invoice\./)
   assert.deepEqual([await noteFor([]), await noteFor(['5'])], ['', ''])
 })
 
-test('the server decides, and without its word the runner takes what it knows', () => {
+test('only a clear word of the server leaves skills on', () => {
   const cases = [
-    [{ mode: 'work' }, null], [{}, null], [{ mode: 'work', noSkills: [] }, []], [{ mode: 'work', noSkills: ['a', 5, 'b c', 'd'.repeat(300), 'plugin:e'] }, ['a', 'plugin:e']],
-    [{ mode: 'outside' }, []], [{ mode: 'chat' }, []], [{ mode: 'work', ask: 'fork' }, []], [{ ask: 'again' }, []], [{ mode: 'work', noSkills: 'all' }, null],
+    [{ mode: 'work', noSkills: false }, null], [{ mode: 'work' }, []], [{}, []], [{ mode: 'work', noSkills: [] }, []], [{ mode: 'work', noSkills: ['a', 5, 'b c', 'd'.repeat(300), 'plugin:e'] }, ['a', 'plugin:e']],
+    ...['outside', 'chat', undefined].map(mode => [{ mode, noSkills: false }, []]), [{ mode: 'work', ask: 'fork', noSkills: false }, []], ...['all', '', null, 0, true, {}].map(noSkills => [{ mode: 'work', noSkills }, []]),
   ]
   for (const [spec, expected] of cases) assert.deepEqual(skillsLeftOut(spec), expected, JSON.stringify(spec))
 })
@@ -102,7 +120,7 @@ test('a build with Codex carries the list', () => {
   assert.equal(args[args.indexOf('skills.config=[]') - 1], '-c')
 })
 
-test('a turn that Legan marks starts without skills, and one it doesn’t mark starts as before', async t => {
+test('a turn that Legan marks starts without skills, and one it marks as the person’s own keeps them', async t => {
   const { backend, start, dir } = await setup(t)
   const home = join(dir, 'codex-home')
   withEnv(t, { CODEX_HOME: home })
@@ -116,7 +134,8 @@ test('a turn that Legan marks starts without skills, and one it doesn’t mark s
     assert.equal(ended.type, 'done', JSON.stringify(ended))
     return calls(dir, 'codex').at(-1).args.filter(arg => arg.startsWith('skills.'))
   }
-  assert.deepEqual(await turn({}), [])
+  assert.deepEqual(await turn({ noSkills: false }), [])
+  assert.equal((await turn({ noSkills: undefined })).length, 2, 'a server that says nothing')
   const [list, config] = await turn({ noSkills: ['invoice'] })
   assert.equal(list, 'skills.include_instructions=false')
   for (const one of [pathOff(join(realpathSync.native(home), 'skills/invoice/SKILL.md')), nameOff('invoice')]) assert.ok(config.includes(one), config)

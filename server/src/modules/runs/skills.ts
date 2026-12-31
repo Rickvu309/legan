@@ -3,10 +3,11 @@ import { typedIn } from './ownWords.ts'
 import type { RunRow } from './store.ts'
 
 const NAMED = /\$([\w:-]+)/g
+const SKIPPED = new Set(['PATH', 'HOME', 'USER', 'SHELL', 'PWD', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'TERM', 'XDG_CONFIG_HOME'])
 const MOST_SAID = 20
 const LONGEST = 200
 
-export const skillNamesIn = (text: string): string[] => [...text.matchAll(NAMED)].map(([, name = '']) => name)
+export const skillNamesIn = (text: string): string[] => [...text.matchAll(NAMED)].map(([, name = '']) => name).filter(name => !SKIPPED.has(name.toUpperCase()))
 
 function onlyTheirs(prompt: string, message: string, typed: readonly string[]): boolean {
   if (!prompt.includes(message.trim())) return false
@@ -20,9 +21,9 @@ function onlyTheirs(prompt: string, message: string, typed: readonly string[]): 
 }
 
 export function skillsFor(row: Pick<RunRow, 'ask' | 'work' | 'mode' | 'factory' | 'written_by' | 'message'>, prompt: string): Pick<RunSpec, 'noSkills'> {
-  if (row.work) return {}
+  if (row.work) return { noSkills: [] }
   const own = !row.ask && !row.written_by
   const typed = own ? skillNamesIn(typedIn(row.message)) : []
-  if (own && row.mode === 'work' && !row.factory && onlyTheirs(prompt, row.message, typed)) return {}
+  if (own && row.mode === 'work' && !row.factory && onlyTheirs(prompt, row.message, typed)) return { noSkills: false }
   return { noSkills: [...new Set(typed)].filter(name => name.length <= LONGEST).slice(0, MOST_SAID) }
 }
