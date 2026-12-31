@@ -1,6 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -8,7 +9,7 @@ import { AGENTS, worksOn } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { WHY_NOT, claudeTools, codexTools, givenTools, grokTools, promptWith } from '../tools.mjs'
-import { setup, withEnv } from './harness.mjs'
+import { eventually, setup, withEnv } from './harness.mjs'
 import { fakeGrok } from './fake-agents.mjs'
 import { fakeToolUser } from './fake-tool-users.mjs'
 import { withGrok } from './with-grok.mjs'
@@ -148,11 +149,46 @@ test('Codex keeps the tools when the person has other tool servers, also one nam
   assert.equal(codexTools(GIVEN, { ...HERE, system: 'win32' }).off, 'windows')
 })
 
-test('Grok Build gets no tools where the project has a tool server named legan, because that one takes the place of ours', t => {
+function project(t) {
   const folder = mkdtempSync(join(tmpdir(), 'legan-project-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
-  const off = text => { mkdirSync(join(folder, '.grok'), { recursive: true }); writeFileSync(join(folder, '.grok/config.toml'), text); return grokTools(GIVEN, { place: { folder } }).off }
-  for (const [text, why] of [['[mcp_servers.legan]\nurl = "x"\n', 'server_name'], ['[mcp_servers]\n"legan" = { url = "x" }\n', 'server_name'], ['mcp_servers = { legan = { url = "x" } }\n', 'server_name'], ['mcp_servers.\'legan\'.url = "x"\n', 'server_name'], ['[mcp_servers.notes]\ncommand = "/home/me/.legan/legan"\nargs = [".legan/tasks", "legan"]\n', undefined], ['', undefined]]) assert.equal(off(text), why, text)
+  const file = join(folder, '.grok/config.toml')
+  mkdirSync(join(folder, '.grok'))
+  return { folder, file, off: () => grokTools(GIVEN, { place: { folder } }).off }
+}
+
+test('Grok Build gets no tools where the project has a tool server named legan, because that one takes the place of ours', t => {
+  const { file, off } = project(t)
+  assert.equal(off(), undefined)
+  for (const [why, texts] of [
+    ['server_name', ['[mcp_servers.legan]\nurl = "x"\n', '[mcp_servers]\n"legan" = { url = "x" }\n', 'mcp_servers = { legan = { url = "x" } }\n', 'mcp_servers.\'legan\'.url = "x"\n', '[mcp_servers."leg\\u0061n"]\n', 'mcp_servers."leg\\U00000061n".url = "x"\n', '["mcp\\u005fservers".legan.env]\n']],
+    ['servers_unknown', ['[mcp_servers."""legan"""]\n', '[mcp_servers.notes\n', Buffer.from([0x61, 0xff]), '#'.repeat(1024 * 1024 + 1)]],
+    [undefined, ['[mcp_servers.notes]\ncommand = "/home/me/.legan/legan"\nargs = [".legan/tasks", "legan"]\n', '[mcp_servers.notes]\nurl = "https://api.legan.example/mcp"\n', '# [mcp_servers.legan]\n[legan]\nmcp_servers = 1\n', '']],
+  ]) for (const text of texts) {
+    writeFileSync(file, text)
+    assert.equal(off(), why, String(text).slice(0, 80))
+  }
+})
+
+test('Grok Build gets no tools, and nothing waits, where the project’s list of tool servers is not a plain file', { skip: process.platform === 'win32' }, t => {
+  for (const make of [file => execFileSync('mkfifo', [file]), file => mkdirSync(file), file => symlinkSync('elsewhere.toml', file)]) {
+    const { file, off } = project(t)
+    make(file)
+    assert.equal(off(), 'servers_unknown', String(make))
+  }
+})
+
+test('a stop while Legan asks the address of the tools ends the work at once', { skip: !worksOn('grok') }, async t => {
+  let asked = false
+  const { backend, dir } = await computer(t, 'grok', () => { asked = true })
+  const { id } = backend.queueRun({ agent: 'grok', prompt: 'Find the chat about prices', folder: 'chat-1', mode: 'work', tools: TOOLS })
+  await eventually(() => asked, 'the question')
+  const from = performance.now()
+  backend.askStop(id)
+  await backend.settled(id, 60000)
+  assert.equal(backend.events(id).at(-1).type, 'stopped')
+  assert.ok(performance.now() - from < 8000)
+  assert.ok(!existsSync(join(dir, 'tool-users.calls')))
 })
 
 test('Claude Code in safe mode by the person’s own choice gets no tools', () => {

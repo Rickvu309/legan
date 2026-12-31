@@ -72,9 +72,11 @@ const slow = to => {
 }
 
 test('before Grok Build starts, Legan asks the address of the tools, and knows when it does not answer', async t => {
-  const answers = { up: '{"result":{"tools":[]}}', stream: '{"result":{"tools":[]}}', error: '{"error":{"code":1}}', words: 'hello', refused: null, moves: undefined, silent: false }
+  const accepted = []
+  const answers = { up: '{"result":{"tools":[]}}', stream: null, error: '{"error":{"code":1}}', words: 'hello', refused: null, moves: undefined, silent: false }
   const port = await at(t, createServer((req, res) => {
-    if (req.url === '/stream' && req.headers.accept.includes('text/event-stream')) return res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${answers.up}\n\n`)
+    accepted.push(req.headers.accept)
+    if (req.url === '/stream') return res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`event: message\ndata: ${answers.up}\n\n`)
     const text = answers[req.url.slice(1)]
     if (text === false) return
     if (typeof text === 'string') return res.end(req.headers.authorization === `Bearer ${TOKEN}` ? text : '')
@@ -82,7 +84,8 @@ test('before Grok Build starts, Legan asks the address of the tools, and knows w
   }))
   const seen = {}
   for (const name of Object.keys(answers)) seen[name] = await toolsAnswer({ url: `http://127.0.0.1:${port}/${name}`, key: TOKEN }, { ms: 300 })
-  assert.deepEqual(seen, { up: true, stream: true, error: false, words: false, refused: false, moves: false, silent: false })
+  assert.deepEqual(seen, { up: true, stream: false, error: false, words: false, refused: false, moves: false, silent: false })
+  assert.deepEqual([...new Set(accepted)], [JSON_TYPE])
   assert.equal(await toolsAnswer({ url: `http://127.0.0.1:${port}/silent`, key: TOKEN }, { signal: AbortSignal.timeout(100) }), false)
   assert.equal(grokTools(givenTools(RUN, 'https://legan.example'), { noAnswer: true }).off, 'no_answer')
 })

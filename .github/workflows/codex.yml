@@ -15,6 +15,7 @@ on:
       - runner/reach.mjs
       - runner/runner.mjs
       - runner/tools.mjs
+      - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
       - runner/install/copy-check.mjs
       - runner/test/grok-cases.test.mjs

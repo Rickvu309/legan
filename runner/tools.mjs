@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readReal } from './real-files.mjs'
+import { firstNames } from './toml-keys.mjs'
 
 const NAMED = /^mcp__legan__([a-z_]+)$/
 const URL_NAME = 'LEGAN_TOOLS_URL'
@@ -11,10 +11,10 @@ export const CODEX_SERVER = 'legan_work'
 
 export const WHY_NOT = {
   not_understood: 'this version of Legan on the computer doesn’t understand how they were given',
-  no_answer: 'the agent couldn’t reach them when the work began',
+  no_answer: 'they didn’t answer as they should when the work began',
   windows: 'Legan doesn’t give them to this agent on Windows yet',
   own_safe_mode: 'the person turned on safe mode for this agent on this computer',
-  servers_unknown: 'Legan couldn’t read which tool servers the person added to this agent',
+  servers_unknown: 'Legan couldn’t read which other tool servers this agent has here',
   server_name: 'another tool server on this computer or in this project has the name that Legan uses',
 }
 
@@ -56,17 +56,19 @@ export function codexTools(given, { servers = null, system = process.platform } 
   return { allow: given.allow, args: [...args, `mcp_optional_startup_grace_ms=${START_MS}`, 'features.shell_snapshot=false'].flatMap(setting => ['-c', setting]), env: { [KEY_NAME]: given.key }, note: MISSING_NOTE }
 }
 
-const LEGAN_NAMED = /(?:^|[.{,])\s*(["']?)legan\1\s*[.=]|^\s*\[[^\]\n]*\.\s*(["']?)legan\2\s*\]/m
+const PROJECT_FILE = '.grok/config.toml'
+const MOST_IN_FILE = 1024 * 1024
 
-function namesLegan(folder) {
+function whyNotIn(folder) {
   try {
-    const text = readFileSync(join(folder, '.grok/config.toml'), 'utf8')
-    return text.includes('mcp_servers') && LEGAN_NAMED.test(text)
-  } catch { return false }
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readReal(folder, PROJECT_FILE, MOST_IN_FILE))
+    return firstNames(text).some(([table, server]) => table === 'mcp_servers' && server === 'legan') ? 'server_name' : null
+  } catch (error) { return error.code === 'ENOENT' ? null : 'servers_unknown' }
 }
 
 export function grokTools(given, { place, noAnswer } = {}) {
-  if (place && namesLegan(place.folder)) return { off: 'server_name' }
+  const why = place && whyNotIn(place.folder)
+  if (why) return { off: why }
   if (noAnswer) return { off: 'no_answer' }
   const allow = given.allow.map(name => `legan__${NAMED.exec(name)[1]}`)
   return { allow, args: allow.flatMap(name => ['--allow', `MCPTool(${name})`]), env: inEnv(given), note: MISSING_NOTE }
