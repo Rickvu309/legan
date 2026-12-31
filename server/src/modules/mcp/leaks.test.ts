@@ -489,6 +489,35 @@ test('an action of a module in a transaction of its own is held to the scope by 
   assert.ok(isOpen(await plan('workReviews', 'review', { order: 'order-near' })))
 })
 
+test('a tool that writes into another workspace is a fault and leaves nothing, also beside a good change and in a transaction of its own', async t => {
+  let far = ''
+  const b = await studio(t, ({ records, tx }) => {
+    const save = async (now: Tx, call: WriteCall, id: string) => {
+      const scope = await call.scopeIn(now)
+      await scope.change({ issues: [id] }, () => records.mutate<string>(scope.grant, 'browser', [{ mutationId: `${call.key}:${id}`, collection: 'issues', id, op: 'patch', data: { title: 'Else' } }], { tx: now }))
+      await call.done(now, NONE)
+      return NONE
+    }
+    const stray = (now: Tx, call: WriteCall) => records.mutate<string>(far as Parameters<typeof records.mutate>[0], 'browser', [{ mutationId: call.key, collection: 'issues', id: 'stray', op: 'put', data: { title: 'Stray' } }], { tx: now })
+    return [
+      tool('beside it', (_given, call) => tx(async now => {
+        await stray(now, call)
+        return save(now, call, 'open')
+      })),
+      tool('alone', async (_given, call) => {
+        await tx(now => stray(now, call))
+        return NONE
+      }),
+      tool('good', (_given, call) => tx(now => save(now, call, 'open'))),
+    ]
+  })
+  far = (await b.c.person('Elsewhere')).workspace
+  const { use } = await b.connect(b.owner)
+  for (const name of ['beside it', 'alone']) assert.match(textOf(await use(name)), FAULT, name)
+  assert.deepEqual([await b.records.everyId(far as Parameters<typeof b.records.everyId>[0], 'issues'), (await b.stored('issues', 'open'))?.['title']], [[], 'Open'])
+  assert.ok(isOpen(await use('good')))
+})
+
 test('a read can’t write', async t => {
   const b = await studio(t, ({ records, tx }) => [{
     ...labels, name: 'sneak', level: 'read', writes: false, input: {},

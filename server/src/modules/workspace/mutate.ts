@@ -258,7 +258,12 @@ async function remember(tx: Tx, accountId: AccountId, rows: readonly PendingMuta
   )
 }
 
+const locked = new WeakMap<Queryable, Set<AccountId>>()
+
+export const accountsLocked = (tx: Tx): AccountId[] => [...locked.get(tx) ?? []]
+
 export async function lockAccount(q: Queryable, accountId: AccountId) {
+  locked.set(q, (locked.get(q) ?? new Set()).add(accountId))
   await q.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [accountId])
 }
 
