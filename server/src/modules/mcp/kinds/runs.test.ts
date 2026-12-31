@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agedChats, endRun } from '../../runs/testing/turns.ts'
+import { agedChats, endRun, wentOnWithout } from '../../runs/testing/turns.ts'
 import { MISSING } from '../scope.ts'
 import { factoryDesk } from '../testing/factoryDesk.ts'
 import { factOf, idsOf, itemsOf, readsOf } from '../testing/office.ts'
@@ -66,13 +66,20 @@ test('runs are found by project and status however many newer chats there are, a
   assert.deepEqual(idsOf(await full.use('find', { kind: 'run', words: 'picnic zebra' })), [])
 })
 
-test('a chat that began in another project gives its later run without the title', async t => {
+test('a chat that began in another project is missing with its later runs, and a run that went on without that start comes without the title', async t => {
   const { c, chat, records, place, near, full } = await setup(t)
-  await endRun(c.db, await chat('ses-one', { issueId: 'A-2' }), { state: 'done', text: 'Far.' })
+  const first = await chat('ses-one', { issueId: 'A-2' })
+  await endRun(c.db, first, { state: 'done', text: 'Far.' })
   const later = await chat('ses-one', { issueId: 'A-1' })
   await records.mutate<string>(place, 'browser', [{ mutationId: 'named', collection: 'agentSessions', id: 'ses-one', op: 'patch', data: { title: 'Lanterns' } }])
-  const title = async ({ use }: typeof full) => [itemsOf(await use('find', { kind: 'run' })).find(({ id }) => id === later)?.['title'], readsOf(await use('read', { ids: [later] }))[0]?.['title']]
-  assert.deepEqual([await title(full), await title(near)], [['Lanterns', 'Lanterns'], ['Untitled chat', 'Untitled chat']])
+  assert.deepEqual(itemsOf(await full.use('find', { kind: 'run', words: 'lanterns' })).map(({ id, title }) => [id, title]), [[later, 'Lanterns']])
+  assert.equal(readsOf(await full.use('read', { ids: [later] }))[0]?.['title'], 'Lanterns')
+  assert.deepEqual(idsOf(await near.use('find', { kind: 'run' })), [])
+  for (const run of [first, later]) assert.equal((await near.use('read', { ids: [run] })).content[0].text.trim(), `${run}: ${MISSING}`)
+  await wentOnWithout(c.db, later, first)
+  assert.deepEqual(itemsOf(await near.use('find', { kind: 'run' })).map(({ id, title }) => [id, title]), [[later, 'Untitled chat']])
+  const shown = readsOf(await near.use('read', { ids: [later] }))[0]
+  assert.deepEqual([shown?.['title'], shown?.['outside']], ['Untitled chat', false])
   assert.deepEqual(idsOf(await near.use('find', { kind: 'run', words: 'lanterns' })), [])
 })
 

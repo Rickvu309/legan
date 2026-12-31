@@ -29,6 +29,10 @@ export async function agedChats(db: Db, sessions: readonly string[]): Promise<vo
   await db.query("update runs_search set at = at - interval '1 day' where session_id = any($1)", [sessions])
 }
 
+export async function wentOnWithout(db: Db, run: RunId, earlier: RunId): Promise<void> {
+  await db.query('update runs_runs set without = array[$2] where id = $1', [run, earlier])
+}
+
 export async function loseMemory(db: Db): Promise<void> {
   await db.query('update runs_runs set agent_session_id = null, resume_session_id = null')
 }
