@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { randomInt, randomUUID } from 'node:crypto'
 import { createServer, request } from 'node:http'
 import { createServer as tcp } from 'node:net'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { within } from './clock.mjs'
 
 export async function waitEvent(stream, event, label, ms = 20_000) {
@@ -57,6 +58,19 @@ export async function freePort() {
     }
   }
   throw new Error('Could not find a free port for the test hub', { cause: last })
+}
+
+export const hubPort = () => randomInt(24_000, 32_000)
+
+export async function startOnFreePort(hub, choose) {
+  for (let tries = 0; tries < 50; tries++) {
+    if (tries % 10 === 0) choose(hubPort())
+    if (tries) await sleep(30)
+    else await hub.start()
+    if (hub.address()) return hub.address()
+  }
+  await hub.close({ waitMs: 0 })
+  throw new Error('The test hub found no free port')
 }
 
 export async function bytesOf(stream) {

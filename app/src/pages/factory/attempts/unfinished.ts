@@ -15,12 +15,13 @@ const WHY: Record<string, (computer: string) => string> = {
 
 export const isKept = ({ unfinished }: Pick<Attempt, 'unfinished'>, now: Date = clockNow()): boolean => !!unfinished && 'commit' in unfinished && new Date(unfinished.until) > now
 
-export function unfinishedLine({ unfinished, evidence, target: { machineName: computer } }: Attempt): string | null {
+export function unfinishedLine({ unfinished, evidence, target: { machine, machineName: computer, accountMachine, accountMachineName } }: Attempt): string | null {
   if (!unfinished || evidence) return null
   const { left } = unfinished
   const without = left ? ` ${left === 1 ? 'One file whose name' : `${left} files whose names`} can hold a secret ${left === 1 ? 'was' : 'were'} left out.` : ''
   if ('why' in unfinished) {
     const { why } = unfinished
+    if (why === 'nothing' && accountMachine && accountMachine !== machine) return `The agent worked on ${accountMachineName}. Its files come back only when it finishes, so none were kept.`
     return `${(Object.hasOwn(WHY, why) ? WHY[why] : undefined)?.(computer) ?? 'Legan couldn’t keep its unfinished code, so the next build can’t go on from it.'}${without}`
   }
   return isKept({ unfinished }) ? `Its unfinished code is kept on ${computer} until ${dayText(unfinished.until)}.${without}` : 'Its unfinished code was kept for seven days. The next build can’t go on from it any more.'

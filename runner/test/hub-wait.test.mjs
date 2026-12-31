@@ -19,11 +19,11 @@ import { createWait } from '../hub-wait.mjs'
 import { createDoor } from '../hub.mjs'
 import { within } from './clock.mjs'
 import { fakeBackend } from './fake-backend.mjs'
-import { eventually, sleep } from './harness.mjs'
+import { WIDE, eventually, sleep } from './harness.mjs'
 import { ask, freePort, listen, standInProvider } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
-const test = (name, body) => run(name, { ...POSIX, timeout: 30_000 }, body)
+const test = (name, body) => run(name, { ...POSIX, timeout: 2 * WIDE }, body)
 const HERE = '127.0.0.1'
 const DEVICE = { id: 'nDESK', user: '7', tagged: false, routes: [], addresses: [HERE] }
 const network = { allowed: () => true, held: () => true, address: async () => HERE, whois: async () => DEVICE }

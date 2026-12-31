@@ -1,6 +1,7 @@
 import type { Blueprint, FactoryKind, FactorySuggestion, Requirement, TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { ApiError, api, remote } from '../../lib/remote/index.ts'
 import { getState, insert, patch, uid } from '../../lib/store.ts'
+import { moveAttempt, moveFresh } from './attempts/moveStandIn.ts'
 import { attemptContent, startAttempt } from './attempts/standIn.ts'
 import { deliver, pullRequestText, refresh } from './delivery/standIn.ts'
 import { createCalls, type Access } from './calls.ts'
@@ -185,6 +186,8 @@ const standIns = {
     return record
   },
   startAttempt: (id, { requestId, machine, account, model, answer, anyway, from }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway, from)),
+  moveAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => moveAttempt(id, { machine, account, model })),
+  moveFresh: (id, { requestId }) => once(requestId, () => moveFresh(id)),
   press: ({ requestId, ...ask }) => once(requestId, () => press(ask)),
   stopAll: (project, { requestId }) => once(requestId, () => stopAll(project)),
   leaveLine: (id, { requestId }) => once(requestId, () => leaveLine(orderById(id))),

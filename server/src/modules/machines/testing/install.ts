@@ -14,3 +14,8 @@ export async function ownedBy(db: Queryable, machineId: MachineId, person: Accou
   )
   return rows[0]?.was ?? null
 }
+
+export async function permitsOf(db: Queryable, run: string): Promise<{ all: number; open: number }> {
+  const { rows } = await db.query<{ all: number; open: number }>('select count(*)::int as "all", count(*) filter (where ended_at is null)::int as open from machines_grants where run_id = $1', [run])
+  return rows[0]!
+}
