@@ -112,7 +112,7 @@ test('what the browser sends for the server’s fields is never taken over, and 
   const s = await chatting()
   await s.answer(await s.ask('Which room?'), 'The large one.')
   const held = (await s.chat())!
-  const invented = { ...held, title: 'Rooms', activities: [{ id: 'x', type: 'response', body: 'Invented.' }], runs: [{ id: 'run_x', state: 'running' }], plan: [{ text: 'Invented' }], sessionId: 'someone-else', folder: '../elsewhere', documents: ['doc-x'] }
+  const invented = { ...held, title: 'Rooms', activities: [{ id: 'x', type: 'response', body: 'Invented.' }], runs: [{ id: 'run_x', state: 'running' }], plan: [{ text: 'Invented' }], sessionId: 'someone-else', folder: '../elsewhere', documents: ['doc-x'], wishes: ['wish_x'] }
   await s.remove()
   const put = { mutationId: 'undo-invented', collection: 'agentSessions', id: SESSION, op: 'put' as const, data: invented }
   const [answer] = await s.records.mutate(s.accountId, 'browser', [put])
