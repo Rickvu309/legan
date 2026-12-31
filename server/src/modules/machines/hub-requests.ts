@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import type { HubAction, HubNotAsked, HubReason, HubRequest, HubRequests, HubRunnerReason } from '../../../../shared/index.ts'
+import type { HubAction, HubNotAsked, HubReason, HubRequest, HubRequests, HubRunnerReason, StaysOnFacts } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { isCheckId, newCheckId } from './checkIds.ts'
 import { freshness } from './freshness.ts'
 import { closed, notFound, type Hubs } from './hubs.ts'
-import { HUB_REQUESTS_FROM, isBehind, waitsForCommand } from './install.ts'
+import { HUB_REQUESTS_FROM, isBehind, STAYS_ON_CHANGES_FROM, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 import { CHECK, ownComputer, REVOKED_CHANNEL, type Computer } from './store.ts'
 
@@ -15,14 +15,25 @@ const LATE_ANSWER_MS = 10 * 60_000
 const SHOWN_FOR_MS = 10 * 60_000
 const REPORT_WITHIN_MS = 10_000
 
-const RUNS_AFTER = { hub_on: true, hub_off: false, hub_restart: true } as const satisfies Record<HubAction, boolean>
-const ACTIONS = Object.keys(RUNS_AFTER) as HubAction[]
+type Reported = { answering: boolean; turned_at: Date | null; facts: StaysOnFacts | null }
+type Action = { from: string; turns: boolean; isDone: (reported: Reported) => boolean }
+
+const POWER = { from: HUB_REQUESTS_FROM, turns: true, isDone: ({ answering }) => answering } satisfies Action
+const CHANGE = { from: STAYS_ON_CHANGES_FROM, turns: false }
+const ACTION = {
+  hub_on: POWER,
+  hub_off: { ...POWER, isDone: ({ answering }) => !answering },
+  hub_restart: POWER,
+  keep_awake: { ...CHANGE, isDone: ({ facts }) => facts?.sleep.state === 'yes' },
+  start_after_restart: { ...CHANGE, isDone: ({ facts }) => facts?.restart.state === 'yes' || facts?.restart.why === 'encrypted' },
+} satisfies Record<HubAction, Action>
+const ACTIONS = Object.keys(ACTION) as HubAction[]
 
 const REASONS = Object.keys({
   not_connected: 1, revoked: 1, legan_unreachable: 1, legan_refused: 1, not_open: 1, windows: 1,
   no_tailscale: 1, waits_for_tailscale: 1, tailscale_off: 1, port_taken: 1, no_free_port: 1, no_start_time: 1,
   another_legan: 1, no_systemd: 1, service_refused: 1, stuck: 1, earlier_ending: 1, not_listening: 1, not_running: 1,
-  still_stopping: 1, codes_kept: 1, is_off: 1, turned_off: 1, busy: 1, not_known: 1, failed: 1,
+  still_stopping: 1, codes_kept: 1, is_off: 1, turned_off: 1, busy: 1, needs_password: 1, not_changed: 1, not_known: 1, failed: 1,
 } satisfies Record<HubRunnerReason, 1>) as HubRunnerReason[]
 
 const pressBody = z.object({ action: z.enum(ACTIONS) })
@@ -34,7 +45,7 @@ const answerBody = z.union([
 
 export type AskedAction = HubAction | 'tailscale_sign_in'
 
-export type RequestRow = { id: string; machine_id: MachineId; action: HubAction; asked_at: Date; started_at: Date | null; answered_at: Date | null; reason: HubReason | null; answering: boolean; turned_at: Date | null }
+export type RequestRow = { id: string; machine_id: MachineId; action: HubAction; asked_at: Date; started_at: Date | null; answered_at: Date | null; reason: HubReason | null } & Reported
 export type HubAsk = { type: 'hub_request'; request: string }
 
 type Known = Pick<Computer, 'name' | 'os' | 'lastSeenAt' | 'runnerVersion' | 'notTaken'>
@@ -42,9 +53,10 @@ type Known = Pick<Computer, 'name' | 'os' | 'lastSeenAt' | 'runnerVersion' | 'no
 const ago = (now: Date, ms: number) => new Date(now.getTime() - ms)
 const over = () => new HttpError(409, 'hub_request_over', 'This request has ended, or this computer was never asked.')
 
-function stateOf({ action, asked_at, started_at, answered_at, reason, answering, turned_at }: RequestRow, now: Date): Pick<HubRequest, 'state' | 'reason'> {
-  const asWanted = answering === RUNS_AFTER[action]
-  const turnedSince = (at: Date) => turned_at !== null && turned_at > at
+function stateOf({ action, asked_at, started_at, answered_at, reason, ...reported }: RequestRow, now: Date): Pick<HubRequest, 'state' | 'reason'> {
+  const { isDone, turns } = ACTION[action]
+  const asWanted = isDone(reported)
+  const turnedSince = (at: Date) => turns && reported.turned_at !== null && reported.turned_at > at
   if (reason) return answered_at && reason !== 'codes_kept' && asWanted && turnedSince(answered_at) ? { state: 'done', reason: null } : { state: 'failed', reason }
   if (answered_at) return { state: !asWanted && !turnedSince(answered_at) && now.getTime() - answered_at.getTime() < REPORT_WITHIN_MS ? 'working' : 'done', reason: null }
   if (now.getTime() - asked_at.getTime() >= ANSWER_WITHIN_MS) return asWanted && turnedSince(asked_at) ? { state: 'done', reason: null } : { state: 'failed', reason: 'no_answer' }
@@ -71,8 +83,8 @@ export function refusalOf(not: HubNotAsked, { name, runnerVersion, notTaken }: K
 
 async function rowsOf(q: Queryable, machineId: MachineId, now: Date): Promise<RequestRow[]> {
   const { rows } = await q.query<RequestRow>(
-    `select r.id, r.machine_id, r.action, r.asked_at, r.started_at, r.answered_at, r.reason, coalesce(h.answering, false) as answering, h.turned_at
-     from machines_hub_requests r left join machines_hubs h on h.machine_id = r.machine_id
+    `select r.id, r.machine_id, r.action, r.asked_at, r.started_at, r.answered_at, r.reason, coalesce(h.answering, false) as answering, h.turned_at, s.facts
+     from machines_hub_requests r left join machines_hubs h on h.machine_id = r.machine_id left join machines_stays_on s on s.machine_id = r.machine_id
      where r.machine_id = $1 and coalesce(r.answered_at, r.asked_at) > $2 and r.action = any($3) order by r.asked_at desc, r.id`,
     [machineId, ago(now, SHOWN_FOR_MS), ACTIONS],
   )
@@ -109,7 +121,7 @@ export function createHubRequests({ platform, requireReader, requireMachine, com
 
   async function press(accountId: AccountId, person: AccountId, asked: string, action: HubAction): Promise<HubRequest> {
     const { machineId, found } = await known(accountId, person, asked)
-    const not = whyNot(open(accountId), found, clock.now())
+    const not = whyNot(open(accountId), found, clock.now(), ACTION[action].from)
     if (not) throw refusalOf(not, found)
     return db.tx(async tx => {
       await holdComputer(tx, machineId)

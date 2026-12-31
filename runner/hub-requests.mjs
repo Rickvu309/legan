@@ -10,14 +10,17 @@ const RETRY_MS = [500, 1000, 2000, 5000]
 const ANSWER_FOR_MS = 5 * 60_000
 const SIGN_IN = 'tailscale_sign_in'
 
-const ACTIONS = new Map([['hub_on', (actions, request) => actions.on(request)], ['hub_off', actions => actions.off()], ['hub_restart', (actions, request) => actions.restart(request)]])
+const ACTIONS = new Map([
+  ['hub_on', ({ actions, request }) => actions().on(request)], ['hub_off', ({ actions }) => actions().off()], ['hub_restart', ({ actions, request }) => actions().restart(request)],
+  ['keep_awake', ({ change }) => change('keep_awake')], ['start_after_restart', ({ change }) => change('start_after_restart')],
+])
 
 function actionsHere({ home, network, api, log }) {
   const store = hubStore(home, log)
   return createHubActions({ home, config: home.readConfig(), store, service: hubServiceOf(home, store), network, api, command: line => `${leganHere()} hub ${line}`, tell: line => log(`hub: ${line}`) })
 }
 
-export function createHubRequests({ home, network, api, log, signal, platform = process.platform, actions = () => actionsHere({ home, network, api, log }), unfinished = () => hubStore(home).asked(), retryMs = RETRY_MS, answerForMs = ANSWER_FOR_MS, onNetwork, signIn = null }) {
+export function createHubRequests({ home, network, api, log, signal, change, platform = process.platform, actions = () => actionsHere({ home, network, api, log }), unfinished = () => hubStore(home).asked(), retryMs = RETRY_MS, answerForMs = ANSWER_FOR_MS, onNetwork, signIn = null }) {
   const running = new Set()
   let acting = false
   const tailscale = signIn ?? createTailscaleSignIn({ network, tell: (json, counts) => heard(() => api.hub.requests.signIn(json), counts), onChange: onNetwork, log, signal })
@@ -31,7 +34,7 @@ export function createHubRequests({ home, network, api, log, signal, platform = 
       return { done: true }
     }
     if (acting) return { failed: 'busy' }
-    return doing(() => does(actions(), request))
+    return doing(() => does({ actions, change, request }))
   }
 
   async function doing(run) {

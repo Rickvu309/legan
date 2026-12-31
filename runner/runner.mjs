@@ -37,7 +37,7 @@ import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { createSilence } from './silence.mjs'
-import { hubMark, staysOnOf, watchStaysOn } from './stays-on.mjs'
+import { changeStaysOn, hubMark, staysOnOf, watchStaysOn } from './stays-on.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
@@ -123,8 +123,8 @@ export function createRunner({
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
   const connections = createConnections({ home, network, api })
-  const hubRequests = createHubRequests({ home, network, api, log, signal: lifetime.signal, onNetwork: async () => { await around.again(); refreshPoll() } })
-  const stays = watchStaysOn({ look: lookAtStaysOn, open: async () => (await api.me())?.hub === true, hub: () => hubMark(home) })
+  const stays = watchStaysOn({ look: lookAtStaysOn, onChange: () => refreshPoll(), open: async () => (await api.me())?.hub === true, hub: () => hubMark(home) })
+  const hubRequests = createHubRequests({ home, network, api, log, signal: lifetime.signal, onNetwork: async () => { await around.again(); refreshPoll() }, change: action => changeStaysOn(action, { look: lookAtStaysOn }) })
   let visit = null
   let gitHub = null
   let probing = null
@@ -1486,7 +1486,7 @@ export function createRunner({
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
 
-  const newest = () => JSON.stringify([facts(), accounts.left()])
+  const newest = () => JSON.stringify([facts(), accounts.left(), stays.latest()])
 
   let looking = null
 
@@ -1546,7 +1546,7 @@ export function createRunner({
     else if (command?.type === 'look') void lookNow({ answer: true })
     else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'connect') connections.check(command).catch(error => log(`Couldn't check a connection: ${error.message}`))
-    else if (command?.type === 'hub_request') hubRequests.take(command).catch(error => log(`hub: couldn’t do what was asked in Legan: ${error.message}`))
+    else if (command?.type === 'hub_request') hubRequests.take(command).catch(error => log(`hub: couldn’t do what was asked in Legan: ${error.message}`)).finally(() => stays.refresh())
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
       if (run) heardStop(run)

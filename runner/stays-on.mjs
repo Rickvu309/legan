@@ -2,8 +2,9 @@ import { readFile, readdir, realpath } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { quiet } from './agents.mjs'
-import { hubServiceOf } from './hub-service.mjs'
+import { foundAgain, hubServiceOf } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
+import { isKeptAwake } from './keep-awake.mjs'
 
 const EVERY_MS = 10 * 60_000
 const AGAIN_MS = 60_000
@@ -23,6 +24,13 @@ const yes = { state: 'yes', why: null, fix: null }
 const no = (why, fix = null) => ({ state: 'no', why, fix })
 const unknown = (why, fix = null) => ({ state: 'unknown', why, fix })
 
+const isYes = line => line?.state === 'yes'
+
+const CHANGES = {
+  keep_awake: { line: 'sleep', command: () => ['gsettings', ['set', GNOME, 'sleep-inactive-ac-type', 'nothing']], refused: 'not_changed' },
+  start_after_restart: { line: 'restart', command: uid => ['loginctl', ['--no-ask-password', 'enable-linger', String(uid)]], refused: 'needs_password', isDone: line => isYes(line) || line?.why === 'encrypted' },
+}
+
 const valueOf = (name, text) => new RegExp(`^${name}=(.*)$`, 'm').exec(text)?.[1].trim() ?? null
 
 function macPower({ failed, stdout }) {
@@ -31,13 +39,17 @@ function macPower({ failed, stdout }) {
   return { power: from === 'AC Power' ? yes : no('on_battery'), battery: /^\s*-InternalBattery/m.test(stdout) }
 }
 
-function macSleep({ failed, stdout }, power) {
+async function macSleep({ failed, stdout }, power, { run, hub }) {
   if (failed) return unknown('unreadable')
   if (/^\s*SleepDisabled\s+1\s*$/m.test(stdout)) return yes
   const minutes = /^\s*sleep\s+(\d+)\b/m.exec(stdout)?.[1]
   if (minutes === undefined) return unknown('unreadable')
   if (Number(minutes) === 0) return yes
-  return power.state === 'no' ? no('on_battery') : no('idle', 'mac_never_sleeps')
+  if (power.state === 'no') return no('on_battery')
+  const live = await hub()
+  if (!live) return no('without_hub')
+  if (!await isKeptAwake(live.pid, run)) return no('idle', 'mac_never_sleeps')
+  return power.state === 'yes' ? { state: 'yes', why: 'kept_by_hub', fix: null } : unknown('unreadable')
 }
 
 async function macRestart({ run, user }) {
@@ -78,7 +90,7 @@ async function gnomeSetting(run, from) {
 async function gnomeSleep(run, power) {
   const from = { yes: ['ac'], no: ['battery'], unknown: ['ac', 'battery'] }[power.state]
   const does = await Promise.all(from.map(name => gnomeSetting(run, name)))
-  if (does.every(one => one === 'awake')) return yes
+  if (does.every(one => one === 'awake')) return { state: 'yes', why: 'own_desktop', fix: 'stop_sleep' }
   if (!does.every(one => one === 'sleeps')) return unknown('unreadable', 'stop_sleep')
   if (power.state === 'no') return no('on_battery')
   return no('idle', power.state === 'yes' ? 'keep_awake' : 'stop_sleep')
@@ -178,55 +190,66 @@ function nameOfUser() {
   }
 }
 
-export async function staysOnOf({ home, platform = process.platform, run = quiet, service = hubServiceOf(home, hubStore(home), { platform, run }), uid = process.getuid?.(), user = nameOfUser(), supplies = SUPPLIES, kernel = KERNEL, on = () => hubStore(home).settings().on, encrypted = () => isEncrypted({ folders: ['/', homedir(), home.home] }) }) {
+export async function staysOnOf({ home, platform = process.platform, run = quiet, service = hubServiceOf(home, hubStore(home), { platform, run }), uid = process.getuid?.(), user = nameOfUser(), hub = () => foundAgain(hubStore(home).live() ?? undefined), supplies = SUPPLIES, kernel = KERNEL, on = () => hubStore(home).settings().on, encrypted = () => isEncrypted({ folders: ['/', homedir(), home.home] }) }) {
   if (platform !== 'darwin' && platform !== 'linux') return null
   const [comes, isOn] = [await service.comesBack(), on()]
   if (platform === 'darwin') {
     const [settings, drawn] = await Promise.all([run('pmset', ['-g']), run('pmset', ['-g', 'ps'])])
     const { power, battery } = macPower(drawn)
-    return { sleep: macSleep(settings, power), restart: !isOn ? no('hub_off') : comes === 'by_hand' ? no('by_hand') : await macRestart({ run, user }), power, battery }
+    return { sleep: await macSleep(settings, power, { run, hub }), restart: !isOn ? no('hub_off') : comes === 'by_hand' ? no('by_hand') : await macRestart({ run, user }), power, battery }
   }
   const { power, battery } = await linuxPower(supplies)
   return { sleep: await linuxSleep({ run, uid, kernel, power }), restart: isOn ? await linuxRestart(comes, encrypted) : no('hub_off'), power, battery }
 }
 
-export function watchStaysOn({ look, open = async () => true, hub = () => null, everyMs = EVERY_MS, againMs = AGAIN_MS, now = Date.now }) {
+export async function changeStaysOn(action, { look, run = quiet, uid = process.getuid?.() }) {
+  const { line, command, refused, isDone = isYes } = CHANGES[action]
+  const before = (await look())?.[line]
+  if (isDone(before)) return { ok: true }
+  if (before?.fix !== action) return { ok: false, reason: 'not_changed' }
+  const { failed } = await run(...command(uid))
+  return isDone((await look())?.[line]) ? { ok: true } : { ok: false, reason: failed ? refused : 'not_changed' }
+}
+
+export function watchStaysOn({ look, onChange = () => {}, open = async () => true, hub = () => null, everyMs = EVERY_MS, againMs = AGAIN_MS, now = Date.now }) {
   let latest = null
   let answeredAt = -Infinity
   let nextAt = -Infinity
   let looking = null
   let seen = hub()
 
-  async function refresh() {
+  function refresh() {
     nextAt = now() + everyMs
-    let isOpen
-    try {
-      isOpen = await open()
-    } catch {
-      nextAt = now() + againMs
-      return
+    const once = async () => {
+      const before = JSON.stringify(latest)
+      const mark = hub()
+      if (mark !== seen) latest = null
+      seen = mark
+      const isOpen = await open().catch(() => null)
+      if (isOpen === null) nextAt = now() + againMs
+      else try {
+        latest = isOpen ? await look() : null
+        answeredAt = now()
+      } catch {
+        latest = null
+        nextAt = now() + againMs
+      }
+      if (looking === mine) looking = null
+      if (JSON.stringify(latest) !== before) onChange()
     }
-    try {
-      latest = isOpen ? await look() : null
-      answeredAt = now()
-    } catch {
-      latest = null
-      nextAt = now() + againMs
-    }
+    const mine = looking ? looking.then(once) : once()
+    looking = mine
+    return mine
   }
 
   return {
     report() {
-      const mark = hub()
-      if (!looking && mark !== seen) {
-        seen = mark
-        latest = null
-        nextAt = -Infinity
-      }
       if (Math.abs(now() - answeredAt) >= KEPT_MS) latest = null
-      if (!looking && (now() >= nextAt || nextAt - now() > everyMs)) looking = refresh().finally(() => { looking = null })
-      return latest && mark === seen ? { staysOn: latest } : {}
+      if (!looking && (hub() !== seen || now() >= nextAt || nextAt - now() > everyMs)) void refresh()
+      return latest && hub() === seen ? { staysOn: latest } : {}
     },
+    refresh,
+    latest: () => latest,
     again() { nextAt = -Infinity },
     looking: () => looking,
   }
