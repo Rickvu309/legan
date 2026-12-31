@@ -53,10 +53,10 @@ export function createBuildActions(factory: Factory, connections: Connections): 
     return { answer, isNew: isNew && isFirst }
   }
 
-  const act = <T>(by: Builder, name: string, given: string, input: Action, aboutOf: (id: string) => About, make: (tx: Tx, id: string) => Promise<T>, options = { whileOff: true }) => {
+  const act = <T>(by: Builder, name: string, given: string, input: Action, aboutOf: (id: string, tx: Tx) => About | Promise<About>, make: (tx: Tx, id: string) => Promise<T>, options = { whileOff: true }) => {
     const id = idFrom(given)
     const { requestId: request } = actionInput.parse(input)
-    return store.onceAsked(by, `${name}:${id}:${records.replayKey(by, request)}`, tx => make(tx, id), { ...options, about: aboutOf(id) })
+    return store.onceAsked(by, `${name}:${id}:${records.replayKey(by, request)}`, tx => make(tx, id), { ...options, about: async tx => aboutOf(id, tx) })
   }
 
   return {
@@ -98,30 +98,45 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       return { tried, isNew }
     },
     stop: async (by, given, input) => {
-      const { answer, isNew } = await act(by, 'stop', given, input, id => ({ workAttempts: [id] }), async (tx, id) => {
+      const { answer, isNew } = await act(by, 'stop', given, input, async (id, tx) => {
+        const attempt = await factIn(records, tx, by.workspace, 'workAttempts', id)
+        return { workAttempts: [id], ...(attempt && { workOrders: [attempt.order], projects: [attempt.project] }) }
+      }, async (tx, id) => {
         const attempt = await factIn(records, tx, by.workspace, 'workAttempts', id)
         const starter = attempt && (await runs.buildStarters(tx, by.workspace, [id])).get(id)
         if (!attempt || (starter && starter !== by.person)) throw notFound()
-        return { stopped: (await stopBuilds(factory, tx, by.workspace, [attempt])).length > 0 }
+        await by.mayBuild?.(tx, { order: attempt.order, project: attempt.project, repository: attempt.repository })
+        const stopped = await stopBuilds(factory, tx, by.workspace, [attempt])
+        await store.tellOrders(tx, by.workspace, stopped.map(one => one.order))
+        return { stopped: stopped.length > 0 }
       })
       return { ...answer, isNew }
     },
     stopAll: async (by, project, input) => {
-      const { answer, isNew } = await act(by, 'stop-all', project, input, id => ({ projects: [id] }), (tx, id) => stopAll(tx, by.workspace, id))
+      const { answer, isNew } = await act(by, 'stop-all', project, input, id => ({ projects: [id] }), (tx, id) => stopAll(tx, by, id))
       return { ...answer, isNew }
     },
     stopChat: async (by, chat, input) => {
-      const { answer, isNew } = await act(by, 'stop-chat', chat, input, id => ({ chats: [id] }), (tx, id) => stopChatBuilds(factory, tx, by.workspace, id))
+      const { answer, isNew } = await act(by, 'stop-chat', chat, input, id => ({ chats: [id] }), (tx, id) => stopChatBuilds(factory, tx, by, id))
       return { ...answer, isNew }
     },
     leaveLine: async (by, order, input) => {
-      const { answer: workOrder, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), (tx, id) => orders.line(tx, by.workspace, id, null))
+      const { answer: workOrder, isNew } = await act(by, 'leave-line', order, input, id => ({ workOrders: [id] }), async (tx, id) => {
+        await store.askFor(tx, by, id)
+        return orders.line(tx, by.workspace, id, null)
+      })
       return { workOrder, isNew }
     },
     goOn: async (by, given, input) => {
       const { requestId: request = newId('req') } = goOnInput.parse(input)
-      const { answer, isNew } = await act(by, 'go-on', given, { requestId: request }, id => ({ holds: [id] }), async (tx, id) => {
+      const { answer, isNew } = await act(by, 'go-on', given, { requestId: request }, async (id, tx) => {
+        const held = await holds.behind(tx, by.workspace, id)
+        return { projects: [...new Set(held.map(one => one.project))], workOrders: [...new Set(held.map(one => one.order))] }
+      }, async (tx, id) => {
+        const held = by.mayBuild || by.agent ? await holds.behind(tx, by.workspace, id) : []
+        for (const { order, project, repository } of held) await by.mayBuild?.(tx, { order, project, repository })
         await holds.goOn(tx, by.workspace, id)
+        await store.tellOrders(tx, by.workspace, held.filter(one => one.state === 'queued').map(one => one.order))
         return { hold: id }
       }, { whileOff: false })
       return { ...answer, isNew }

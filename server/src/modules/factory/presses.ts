@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HttpError, newId, ToolRefused, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentSignature, LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
-import type { ActAs, AgentBuilder, Builder } from './actor.ts'
+import { allowedOf, isRefusal, type ActAs, type AgentBuilder, type Builder } from './actor.ts'
 import { chatOf } from './askedBy.ts'
 import { TRY_AGAIN, oneBuild, type BuildSession, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
 import { refuseAtOnce } from './attemptWords.ts'
@@ -17,6 +17,7 @@ import { stopBuilds } from './unwanted.ts'
 const LOOK_EVERY_MS = 10_000
 const LOOK_AGAIN_MS = 60_000
 const MOST_ORDERS = 50
+const LIVE: ReadonlySet<string> = new Set(['queued', 'running', 'waiting_input'])
 
 const COMING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'needs_input'])
 
@@ -46,8 +47,6 @@ class Barred extends Error {
 const hasEnded = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: 'connection_ended', text: `${name} is no longer connected, so this was not built. To build it, press Build again.` })
 
 const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: 'connection_not_allowed', text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
-
-const isRefusal = (error: unknown): boolean => error instanceof HttpError || error instanceof ToolRefused
 
 export type Connections = { act: ActAs | null }
 
@@ -93,7 +92,7 @@ export function createOrderPresses(factory: Factory) {
   const { db, clock } = platform
 
   const ordersIn = async (tx: Tx, accountId: AccountId, project: string) =>
-    (await records.list(accountId, 'workOrders', { tx, fields: ['project', 'stage', 'archivedAt', 'latestAttempt', 'line'] })).flatMap(({ id, data }) => (data?.project === project ? [{ ...data, id }] : []))
+    (await records.list(accountId, 'workOrders', { tx, fields: ['project', 'repository', 'stage', 'archivedAt', 'latestAttempt', 'line'] })).flatMap(({ id, data }) => (data?.project === project ? [{ ...data, id }] : []))
 
   const inReview = async (tx: Tx, accountId: AccountId, project: string): Promise<{ count: number; coming: number; limit: number }> => {
     const all = await ordersIn(tx, accountId, project)
@@ -147,6 +146,7 @@ export function createOrderPresses(factory: Factory) {
     for (const [i, id] of input.orders.entries()) {
       const parts = together ?? factory
       const kept = await savepoint(tx, async (): Promise<Waiting | null> => {
+        await store.askFor(tx, by, id)
         const { order, repository } = await parts.orders.startAttempt(tx, accountId, id)
         const why = waitOf(await unmergedOf(parts, tx, accountId, order))
         if (!why) {
@@ -176,16 +176,20 @@ export function createOrderPresses(factory: Factory) {
     return pressed
   }
 
-  const stopAll = async (tx: Tx, accountId: AccountId, project: string): Promise<Stopped> => {
+  const stopAll = async (tx: Tx, by: Builder, project: string): Promise<Stopped> => {
+    const { workspace: accountId } = by
     await store.requireProject(tx, accountId, project)
     const all = await ordersIn(tx, accountId, project)
     const ids = all.flatMap(one => one.latestAttempt ?? [])
-    const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'n', 'state'] })).flatMap(({ data }) => data ?? [])
-    const live = last.filter(one => one.state === 'queued' || one.state === 'running' || one.state === 'waiting_input')
-    const mayReturn = last.filter(one => one.state === 'lost')
+    const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'n', 'state', 'repository'] })).flatMap(({ data }) => data ?? [])
+      .filter(one => LIVE.has(one.state) || one.state === 'lost')
+    const allowed = await allowedOf(by, tx, last, ({ order, repository }) => ({ order, project, repository }))
+    const live = allowed.filter(one => LIVE.has(one.state))
+    const mayReturn = allowed.filter(one => one.state === 'lost')
     await stopBuilds(factory, tx, accountId, [...live, ...mayReturn])
-    const inLine = all.filter(one => one.line)
+    const inLine = await allowedOf(by, tx, all.filter(one => one.line), ({ id: order, repository }) => ({ order, project, repository }))
     for (const { id } of inLine) await orders.line(tx, accountId, id, null)
+    await store.tellOrders(tx, accountId, live.map(one => one.order))
     return { stopped: live.map(one => one.order), removed: inLine.filter(one => !one.line?.left).map(one => one.id) }
   }
 
