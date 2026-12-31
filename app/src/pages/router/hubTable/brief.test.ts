@@ -31,6 +31,10 @@ test('beside an open pane a line that has no room is said briefly, and one that 
 
 test('a Mac that waits for its person names Tailscale on a phone too, and has the room for it', () => {
   assert.equal(brief('Open Tailscale there'), 'Open Tailscale')
-  const { label } = tableLayout({ room: { width: 327, height: 700 }, hub: 'tower', joined: 0, waiting: 3, tiles: 1, news: false, reasons: true })
-  assert.equal(fitting('Open Tailscale', label, true), 'Open Tailscale')
+  for (const width of [312, 327, 342]) {
+    const { label, line, computers } = tableLayout({ room: { width, height: 700 }, hub: 'tower', joined: 0, waiting: 3, tiles: 1, news: false, reasons: true })
+    const apart = computers[1]!.x - computers[0]!.x
+    assert.equal(fitting('Open Tailscale', line, true), 'Open Tailscale')
+    assert.ok(apart - label >= 9 && apart - line >= 3, `${width}: ${apart} px apart, names ${label}, lines ${line}`)
+  }
 })

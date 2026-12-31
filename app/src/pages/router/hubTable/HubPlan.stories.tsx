@@ -5,7 +5,7 @@ import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { LEAD } from './HubChoose.tsx'
 import { entry, ownPlan, planGone, planMoves, planOf, planServer, type PlanServer } from './planStory.ts'
@@ -291,6 +291,22 @@ export const TwoApprovalsView: Story = { ...table(TWO_APPROVALS), name: 'Two app
 export const TwoApprovalsDark: Story = { ...table(TWO_APPROVALS), name: 'Two approvals wait, dark', globals: { theme: 'dark' } }
 export const TwoApprovalsPhone: Story = inFrame('pages-router-hub-plan--two-approvals-view', 390, 'Two approvals wait, on a phone')
 export const PlanLongNames: Story = table([entry('laptop', 'needs_approval'), entry('studio', 'blocked', 'two_networks'), entry('mini', 'joining')], LONG)
+export const MacsWithLongNames: Story = {
+  ...table([entry('laptop', 'blocked', 'tailscale_unreadable'), entry('mini', 'blocked', 'tailscale_unreadable'), entry('studio', 'blocked', 'two_networks')], [...LONG.slice(0, 3), computer('mini', 'Mini behind the big screen in the meeting room with the round table')]),
+  name: 'Two Macs with long names ask their person, side by side',
+}
+export const MacsWithLongNamesPhone: Story = {
+  ...inFrame('pages-router-hub-plan--macs-with-long-names', 360, 'Two Macs with long names ask their person, on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-router-hub-plan--macs-with-long-names', found => /Open Tailscale/.test(found.querySelector('.hubt-under [role=status]')?.textContent ?? ''))
+    const lines = [...doc.querySelectorAll('.hubt-under [role=status] .hubt-dot > :last-child')].filter(line => line.textContent === 'Open Tailscale')
+    await expect(lines).toHaveLength(2)
+    for (const line of lines) await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
+    const names = [...doc.querySelectorAll('[aria-label="Your other computers"] .hubt-under > b')].map(name => name.getBoundingClientRect()).sort((one, other) => one.left - other.left)
+    await expect(names).toHaveLength(3)
+    for (const [i, box] of names.slice(1).entries()) await expect(box.left - names[i]!.right).toBeGreaterThanOrEqual(8)
+  },
+}
 export const OneBlocked: Story = {
   ...table([entry('laptop', 'joined'), entry('studio', 'blocked', 'two_networks'), entry('mini', 'joining')], FOUR, { hubs: [{ ...HUB, callers: [caller('laptop')] }] }),
   name: 'A blocked computer has its reason and stops no other',
