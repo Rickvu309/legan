@@ -20,6 +20,7 @@ import { useCountsAfter, useHubWeek } from '../hubUsage.tsx'
 import { useMayHaveHub } from '../mayHave.ts'
 import { useIsJoined, useMyComputers, useMyHubs } from '../mine.ts'
 import { ROUTER, hubPath, type HubQuery } from '../moved.ts'
+import { headingIn } from './brief.ts'
 import { CountsDialog, InviteDialog, PowerDialog } from './HubDialogs.tsx'
 import { AccountsDialog, ComputersDialog } from './HubMore.tsx'
 import { HubDetail, isThere } from './HubPanes.tsx'
@@ -95,7 +96,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
 
   const unread = read.failed ? 'Couldn’t check it' : read.known ? undefined : 'Checking…'
   const standing = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
-  const { on, title, status, more, since, text } = standing
+  const { on, status, more, since, text } = standing
   const table = withWork(tableOf({ hub, hubs, computers, held, used: week.answer?.week ? usedByAccount(week.answer.week) : {}, unread, going, failed, now }), work, since)
   const unfinished = on && setupNow(table, isUsed(hub, work), read)
   if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
@@ -105,6 +106,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const unreadNews = on && !ready && !problem ? read.failed : null
   const news = !!(problem ?? ready ?? unreadNews ?? limit ?? text)
   const { layout } = placesFor(table, room, news)
+  const title = headingIn(layout.intro, layout.small, standing)
   const start = (machine: string) => { void bringIn(machine) }
   const show = (next: HubQuery) => navigate(hubPath(id, next), { replace: !!query.open || !!query.show })
   const open = (pane: Pane) => show(query.open === openOf(pane) ? {} : { open: openOf(pane) })
@@ -154,7 +156,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
         <div className="hubt-parts">
           <JobsPart work={work} on={on} onLit={setLit} />
           <DayPart hours={hours} times={times} on={on} now={now} holder={holder} />
-          <StaysPart name={name} stays={staysOf(name, times, signIn, now)} onDetails={() => open({ is: 'hub', id: null })} />
+          <StaysPart name={name} stays={staysOf(view, times, signIn, now)} onDetails={() => open({ is: 'hub', id: null })} />
         </div>
       )}
       {list === 'computers' && <ComputersDialog table={table} does={does} onOpen={one => { setList(null); show({ open: openOf({ is: 'computer', id: one }) }) }} onClose={() => setList(null)} />}

@@ -458,7 +458,7 @@ export const Off: Story = {
   ...shows([{ ...FULL, on: false }], { path: '/router/hub/desktop?open=computer:laptop', computers: [DESKTOP, LAPTOP, STUDIO, SPARE] }),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await heading(canvasElement, 'The hub on Desktop is off')
+    await heading(canvasElement, 'The hub is off')
     await expect(c.getByText('Until it’s on again, your other computers can’t use its AI accounts.')).toBeVisible()
     await expect(await c.findByRole('button', { name: 'Turn the hub on' })).toBeEnabled()
     await expect(c.queryByText('~/.legan/bin/legan hub on')).toBeNull()
@@ -771,7 +771,7 @@ export const RefusedSameNameOnAPhone: Story = phone('pages-router-hub--refused-s
 export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /What the numbers mean/)
 export const WorkOffOnAPhone: Story = phone('pages-router-hub--work-hub-off', 'What goes where with a hub that is off on a phone', /The hub on Desktop is off/)
 export const WorkLongNamesOnAPhone: Story = phone('pages-router-hub--work-long-names', 'What goes where with a long hub name on a phone', /is offline\. New work/)
-export const OffOnAPhone: Story = phone('pages-router-hub--off', 'A hub that is off on a phone', /The hub on Desktop is off/)
+export const OffOnAPhone: Story = phone('pages-router-hub--off', 'A hub that is off on a phone', /The hub is off/)
 
 const whole = async (canvasElement: HTMLElement, name: RegExp) => {
   await within(canvasElement).findByRole('heading', { level: 1, name })
@@ -784,13 +784,13 @@ const jobOn = (id: string, more: Partial<AgentRun>): AgentRun => ({ id, session:
 export const WorstOff: Story = {
   ...shows([{ ...FULL, on: false }], { computers: [HOLDER, LAPTOP] }),
   name: 'Worst case, a hub that is off on a computer with an unbroken name',
-  play: ({ canvasElement }) => whole(canvasElement, /^The hub on WAREHOUSE.* is off$/),
+  play: ({ canvasElement }) => whole(canvasElement, /^The hub is off$/),
 }
 
 export const WorstOffline: Story = {
   ...shows([FULL], { computers: [{ ...HOLDER, ...AWAY }, LAPTOP, { ...STUDIO, name: 'J' }] }),
   name: 'Worst case, an offline hub with an unbroken name and a computer with one letter',
-  play: ({ canvasElement }) => whole(canvasElement, /^WAREHOUSE.* is offline$/),
+  play: ({ canvasElement }) => whole(canvasElement, /^The hub is offline$/),
 }
 
 export const WorstHappened: Story = {

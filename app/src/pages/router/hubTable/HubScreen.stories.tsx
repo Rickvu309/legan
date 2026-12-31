@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { atClock } from '../../../design-system/testing/clock.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { AWAY, CHATGPT, CLAUDE, DEEPSEEK, DESKTOP, GONE, HOURS, LAPTOP, LONG, MINI, NOW, RUNS, STUDIO, TEN, THREE, THROUGH, TIMES, WAITING, WEEK, ago, at, dayOf, heading, held, hour, hubOf, jobs, left, list, part, run, type Shows, words } from './testing/hubDay.ts'
 
@@ -222,11 +222,28 @@ export const TurnedOff: Story = {
     await heading(canvasElement, 'The hub on Desktop is off')
     const c = within(canvasElement)
     await expect(await c.findByText('Since 12:40 PM')).toBeVisible()
+    await expect(await c.findByText('Desktop was on all week')).toBeVisible()
     await expect(c.getByText('It was turned off. Until it’s on again, your other computers can’t use its AI accounts.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Turn the hub on' }))
     await expect(await c.findByText('Turning on…')).toBeVisible()
   },
 }
+const isWhole = async (doc: Document, title: string) => {
+  const line = await heading(doc.body, title)
+  await doc.fonts.ready
+  await expect(line.scrollWidth, title).toBeLessThanOrEqual(line.clientWidth)
+}
+const offPhone = (id: string, width: number, name: string, title: string): Story => ({
+  ...inFrame(id, width, name),
+  name,
+  play: async ({ canvasElement }) => isWhole((await frameReady(canvasElement, id, doc => /Turn(?:ing)? (?:the hub )?on/.test(doc.body.textContent))).doc, title),
+})
+export const TurnedOffPhone: Story = offPhone('pages-router-hub-screen--turned-off', 430, 'On a phone the heading of a hub that is off is whole', 'The hub on Desktop is off')
+export const TurnedOffWide: Story = {
+  ...shows({ computers: [{ ...DESKTOP, name: 'Commodore' }, LAPTOP, STUDIO, MINI], hubs: [hubOf('desktop', undefined, { on: false })], runs: [] }),
+  name: 'A hub that is off on a computer with wide letters in its name',
+}
+export const TurnedOffWidePhone: Story = offPhone('pages-router-hub-screen--turned-off-wide', 390, 'On a phone wide letters leave no room for the name, and the heading stays whole', 'The hub is off')
 export const TwoHubs: Story = {
   ...shows({ hubs: [hubOf('desktop', ['laptop']), hubOf('studio', ['mini'])] }),
   name: 'With two hubs the head switches between them',

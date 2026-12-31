@@ -36,3 +36,11 @@ const LETTER = 6
 const DOT = 14
 
 export const fitting = (text: string, room: number, dot: boolean): string => text.length * LETTER + (dot ? DOT : 0) >= room ? brief(text) : text
+
+const HEADING = { wide: 14, small: 11.7 }
+const PADDING = 32
+
+export function headingIn(room: number, small: boolean, { title, short }: { title: string; short: string | null }): string {
+  const letters = title.length + (title.match(/[^\p{Ll}\s]|[mw]/gu)?.length ?? 0)
+  return short && letters * HEADING[small ? 'small' : 'wide'] >= room - (small ? PADDING : 0) ? short : title
+}
