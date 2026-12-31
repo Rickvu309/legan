@@ -18,9 +18,9 @@ go /documents
 see Private agenda notes
 go /members
 click button Invite
-fill textbox Your colleagues will see you as = Taylor
+fill textbox Your display name = Taylor
 fill textbox Email addresses = colleague@verify-legan.test
-click button Send invitation
+click button Create invitation
 click button Done
 see colleague@verify-legan.test
 tab A
@@ -166,9 +166,9 @@ see-no This link doesn’t lead to a workspace you can open
 server-refuses {link}
 tab B
 click button Invite
-fill textbox Your colleagues will see you as = Taylor
+fill textbox Your display name = Taylor
 fill textbox Email addresses = colleague@verify-legan.test
-click button Send invitation
+click button Create invitation
 click button Done
 tab A
 open /app/invitations
