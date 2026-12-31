@@ -83,6 +83,31 @@ const read = (...ids: string[]) => `saw_chats = true, read_runs = array[${ids.ma
 
 const quotes = (id: string) => `quote = '[{"run": "${id}", "document": null}]'`
 
+const holds = (id: string, more: object = {}) => `inputs = '${JSON.stringify([{ fileId: id, path: 'inputs/a.txt', ...more }])}'`
+
+test('in a narrower scope a run that holds a file from another run is open only when that one is, unless the file belongs to a document or project of its own', async () => {
+  const s = await studio()
+  const near = { sources: ['open'] }
+  const [inside, outside] = [await s.run(s.owner, near), await s.run(s.owner, { sources: ['shut'] })]
+  for (const [file, run] of [['file-in', inside], ['file-out', outside]] as const) await s.platform.db.query("insert into runs_artifacts (run_id, path, sha256, file_id, created_at) values ($1, 'a.txt', 'x', $2, now())", [run, file])
+  const runs = {
+    'uploaded by a person': await s.run(s.owner, near, holds('file-own')),
+    'made inside': await s.run(s.owner, near, holds('file-in')),
+    'made outside': await s.run(s.owner, near, holds('file-out')),
+    'brought by one inside': await s.run(s.owner, near, holds('file-own', { broughtBy: inside })),
+    'brought by one outside': await s.run(s.owner, near, holds('file-own', { broughtBy: outside })),
+    'text from one inside': await s.run(s.owner, near, holds('file-own', { textFrom: inside })),
+    'text from one outside': await s.run(s.owner, near, holds('file-own', { textFrom: outside })),
+    'of an open document': await s.run(s.owner, near, holds('file-out', { document: 'open' })),
+    'of its project': await s.run(s.owner, near, holds('file-out', { project: true })),
+  }
+  const ids = Object.values(runs)
+  const look = (within?: Parameters<typeof s.runs.openRuns>[3]) => s.platform.db.tx(tx => s.runs.openRuns(tx, { workspace: s.owner, person: s.owner }, ids, within))
+  const narrow = await look(async () => id => id === 'open')
+  assert.deepEqual(Object.entries(runs).filter(([, id]) => narrow.has(id)).map(([name]) => name), ['uploaded by a person', 'made inside', 'brought by one inside', 'text from one inside', 'of an open document', 'of its project'])
+  assert.deepEqual(await look(), new Set(ids))
+})
+
 test('in a narrower scope a run that read or quotes other chats is open only when all of those are, however far back that goes', async () => {
   const s = await studio()
   const near = { sources: ['open'] }

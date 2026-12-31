@@ -2541,7 +2541,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return new Set([...Map.groupBy(rows, run => run.session_id)].flatMap(([id, runs]) => (cleanRuns(runs).size === runs.length && !runs.some(run => run.has_file) ? [id] : [])))
   }
 
-  type Given = Pick<RunRow, 'started_by' | 'project_id' | 'issue_id' | 'id' | 'session_id' | 'created_at' | 'without' | 'document_id' | 'read_runs'> & { n: string; saw_chats: boolean; isAsk: boolean; quoted: RunId[]; given: string[]; named: string[]; documents: string[]; sources: string[]; kinds: SourceKinds | null; read: string[]; files: string[] }
+  type Given = Pick<RunRow, 'started_by' | 'project_id' | 'issue_id' | 'id' | 'session_id' | 'created_at' | 'without' | 'document_id' | 'read_runs'> & { n: string; saw_chats: boolean; isAsk: boolean; given: string[]; named: string[]; documents: string[]; sources: string[]; kinds: SourceKinds | null; read: string[]; files: string[] }
 
   const handedTo = async (accountId: AccountId, runIds: readonly RunId[], tx: Queryable = db) => {
     const out: Awaited<ReturnType<(typeof rules.handed)[number]>> = []
@@ -2552,7 +2552,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function givenIn(accountId: AccountId, runIds: readonly string[], tx: Queryable = db): Promise<Given[]> {
     if (!runIds.length) return []
     const { rows } = await tx.query<Given>(
-      `select id, session_id, n, created_at, without, document_id, read_runs, saw_chats, ask is not null as "isAsk", ${STARTER}, project_id, issue_id, array(select input ->> 'fileId' from jsonb_array_elements(inputs) as input) as files, array(select place ->> 'run' from jsonb_array_elements(quote) as place where place ->> 'run' is not null) as quoted, coalesce(given, named) as given, named, documents, sources, kinds
+      `select id, session_id, n, created_at, without, document_id, read_runs, saw_chats, ask is not null as "isAsk", ${STARTER}, project_id, issue_id, array(select input ->> 'fileId' from jsonb_array_elements(inputs) as input) as files, coalesce(given, named) as given, named, documents, sources, kinds
        from runs_runs cross join lateral (select array(
          select document_id where document_id is not null and (given is null or document_id = any(given))
          union select input ->> 'document' from jsonb_array_elements(inputs) as input where input ->> 'document' is not null
@@ -2571,6 +2571,20 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   type Behind = Given & { behind: readonly string[] }
 
+  async function textsFrom(accountId: AccountId, turns: readonly RunId[], tx: Queryable): Promise<{ run: RunId; behind: RunId }[]> {
+    const { rows } = await tx.query<{ run: RunId; behind: RunId }>(
+      `select r.id as run, came.behind from runs_runs r cross join lateral (
+         select unnest(r.read_runs) as behind
+         union select place ->> 'run' from jsonb_array_elements(r.quote) as place
+         union select input ->> 'broughtBy' from jsonb_array_elements(r.inputs) as input
+         union select input ->> 'textFrom' from jsonb_array_elements(r.inputs) as input
+         union select made.run_id from jsonb_array_elements(r.inputs) as input join runs_artifacts made on made.file_id = input ->> 'fileId' where not input ?| array['document', 'project']
+       ) as came where r.account_id = $1 and r.id = any($2) and came.behind is not null`,
+      [accountId, turns],
+    )
+    return [...rows, ...await rules.brings?.wordsIn(tx, accountId, turns) ?? []]
+  }
+
   async function withBehind(accountId: AccountId, runIds: readonly string[], tx: Queryable): Promise<Behind[]> {
     const rows: Behind[] = []
     const asked = new Set<string>()
@@ -2578,8 +2592,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       for (const id of next) asked.add(id)
       const held = new Set(rows.map(({ id }) => id))
       const more = (await givenIn(accountId, next, tx)).filter(({ id }) => !held.has(id))
-      const brought = Map.groupBy(await rules.brings?.broughtTo(tx, accountId, more.map(({ id }) => id)) ?? [], ({ toldIn }) => toldIn)
-      const found = more.map(row => ({ ...row, behind: [...row.read_runs, ...row.quoted, ...(brought.get(row.id) ?? []).map(({ run }) => run)] }))
+      const texts = Map.groupBy(await textsFrom(accountId, more.map(({ id }) => id), tx), ({ run }) => run)
+      const found = more.map(row => ({ ...row, behind: (texts.get(row.id) ?? []).map(({ behind }) => behind) }))
       rows.push(...found)
       next = [...new Set(found.flatMap(row => row.behind))].filter(id => !asked.has(id))
     }
@@ -4871,7 +4885,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function broughtClosed(tx: Tx, row: WaitingRow): Promise<string[]> {
     if (!row.given || !rules.brings || !(await accounts.isShared(tx, row.account_id))) return []
-    const carried = (await rules.brings.broughtTo(tx, row.account_id, [row.id])).map(({ run }) => run)
+    const carried = await rules.brings.broughtTo(tx, row.account_id, row.session_id, row.id)
     const closed = await closedFor({ workspace: row.account_id, person: row.started_by }, carried, { tx })
     if (!closed.size) return []
     const quote = row.quote ?? []
@@ -4986,7 +5000,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     let without = row.without
     const removed = new Set<string>()
     const readGone = (await readDeleted(account, active, tx)).length > 0
-    const brought = (readGone && await rules.brings?.broughtTo(tx, account, [row.id]) || []).map(({ run }) => run)
+    const brought = readGone && await rules.brings?.broughtTo(tx, account, row.session_id, row.id) || []
     const goneRuns = brought.length ? [...await closedRuns(account, brought, { asked: row.document_id, tx })] : []
     if (changed || readGone) {
       const current = refs.filter(ref => ref.run === row.id)
