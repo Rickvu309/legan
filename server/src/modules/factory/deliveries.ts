@@ -120,10 +120,10 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     if (ready.redacted && !ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(409, 'not_accepted_redacted', `Attempt ${ready.attempt.n} holds what looks like a key, and the review doesn’t say so. Delivering it would publish the key. Review the attempt again first.`)
     const order = await orders.lock(tx, accountId, ready.attempt.order)
     const attempt = await attempts.content(accountId, attemptId, tx)
-    if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
-    if (order.stage === 'closed') throw new HttpError(409, 'pull_request_closed', `The pull request of ${order.key} was closed without a merge. Open it again on GitHub and check GitHub here, or build again.`)
+    if (!attempt || order.acceptedAttempt !== attemptId) throw notAccepted(ready.attempt.n)
+    if (order.stage === 'closed' && !order.key) throw new HttpError(409, 'pull_request_closed', `The pull request of ${order.key} was closed without a merge. Open it again on GitHub and check GitHub here, or build again.`)
     const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
-    if (last && last.attempt === attemptId && last.state !== 'failed') return last
+    if (last && last.attempt === attemptId && last.state !== 'failed' && !last.id) return last
     if (order.stage !== 'accepted' && order.stage !== 'delivery_failed') throw new HttpError(409, 'not_deliverable', order.stage === 'canceled' ? `${order.key} is canceled. Reopen it first.` : `${order.key} isn’t ready to deliver.`)
     const now = clock.now()
     const delivery: WorkDelivery = {
