@@ -87,7 +87,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       async part(tx, n, given) {
         const { records } = check({ records: given, facts: {} })
         const { rowCount } = await tx.query(
-          'update mcp_actions set parts = jsonb_set(parts, array[$4::text], $5::jsonb) where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
+          'update mcp_actions set parts = jsonb_set(parts, array[$4::text], $5::jsonb) where grant_id = $1 and request_id = $2 and $3::integer > 0 and done_at is null',
           [grant, requestId, attempt, String(n - 1), JSON.stringify(records)],
         )
         if (!rowCount) throw new ToolRefused(RUNNING)
@@ -127,7 +127,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       `update mcp_actions a set held_until = clock_timestamp() + ${HELD} from (
          select k.grant_id, k.request_id from mcp_actions k
          join unnest($1::text[], $2::text[], $3::integer[]) h(grant_id, request_id, attempt) using (grant_id, request_id, attempt)
-         where k.held_until is not null and k.started_at > clock_timestamp() - ${LONGEST} for no key update of k skip locked
+         where k.attempt = 1 and k.held_until is not null and k.started_at > clock_timestamp() - ${LONGEST} for no key update of k skip locked
        ) held where a.grant_id = held.grant_id and a.request_id = held.request_id`,
       [holds.map(hold => hold.grant), holds.map(hold => hold.requestId), holds.map(hold => hold.attempt)],
     )
