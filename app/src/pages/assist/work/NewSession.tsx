@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { AgentId } from '../../../../../shared/index.ts'
-import { Button, Composer, Icon, IconButton, Inline, LeganLogo, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
+import { Button, Composer, Icon, IconButton, Inline, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
 import { hrefTo, navigate, useRoute } from '../../../lib/router.ts'
 import { officeHome } from '../officeHome.ts'
 import { holdComposer } from './newChat.ts'
@@ -434,12 +434,9 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
       <Button kind="ghost" size="sm" icon="agent" onClick={() => actions.askLegan?.()}>Agent</Button>
       <IconButton ref={historyMenu.ref} icon="clock" label="History" aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle} />
       {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} label="History" items={chatItems} />}
-    </>} bodyClassName="as-hero" bodyRef={zone}>
-      <div className="as-hero-col" ref={wrap} data-drop={dropping || undefined}>
-        <header className="as-greeting">
-          <LeganLogo size={48} />
-          <h1>Welcome to Legan</h1>
-        </header>
+    </>} bodyClassName="office-body" bodyRef={zone}>
+      <div className="office-col" ref={wrap} data-drop={dropping || undefined}>
+        <h1 className="office-title">Welcome to Legan</h1>
         <Composer className="as-hero-composer" label="Message Legan" inputRef={field} assist={mention} rows={1} value={text} onChange={setText} onSubmit={send}
           attachments={attachments} submitReason={reason?.text}
           placeholder="What would you like to work on or ask about?"
@@ -453,17 +450,20 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
           footerRight={tools} />
         {!welcomeComputer && <div className="office-acts"><Button kind="secondary" size="sm" icon="computer" onClick={addComputer}>Set up a computer</Button></div>}
         {!text && showExamples && (
-          <section className="as-shelf" aria-labelledby="office-examples-heading">
+          <section className="office-examples" aria-labelledby="office-examples-heading">
             <div className="office-examples-head">
-              <h2 id="office-examples-heading" className="as-shelf-title">Get started with some examples</h2>
+              <h2 id="office-examples-heading">Get started with some examples</h2>
               <IconButton icon="close" label="Dismiss examples" size="sm" onClick={() => setShowExamples(false)} />
             </div>
-            {OFFICE_CARDS.map(card => (
-              <Button key={card.title} kind="ghost" className="as-shelf-row" onClick={() => start(card.prompt)}>
-                <span className="as-shelf-icon"><Icon name={card.icon} /></span>
-                <span className="as-shelf-name">{card.title}</span>
-              </Button>
-            ))}
+            <div className="office-cards">
+              {OFFICE_CARDS.map(card => (
+                <Button key={card.title} kind="ghost" className="office-card" onClick={() => start(card.prompt)}>
+                  <Icon name={card.icon} />
+                  <span className="office-card-title">{card.title}</span>
+                  <span className="office-card-text">{card.text}</span>
+                </Button>
+              ))}
+            </div>
           </section>
         )}
         {outside && <Inline wrap padding={2}>
