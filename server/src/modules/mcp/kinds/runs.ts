@@ -39,7 +39,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
       const found = chats.flatMap(({ sessionId, titleFrom, title: named, titleOutside, inTitle, runs: here }) => {
         const isTitled = !!titleFrom && open.has(titleFrom)
         const run = here.findLast(({ runId, inText }) => open.has(runId) && new Set([...(isTitled ? inTitle : []), ...(held.has(sessionId) && runId !== asked.words.trim() ? [] : inText)]).size === words)
-        return run ? [{ ...run, sessionId, title: isTitled ? named : null, titleOutside }] : []
+        return run ? [{ ...run, sessionId, title: named, titleOutside }] : []
       })
       const projects = await openProjects(tx, scope)
       const places = await placesOf(tx, actor, found)
@@ -71,7 +71,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
         ]
         const links = (await scope.keep(about, ({ named }) => named)).map(({ name, id: linked }): [string, Fact] => [name, { id: linked }])
         const isHeld = (await heldIn(tx, call.actor, [run.sessionId])).has(run.sessionId)
-        return { run, links, title: (isTitled && chat.title) || null, titleOutside: !!chat?.titleOutside, text: chat?.hit?.answer ?? null, isHeld }
+        return { run, links, title: chat?.title || null, titleOutside: !!chat?.titleOutside, text: chat?.hit?.answer ?? null, isHeld }
       })
       if (found === 'closed') return { rev: null, outside: false, text: `${asked}: ${ONLY_NAMED}`, data: { refused: ONLY_NAMED } }
       if (!found) return null

@@ -75,7 +75,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       const asked = parsed(inputOf(tool), args)
       const { served, ...answer } = await tool.use(asked, callFor(asked))
       const made = sentOf(answer)
-      if (made.isWhole) await served?.()
+      await served?.()
       return made.sent
     }
     const { request_id, ...asked } = parsed(writeInput(tool), args)
