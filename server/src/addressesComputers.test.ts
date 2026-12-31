@@ -46,6 +46,7 @@ const WAYS = [
   way('GET /api/machines/targets', () => ({ path: `/machines/targets?repository=${encodeURIComponent(REPO)}` })),
   way('GET /api/machines/left', () => ({ path: '/machines/left' })),
   way('GET /api/machines/:id/addresses', at => ({ path: `/machines/${at('desk')}/addresses` })),
+  way('GET /api/machines/:id/on-times', at => ({ path: `/machines/${at('desk')}/on-times` })),
   way('GET /api/machines/:id/others', at => ({ path: `/machines/${at('desk')}/others` })),
   way('GET /api/machines/:id/hub/usage', at => ({ path: `/machines/${at('attic')}/hub/usage?from=2026-12-14` })),
   way('GET /api/machines/:id/hub/hours', at => ({ path: `/machines/${at('attic')}/hub/hours?zone=UTC` })),

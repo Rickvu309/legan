@@ -12,9 +12,13 @@ type Paired = { token: string; machineId: MachineId }
 const TOTAL = { caller: 'by-hand-1', account: 'acc-1', model: 'claude-opus-5-6', kind: null, fresh: 1, cached: 1, written: 1, output: 2, requests: 1, notCounted: 0 }
 
 const ROUTES: Array<[string, string, object?]> = [
+  ['GET', '/on-times'],
   ['GET', '/hub/hours?zone=UTC'],
 ]
-const TABLES = [['machines_hub_hours', 'hub_id']] as const
+const TABLES = [
+  ['machines_hub_hours', 'hub_id'],
+  ['machines_on_times', 'machine_id'],
+] as const
 
 test('a hub lives in a person’s own workspace: for a computer in a joined one Legan keeps nothing of it and answers nobody', async t => {
   const started = t.mock.method(machines, 'start')
