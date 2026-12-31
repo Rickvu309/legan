@@ -33,9 +33,10 @@ test('I1 the index: time to build, a write at the same time, size, and the plan 
   }
   await look('without', 'workOrders')
   const sql = await readFile(new URL('./migrations/010_factory_changes.sql', import.meta.url), 'utf8')
-  let [slowest, writes, isBuilt] = [0, 0, false]
+  let [slowest, writes] = [0, 0]
+  const built = new AbortController()
   const writing = async (from: number) => {
-    for (let n = 0; !isBuilt; n++) {
+    for (let n = 0; !built.signal.aborted; n++) {
       const start = performance.now()
       await db.query("insert into workspace_changes (account_id, collection, id, op, rev, data, origin, mutation_id, created_at) values ($1, 'workOrders', 'r1', 'put', 9, '{}', 'browser', $2, now())", [account, `while-${from}-${n}`])
       slowest = Math.max(slowest, performance.now() - start)
@@ -50,7 +51,7 @@ test('I1 the index: time to build, a write at the same time, size, and the plan 
   })
   told.push(`build ${Math.round(performance.now() - start)} ms`)
   await new Promise(done => setTimeout(done, 200))
-  isBuilt = true
+  built.abort()
   await Promise.all(writers)
   told.push(`writes meanwhile ${writes}, slowest ${Math.round(slowest)} ms`)
   await look('before analyze', 'workOrders')
