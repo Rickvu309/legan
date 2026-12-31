@@ -1920,7 +1920,7 @@ const request = 'Summarize the attached file.'
 const outsideLabel = () => `Choose ${anyAgent('outsideText')}`
 const fileStarts: unknown[] = []
 let answerSwitch: (() => void) | null = null
-const fileWork = (ready: boolean, method = 'claude.ai', switching = false) => page('/work', {
+const fileWork = (ready: boolean, method = 'claude.ai', switching = false, path = '/work') => page(path, {
   setup: () => {
     const computers = switching ? [THREE_AGENTS, { ...UBUNTU, agents: THREE_AGENTS.agents }] : [THREE_AGENTS]
     update(s => ({
@@ -1966,6 +1966,18 @@ export const NewOutsideWorkPaid: Story = {
     const cost = canvas.getByText('Charged per use.')
     await expect(cost).toBeVisible()
     await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key. Charged per use.`)
+  },
+}
+
+export const WelcomePickedAccountCosts: Story = {
+  ...fileWork(true, 'api_key', false, '/work?home=office'),
+  name: 'The welcome screen still says what an account costs after a person chose it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull())
+    await waitFor(() => expect(canvas.getByText('Charged per use.')).toBeVisible())
+    await expect(fileStarts).toEqual([])
   },
 }
 

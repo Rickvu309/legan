@@ -6,6 +6,7 @@ import type { AppState } from '../../lib/store.ts'
 import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { scriptRuns } from './replies.ts'
 import { addCongVan } from '../workspace/documents/storySetups.ts'
 import { scriptWillRun, type Resolve } from './workTarget.ts'
 
@@ -118,6 +119,26 @@ export const AccountHubStandsIn: Story = {
     await waitFor(() => expect(menu.getByText('Claude Code')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('menu', { name: 'Model' })).toBeNull())
+  },
+}
+
+export const WelcomeAccountCosts: Story = {
+  ...page('/work?home=office', {
+    setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubs: [PAID], computer: { ...getState().computer!, agent: 'claude', machine: LAPTOP.id }, workDraft: { project: 'q1-launch' } }),
+    beforeEach: () => {
+      const never = () => new Promise<never>(() => {})
+      scriptRuns({ start: never, stop: never, answer: never, rerun: never })
+      return () => scriptRuns(null)
+    },
+  }),
+  decorators: ruled(() => stoodIn({ kind: 'chat', pick: { agent: 'claude', machine: LAPTOP.id } })),
+  name: 'Account before sending, the welcome screen says which computer, project and account new work uses, and what it costs',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText(WHY_HUB)).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Computer: Laptop' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Project: (?!none)/ })).toBeVisible()
+    await expect(c.queryByRole('button', { name: 'Set up a computer' })).toBeNull()
   },
 }
 
