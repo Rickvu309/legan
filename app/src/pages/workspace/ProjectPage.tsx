@@ -4,6 +4,7 @@ import { copyWithToast, toast, Avatar, AvatarStack, Button, Crumbs, EmptyState, 
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { getState, uid, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
@@ -229,6 +230,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const updates = useStore(s => s.updates)
   const initiatives = useStore(s => s.initiatives)
   const labels = useStore(s => s.labels)
+  const sharing = useStore(s => available('sharing', s))
   const meId = useStore(s => s.session.me)
   const agentOpen = useStore(s => !!s.agentPanel)
   const factory = useStore(factoryOn)
@@ -245,6 +247,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const [keyPick, setKeyPick] = useState<'labels' | null>(null)
   const plusRef = useRef<HTMLSpanElement>(null)
   const issueList = useProjectIssues(p, { active: tab === 'issues' })
+  const follows = useStore(s => available('following') && may('subscriptions', 'change', s))
   const who = people.find(x => x.id === meId)?.first || 'Someone'
   const latest = updates.find(u => u.kind === 'project' && u.target === p.id)
   const lead = people.find(x => x.id === p.lead)
@@ -289,7 +292,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const actionsRight = (
     <>
       <IconButton icon="link" label="Copy project link" onClick={() => copyWithToast(link, 'Link copied')} />
-      {available('members') && <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => toggleSubscribed(p)} />}
+      {follows && <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => toggleSubscribed(p)} />}
     </>
   )
   const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: 'issues', label: 'Issues' }, ...(factory ? [{ id: 'factory', label: 'Factory' }] : [])]
@@ -317,7 +320,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
 
   const plusItems = [
     ...(!p.start ? [{ id: 'start', label: 'Start date', icon: 'calendar', onSelect: () => setDatePick('start') }] : []),
-    ...(!ini ? [{ id: 'ini', label: 'Initiative', icon: 'initiatives', submenu: pick.initiatives, submenuWidth: 220 }] : []),
+    ...(!ini && pick.initiatives.length ? [{ id: 'ini', label: 'Initiative', icon: 'initiatives', submenu: pick.initiatives, submenuWidth: 220 }] : []),
     ...(!plabels.length ? [{ id: 'labels', label: 'Labels', icon: 'tag', submenu: pick.labels, submenuWidth: 220, submenuSearch: pick.labels.length > 6 }] : []),
   ]
   const chips = (
@@ -329,13 +332,14 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       <PillTip name={lead?.name}>{ref => <PickButton className={'ws-pill' + (lead ? '' : ' noval')} items={pick.lead} {...leadMenu} label="Lead">
         {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}<span ref={ref} className="ws-pill-text">{lead?.name || 'Lead'}</span>
       </PickButton>}</PillTip>
-      {available('members') && <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
+      {sharing && <PickButton className={'ws-pill' + (members.length ? '' : ' noval')} items={pick.members} {...membersMenu} label="Members">
         {members.length ? <span aria-hidden="true" style={{ display: 'contents' }}><AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={14} /></span> : <Icon name="members" />}<span className="ws-pill-text">{membersLabel || 'Members'}</span>
       </PickButton>}
       {p.start && <DateButton className="ws-pill" value={p.start} onChange={v => setDate('start', v)} label="Start date"><Icon name="calendar" />{p.start}</DateButton>}
       <DateButton className={'ws-pill' + (p.target ? '' : ' noval')} value={p.target} onChange={v => setDate('target', v)} label="Target date"><Icon name="calendar" />{p.target || 'Target date'}</DateButton>
       <PillTip name={team?.name}>{ref => <PickButton className="ws-pill" items={pick.teams} {...teamsMenu} label="Team"><Icon name={teamIcon(team) || 'teamClient'} /><span ref={ref} className="ws-pill-text">{team?.name || 'Team'}</span></PickButton>}</PillTip>
-      {ini && <PillTip name={ini.name}>{ref => <PickButton className="ws-pill" items={pick.initiatives} width={240} label="Initiative"><Icon name="initiative14" /><span ref={ref} className="ws-pill-text">{ini.name}</span></PickButton>}</PillTip>}
+      {ini && !pick.initiatives.length && <PillTip name={ini.name}>{ref => <span className="ws-pill"><Icon name="initiative14" /><span ref={ref} className="ws-pill-text">{ini.name}</span></span>}</PillTip>}
+      {ini && pick.initiatives.length > 0 && <PillTip name={ini.name}>{ref => <PickButton className="ws-pill" items={pick.initiatives} width={240} label="Initiative"><Icon name="initiative14" /><span ref={ref} className="ws-pill-text">{ini.name}</span></PickButton>}</PillTip>}
       {plabels.length > 0 && (
         <PillTip name={plabels.map(l => l.name).join(', ')}>{ref => <PickButton className="ws-pill" items={pick.labels} {...labelsMenu} label="Labels">
           <span className="ws-pill-dots">{plabels.slice(0, 3).map(l => <i key={l.id} className="ws-ldot" style={{ background: l.color }} />)}</span>
@@ -355,7 +359,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
           <PropRow label="Status" icon={statusIcon(16)} items={pick.status} {...STATUS_MENU}>{st.label}</PropRow>
           <PropRow label="Priority" icon={PRIORITY_ICON[p.priority] || 'priorityNone'} items={pick.priority} {...PRIORITY_MENU} empty="No priority">{p.priority && p.priority !== 'none' ? PRIORITY_LABEL[p.priority] : null}</PropRow>
           <PropRow label="Lead" icon={lead ? <Avatar person={lead} size={16} /> : 'wsLead'} items={pick.lead} {...leadMenu} empty="Add lead">{lead?.name}</PropRow>
-          {available('members') && <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={pick.members} {...membersMenu} empty="Add members">{membersLabel}</PropRow>}
+          {sharing && <PropRow label="Members" icon={members.length ? <AvatarStack ids={members.slice(0, 3).map(m => m.id)} size={16} /> : 'members'} items={pick.members} {...membersMenu} empty="Add members">{membersLabel}</PropRow>}
           <div className="ws-prow">
             <span className="ws-pk">Dates</span>
             <div className="ws-pv ws-pdates">
@@ -365,7 +369,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
             </div>
           </div>
           <PropRow label="Teams" icon={teamIcon(team) || 'teamClient'} items={pick.teams} {...teamsMenu} empty="Add team">{team?.name}</PropRow>
-          <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} empty="Add initiative">{ini?.name}</PropRow>
+          {(ini || pick.initiatives.length > 0) && <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} empty="Add initiative">{ini?.name}</PropRow>}
           <PropRow label="Labels" icon="tag" items={pick.labels} {...labelsMenu} empty="Add label" tip={plabels.map(l => l.name).join(', ')}>
             {plabels.length ? plabels.map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>) : null}
           </PropRow>

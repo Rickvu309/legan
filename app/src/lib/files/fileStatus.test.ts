@@ -103,6 +103,13 @@ test('a file row without a size shows only what else is known, never NaN', () =>
   assert.equal(fileSubtitle(row({ name: 'brief.docx', size: 48213 }), { used: true }), '47 KB, used by Legan')
 })
 
+test('a file closed to its reader says so, tells no size, and is never marked used by Legan', () => {
+  assert.deepEqual(fileNote({ kind: 'docx', closed: true }), { tone: 'pending', text: 'You can’t open this file' })
+  assert.equal(fileSubtitle(row({ name: 'plan.docx', closed: true }), { used: true }), 'You can’t open this file')
+  assert.equal(fileSubtitle(row({ name: 'plan.docx', size, text: 'failed', closed: true }), { used: true }), 'You can’t open this file')
+  assert.equal(fileSubtitle(row({ name: 'plan.docx', size, closed: undefined }), { used: true }), '20 KB, used by Legan')
+})
+
 test('only a missing file loses Download and says it does not exist', () => {
   assert.deepEqual(previewResult({ status: 'error', errorStatus: 404 }), { lines: [], note: 'This file does not exist.', download: false })
   for (const errorStatus of [0, 403, 500, undefined]) {

@@ -336,7 +336,7 @@ test('work that fails changes nothing, and trying it again gives the document as
   const { run, spec } = await s.start()
   await s.end(spec, { type: 'failed', error: 'It broke.' })
   assert.deepEqual([await s.versions('doc-rules'), await s.told()], [[], []])
-  await s.runs.rerun(s.accountId, run.id)
+  await s.runs.rerun(s.accountId, run.id, { startedBy: s.accountId })
   const again = await s.claim()
   await s.finish(again, { [RULES]: nine(await s.read(again, RULES)) })
   assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at nine.')
@@ -356,7 +356,7 @@ for (const change of ['deleted', 'closed'] as const) test(`a project document ${
   await s.write('issues', 'OTHER', 'put', { title: 'Notes', importedPrivate: true, project: 'p-1' })
   await s.write('documents', 'doc-hours', 'put', { title: 'Holiday hours', issue: 'OTHER', body: body('Open on Sunday.') })
   const sources = ['doc-rules', 'doc-hours']
-  const run = await s.runs.start(s.accountId, { sessionId: 'ses-1', message: 'Revise', issueId: 'OPEN', sources, chosen: sources })
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', message: 'Revise', issueId: 'OPEN', sources, chosen: sources })
   const paths = async () => (await s.platform.db.query<{ document_id: string; path: string | null; base_rev: string; base_sha256: string }>('select document_id, path, base_rev, base_sha256 from documents_given where run_id = $1 order by document_id', [run.id])).rows
   const [hours, rules] = await paths()
   assert.ok(hours?.path && rules?.path)
@@ -382,7 +382,7 @@ for (const change of ['deleted', 'closed'] as const) test(`a project document ${
 for (const change of ['deleted', 'closed'] as const) test(`work ends when the document selected by its issue is ${change} while it waits`, async t => {
   const s = await setup(t)
   await s.write('issues', 'OPEN', 'put', { title: 'Plan', document: 'doc-rules' })
-  const run = await s.runs.start(s.accountId, { sessionId: 'ses-1', issueId: 'OPEN', message: 'Revise' })
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', issueId: 'OPEN', message: 'Revise' })
   assert.ok(run.inputs.some(input => input.path === 'report.md'))
   if (change === 'deleted') await s.write('documents', 'doc-rules', 'delete')
   else {
@@ -396,7 +396,7 @@ for (const change of ['deleted', 'closed'] as const) test(`work ends when the do
 test('a newer revision of waiting work keeps the prompt and the path of its document together', async t => {
   const s = await setup(t)
   await s.write('issues', 'OPEN', 'put', { title: 'Plan' })
-  const run = await s.runs.start(s.accountId, { sessionId: 'ses-1', issueId: 'OPEN', message: 'Revise', sources: ['doc-rules'], chosen: ['doc-rules'] })
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', issueId: 'OPEN', message: 'Revise', sources: ['doc-rules'], chosen: ['doc-rules'] })
   const path = async () => (await s.platform.db.query<{ path: string }>('select path from documents_given where run_id = $1', [run.id])).rows[0]?.path
   assert.equal(await path(), RULES)
   await s.write('documents', 'doc-rules', 'delete')

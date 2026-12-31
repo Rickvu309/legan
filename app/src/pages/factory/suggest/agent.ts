@@ -6,6 +6,7 @@ import { blueprintState } from '../blueprints/state.ts'
 import { KINDS, recordPath, type RecordKind } from '../kit/kinds.ts'
 import { recordSaved } from '../kit/useEdits.ts'
 import { MODULES } from '../frame/modules.ts'
+import { offered } from '../frame/offered.ts'
 import { agentPath, modulePath, type ModuleId } from '../frame/paths.ts'
 import { ICON } from './recordIcon.ts'
 import { SuggestionBox } from './SuggestionBox.tsx'
@@ -72,7 +73,7 @@ const place: FactoryAgent['place'] = (path, state) => {
     const starts = 'approved' in found ? blueprintStarts(found, state) : kind === 'requirement' ? requirementStarts(found as Requirement) : kind === 'workOrder' ? [{ icon: 'checkCircle', label: 'Is it ready to build?', prompt: 'Is this work order ready to build? Name what is missing or too vague.' }] : []
     return { project: project.id, record: found.id, title: found.title.trim() || found.key, icon: ICON[kind], to: recordPath(kind, found.key), chat, starts, chats: agentPath(project.id) }
   }
-  const at = MODULES.find(one => one.id === module)
+  const at = offered(MODULES, state).find(one => one.id === module)
   const listed = at && at.id !== 'home' ? at : null
   return { project: project.id, record: null, title: listed ? `${listed.label} in ${project.name}` : project.name, icon: listed?.icon ?? 'project', to: modulePath(project.id, listed?.id), chat, starts: (listed && LIST_STARTS[listed.id]) ?? HOME_STARTS, chats: agentPath(project.id) }
 }

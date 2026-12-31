@@ -5,6 +5,7 @@ import { confirmDialog, copyWithToast, HealthBadge, Avatar, Button, Crumbs, Empt
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
 import { navigate } from '../../lib/router.ts'
 import { patch, update, useStore } from '../../lib/store.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { useWait } from '../../shell/wait/useWait.tsx'
@@ -89,6 +90,8 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
   const owner = people.find(p => p.id === ini.owner)
   const meId = useStore(s => s.session.me)
   const agentOpen = useStore(s => !!s.agentPanel)
+  const edits = useStore(s => may('initiatives', 'change', s))
+  const follows = useStore(s => available('following') && may('subscriptions', 'change', s))
   const [side, setSide] = useState<string | null>(null)
   const [descOpen, setDescOpen] = useState(true)
   const shown = agentOpen ? null : side
@@ -104,14 +107,14 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
   })
   const remove = () => {
     removeActivityDrafts('initiative', ini.id)
-    update(s => ({ initiatives: s.initiatives.filter(i => i.id !== ini.id), projects: s.projects.map(p => (p.initiative === ini.id ? { ...p, initiative: null } : p)), updates: s.updates.filter(u => !(u.kind === 'initiative' && u.target === ini.id)) }))
+    update(s => ({ initiatives: s.initiatives.filter(i => i.id !== ini.id), projects: s.projects.map(p => (p.initiative === ini.id ? { ...p, initiative: null } : p)), ...(!besideOthers(s) && { updates: s.updates.filter(u => !(u.kind === 'initiative' && u.target === ini.id)) }) }))
     toast('Initiative deleted')
     navigate('/initiatives')
   }
   const favorite = () => { set({ starred: !ini.starred }); toast(ini.starred ? 'Removed from favorites' : 'Added to favorites') }
   const toggleSub = () => { set({ unsubscribed: !ini.unsubscribed }); toast(ini.unsubscribed ? 'Subscribed to initiative' : 'Unsubscribed from initiative') }
   useHotkey('escape', () => navigate('/initiatives'))
-  useHotkey('alt+f', favorite)
+  useHotkey('alt+f', favorite, { enabled: edits })
   const link = pageLink()
   const newProject = () => actions.newProject?.({ initiative: ini.id })
 
@@ -130,19 +133,18 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
       { label: <span className="ws-crumb"><Icon name="initiative14" size={16} style={{ color: projectColor(ini) }} /><span className="ws-crumb-name">{ini.name}</span></span> },
     ]} after={
       <span className="ws-crumb-acts">
-        <IconButton icon="star" label={ini.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!ini.starred} onClick={favorite} />
+        {edits && <IconButton icon="star" label={ini.starred ? 'Remove from favorites' : 'Add to favorites'} pressed={!!ini.starred} onClick={favorite} />}
         <MoreButton label="Initiative actions" items={[
           { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
             { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
             { id: 'name', label: 'Copy name', icon: 'copy', onSelect: () => copyWithToast(ini.name, 'Name copied') },
           ] },
           { separator: true },
-          { id: 'fav', label: ini.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: favorite },
-          ...(available('members') ? [{ id: 'sub', label: ini.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: toggleSub }] : []),
-          { separator: true },
+          ...(!edits ? [] : [{ id: 'fav', label: ini.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: favorite },
+          ...(follows ? [{ id: 'sub', label: ini.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: toggleSub }] : []),
+          { separator: true }]),
           { id: 'activity', label: 'Show updates and activity', icon: 'insights', onSelect: () => go('updates') },
-          { separator: true },
-          { id: 'del', label: 'Delete', icon: 'trash', onSelect: del },
+          ...(edits ? [{ separator: true }, { id: 'del', label: 'Delete', icon: 'trash', onSelect: del }] : []),
         ]} />
       </span>
     } />
@@ -150,7 +152,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
   const actionsRight = (
     <>
       <IconButton icon="link" label="Copy initiative link" onClick={() => copyWithToast(link, 'Link copied')} />
-      {available('members') && <IconButton icon="bell" label={ini.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={toggleSub} />}
+      {edits && follows && <IconButton icon="bell" label={ini.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={toggleSub} />}
     </>
   )
   const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'projects', label: 'Projects' }, { id: 'updates', label: 'Updates' }]
@@ -158,14 +160,21 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
     <>
       <Tabs tabs={tabs} value={tab} onChange={t => go(t)} />
       <div className="panel-tool-group">
-        {tab === 'projects' && <IconButton icon="plus" kind="secondary" label="New project" onClick={newProject} />}
+        {edits && tab === 'projects' && <IconButton icon="plus" kind="secondary" label="New project" onClick={newProject} />}
         <IconButton icon="details" kind="secondary" label={shown ? 'Close initiative details' : 'Open initiative details'} pressed={!!shown} onClick={toggleSide} />
         <AgentButton className="ws-agent" context={{ type: 'initiative', id: ini.id }} />
       </div>
     </>
   )
 
-  const chips = (
+  const chips = !edits ? (
+    <div className="ws-pills">
+      <span className="ws-pill"><Icon name={st.icon} className="ws-istatus" />{st.label}</span>
+      {ini.health && <span className="ws-pill"><HealthBadge health={healthId(ini.health)} /></span>}
+      {owner && <span className="ws-pill"><Avatar person={owner} size={14} />{owner.name}</span>}
+      {ini.target && <span className="ws-pill"><Icon name="calendar" />{ini.target}</span>}
+    </div>
+  ) : (
     <div className="ws-pills">
       <PickButton className="ws-pill" items={pick.status} {...statusMenu} label="Status"><Icon name={st.icon} className="ws-istatus" />{st.label}</PickButton>
       <PickButton className={'ws-pill' + (ini.health ? '' : ' noval')} items={pick.health} width={180} label="Health"><HealthBadge health={healthId(ini.health)} /></PickButton>
@@ -177,15 +186,15 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
     <aside className="ws-insp" aria-label="Initiative details">
       <InspectorCard title="Properties">
         <PropertyList className="ws-plist">
-          <PropRow label="Status" icon={<Icon name={st.icon} className="ws-istatus" />} items={pick.status} {...statusMenu}>{st.label}</PropRow>
-          <PropRow label="Health" icon={<HealthBadge health={healthId(ini.health)} showLabel={false} />} items={pick.health} width={180}>{ini.health}</PropRow>
-          <PropRow label="Owner" icon={owner ? <Avatar person={owner} size={16} /> : 'wsLead'} items={pick.owner} {...ownerMenu} empty="Add owner">{owner?.name}</PropRow>
-          <div className="ws-prow">
+          <PropRow label="Status" icon={<Icon name={st.icon} className="ws-istatus" />} items={edits ? pick.status : undefined} {...statusMenu}>{st.label}</PropRow>
+          <PropRow label="Health" icon={<HealthBadge health={healthId(ini.health)} showLabel={false} />} items={edits ? pick.health : undefined} width={180}>{ini.health}</PropRow>
+          {(edits || owner) && <PropRow label="Owner" icon={owner ? <Avatar person={owner} size={16} /> : 'wsLead'} items={edits ? pick.owner : undefined} {...ownerMenu} empty="Add owner">{owner?.name}</PropRow>}
+          {edits ? <div className="ws-prow">
             <span className="ws-pk">Target</span>
             <div className="ws-pv ws-pdates">
               <DateButton className="ws-pdate" value={ini.target} onChange={setTarget} label="Target date"><Icon name="calendar" /><span className={ini.target ? '' : 'wx-ph'}>{ini.target || 'Target'}</span></DateButton>
             </div>
-          </div>
+          </div> : <PropRow label="Target" icon="calendar" empty="No date">{ini.target}</PropRow>}
         </PropertyList>
       </InspectorCard>
       <InspectorCard title="Progress"><ProgressCard c={counts} label="Initiative progress" /></InspectorCard>
@@ -193,7 +202,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
     </aside>
   )
   const projectsSection = ps.length ? <ProjectTable projects={ps} /> : (
-    <p className="ws-section-note">No projects yet. <button type="button" className="ws-learn" onClick={newProject}>Create a project</button></p>
+    <p className="ws-section-note">No projects yet.{edits && <> <button type="button" className="ws-learn" onClick={newProject}>Create a project</button></>}</p>
   )
 
   const content = tab === 'updates' ? <UpdatesTab key={ini.id} kind="initiative" target={ini.id} record={ini} compose={compose} />
@@ -201,28 +210,28 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
       <div className="ws-pissues-tab">
         {ps.length ? <ProjectTable projects={ps} /> : (
           <EmptyState illustration="projects" variant="feature" title="No projects in this initiative"
-            action={<Button kind="primary" onClick={newProject}>Create new project</Button>} />
+            {...(edits && { action: <Button kind="primary" onClick={newProject}>Create new project</Button> })} />
         )}
       </div>
     ) : (
       <div className="ws-pmain">
-        <IconTile icon="initiative14" color={projectColor(ini)} colorId={ini.color} label="Choose icon" onColor={color => set({ color })} />
-        <Editable className="ws-ptitle type-title" value={ini.name} label="Name" required placeholder="Initiative name" onChange={v => set({ name: v })} />
-        <Editable className="ws-psub type-reading" value={ini.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
+        <IconTile icon="initiative14" color={projectColor(ini)} colorId={ini.color} label="Choose icon" onColor={edits ? color => set({ color }) : undefined} />
+        <Editable className="ws-ptitle type-title" value={ini.name} label="Name" required placeholder="Initiative name" onChange={edits ? v => set({ name: v }) : undefined} />
+        <Editable className="ws-psub type-reading" value={ini.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={edits ? v => set({ summary: v }) : undefined} />
         {!shown && chips}
         {latest
           ? <div className="ws-pupdate"><LatestCard u={latest} health={false} onOpen={() => go('updates')} /></div>
           : <div className="ws-pupdate ws-firstupd"><button type="button" onClick={() => go('updates', 'update')}><Icon name="edit" />Write first initiative update</button></div>}
-        <section className="ws-psec">
+        {(edits || !!ini.description) && <section className="ws-psec">
           <div className="ws-psec-head">
             <button type="button" className="ws-psec-title" aria-expanded={descOpen} onClick={() => setDescOpen(o => !o)}>Description<Icon name="caretDown" className={descOpen ? '' : 'wx-shut'} /></button>
           </div>
-          {descOpen && <DescriptionEditor record={ini} onChange={changes => set(changes)} />}
-        </section>
+          {descOpen && <DescriptionEditor record={ini} onChange={edits ? changes => set(changes) : undefined} />}
+        </section>}
         <section className="ws-psec ws-iprojects">
           <div className="ws-psec-head">
             <span className="ws-psec-title wx-static">Projects</span>
-            <IconButton icon="plus" size="sm" label="New project" onClick={newProject} />
+            {edits && <IconButton icon="plus" size="sm" label="New project" onClick={newProject} />}
           </div>
           {projectsSection}
         </section>

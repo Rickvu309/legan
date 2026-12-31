@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { HttpError, type AccountId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { oneBefore, ownedBy } from '../machines/testing/install.ts'
+import { membersFor } from '../identity/testing/members.ts'
+import { setStarter } from '../runs/testing/kept.ts'
 import type { RunView } from '../runs/index.ts'
 import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { buildPrompt, MAX_PROMPT_CHARS, promptIfFits, type BuildPrompt } from './prompt.ts'
@@ -218,4 +221,62 @@ test('a teammate who built on their own computer gets their code on their second
   await s.platform.outbox.drain()
   const given = await s.ask(only(await theirs.claim()), theirs)
   assert.equal(given.status, 200, JSON.stringify(given))
+})
+
+async function withSecondPerson() {
+  const s = await rejected()
+  const lan = await s.someone('lan@example.com')
+  const theirs = await s.computer(s.person, 'Theirs', undefined, lan.accountId)
+  const startAs = async (person: AccountId) => {
+    const prepared = await s.parts.starts.prepare(s.person.accountId, s.id)
+    return s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, person, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId } }, prepared))
+  }
+  const share = async () => {
+    assert.equal((await s.call(s.person, 'POST', '/auth/workspace', { name: 'Studio' })).status, 201)
+    const members = membersFor(s.platform.db, s.person.accountId)
+    await members.allowSeveral()
+    await members.join(lan.accountId, 'Member')
+  }
+  const giveToLan = async () => {
+    await setStarter(s.platform.db, s.person.accountId, lan.accountId, { build: true, order: s.id })
+    await ownedBy(s.platform.db, s.desk.machineId, lan.accountId)
+    await ownedBy(s.platform.db, s.laptop.machineId, lan.accountId)
+  }
+  return { ...s, lan, startAs, share, giveToLan }
+}
+
+test('a second person in the workspace can’t start from the build of the first, and hears only that nothing is here', async () => {
+  const s = await withSecondPerson()
+  await s.share()
+  await assert.rejects(s.startAs(s.lan.accountId), error => {
+    assert.ok(error instanceof HttpError)
+    assert.deepEqual([error.status, error.code, error.message], [404, 'not_found', 'Nothing is here.'])
+    return true
+  })
+  assert.equal((await s.platform.db.query('select 1 from factory_attempts where account_id = $1', [s.person.accountId])).rowCount, 1)
+  assert.equal((await s.there('two')).body.attempt.builtOn?.coming, true)
+  assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, HEAD)
+})
+
+for (const where of ['this computer', 'another computer']) test(`a waiting build that goes on from code on ${where} is not handed out once its starter may not see the work order`, async () => {
+  const s = await withSecondPerson()
+  const here = where === 'this computer'
+  await (here ? s.press('two') : s.there('two'))
+  await s.giveToLan()
+  await s.share()
+  assert.deepEqual(await (here ? s.desk : s.laptop).claim(), [])
+  await s.platform.outbox.drain()
+  const { state, reason } = await s.attempt(2)
+  assert.deepEqual([state, reason], ['stopped', 'source_closed'])
+})
+
+test('a build that already runs gets no permission once its starter may not see the work order', async () => {
+  const s = await withSecondPerson()
+  await s.there('two')
+  const spec = only(await s.laptop.claim())
+  await s.giveToLan()
+  assert.equal((await s.ask(spec)).status, 200)
+  await s.share()
+  const refused = await s.ask(spec)
+  assert.deepEqual([refused.status, refused.body.error?.code], [403, 'grant_refused'])
 })

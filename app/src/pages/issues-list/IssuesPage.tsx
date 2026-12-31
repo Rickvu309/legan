@@ -15,7 +15,7 @@ import './icons.ts'
 import './issues-list.css'
 import {
   useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues,
-  lastActivity, activityGroups, filterSentences, type prefsOf,
+  lastActivity, activityGroups, filterSentences, shownTabs, type prefsOf,
 } from './model.ts'
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.ts'
 import { deleteIssues, PROP_MENUS } from '../issue/menus.tsx'
@@ -73,13 +73,13 @@ type IssuesPageProps = {
 
 const EMPTY: never[] = []
 const rowKey = (row: TreeRow) => row.issue.id
-export const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
+export const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('following') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
 const FIRST_ISSUE = 'Create your first issue'
 const EMPTY_COPY: Record<string, string> = {
   assigned: 'Nothing assigned to you',
   created: 'You haven’t created any issues',
-  subscribed: available('members') ? 'No subscribed issues' : 'No followed issues',
+  subscribed: available('following') ? 'No subscribed issues' : 'No followed issues',
   activity: 'No activity yet',
   active: 'No active issues',
   backlog: 'No backlog issues',
@@ -113,7 +113,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), ...savedView?.prefs, ...list?.prefs?.[scope] }), [list, scope, savedView])
   const filters = list?.filters?.[scope] || savedView?.spec || EMPTY
   const view = query.view === 'board' || query.view === 'list' ? query.view : prefs.view
-  const tabIds = (mode === 'my' ? MY_TABS : TEAM_TABS).map(t => t.id)
+  const tabIds = (mode === 'my' ? shownTabs(MY_TABS) : TEAM_TABS).map(t => t.id)
   const requestedTab = savedView ? savedView.tab : query.tab
   const tab = tabIds.includes(requestedTab!) ? requestedTab! : mode === 'my' ? 'assigned' : 'all'
   const activityTab = tab === 'activity'
@@ -355,7 +355,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     else setFocusId(null)
   }, [flatIds, focusId])
 
-  const tabs = savedView ? undefined : mode === 'my' ? MY_TABS : TEAM_TABS
+  const tabs = savedView ? undefined : mode === 'my' ? shownTabs(MY_TABS) : TEAM_TABS
   const count = listed.length
   const teamIsNew = mode === 'team' && !issues.some(i => i.team === teamId)
   const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'

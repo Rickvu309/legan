@@ -1,0 +1,10 @@
+metadata:
+  purpose: Personal invitations and the notice that opens them after sign-in.
+layer: feature
+public: [index.tsx, notice.ts]
+dependencies:
+  - app/src/auth/join
+  - app/src/design-system#runtime
+  - app/src/lib
+  - app/src/lib/remote
+  - app/src/lib/remote#auth

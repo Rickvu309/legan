@@ -4,6 +4,7 @@ import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError, loadConfig, type AccountId } from '../../platform/index.ts'
 import { TEST_SITE_ORIGIN } from '../../platform/testing/index.ts'
 import { testSignIn, type TestSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import type { MutationResult } from '../workspace/index.ts'
 import { agentsStored, asGrok, beatWithGrok, choosing, GROK, grokAccount, grokBench, WITH_GROK } from './testing/grok.ts'
 import { account, AGENTS, MARK } from './testing/router.ts'
@@ -108,6 +109,9 @@ test('from the opening time on, work with Grok Build is refused for an earlier p
   const later = await testSignIn(s.app, s.platform)
   await create(s.person)
   await create(later)
+  const members = membersFor(s.platform.db, earlier.accountId)
+  await members.allowSeveral()
+  await members.join(later.accountId, 'Member')
 
   await assert.rejects(sending(s, s.person.accountId, s.person.accountId), closed, 'an earlier person in a new workspace')
   await assert.rejects(sending(s, earlier.accountId, later.accountId), closed, 'a new person in an earlier workspace')

@@ -122,6 +122,7 @@ export type Adapter<P, A> = {
   followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean
   chats: boolean
+  filesChosenInLegan?: boolean
   repliesByMessage: boolean
   noticeAddress(accountId: AccountId): Promise<A | null>
   chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<A | null>

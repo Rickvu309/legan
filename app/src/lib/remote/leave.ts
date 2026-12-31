@@ -1,4 +1,5 @@
 import { readUpdate } from '../activity/index.ts'
+import { forgetChoicesAndWords, joinedKeys } from './removed.ts'
 import type { AppState } from '../store.ts'
 import type { Client } from './client.ts'
 import type { Saver } from './documents.ts'
@@ -295,6 +296,12 @@ export async function endSession({ ask, hold, onSignedOut, out, failed, alone = 
   return false
 }
 
+export function otherDrafts(storage: DeviceStorage | null, person: string, active: string): Unsaved[] {
+  if (!storage) return []
+  const other = [person, ...joinedKeys(storage, person)].some(key => key !== active && keptOn(storage, key, namedDrafts).some(row => row.items.length))
+  return other ? [{ collection: 'tabs', id: 'other', stuck: true }] : []
+}
+
 export const unreadHere = (storage: DeviceStorage | null, account: string, tabs: readonly string[]): Kept[] => (storage ? keptOn(storage, account, namedDrafts).filter(({ parts, unread }) => unread && !tabs.includes(tabOf(account, parts) ?? '')) : [])
 
 export function forgetDrafts(storage: DeviceStorage | null | undefined, account: string, counted: readonly Kept[] = []) {
@@ -306,6 +313,7 @@ export function forgetDrafts(storage: DeviceStorage | null | undefined, account:
     dropKept(storage, account, namedDrafts, counted)
   } catch {}
   try {
+    forgetChoicesAndWords(storage, account)
     wipeText(storage, account)
   } catch {}
 }
@@ -313,7 +321,10 @@ export function forgetDrafts(storage: DeviceStorage | null | undefined, account:
 export function forgetHere(storage: DeviceStorage | null | undefined, account: string) {
   endDrafts()
   try {
-    if (storage) wipeText(storage, account)
+    if (storage) {
+      forgetChoicesAndWords(storage, account)
+      wipeText(storage, account)
+    }
   } catch {}
 }
 

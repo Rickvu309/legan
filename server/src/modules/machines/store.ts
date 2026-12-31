@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { HttpError, newId, parseId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, parseId, retryLocks, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
 import { presentEntry } from './entries.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
@@ -14,6 +14,7 @@ const CODE_TTL_MS = 10 * 60_000
 const PAIR_FAILURE_LIMIT = 10
 const PAIR_FAILURE_WINDOW_MS = days.pairingFailureMinutes * 60_000
 const AT_ONCE = 2
+const PAIR_ATTEMPTS = 3
 const TOKEN_PREFIX = 'lgn_'
 
 export type Computer = Shown & { id: MachineId; owner: AccountId; missing?: ComputerAgent[] }
@@ -71,6 +72,7 @@ export type Store = {
   setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<{ owner: AccountId; open: boolean } | null>
   hold(tx: Tx, accountId: AccountId, person: AccountId | 'account', ids: readonly string[] | null, hub?: MachineId | null): Promise<Computer[]>
+  drop(tx: Tx, machine: MachineRef, onRevoked: () => void): Promise<void>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
@@ -139,6 +141,8 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
   }
 
   return {
+    drop,
+
     async createPairingCode(accountId: AccountId, owner = accountId): Promise<PairingCode> {
       const now = clock.now()
       const expiresAt = new Date(now.getTime() + CODE_TTL_MS)
@@ -166,7 +170,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       }
       const token = newToken()
       const machineId = newId('mach', now.getTime())
-      const paired = await db.tx(async tx => {
+      const paired = await retryLocks(PAIR_ATTEMPTS, () => db.tx(async tx => {
         const [given, previous] = [sha256(normalizeCode(input.code)), input.previousToken ? sha256(input.previousToken) : null]
         await tx.query(BOTH_ACCOUNTS, [given, previous])
         if (previous) await tx.query(ALL_ENTRIES, [previous])
@@ -207,7 +211,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         if (same) await tx.query('update machines_computers set same_as = $2 where id = $1', [machineId, same])
         await mirror.reconcile(tx, machineId)
         return { sameAccount }
-      })
+      }), () => new HttpError(503, 'pairing_busy', 'Something else changed at the same time. Run the same command again.'))
       if (!paired) {
         await db.query('insert into machines_pair_failures (client, failed_at) values ($1, $2)', [client, now])
         throw new HttpError(400, 'pairing_code_invalid', 'That pairing code is not valid. It may be mistyped, used already, or older than 10 minutes.')
@@ -275,7 +279,10 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
 
     async differs(accountId: AccountId, machineId: MachineId, earlier: string): Promise<boolean> {
       return db.tx(async tx => {
-        const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = $2 and same_as = $3 and revoked_at is null for no key update', [accountId, machineId, earlier])
+        const { rowCount } = await tx.query(`select 1 from machines_computers c
+          where c.account_id = $1 and coalesce(c.owner_id, c.account_id) = $1 and c.id = $2 and c.same_as = $3 and c.revoked_at is null
+          and exists (select 1 from machines_computers e where e.account_id = $1 and coalesce(e.owner_id, e.account_id) = $1 and e.id = $3 and e.revoked_at is null)
+          for no key update`, [accountId, machineId, earlier])
         if (!rowCount) return false
         await holdLater(tx, machineId)
         await settle(tx, machineId, true)
@@ -287,7 +294,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return db.tx(async tx => {
         await tx.query(ONE_ACCOUNT, [accountId])
         const { rows } = await tx.query<{ id: MachineId; name: string; same_as: MachineId | null; last_seen_at: Date | null }>(
-          'select id, name, same_as, last_seen_at from machines_computers where account_id = $1 and revoked_at is null order by id for update',
+          'select id, name, same_as, last_seen_at from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $1 and revoked_at is null order by id for update',
           [accountId],
         )
         const now = rows.find(row => row.id === machineId)

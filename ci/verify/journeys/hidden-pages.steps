@@ -84,6 +84,7 @@ find menuitemradio Agents
 see-no Pending invites
 press Escape
 find-no button ~change role for
+find-no button Invite
 click cell ~@verify-legan.test
 url /person/
 drawn

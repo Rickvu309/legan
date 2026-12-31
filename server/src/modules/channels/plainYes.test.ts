@@ -226,7 +226,7 @@ async function sessions(t: TestContext, owner: string, question: boolean) {
   if (mine) await c.runs.linkDocument(c.accountId, first.sessionId, SHOP)
   let latest = first
   if (owner !== 'colleague alone') {
-    await c.runs.start(c.accountId, { sessionId: mine ? 'other' : first.sessionId, issueId: 'ISS-1', message: 'Check the dates' })
+    await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: mine ? 'other' : first.sessionId, issueId: 'ISS-1', message: 'Check the dates' })
     const [run] = await c.work()
     assert.ok(run)
     latest = run
@@ -286,7 +286,7 @@ for (const read of [false, true]) test(`${read ? 'a colleague’s web result tha
   await c.computer.ask(first, 'Which day?')
   await c.settle()
   c.platform.clock.advance(1000)
-  await c.runs.start(c.accountId, { sessionId: 'dates', issueId: 'ISS-1', message: 'Check the dates' })
+  await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'dates', issueId: 'ISS-1', message: 'Check the dates' })
   const [later] = await c.work()
   assert.ok(later)
   await markRun(c.platform.db, later.id, { startedBy: account() })

@@ -11,6 +11,9 @@ dependencies:
   - app/src/lib/docs
   - app/src/lib/names
   - app/src/lib/places
+  - app/src/lib/remote
+  - app/src/lib/rights
+  - app/src/lib/saved
   - app/src/pages/workspace/kit
   - app/src/shell
   - app/src/shell/wait

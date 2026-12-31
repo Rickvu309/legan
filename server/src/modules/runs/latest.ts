@@ -1,14 +1,17 @@
 import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { QueuedCause, RunView } from './store.ts'
 
-export type SessionLatest = Pick<RunView, 'id' | 'sessionId' | 'issueId' | 'documentId' | 'sources' | 'state' | 'queuedCause' | 'question' | 'interrupted' | 'lostWhile' | 'createdAt' | 'claimedAt' | 'lostAt' | 'endedAt' | 'factory'> & { order: string | null; issueGone: boolean }
+export type SourceKind = Awaited<ReturnType<WorkspaceHandle['sourceKinds']>>[string][number]
+
+export type SessionLatest = Pick<RunView, 'id' | 'sessionId' | 'issueId' | 'documentId' | 'sources' | 'state' | 'queuedCause' | 'question' | 'interrupted' | 'lostWhile' | 'createdAt' | 'claimedAt' | 'lostAt' | 'endedAt' | 'factory'> & { order: string | null; issueGone: boolean; sourceKinds: Readonly<Record<string, readonly SourceKind[]>> }
 
 type Row = {
   id: RunId
   session_id: string
   issue_id: string | null
   document_id: string | null
-  sources: string[][] | null
+  sources: { ids: string[]; kinds: Record<string, SourceKind[]> | null }[] | null
   state: RunView['state']
   queued_cause: QueuedCause | null
   question: string | null
@@ -23,25 +26,36 @@ type Row = {
   issue_gone: boolean
 }
 
-export const LATEST_RUNS = `select latest.*, given.sources from (
-  select distinct on (session_id) id, session_id, issue_id, document_id, state, queued_cause, question,
+const latest = `select latest.*, given.sources from (
+  select distinct on (session_id) id, session_id, coalesce(started_by, account_id) as starter, issue_id, document_id, state, queued_cause, question,
   state = 'stopped' and (stop_requested_at is null or reason is not distinct from 'issue_gone') as interrupted, lost_while, created_at, claimed_at, lease_expires_at, ended_at, factory, work->>'order' as work_order,
   state = 'stopped' and reason is not distinct from 'issue_gone' as issue_gone
   from runs_runs where account_id = $1 and turn is null and kind is distinct from 'checks' and work->>'quiet' is null order by session_id, n desc
 ) latest left join (
-  select session_id, jsonb_agg(sources) as sources from runs_runs where account_id = $1 and turn is null and sources <> '[]' group by session_id
-) given using (session_id) order by session_id`
+  select session_id, jsonb_agg(jsonb_build_object('ids', sources, 'kinds', kinds)) as sources from runs_runs where account_id = $1 and turn is null and sources <> '[]' group by session_id
+) given using (session_id)`
+
+export const LATEST_RUNS = `${latest} order by session_id`
+const PERSONAL_RUNS = `${latest} where latest.starter = $2 order by session_id`
+
+function kindsIn(sources: Row['sources']): SessionLatest['sourceKinds'] {
+  const all = (sources ?? []).flatMap(({ ids, kinds }) => ids.map(id => ({ id, kinds: kinds?.[id] })))
+  return Object.fromEntries([...Map.groupBy(all, ({ id }) => id)].flatMap(([id, uses]) => uses.every(use => use.kinds) ? [[id, [...new Set(uses.flatMap(use => use.kinds ?? []))]]] : []))
+}
 
 const iso = (date: Date | null) => date?.toISOString() ?? null
 
-export async function latestRuns(q: Queryable, accountId: AccountId): Promise<SessionLatest[]> {
-  const { rows } = await q.query<Row>(LATEST_RUNS, [accountId])
+export async function latestRuns(q: Queryable, accountId: AccountId, startedBy?: AccountId): Promise<SessionLatest[]> {
+  const { rows } = startedBy === undefined
+    ? await q.query<Row>(LATEST_RUNS, [accountId])
+    : await q.query<Row>(PERSONAL_RUNS, [accountId, startedBy])
   return rows.map(row => ({
     id: row.id,
     sessionId: row.session_id,
     issueId: row.issue_id,
     documentId: row.document_id,
-    sources: [...new Set((row.sources ?? []).flat())],
+    sources: [...new Set((row.sources ?? []).flatMap(({ ids }) => ids))],
+    sourceKinds: kindsIn(row.sources),
     state: row.state,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
     question: row.question,

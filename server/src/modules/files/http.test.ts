@@ -6,10 +6,11 @@ import { after, test } from 'node:test'
 import JSZip from 'jszip'
 import { TEST_SITE_ORIGIN, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { files } from './index.ts'
 import { STORE_LIMITS, fileStore } from './store.ts'
 
-const { app, platform } = await testApp([identity, files])
+const { app, platform } = await testApp([identity, workspace, files])
 after(() => platform.close())
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))

@@ -1,8 +1,9 @@
 import type { Doc } from '../../../../shared/index.ts'
 import { same } from '../../lib/remote/index.ts'
 import { withoutPlace } from '../../lib/teamState.ts'
+import { may } from '../../lib/rights/rights.ts'
 
-type Slice<P, I, U, X, D, R> = { projects: P[]; initiatives: I[]; updates: U[]; issues: X[]; documents: D[]; drafts: Record<string, R> }
+type Slice<P, I, U, X, D, R> = { projects: P[]; initiatives: I[]; updates: U[]; issues: X[]; documents: D[]; drafts: Record<string, R>; workspace?: NonNullable<Parameters<typeof may>[2]>['workspace'] }
 
 export function detachProject<
   P extends { id: string },
@@ -11,19 +12,21 @@ export function detachProject<
   X extends { id: string; project?: string | null | undefined },
   D extends Pick<Doc, 'id' | 'project' | 'team' | 'visibility' | 'pinnedToTeam' | 'viewed'>,
   R,
->(state: Slice<P, I, U, X, D, R>, id: string) {
+>(state: Slice<P, I, U, X, D, R>, id: string, edits: (document: D) => boolean = () => true) {
   const index = state.projects.findIndex(x => x.id === id)
   const project = state.projects[index]
   if (!project) return null
   const inInitiatives = state.initiatives.filter(i => (i.projects || []).includes(id)).map(i => i.id)
   const updates = state.updates.filter(u => u.kind === 'project' && u.target === id)
   const issues = state.issues.filter(i => i.project === id).map(i => i.id)
-  const documents = new Map(state.documents.filter(d => d.project === id).map(d => [d.id, { was: d, left: { ...d, ...withoutPlace(d) } }]))
+  const documents = new Map(state.documents.filter(d => d.project === id && edits(d)).map(d => [d.id, { was: d, left: { ...d, ...withoutPlace(d) } }]))
   const draft = state.drafts[id]
+  const alone = !state.workspace?.isShared
+  const both = !state.workspace || may('initiatives', 'change', { workspace: state.workspace })
   const changes = {
     projects: state.projects.filter(x => x.id !== id),
-    initiatives: state.initiatives.map(i => inInitiatives.includes(i.id) ? { ...i, projects: (i.projects || []).filter(x => x !== id) } : i),
-    updates: state.updates.filter(u => !updates.includes(u)),
+    ...(both && { initiatives: state.initiatives.map(i => inInitiatives.includes(i.id) ? { ...i, projects: (i.projects || []).filter(x => x !== id) } : i) }),
+    ...(alone && { updates: state.updates.filter(u => !updates.includes(u)) }),
     issues: state.issues.map(i => i.project === id ? { ...i, project: null } : i),
     documents: state.documents.map(d => documents.get(d.id)?.left ?? d),
     drafts: Object.fromEntries(Object.entries(state.drafts).filter(([key]) => key !== id)),
@@ -34,8 +37,8 @@ export function detachProject<
     projects.splice(Math.min(index, projects.length), 0, project)
     return {
       projects,
-      initiatives: s.initiatives.map(i => inInitiatives.includes(i.id) && !(i.projects || []).includes(id) ? { ...i, projects: [...(i.projects || []), id] } : i),
-      updates: [...updates, ...s.updates],
+      ...(both && { initiatives: s.initiatives.map(i => inInitiatives.includes(i.id) && !(i.projects || []).includes(id) ? { ...i, projects: [...(i.projects || []), id] } : i) }),
+      ...(alone && { updates: [...updates, ...s.updates] }),
       issues: s.issues.map(i => issues.includes(i.id) && !i.project ? { ...i, project: id } : i),
       documents: s.documents.map(d => {
         const own = documents.get(d.id)

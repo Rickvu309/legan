@@ -12,6 +12,7 @@ import { LoneWorkOrder } from '../work-orders/LoneWorkOrder.tsx'
 import { FactoryFrame } from './FactoryFrame.tsx'
 import { MODULES } from './modules.ts'
 import { Notice } from './Notice.tsx'
+import { useOffered } from './offered.ts'
 import { OffPage } from './OffPage.tsx'
 import { openedProject, visited } from './recent.ts'
 
@@ -40,7 +41,7 @@ export function Factory(props: RouteProps) {
   const project = useStore(s => s.projects.find(one => one.id === projectId))
   const on = useStore(factoryOn)
   const id = kind ? KINDS[kind].module : params['module'] ?? 'home'
-  const module = MODULES.find(one => one.id === id)
+  const module = useOffered(MODULES).find(one => one.id === id)
   const recordId = useStore(s => kind ? s[KINDS[kind].collection]?.find(one => one.key === key)?.id : undefined)
   useEffect(() => { if (kind && recordId && projectId) visited(projectId, { kind, id: recordId }) }, [kind, recordId, projectId])
   const section = params['section'] ?? null

@@ -4,6 +4,7 @@ import type { Milestone, PriorityId, ProjectStatus, ProjectsView, Team } from '.
 import { PRIORITIES, confirmDialog, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system/index.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
@@ -52,12 +53,14 @@ type NewProjectProps = { close: () => void; teamId?: string | undefined; initiat
 function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   const people = useDisplayPeople()
   const teams = useStore(s => s.teams).filter(availableTeam)
+  const sharing = useStore(s => available('sharing', s))
   const documents = useStore(s => s.documents)
   const labels = useStore(s => s.labels)
   const initiatives = useStore(s => s.initiatives)
+  const places = useStore(s => may('initiatives', 'change', s))
   const session = useStore(s => s.session)
   const { me } = session
-  const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: teams.find(t => t.id === teamId)?.id || teams.find(t => t.joined)?.id || teams[0]?.id, initiative: initiative || null, labels: [], description: '', resources: [], milestones: [], color: null })
+  const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: teams.find(t => t.id === teamId)?.id || teams.find(t => t.joined)?.id || teams[0]?.id, initiative: (places && initiative) || null, labels: [], description: '', resources: [], milestones: [], color: null })
   const [ms, setMs] = useState<MilestoneDraft | null>(null)
   const [error, setError] = useState(false)
   const set = (c: Partial<ProjectForm>) => setF(x => ({ ...x, ...c }))
@@ -134,17 +137,17 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
             items={[{ id: 'nolead', label: 'No lead', icon: 'person', checked: !f.lead, onSelect: () => set({ lead: null }) }, ...personItems(people, f.lead, id => set({ lead: id, members: [...new Set([id, ...f.members])] }))]}>
             {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}
           </PickButton>
-          {available('members') && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
+          {sharing && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
             text={members.length > 1 ? `${members.length} members` : people.find(p => p.id === members[0])?.name || 'Members'}
             items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: members.includes(p.id), keepOpen: true, disabled: p.id === f.lead, onSelect: () => set({ members: toggle(f.members, p.id) }) }))}>
             {members.length ? <span aria-hidden="true" style={{ display: 'contents' }}><AvatarStack ids={members.slice(0, 3)} size={14} /></span> : <Icon name="members" />}
           </PickButton>}
           <DateButton label="Start date" className={'ws-pchip' + (f.start ? '' : ' noval')} value={f.start} onChange={v => set({ start: v })}><Icon name="wsDateAdd" />{f.start || 'Start'}</DateButton>
           <DateButton label="Target date" className={'ws-pchip' + (f.target ? '' : ' noval')} value={f.target} onChange={v => set({ target: v })}><Icon name="calendar" />{f.target || 'Target'}</DateButton>
-          <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative" text={ini?.name || 'Initiatives'}
+          {places && <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative" text={ini?.name || 'Initiatives'}
             items={[{ id: 'none', label: 'No initiative', icon: 'initiatives', checked: !f.initiative, onSelect: () => set({ initiative: null }) }, ...initiatives.map(i => ({ id: i.id, label: i.name, icon: 'initiative14', checked: f.initiative === i.id, onSelect: () => set({ initiative: i.id }) }))]}>
             <Icon name="initiatives" />
-          </PickButton>
+          </PickButton>}
           <PickButton className={'ws-pchip' + (flabels.length ? '' : ' noval')} width={240} search placeholder="Add labels…" label="Labels" text={flabels.length > 1 ? `${flabels.length} labels` : flabels[0]?.name || 'Labels'}
             items={labels.map(l => ({ id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: f.labels.includes(l.id), keepOpen: true, onSelect: () => set({ labels: toggle(f.labels, l.id) }) }))}>
             {flabels.length ? <span className="ws-pill-dots">{flabels.slice(0, 3).map(l => <i key={l.id} className="ws-ldot" style={{ background: l.color }} />)}</span> : <Icon name="tag" />}
@@ -279,7 +282,8 @@ export function Projects({ team }: ProjectsProps) {
   const [dateFor, setDateFor] = useState<DateFor | null>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
   const filterBtn = useRef<HTMLButtonElement>(null), displayBtn = useRef<HTMLButtonElement>(null), lastClick = useRef({ x: 0, y: 0 }), hoverId = useRef<string | null | undefined>(null)
-  const ctx = { people, teams, labels, initiatives }
+  const sharing = useStore(s => available('sharing', s))
+  const ctx = { people, teams, labels, initiatives, sharing }
   const [wrapRef, width] = useWidth()
   const compact = width > 0 && width < 900
   const teamsById = useMemo(() => new Map(teams.map(t => [t.id, t])), [teams])
@@ -515,7 +519,8 @@ export function ProjectTable({ projects }: ProjectTableProps) {
   const history = useProjectHistory()
   const [dateFor, setDateFor] = useState<DateFor | null>(null)
   const lastClick = useRef({ x: 0, y: 0 })
-  const ctx = { people, teams, labels, initiatives }
+  const sharing = useStore(s => available('sharing', s))
+  const ctx = { people, teams, labels, initiatives, sharing }
   const [wrapRef, width] = useWidth()
   const narrow = width > 0 && width < 640
   const rowMenu = (p: Row): MenuItem[] => projectRowMenu(p, ctx, {

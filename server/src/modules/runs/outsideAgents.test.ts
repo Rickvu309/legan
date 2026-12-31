@@ -114,7 +114,7 @@ for (const { agent, name } of OTHERS) {
     const { run, spec } = await talked({ issueId: 'OWN' })
     await s.report(desk.token, run.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
     const { id } = await s.files.put(s.person.accountId, { name: 'mail.txt', body: new TextEncoder().encode('Theirs'), source: 'channel' })
-    const next = await s.runs.answer(s.person.accountId, run.id, { text: 'It is in the file', inputs: [{ fileId: id, path: 'inputs/mail.txt' }] })
+    const next = await s.runs.answer(s.person.accountId, run.id, { startedBy: s.person.accountId, text: 'It is in the file', inputs: [{ fileId: id, path: 'inputs/mail.txt' }] })
     const ended = await s.run(next.id)
     assert.deepEqual([ended.agent, ended.state, ended.reason], [agent, 'failed', NOT_HELD.reason])
     assert.deepEqual(await claim(), [])

@@ -1,0 +1,8 @@
+metadata:
+  purpose: Runs a change and answers when the server has taken all of it, so a page says that something happened only after it did.
+layer: platform
+public: [saved.ts]
+dependencies:
+  - app/src/lib/remote
+  - app/src/lib/remote#testing
+max_public_names: 2

@@ -118,7 +118,7 @@ test('a mail that is not the answer to the open question continues the work as b
 test('an answer counts once, and only while the question is open', async t => {
   const { s, accountId, computer, claimed, ask, reply, first } = await asking(t)
   const mail = await ask(first, 'Which one do you want?')
-  await s.runs.answer(accountId, first.id as RunView['id'], { text: 'Shorten the history.', requestId: 'app-1' })
+  await s.runs.answer(accountId, first.id as RunView['id'], { startedBy: accountId, text: 'Shorten the history.', requestId: 'app-1' })
   await computer.finish(await claimed(), 'Done.')
   await settleAll(s)
   await reply(mail, 'Drop the annex.')
@@ -244,7 +244,7 @@ test('an answer that a stop overtakes is not taken', async t => {
   const stops = (yes: boolean) => (tx: Parameters<typeof s.runs.stopTogether>[0]) => s.runs.stopTogether(tx, accountId, [id], () => yes)
   const [, answered] = await inThisOrder(s.platform, stops(false), [
     () => s.platform.db.tx(stops(true)),
-    () => s.runs.answer(accountId, id, { text: 'Drop it.', quoted: [[0, 8]], answer: [0, 8] }).then(() => 'taken', (error: HttpError) => error.status),
+    () => s.runs.answer(accountId, id, { startedBy: accountId, text: 'Drop it.', quoted: [[0, 8]], answer: [0, 8] }).then(() => 'taken', (error: HttpError) => error.status),
   ])
   assert.equal(answered, 409)
   assert.deepEqual(await computer.claim(), [])

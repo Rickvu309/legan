@@ -17,7 +17,7 @@ export async function atWork(t: TestContext, { telegram = true, title = 'Client 
   let asked = 0
   const begins = async (more: { sessionId?: string; issueId?: string; mode?: 'chat' } = {}) => {
     s.platform.clock.advance(1000)
-    return s.runs.start(accountId, { sessionId: 'ses-1', issueId: 'ABC-12', agent: 'claude', title: 'Memo', message: 'Write it', requestId: `app-${++asked}`, ...more })
+    return s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-1', issueId: 'ABC-12', agent: 'claude', title: 'Memo', message: 'Write it', requestId: `app-${++asked}`, ...more })
   }
   const claimed = async () => {
     const [spec] = await computer.claim()
@@ -52,7 +52,7 @@ export async function atWork(t: TestContext, { telegram = true, title = 'Client 
     await look()
   }
   if (zone) assert.equal((await patch({ zone })).status, 200)
-  await s.runs.start(accountId, { sessionId: 'ses-0', agent: 'claude', title: 'Before', message: 'Hello' })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-0', agent: 'claude', title: 'Before', message: 'Hello' })
   const first = await claimed()
   await computer.finish(first, 'Hello.')
   await drain()

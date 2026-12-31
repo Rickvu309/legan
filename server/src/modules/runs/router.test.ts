@@ -277,7 +277,7 @@ test('a chat turn goes to a computer whose Legan knows chats, and an older one s
   const turn = await s.start({ mode: 'chat' })
   assert.deepEqual([turn.queuedReason, turn.choice?.computer], [null, 'same_source'])
   const there = { source: SHARED, machine: desk.machineId }
-  const asked = await s.runs.resolve(s.person.accountId, { kind: 'thread', pick: there })
+  const asked = await s.runs.resolve(s.person.accountId, { kind: 'thread', pick: there }, { person: s.person.accountId })
   assert.deepEqual([asked.chosen?.source, asked.waiting?.text], [SHARED, 'Legan on “Desk” is too old. It updates itself when it is idle, and the work begins.'])
   await assert.rejects(s.start({ mode: 'chat', pick: there }), { code: 'computer_too_old' })
   const other = await s.start({ kind: 'thread' })
@@ -294,7 +294,7 @@ test('an account that was refused once still takes a chat, and a build goes to a
   const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop')]
   await s.set({ machine: desk.machineId })
   await s.poll(desk, [account('claude', MARK, { expiresAt: s.platform.clock.now().toISOString(), refused: true })])
-  const at = async (kind: 'chat' | 'build') => (await s.runs.resolve(s.person.accountId, { kind, ...(kind === 'build' && { repository: REPO }) })).chosen?.machine
+  const at = async (kind: 'chat' | 'build') => (await s.runs.resolve(s.person.accountId, { kind, ...(kind === 'build' && { repository: REPO }) }, { person: s.person.accountId })).chosen?.machine
   assert.deepEqual([await at('chat'), await at('build')], [desk.machineId, laptop.machineId])
 })
 
@@ -304,10 +304,10 @@ test('when only another computer has the repository, a build nobody picked names
   const laptop = await s.pair(s.person.accountId, 'Laptop')
   await s.poll(laptop, [account('claude', OTHER)], [], AGENTS, { repos: [] })
   await s.set({ machine: laptop.machineId })
-  const asked = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
+  const asked = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO }, { person: s.person.accountId })
   assert.deepEqual([asked.chosen, asked.refused?.machine, asked.refused?.account], [null, desk.machineId, null])
   const { source } = await s.keyOf(laptop, 'claude')
-  const picked = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO, pick: { source, machine: laptop.machineId } })
+  const picked = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO, pick: { source, machine: laptop.machineId } }, { person: s.person.accountId })
   assert.equal(picked.refused?.machine, laptop.machineId)
 })
 
@@ -336,7 +336,7 @@ test('a build stores why it runs there, its answer stays there, and a delivery u
   await s.finish(desk, build.id, spec!.leaseToken, { type: 'question', text: 'Which?' })
   s.platform.clock.advance(10 * 60_000)
   await s.machines.sweep()
-  const answered = await s.runs.answer(s.person.accountId, build.id, { text: 'This' })
+  const answered = await s.runs.answer(s.person.accountId, build.id, { startedBy: s.person.accountId, text: 'This' })
   assert.deepEqual([answered.choice?.reason, answered.requestedMachineId, answered.queuedCause], ['continues', desk.machineId, 'chosen_offline'])
   const [next] = await s.claim(desk)
   await s.finish(desk, answered.id, next!.leaseToken, { type: 'failed', error: 'No.' })

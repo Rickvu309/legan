@@ -28,7 +28,7 @@ type Entry = BlockEntry | SlideEntry
 
 type Content = readonly AnySlide[] | readonly DocBlock[]
 
-type Diff = (before: Content, after: Content) => Entry[]
+type Diff = (before: Content, after: Content, history?: Parameters<typeof diffBlocks>[2]) => Entry[]
 
 type Kind = 'deck' | 'document'
 
@@ -139,6 +139,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const rev = found || versions.find(v => v.n === current) || versions[0]
   const gone = selected !== null && !!rev && !found
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
+  const isFirst = (rev?.from ?? rev?.n) === 1
   const mine = useBody(doc, rev, local, kind)
   const before = useBody(doc, prev, local, kind)
   const failed = mine.status === 'error' ? mine : before.status === 'error' ? before : null
@@ -154,9 +155,10 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const ready = mine.status === 'ready' && (mode === 'current' || !prev || before.status === 'ready')
   const entries = useMemo(() => {
     if (!ready) return []
-    const list = diff(mode === 'current' ? now : prev ? before.body! : NOTHING, mine.body!)
+    const history = !local && !deck && rev ? { documentId: doc.id, before: mode === 'previous' ? prev?.n : undefined, after: rev.n } : undefined
+    const list = diff(mode === 'current' ? now : prev ? before.body! : isFirst ? NOTHING : mine.body!, mine.body!, history)
     return highlight ? list : list.filter(e => e.kind !== 'removed')
-  }, [ready, mode, now, mine.body, before.body, prev, highlight, diff])
+  }, [ready, mode, now, mine.body, before.body, prev, highlight, diff, local, deck, doc.id, rev, isFirst])
   const nameOf = (id: string) => people.find(p => p.id === id)?.name
   const named = (v: Row) => versionName(v, whenOf(v).time)
 
@@ -237,7 +239,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const currentEffect = ready && mode === 'current' ? effectOf(diff(now, mine.body!)) : null
   const says = !ready ? '' : mode === 'current' && currentEffect
     ? restoreSentence(named(rev), { ...currentEffect, title: changesTitle }, noun)
-    : changedSentence(named(rev), prev && named(prev)) + (changesTitle ? ' Restoring this version changes the title.' : '')
+    : changedSentence(named(rev), prev && named(prev), isFirst) + (changesTitle ? ' Restoring this version changes the title.' : '')
   const head = (
     <div className="ws-vh-top">
       <div className="ws-vh-says">

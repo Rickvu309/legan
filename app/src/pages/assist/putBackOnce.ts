@@ -1,3 +1,4 @@
+import { remote } from '../../lib/remote/index.ts'
 import { exclusively } from './sendLock.ts'
 
 const MARKS = 'legan.drafts.back'
@@ -10,15 +11,16 @@ const textIn = (kept: string, key: string): string | null => {
   return typeof text === 'string' ? text : null
 }
 
-export function storedDraft(key: string): string | null {
-  const own = Object.keys(localStorage).find(name => name.startsWith('legan.drafts.one.') && name.split('.composerDrafts.').slice(1).join('.composerDrafts.') === key)
-  if (own) return textIn(localStorage.getItem(own) ?? 'null', key)
-  for (const [name, kept] of Object.entries(localStorage)) {
-    if (!name.startsWith('legan.drafts.')) continue
-    const text = textIn(kept, key)
-    if (text !== null) return text
-  }
-  return null
+let scriptedOwner: string | undefined
+
+export function scriptDraftOwner(owner: string | undefined): void {
+  scriptedOwner = owner
+}
+
+export function storedDraft(key: string, owner = scriptedOwner ?? remote()?.draftOwner): string | null {
+  if (!owner) return null
+  const own = localStorage.getItem(`legan.drafts.one.${owner}.composerDrafts.${key}`)
+  return textIn(own ?? localStorage.getItem('legan.drafts.' + owner) ?? 'null', key)
 }
 
 const marks = (): string[] => {

@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
-import { useHotkey } from '../../design-system/index.ts'
+import { EmptyState, Panel, useHotkey } from '../../design-system/index.ts'
 import { useStore, uid } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
-import { TeamHome } from '../org/TeamHome.tsx'
+import { TeamDoor, TeamHome } from '../org/TeamHome.tsx'
 import { availableTeam } from '../../lib/teamState.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { DocPage as DocPageBase } from './documents/index.ts'
@@ -26,12 +26,14 @@ function DocPage(props: RouteProps) {
   return <DocPageBase key={documentId} documentId={documentId} {...props} />
 }
 
-function TeamProjects({ params, path, query }: RouteProps) {
+function OpenProjects({ params, path, query }: RouteProps) {
   const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
   const wait = useWait(params.id, !!team)
-  if (!team) { const NotFound = actions.NotFound!; return wait ?? <NotFound path={path} /> }
+  if (!team) return wait ?? <Panel title="Teams"><EmptyState title="Team not found" /></Panel>
   return <Projects key={team.id} path={path} query={query} team={team} />
 }
+
+const TeamProjects = (props: RouteProps) => <TeamDoor id={props.params.id}><OpenProjects {...props} /></TeamDoor>
 
 actions.projectFiles = { upload: uploadFiles, dismiss: dismissUpload, resume: resumeUploads }
 actions.workspaceMenu = workspaceMenu

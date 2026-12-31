@@ -53,7 +53,7 @@ type Deps = {
   stops: Stops
   buttons: Pick<Buttons, 'add' | 'link' | 'linked'>
   showChoice(): ShowChoice | null
-  needs: Pick<NeedsHandle, 'list' | 'zone'>
+  needs: Pick<NeedsHandle, 'list' | 'zone' | 'sharedIssueNotice'>
   readable: FullReader
   tells(): Tells | null
   reach(): Reach | null
@@ -171,7 +171,8 @@ export function createNotices({ platform, identity, record, work, records, voice
   async function tell(accountId: AccountId, runId: RunId): Promise<void> {
     const run = await work.get(accountId, runId)
     if (!run || isWorking(run) || stoppedByPerson(run) || (await tells()?.(accountId, run))) return
-    const need = (await needs.list(accountId)).find(one => one.run === runId && KINDS[one.reason])
+    const own = (await needs.list(accountId)).find(one => one.run === runId && KINDS[one.reason])
+    const need = own ?? (run.issueId ? await needs.sharedIssueNotice(accountId, runId) : undefined)
     const kind = need && KINDS[need.reason]
     if (!need || !kind || (await isDecided(accountId, run)) || new Date(need.since) <= (await startedAt()) || (await sawQuestion(accountId, run, need)) || !(await here(accountId))) return
     const about = (await behindNeeds(records, work, accountId, [need]))(need.id)

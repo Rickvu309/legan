@@ -75,6 +75,8 @@ export const GRAMMAR = [
   ['server [new] <collection> has [no|once] <words>', "wait until the server copy has a live record in that collection holding the words, or none, or exactly one, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
   ['account-ready', 'fail with what is not on for the signed-in account: the Factory in its settings, builds, Bot or hubs'],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
+  ['server-refuses {link}', 'wait until the server answers 404 when this browser asks for the workspace of {link} by its id; a server step on a page of that workspace comes earlier in the drive, while the person could still read it'],
+  ['invitations-open', 'this stack lets people invite others to their workspace; journeys.mjs, drive --base and a remote drive start such a stack for steps that hold this one, and stack up takes --invitations'],
   ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
   ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
@@ -119,7 +121,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -355,6 +357,11 @@ const PARSERS = {
     if (!found) refuse(`"server ${rest}" reads as server [new] <collection> has [no|once] <words>, such as server issues has Stock note`)
     return { collection: found[2], fresh: Boolean(found[1]), absent: found[3] === 'no ', ...(found[3] === 'once ' && { once: true }), words: found[4].trim() }
   },
+  'server-refuses': rest => {
+    if (rest !== '{link}') refuse(`"server-refuses ${rest}" reads as server-refuses {link}`)
+    return {}
+  },
+  'invitations-open': () => ({}),
   wait: rest => {
     if (rest === 'run settled') return { verb: 'wait-run' }
     const ended = /^run settled (done|failed|stopped|lost|waiting_input)$/.exec(rest)
@@ -486,7 +493,9 @@ export function parseSteps(texts) {
   return steps
 }
 
-export const needsTwoAddresses = steps => steps.some(step => step.verb === 'move' || step.verb === 'snapshot-unchanged')
+const holds = (steps, ...verbs) => steps.some(step => verbs.includes(step.verb))
+
+export const stackNeeds = steps => ({ twoAddresses: holds(steps, 'move', 'snapshot-unchanged'), invitations: holds(steps, 'invitations-open') })
 
 export const readSteps = file => readFileSync(file, 'utf8').split('\n').map(l => l.trim()).filter(Boolean)
 

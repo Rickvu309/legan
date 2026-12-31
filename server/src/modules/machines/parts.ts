@@ -60,7 +60,7 @@ export type PartContext = {
   mayBuild: WorkSwitch
   platform: Platform
   records: WorkspaceHandle
-  requireAccount(c: Context<Env>): Promise<AccountId>
+  requireReader(c: Context<Env>): Promise<{ workspace: AccountId; person: AccountId }>
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
   computer(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
 }

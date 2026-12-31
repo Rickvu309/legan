@@ -25,7 +25,8 @@ function FileResult({ result: { id, title, at } }: { result: IssueResult }) {
 
 function DocumentResult({ result: { kind, id, title, at, says, kept } }: { result: IssueResult & { kind: ResultItem['kind'] } }) {
   const doc = useStore(s => s.documents.find(d => d.id === id))
-  const exportable = useStore(s => s.settings.features?.documents?.export !== false) && !kept && !!doc && exportsOf(doc).length > 0
+  const canExport = useStore(() => !!doc && exportsOf(doc).length > 0)
+  const exportable = canExport && !kept && !!doc
   const { icon, label } = looksOf(kind)
   return (
     <CardHead icon={icon} title={title} line={[label, ...says, whenText(at, { day: true })]}>

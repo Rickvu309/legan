@@ -80,7 +80,7 @@ test('a page that was opened before a computer was paired again gets the same an
   const s = await bench()
   const first = await s.computer('Desk')
   const again = await pairAgain(s, first)
-  const [before, now] = await Promise.all([first, again].map(({ machineId }) => s.runs.resolve(s.person.accountId, { kind: 'chat', pick: { source: SHARED, machine: machineId } })))
+  const [before, now] = await Promise.all([first, again].map(({ machineId }) => s.runs.resolve(s.person.accountId, { kind: 'chat', pick: { source: SHARED, machine: machineId } }, { person: s.person.accountId })))
   assert.deepEqual(before, now)
 })
 
