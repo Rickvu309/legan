@@ -35,7 +35,7 @@ const CHATGPT: HeldAccount = {
   windows: [{ name: 'five_hour', leftPercent: 0, resetsAt: from(45), reportedAt: from(-9) }],
 }
 const signIn = ({ id, agent, who, plan, source, state }: HeldAccount, more: Partial<AgentAccount> = {}): AgentAccount => ({
-  id, machine: 'desktop', agent: agent as AgentId, method: agent === 'claude' ? 'claude.ai' : 'chatgpt', plan, label: who!, person: 'p1', source: source!, state: state === 'ended' ? 'signed_out' : 'ready', connectedAt: from(-9000), checkedAt: from(0), expiresAt: null, ...more,
+  id, machine: 'desktop', agent: agent as AgentId, method: agent === 'claude' ? 'claude.ai' : 'chatgpt', plan, label: who!, person: 'p1', source: source!, state: state === 'ended' ? 'signed_out' : state === 'disconnected' ? 'disconnected' : 'ready', connectedAt: from(-9000), checkedAt: from(0), expiresAt: null, ...more,
 })
 
 const held: HubHolds = { accounts: [], shares: false }
