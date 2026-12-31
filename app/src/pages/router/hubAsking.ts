@@ -16,9 +16,9 @@ export type Asking = {
   ask: (action: HubAction) => Promise<void>
 }
 
-export const waitOf = ({ answer, pressed }: Pick<Asking, 'answer' | 'pressed'>): string | undefined => pressed || answer?.requests.some(isGoing) ? 'Wait until the last press has ended.' : undefined
+export const waitOf = ({ answer, pressed }: Pick<Asking, 'answer' | 'pressed'>, away = false): string | undefined => pressed || answer?.requests.some(one => isGoing(one, away)) ? 'Wait until the last press has ended.' : undefined
 
-export function useHubRequests(machine: string, changed: string): Asking {
+export function useHubRequests(machine: string, changed: string, away: boolean): Asking {
   const [answer, setAnswer] = useState<HubRequests | null | undefined>(undefined)
   const [unread, setUnread] = useState<string | null>(null)
   const [pressed, setPressed] = useState<HubAction | null>(null)
@@ -37,7 +37,7 @@ export function useHubRequests(machine: string, changed: string): Asking {
     void read()
     return () => { turn.now++ }
   }, [read, changed, turn])
-  const going = answer?.requests.some(isGoing) ?? false
+  const going = answer?.requests.some(one => isGoing(one, away)) ?? false
   useEffect(() => {
     const look = () => { if (!document.hidden) void read() }
     const timer = going ? setInterval(look, AGAIN_MS) : undefined

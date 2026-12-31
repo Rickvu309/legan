@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { HubAction, HubReason, HubRequest } from '../../../../shared/index.ts'
-import { REASON_TEXT, aboutTurningOn, newestPower, powerOf, refusedNow, turnOffLines } from './hubRequests.ts'
+import { REASON_TEXT, aboutTurningOn, isGoing, newestPower, powerOf, refusedNow, turnOffLines, waitsText } from './hubRequests.ts'
 
 const runner = (file: string) => readFileSync(new URL(`../../../../runner/${file}`, import.meta.url), 'utf8')
 const request = (action: HubAction, state: HubRequest['state'], reason: HubReason | null = null): HubRequest => ({ id: 'r', machineId: 'desktop', action, state, reason, askedAt: '2026-12-30T10:00:00.000Z' })
@@ -79,6 +79,24 @@ test('a hub that somebody turned on again says why it stays on, and offers no �
   assert.deepEqual([problem, failed, offers], [REASON_TEXT.turned_on_since('Desktop', 'hub_off'), null, ['hub_restart', 'hub_off']])
 })
 
+test('a turn-off that is kept for a computer that is away says so, and isn’t shown as going on', () => {
+  const kept = (state: HubRequest['state']): HubRequest => ({ ...request('hub_off', state), kept: true })
+  const seen = (one: HubRequest, away: boolean) => [isGoing(one, away), powerOf({ requests: [one] }, !away, 'Desktop', null, away).going, waitsText(one, away, 'Desktop')]
+  const says = 'Desktop turns off its hub by itself when it’s back.'
+  for (const state of ['asked', 'working'] as const) {
+    assert.deepEqual([state, ...seen(kept(state), true)], [state, false, null, says])
+    assert.deepEqual([state, ...seen(kept(state), false)], [state, true, 'hub_off', null])
+    assert.deepEqual([state, ...seen(request('hub_off', state), true)], [state, true, 'hub_off', null])
+  }
+  assert.deepEqual(seen(kept('done'), true), [false, null, null])
+  assert.equal(waitsText(undefined, true, 'Desktop'), null)
+})
+
+test('a hub that was turned on again after a move says why it stays on, and offers no “Try again”', () => {
+  const { problem, failed, offers } = power([{ ...request('hub_off', 'done', 'turned_on_since'), kept: true }], true)
+  assert.deepEqual([problem, failed, offers], [REASON_TEXT.turned_on_since('Desktop', 'hub_off'), null, ['hub_restart', 'hub_off']])
+})
+
 test('a reason of a later version still gets a sentence', () => {
   assert.equal(power([request('hub_on', 'failed', 'a_later_word' as HubReason)], false).problem, REASON_TEXT.failed('Desktop', 'hub_on'))
 })
@@ -86,7 +104,7 @@ test('a reason of a later version still gets a sentence', () => {
 test('the question before turning off names who loses the accounts and only the jobs that run through this hub now', () => {
   const caller = (machine: string, state: 'joined' | 'asked') => ({ join: machine, machine, name: machine, state, refusal: null, lastUsedAt: null })
   const guest = (name: string, removed: boolean) => ({ id: name, by: 'code' as const, name, computer: null, lastUsedAt: null, used: null, reached: false, removed })
-  const hub = { machine: 'desktop', callers: [caller('laptop', 'joined'), caller('mini', 'asked')], guests: [guest('An', false), guest('Binh', true)] }
+  const hub = { machine: 'desktop', callers: [caller('laptop', 'joined'), caller('mini', 'asked')], guests: [guest('An', false), guest('Binh', true)], allowed: [] }
   const run = (session: string, source: string, state: 'running' | 'done') => ({ session, state, choice: { kind: 'chat' as const, source, label: null, reason: null, computer: null }, work: undefined })
   const runs = [run('a', 'claude/hub/desktop', 'running'), run('b', 'claude/hub/studio', 'running'), run('c', 'claude/hub/desktop', 'done'), run('d', 'claude/mark/desktop', 'running')]
   const sessions = ['a', 'b', 'c', 'd'].map(id => ({ id, title: `Job ${id}` }))
@@ -95,7 +113,17 @@ test('the question before turning off names who loses the accounts and only the 
     'This job uses it now: “Job a”. Open answers get up to 30 seconds to finish.',
     'Teammate codes that nobody has used yet stop working.',
   ])
-  assert.equal(turnOffLines({ machine: 'desktop', callers: [] }, [], [], [])[0], 'No computer uses it now.')
+  assert.equal(turnOffLines({ machine: 'desktop', callers: [], guests: [], allowed: [] }, [], [], [])[0], 'No computer uses it now.')
+})
+
+test('turning the hub off names the devices that a command let in, and says what it can’t know', () => {
+  const codes = 'Teammate codes that nobody has used yet stop working.'
+  const devices = [{ id: 'a', name: 'Old iPad' }, { id: 'b', name: 'Build box' }]
+  const lines = (more: Partial<Parameters<typeof turnOffLines>[0]>) => turnOffLines({ machine: 'desktop', callers: [], guests: [], allowed: [], ...more }, [{ id: 'desktop', name: 'Desktop' }], [], [])
+  const condition = 'If you allowed a device of your own there with a command, it can’t use the hub until you turn it on again.'
+  assert.deepEqual(lines({ allowed: devices }), ['Old iPad and Build box can’t use its accounts until you turn it on again.', codes])
+  assert.deepEqual(lines({ allowed: undefined }), ['Legan knows of no computer that uses it now.', condition, codes])
+  assert.deepEqual(lines({ guests: undefined, allowed: undefined }), ['Legan knows of no computer that uses it now.', 'Legan on Desktop is too old to say which teammates use its hub.', condition, codes])
 })
 
 test('a refusal because of another press goes when that press has ended, and any other stays', () => {

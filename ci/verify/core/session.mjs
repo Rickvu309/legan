@@ -35,10 +35,10 @@ export function writeSessionFile(file, token) {
   chmodSync(file, 0o600)
 }
 
-export function client(site, token = '') {
+export function client(site, token = '', more = {}) {
   let session = token
   const json = async (method, path, body) => {
-    const headers = { origin: site }
+    const headers = { ...more, origin: site }
     if (session) headers.cookie = cookieHeader(session)
     const sent = body === undefined && method !== 'GET' ? {} : body
     if (sent !== undefined) headers['content-type'] = 'application/json'

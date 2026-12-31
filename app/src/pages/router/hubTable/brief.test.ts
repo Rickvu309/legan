@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { brief, fitting, headingIn } from './brief.ts'
+import { brief, fitting, headingIn, widthOf } from './brief.ts'
 import { SHORT } from './needs.ts'
 import { ACCOUNT_STATES } from './tableFacts.ts'
 import { tableLayout } from './tableLayout.ts'
@@ -10,7 +10,8 @@ const MOST = 14
 
 test('on a phone every fixed line under a computer or an account is short enough to be read whole', () => {
   const lines = [...Object.values(REFUSED), ...Object.values(SHORT), ...Object.values(ACCOUNT_STATES).map(({ text }) => text), 'Joins when it’s back', 'Legan is paused', 'Legan updates first', 'Waits for the hub', 'Waits for the setup', 'Asks again by itself', 'Open Tailscale there', 'Can’t read Tailscale', 'Uses another hub', 'Couldn’t connect', 'Its key has expired', 'Only for your own tools', 'Not used this week', 'Limit has reset', 'Couldn’t check it']
-  for (const line of lines) assert.ok(brief(line).length <= MOST, `${line}: ${brief(line)}`)
+  const moving = ['Changes when you move', 'Changes over when it’s back', 'Changes over when the hub is on', 'Goes back when it’s back online', 'Goes back when the hub is on', 'Turns off its hub last', 'Stays a hub of its own', 'Its hub is still on', 'Its hub is offline', 'Its hub doesn’t answer now', 'Changes over…', 'Going back…', 'Your hub now', 'Your next hub', 'Its hub is off']
+  for (const line of [...lines, ...moving]) assert.ok(brief(line).length <= MOST, `${line}: ${brief(line)}`)
 })
 
 test('a line with a number, a time or a name keeps that and drops the rest', () => {
@@ -27,6 +28,14 @@ test('beside an open pane a line that has no room is said briefly, and one that 
   assert.equal(fitting('Connected', 104, true), 'Connected')
   assert.equal(fitting('383.5K tokens this week', 138, false), '383.5K tokens')
   assert.equal(fitting('62% left at 1:20 PM', 138, false), '62% left at 1:20 PM')
+})
+
+test('a line is as wide as its own letters, so the long form goes just where it would be cut off', () => {
+  const measured = { 'Changes when you move': 145.2, 'Connected': 62.6, 'Turns off its hub last': 118.3, 'Key expired': 68.7, '62% left at 1:20 PM': 111.2, 'Changes over when the hub is on': 191.6, 'Open Tailscale': 85, 'Offline': 38.6, '383.5K requests this week': 153.2 }
+  for (const [line, width] of Object.entries(measured)) assert.ok(Math.abs(widthOf(line) - width) <= 1, `${line}: ${widthOf(line)}, measured ${width}`)
+  assert.deepEqual([149, 159, 160].map(room => fitting('Changes when you move', room, true)), ['Not moved yet', 'Not moved yet', 'Changes when you move'])
+  assert.equal(fitting('Its hub is still on', 113, true), 'Its hub is still on')
+  assert.equal(widthOf('1:20\u202fPM'), widthOf('1:20 PM'))
 })
 
 test('a Mac that waits for its person names Tailscale on a phone too, and has the room for it', () => {

@@ -396,7 +396,7 @@ export const LeavesTheLastOne: Story = {
     await userEvent.keyboard('{Enter}')
     update({ hubPlans: [], hubs: [{ ...HUB, callers: [caller('studio')], leftOut: ['laptop'] }] })
     await waitFor(async () => expect(await others(canvasElement)).toEqual(['StudioConnected', 'LaptopLeft outAdd']))
-    await expect(server.asked).toEqual([['plan', 'desktop', ['studio'], ['laptop'], getState().hubPlanNews?.ended.at(-1)]])
+    await expect(server.asked).toEqual([['plan', 'desktop', ['studio'], ['laptop'], getState().hubPlanNews?.ended.at(-1), {}]])
     update({ hubs: [{ ...HUB, callers: [caller('studio')] }] })
     await waitFor(async () => expect(await others(canvasElement)).toEqual(['StudioConnected', 'LaptopApprove']))
   },

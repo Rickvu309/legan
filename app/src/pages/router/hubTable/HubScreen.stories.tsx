@@ -5,7 +5,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
-import { AWAY, CHATGPT, CLAUDE, DEEPSEEK, DESKTOP, FINE, GONE, HOURS, LAPTOP, LONG, MINI, NOW, RUNS, STUDIO, TEN, THREE, THROUGH, TIMES, WAITING, WEEK, ago, at, dayOf, heading, held, hour, hubOf, jobs, left, list, part, run, type Shows, words } from './testing/hubDay.ts'
+import { AWAY, CHATGPT, CLAUDE, DEEPSEEK, DESKTOP, FINE, GONE, HOURS, LAPTOP, LONG, MINI, NOW, RUNS, STUDIO, TEN, THREE, THROUGH, TIMES, WAITING, WEEK, ago, at, dayOf, heading, held, hour, hubOf, jobs, left, linesWhole, list, part, run, type Shows, words } from './testing/hubDay.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-screen', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -40,7 +40,7 @@ export const On: Story = {
     await expect(stays.getByText('Ends on Jun 10, 2027')).toBeVisible()
   },
 }
-export const OnView: Story = { ...shows(), name: 'A hub at work' }
+export const OnView: Story = { ...shows(), name: 'A hub at work', play: () => linesWhole(document) }
 export const OnDark: Story = { ...shows(), globals: { theme: 'dark' } }
 export const OnPhone: Story = inFrame('pages-router-hub-screen--on-view', 390, 'A hub at work, on a phone')
 export const OnPhoneDark: Story = inFrame('pages-router-hub-screen--on-dark', 390, 'A hub at work, on a phone in the dark')
@@ -91,7 +91,7 @@ export const Leads: Story = {
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'ChatGPT' })).toBeNull())
     await expect(getRoute().raw).toBe('/router/hub/desktop')
     await userEvent.click(c.getByRole('button', { name: 'More for the hub' }))
-    await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Restart the hub', 'Turn off the hub'])
+    await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Use another computer', 'Restart the hub', 'Turn off the hub'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Teammates' }))
     await waitFor(() => expect(getRoute().query).toEqual({ open: 'hub', part: 'teammates' }))
     await waitFor(() => expect(c.getByRole('region', { name: 'Teammates' })).toHaveFocus())
@@ -227,7 +227,9 @@ export const TurnedOff: Story = {
     await expect(await c.findByText('Since 12:40 PM')).toBeVisible()
     await expect(await c.findByText('Desktop was on all week')).toBeVisible()
     await expect(c.getByText('It was turned off. Until it’s on again, your other computers can’t use its AI accounts.')).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Turn the hub on' }))
+    const on = c.getByRole('button', { name: 'Turn the hub on' })
+    await expect(c.getByRole('button', { name: 'Use another computer' }).getBoundingClientRect().left - on.getBoundingClientRect().right).toBeGreaterThanOrEqual(8)
+    await userEvent.click(on)
     await expect(await c.findByText('Turning on…')).toBeVisible()
   },
 }
@@ -266,8 +268,13 @@ export const Many: Story = {
     hubs: [hubOf('desktop', ['laptop', 'studio', 'mini', 'kitchen', 'garage', 'spare', 'office'], { accounts: SEVEN.filter(({ kind }) => kind !== 'subscription').map(({ id, name, kind }) => ({ id, label: name, kind: kind === 'local' ? 'local' : 'key', form: 'anthropic', on: true })) })],
   }),
   name: 'Nine other computers and seven accounts',
+  play: () => linesWhole(document, 5),
 }
-export const ManyPhone: Story = inFrame('pages-router-hub-screen--many', 390, 'Nine computers and seven accounts on a phone')
+const linesOn = (id: string, width: number, name: string, atLeast?: number): Story => ({
+  ...inFrame(id, width, name),
+  play: async ({ canvasElement }) => linesWhole((await frameReady(canvasElement, id, doc => doc.querySelector('.hubt-under'))).doc, atLeast),
+})
+export const ManyPhone: Story = linesOn('pages-router-hub-screen--many', 390, 'Nine computers and seven accounts on a phone', 5)
 export const LongNames: Story = {
   ...shows({
     computers: LONG, hubs: [hubOf('desktop', ['laptop', 'studio'], { accounts: [{ id: 'deepseek', label: 'The key for the winter catalogue, only until the end of the season', kind: 'key', form: 'anthropic', on: true }] })],

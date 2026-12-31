@@ -186,27 +186,28 @@ const inShell = (name: string): string => /["$`\\!]/.test(name) ? `'${name.repla
 
 const forgetting = (name: string | null | undefined): string | null => name ? `forget ${inShell(name)}` : null
 
-export function alsoEnded({ callers, guests }: Pick<Hub, 'callers' | 'guests'>, name: string, meant: { machine: string } | { guest: string }): string | null {
-  if (!guests) return 'This ends the access of every computer and teammate with this name.'
+export function alsoEnded({ callers, guests, allowed }: Pick<Hub, 'callers' | 'guests' | 'allowed'>, name: string, meant: { machine: string } | { guest: string }): string | null {
+  if (!guests || !allowed) return 'This ends the access of every computer and teammate with this name.'
   const same = (one: string | null) => one?.toLowerCase() === name.toLowerCase()
   const own = callers.filter(one => (one.state === 'joined' || one.state === 'offered') && same(one.name) && !('machine' in meant && one.machine === meant.machine))
   const others = guests.filter(one => !one.removed && (same(one.name) || same(one.computer)) && !('guest' in meant && one.id === meant.guest))
   const other = 'machine' in meant ? 'other ' : ''
   const computers = own.length > 1 ? `${own.length} ${other}computers of yours with this name` : own.map(one => `your ${other}computer ${one.name}`)
-  const names = [computers, others.map(one => one.name ? `your teammate ${one.name}${one.computer ? ` (${one.computer})` : ''}` : `a teammate on ${one.computer}`)].flat()
+  const devices = allowed.filter(one => same(one.name)).map(one => `the device ${one.name} that you allowed with a command`)
+  const names = [computers, devices, others.map(one => one.name ? `your teammate ${one.name}${one.computer ? ` (${one.computer})` : ''}` : `a teammate on ${one.computer}`)].flat()
   return names.length ? `This also ends the access of ${and(names)}.` : null
 }
 
-export function stopEnding({ machine, callers, guests }: Pick<Hub, 'machine' | 'callers' | 'guests'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>, id: string, name: string): Ending {
+export function stopEnding({ machine, callers, guests, allowed }: Pick<Hub, 'machine' | 'callers' | 'guests' | 'allowed'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>, id: string, name: string): Ending {
   const away = id === machine ? `${hub} is offline. Its ${ENDS}.` : `${hub} is offline in Legan. If its hub still runs, ${name} can go on using it until the hub hears from Legan again, with no time limit.`
   const known = callers.find(caller => caller.machine === id)?.name ?? name
   return {
-    ends: `${state === 'offline' ? away : `Its ${ENDS}.`} ${FINISHES}`, forget: forgetting(known), also: alsoEnded({ callers, guests }, known, { machine: id }),
+    ends: `${state === 'offline' ? away : `Its ${ENDS}.`} ${FINISHES}`, forget: forgetting(known), also: alsoEnded({ callers, guests, allowed }, known, { machine: id }),
     after: 'Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.',
   }
 }
 
-export function removeEnding({ id, name }: Pick<HubGuest, 'id' | 'name'>, on: Pick<Hub, 'callers' | 'guests' | 'guestsEnd'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>): Ending {
+export function removeEnding({ id, name }: Pick<HubGuest, 'id' | 'name'>, on: Pick<Hub, 'callers' | 'guests' | 'allowed' | 'guestsEnd'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>): Ending {
   const hour = on.guestsEnd
   const away = `${hub} is offline in Legan. If its hub still runs, ${name ?? 'this teammate'} can go on using it ${hour ? 'for up to 60 minutes after it last heard from Legan' : 'until the hub hears from Legan again'}.`
   return { ends: `${state === 'offline' ? away : `Their ${ENDS}${hour ? ', and after 60 minutes at the latest' : ''}.`} ${FINISHES}`, forget: forgetting(name), also: name ? alsoEnded(on, name, { guest: id }) : null, after: 'To let them in again, send a new code.' }

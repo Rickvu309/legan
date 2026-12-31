@@ -170,7 +170,9 @@
     "`runs:hub-move:${to}:${settings.rev}`": []
   },
   "runs/index.ts": {
-    "`runs:document:${key}`": ["key"]
+    "`move:${runId}`": ["runId"],
+    "`runs:document:${key}`": ["key"],
+    "`runs:wishes:${key}`": []
   },
   "runs/prompt.ts": {
     "`${parts.slice(0, at).join(line)}\\n${leaveLine(plural)}${NEW_REQUEST}${request}`": []

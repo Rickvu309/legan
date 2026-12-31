@@ -158,6 +158,7 @@ export type SessionRun = {
   chats?: string[]
   toolsOff?: string
   tokens?: unknown
+  moving?: RunMove
 }
 
 export type AgentSession = {
@@ -178,6 +179,7 @@ export type AgentSession = {
   creator?: string | null
   model?: string
   parent?: string | null
+  wishes?: string[]
   seenAt?: string
   doneAt?: string | null
   snooze?: string | null
@@ -219,6 +221,7 @@ export type AgentRun = {
   queuedCause: QueuedCause | null
   stopRequested: boolean
   interrupted: boolean
+  moving?: RunMove
   lostWhile: 'running' | 'stopping' | null
   writtenBy?: MessageWriter
   sources: string[]
@@ -247,6 +250,15 @@ export type AgentRun = {
   late?: LateAnswer
 }
 
+export type RunMove = {
+  state: 'stopping' | 'starting' | 'moved' | 'finished' | 'canceled' | 'refused'
+  machine: string
+  computer: string
+  agent: AgentId
+  next?: string
+  text?: string
+}
+
 export type LocalAgentCheck = {
   version: string | null
   state: string
@@ -257,7 +269,7 @@ export type LocalAgentCheck = {
 
 export type SubagentSettings = { on: boolean; agent?: AgentId; source?: string; model?: string; not?: string[] }
 
-export type OtherChats = 'named'
+export type OtherChats = 'named' | 'ask'
 
 export type ThisComputer = {
   status: 'online' | 'not_connected'

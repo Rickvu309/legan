@@ -87,7 +87,7 @@ export const Teammates: Story = {
 }
 
 export const RemoveQuestion: Story = {
-  ...owns({ guests: [guest('an', { computer: 'laptop' }), guest('minh', { name: 'Minh', computer: 'An' })], guestsEnd: true }),
+  ...owns({ guests: [guest('an', { computer: 'laptop' }), guest('minh', { name: 'Minh', computer: 'An' })], guestsEnd: true, allowed: [] }),
   name: 'The question before a teammate is removed',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove: An' }))
