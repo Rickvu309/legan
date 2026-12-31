@@ -36,6 +36,17 @@ test('a call with a field that a tool does not have is told which one to leave o
   assert.equal((await fails({ parts: [{ key: 'a', ['x'.repeat(5000)]: 1 }] })).content[0]!.text.length < 200, true)
 })
 
+test('a call without a field that a tool needs is told which ones to add, and where', async () => {
+  const part = z.strictObject({ key: z.string(), title: z.string(), task: z.string(), kind: z.enum(['a', 'b']).default('a') })
+  const start = tool('start', 'Start.', { reads: false, input: z.strictObject({ parts: z.array(part).min(1), way: z.enum(['one', 'all']) }), use: async () => 'Started.' })
+  const text = async (given: object) => ((await ask('tools/call', { name: 'start', arguments: given }, [start])) as ReturnType<typeof said>).result.content[0]!.text
+  assert.equal(await text({ parts: [{ task: 'x' }], way: 'one' }), 'parts.0: Add “key” and “title”.')
+  assert.equal(await text({ parts: [{}, { key: 'b', title: 'B' }] }), 'parts.0: Add “key”, “title” and “task”.\nparts.1: Add “task”.\ninput: Add “way”.')
+  assert.equal(await text({ key: 'a', task: 'x', way: 'one' }), 'input: Add “parts”.\ninput: Leave out “key”, “task”. The only fields here are parts, way.')
+  assert.match(await text({ parts: [{ key: 'a', title: null, task: 'x' }], way: 'one' }), /^parts\.0\.title: Invalid input: expected string, received null$/)
+  assert.match(await text({ parts: [{ key: 'a', title: 'A', task: 'x' }], way: 'two' }), /^way: Invalid option/)
+})
+
 test('the greeting takes a version both know, and a notification gets no answer', async () => {
   const version = async (protocolVersion: string) => ((await ask('initialize', { protocolVersion })) as { result: { protocolVersion: string } }).result.protocolVersion
   assert.deepEqual([await version('2025-06-18'), await version('1999-01-01')], ['2025-06-18', '2025-11-25'])
