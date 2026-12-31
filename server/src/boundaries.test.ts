@@ -209,7 +209,7 @@ test('module start() performs no I/O', () => {
   assert.doesNotThrow(() => startModules(modules, noIoPlatform))
 })
 
-const CONTEXT_ALLOWED = new Set(['identity:connection', 'identity:requireAccount', 'identity:requireReader', 'identity:signedInAt', 'machines:requireMachine'])
+const CONTEXT_ALLOWED = new Set(['identity:confirmedLately', 'identity:connection', 'identity:requireAccount', 'identity:requireReader', 'machines:requireMachine'])
 
 function handleContextViolations(modName: string, fileLabel: string, text: string): string[] {
   const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)

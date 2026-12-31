@@ -61,7 +61,7 @@ export type PartContext = {
   platform: Platform
   records: WorkspaceHandle
   requireReader(c: Context<Env>): Promise<{ workspace: AccountId; person: AccountId }>
-  signedInAt(c: Context<Env>): Promise<Date>
+  confirmedLately(c: Context<Env>): Promise<boolean>
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
   computer(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
 }
