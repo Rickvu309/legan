@@ -2467,7 +2467,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ? new Set(await records.withOrigins(reader.workspace, [editing], { tx })) : null
     const hasPlace = (row: Given) => row.project_id !== null || row.named.length > 0 || row.given.length > 0
     const sourcesOpen = (row: Given) =>
-      (!within || ((!row.saw_chats || row.read_runs.length > 0))) &&
+      (!within || ((hasPlace(row) || row.id !== '') && (!row.saw_chats || row.read_runs.length > 0))) &&
       (row.project_id === null || open(row.project_id, 'projects')) &&
       (row.issue_id === null || open(row.issue_id, 'issues')) &&
       row.documents.every(id => open(id, 'documents')) &&
