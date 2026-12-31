@@ -434,6 +434,30 @@ export const WhatGoesWhereConversation: Story = {
   },
 }
 
+export const WhatGoesWhereOnOneComputer: Story = {
+  ...routed(FLEET, { document: { ...CLAUDE_ROUTE, machine: 'desktop' } }),
+  name: 'What goes where, one kind of work set to a computer',
+  play: async ({ canvasElement }) => {
+    const c = await goes(canvasElement)
+    await expect(c.getByText('Set to run on Desktop.')).toBeVisible()
+    await pick(canvasElement, 'Model for Documents and decks', 'Claude Sonnet')
+    await expect(getState().computer.routes).toEqual({ document: { ...CLAUDE_ROUTE, model: 'sonnet', machine: 'desktop' } })
+    await pick(canvasElement, 'Documents and decks', 'Codex, d•••@s•••.com')
+    await expect(getState().computer.routes).toEqual({ document: { ...CODEX_ROUTE, machine: 'desktop' } })
+    await pick(canvasElement, 'Documents and decks', 'Default (Claude Code)')
+    await expect(getState().computer.routes).toEqual({})
+    await expect(c.queryByText('Set to run on Desktop.')).toBeNull()
+  },
+}
+
+export const WhatGoesWhereOnAComputerThatIsOff: Story = {
+  ...routed({ ...FLEET, computers: FLEET.computers.map(one => (one.id === 'desktop' ? { ...one, status: 'offline' as const } : one)) }, { document: { ...CLAUDE_ROUTE, machine: 'desktop' } }),
+  name: 'What goes where, one kind of work set to a computer that is off',
+  play: async ({ canvasElement }) => {
+    await expect((await goes(canvasElement)).getByText('Set to run on Desktop when it’s on.')).toBeVisible()
+  },
+}
+
 export const WhatGoesWhereSet: Story = {
   ...routed(FLEET, {}),
   name: 'What goes where, setting one kind of work and going back',
@@ -455,13 +479,14 @@ export const WhatGoesWhereSet: Story = {
 }
 
 export const WhatGoesWhereStuck: Story = {
-  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop'), codex('desktop', { state: 'signed_out' }), signIn('desktop', { source: 'claude/mark/two', label: 'a•••@b•••.com', state: 'disconnected' })] }, { chat: CODEX_ROUTE, document: { ...CLAUDE_ROUTE, source: 'claude/mark/gone' }, message: CLAUDE_ROUTE, build: CODEX_ROUTE }),
+  ...routed({ computers: [LAPTOP, DESKTOP], accounts: [signIn('laptop'), codex('desktop', { state: 'signed_out' }), signIn('desktop', { source: 'claude/mark/two', label: 'a•••@b•••.com', state: 'disconnected' })] }, { chat: CODEX_ROUTE, document: { ...CLAUDE_ROUTE, source: 'claude/mark/gone' }, message: { ...CLAUDE_ROUTE, machine: 'laptop' }, build: CODEX_ROUTE }),
   name: 'What goes where, an account signed out and an account gone',
   play: async ({ canvasElement }) => {
     const section = await goes(canvasElement)
     await expect(section.getByText('Signed out. New work waits for this account.')).toBeVisible()
     await expect(section.getByText('Signed out. Builds can’t start with this account.')).toBeVisible()
     await expect(section.getByText('This account is no longer on your computers. New work waits until you choose another.')).toBeVisible()
+    await expect(section.getByText('Set to run on Laptop.')).toBeVisible()
     await userEvent.click(section.getByRole('button', { name: 'Documents and decks: Account not found' }))
     await expect(await screen.findByRole('menuitemradio', { name: /^Claude Code, a•••@b•••\.com.*Disconnected/ })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.keyboard('{Escape}')
