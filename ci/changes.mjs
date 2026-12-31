@@ -69,7 +69,7 @@ const ROWS = [
   { name: 'build permissions, hub counts, the times a computer was on and the link to sign in to Tailscale, whose times the Privacy page states', match: p => /^server\/src\/modules\/machines\/(grants|hub-usage|on-times|tailscale-sign-in)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
   {
     name: 'the readers of a runner’s report',
-    match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources)\.ts$/.test(p),
+    match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources|stays-on)\.ts$/.test(p),
     selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
   { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null } },

@@ -378,6 +378,7 @@
   "src/modules/machines/sameComputer.test.ts": 15,
   "src/modules/machines/signInRule.test.ts": 2,
   "src/modules/machines/sources.test.ts": 1,
+  "src/modules/machines/stays-on.test.ts": 3,
   "src/modules/machines/tailscale-sign-in-runner.test.ts": 8,
   "src/modules/machines/tailscale-sign-in.test.ts": 8,
   "src/modules/machines/told.test.ts": 1,
