@@ -45,7 +45,6 @@ async function placeOf(tx: Tx, asked: Asked, by: 'look' | 'hold'): Promise<{ out
   const { rows: [row] } = await tx.query<Row>('select given_hash, held_until > clock_timestamp() as is_held, outcome from mcp_actions where grant_id = $1 and request_id = $2', [asked.grant.id, asked.requestId])
   if (!row) return 'free'
   if (!row.given_hash.equals(hashOf(asked))) throw new ToolRefused(OTHER_CALL)
-  if (row.outcome) return { outcome: row.outcome }
   if (row.is_held) throw new ToolRefused(RUNNING)
   return 'free'
 }
