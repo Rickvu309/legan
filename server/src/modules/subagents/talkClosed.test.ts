@@ -115,6 +115,27 @@ test('an issue that becomes private moves the sign of a finished talk by itself,
   assert.doesNotMatch(JSON.stringify(kept.rows), /SECRET/)
 })
 
+test('many closings at once are looked at once, after what already waits, and all of them count', async () => {
+  const t = await aboutIssue()
+  await answer(t.s, t.main, PRICES, 'What does it cost?', 'It costs 700.')
+  await calm(t.s)
+  const [before] = await revs(t)
+  const { closedRuns } = t.s.runs
+  let looks = 0
+  let revAtWake = 0
+  t.s.runs.closedRuns = (...asked) => { looks++; return closedRuns(...asked) }
+  t.s.platform.outbox.on('test.waits', async () => { revAtWake = (await revs(t))[0] })
+  for (const id of ['A', 'B', 'C']) await t.s.write('issues', id, issue())
+  for (const id of ['A', 'ISS', 'B', 'C']) await t.s.write('issues', id, issue(HIDDEN))
+  assert.equal(await waitingLooks(t.s), 4)
+  await t.s.platform.db.tx(tx => t.s.platform.outbox.add(tx, 'test.waits', 'one', { accountId: t.s.me }))
+  await calm(t.s)
+  t.s.runs.closedRuns = closedRuns
+  assert.equal(revAtWake, before, 'what waited goes before the signs')
+  assert.ok((await revs(t))[0] > before)
+  assert.ok(looks <= 3, `${looks} reads for 4 closings`)
+})
+
 test('work that ran in the other chat counts too', async () => {
   const t = await aboutIssue()
   await give(t.s, t.main)

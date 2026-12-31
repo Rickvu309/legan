@@ -30,8 +30,8 @@ export async function talksIn(q: Queryable, accountId: AccountId, session: strin
   return [...talks.values()].slice(0, most ?? undefined)
 }
 
-export async function rowsOfTalks(q: Queryable, accountId: AccountId): Promise<TalkRow[]> {
-  return (await q.query<TalkRow>(`select ${FIELDS} from subagents_asks where account_id = $1 order by n`, [accountId])).rows
+export async function rowsOfTalks(q: Queryable, accountId: AccountId, main: string | null): Promise<TalkRow[]> {
+  return (await q.query<TalkRow>(`select ${FIELDS} from subagents_asks where account_id = $1 and ($2::text is null or main_session = $2) order by n`, [accountId, main])).rows
 }
 
 export async function roundsIn(q: Queryable, accountId: AccountId, reviews: readonly string[]): Promise<TalkRow[]> {

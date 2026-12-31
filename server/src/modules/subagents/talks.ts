@@ -29,7 +29,7 @@ export const TALKS_TOPIC = 'subagents.talks'
 export const CLOSED_TOPIC = 'subagents.talks.closed'
 const NEEDS = '(needs_you and main_session = $2)'
 const CHOSEN = `account_id = $1 and (main_session = $2 or asked_session = $2) order by goes_on or ${NEEDS} desc`
-type TalksChanged = { accountId: AccountId; main: string }
+type TalksChanged = { accountId: AccountId; main: string; closed?: true }
 
 const runsBehind = ({ run, mainRun }: TalkRow, works: ReadonlyMap<string, WorkItem>): string[] => [mainRun, works.get(run)?.progress.runId ?? run]
 
@@ -122,23 +122,33 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
     })
   }
 
-  async function lookAgain(accountId: AccountId): Promise<void> {
-    if (!store.on(accountId)) return
+  async function movedIn(accountId: AccountId, only: string | null): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>> {
+    const moved = new Map<string, Map<string, string>>()
+    if (!store.on(accountId)) return moved
     const known = await db.query<{ id: string; closed: string }>('select id, closed from subagents_talks where account_id = $1', [accountId])
-    if (!known.rows.length) return
-    const rows = await rowsOfTalks(db, accountId)
+    if (!known.rows.length) return moved
+    const rows = await rowsOfTalks(db, accountId, only)
     const works = await worksIn(db, { store, runs }, accountId, rows.filter(({ kind }) => kind === 'work'))
     const lines = new Set(rows.flatMap(({ kind, run }) => (kind === 'work' ? [run as string] : [])))
     const closed = new Map<AccountId, ReadonlySet<string>>()
     for (const [person, theirs] of Map.groupBy(rows, row => row.startedBy)) closed.set(person, await closedTo(runs, { accountId, person, documentId: null }, [...new Set(theirs.flatMap(row => runsBehind(row, works)))].filter(run => !lines.has(run)) as RunId[]))
     const before = new Map(known.rows.map(row => [row.id, row.closed]))
-    const moved = new Map<string, Map<string, string>>()
     for (const [id, its] of Map.groupBy(rows, row => talkOf(row.main, row.asked))) {
       const [{ main, startedBy }] = its as [TalkRow]
       const mark = markOf(its, works, closed.get(startedBy)!)
       if (before.has(id) && before.get(id) !== mark) moved.set(main, (moved.get(main) ?? new Map<string, string>()).set(id, mark))
     }
-    for (const [main, marks] of moved) await refresh(accountId, main, { moved: marks })
+    return moved
+  }
+
+  async function lookAgain(accountId: AccountId): Promise<void> {
+    const mains = [...(await movedIn(accountId, null)).keys()]
+    if (mains.length) await db.tx(tx => outbox.addAll(tx, TALKS_TOPIC, mains.map(main => ({ key: newId('req'), payload: { accountId, main, closed: true } satisfies TalksChanged }))))
+  }
+
+  async function closedIn(accountId: AccountId, main: string): Promise<void> {
+    const moved = (await movedIn(accountId, main)).get(main)
+    if (moved) await refresh(accountId, main, { moved })
   }
 
   const ownTalks = async (reader: Reader, session: string): Promise<Talk[]> => ownPairs(reader, (await talksIn(db, reader.workspace, session, 'either', null)).filter(talk => talk.person === reader.person))
@@ -170,7 +180,6 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
   return {
     seen,
     refresh,
-    lookAgain,
     ownPairs,
 
     changed: (tx: Tx, accountId: AccountId, main: string): Promise<void> => outbox.add(tx, TALKS_TOPIC, newId('req'), { accountId, main } satisfies TalksChanged),
@@ -179,9 +188,14 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
       if (store.on(accountId) && (await tx.query('select 1 from subagents_talks where account_id = $1 limit 1', [accountId])).rows.length) await outbox.add(tx, CLOSED_TOPIC, newId('req'), { accountId })
     },
 
+    lookAgain,
+
     listen(): void {
-      outbox.on<{ accountId: AccountId }>(CLOSED_TOPIC, ({ payload }) => lookAgain(payload.accountId))
-      outbox.on<TalksChanged>(TALKS_TOPIC, ({ payload }) => refresh(payload.accountId, payload.main))
+      outbox.on<{ accountId: AccountId }>(CLOSED_TOPIC, async ({ payload: { accountId } }) => {
+        const waiting = await outbox.waiting<{ accountId: AccountId }>([CLOSED_TOPIC])
+        if (waiting.filter(one => one.accountId === accountId).length <= 1) await lookAgain(accountId)
+      })
+      outbox.on<TalksChanged>(TALKS_TOPIC, ({ payload: { accountId, main, closed } }) => (closed ? closedIn : refresh)(accountId, main))
     },
 
     async shown(reader: Reader, session: string): Promise<{ talks: SubagentsTalk[]; earlierTalks?: number } | null> {
