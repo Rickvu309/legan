@@ -1,13 +1,16 @@
 import type { Issue, NewIssueInput } from '../../../../../shared/index.ts'
 import type { Tx } from '../../../platform/index.ts'
 import { dayIn } from '../history.ts'
-import type { MutationResult, Reader, WorkspaceRecord } from '../index.ts'
+import type { Mutation, MutationResult, Reader, WorkspaceRecord } from '../index.ts'
+import { statusLabels } from '../itemWrites.ts'
+import { LIMITS } from '../limits.ts'
 import { PEOPLE_COLLECTION } from '../members.ts'
 import { lockAccount } from '../mutate.ts'
+import { ownId } from '../own.ts'
 import { readList } from '../read.ts'
 import { placeRolesIn, storedPerson } from '../reading.ts'
 import { visibleIn } from '../visible.ts'
-import { ISSUES_COLLECTION } from '../work.ts'
+import { ISSUES_COLLECTION, SETTINGS_RECORD } from '../work.ts'
 import { entryPut, type NewEntry } from './history.ts'
 import type { AgentParts } from './index.ts'
 import type { Agent } from './signing.ts'
@@ -16,17 +19,44 @@ type Place = Pick<Issue, 'team' | 'project'>
 
 export type AskedIssue = Pick<Issue, 'title'> & { [K in 'description' | 'status' | 'priority' | 'team' | 'project' | 'parent' | 'assignee' | 'labels' | 'due']?: Issue[K] | undefined }
 
+export type AskedChange = { [K in 'title' | 'description' | 'status' | 'priority' | 'assignee' | 'project' | 'parent' | 'due']?: Issue[K] | undefined } & { labelsAdded?: readonly string[] | undefined; labelsRemoved?: readonly string[] | undefined }
+
+export type IssueChange = { data: Partial<Issue>; lines: readonly string[]; replacesText: boolean }
+
 export type IssuesWrites = {
   openRows<C extends string>(tx: Tx, reader: Reader, collection: C, options?: { ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   teamsForIssues(tx: Tx, reader: Reader): Promise<WorkspaceRecord<'teams'>[]>
   assignees(tx: Tx, reader: Reader, place: Place): Promise<(person: string) => boolean>
   issueFrom(tx: Tx, reader: Reader, asked: AskedIssue, within?: ReadonlySet<string>): Promise<Omit<NewIssueInput, 'id'> | null>
   createIssue(tx: Tx, reader: Reader, agent: Agent, made: NewEntry & { issue: Omit<NewIssueInput, 'id'>; line: string }): Promise<MutationResult | undefined>
+  heldIssue(tx: Tx, workspace: Reader['workspace'], id: string): Promise<WorkspaceRecord<'issues'> | null>
+  issueChange(tx: Tx, reader: Reader, id: string, stored: Partial<Issue>, asked: AskedChange): Promise<IssueChange>
+  isAtOrUnder(tx: Tx, workspace: Reader['workspace'], id: string, above: string): Promise<boolean>
+  openBelow(tx: Tx, reader: Reader, id: string, reach: (ids: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ finishes: readonly string[]; left: number }>
+  changeIssue(tx: Tx, reader: Reader, agent: Agent, change: { key: string; id: string; change: IssueChange; finishes: readonly string[]; newLine: () => Promise<string> }): Promise<readonly (MutationResult | undefined)[]>
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 const isPrivate = ({ access }: { access?: string }): boolean => access === 'invite' || access === 'private'
+
+const DONE = 'done'
+const CLOSED: readonly unknown[] = [DONE, 'canceled']
+const STATUS_LABELS: ReadonlyMap<string, string> = new Map(statusLabels.map(label => [label.toLowerCase().replace(' ', '-'), label]))
+const finishedLine = (id: string): string => `marked ${id} as Done`
+
+function reachedFrom(start: string, below: ReadonlyMap<unknown, readonly string[]>, goesOn: (id: string) => boolean): string[] {
+  const reached = [start]
+  const seen = new Set(reached)
+  for (const id of reached) {
+    for (const child of id === start || goesOn(id) ? below.get(id) ?? [] : []) {
+      if (seen.has(child)) continue
+      seen.add(child)
+      reached.push(child)
+    }
+  }
+  return reached.slice(1)
+}
 
 function dueFields(dueDate: string | null, today: string): Pick<NewIssueInput, 'due' | 'dueFull' | 'dueSort' | 'dueDate'> {
   if (!dueDate) return { due: null, dueFull: null, dueSort: null, dueDate: null }
@@ -69,6 +99,15 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
     return place ? { team: place.id, project: isOpen && (!team || teamOfWanted === place.id) ? wanted : null } : null
   }
 
+  const rowOf = async (tx: Tx, workspace: Reader['workspace'], collection: string, id: string) => (await records().get<string>(workspace, collection, id, { tx }))?.data
+
+  async function personName(tx: Tx, { workspace, person }: Reader, id: string): Promise<string> {
+    const named = await rowOf(tx, workspace, PEOPLE_COLLECTION, id)
+    const own = person === workspace ? SETTINGS_RECORD.id : ownId(SETTINGS_RECORD.id, person)
+    const settings = (await readList<string>(tx, workspace, SETTINGS_RECORD.collection, { ids: [SETTINGS_RECORD.id], person })).find(row => row.id === own)?.data as { value?: { preferences?: { names?: unknown } } } | null | undefined
+    return String((settings?.value?.preferences?.names === 'First name' && named?.['first']) || named?.['name'] || '')
+  }
+
   return {
     openRows,
     teamsForIssues,
@@ -97,6 +136,68 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
         entryPut(parts, reader, { key: `${key}:line`, id: line }, { issue: id, kind: 'event', text: 'created the issue' }),
       ]
       return (await records().mutate<string>(reader, 'browser', puts, { tx, agent }))[0]
+    },
+    async heldIssue(tx, workspace, id) {
+      await lockAccount(tx, workspace)
+      return records().get(workspace, ISSUES_COLLECTION, id, { tx })
+    },
+    async issueChange(tx, reader, id, stored, { title, description, status, priority, assignee, labelsAdded = [], labelsRemoved = [], project, parent, due }) {
+      const { workspace } = reader
+      const data: Partial<Issue> = {}
+      const lines: string[] = []
+      const change = (fields: Partial<Issue>, ...said: readonly string[]) => {
+        Object.assign(data, fields)
+        lines.push(...said)
+      }
+      const nameOf = async (collection: string, record: string) => String((await rowOf(tx, workspace, collection, record))?.['name'] ?? '')
+      if (title !== undefined && title.trim() !== stored.title) change({ title: title.trim() })
+      const text = stored.description ?? ''
+      if (description !== undefined && description !== text && description.trim() !== text) change({ description: description.trim() })
+      if (status !== undefined && status !== stored.status) {
+        change({ status, ...(stored.finishedAt && !CLOSED.includes(status) && { finishedAt: null }) }, status === DONE ? finishedLine(id) : `changed status to ${STATUS_LABELS.get(status) ?? status}`)
+      }
+      if (priority !== undefined && priority !== (stored.priority ?? 'none')) change({ priority }, priority === 'none' ? 'removed the priority' : `set priority to ${priority.charAt(0).toUpperCase()}${priority.slice(1)}`)
+      if (assignee !== undefined && assignee !== (stored.assignee ?? null)) change({ assignee }, assignee ? `assigned ${id} to ${await personName(tx, reader, assignee)}` : 'removed the assignee')
+      const labels = stored.labels ?? []
+      const [added, removed] = [labelsAdded.filter(label => !labels.includes(label)), labelsRemoved.filter(label => labels.includes(label))]
+      if (added.length || removed.length) {
+        change({ labels: [...labels.filter(label => !removed.includes(label)), ...added] })
+        for (const [word, changed] of [['added', added], ['removed', removed]] as const) for (const label of changed) lines.push(`${word} the label ${await nameOf('labels', label)}`)
+      }
+      if (project !== undefined && project !== (stored.project ?? null)) change({ project }, project ? `moved ${id} to ${await nameOf('projects', project)}` : `removed ${id} from its project`)
+      if (due !== undefined && (due !== (stored.dueDate ?? null) || (!due && stored.due))) {
+        const fields = dueFields(due, await todayIn(tx, reader))
+        change(fields, fields.due ? `set the due date to ${fields.due}` : 'removed the due date')
+      }
+      if (parent !== undefined && parent !== (stored.parent ?? null)) change({ parent })
+      return { data, lines, replacesText: data.title !== undefined || (data.description !== undefined && !!text.trim()) }
+    },
+    async isAtOrUnder(tx, workspace, id, above) {
+      const parents = new Map((await readList(tx, workspace, ISSUES_COLLECTION, { fields: ['parent'] })).map(row => [row.id, row.data?.parent]))
+      const seen = new Set<string>()
+      let at: string | null | undefined = id
+      while (at && !seen.has(at) && at !== above) {
+        seen.add(at)
+        at = parents.get(at)
+      }
+      return at === above
+    },
+    async openBelow(tx, reader, id, reach) {
+      const rows = (await readList(tx, reader.workspace, ISSUES_COLLECTION, { fields: ['parent', 'status'] })).filter(({ data }) => data?.parent && !CLOSED.includes(data.status))
+      const below = new Map([...Map.groupBy(rows, ({ data }) => data?.parent)].map(([parent, children]) => [parent, children.map(child => child.id)]))
+      const inReach = await reach(reachedFrom(id, below, () => true))
+      const reached = reachedFrom(id, below, one => inReach.has(one))
+      const others = reached.filter(one => !inReach.has(one))
+      return { finishes: reached.filter(one => inReach.has(one)), left: others.length ? (await records().openIssues(tx, reader, others)).size : 0 }
+    },
+    async changeIssue(tx, reader, agent, { key, id, change, finishes, newLine }) {
+      const changes = [{ id, ...change }, ...finishes.map(child => ({ id: child, data: { status: DONE }, lines: [finishedLine(child)] }))]
+      const patches = changes.map((one, at): Mutation => ({ mutationId: `${key}:${at}`, collection: ISSUES_COLLECTION, id: one.id, op: 'patch', data: one.data }))
+      const entries: Mutation[] = []
+      for (const { id: issue, lines } of changes) for (const text of lines) entries.push(entryPut(parts, reader, { key: `${key}:line:${entries.length}`, id: await newLine() }, { issue, kind: 'event', text }))
+      const [all, results]: [Mutation[], MutationResult[]] = [[...patches, ...entries], []]
+      for (let at = 0; at < all.length; at += LIMITS.mutationsPerBatch) results.push(...await records().mutate<string>(reader, 'browser', all.slice(at, at + LIMITS.mutationsPerBatch), { tx, agent }))
+      return results.slice(0, patches.length)
     },
   }
 }

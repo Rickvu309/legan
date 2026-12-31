@@ -4,16 +4,17 @@ import type { AccountId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
-import type { AskedIssue } from './agent/issues.ts'
+import type { AskedChange, AskedIssue } from './agent/issues.ts'
 import { workspace, type Reader } from './index.ts'
 import rules from './issueRules.json' with { type: 'json' }
 
 type Data = Record<string, unknown>
 type Row = { name: string; asked: AskedIssue; record: Data; shared?: true; me?: string }
 type Listed = { id: string; members?: string[] } & Data
+type Changed = Pick<Row, 'name' | 'record' | 'shared' | 'me'> & { names?: string; was?: Data; below?: Listed[]; asked: AskedChange; lines: Record<string, string[]> }
 type Table = {
-  now: string; line: string; usual: Data; created: Row[]
-  places: Record<'teams' | 'projects' | 'labels' | 'issues', Listed[]>
+  now: string; line: string; usual: Data; created: Row[]; standing: Listed; changed: Changed[]
+  places: Record<'people' | 'teams' | 'projects' | 'labels' | 'issues', Listed[]>
   teams: { name: string; teams: string[]; team?: string }[]
   numbers: { name: string; live?: string[]; deleted?: string[]; inQuestion?: string[]; next: string }[]
 }
@@ -44,7 +45,7 @@ async function studio(isShared = false, teams?: readonly string[]) {
   await put(owner, [
     ...shown.map(team => ['teams', team] as const),
     ['storeOrder', { id: 'teams', ids: shown.map(({ id }) => id) }],
-    ...(isShared ? [OWNER, member] : [OWNER]).map(id => ['people', { id, name: id === OWNER ? 'Ana' : 'Linh' }] as const),
+    ...places.people.filter(({ id }) => isShared || id === OWNER).map(person => ['people', person] as const),
     ...(['projects', 'labels', 'issues'] as const).flatMap(collection => places[collection].map(data => [collection, data] as const)),
   ])
   if (isShared) {
@@ -84,6 +85,45 @@ for (const [at, { name }] of (rules as unknown as Table).created.entries()) {
     assert.equal(typeof agentWords, 'string')
     assert.deepEqual(record, Object.fromEntries(Object.entries({ id, ...table.usual, ...row.record }).filter(([field, value]) => field !== 'subscribed' || value !== null)))
     assert.deepEqual(line, { issue: id, kind: 'event', who: row.record['creator'] ?? OWNER, text: table.line, at: table.now, agent: AGENT })
+  })
+}
+
+for (const [at, { name }] of (rules as unknown as Table).changed.entries()) {
+  test(`the server changes the issue of the shared table for an agent: ${name}`, async () => {
+    const isShared = !!(rules as unknown as Table).changed[at]?.shared
+    const { table, owner, member } = await studio(isShared)
+    const row = table.changed[at]
+    assert.ok(row)
+    const { was = {}, below = [], asked, record, lines, names } = row
+    const reader = { workspace: owner, person: row.me ? member : owner }
+    const before = [{ ...table.standing, ...was }, ...below.map(one => ({ ...table.standing, ...one }))]
+    await put(owner, before.map(issue => ['issues', issue] as const))
+    if (names) assert.equal((await records.mutate<string>(reader, 'browser', [{ mutationId: `names-${++n}`, op: 'put', collection: 'storeValues', id: 'settings', data: { value: { preferences: { names } } } }]))[0]?.status, 'applied')
+    const issues = async () => new Map((await records.list<string>(owner, 'issues', { ids: before.map(({ id }) => id) })).map(({ id, rev, data }) => [id, { rev, data }]))
+    const stood = await issues()
+    const { id } = table.standing
+    await db.tx(async tx => {
+      const held = await records.forAgents.heldIssue(tx, owner, id)
+      assert.ok(held?.data)
+      const change = await records.forAgents.issueChange(tx, reader, id, held.data, asked)
+      if (!Object.keys(change.data).length) return
+      const { finishes } = change.data.status === 'done' ? await records.forAgents.openBelow(tx, reader, id, async ids => new Set(ids)) : { finishes: [] }
+      const results = await records.forAgents.changeIssue(tx, reader, AGENT, { key: `change-${++n}`, id, change, finishes, newLine: async () => `line-${++n}` })
+      assert.ok(results.every(result => result?.status === 'applied'))
+    })
+    const now = await issues()
+    const said = Map.groupBy((await records.list<string>(owner, 'activity')).map(({ data }) => data), data => String(data?.['issue']))
+    for (const issue of before) {
+      const { finishedAt, changedAt: _, outside: _outside, agentWords: _words, ...kept } = now.get(issue.id)?.data ?? {}
+      const { finishedAt: _finished, ...expected } = { ...issue, ...(issue.id === id ? record : lines[issue.id] && { status: 'done' }) } as Data
+      assert.deepEqual(kept, expected, issue.id)
+      assert.equal(!!finishedAt, ['done', 'canceled'].includes(String(expected['status'])), issue.id)
+      const entries = said.get(issue.id) ?? []
+      assert.deepEqual(entries.map(entry => entry?.['text']).toSorted(), (lines[issue.id] ?? []).toSorted(), issue.id)
+      for (const entry of entries) assert.deepEqual(entry, { issue: issue.id, kind: 'event', who: row.me ? member : OWNER, text: entry?.['text'], at: table.now, agent: AGENT })
+      const isWritten = issue.id === id ? Object.keys(record).length > 0 : !!lines[issue.id]
+      assert.equal(now.get(issue.id)?.rev, (stood.get(issue.id)?.rev ?? 0) + (isWritten ? 1 : 0), issue.id)
+    }
   })
 }
 
