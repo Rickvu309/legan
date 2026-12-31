@@ -34,7 +34,7 @@ test('the Bot reads a result made with an earlier outside text as work with mate
   const { id: resultId } = await files.put(accountId, { source: 'run', name: 'result.md', body: Buffer.from('Ready') })
   await put('issues', 'ISS-1', { title: 'Summary', status: 'done' })
   await put('activity', 'act-1', { issue: 'ISS-1', kind: 'comment', who: 'legan', text: 'Ready', at: AT.toISOString(), replies: [], run: made.id, session: sessionId, attach: [{ fileId: resultId, path: 'result.md', name: 'result.md' }] })
-  const reader = createReader({ files, db, work, records, documents: { markdown: async () => [], unjudged: async () => [], usedWeb: async () => new Map(), markedProposal: async () => false }, decks: { outline: async () => [] } })
+  const reader = createReader({ files, db, work, records, documents: { markdown: async () => [], slideWords: () => '', unjudged: async () => [], usedWeb: async () => new Map(), markedProposal: async () => false }, decks: { outline: async () => [] } })
   const page = await reader.read({ workspace: accountId, person: accountId }, 'ISS-1', { file: null, from: 0 })
   assert.ok(page?.text.includes(`File ${resultId}`))
   assert.equal(page?.ownOnly, false)

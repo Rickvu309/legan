@@ -1,4 +1,5 @@
 import { cut, parseId, type AccountId, type Db, type FileId, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { folded } from '../../platform/whole.ts'
 import type { ActivityItem, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
@@ -10,7 +11,7 @@ import { createLinkIndex, LINK_FIELDS, madeAt, readableDocuments, workLine, type
 import { mark } from './marks.ts'
 import { endedText, HAS_ENDED, reasonOf } from './noticeWords.ts'
 import { behindNeeds, closedAmong } from './needs.ts'
-import { folded, idsIn, safeTitle } from './words.ts'
+import { idsIn, safeTitle } from './words.ts'
 
 const ROWS = 30
 const COMMENTS = 30
@@ -30,7 +31,7 @@ export type Reader = {
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Pick<Db, 'query' | 'tx'>; records: Pick<WorkspaceHandle, 'projectSource' | 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged' | 'usedWeb' | 'markedProposal'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits' | 'openIn'>; work: Pick<RunsHandle, 'cleanSessions' | 'closedRuns' | 'givenTo' | 'latest' | 'newestOn' | 'usedWeb'> }
+export type ReaderDeps = { db: Pick<Db, 'query' | 'tx'>; records: Pick<WorkspaceHandle, 'projectSource' | 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'slideWords' | 'unjudged' | 'usedWeb' | 'markedProposal'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits' | 'openIn'>; work: Pick<RunsHandle, 'cleanSessions' | 'closedRuns' | 'givenTo' | 'latest' | 'newestOn' | 'usedWeb'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
@@ -70,7 +71,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
 
   async function wordsOfDocument(accountId: AccountId, doc: Doc): Promise<string> {
     if (doc.design) return (await decks.outline(accountId, doc.design as Parameters<DecksHandle['outline']>[1])).map(({ title, texts, notes }, i) => text([`Slide ${i + 1}: ${title}`, ...texts, notes && `Notes: ${notes}`])).join('\n\n')
-    if (doc.slides) return doc.slides.map(({ title, body, notes, columns, table }, i) => text([`Slide ${i + 1}: ${title}`, body, ...(columns ?? []).map(column => `${column.heading}\n${column.text}`), table && [table.columns, ...table.rows].map(row => row.join(' | ')).join('\n'), notes && `Notes: ${notes}`])).join('\n\n')
+    if (doc.slides) return doc.slides.map((slide, i) => text([`Slide ${i + 1}: ${slide.title}`, documents.slideWords(slide)])).join('\n\n')
     return (await documents.markdown(accountId, [doc.body ?? []])).join('')
   }
 
