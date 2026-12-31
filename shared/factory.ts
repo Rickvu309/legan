@@ -258,7 +258,25 @@ export type CheckPress = {
   error: string | null
 }
 
-export type PullRequest = { url: string; number: number; title: string; branch: string; head: string; state: 'open' | 'merged' | 'closed'; seenAt: string; lost?: true }
+export type PullChecks =
+  | { state: 'none' }
+  | { state: 'unreadable' }
+  | { state: 'passed' | 'failed' | 'waiting'; passed: number; failed: number; waiting: number; failing: { name: string; url?: string }[] }
+
+export type PullRequest = {
+  url: string
+  number: number
+  title: string
+  branch: string
+  head: string
+  state: 'open' | 'merged' | 'closed'
+  seenAt: string
+  lost?: true
+  draft?: true
+  merge?: 'clean' | 'conflicts' | 'unknown'
+  review?: 'approved' | 'changes_requested' | 'required' | 'none'
+  checks?: PullChecks
+}
 
 export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
 

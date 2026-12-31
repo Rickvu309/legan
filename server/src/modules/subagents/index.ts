@@ -1,4 +1,4 @@
-import type { AccountId, Module, RunId } from '../../platform/index.ts'
+import type { AccountId, Module, RunId, Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
@@ -6,20 +6,22 @@ import { workspace } from '../workspace/index.ts'
 import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
+import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
 import { createWakeUp, type Waits } from './wake.ts'
-import { createWishes, WishRefused } from './wishes.ts'
+import { createConsent, createSend } from './consent.ts'
+import { createWishes } from './wishes.ts'
 
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
 
 export type SubagentsHandle = {
-  start(accountId: AccountId, ask: StartAsk): Promise<StartAnswer>
+  start(accountId: AccountId, ask: StartAsk, done?: (tx: Tx, note: string | undefined) => Promise<void>): Promise<StartAnswer>
   list(accountId: AccountId, run: RunId): Promise<ListedSubagent[]>
-  stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent'): Promise<boolean>
+  stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent', held?: Holding): Promise<boolean>
   stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number>
   wakeId(requestRun: string, name: string): string
   waits(accountId: AccountId, person: AccountId, mainSession: string): Promise<Waits | null>
@@ -40,7 +42,8 @@ export const subagents: Module<SubagentsHandle> = {
     work.brings(wakeUp.brings)
     wakeUp.listen()
     const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
-    const wishes = createWishes({ platform, store, records, runs: work, async send() { throw new WishRefused({ reason: 'not_yet', text: 'Legan can’t send this yet.' }, { stays: true }) } })
+    const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
+    const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
     const stopAll: SubagentsHandle['stopAll'] = async (accountId, person, mainSession) => {
       const count = await stopEvery(accountId, person, mainSession)
       await wishes.stopped(accountId, mainSession)
@@ -76,7 +79,7 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ platform, records, work, store, asking, giving, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const tools = findAndRead({ platform, records, work, store, asking, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
     const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, stops: { stop, stopAll } })
     return {
       ...handle,

@@ -14,7 +14,7 @@ async function newestKept({ records, platform }: Pick<Factory, 'records' | 'plat
   for (let n = order.attempts; n > 0; n--) {
     const attempt = await factIn(records, tx, accountId, 'workAttempts', `${order.id}:${n}`)
     if (!attempt || attempt.evidence) return null
-    if (attempt.builtOn?.unfinished && attempt.builtOn.why === 'commit_missing') gone.add(attempt.builtOn.attempt)
+    if (attempt.builtOn?.unfinished && attempt.builtOn.why === 'commit_gone') gone.add(attempt.builtOn.attempt)
     const kept = keptOf(attempt, platform.clock.now())
     if (kept && !gone.has(n)) return { attempt, kept }
   }

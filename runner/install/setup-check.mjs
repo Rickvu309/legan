@@ -8,6 +8,7 @@ import { AGENTS } from '../agents.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { REMOVE } from '../test/remove.mjs'
 import { claudeTools } from '../tools.mjs'
+import { toolsDoor } from '../tools-door.mjs'
 
 const PROGRAM = process.env.LEGAN_CLAUDE
 const MANAGED = '/etc/claude-code/managed-settings.json'
@@ -138,8 +139,10 @@ async function look(base, name) {
     spawnSync('sudo', ['mkdir', '-p', dirname(MANAGED)])
     spawnSync('sudo', ['tee', MANAGED], { input: JSON.stringify({ enabledPlugins: { 'set@shop': true } }) })
   }
-  const given = withTools ? claudeTools({ allow: ['mcp__legan__find_chats'], url: server.url, key: 'made-up' }, { env: { ...env, CLAUDE_CONFIG_DIR: join(home, '.claude') } }) : null
+  const door = withTools ? toolsDoor({ ask: (body, { signal }) => fetch(server.url, { method: 'POST', body, signal, headers: { 'content-type': 'application/json' } }), folder: join(home, '.legan') }) : null
+  const given = door ? claudeTools({ allow: ['mcp__legan__find_chats'], file: door.file }, { env: { ...env, CLAUDE_CONFIG_DIR: join(home, '.claude') } }) : null
   if (given?.off) throw new Error(`no tools: ${given.off}`)
+  await door?.open(given.opens)
   const args = AGENTS.claude.args({ model: 'sonnet', web: true, grants: { added: [], unheld: null }, ...(given && { tools: given }) })
   const child = spawn(PROGRAM, args, { cwd: task, env: { ...env, CLAUDE_CODE_SAFE_MODE: set ?? '1', ...given?.env }, stdio: ['pipe', 'pipe', 'ignore'], timeout: 90000 })
   let out = ''
@@ -147,6 +150,7 @@ async function look(base, name) {
   child.stdin.end('What does the file say?')
   const [code] = await once(child, 'close')
   if (company) spawnSync('sudo', ['rm', '-f', MANAGED])
+  door?.close()
   server.close()
   service.close()
   const first = out.split('\n').filter(Boolean).map(line => JSON.parse(line)).find(({ subtype }) => subtype === 'init')

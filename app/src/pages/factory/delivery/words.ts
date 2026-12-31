@@ -173,3 +173,34 @@ export function failureWords({ reason, error, pullRequest, endedAt }: Failure, p
   const known = reason && Object.hasOwn(WORDS, reason) ? WORDS[reason] : undefined
   return known?.(place, error, pullRequest) ?? { title: UNFINISHED, text: joined(error ?? '', NOT_KNOWN), act: 'deliver' }
 }
+
+export type PullFact = { text: string; look?: 'good' | 'bad'; names?: { name: string; url?: string }[] }
+
+const UNREADABLE = 'Legan can’t read checks with this GitHub sign-in'
+
+export function pullFacts(pull: PullRequest): PullFact[] {
+  if (pull.state !== 'open') return []
+  const facts: PullFact[] = []
+  if (pull.draft) facts.push({ text: 'Draft' })
+  if (pull.merge === 'conflicts') facts.push({ text: 'Conflicts with the default branch', look: 'bad' })
+  if (pull.review === 'approved') facts.push({ text: 'Approved', look: 'good' })
+  else if (pull.review === 'changes_requested') facts.push({ text: 'Changes requested', look: 'bad' })
+  else if (pull.review === 'required') facts.push({ text: 'Review required' })
+  const checks = checkFact(pull.checks)
+  if (checks) facts.push(checks)
+  return facts
+}
+
+function checkFact(checks: PullRequest['checks']): PullFact | null {
+  if (!checks || checks.state === 'none') return null
+  if (checks.state === 'unreadable') return { text: UNREADABLE }
+  if (checks.state === 'waiting') return { text: 'Checks still running' }
+  const total = checks.passed + checks.failed + checks.waiting
+  if (checks.state === 'passed') {
+    if (checks.failed !== 0 || checks.waiting !== 0) return { text: total ? `${checks.passed} of ${total} checks passed` : 'Checks passed' }
+    return { text: total ? `All ${total} checks passed` : 'Checks passed', look: 'good' }
+  }
+  if (checks.failed === 0) return { text: 'Checks failed', look: 'bad' }
+  const names = checks.failing ?? []
+  return { text: `${checks.failed} of ${total} checks failed`, look: 'bad', ...(names.length ? { names } : {}) }
+}

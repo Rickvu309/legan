@@ -12,7 +12,7 @@ export type Progress = {
   runId: RunId; sessionId: string; person: AccountId; requestId: string | null; writtenBy: Writer | null; repeats: string | null; state: RunState; goesOn: boolean
   cause: QueuedCause | null; waits: string | null; createdAt: Date; endedAt: Date | null; lostAt: Date | null
   text: string | null; question: string | null; error: string | null; reason: string | null; resetsAt: string | null; files: RunFile[]
-  isClean: boolean; asksWhat: boolean; stopAsked: boolean; moved: SourcePick | null
+  isClean: boolean; asksWhat: boolean; stopAsked: boolean; isMoved: boolean; moved: SourcePick | null
   kind: WorkKind | null; source: string | null; model: string | null; issueId: string | null; documentId: string | null; projectId: string | null
 }
 
@@ -37,7 +37,7 @@ export async function progress(q: Queryable, accountId: AccountId, sessionIds: r
        r.queued_cause as cause, r.queued_reason as waits, r.created_at as "createdAt", r.ended_at as "endedAt", case when r.state = 'lost' then r.lease_expires_at end as "lostAt",
        r.result_text as text, r.question, r.error, r.reason, r.plan_limit as limit,
        coalesce((select jsonb_agg(f) from jsonb_array_elements(r.result_files) f where f->'aside' is null and f->'textLater' is null), '[]') as files,
-       (r.mode = 'work' and r.web) is true as "isClean", r.agreed is not distinct from 'asked' as "asksWhat", r.stop_requested_at is not null as "stopAsked", r.agent, r.model as asked, r.bound, r.source_reason, r.picked_account,
+       (r.mode = 'work' and r.web) is true as "isClean", r.agreed is not distinct from 'asked' as "asksWhat", r.stop_requested_at is not null as "stopAsked", (r.moving->>'state' in ('stopping', 'starting', 'moved')) is true as "isMoved", r.agent, r.model as asked, r.bound, r.source_reason, r.picked_account,
        r.kind, r.source, coalesce(r.agent_model, r.model) as model, r.issue_id as "issueId", r.document_id as "documentId", r.project_id as "projectId"
      from unnest($2::text[]) asked (session_id) cross join lateral (
        select * from runs_runs where account_id = $1 and session_id = asked.session_id and (turn is null or ask is not null) and reason is distinct from 'withdrawn' order by n desc limit ${PER_CHAT}) r

@@ -78,6 +78,43 @@ test('with the Factory off there are no rows', async () => {
   assert.deepEqual(await (await account(false)).list(), [])
 })
 
+test('an open pull request asks for the first problem, and a new problem is a new row', async () => {
+  const { write, list } = await account()
+  const path = '/work-order/WO-4'
+  const base = { url: 'https://github.com/kestrel/portal/pull/7', number: 7, title: '', branch: '', head: '', state: 'open', seenAt: '2027-01-04T06:01:00.000Z' }
+  const failed = { state: 'failed', passed: 1, failed: 2, waiting: 0, failing: [{ name: 'Lint' }] }
+  const row = async () => (await list()).filter(one => one.path === path)
+  assert.deepEqual(await row(), [])
+  await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest: { ...base, lost: true, merge: 'conflicts', checks: failed, review: 'changes_requested' } }], 'patch')
+  const lost = await row()
+  assert.deepEqual(lost.map(one => [one.step, one.id]), [['Check the accepted commit', 'factory:portal:portal-wo-open:delivered:portal-wo-open:1:dlv-portal-wo-open']])
+  await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest: { ...base, merge: 'conflicts', checks: failed, review: 'changes_requested' } }], 'patch')
+  const conflicts = await row()
+  assert.deepEqual(conflicts.map(one => one.step), ['Resolve the conflicts'])
+  assert.equal(conflicts[0]?.id, 'factory:portal:portal-wo-open:delivered:portal-wo-open:1:dlv-portal-wo-open:conflicts')
+  await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest: { ...base, checks: failed, review: 'changes_requested' } }], 'patch')
+  const checks = await row()
+  assert.deepEqual(checks.map(one => one.step), ['See the failed checks'])
+  assert.equal(checks[0]?.id, 'factory:portal:portal-wo-open:delivered:portal-wo-open:1:dlv-portal-wo-open:checks')
+  assert.notEqual(checks[0]?.id, conflicts[0]?.id)
+  await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest: { ...base, review: 'changes_requested' } }], 'patch')
+  const changes = await row()
+  assert.deepEqual(changes.map(one => one.step), ['See the requested changes'])
+  assert.equal(changes[0]?.id, 'factory:portal:portal-wo-open:delivered:portal-wo-open:1:dlv-portal-wo-open:changes')
+  for (const pullRequest of [
+    { ...base, checks: { state: 'waiting', passed: 0, failed: 0, waiting: 1, failing: [] } },
+    { ...base, checks: { state: 'unreadable' } },
+    { ...base, merge: 'unknown' },
+    { ...base, merge: 'clean', review: 'approved', draft: true, checks: { state: 'passed', passed: 4, failed: 0, waiting: 0, failing: [] } },
+    { ...base, state: 'closed', merge: 'conflicts' },
+  ]) {
+    await write('workDeliveries', [{ id: 'dlv-portal-wo-open', pullRequest }], 'patch')
+    assert.deepEqual(await row(), [], JSON.stringify(pullRequest))
+  }
+  const standing = (await list()).find(one => one.key === 'WO-48')
+  assert.deepEqual([standing?.step, standing?.id], ['Check the accepted commit', 'factory:portal:portal-wo-lost:delivered:portal-wo-lost:1:dlv-portal-wo-lost'])
+})
+
 test('an id stays while its fact stays, and a new fact gives a new id', async () => {
   const { write, list } = await account()
   const ids = async (path: string) => (await list()).filter(one => one.path === path).map(one => one.id)

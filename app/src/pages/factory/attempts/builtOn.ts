@@ -8,7 +8,9 @@ const WHY: Record<string, (names: Names) => string> = {
   machine_revoked: n => `${n.from} was removed from Legan`,
   runner_outdated: n => `Legan on ${n.from} or ${n.here} is too old to pass on code`,
   runner_outdated_here: n => `Legan on ${n.here} is too old to get code from another computer`,
-  commit_missing: n => `${n.from} no longer has that code`,
+  commit_gone: n => `${n.from} no longer has that code`,
+  commit_missing: n => `${n.from} couldn’t find that code`,
+  repo_missing: n => `${n.from} couldn’t open the repository. Check that it’s added there and its folder is still in the same place`,
   proxy_off: n => `the proxy was off on ${n.from}`,
   proxy_unreachable: n => `${n.here} couldn’t reach ${n.from} over Tailscale`,
   proxy_version: n => `${n.from} and ${n.here} have different versions of Legan`,
@@ -38,7 +40,7 @@ export const isWithoutCode = ({ reason }: Pick<WorkAttempt, 'reason'>): boolean 
 
 export function withoutCode(attempt: Pick<WorkAttempt, 'builtOn' | 'target'>): { title: string; text: string } {
   const { attempt: n, why } = attempt.builtOn ?? {}
-  const text = why === 'commit_missing' ? 'Start again without it.' : 'The code is still kept. Fix that and go on from it, or start fresh.'
+  const text = why === 'commit_gone' ? 'Start again without it.' : why === 'commit_missing' || why === 'repo_missing' ? 'The code may still be there. Go on from it to try again, or start fresh.' : 'The code is still kept. Fix that and go on from it, or start fresh.'
   return { title: `The unfinished code${n ? ` of attempt ${n}` : ''} didn’t come`, text: `So this build didn’t start: ${whyNot(why ?? '', namesIn(attempt))}. ${text}` }
 }
 
