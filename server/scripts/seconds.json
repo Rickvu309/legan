@@ -447,6 +447,7 @@
   "src/modules/runs/hub.test.ts": 55,
   "src/modules/runs/hubMove.test.ts": 60,
   "src/modules/runs/hubMoveCosts.test.ts": 60,
+  "src/modules/runs/hubMoveMark.test.ts": 15,
   "src/modules/runs/hubMoveNew.test.ts": 60,
   "src/modules/runs/hubPairs.test.ts": 73,
   "src/modules/runs/hubUse.test.ts": 1,

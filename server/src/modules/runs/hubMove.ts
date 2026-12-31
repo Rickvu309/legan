@@ -2,6 +2,7 @@ import { AGENT_IDS, can, isAgent } from '../../platform/agents/agentList.ts'
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { PickedAccount } from './accountOrder.ts'
 import type { Bound } from './rule.ts'
 import { giveBack, holdsWork, leftAt, moveThere, readKept, settingsNeed, stillLeft, type Kept, type Left } from './hubKept.ts'
 import { newWorkOf, type Known } from './hubAlone.ts'
@@ -11,7 +12,8 @@ import type { Wake } from './wake.ts'
 type Followers = Parameters<MachinesHandle['hubFollowers']>[0]
 type Move = Parameters<Followers['follow']>[1]
 type HubNeed = Awaited<ReturnType<Followers['needs']>>[number]
-type Row = { id: string; source: string; bound: Moving | null; work: Record<string, unknown> | null }
+type Place = { bound: Moving; picked_account: PickedAccount | null }
+type Row = { id: string; source: string; bound: Moving | null; picked_account: PickedAccount | null; work: Record<string, unknown> | null }
 
 const ORIGIN = 'server:runs'
 const BATCH = 500
@@ -37,7 +39,7 @@ function goesOf(move: Move) {
 }
 
 type Name = { source: string | null; account?: string; model?: string | null }
-type Before = { plan: string; account: string | null; paid?: true; byOrder?: Bound['byOrder'] }
+type Before = { plan: string; account: string | null; paid?: true; byOrder?: Bound['byOrder']; picked?: PickedAccount }
 type Moving = Bound & { before?: Before }
 
 const atHub = (source: string, to: string) => `${source.slice(0, source.lastIndexOf('/') + 1)}${to}`
@@ -53,38 +55,39 @@ function renamed<T extends Name>(one: T, move: Move): T {
   return account === undefined ? one : { ...one, source, account }
 }
 
-function boundTo({ before, ...bound }: Moving, move: Move): Moving {
+function placeAt({ bound: { before, ...bound }, picked_account: picked }: Place, move: Move): Place {
   const { byOrder, account, ...rest } = bound
   if (move.back && before?.plan === move.plan) {
-    return { ...rest, source: rest.source && atHub(rest.source, move.to), ...(before.account !== null && { account: before.account }), ...(before.byOrder && { byOrder: before.byOrder }) }
+    return { bound: { ...rest, source: rest.source && atHub(rest.source, move.to), ...(before.account !== null && { account: before.account }), ...(before.byOrder && { byOrder: before.byOrder }) }, picked_account: before.picked ?? null }
   }
   const { was, skipped } = byOrder ?? {}
-  return {
+  const next: Moving = {
     ...renamed({ ...rest, ...(account !== undefined && { account }) }, move),
     ...(byOrder && { byOrder: { ...byOrder, ...(was && { was: renamed(was, move) }), ...(skipped && { skipped: skipped.map(one => renamed(one, move)) }) } }),
-    ...(!move.back && { before: { plan: move.plan, account: account ?? null, ...(account === undefined && holdsWork(move.paid, agentOf(rest.source)) && { paid: true }), ...(byOrder && { byOrder }) } }),
+    ...(!move.back && { before: { plan: move.plan, account: account ?? null, ...(account === undefined && holdsWork(move.paid, agentOf(rest.source)) && { paid: true }), ...(byOrder && { byOrder }), ...(picked && { picked }) } }),
   }
+  return { bound: next, picked_account: picked && renamed(picked, move) }
 }
 
-const saveBounds = (tx: Tx, rows: readonly { id: string; bound: object }[]) =>
-  tx.query('update runs_runs r set bound = one.bound from jsonb_to_recordset($1) one (id text, bound jsonb) where r.id = one.id', [JSON.stringify(rows)])
+const savePlaces = (tx: Tx, rows: readonly (Place & { id: string })[]) =>
+  tx.query('update runs_runs r set bound = one.bound, picked_account = one.picked_account from jsonb_to_recordset($1) one (id text, bound jsonb, picked_account jsonb) where r.id = one.id', [JSON.stringify(rows)])
 
 export async function renameEnded(tx: Tx, accountId: AccountId, from: string, to: string): Promise<boolean> {
-  const { rows } = await tx.query<{ id: string; bound: Bound }>(
-    `select id, bound from runs_runs where account_id = $1 and bound->>'source' = any($2) and bound->>'source' like '%/hub/%' and state <> 'queued' and not ${NOW_LIVE} order by n desc limit ${BATCH} for update skip locked`,
+  const { rows } = await tx.query<Place & { id: string }>(
+    `select id, bound, picked_account from runs_runs where account_id = $1 and bound->>'source' = any($2) and bound->>'source' like '%/hub/%' and state <> 'queued' and not ${NOW_LIVE} order by n desc limit ${BATCH} for update skip locked`,
     [accountId, namesOf(from)],
   )
-  if (rows.length) await saveBounds(tx, rows.map(({ id, bound }) => ({ id, bound: { ...bound, source: bound.source && atHub(bound.source, to) } })))
+  if (rows.length) await savePlaces(tx, rows.map(({ id, bound, picked_account: picked }) => ({ id, bound: { ...bound, source: bound.source && atHub(bound.source, to) }, picked_account: picked && picked.source === bound.source ? { ...picked, source: atHub(picked.source, to) } : picked })))
   return rows.length > 0
 }
 
 async function followEnded(tx: Tx, move: Move): Promise<boolean> {
-  const { rows } = await tx.query<{ id: string; bound: Moving }>(
-    `select id, bound from runs_runs where account_id = $1 and bound->>'source' = any($2) and bound->>'source' like '%/hub/%' and ${NOT_WAITING}
+  const { rows } = await tx.query<Place & { id: string }>(
+    `select id, bound, picked_account from runs_runs where account_id = $1 and bound->>'source' = any($2) and bound->>'source' like '%/hub/%' and ${NOT_WAITING}
        and state <> 'queued' and not ${NOW_LIVE} and ${GOES} and ${IS_LEFT} order by n desc limit ${BATCH} for update skip locked`,
     goesOf(move),
   )
-  if (rows.length) await saveBounds(tx, rows.map(({ id, bound }) => ({ id, bound: boundTo(bound, move) })))
+  if (rows.length) await savePlaces(tx, rows.map(row => ({ id: row.id, ...placeAt(row, move) })))
   return rows.length < BATCH
 }
 
@@ -116,15 +119,15 @@ export function createHubMoving(records: WorkspaceHandle, wake: Pick<Wake, 'noti
     const { rows } = await tx.query<Row>(
       `with named as materialized (select id, session_id from runs_runs where id = any($2)),
          free as materialized (select id from named where pg_try_advisory_xact_lock(${sessionKey('$1', 'named.session_id')}))
-       select r.id, r.source, r.bound, r.work from runs_runs r join free using (id) where r.state = 'queued' for update of r skip locked`,
+       select r.id, r.source, r.bound, r.picked_account, r.work from runs_runs r join free using (id) where r.state = 'queued' for update of r skip locked`,
       [accountId, named.map(({ id }) => id)],
     )
-    const next = rows.map(({ id, source, bound, work }) => ({
-      id, source: atHub(source, to), bound: bound && boundTo(bound, move),
+    const next = rows.map(({ id, source, bound, picked_account, work }) => ({
+      id, source: atHub(source, to), ...(bound ? placeAt({ bound, picked_account }, move) : { bound, picked_account }),
       work: work && work['account'] === source ? { ...work, account: atHub(source, to) } : work,
     }))
     if (next.length) {
-      await tx.query('update runs_runs r set source = one.source, bound = one.bound, work = one.work from jsonb_to_recordset($1) one (id text, source text, bound jsonb, work jsonb) where r.id = one.id', [JSON.stringify(next)])
+      await tx.query('update runs_runs r set source = one.source, bound = one.bound, picked_account = one.picked_account, work = one.work from jsonb_to_recordset($1) one (id text, source text, bound jsonb, picked_account jsonb, work jsonb) where r.id = one.id', [JSON.stringify(next)])
       await wake.notify(tx, accountId)
     }
     return next.length === named.length && named.length < BATCH
