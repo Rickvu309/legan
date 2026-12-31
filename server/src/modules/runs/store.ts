@@ -2194,6 +2194,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     await platform.outbox.add(tx, LOOK_TOPIC, `${row.id}:${row.rev}`, { accountId: row.account_id, sessionId: row.session_id, ...(waits && { waits: { run: row.id, since: clock.now().toISOString() } }) } satisfies SubagentsLook)
   }
 
+  async function tellGiven(tx: Tx, row: RunRow, given: Date) {
+    if (row.ask) await platform.outbox.add(tx, LOOK_TOPIC, `${row.id}:given:${given.getTime()}`, { accountId: row.account_id, sessionId: row.ask.by, given: given.toISOString() } satisfies SubagentsLook)
+  }
+
   async function tellSubagents(tx: Tx, row: RunRow, waits = false) {
     if (await kinOf(tx, row)) await addLook(tx, row, waits)
     if (!row.work) await tellWriters(tx, platform, row)
@@ -4144,6 +4148,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
+        await tellGiven(tx, row, now)
         commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
         logFor(row).info('runs.redelivered', {})
       }
@@ -4264,6 +4269,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
+          await tellGiven(tx, row, now)
           commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
           if (row.code_start) logFor(row).info('runs.code_started', countedCode(row.code_start))
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
@@ -4649,6 +4655,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   const askRuns = createAsks({
     platform, outsideNow, folderFor, givenTo, notClosed, tail, tailReady, heardOrDone,
     computers: accountId => machines.list(accountId),
+    computer: (tx, accountId, machine) => machines.get(accountId, machine, tx),
     facts: async (accountId, computers) => chooserFacts(db, accountId, computers, await settingsOf(accountId)),
     holds: holdsIn,
     closedRuns, openRuns,

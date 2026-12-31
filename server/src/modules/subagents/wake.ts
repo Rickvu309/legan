@@ -6,6 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { decide, whatOf, type Decision, type GoesOn, type MainRun, type SubRun, type Told, type What } from './decide.ts'
 import type { BringHow, Brings, BroughtPart, Progress } from './fromRuns.ts'
 import { createLater, LATER_TOPIC, type Later } from './later.ts'
+import { NOT_TAKEN_MS } from './limits.ts'
 import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
 import { notesOn } from './askText.ts'
 import { hears, QUESTION_RULES, WORK_RULES } from './questions.ts'
@@ -331,7 +332,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     })
   }
 
-  async function looksFor({ accountId, sessionId, waits: hindered }: Parameters<Brings['looks']>[0]): Promise<void> {
+  async function looksFor({ accountId, sessionId, waits: hindered, given }: Parameters<Brings['looks']>[0]): Promise<void> {
+    if (given) later.isDue({ accountId, sessionId, at: new Date(new Date(given).getTime() + NOT_TAKEN_MS).toISOString(), since: given })
     const main = hindered && await store.mainOf(db, accountId, sessionId)
     if (main) await db.tx(tx => tell(tx, accountId, main, null, [{ run: hindered.run, what: 'waits', hasWords: false }], new Date(hindered.since)))
     return look(accountId, sessionId)

@@ -147,11 +147,12 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     })
   }
 
-  async function elsewhere(chat: Chat, row: AskRow): Promise<void> {
-    const end = (await asks.read(db, chat.accountId, [row.run])).get(row.run)
-    if (end?.state !== 'queued' || !end.machine || row.stoppedBy || row.tries >= MOST_TRIES) return
+  const untilSilent = ({ given }: AskEnd): number => (given ? Math.max(0, given.getTime() + NOT_TAKEN_MS - clock.now().getTime()) : NOT_TAKEN_MS)
+
+  async function elsewhere(chat: Chat, row: AskRow, end: AskEnd): Promise<void> {
+    if (!end.machine || row.stoppedBy || row.tries >= MOST_TRIES) return
     await anew(chat, row, end.question, { onlySaved: true, notOn: end.machine }, async tx => {
-      if (!await asks.takeBack(tx, chat.accountId, row.run)) throw new TakenAfterAll()
+      if (!await asks.takeBack(tx, chat.accountId, row.run, NOT_TAKEN_MS)) throw new TakenAfterAll()
     }).catch((error: unknown) => {
       if (!(error instanceof TakenAfterAll) && !isRefusal(error)) throw error
     })
@@ -230,20 +231,28 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const until = AbortSignal.any([signal, platform.shutdown, AbortSignal.timeout(waitMs)])
       try {
         await first(held, asked, key, question)
-        let taking = true
+        let lookIn: number | null = NOT_TAKEN_MS
+        let isFirstLook = true
         for (;;) {
           const row = await rowAt(accountId, main, key)
           if (!row) throw closed()
-          const late = taking ? AbortSignal.timeout(NOT_TAKEN_MS) : null
+          const late: AbortSignal | null = lookIn === null ? null : AbortSignal.timeout(lookIn)
           await asks.wait(accountId, row.run, late ? AbortSignal.any([until, late]) : until)
           if (signal.aborted) return waitsText(name)
           if (late?.aborted && !until.aborted) {
-            taking = false
-            await elsewhere({ accountId, main }, row)
+            const end = (await asks.read(db, accountId, [row.run])).get(row.run)
+            const isQueued = end?.state === 'queued'
+            const left = end && (end.given || isQueued) ? untilSilent(end) : null
+            if (end && (left === 0 || (isQueued && isFirstLook))) await elsewhere({ accountId, main }, row, end)
+            isFirstLook = false
+            lookIn = left === 0 ? NOT_TAKEN_MS : left
             continue
           }
           await retry({ accountId, main }, row, (await asks.read(db, accountId, [row.run])).get(row.run))
-          if (!until.aborted && (await rowAt(accountId, main, key))?.run !== row.run) continue
+          if (!until.aborted && (await rowAt(accountId, main, key))?.run !== row.run) {
+            lookIn = NOT_TAKEN_MS
+            continue
+          }
           return await answered(held, (await rowAt(accountId, main, key)) ?? row, asksInCall) ?? waitsText(name)
         }
       } catch (error) {
@@ -290,7 +299,11 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const rows = (await store.asks(db, chat.accountId, chat.main)).filter(row => row.tries < MOST_TRIES)
       const ends = await asks.read(db, chat.accountId, rows.map(row => row.run))
       const now = clock.now().getTime()
-      for (const row of rows) await (ends.get(row.run)?.state === 'queued' && row.tries === 1 && now - row.at.getTime() >= NOT_TAKEN_MS ? elsewhere(chat, row) : retry(chat, row, ends.get(row.run)))
+      for (const row of rows) {
+        const end = ends.get(row.run)
+        const isNotTaken = end?.given ? untilSilent(end) === 0 : end?.state === 'queued' && row.tries === 1 && now - row.at.getTime() >= NOT_TAKEN_MS
+        await (end && isNotTaken ? elsewhere(chat, row, end) : retry(chat, row, end))
+      }
     },
 
     async stop(accountId, main, which) {
