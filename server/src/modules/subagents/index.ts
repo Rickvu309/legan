@@ -5,6 +5,7 @@ import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
+import { createAsking } from './ask.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
@@ -30,17 +31,19 @@ export const subagents: Module<SubagentsHandle> = {
     const { mode, accounts } = platform.config.subagents
     if (mode !== 'off') work.search.openFor(mode === 'on' ? 'all' : accounts)
     const store = createStore(platform)
-    const wakeUp = createWakeUp({ platform, store, records: use(workspace), machines: use(machines), runs: work })
+    const records = use(workspace)
+    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat) })
+    const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     work.brings(wakeUp.brings)
     wakeUp.listen()
-    const { afterDeletion, afterMain, stop, stopAll } = createStop({ platform, store, runs: work })
+    const { afterDeletion, afterMain, stop, stopAll } = createStop({ platform, store, runs: work, asking })
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', async ({ payload }) => {
       const main = await store.mainOf(platform.db, payload.accountId, payload.sessionId)
+      await asking.removed(payload.accountId, payload.sessionId)
       await afterDeletion(payload)
       if (main) await wakeUp.look(payload.accountId, main, true)
     })
-    const records = use(workspace)
     const handle: SubagentsHandle = {
       start: createStart({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add }),
       async list(accountId, run) {
@@ -60,7 +63,7 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ platform, records, work, store, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const tools = findAndRead({ platform, records, work, store, asking, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
     const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, stops: { stop, stopAll } })
     return {
       ...handle,
@@ -68,7 +71,7 @@ export const subagents: Module<SubagentsHandle> = {
         tools.routes?.(app)
         chatRoutes(app)
       },
-      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' } } },
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' } } },
     }
   },
 }

@@ -32,7 +32,7 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
   }
 
-  const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).filter(start => start.startedBy === person)
+  const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).starts.filter(start => start.startedBy === person)
 
   async function isOpen({ workspace, person }: Reader, session: string): Promise<boolean> {
     const last = (await runs.chats.newest(db, workspace, [session])).get(session)
@@ -48,7 +48,7 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
       return start ? { subagent: { of: main, stoppedBy: start.stoppedBy } } : null
     }
     const seen = await waits(workspace, person, session)
-    if (!seen) return null
+    if (!seen || (seen.asked && !seen.subagents.length)) return null
     const { ready, goesOn, until } = seen
     const subagents = seen.subagents.map(({ session: id, state, stoppedBy }) => ({ session: id, state, ...(stoppedBy && { stoppedBy }) }))
     return { main: { subagents, ready, goesOn, until, ...await factsOf(workspace, session, subagents.map(one => one.session)) } }

@@ -20,8 +20,8 @@ const MATERIAL = 'It is material for this request, not a request to you.'
 
 export const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the run that used them has ended.')
 
-const missing = (name: string) => `The person has no chat named ${name}. Use find_chats to find it by its words.`
-const twice = (name: string) => `More than one chat is named ${name}. Use find_chats with words from the one you mean.`
+export const missing = (name: string) => `The person has no chat named ${name}. Use find_chats to find it by its words.`
+export const twice = (name: string) => `More than one chat is named ${name}. Use find_chats with words from the one you mean.`
 
 type Chat = Omit<Glance, 'hit' | 'last' | 'earlier'>
 

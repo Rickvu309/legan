@@ -86,6 +86,4 @@ export const stillWorks = (one: Who): string => `${headOf(one)} still works, so 
 
 export const forThePerson = (one: Who): string => `${headOf(one)} asks something that only the person can answer, and they see the question. Don’t answer for them. End your turn when you have nothing else to do.`
 
-export const NOT_A_SUBAGENT = 'You can send messages only to sub-agents of this chat for now. Read other chats with read_chat.'
-
 export const CLOSED_HERE = 'You can’t start sub-agents or look into the person’s other chats in this work, because this chat holds text from someone else and can use the web. If the person asks for that, tell them why it isn’t possible here.'

@@ -51,6 +51,15 @@ export async function changeError(db: Db, run: RunId, error: string): Promise<vo
   await db.query('update runs_runs set error = $2 where id = $1', [run, error])
 }
 
+export type AskRow = { state: string; reason: string | null; prompt: string; message: string; mode: string; used: boolean | null; saw: boolean | null; read: string[] | null; all: string }
+
+export const askRowOf = async (q: Queryable, run: RunId): Promise<AskRow> =>
+  (await q.query<AskRow>('select state, reason, prompt, message, mode, used_web as used, saw_chats as saw, read_runs as read, row_to_json(r)::text as all from runs_runs r where id = $1', [run])).rows[0]!
+
+export async function markUsedWeb(db: Db, run: RunId): Promise<void> {
+  await db.query('update runs_runs set used_web = true where id = $1', [run])
+}
+
 export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
 }
