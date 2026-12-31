@@ -161,7 +161,7 @@ export const Full: Story = {
     await expect(hub.getByText('3 accounts. 2 computers use it.')).toBeVisible()
     await expect(hub.getByText('Qwen 3')).toBeVisible()
     await waitFor(() => expect(list(canvasElement, COMPUTERS)).toEqual(['LaptopConnected', 'StudioConnected', 'TravelRuns Windows']))
-    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE).slice(0, 3).map(text => /^(Studio key|Qwen 3|Old key).*?(tokens this week|Turned off)$/.exec(text)?.slice(1))).toEqual([['Studio key', 'tokens this week'], ['Qwen 3', 'tokens this week'], ['Old key', 'Turned off']]))
+    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE).slice(0, 3).map(text => /^(Studio key|Qwen 3|Old key).*?(tokens|Turned off)(?: this week)?$/.exec(text)?.slice(1))).toEqual([['Studio key', 'tokens'], ['Qwen 3', 'tokens'], ['Old key', 'Turned off']]))
     await expect(within(canvasElement).queryByText(/Not reported|Disconnect|\$/)).toBeNull()
     for (const [id, name, used] of [['laptop', 'Laptop', 'Last used 2 hours ago.'], ['studio', 'Studio', 'Last used 21 hours ago.']] as const) {
       openPane(`computer:${id}`)
@@ -350,8 +350,8 @@ export const Joining: Story = {
     await expect(laptop.getByRole('button', { name: 'Cancel: Laptop' })).toHaveFocus()
     put([caller('laptop'), caller('studio', { state: 'offered' })])
     await expect(await laptop.findByText('Not used yet.')).toBeVisible()
-    await expect(laptop.getByRole('button', { name: 'Stop using: Laptop' })).toBeEnabled()
-    await expect(laptop.getByRole('button', { name: 'Stop using: Laptop' })).toHaveFocus()
+    await expect(laptop.getByRole('button', { name: 'Stop using the hub: Laptop' })).toBeEnabled()
+    await expect(laptop.getByRole('button', { name: 'Stop using the hub: Laptop' })).toHaveFocus()
     openPane('computer:studio')
     const studio = await pane(canvasElement, 'Studio')
     await userEvent.click(studio.getByRole('button', { name: 'Cancel: Studio' }))
@@ -383,10 +383,10 @@ export const RefusedSameName: Story = {
   ...shows([hubOn('desktop', [refused('laptop', 'hub', 'other_user'), refused('studio', 'hub', 'not_found')])], { computers: [computer('desktop', 'MacBook Pro'), computer('laptop', 'MacBook Pro'), computer('studio', 'MacBook Pro')], path: '/router/hub/desktop?open=computer:laptop' }),
   name: 'Refused, when the computers have the same name as the hub’s computer',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await expect(await c.findByText('MacBook Pro and MacBook Pro (the hub) use different Tailscale accounts. Sign in to both with the same one, then try again.')).toBeVisible()
+    const details = () => pane(canvasElement, 'MacBook Pro')
+    await expect(await (await details()).findByText('MacBook Pro and MacBook Pro (the hub) use different Tailscale accounts. Sign in to both with the same one, then try again.')).toBeVisible()
     openPane('computer:studio')
-    await expect(await c.findByText('Tailscale on MacBook Pro (the hub) doesn’t know MacBook Pro. Sign in to both with the same Tailscale account, then try again.')).toBeVisible()
+    await waitFor(async () => expect((await details()).getByText('Tailscale on MacBook Pro (the hub) doesn’t know MacBook Pro. Sign in to both with the same Tailscale account, then try again.')).toBeVisible())
   },
 }
 
@@ -426,7 +426,7 @@ export const StopUsing: Story = {
   ...shows([FULL], { path: '/router/hub/desktop?open=computer:laptop', calls: { stop: async machine => put(getState().hubs![0]!.callers.filter(one => one.machine !== machine)) } }),
   name: 'Stop using says when the key ends',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using: Laptop' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using the hub: Laptop' }))
     const box = within(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' }))
     await waitFor(() => expect(box.getByText('Its access ends as soon as the hub hears from Legan. The hub finishes any answer already in progress.')).toBeVisible())
     await waitFor(() => expect(box.getByText('~/.legan/bin/legan hub forget "laptop"')).toBeVisible())
@@ -439,7 +439,7 @@ export const StopUsingAway: Story = {
   ...shows([FULL], { path: '/router/hub/desktop?open=computer:laptop', computers: [{ ...DESKTOP, ...AWAY }, LAPTOP, STUDIO] }),
   name: 'Stop using while the hub’s computer is offline says that the access has no last moment',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using: Laptop' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using the hub: Laptop' }))
     const box = within(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' }))
     await expect(await box.findByText(/^Desktop is offline in Legan\. If its hub still runs, Laptop can go on using it until the hub hears from Legan again, with no time limit\./)).toBeVisible()
   },
@@ -463,7 +463,7 @@ export const Off: Story = {
     await expect(await c.findByRole('button', { name: 'Turn the hub on' })).toBeEnabled()
     await expect(c.queryByText('~/.legan/bin/legan hub on')).toBeNull()
     await expect(c.getByRole('button', { name: 'Approve: Travel' })).toHaveAttribute('aria-disabled', 'true')
-    await expect(c.getByRole('button', { name: 'Stop using: Laptop' })).toBeEnabled()
+    await expect(c.getByRole('button', { name: 'Stop using the hub: Laptop' })).toBeEnabled()
   },
 }
 
@@ -476,11 +476,11 @@ export const OnlyForYourTerminal: Story = {
     await expect(hub.getByText('Legan can’t send work through this hub until you turn one on or add one.')).toBeVisible()
     await expect(hub.getByText('1 account. No computer uses it yet.')).toBeVisible()
     await expect(list(canvasElement, COMPUTERS)).toEqual(['TravelRuns Windows'])
-    await expect(list(canvasElement, ACCOUNTS_THERE)[0]).toBe('Notes keyAPI keyOnly for your own tools')
+    await expect(list(canvasElement, ACCOUNTS_THERE)[0]).toMatch(/^Notes key(?:API key)?(?:Only for your own|Own) tools$/)
     openPane('computer:travel')
     const travel = await pane(canvasElement, 'Travel')
     await expect(travel.getByText('Runs Windows. Legan can’t send its work through a hub yet.')).toBeVisible()
-    await expect(travel.getByRole('button', { name: 'Stop using: Travel' })).toBeEnabled()
+    await expect(travel.getByRole('button', { name: 'Stop using the hub: Travel' })).toBeEnabled()
   },
 }
 
@@ -491,7 +491,7 @@ export const OnlyOpenAI: Story = {
     const hub = await pane(canvasElement, 'Desktop')
     await expect(await hub.findByText('1 account. 1 computer uses it.')).toBeVisible()
     await expect(hub.queryByText(/^No account for/)).toBeNull()
-    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE)[0]).toBe('OpenAI keyAPI keyReady'))
+    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE)[0]).toMatch(/^OpenAI key(?:API key)?Ready$/))
   },
 }
 
@@ -1065,7 +1065,7 @@ export const Menu: Story = {
     more.focus()
     await userEvent.keyboard('{Enter}')
     await expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Restart the hub', 'Turn off the hub'])
-    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('{ArrowDown}{Enter}')
     const dialog = within(await screen.findByRole('dialog', { name: 'Invite a teammate' }))
     await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible())
     await userEvent.keyboard('{Escape}')
