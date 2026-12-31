@@ -34,6 +34,8 @@ export async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountI
   return found
 }
 
+export const unapprovedWords = (key: string): string => `${key} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`
+
 export const editedWords = (key: string, revision: number, edited: string): string =>
   `${edited} was edited after revision ${revision} of ${key} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${key} again first.`
 

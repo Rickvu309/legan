@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ToolRefused } from '../../../platform/index.ts'
 import type { DocumentsHandle } from '../../documents/index.ts'
 import type { Named, WriteScope } from '../scope.ts'
 import type { Facts } from '../types.ts'
@@ -26,3 +27,12 @@ export const leftOutOf = (facts: Facts): string[] => Object.entries(LEFT_OUT).fl
 
 export const openLinks = <L extends { type: 'issue' | 'doc'; ref: string }>(scope: Pick<WriteScope, 'keep'>, links: readonly L[]): Promise<L[]> =>
   scope.keep(links, ({ type, ref }): Named => ({ [type === 'issue' ? 'issues' : 'documents']: [ref] }))
+
+export async function inWords<T>(change: Promise<T>): Promise<T> {
+  try {
+    return await change
+  } catch (error) {
+    if (error instanceof z.ZodError) throw new ToolRefused(ToolRefused.wordsFor(error) ?? 'This can’t be saved as it is.')
+    throw error
+  }
+}

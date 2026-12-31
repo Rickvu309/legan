@@ -9,7 +9,7 @@ import { documents } from '../../documents/index.ts'
 import { factory, type FactoryHandle } from '../../factory/index.ts'
 import { files } from '../../files/index.ts'
 import type { Grant } from '../../grants/index.ts'
-import { connections } from '../../grants/testing/connections.ts'
+import { connections, EVERYWHERE } from '../../grants/testing/connections.ts'
 import { identity, type IdentityHandle } from '../../identity/index.ts'
 import { machines } from '../../machines/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
@@ -20,7 +20,7 @@ import { MISSING, type Named } from '../scope.ts'
 import type { AgentTool, Outcome, ReadTool, WriteCall, WriteTool } from '../types.ts'
 
 type Data = Record<string, unknown>
-type Reach = Partial<Pick<Grant, 'level' | 'projects'>>
+type Reach = Partial<Pick<Grant, 'level' | 'projects' | 'repositories'>>
 
 const collection = z.enum(['issues', 'documents', 'projects'])
 const nameOf = (data: Data | null) => String(data?.['title'] ?? data?.['name'] ?? '')
@@ -121,7 +121,15 @@ export async function bench(t: TestContext, more?: More) {
   const drop = async (place: AccountId, kind: string, id: string) =>
     assert.equal((await records.mutate<string>(place, 'browser', [{ mutationId: `drop-${++n}`, op: 'delete', collection: kind, id }]))[0]?.status, 'applied')
   const connect = async (reader: Reader, reach: Reach = {}) => {
-    const { id, access } = await c.connect(reader, { level: 'full', projects: 'all', repositories: 'all', ...reach })
+    let choice = { ...EVERYWHERE, level: 'full' as Grant['level'], ...reach }
+    const { id, access } = await c.connect(reader, choice)
+    const narrow = async (less: Reach) => {
+      const next = { ...choice, ...less }
+      const places = { projects: next.projects === 'all' ? [] : next.projects.map(project => ({ id: project, name: project })), repositories: next.repositories === 'all' ? [] : next.repositories }
+      assert.equal(typeof await c.change(reader, id, choice, next, places), 'object')
+      choice = next
+    }
+    const end = async () => assert.equal(await c.grants.disconnect(reader, id), true)
     let grant = await c.grants.check(access)
     const use = async (name: string, given: Data = {}) => {
       grant = await c.grants.check(access) ?? grant
@@ -133,7 +141,7 @@ export async function bench(t: TestContext, more?: More) {
       const now = await c.grants.check(access)
       return now ? calls.list(now).map(({ name }) => name) : []
     }
-    return { id, use, names, offered }
+    return { id, use, names, offered, narrow, end }
   }
   const secondOf = async (work: () => Promise<unknown>): Promise<string[]> => {
     const { query, tx } = { query: db.query.bind(db), tx: db.tx.bind(db) }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { TestContext } from 'node:test'
 import type { WorkEvidence } from '../../../../../shared/index.ts'
 import type { AccountId, FileId } from '../../../platform/index.ts'
@@ -16,6 +17,7 @@ import { runKinds } from '../kinds/runs.ts'
 import { waitingKinds } from '../kinds/waiting.ts'
 import { createServed, type Served } from '../served.ts'
 import { findTools } from '../tools/find.ts'
+import { suggestTools } from '../tools/suggest.ts'
 import type { Parts } from '../types.ts'
 import { bench } from './bench.ts'
 import { readsOf } from './office.ts'
@@ -37,14 +39,24 @@ export async function factoryDesk(t: TestContext, { markdown }: { markdown?: Doc
   let line: FactoryHandle | undefined
   let served: Served | undefined
   let stored: FilesHandle | undefined
+  const outside = AsyncLocalStorage.snapshot()
+  const halfway = { reached: async () => {} }
   const b = await bench(t, {
     modules: [needs],
     tools(platform, use) {
       served = createServed(platform, use(grants))
       stored = use(files)
       line = use(factory)
-      const parts = { platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: line, needs: use(needs), served } as unknown as Parts
-      return findTools({ platform, kinds: [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(kinds => kinds(parts)) })
+      const { text } = line.suggest
+      const suggest: FactoryHandle['suggest'] = {
+        ...line.suggest,
+        async text(...asked) {
+          await outside(() => halfway.reached())
+          return text(...asked)
+        },
+      }
+      const parts = { platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, suggest }, needs: use(needs), served } as unknown as Parts
+      return [...findTools({ platform, kinds: [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(kinds => kinds(parts)) }), ...suggestTools(parts)]
     },
   })
   assert.ok(served && stored && line)
@@ -107,5 +119,5 @@ export async function factoryDesk(t: TestContext, { markdown }: { markdown?: Doc
     return { review, delivery }
   }
   const chat = async (session: string, more: Data = {}) => (await b.runs.start(place as AccountId, { sessionId: session, agent: 'claude', message: 'Plan the picnic', startedBy: owner.person, ...more })).id
-  return { ...b, owner, place, served: memory, reads, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
+  return { ...b, halfway, owner, place, served: memory, reads, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
 }

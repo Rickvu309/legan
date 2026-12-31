@@ -32,14 +32,16 @@ const SUGGESTIONS = 'factorySuggestions'
 
 export type SpecText = { title: string; body: Block[]; criteria: Criterion[] }
 export type Written = { title: string; body: Block[]; criteria: string[] | null }
-export type Place = { accountId: AccountId; project: string; session: string; run: string }
+type Ground = { accountId: AccountId; project: string }
+export type ThreadPlace = Ground & { session: string; run: string; from?: never }
+export type Place = ThreadPlace | (Ground & { from: AgentStep; session?: never; run?: never })
 export type OpenRecord = SpecText & { id: string; kind: FactoryRecordKind; key: string; archived: boolean; data: Record<string, unknown> }
 
 type NameToFind = Pick<NamedFile, 'path' | 'isNew'>
 
 export type Suggestions = {
   mine(tx: Tx, place: Place): Promise<FactorySuggestion[]>
-  record(tx: Tx, place: Pick<Place, 'accountId' | 'project'>, id: string): Promise<OpenRecord | null>
+  record(tx: Tx, place: Ground, id: string): Promise<OpenRecord | null>
   suggestText(tx: Tx, place: Place, record: OpenRecord & { kind: FactoryKind }, written: Written, why: string): Promise<FactorySuggestion | null>
   suggestRecord(tx: Tx, place: Place, kind: FactoryKind, record: SuggestedRecord, why: string, replaces: string | null, tests?: KnownCases | null): Promise<FactorySuggestion>
   takeBack(tx: Tx, place: Place, id: string): Promise<boolean>
@@ -63,7 +65,7 @@ const UNREAD = { read: undefined }
 
 const isOpen = (item: { state: SuggestionState }) => item.state === 'open'
 const acceptedIn = ({ made, of, changes }: FactorySuggestion): string | null => made ?? (changes.some(change => change.state === 'accepted') ? of : null)
-const isSuggestionId = (id: string) => id.startsWith('sug_')
+export const isSuggestionId = (id: string) => id.startsWith('sug_')
 const quoted = (text: string) => `“${text}”`
 
 export const textOf = (data: Record<string, unknown>): SpecText => ({
@@ -74,6 +76,13 @@ export const textOf = (data: Record<string, unknown>): SpecText => ({
 
 export const withOpen = (text: SpecText, suggestion: Pick<FactorySuggestion, 'changes'> | null): SpecText =>
   (suggestion?.changes ?? []).filter(isOpen).reduce((value, change) => applyChange(value, change, suggestion?.changes).value, text)
+
+export const openRecord = (kind: FactoryRecordKind, id: string, key: string, data: Record<string, unknown>): OpenRecord => ({ ...textOf(data), id, kind, key, archived: !!data['archivedAt'], data })
+
+export function ownRecord(mine: readonly FactorySuggestion[], project: string, id: string, kind: FactoryKind): string | null {
+  const own = mine.find(item => item.id === id && item.kind === kind && item.project === project && !item.of)
+  return own?.state === 'open' || own?.state === 'accepted' ? own.made ?? own.id : null
+}
 
 function settledState(changes: readonly SuggestedChange[]): SuggestionState {
   if (changes.some(isOpen)) return 'open'
@@ -129,18 +138,26 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
   const now = () => platform.clock.now().toISOString()
 
   const save = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion): Promise<FactorySuggestion> => {
-    await store.put(tx, accountId, SUGGESTIONS, suggestion.id, suggestion)
+    await store.put(tx, accountId, SUGGESTIONS, suggestion.id, suggestion, 'suggestion')
     return suggestion
   }
 
-  const listed = async (tx: Tx, accountId: AccountId): Promise<FactorySuggestion[]> =>
-    (await records.list(accountId, SUGGESTIONS, { tx })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id } as FactorySuggestion] : []))
+  const create = async (tx: Tx, { accountId, session, run, from }: Place, suggestion: FactorySuggestion): Promise<FactorySuggestion> => {
+    await tx.query('insert into factory_suggestion_owners (account_id, suggestion, session_id, run_id, connection_id) values ($1, $2, $3, $4, $5)', [accountId, suggestion.id, session, run, from?.agent.id])
+    return save(tx, accountId, suggestion)
+  }
 
-  const mine: Suggestions['mine'] = async (tx, { accountId, project, session }) =>
-    (await listed(tx, accountId)).filter(item => item.session === session && item.project === project)
+  const listed = async (tx: Tx, accountId: AccountId, ids?: readonly string[]): Promise<FactorySuggestion[]> =>
+    (await records.list(accountId, SUGGESTIONS, { tx, ...(ids && { ids }) })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id } as FactorySuggestion] : []))
+
+  const mine: Suggestions['mine'] = async (tx, { accountId, project, session, from }) => {
+    if (!from) return (await listed(tx, accountId)).filter(item => item.session === session && item.project === project)
+    const { rows } = await tx.query<{ suggestion: string }>('select suggestion from factory_suggestion_owners where account_id = $1 and connection_id = $2', [accountId, from.agent.id])
+    return rows.length ? listed(tx, accountId, rows.map(row => row.suggestion)) : []
+  }
 
   const fresh = (place: Place, kind: FactoryKind, why: string): FactorySuggestion => ({
-    id: newId('sug', platform.clock.now().getTime()), project: place.project, session: place.session, run: place.run, kind, of: null, why, state: 'open',
+    id: newId('sug', platform.clock.now().getTime()), project: place.project, session: place.session ?? null, run: place.run ?? null, ...(place.from && { from: place.from }), kind, of: null, why, state: 'open',
     changes: [], record: null, made: null, at: now(), updatedAt: now(), decidedAt: null,
   })
 
@@ -200,7 +217,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
         const found = await store.read(accountId, collection, id, tx)
         if (!found) continue
         const data = found.data as unknown as Record<string, unknown>
-        return data['project'] === project ? { ...textOf(data), id, kind, key: found.data.key, archived: !!data['archivedAt'], data } : null
+        return data['project'] === project ? openRecord(kind, id, found.data.key, data) : null
       }
       return null
     },
@@ -214,19 +231,21 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
       if (!open && !changes.length) return null
       const all = [...decided, ...changes]
       const state = settledState(all)
-      return save(tx, place.accountId, { ...(open ?? fresh(place, record.kind, why)), run: place.run, of: record.id, why, state, changes: all, ...UNREAD, updatedAt: now(), decidedAt: state === 'open' ? null : now() })
+      const next = { ...(open ?? fresh(place, record.kind, why)), run: place.run ?? null, of: record.id, why, state, changes: all, ...UNREAD, updatedAt: now(), decidedAt: state === 'open' ? null : now() }
+      return open ? save(tx, place.accountId, next) : create(tx, place, next)
     },
 
     async suggestRecord(tx, place, kind, record, why, replaces, tests = null) {
       const all = await mine(tx, place)
-      const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind) : null
+      const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind && item.project === place.project) : null
       if (replaces && !open) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back.')
-      const named = open ? [] : all.filter(item => item.run === place.run && item.kind === kind && !item.of && isOpen(item) && item.record?.title === record.title)
+      const named = open ? [] : all.filter(item => item.run === (place.run ?? null) && item.project === place.project && item.kind === kind && !item.of && isOpen(item) && item.record?.title === record.title)
       const sent = named.length ? contentMark([record, tests]) : null
       const same = named.find(item => contentMark([item.record, item.tests]) === sent)
       if (same) return same
       if (!open && all.filter(item => !item.of && isOpen(item)).length >= MAX_NEW) throw new HttpError(422, 'too_many_suggestions', `There are already ${MAX_NEW} new records waiting for the person. Stop here and let them decide.`)
-      return save(tx, place.accountId, { ...(open ?? fresh(place, kind, why)), run: place.run, why, record, ...(tests && { tests }), ...UNREAD, updatedAt: now() })
+      const next = { ...(open ?? fresh(place, kind, why)), run: place.run ?? null, why, record, ...(tests && { tests }), ...UNREAD, updatedAt: now() }
+      return open ? save(tx, place.accountId, next) : create(tx, place, next)
     },
 
     async takeBack(tx, place, id) {
