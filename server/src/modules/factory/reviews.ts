@@ -89,7 +89,6 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const { order: orderId } = await need(tx, accountId, 'workAttempts', attemptId)
     await store.askFor(tx, by, orderId)
     const order = await orders.lock(tx, accountId, orderId)
-    await store.tellOrders(tx, accountId, [orderId])
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
     const closed = CLOSED[order.stage]
     if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
@@ -146,7 +145,6 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
 
   const decide = async (tx: Tx, accountId: AccountId, key: string, state: 'accepted' | 'dismissed', make: (proposal: SpecProposal) => Promise<SpecProposal>): Promise<SpecProposal> => {
     const proposal = await need(tx, accountId, 'specProposals', key)
-    await store.tellOrders(tx, accountId, [proposal.order])
     if (proposal.state === state) return proposal
     if (proposal.state !== 'proposed') throw new HttpError(409, 'already_decided', `This proposal was already ${proposal.state}.`)
     const decided = await make(proposal)
@@ -160,7 +158,6 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     dismissProposal: (tx, accountId, given) => decide(tx, accountId, given, 'dismissed', async proposal => ({ ...proposal, state: 'dismissed', decidedAt: now() })),
     async decideLesson(tx, accountId, given, state) {
       const current = await need(tx, accountId, 'guidanceNotes', given)
-      await store.tellOrders(tx, accountId, [current.order])
       if (current.state === state) return current
       const next: GuidanceNote = { ...current, state, decidedAt: now() }
       await store.put(tx, accountId, 'guidanceNotes', given, next)
