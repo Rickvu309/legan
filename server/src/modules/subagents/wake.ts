@@ -7,22 +7,23 @@ import { decide, whatOf, type Decision, type GoesOn, type MainRun, type SubRun, 
 import type { BringHow, Brings, BroughtPart, Progress } from './fromRuns.ts'
 import { createLater, LATER_TOPIC, type Later } from './later.ts'
 import { saysLongWait } from './longWait.ts'
+import { notesOn } from './askText.ts'
 import { hears, QUESTION_RULES } from './questions.ts'
-import { requestOf, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
+import { requestOf, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
 import { leaveOut, tell, toldOf, type Brought, type ToldRow } from './told.ts'
 import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, type Part } from './words.ts'
 
-type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd'> }
+type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks'>; askAgain: (chat: Chat) => Promise<void> }
 type Chat = { accountId: AccountId; main: string }
-type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[] }
-type Seen = { person: AccountId; turns: Progress[]; subs: SubRun[]; at: ReadonlyMap<RunId, Progress>; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; decision: Decision }
+type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[]; isAsked?: true }
+type Seen = { person: AccountId; turns: Progress[]; subs: SubRun[]; at: ReadonlyMap<RunId, Progress>; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; decision: Decision }
 
 const settingSchema = z.object({ subagents: z.object({ on: z.literal(true) }) })
 
 const zoneSchema = z.object({ value: z.object({ workspace: z.object({ timeZone: z.string() }) }) })
 
 export type Waiting = { name: string; title: string; session: string; state: 'works' | 'waits_for_place' | 'cant_start' | 'asks_main' | 'asks_you' | 'lost' | 'ended'; why?: string; until?: string; stoppedBy?: StoppedBy }
-export type Waits = { subagents: Waiting[]; ready: number; goesOn: GoesOn | null; until: string | null }
+export type Waits = { subagents: Waiting[]; asked?: Waiting[]; ready: number; goesOn: GoesOn | null; until: string | null }
 
 const stateOf = ({ state, cause, question, askedPerson }: SubRun, what: What | null): Waiting['state'] => {
   if (what === 'asks') return question === 'person' || askedPerson ? 'asks_you' : 'asks_main'
@@ -53,10 +54,11 @@ function askedBy(starts: readonly EveryStart[], runs: readonly Progress[]): Map<
   return asked
 }
 
-const partOf = ({ at, names, subs }: Seen, run: RunId, what: What, hearsWords: Part['hears']): Part => {
+const partOf = ({ at, names, subs, notes }: Seen, run: RunId, what: What, hearsWords: Part['hears']): Part => {
   const its = at.get(run)!
   const sub = subs.find(one => one.run === run)
-  return { ...names.get(its.sessionId)!, what, run: its, stoppedBy: sub?.stoppedBy ?? null, asksPerson: sub?.question === 'person', hears: hearsWords }
+  const note = notes.get(run)
+  return { ...names.get(its.sessionId)!, ...(note && { note }), what, run: its, stoppedBy: sub?.stoppedBy ?? null, asksPerson: sub?.question === 'person', hears: hearsWords }
 }
 
 const workingOf = ({ decision, names }: Seen): BroughtPart[] =>
@@ -70,7 +72,7 @@ function hadBefore({ names, subs }: Seen, had: readonly RunId[]): BroughtPart[] 
   return beforeOf([...names].filter(([session]) => sessions.has(session)).map(([, named]) => named))
 }
 
-export function createWakeUp({ platform, store, records, machines, runs }: Deps) {
+export function createWakeUp({ platform, store, records, machines, runs, askAgain }: Deps) {
   const { db, clock, outbox, log } = platform
   const later = createLater(platform)
 
@@ -95,11 +97,16 @@ export function createWakeUp({ platform, store, records, machines, runs }: Deps)
     const { accountId, main } = chat
     const starts = await store.every(q, accountId, main)
     const [first] = starts
-    if (!first && !alsoAlone) return null
+    const asks = await store.asks(q, accountId, main)
+    if (!first && !asks.length && !alsoAlone) return null
+    const askByRun = new Map(asks.map(one => [one.run, one]))
     const firsts = [...new Map(starts.toReversed().map(start => [start.session, start])).values()].toReversed()
-    const all = await runs.chats.progress(q, accountId, [main, ...firsts.map(({ session }) => session)])
+    const all = (await runs.chats.progress(q, accountId, [main, ...firsts.map(({ session }) => session), ...asks.map(({ talk }) => talk)])).filter(run => !run.sessionId.startsWith(TALK) || askByRun.has(run.runId))
     const cleanRuns = new Set(all.filter(({ isClean }) => isClean).map(({ runId }) => runId))
-    const names = new Map(firsts.map(({ session, title, run, mainRun: from, number }) => [session, { name: `A${number}`, title, isOwnTitle: cleanRuns.has(run), from: [run, from] }]))
+    const names = new Map<string, Named>([
+      ...firsts.map(({ session, title, run, mainRun: from, number }) => [session, { name: `A${number}`, title, isOwnTitle: cleanRuns.has(run), from: [run, from] }] as const),
+      ...asks.map(({ talk, asked }) => [talk, { name: runs.search.nameOf(asked), title: '', isOwnTitle: false, from: [], isAsked: true }] as const),
+    ])
     const turns = all.filter(({ sessionId }) => sessionId === main)
     const order = [...names.keys()]
     const parts = all.filter(({ sessionId }) => sessionId !== main).toSorted((a, b) => order.indexOf(a.sessionId) - order.indexOf(b.sessionId))
@@ -114,13 +121,14 @@ export function createWakeUp({ platform, store, records, machines, runs }: Deps)
       const mine = told.filter(one => one.run === run.runId)
       const own = mine.filter(one => !(run.lostAt && one.at < run.lostAt && (one.what === 'lost' || one.what === 'reported')))
       const lost = mine.find(({ what }) => what === 'lost')
-      const from = asked.get(run.runId)
+      const askRow = askByRun.get(run.runId)
+      const from = askRow ? { each: true } : asked.get(run.runId)
       const isByMain = run.writtenBy?.by === 'agent'
       const earlier = parts.slice(0, i).flatMap(({ sessionId, question }) => (sessionId === run.sessionId && question ? [question] : []))
       return {
-        run: run.runId, session: run.sessionId, state: run.state, isNewest: newest.get(run.sessionId) === run.runId, isAsked: !!from, each: !!from?.each, cause: run.cause, createdAt: run.createdAt, lostAt: run.lostAt, losses: lost ? lost.times - Number(own.includes(lost)) : 0,
+        run: run.runId, session: run.sessionId, state: run.state, isNewest: !!askRow || newest.get(run.sessionId) === run.runId, isAsked: !!from, each: !!from?.each, cause: askRow ? 'agent_not_ready' : run.cause, createdAt: run.createdAt, lostAt: run.lostAt, losses: lost ? lost.times - Number(own.includes(lost)) : 0,
         waitsSince: own.find(({ what }) => what === 'waits')?.at ?? null,
-        stoppedBy: byRun.get(run.runId)?.stoppedBy ?? null,
+        stoppedBy: askRow ? askRow.stoppedBy ?? (run.reason === 'ask_too_late' ? 'main_agent' : null) : byRun.get(run.runId)?.stoppedBy ?? null,
         question: run.state !== 'waiting_input' ? null : isByMain ? hears({ question: run.question ?? '', isByLegan: run.asksWhat, earlier }) : 'person',
         askedPerson: !isByMain || own.some(({ what }) => what === 'asked_person'),
         endedAt: run.endedAt,
@@ -130,9 +138,9 @@ export function createWakeUp({ platform, store, records, machines, runs }: Deps)
       }
     })
     const decision = decide(await mainRun(q, chat, turns, told, { ...(tx && { tx }), isOwn }), subs, clock.now())
-    const person = first?.startedBy ?? turns.at(-1)?.person
+    const person = first?.startedBy ?? asks[0]?.startedBy ?? turns.at(-1)?.person
     if (!person) return null
-    return { person, turns, subs, at: new Map(all.map(run => [run.runId, run])), names, told, decision }
+    return { person, turns, subs, at: new Map(all.map(run => [run.runId, run])), names, told, notes: notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), decision }
   }
 
   async function readable(seen: Seen, words: readonly RunId[], { accountId, person, documentId }: Pick<Parameters<Brings['ready']>[0], 'accountId' | 'person' | 'documentId'>, tx?: Tx) {
@@ -221,7 +229,7 @@ export function createWakeUp({ platform, store, records, machines, runs }: Deps)
     const { hears: words } = await readable(seen, seen.decision.ready.map(({ run }) => run), { accountId, person, documentId: base.documentId })
     const ready = seen.decision.ready.map(({ run, what }) => {
       const { text, files } = seen.at.get(run)!
-      return { what, hasFound: what === 'done' && words(run, what, 'all') === 'words' && !!(text?.trim() || files.length) }
+      return { what, isAsked: !!seen.names.get(seen.at.get(run)!.sessionId)?.isAsked, hasFound: what === 'done' && words(run, what, 'all') === 'words' && !!(text?.trim() || files.length) }
     })
     const chosen: string[] = []
     for (const id of isOwn ? request.chosen : []) if ((await records.get(accountId, 'documents', id))?.data) chosen.push(id)
@@ -268,6 +276,7 @@ export function createWakeUp({ platform, store, records, machines, runs }: Deps)
 
   async function look(accountId: AccountId, sessionId: string, alsoAlone = false): Promise<void> {
     const chat = { accountId, main: await store.mainOf(db, accountId, sessionId) ?? sessionId }
+    await askAgain(chat)
     const seen = await read(db, chat, { alsoAlone })
     if (!seen) return
     const { decision: { start, report: isOver, tellWait, askPerson, lookAt } } = seen
@@ -292,11 +301,13 @@ export function createWakeUp({ platform, store, records, machines, runs }: Deps)
     const seen = await read(db, { accountId, main })
     if (!seen || seen.person !== person) return null
     const { decision: { ready, goesOn, until } } = seen
-    const subagents = seen.subs.filter(sub => sub.isNewest).map((sub): Waiting => {
+    const all = seen.subs.filter(sub => sub.isNewest).map((sub): Waiting => {
       const { state, waits: why, resetsAt, person: its } = seen.at.get(sub.run)!
       return { session: sub.session, ...shown(seen.names.get(sub.session)!), state: stateOf(sub, whatOf(sub, clock.now())), ...(state === 'queued' && why && its === person && { why }), ...(resetsAt && { until: resetsAt }), ...(sub.stoppedBy && { stoppedBy: sub.stoppedBy }) }
     })
-    return { subagents, ready: ready.filter(({ what }) => what === 'done' || what === 'failed').length, goesOn, until: until?.toISOString() ?? null }
+    const isAsked = ({ session }: Waiting) => !!seen.names.get(session)?.isAsked
+    const asked = all.filter(isAsked)
+    return { subagents: all.filter(one => !isAsked(one)), ...(asked.length > 0 && { asked }), ready: ready.filter(({ what }) => what === 'done' || what === 'failed').length, goesOn, until: until?.toISOString() ?? null }
   }
 
   async function questionFor(q: Queryable, chat: Chat, session: string): Promise<SubRun['question']> {

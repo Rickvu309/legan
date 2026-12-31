@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { beatUntil, HttpError, parseId, takesUpTo, within, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentAccount, AgentId, PlansLeft, SourceFacts, SourcePlace, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
@@ -15,7 +15,7 @@ import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { buildEntries, followed, idsIn, type Named } from './entries.ts'
 import { createCodeGrants, type CodeGrants } from './code.ts'
 import { createGrants, type Grants } from './grants.ts'
-import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
+import { POLL_BEAT_HEADER, POLL_STREAM_HEADERS } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubUses } from './hub-uses.ts'
@@ -57,6 +57,7 @@ export type RunSpec = {
   web?: boolean
   source?: string
   work?: WorkSpec
+  ask?: 'fork' | 'again'
   hub?: { join: string; name: string; kind: WorkKind }
 }
 

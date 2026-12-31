@@ -1,30 +1,32 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { answerTools, takesUpTo, ToolRefused, type AccountId, type ModuleHandle, type Platform, type Tool, type Tx } from '../../platform/index.ts'
+import { answerTools, beatUntil, takesUpTo, within, ToolRefused, type AccountId, type ModuleHandle, type Platform, type Tool, type Tx } from '../../platform/index.ts'
 import { can } from '../../platform/agents/agentList.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
+import type { Asking } from './ask.ts'
 import { createKeys, type Holding } from './keys.ts'
-import { isShut, reachIn } from './rights.ts'
-import { START_RULES, type QuestionFor } from './runTools.ts'
+import { isShut, ONLY_NAMED, reachIn } from './rights.ts'
+import { START_RULES, type AskChat, type QuestionFor } from './runTools.ts'
 import { settingOf } from './setting.ts'
 import { subagentNamed } from './shortNames.ts'
 import { startTools } from './startTools.ts'
 import type { Store } from './store.ts'
-import { chatsNamedIn, closed, NAMES_BEGIN, namesIn, toolsOf, type Allowed } from './tools.ts'
+import { chatsNamedIn, closed, missing, twice, NAMES_BEGIN, namesIn, toolsOf, type Allowed } from './tools.ts'
 
 const ROUTE = '/subagents/tools'
 const PATH = `/api${ROUTE}`
 const MAX_REQUEST_BYTES = 2_000_000
+const BEAT_MS = 3_000
 
 const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex')
 const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
 type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
-type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor }
+type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask'> }
 
-export function findAndRead({ platform, records, work, store, subagents, questionFor }: Deps): Pick<ModuleHandle, 'routes'> {
+export function findAndRead({ platform, records, work, store, subagents, questionFor, asking }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
   const keys = createKeys(platform)
   const isOpen = (workspace: AccountId, person: AccountId): boolean => person === workspace && store.on(workspace)
@@ -46,8 +48,20 @@ export function findAndRead({ platform, records, work, store, subagents, questio
   }
 
   const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt)
-  const subagentTools = (holder: () => Holding) => startTools({ work, subagents, records, given: store.given, db, clock, questionFor }, holder)
-  const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none))]
+  const askAs = (signal: AbortSignal): AskChat => async (holding, name, question) => {
+    const asked = await db.tx(async tx => {
+      const ids = (await work.search.named(tx, { workspace: holding.workspace, person: holding.person }, [name])).get(name) ?? []
+      if (ids.length === 1 && ids[0] === holding.session) throw new ToolRefused('That is the chat you are in.')
+      const only = await allowed(tx, holding)
+      if (only && !only.names.has(name) && !(ids.length === 1 && only.own.has(ids[0]!))) throw new ToolRefused(ONLY_NAMED)
+      if (ids.length > 1) throw new ToolRefused(twice(name))
+      if (!ids[0]) throw new ToolRefused(missing(name))
+      return ids[0]
+    })
+    return asking.ask(holding, asked, question, signal)
+  }
+  const subagentTools = (holder: () => Holding, signal: AbortSignal) => startTools({ work, subagents, records, given: store.given, db, clock, questionFor, ask: askAs(signal) }, holder)
+  const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown))]
 
   async function mayStart(tx: Tx, { workspace, session, runId }: Pick<Holding, 'workspace' | 'session' | 'runId'>, agent: string): Promise<boolean> {
     if (!can(agent, 'runsSubagents') || !await settingOf(records, workspace, { tx }) || await store.isSubagent(tx, workspace, session)) return false
@@ -84,9 +98,13 @@ export function findAndRead({ platform, records, work, store, subagents, questio
         const run = key && isOpen(key.workspace, key.person) ? await work.get(key.workspace, key.runId) : null
         if (!key || run?.state !== 'running') throw closed()
         if (c.req.method !== 'POST') return c.body(null, 405)
+        const left = new AbortController()
         const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web }
-        const tools = isShut(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding) : [])]
-        const reply = await answerTools(await c.req.text(), tools, tools.some(({ name }) => name === 'start_subagent') ? START_RULES : undefined)
+        const tools = isShut(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding, left.signal) : [])]
+        const answer = answerTools(await c.req.text(), tools, tools.some(({ name }) => name === 'start_subagent') ? START_RULES : undefined)
+        const soon = await within(answer, BEAT_MS)
+        if (!soon) return c.body(beatUntil(answer, BEAT_MS, () => left.abort()), 200, { 'content-type': 'application/json', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' })
+        const reply = soon.value
         c.header('cache-control', 'no-store')
         return reply ? c.json(reply) : c.body(null, 202)
       })

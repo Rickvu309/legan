@@ -20,7 +20,7 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
   const { rows } = await q.query<{ outside: boolean; used_web: boolean }>(
     `select ${CLEAN} is not true as outside,
        (r.web and r.ended_at is null) or exists (select 1 from runs_runs e where e.account_id = r.account_id and e.session_id = r.session_id and e.n <= r.n and (e.id = r.id or e.claimed_by is not null) and e.used_web) as used_web
-     from runs_runs r where r.account_id = $1 and r.id = any($2) and r.turn is null and coalesce(r.started_by, r.account_id) = $3`,
+     from runs_runs r where r.account_id = $1 and r.id = any($2) and (r.turn is null or r.ask is not null) and coalesce(r.started_by, r.account_id) = $3`,
     [accountId, asked, person],
   )
   if (rows.length !== asked.length) throw new HttpError(404, 'not_found', 'Nothing is here.')

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
-import { checkedText, forThePerson, messagedText, NOT_A_SUBAGENT, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { checkedText, forThePerson, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { whatItIs, type Choices } from './computersText.ts'
 import type { ListedSubagent, SubagentsHandle } from './index.ts'
 import type { Holding } from './keys.ts'
@@ -19,8 +19,9 @@ import { isKnownEnd } from './whyEnded.ts'
 export const START_RULES = `You can start sub-agents: other chats of this person that do a part of the work for you, also with another AI and on another computer. Use them when parts can be done side by side, when the person asks for another AI, or for a second look at your work. Do small things yourself.
 After you start sub-agents, finish what you can do without them, say in one or two sentences what you started, and end your turn. Do not wait, sleep or check again and again. Legan starts your next turn when they are done, or earlier when one fails or asks something, and gives you their answers.`
 
+export type AskChat = (holder: Holding, name: string, question: string) => Promise<string>
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
-type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given'] }
+type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; ask: AskChat }
 
 type Begun = { session: string; isNew: boolean; note: string | null }
 
@@ -69,14 +70,13 @@ function waitsOf({ state, queuedCause }: RunView): string | null {
 const saidOf = ({ state, reason, error }: RunView): string | null => (state === 'failed' && !isKnownEnd({ reason }) ? error : null)
 const whoOf = (one: ListedSubagent) => ({ name: shortName(one), title: one.clean ? one.title : null })
 
-export function runTools({ work, subagents, db, clock, questionFor, given: everGiven }: Deps, holder: () => Holding): readonly Tool[] {
+export function runTools({ work, subagents, db, clock, questionFor, given: everGiven, ask }: Deps, holder: () => Holding): readonly Tool[] {
   async function working({ workspace, runId }: Holding): Promise<void> {
     if ((await work.get(workspace, runId))?.state !== 'running') throw closed()
   }
   const listed = ({ workspace, runId }: Holding) => subagents.list(workspace, runId)
 
   async function named(held: Holding, asked: string) {
-    if (/^@?chat-/i.test(asked)) throw new ToolRefused(NOT_A_SUBAGENT)
     const found = subagentNamed(await listed(held), asked, await everGiven(db, held.workspace, held.session))
     if ('refused' in found) throw new ToolRefused(found.refused)
     return found.found
@@ -194,15 +194,16 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
         return stoppedText(whoOf(found), await subagents.stop(held.workspace, held.person, held.session, found.session, 'main_agent'))
       },
     }),
-    tool('message_chat', 'Give one of your sub-agents its next task, or answer its question. It remembers its chat. It works only when that sub-agent has ended or asks something. Then end your turn: Legan starts your next turn with its answer.', {
+    tool('message_chat', 'Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question, when it has ended or asks something. Then end your turn: Legan starts your next turn with its answer. With the short name of any other chat, such as chat-7f3k2a9b, you ask it a question. It answers from what it knows and may read its files, but it does no work and changes nothing. Its answer mostly comes back from this call; if it takes longer, it comes with your next turn. Ask only what you can’t find with read_chat.', {
       reads: false,
       input: z.strictObject({
-        chat: chatField.describe('Its short name in this chat, such as A1.'),
-        message: z.string().trim().min(1).describe('Its next task, or the answer to its question.'),
+        chat: chatField.describe('A1 for a sub-agent of this chat, or the short name from find_chats, such as chat-7f3k2a9b.'),
+        message: z.string().trim().min(1).describe('For a sub-agent: its next task, or the answer to its question. For another chat: your question, with all that it has to know to answer it.'),
       }),
       async use({ chat, message }) {
         const held = holder()
         await working(held)
+        if (/^@?chat-/i.test(chat)) return ask(held, chat.replace('@', '').toLowerCase(), message)
         const found = await named(held, chat)
         const who = whoOf(found)
         if (found.state === 'waiting_input' && await questionFor(held, found.session) !== 'main') throw new ToolRefused(forThePerson(who))

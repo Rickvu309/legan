@@ -93,6 +93,7 @@ import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { BuildHold, HeldFor } from './holds.ts'
 import { createToolSets, type ToolSet } from './toolSets.ts'
 import { CHAT_TOOLS_PATH } from './toolWords.ts'
+import type { Asks } from './asks.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
@@ -149,6 +150,7 @@ export type RunsHandle = {
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   brings(provider: Brings): void
+  asks: Asks
   askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
   reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string): Promise<void>
   promptRules(provider: PromptRules): void
@@ -724,6 +726,7 @@ export const runs: Module<RunsHandle> = {
         rules.brings = provider
         platform.outbox.on<SubagentsLook>(LOOK_TOPIC, ({ payload }) => provider.looks(payload))
       },
+      asks: store.asks,
       askPerson: store.askPerson,
       reportEnd: store.reportEnd,
       promptRules(provider) {
