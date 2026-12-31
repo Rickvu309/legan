@@ -39,6 +39,10 @@ async function renew(on: Server) {
 }
 
 async function setup(t: TestContext) {
+  const paused: (() => void)[] = []
+  t.after(() => {
+    for (const release of paused) release()
+  })
   const c = await connections(t, LATER)
   const servers: Server[] = []
   const platformOf = async () => {
@@ -83,10 +87,10 @@ async function setup(t: TestContext) {
       reached.resolve()
       await release.promise
     }
-    t.after(() => release.resolve())
+    paused.push(() => release.resolve())
     return { reached: reached.promise, go: () => release.resolve() }
   }
-  return { c, first, second, server, platformOf, later, put, turn, owner, connect, grant, ask, made, rows, pause }
+  return { c, first, second, server, platformOf, later, put, turn, owner, connect, grant, ask, made, rows, paused, pause }
 }
 
 async function stoppedAt(t: TestContext, { c, grant }: { c: Connections; grant: Grant }, tool: Tool, point: Point) {
@@ -152,8 +156,8 @@ for (const tool of ['issue', 'requirement', 'pair', 'run', 'later'] as const) {
     await s.later(30 * SECOND)
     const answer = await s.ask(s.second, tool, { title: 'Saffron' })
     assert.equal(answer.isError, undefined)
-    const rows = await s.rows()
     await s.later(SECOND)
+    const rows = await s.rows()
     late.go()
     assert.deepEqual(await first, answer)
     assert.deepEqual([await s.made(tool), await s.rows()], [tool === 'pair' ? 2 : 1, rows])
@@ -186,15 +190,15 @@ test('a first call that wakes up between its run and its mark does not write ove
   await late.reached
   await s.later(30 * SECOND)
   const answer = await s.ask(s.second, 'run', { title: 'Saffron' })
-  const rows = await s.rows()
   await s.later(SECOND)
+  const rows = await s.rows()
   late.go()
   assert.deepEqual([await first, await s.rows(), await s.made('run')], [answer, rows, 1])
 })
 
 test('a repeat that comes while an expired call commits waits for it and gets its outcome', async t => {
   const s = await setup(t)
-  const late = s.pause(s.first, 'marked')
+  const late = s.pause(s.first, 'written')
   const first = s.ask(s.first, 'issue', { title: 'Saffron' })
   await late.reached
   await s.later(30 * SECOND)
@@ -354,13 +358,13 @@ test('the renewal passes over a row that is locked, renews the others, and asks 
     held++
     await release.promise
   }
-  t.after(() => release.resolve())
+  s.paused.push(() => release.resolve())
   const calls = ['r-1', 'r-2', 'r-3'].map(id => s.ask(s.first, 'issue', { title: 'Saffron', project: id === 'r-3' ? 'nowhere' : 'launch' }, id))
   await waitFor('three calls to be held', () => held === 3)
   await s.later(20 * SECOND)
   await s.c.db.tx(async tx => {
     await tx.query("select 1 from mcp_actions where request_id = 'r-1' for update")
-    await renew(s.first)
+    await waitFor('the renewal to pass over a locked row', renew(s.first), { timeoutMs: 5 * SECOND })
   })
   await s.later(10 * SECOND)
   const { rows } = await s.c.db.query<{ request_id: string }>('select request_id from mcp_actions where held_until > clock_timestamp() order by 1')
@@ -595,7 +599,7 @@ test('a row goes after 90 days, and a repeat after that is a new call', async t 
   await s.later(HOUR)
   await s.c.db.tx(async tx => {
     await tx.query("select 1 from mcp_actions where request_id = 'r-2' for update")
-    await sweep()
+    await waitFor('the sweep to pass over a locked row', sweep(), { timeoutMs: 5 * SECOND })
   })
   assert.deepEqual((await s.rows()).map(row => row['request_id']), ['r-2'])
   assert.equal((await ask()).isError, undefined)
