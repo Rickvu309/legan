@@ -44,6 +44,8 @@ const WROTE_CHARS = 20_000
 export const isMoving = ({ moving }: Pick<MovingRow, 'moving'>): boolean => moving?.state === 'stopping' || moving?.state === 'starting'
 export const isMovingIn = (column: string): string => `coalesce(${column}->>'state' in ('stopping', 'starting'), false)`
 
+export const LEFT_MOVING = "moving->>'state' = 'stopping' and state in ('stopped', 'failed', 'done', 'waiting_input', 'lost')"
+
 export const shownMove = (moving: Moving | null) =>
   moving && { state: moving.state, machine: moving.machine, computer: moving.computer, agent: moving.agent, ...(moving.next && { next: moving.next }), ...(moving.text && { text: moving.text }) }
 

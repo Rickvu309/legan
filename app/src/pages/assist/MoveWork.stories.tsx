@@ -185,11 +185,11 @@ export const Moved: Story = {
 }
 
 export const MoveNotStarted: Story = {
-  ...on({ state: 'stopped', moving: move('refused', { text: 'That computer is no longer linked to Legan.' }) }),
+  ...on({ state: 'stopped', moving: move('refused', { text: 'That computer isn’t one of your computers now. Choose another one.' }) }),
   name: 'Work that could not start at the new computer says why, and can go on',
   play: async ({ canvasElement }) => {
     const t = await threadOf(canvasElement)
-    await expect(await t.findByText(/couldn’t start there\. That computer is no longer linked/)).toBeVisible()
+    await expect(await t.findByText('This didn’t move to Office desktop, and the work has stopped. That computer isn’t one of your computers now. Choose another one. To go on, send a message, or choose another computer.')).toBeVisible()
     await expect(t.getByRole('button', { name: 'Continue' })).toBeVisible()
   },
 }

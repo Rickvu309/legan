@@ -441,10 +441,13 @@ function triedLine(run: Run, end: Shown | null | undefined, n: number, machine: 
   if (kind === 'lost') return `${tryName(n)} lost contact with ${where} at ${at}.`
   if (kind === 'failed' && (end?.reason ?? run.reason) === 'runner_restarted') return `${tryName(n)} stopped at ${at} when ${where} restarted.`
   if (kind === 'failed') return `${tryName(n)} couldn’t finish at ${at}.`
+  if (run.moving?.state === 'refused') return notMoved(run.moving)
   if (kind === 'interrupted') return `${tryName(n)} stopped before finishing at ${at}.`
   if (kind === 'stopped') return `You stopped the ${tryName(n).toLowerCase()} at ${at}.`
   return `${tryName(n)} finished at ${at}.`
 }
+
+const notMoved = ({ computer }: { computer: string }) => `This didn’t move to ${computer}, and the work has stopped.`
 
 const movedLine = (run: Run, machine: string | null) => `Moved from ${machine ?? 'its computer'} to ${run.moving!.computer} at ${timeOf(run.endedAt ?? run.startedAt)}.`
 
@@ -458,6 +461,7 @@ function endLine(run: Run, last: Shown | undefined) {
   if (run.state === 'waiting_input') return 'Legan needs your input.'
   if (run.state === 'lost') return `${title ?? STATE_LABEL.lost}.`
   if (run.state === 'failed') return `${title ?? 'Legan couldn’t finish'}.`
+  if (run.moving?.state === 'refused') return notMoved(run.moving)
   if (run.state === 'stopped') return run.interrupted === true ? 'Legan stopped before finishing.' : 'You stopped Legan.'
   return 'Legan finished.'
 }
@@ -534,7 +538,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
       ) : kind === 'failed' ? (
         <Activity sentRun={run} a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
       ) : (
-        <p className="ses-note">{run.moving?.state === 'refused' ? `This stopped to move to ${run.moving.computer}, but it couldn’t start there. ${run.moving.text ?? ''}` : stopped}</p>
+        <p className="ses-note">{run.moving?.state === 'refused' ? [notMoved(run.moving), run.moving.text, onAgain && 'To go on, send a message, or choose another computer.'].filter(Boolean).join(' ') : stopped}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
       {(onAgain || kind === 'lost') && (

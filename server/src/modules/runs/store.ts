@@ -19,7 +19,7 @@ import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
-import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
+import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
 import { countedCode, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
@@ -1477,6 +1477,7 @@ export type Store = {
   artifact(machine: Machine, runId: RunId, leaseToken: string, path: string, body: Readable, hint: string | null, draft: boolean): Promise<{ fileId: FileId; sha256: string }>
   eventPage(accountId: AccountId, runId: RunId, after: number, wait?: AbortSignal, reader?: Reader): Promise<EventPage | null>
   sweepLeases(): Promise<number>
+  sweepMoves(): Promise<number>
   sweepCounters(): Promise<number>
   sweepReasons(): Promise<number>
   sweepSwitchedOff(): Promise<number>
@@ -4678,6 +4679,22 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     )
   }
 
+  async function sweepMoves(): Promise<number> {
+    return sweepOne(
+      `select ${COLUMNS} from runs_runs where ${LEFT_MOVING} order by id limit 1 for update skip locked`,
+      [],
+      async (tx, row) => {
+        logFor(row).warn('runs.move_left', { state: row.state })
+        if (await stoppedByAccess(tx, row)) return
+        if (row.state === 'lost') endMoved(row, clock.now())
+        if (row.reason === 'source_closed') stopsMove(row)
+        else if (row.state === 'stopped' || row.state === 'failed') return settle(tx, row)
+        else afterEnd(row, '')
+        await show(tx, row, true)
+      },
+    )
+  }
+
   async function requeue(tx: Tx, row: RunRow) {
     if (row.state === 'stopping') {
       Object.assign(row, { state: 'stopped', ended_at: clock.now() })
@@ -5394,6 +5411,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     artifact,
     eventPage,
     sweepLeases,
+    sweepMoves,
     sweepCounters,
     sweepReasons,
     sweepSwitchedOff,

@@ -407,6 +407,7 @@ export const runs: Module<RunsHandle> = {
         await store.repairSessions().catch(error => platform.log.warn('runs.repair_failed', { error }))
       }
       const lost = await store.sweepLeases()
+      await store.sweepMoves()
       const shown = await store.sweepCounters()
       const fifth = sweeps++ % REASONS_EVERY === 0
       const reasons = fifth ? (await store.sweepSwitchedOff()) + (await store.sweepReasons()) : 0
