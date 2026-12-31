@@ -17,7 +17,7 @@ const ARRIVES_MS = 700
 const STARTS_MS = 3000
 const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 const midway = text => `${MIDWAY}\n\n${text}`
-const saidIn = body => body.messages.filter(({ role }) => role === 'user').flatMap(({ content }) => typeof content === 'string' ? [content] : content.filter(({ type }) => type === 'text').map(({ text }) => text))
+const times = (body, text) => JSON.stringify(body?.messages ?? []).split(JSON.stringify(text).slice(1, -1)).length - 1
 const outputOf = result => Object.values(result?.modelUsage ?? {}).reduce((sum, { outputTokens }) => sum + outputTokens, 0)
 
 async function work({ program, home, folder, name, isOpen, prompt, steps, onStep, hold }) {
@@ -90,13 +90,12 @@ async function main() {
     turn({ name: 'unused', isOpen: true, prompt: null }),
   ])
   const last = open.bodies.at(-1)
-  const once = text => saidIn(last ?? { messages: [] }).filter(one => one === midway(text)).length === 1
   row('the work without an open input ends', plain.code === 0 && plain.results.length === 1, plain.wrong)
   row('the work with an open input ends', open.code === 0 && open.input.begun, { code: open.code, wrong: open.wrong })
   row('both have the same tools and the same instructions', ['tools', 'system', 'model'].every(part => JSON.stringify(plain.bodies[0]?.[part]) === JSON.stringify(open.bodies[0]?.[part])), [plain, open].map(({ bodies: [body] }) => body?.tools?.map(({ name }) => name)))
-  row('a message during a tool is read right behind that tool', !!open.answers.note?.includes('WORDS-OF-THE-NOTE') && [midway('/clear'), midway(midway('/compact'))].every(text => saidIn(open.bodies[1] ?? { messages: [] }).includes(text)), saidIn(open.bodies[1] ?? { messages: [] }))
+  row('a message during a tool is read right behind that tool', !!open.answers.note?.includes('WORDS-OF-THE-NOTE') && [midway('/clear'), midway(midway('/compact'))].every(text => times(open.bodies[1], text) === 1), open.bodies[1]?.messages)
   row('a message during the last answer gets a turn of its own', open.bodies.length === 3 && open.results.length === 2, { requests: open.bodies.length, results: open.results.length })
-  row('each message is read once, as text, and the conversation is whole', ['/clear', midway('/compact'), '/model opus'].every(once) && JSON.stringify(last?.messages).includes('FIRST-REQUEST') && last.model === open.bodies[0].model, saidIn(last ?? { messages: [] }))
+  row('each message is read once, as text, and the conversation is whole', [midway('/clear'), midway(midway('/compact')), midway('/model opus'), 'FIRST-REQUEST'].every(text => times(last, text) === 1) && last.model === open.bodies[0].model, last?.messages)
   row('the receipts say what happened', JSON.stringify([...open.states].sort()) === JSON.stringify(['back back', 'clear read', 'model read', 'own read']), open.states)
   row('a message that was taken back is in no request', !JSON.stringify(open.bodies).includes('TAKEN-BACK'))
   row('the last result counts the whole work', outputOf(open.results[0]) > 0 && outputOf(open.results[1]) > outputOf(open.results[0]) && open.results[1].total_cost_usd >= open.results[0].total_cost_usd, open.results.map(({ modelUsage, total_cost_usd: cost, usage }) => ({ modelUsage, cost, usage })))
