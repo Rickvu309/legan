@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OrderAccount, OrderEntry } from '../../../../shared/index.ts'
 import { heldAt, needsYes, nextFor, notIn, pickOf, rowsOf, waitsForYes, withAccount, withMoved, without } from './order.ts'
-import { allRestLine, atLimitLine, costLine, goesInOrder, goesOnLine, kindLine, movedLine, namesOf, noteOf, skippedLine, stateLine, waitsLine, yesTo } from './orderWords.ts'
+import { allRestLine, atLimitLine, costLine, goesInOrder, goesOnLine, staysLine, kindLine, movedLine, namesOf, noteOf, skippedLine, stateLine, waitsLine, yesTo } from './orderWords.ts'
 
 const NOW = new Date(2027, 0, 5, 12, 0)
 const at = (hour: number, day = 5) => new Date(2027, 0, day, hour, 0).toISOString()
@@ -65,7 +65,10 @@ test('a job that waits for a yes can use the account it is at: the one of its hu
   const at = (label: string | null, accounts = ALL, order: Parameters<typeof heldAt>[1] = none, source: string | null = KEY.source) => heldAt({ agent: 'claude', source, label }, order, accounts)
   assert.equal(at('DeepSeek'), KEY)
   assert.equal(at('OpenRouter', [...ALL, twin]), twin)
-  assert.deepEqual(at('the hub on Desktop', [...ALL, twin]), { source: KEY.source, label: 'the hub on Desktop', costs: true })
+  assert.deepEqual(at('the hub on Desktop', [...ALL, twin]), { source: KEY.source, label: 'the hub on Desktop', costs: true, state: 'ready' })
+  const away = [{ ...KEY, state: 'hub_off' as const }, { ...twin, state: 'hub_off' as const }]
+  assert.equal(at('the hub on Desktop', away)?.state, 'hub_off')
+  assert.equal(at('the hub on Desktop', [away[0]!, twin])?.state, 'ready')
   assert.equal(at('DeepSeek', ALL, { claude: LIST }), null)
   assert.equal(at('DeepSeek', ALL, { claude: [{ ...PAID_KEY, paid: PAID }] }), KEY)
   for (const source of [null, 'removed']) assert.equal(at('DeepSeek', ALL, none, source), null)
@@ -120,6 +123,8 @@ test('work that goes on to an account that can’t work now waits there, and the
   assert.equal(line(true), 'New work for Claude Code goes to Claude (work) until Claude is back. The computer of Claude (work) is offline, so work waits there until it’s on again.')
   assert.equal(line(false), 'When Claude reaches its limit, new work for Claude Code goes to Claude (work) until it’s back. The computer of Claude (work) is offline, so work waits there until it’s on again.')
   assert.equal(waitsLine('Claude', 'ready'), null)
+  assert.equal(waitsLine('the hub on Desktop', 'hub_off'), 'The hub on Desktop is off, so work waits there until it’s on again.')
+  assert.equal(staysLine('DeepSeek'), 'This conversation goes on at DeepSeek, also with its next messages. Your order doesn’t change.')
   assert.equal(waitsLine('Claude', 'expired'), 'Claude is signed out, so work waits there until you sign in again.')
   assert.equal(waitsLine('Claude', 'agent_missing'), 'Claude isn’t ready, so work waits there until it is.')
 })

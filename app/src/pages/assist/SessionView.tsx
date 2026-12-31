@@ -52,7 +52,8 @@ import { Markdown } from './kit/Markdown.tsx'
 import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding } from '../../lib/hubs/hubs.ts'
-import { costLine, goesOnLine, waitsLine } from '../../lib/order/orderWords.ts'
+import type { WaitsAt } from '../../lib/order/order.ts'
+import { costLine, goesOnLine, staysLine, waitsLine } from '../../lib/order/orderWords.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
@@ -355,6 +356,11 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
+function BeforePress({ to }: { to: Pick<WaitsAt, 'label' | 'costs' | 'state'> | null }) {
+  if (!to) return null
+  return <p className="ses-note">{[to.costs && costLine(to.label), staysLine(to.label), waitsLine(to.label, to.state)].filter(Boolean).join(' ')}</p>
+}
+
 function Waiting({ waiting, run, stated, elsewhere, refused }: { waiting: WaitsFor; run: string | undefined; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
   const time = useTime()
   const record = useStore(s => s.agentRuns?.find(one => one.id === run))
@@ -369,7 +375,7 @@ function Waiting({ waiting, run, stated, elsewhere, refused }: { waiting: WaitsF
         {held && <Button size="sm" onClick={event => { keepFocus(event.currentTarget); void runAgain(record!.session, held.source, null, held.account) }}>Use {held.label}</Button>}
         {elsewhere}
       </div>
-      {held?.costs && <p className="ses-note">{costLine(held.label)}</p>}
+      <BeforePress to={held} />
       {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
     </Callout>
   )
@@ -485,7 +491,6 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
   const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
   const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
   const next = onAgain && (a?.reason ?? run.reason) === 'plan_limit' ? places.next : null
-  const nextWaits = next && waitsLine(next.label, next.state)
   const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
   return (
     <div className={'ses-end ' + className} data-end={kind}>
@@ -517,8 +522,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
           {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open Router</a>}
         </div>
       )}
-      {next?.costs && <p className="ses-note">{costLine(next.label)}</p>}
-      {nextWaits && <p className="ses-note">{nextWaits}</p>}
+      <BeforePress to={next} />
       {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
     </div>
   )
