@@ -209,7 +209,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
       const outside = isOutside(data)
       const { made: [body = ''], note } = await textIn(async () => (data.descriptionBody?.length ? documents.markdown(workspace, [data.descriptionBody as Block[]]) : [data.description ?? '']), [data.description ?? ''])
       const said = (part: string, text: string, isLabelled = outside): Part[] => (text.trim() ? [{ key: part, line: `${part[0]?.toUpperCase()}${part.slice(1)}`, text, outside: isLabelled, data: { part } }] : [])
-      const dated = (part: string, value: unknown) => said(part, textOf(value) ?? '', outside || isFree(textOf(value) ?? ''))
+      const dated = (part: string, value: unknown) => said(part, textOf(value) ?? '', outside)
       return pieceOf({
         kind: 'project', id, title: data.name, status: textOf(data.status), rev, outside,
         facts: { ...(data.lead && { lead: { id: data.lead, name: oneLine(people.get(data.lead)?.name ?? data.lead) } }), issues: { counts: issues }, ...(note && { note: { own: note } }) },

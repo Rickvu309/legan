@@ -29,7 +29,7 @@ const nameOf = ({ id, ...rest }: Id | Marked): string =>
 function printed(fact: Fact): string {
   if (fact === null || fact === undefined) return ''
   if (typeof fact === 'number') return String(fact)
-  if (typeof fact === 'string') return fenced(oneLine(fact, LONGEST), isFree(fact), ' ')
+  if (typeof fact === 'string') return fenced(fact, isFree(fact), ' ')
   if ('own' in fact) return oneLine(fact.own, LONGEST)
   if ('counts' in fact) return Object.entries(fact.counts).map(([name, count]) => `${oneLine(name)} ${count}`).join(', ')
   return 'id' in fact ? nameOf(fact) : fact.map(nameOf).join(', ')
