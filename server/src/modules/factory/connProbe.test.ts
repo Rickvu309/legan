@@ -7,7 +7,6 @@ import { setupConnection } from './testing/connection.ts'
 const outcome = (work: Promise<unknown>) => work.then(answer => ['ok', answer], (error: { status?: number; code?: string; message: string }) => ['refused', error.constructor.name, error.status, error.code, error.message])
 const heard: string[] = []
 const say = (...parts: unknown[]) => void heard.push(parts.map(part => typeof part === 'string' ? part : JSON.stringify(part)).join(' | '))
-after(() => void process.stdout.write(heard.map(line => `PROBE ${line}
 `).join('')))
 
 test('A one barred order with a refusal meant for an agent', async t => {
@@ -111,4 +110,9 @@ test('F two ends at once, both orders, against a claim', async t => {
     await s.call(s.person, 'POST', '/factory/projects/portal/stop-all', { requestId: `end-${a}-${b}` })
     await s.platform.outbox.drain()
   }
+})
+
+test('shows what was seen', () => {
+  process.stdout.write(heard.map(line => `PROBE ${line}\n`).join(''))
+  assert.fail('shown')
 })
