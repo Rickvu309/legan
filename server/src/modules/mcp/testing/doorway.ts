@@ -7,7 +7,7 @@ import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import type { TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
-import type { AccountId, Module } from '../../../platform/index.ts'
+import { Secret, type AccountId, type Module } from '../../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../../platform/testing/index.ts'
 import { bot } from '../../bot/index.ts'
 import { decks } from '../../decks/index.ts'
@@ -19,7 +19,7 @@ import { identity, testSignIn } from '../../identity/index.ts'
 import { membersFor } from '../../identity/testing/members.ts'
 import { machines } from '../../machines/index.ts'
 import { needs } from '../../needs/index.ts'
-import { runs } from '../../runs/index.ts'
+import { runs, type RunsHandle } from '../../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
 import { createCalls } from '../call.ts'
 import { door } from '../door.ts'
@@ -40,16 +40,20 @@ type Message = { jsonrpc?: string; id?: unknown; result?: Record<string, unknown
 const JSON_TYPE = { 'content-type': 'application/json' }
 const FORM = { 'content-type': 'application/x-www-form-urlencoded' }
 
-export async function doorway(t: TestContext, tools?: readonly AgentTool[]) {
-  const held: { grants?: GrantsHandle; records?: WorkspaceHandle } = {}
+export async function doorway(t: TestContext, tools?: readonly AgentTool[], { database, secret }: { database?: string; secret?: string } = {}) {
+  const held: { grants?: GrantsHandle; records?: WorkspaceHandle; runs?: RunsHandle } = {}
   const stopping = new AbortController()
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      Object.assign(held, { grants: use(grants), records: use(workspace) })
+      Object.assign(held, { grants: use(grants), records: use(workspace), runs: use(runs) })
       return {}
     },
+  }
+  const stoppable: Module = {
+    ...mcp,
+    start: (platform, use) => mcp.start({ ...platform, config: { ...platform.config, ...(secret && { edgeSecret: new Secret(secret) }) }, shutdown: AbortSignal.any([platform.shutdown, stopping.signal]) }, use),
   }
   const standIn: Module = {
     name: 'mcp',
@@ -61,10 +65,10 @@ export async function doorway(t: TestContext, tools?: readonly AgentTool[]) {
   }
   const usual = [identity, workspace, grants, files, machines, runs, decks, documents, factory]
   const jobs: { ms: number; job: () => unknown }[] = []
-  const { app, platform } = await testApp([...usual, ...(tools ? [standIn] : [needs, bot, mcp]), probe], { mcp: { mode: 'on', host: HOST }, every: (ms, job) => void jobs.push({ ms, job }) })
+  const { app, platform } = await testApp([...usual, ...(tools ? [standIn] : [needs, bot, stoppable]), probe], { ...(database && { database }), mcp: { mode: 'on', host: HOST }, every: (ms, job) => void jobs.push({ ms, job }) })
   t.after(() => platform.close())
-  const { grants: connected, records } = held
-  assert.ok(connected && records)
+  const { grants: connected, records, runs: work } = held
+  assert.ok(connected && records && work)
 
   let made = 0
   const person = async (name = `Studio ${++made}`, email?: string): Promise<Person> => {
@@ -116,7 +120,7 @@ export async function doorway(t: TestContext, tools?: readonly AgentTool[]) {
     headers: { ...JSON_TYPE, accept: 'application/json, text/event-stream', ...(token && { authorization: `Bearer ${token}` }), ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   })
-  return { app, platform, clock: platform.clock, grants: connected, records, stopping, person, join, put, allow, outside, connect, post }
+  return { app, platform, clock: platform.clock, grants: connected, records, runs: work, stopping, person, join, put, allow, outside, connect, post }
 }
 
 export function asked<T>(answer: Promise<T>): Promise<T> {

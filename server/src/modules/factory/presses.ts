@@ -8,7 +8,7 @@ import { refuseAtOnce } from './attemptWords.ts'
 import { takeOut, tellLeft } from './buildEnded.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
-import { LOOK_TOPIC, reviewLimitOf, unmergedOf, waitOf, type LookAsked } from './line.ts'
+import { LOOK_TOPIC, reviewLimitOf, reviewsWait, unmergedOf, waitOf, type LookAsked } from './line.ts'
 import { isOnTheMove } from './moving.ts'
 import { readTogether, startTogether, type Together } from './pressReads.ts'
 import { idIn, notFound } from './store.ts'
@@ -59,7 +59,7 @@ const CLOSED: LineReason & { kind: 'refused' } = { kind: 'refused', reason: 'bui
 
 const ENDS: ReadonlyMap<string, LineReason> = new Map([TURNED_OFF, CLOSED].map(why => [why.reason, why]))
 
-const reviewsText = (count: number): string => `${count === 1 ? '1 result waits' : `${count} results wait`} for your review. Review ${count === 1 ? 'it' : 'them'} first, or build anyway.`
+const reviewsText = (count: number): string => `${reviewsWait(count)}. Review ${count === 1 ? 'it' : 'them'} first, or build anyway.`
 
 const asStart = (pick: SourcePick | null) => ({ pick, model: pick?.model ?? null })
 

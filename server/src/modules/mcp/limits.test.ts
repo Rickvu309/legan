@@ -38,7 +38,7 @@ test('a connection runs four calls at once and one change among them, a person e
   const ask = (id: Ask['id'], writes: boolean, who = person, count = 10) => {
     const all = { id, person: who, writes }
     for (let n = 0; n < count; n++) {
-      void enter(all, writes, signal).then(place => {
+      void enter(all, writes ? 'write' : 'read', signal).then(place => {
         if (place) started.push({ ask: all, leave: place.ended })
         return place
       })
@@ -69,10 +69,10 @@ test('a call waits three seconds for its turn and no longer, and one whose calle
   const enter = createPlaces({ connections: 100 })
   const { signal } = new AbortController()
   const asked: Omit<Ask, 'writes'> = { id: newId('grant'), person: newId('acct') }
-  const first = await enter(asked, true, signal)
+  const first = await enter(asked, 'write', signal)
   assert.ok(first)
   const gone = new AbortController()
-  const [late, left] = [enter(asked, true, signal), enter(asked, true, gone.signal)]
+  const [late, left] = [enter(asked, 'write', signal), enter(asked, 'write', gone.signal)]
   let answered = false
   void late.then(leave => {
     answered = true
@@ -80,18 +80,18 @@ test('a call waits three seconds for its turn and no longer, and one whose calle
   })
   gone.abort()
   assert.equal(await left, null)
-  assert.equal(await enter(asked, true, gone.signal), null)
+  assert.equal(await enter(asked, 'write', gone.signal), null)
   t.mock.timers.tick(2999)
   await settled()
   assert.equal(answered, false)
   t.mock.timers.tick(1)
   assert.equal(await late, null)
   first.ended()
-  assert.ok(await enter(asked, true, signal), 'nobody who gave up holds a place')
+  assert.ok(await enter(asked, 'write', signal), 'nobody who gave up holds a place')
 })
 
 const entering = (enter: ReturnType<typeof createPlaces>, signal: AbortSignal) => async (person: Ask['person'], id = newId('grant')) => {
-  const place = await enter({ id, person }, false, signal)
+  const place = await enter({ id, person }, 'read', signal)
   assert.ok(place)
   return () => place.inDatabase(signal)
 }
@@ -173,4 +173,23 @@ test('a line is 100 long for one caller and 1,000 for all, and past it a caller 
   t.mock.timers.tick(3000)
   await settled()
   assert.equal(refused, 1002)
+})
+
+test('waits are counted by themselves: four for a connection, twelve for a person, one more is refused at once, and they take nothing from other calls', async () => {
+  const enter = createPlaces({ connections: 100 })
+  const { signal } = new AbortController()
+  const person = newId('acct')
+  const [one, two, three, four] = [newId('grant'), newId('grant'), newId('grant'), newId('grant')]
+  const wait = (id: typeof one) => enter({ id, person }, 'wait', signal)
+  const held = []
+  for (const id of [one, two, three]) for (let n = 0; n < 4; n++) held.push(await wait(id))
+  assert.ok(held.every(Boolean))
+  assert.deepEqual([await wait(one), await wait(four)], [null, null])
+  for (let n = 0; n < 4; n++) assert.ok(await enter({ id: one, person }, 'read', signal))
+  held[0]?.answered()
+  held[0]?.closed()
+  assert.equal(await wait(one), null, 'a wait that still works keeps its place')
+  held[0]?.ended()
+  assert.ok(await wait(one))
+  assert.ok(await enter({ id: newId('grant'), person: newId('acct') }, 'wait', signal))
 })
