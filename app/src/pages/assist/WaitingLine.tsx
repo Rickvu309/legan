@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type RefObject } from 'react'
 import type { AgentSession, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 import { Button, toast } from '../../design-system/index.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
@@ -15,7 +15,9 @@ type Chat = Pick<AgentSession, 'id' | 'runs' | 'activities'> & { line?: WaitingI
 const FAILED = 'Legan can’t be reached. Check your connection and try again.'
 const STARTED = 'Legan has already started this message.'
 
-function intoBox(session: string, requestId: string, { text, sent }: WaitingText): void {
+type Box = RefObject<HTMLTextAreaElement | null> | null
+
+function intoBox(session: string, requestId: string, { text, sent }: WaitingText, box: Box): void {
   const before = getState().waitingTexts?.[requestId]?.insteadOf ?? []
   backToBox(session, {
     text, quote: null,
@@ -24,7 +26,8 @@ function intoBox(session: string, requestId: string, { text, sent }: WaitingText
       sources: sent.sources, addedByHand: sent.addedByHand, files: sent.files, insteadOf: [...before, requestId],
     },
   })
-  focusReply(session)
+  if (box) box.current?.focus()
+  else focusReply(session)
 }
 
 async function takeBack(session: string, { id, requestId }: Shown): Promise<WaitingText | null> {
@@ -36,15 +39,15 @@ async function takeBack(session: string, { id, requestId }: Shown): Promise<Wait
   return null
 }
 
-async function remove(session: string, item: Shown): Promise<void> {
+async function remove(session: string, item: Shown, box: Box): Promise<void> {
   const back = await takeBack(session, item)
-  if (back) toast('Message removed', back.text ? { action: 'Edit', onAction: () => intoBox(session, item.requestId, back) } : {})
+  if (back) toast('Message removed', back.text ? { action: 'Edit', onAction: () => intoBox(session, item.requestId, back, box) } : {})
 }
 
-async function edit(session: string, item: Shown): Promise<void> {
+async function edit(session: string, item: Shown, box: Box): Promise<void> {
   const back = await takeBack(session, item)
   if (!back) return
-  intoBox(session, item.requestId, back)
+  intoBox(session, item.requestId, back, box)
   if (back.withoutQuotes) toast('What you quoted is no longer open to Legan, so it was left out.')
 }
 
@@ -68,7 +71,7 @@ function useText(session: string, { id, requestId, at }: Shown) {
   return { known, again: isLost && !isKnown ? () => { setLost(false); setTries(tries + 1) } : null }
 }
 
-function Row({ session, item, line }: { session: Chat; item: Shown; line: readonly Shown[] }) {
+function Row({ session, item, line, box }: { session: Chat; item: Shown; line: readonly Shown[]; box: Box }) {
   const { known, again } = useText(session.id, item)
   const [isAsked, setAsked] = useState(false)
   const { text, canSend } = whyWaits(item, session, line)
@@ -86,15 +89,15 @@ function Row({ session, item, line }: { session: Chat; item: Shown; line: readon
         <span aria-live="polite">{text}</span>
         {!item.isSending && <>
           {canSend && <Button size="sm" variant="ghost" aria-label={`Send: ${about}`} onClick={press(() => sendNow(item))}>Send</Button>}
-          <Button size="sm" variant="ghost" aria-label={`Edit: ${about}`} onClick={press(() => edit(session.id, item))}>Edit</Button>
-          <Button size="sm" variant="ghost" aria-label={`Remove: ${about}`} onClick={event => { keepFocus(event.currentTarget); press(() => remove(session.id, item))() }}>Remove</Button>
+          <Button size="sm" variant="ghost" aria-label={`Edit: ${about}`} onClick={press(() => edit(session.id, item, box))}>Edit</Button>
+          <Button size="sm" variant="ghost" aria-label={`Remove: ${about}`} onClick={event => { keepFocus(event.currentTarget); press(() => remove(session.id, item, box))() }}>Remove</Button>
         </>}
       </div>
     </li>
   )
 }
 
-export function WaitingLine({ session }: { session: Chat }) {
+export function WaitingLine({ session, box = null }: { session: Chat; box?: Box }) {
   const texts = useStore(s => s.waitingTexts)
   const taken = useStore(s => s.takenBack)
   const isOwn = useStore(s => isOwnChat(session, s))
@@ -106,5 +109,5 @@ export function WaitingLine({ session }: { session: Chat }) {
   }, [session, texts, taken, replies])
   if (!line.length) return null
   if (!isOwn) return <p className="ses-note">{othersLine(line.length)}</p>
-  return <ol className="ses-line" aria-label="Messages that wait">{line.map(item => <Row key={item.requestId} session={session} item={item} line={line} />)}</ol>
+  return <ol className="ses-line" aria-label="Messages that wait">{line.map(item => <Row key={item.requestId} session={session} item={item} line={line} box={box} />)}</ol>
 }

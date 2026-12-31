@@ -337,7 +337,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           </div>
         )
       })}
-      <WaitingLine session={session} />
+      <WaitingLine session={session} box={replyBox} />
     </div>
   )
 }
