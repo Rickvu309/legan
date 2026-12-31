@@ -13,7 +13,7 @@ export type About = NonNullable<Parameters<Still>[1]>
 
 export type Caller = Reader & { agent: Agent }
 
-type Done = (tx: Tx, touched: readonly Touched[] | null) => Promise<void>
+type Done = (tx: Tx, touched: readonly Touched[] | null, isNew: boolean) => Promise<void>
 
 export type Actor = Reader & (
   | { agent?: never; still?: Still; done?: Done }

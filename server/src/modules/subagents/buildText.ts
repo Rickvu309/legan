@@ -77,6 +77,8 @@ export const inLineText = (key: string, waits: string | null, note: string | nul
 
 export const knownText = (key: string): string => `This chat asked for ${key} before, and that still goes on, so nothing new started. ${END}`
 
+export const endedText = (key: string): string => `${key} was started by this call before, and that build has ended already, so nothing new started. Read what it brought with check_builds.`
+
 type Checked = { key: string; title: string; state: Progress['state']; waits: string | null; minutes: number; computer: string | null; movesTo: string | null }
 
 const NOW: Record<Progress['state'], string> = {

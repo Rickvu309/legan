@@ -189,7 +189,7 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
         still: heldBy(chat, async tx => {
           presses = (await items(accountId, session, tx)).flatMap(one => (one.order === order.id && (one.isLive || one.progress.state === 'lost') ? [one.press] : []))
         }),
-        done: tx => buildStore.stopped(tx, accountId, presses, 'main_agent'),
+        done: async (tx, _touched, isNew) => void (isNew && await buildStore.stopped(tx, accountId, presses, 'main_agent')),
       }
       const { stopped, removed } = await builds.stopChat(by, session, { requestId, orders: [order.id] })
       return stopped.length + removed.length > 0

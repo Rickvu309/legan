@@ -167,7 +167,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
           await tx.query('insert into factory_requests (account_id, key, response, created_at, touched) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response), clock.now(), answer.touched && JSON.stringify(answer.touched)])
         }
         await look(tx)
-        await actor.done?.(tx, answer.touched)
+        await actor.done?.(tx, answer.touched, !before)
         return { answer: answer.response, isNew: !before }
       })
     },

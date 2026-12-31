@@ -5,7 +5,7 @@ import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { BuildChat, Building, BuildItem, NamedOrder } from './building.ts'
 import { keepTold, partOf, toldBefore } from './calls.ts'
-import { checkedBuilds, inLineText, knownText, startedText, stoppedText } from './buildText.ts'
+import { checkedBuilds, endedText, inLineText, knownText, startedText, stoppedText } from './buildText.ts'
 import { computersText, type Choices } from './computersText.ts'
 import { forBuilds } from './forWork.ts'
 import { agentNamed } from './names.ts'
@@ -88,6 +88,7 @@ export function buildTools({ platform: { db, clock }, runs, machines, building }
           if (refused) throw new ToolRefused(refused.text)
           const said = [ai.note, note].filter(Boolean).join(' ') || null
           const item = await newestOf(chat, meant.id)
+          if (item && !item.isLive) return endedText(meant.key)
           const run = item?.run ? await runs.get(chat.workspace, item.run) : null
           return run ? startedText(meant.key, { ...placeOf(run, choices), waits: waitsOf(run), note: said }) : inLineText(meant.key, item?.progress.waits ?? null, said)
         })
