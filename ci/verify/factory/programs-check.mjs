@@ -111,7 +111,7 @@ async function check() {
     closes.push(plan.close, own.close)
     const commands = { ...putPrograms(home, { url: plan.url, nowhere: `http://${nowhere.address}` }), gh: join(home, 'no-gh') }
     const env = { ...Object.fromEntries(Object.entries(cleanEnv()).filter(([name]) => !OF_A_SESSION.test(name))), HOME: home, XDG_CONFIG_HOME: join(home, '.config'), LEGAN_HOME: join(home, '.legan'), CODEX_HOME: join(home, '.codex'), GROK_AUTH_PATH: join(base, 'keys/auth.json') }
-    const call = await signIn(team)
+    const call = await signIn(team, { 'x-legan-agents': MAINS.join(',') })
     await pair(call, { cli: CLI, env, server: team.computers, name: 'Check computer' })
     await addAddress(env, own.url)
     const runner = spawn(process.execPath, [RUNNER, JSON.stringify({ commands, grok: REAL.grok, service: plan.url })], { env, stdio: ['ignore', 'pipe', 'pipe'] })

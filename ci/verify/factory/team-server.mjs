@@ -36,8 +36,8 @@ export async function openServer(switches) {
   }
 }
 
-export async function signIn({ site, mail }) {
-  const api = client(site)
+export async function signIn({ site, mail }, more) {
+  const api = client(site, undefined, more)
   const call = async (method, path, body) => {
     const { status, data } = await api.json(method, path, body)
     if (status >= 300) throw new Error(`${method} ${path} answered ${status} ${data?.error?.code ?? ''}`)
