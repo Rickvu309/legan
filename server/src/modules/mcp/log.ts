@@ -85,7 +85,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
         if (!rowCount) throw new ToolRefused(RUNNING)
       },
       async part(tx, n, given) {
-        const { records } = check({ records: given, facts: {} })
+        const records = given
         const { rowCount } = await tx.query(
           'update mcp_actions set parts = jsonb_set(parts, array[$4::text], $5::jsonb) where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
           [grant, requestId, attempt, String(n - 1), JSON.stringify(records)],
@@ -141,14 +141,13 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       const { hold } = place
       running.add(hold)
       try {
-        await write(runOf(hold, asked)).finally(() => running.delete(hold))
+        await write(runOf(hold, asked))
         if (!hold.outcome) throw new Error(`The write tool ${asked.tool.name} ended without a word to the log.`)
         return { outcome: hold.outcome, isRepeat: false }
       } catch (error) {
         if (hold.outcome) return { outcome: hold.outcome, isRepeat: false, fault: error }
         const left = await letGo(hold)
-        if (left === 'taken') throw error
-        if (left === 'open') throw hold.parts.length ? new PartlyDone(hold.parts.reduce(joined), error) : error
+        if (left === 'taken' || left === 'open') throw hold.parts.length ? new PartlyDone(hold.parts.reduce(joined), error) : error
         return { outcome: left, isRepeat: true, ...(ToolRefused.wordsFor(error) === null && { fault: error }) }
       }
     },
@@ -156,7 +155,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     async sweep() {
       await db.query(
         `delete from mcp_actions where (grant_id, request_id) in (
-           select grant_id, request_id from mcp_actions where started_at <= clock_timestamp() - ${KEPT} for update skip locked)`,
+           select grant_id, request_id from mcp_actions where started_at <= clock_timestamp() - ${KEPT} for update)`,
       )
     },
   }
