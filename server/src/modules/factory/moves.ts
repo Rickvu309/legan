@@ -11,8 +11,10 @@ import { factIn } from './feedback.ts'
 import { createJoined } from './joined.ts'
 import { idIn, notFound } from './store.ts'
 import { createSwitch, requireOn } from './switch.ts'
+import { atLeast } from './version.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 
+const HANDS_OVER_FROM = [0, 2, 253]
 const LOOK_EVERY_MS = 60_000
 const NO_WORD_MS = 3 * 60_000
 const LONGEST_MS = 7 * 24 * 60 * 60_000
@@ -47,7 +49,8 @@ export function nextOf(move: Pick<Move, 'fresh' | 'taken' | 'began' | 'cut' | 'u
     return { waits: isLate || move.cut ? { why: 'no_word', text: `${attempt.target.machineName} hasn’t handed over the unfinished code yet. Check that it’s on and connected.` } : null }
   }
   if ('commit' in unfinished) return { from: 'unfinished' }
-  if (unfinished.why === 'nothing') return { from: sameStart(attempt) }
+  if (unfinished.why === 'nothing' || (unfinished.there && unfinished.why === 'runner_outdated')) return { from: sameStart(attempt) }
+  if (unfinished.there) return { waits: { why: 'not_kept', text: `The agent worked on ${attempt.target.accountMachineName}, and its files couldn’t be brought back from there, so they can’t come along.` } }
   return { waits: { why: 'not_kept', text: `${attempt.target.machineName} couldn’t keep the unfinished code, so it can’t come along.` } }
 }
 
@@ -129,6 +132,11 @@ export function createMoves(factory: Factory): Lane {
     }
   })
 
+  const handsOver = async (tx: Tx, accountId: Asked['accountId'], ids: string[]): Promise<boolean> => {
+    for (const id of ids) if (!atLeast((await records.get(accountId, 'computers', id, { tx }))?.data?.runnerVersion ?? null, HANDS_OVER_FROM)) return false
+    return true
+  }
+
   const lastAttempt = async (tx: Tx, accountId: Asked['accountId'], id: string): Promise<{ attempt: WorkAttempt; asked: Asked }> => {
     const found = await attemptIn(tx, accountId, id)
     const runId = found && parseId('run', found.run)
@@ -153,8 +161,9 @@ export function createMoves(factory: Factory): Lane {
     const { machine: holder } = await machines.followed(tx, accountId, person, attempt.target)
     const { machine: first, machineName, accountMachine, accountMachineName } = attempt.target
     const isApart = accountMachine !== first
-    if (attempt.state !== 'queued' && isApart && !input.withoutCode) throw new HttpError(409, 'code_stays', `The agent of this build works on ${accountMachineName}, and its files come back to ${machineName} only when it finishes. Moving it now can lose what it has written.`)
-    if (attempt.state !== 'queued' && !isApart && holder !== target.machine) {
+    const stays = isApart && !await handsOver(tx, accountId, [holder, accountMachine])
+    if (attempt.state !== 'queued' && stays && !input.withoutCode) throw new HttpError(409, 'code_stays', `The agent of this build works on ${accountMachineName}, and its files come back to ${machineName} only when it finishes. Moving it now can lose what it has written.`)
+    if (attempt.state !== 'queued' && !stays && holder !== target.machine) {
       const closed = await machines.code.unfinishedWay(tx, { owner: accountId, person, caller: target.machine as MachineId, holder: holder as MachineId })
       if (closed && closed.reason !== 'machine_offline') throw new HttpError(409, 'unfinished_out_of_reach', `The unfinished code can’t get to ${target.machineName}, so nothing was stopped. ${closed.error}`)
     }

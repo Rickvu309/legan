@@ -196,12 +196,12 @@ export async function patchInto(cwd, tree, limits = LIMITS, secrets = []) {
   const refused = message => new ProxyFailure('patch_refused', message)
   const tooMuch = () => refused(`The changes from the other computer are larger than ${megabytes(limits.patch)}, so they were not taken over.`)
 
-  async function measureChanges() {
+  async function measureChanges(signal) {
     const objects = join(dir, 'objects')
     await mkdir(objects)
     const own = (await run(['rev-parse', '--path-format=absolute', '--git-path', 'objects'], { cwd })).trim()
     const env = { ...gitEnv(), GIT_INDEX_FILE: join(dir, 'index'), GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: own }
-    const trial = (args, input) => run(args, { input, cwd, env, timeout: GIT_MS, killSignal: 'SIGKILL' })
+    const trial = (args, input) => run(args, { input, cwd, env, signal, timeout: GIT_MS, killSignal: 'SIGKILL' })
     await trial(['read-tree', tree])
     await trial(['apply', '--cached', '--binary', '--whitespace=nowarn', '--allow-empty', file])
     measure(await trial(['ls-tree', '-r', '-l', '-z', (await trial(['write-tree'])).trim()]), limits)
@@ -218,12 +218,14 @@ export async function patchInto(cwd, tree, limits = LIMITS, secrets = []) {
       if (got > limits.patch) throw tooMuch()
       await saved.write(chunk)
     },
-    async apply() {
+    async apply(signal) {
       await saved.close()
       try {
-        await measureChanges()
+        await measureChanges(signal)
+        signal?.throwIfAborted()
         await run(['apply', '--binary', '--whitespace=nowarn', '--allow-empty', file], { cwd, timeout: GIT_MS, killSignal: 'SIGKILL' })
       } catch (error) {
+        signal?.throwIfAborted()
         throw error.reason === 'patch_refused' ? error : refused(`Couldn’t apply the changes from the other computer: ${plain(error.message.replaceAll(dir, ''), 300, secrets)}`)
       }
     },

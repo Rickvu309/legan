@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
+import type { Computer, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Dialog, toast } from '../../../design-system/index.ts'
 import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -34,13 +34,22 @@ export function MoveBuild({ order, attempt }: Build) {
   )
 }
 
+const HANDS_OVER_FROM = [0, 2, 253]
+
+function handsOver({ runnerVersion }: Pick<Computer, 'runnerVersion'>): boolean {
+  const have = /^(\d+)\.(\d+)\.(\d+)/.exec(runnerVersion ?? '')?.slice(1).map(Number) ?? []
+  const at = HANDS_OVER_FROM.findIndex((part, i) => part !== have[i])
+  return at < 0 || (have[at] ?? 0) > (HANDS_OVER_FROM[at] ?? 0)
+}
+
 const isApart = ({ target: { machine, accountMachine } }: WorkAttempt): boolean => accountMachine !== machine
 
-function whatHappens(attempt: WorkAttempt, to: string): string {
-  const { state, n, target: { machineName: from } } = attempt
+function whatHappens(attempt: WorkAttempt, to: string, loses: boolean): string {
+  const { state, n, target: { machineName: from, accountMachineName: there } } = attempt
   if (state === 'queued') return `Nothing has started yet, so attempt ${n + 1} starts on ${to} at once.`
-  if (isApart(attempt)) return `Legan stops this build. Then attempt ${n + 1} starts on ${to}, most likely from the beginning.`
+  if (loses) return `Legan stops this build. Then attempt ${n + 1} starts on ${to}, most likely from the beginning.`
   if (state === 'lost') return `${from} is out of reach. When it’s back, it hands over the unfinished code, and attempt ${n + 1} goes on from it on ${to}. Only a result that attempt ${n} still reports isn’t used.`
+  if (isApart(attempt)) return `Legan stops this build, brings what the agent has written back from ${there} to ${from}, and saves it. Then attempt ${n + 1} goes on from it on ${to}.`
   return `Legan stops this build on ${from} and saves what the agent has written. Then attempt ${n + 1} goes on from it on ${to}.`
 }
 
@@ -54,7 +63,8 @@ function MoveDialog({ order, attempt, close }: Build & { close: () => void }) {
   const { busy, send } = useSend(attempt.moving?.state)
   const [error, setError] = useState('')
   const to = state.computer?.computer.name ?? 'the other computer'
-  const loses = attempt.state !== 'queued' && isApart(attempt)
+  const computers = useStore(s => s.computers)
+  const loses = attempt.state !== 'queued' && isApart(attempt) && ![from, attempt.target.accountMachine].every(id => computers?.some(one => one.id === id && handsOver(one)))
   const same = machine === from && account === attempt.target.account && model === attempt.target.model
   const reason = same ? `This build is already on ${old}. Choose another computer, account or model.` : ready ? null : state.blocked?.says ?? 'Legan is checking that computer.'
   const move = () => {
@@ -72,8 +82,8 @@ function MoveDialog({ order, attempt, close }: Build & { close: () => void }) {
       <div className="dialog-body">
         <BuildWith target={target} />
         {!same && <TargetNote target={target} />}
-        <p>{whatHappens(attempt, to)}</p>
-        {loses && <Callout size="sm" tone="pending" icon="alert" title="What the agent has written can be lost"><p>It works on {attempt.target.accountMachineName}, and its files come back to {old} only when it finishes. To keep them, wait until the build is done.</p></Callout>}
+        <p>{whatHappens(attempt, to, loses)}</p>
+        {loses && <Callout size="sm" tone="pending" icon="alert" title="What the agent has written can be lost"><p>It works on {attempt.target.accountMachineName}, and its files come back to {old} only when it finishes, because Legan on one of the two computers is too old. To keep them, wait until the build is done.</p></Callout>}
         {attempt.state !== 'queued' && !loses && (
           <dl>
             <dt>Goes along</dt>
