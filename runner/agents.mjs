@@ -19,6 +19,7 @@ import { openGrokHome } from './grok-home.mjs'
 import { NOT_CHECKED, forgetConversation, keptAnswer, keptLastAsked, keptRequest, keptTrouble } from './grok-session.mjs'
 import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mjs'
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
+import { toolsAnswer } from './grok-tools-door.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
@@ -114,7 +115,12 @@ async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, p
   return { newSession, env, fence, close, clears, place }
 }
 
-const grokReachOf = ({ given, ...run }) => (run.chat ? grokChatReach : grokReach)({ ...run, tools: given && !given.off ? grokTools(given, { place: { folder: run.cwd } }) : undefined })
+async function grokReachOf({ given, ...run }) {
+  let tools = given && !given.off ? grokTools(given, { place: { folder: run.cwd } }) : null
+  const noAnswer = !!tools?.args && !await toolsAnswer(given, { signal: run.signal })
+  if (tools?.off || noAnswer) tools = null
+  return { ...await (run.chat ? grokChatReach : grokReach)({ ...run, tools }), noAnswer }
+}
 
 const grokParser = ({ source, ...options }) => createGrokParser({ ...options, source, reasonOf: message => grokReason(message, { source }) })
 

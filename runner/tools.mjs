@@ -65,8 +65,9 @@ function namesLegan(folder) {
   } catch { return false }
 }
 
-export function grokTools(given, { place } = {}) {
+export function grokTools(given, { place, noAnswer } = {}) {
   if (place && namesLegan(place.folder)) return { off: 'server_name' }
+  if (noAnswer) return { off: 'no_answer' }
   const allow = given.allow.map(name => `legan__${NAMED.exec(name)[1]}`)
   return { allow, args: allow.flatMap(name => ['--allow', `MCPTool(${name})`]), env: inEnv(given), note: MISSING_NOTE }
 }

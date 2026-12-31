@@ -9,7 +9,7 @@ import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { AGENTS, grokArgs, toolsFor } from '../agents.mjs'
 import { KEY, standIn, toolServer } from '../grok-cases.mjs'
-import { grokToolsDoor } from '../grok-tools-door.mjs'
+import { grokToolsDoor, toolsAnswer } from '../grok-tools-door.mjs'
 import { openGrokWall } from '../grok-wall.mjs'
 import { givenTools, grokTools } from '../tools.mjs'
 import { withEnv } from './harness.mjs'
@@ -71,6 +71,21 @@ const slow = to => {
   })
 }
 
+test('before Grok Build starts, Legan asks the address of the tools, and knows when it does not answer', async t => {
+  const answers = { up: '{"result":{"tools":[]}}', error: '{"error":{"code":1}}', words: 'hello', refused: null, moves: undefined, silent: false }
+  const port = await at(t, createServer((req, res) => {
+    const text = answers[req.url.slice(1)]
+    if (text === false) return
+    if (typeof text === 'string') return res.end(req.headers.authorization === `Bearer ${TOKEN}` ? text : '')
+    res.writeHead(text === null ? 401 : 302, { location: '/up' }).end()
+  }))
+  const seen = {}
+  for (const name of Object.keys(answers)) seen[name] = await toolsAnswer({ url: `http://127.0.0.1:${port}/${name}`, key: TOKEN }, { ms: 300 })
+  assert.deepEqual(seen, { up: true, error: false, words: false, refused: false, moves: false, silent: false })
+  assert.equal(await toolsAnswer({ url: `http://127.0.0.1:${port}/silent`, key: TOKEN }, { signal: AbortSignal.timeout(100) }), false)
+  assert.equal(grokTools(givenTools(RUN, 'https://legan.example'), { noAnswer: true }).off, 'no_answer')
+})
+
 async function working(t, { hangs, down, late, given = true, names = ['other'], steps = [{ text: 'Done.' }] } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proof-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -88,13 +103,13 @@ async function working(t, { hangs, down, late, given = true, names = ['other'], 
   const later = late && await at(t, slow(() => tools.address))
   const address = `http://${later ? `127.0.0.1:${later}` : down ? '127.0.0.1:9' : hangs ? `127.0.0.1:${port}` : tools.address}`
   const { args, reachOf } = AGENTS.grok
+  const began = performance.now()
   const reach = await reachOf({ command: REAL, cwd: folder, prompt: 'Look for the chat about prices.', web: false, closed: false, given: givenTools(run, address) })
   const api = `http://${model.address}/v1`
   const own = toolsFor(run, address, reach)
-  if (own?.off) { await reach.close(); return own }
+  const held = own?.off ? null : own
   const env = { ...reach.env, ...own?.env, XAI_API_KEY: KEY, GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, GROK_MODELS_BASE_URL: api }
-  const wall = await openGrokWall({ args: args({ tools: own, ...reach }), env, ...reach.place, standIn: Number(model.address.split(':')[1]) })
-  const began = performance.now()
+  const wall = await openGrokWall({ args: args({ tools: held, ...reach }), env, ...reach.place, standIn: Number(model.address.split(':')[1]) })
   let first = null
   model.server.on('request', ({ url }) => { if (url.endsWith('/chat/completions')) first ??= Math.round(performance.now() - began) })
   const child = spawn(wall.start.file, wall.start.args, { cwd: wall.start.cwd, env: wall.start.env, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -107,7 +122,7 @@ async function working(t, { hangs, down, late, given = true, names = ['other'], 
   await reach.close()
   const main = model.bodies.filter(({ side }) => !side).map(({ body }) => JSON.parse(body))
   const answers = Object.fromEntries((main.at(-1)?.messages ?? []).filter(({ role }) => role === 'tool').map(({ tool_call_id: id, content }) => [id, typeof content === 'string' ? content : JSON.stringify(content)]))
-  return { code, said, first, answers, used: tools.used(), keys: [...new Set(tools.heard.map(({ key }) => key))], started: existsSync(started), shown: [said, kept, JSON.stringify(model.bodies)].join('\n') }
+  return { code, said, first, off: own?.off, answers, used: tools.used(), keys: [...new Set(tools.heard.map(({ key }) => key))], started: existsSync(started), shown: [said, kept, JSON.stringify(model.bodies)].join('\n') }
 }
 
 const use = name => ({ name: 'use_tool', args: { tool_name: name, tool_input: {} } })
@@ -132,15 +147,15 @@ test('a real Grok Build that was given no tools can use none', NEEDS, async t =>
   assert.ok(Object.values(seen.answers).every(answer => !answer.includes('ANSWER-OF')))
 })
 
-test('a real Grok Build starts its work within seconds, also when the tools do not answer', NEEDS, async t => {
+test('a real Grok Build starts its work, also when the tools do not answer', NEEDS, async t => {
   const times = {}
   for (const [name, more] of Object.entries({ none: { given: false }, up: {}, down: { down: true }, hangs: { hangs: true } })) {
-    const { code, first, said } = await working(t, more)
-    assert.equal(code, 0, said)
+    const { code, first, said, off } = await working(t, more)
+    assert.deepEqual([code, off], [0, more.down || more.hangs ? 'no_answer' : undefined], `${name}: ${said}`)
     times[name] = first
   }
   t.diagnostic(`first question to the AI after ${JSON.stringify(times)} ms`)
-  for (const [name, time] of Object.entries(times)) assert.ok(time < times.none + 7000, `${name}: ${JSON.stringify(times)}`)
+  for (const [name, time] of Object.entries(times)) assert.ok(time < times.none + (name === 'hangs' ? 17000 : 2000), `${name}: ${JSON.stringify(times)}`)
 })
 
 test('a real Grok Build still gets the tools from an address that needs some seconds', NEEDS, async t => {

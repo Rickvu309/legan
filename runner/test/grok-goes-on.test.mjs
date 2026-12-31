@@ -15,8 +15,8 @@ import { OUT, fakeGrok as account, listed, named } from './fake-grok.mjs'
 import { alive, eventually, sleep, types } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
-async function walled(t, { atWall = () => {}, door, ...options } = {}) {
-  const ctx = await withGrok(t)
+async function walled(t, { atWall = () => {}, door, answersTools, ...options } = {}) {
+  const ctx = await withGrok(t, { answersTools })
   const opened = []
   const wall = async ({ file, args, env, folder, onSignInEnded }) => {
     const one = { over: onSignInEnded, closed: 0 }
@@ -55,7 +55,7 @@ test('a run whose sign-in ran out in the middle goes on once in the same convers
 })
 
 for (const [name, own, note] of [['why the tools of Legan are not there', true, `The tools of Legan are not here in this work, because ${WHY_NOT.server_name}. Do not look for them.`], ['what to do when the tools of Legan are missing', false, 'If they are missing, say so to the person. Do not try to get the same result another way.']]) test(`a run that goes on is told once more ${name}`, UNIX, async t => {
-  const { dir, home, backend, opened, over } = await walled(t)
+  const { dir, home, backend, opened, over } = await walled(t, { answersTools: (_, __, res) => res.end('{"result":{"tools":[]}}') })
   writeFileSync(join(dir, 'grok.prompts'), '')
   if (own) {
     mkdirSync(join(home.tasks, 'one', '.grok'), { recursive: true })

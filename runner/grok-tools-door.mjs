@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { Readable } from 'node:stream'
+import { START_MS } from './tools.mjs'
 
 const PATH = '/tools'
 const PASSED_ON = ['accept', 'content-type', 'mcp-protocol-version']
@@ -14,6 +15,14 @@ async function bodyOf(req) {
     parts.push(part)
   }
   return Buffer.concat(parts)
+}
+
+export async function toolsAnswer({ url, key }, { signal, ms = START_MS } = {}) {
+  const limit = AbortSignal.timeout(ms)
+  try {
+    const answer = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${key}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }), redirect: 'error', signal: signal ? AbortSignal.any([signal, limit]) : limit })
+    return answer.ok && Array.isArray((await answer.json()).result?.tools)
+  } catch { return false }
 }
 
 export function grokToolsDoor({ url, key }) {
