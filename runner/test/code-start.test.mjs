@@ -16,12 +16,12 @@ const { folder, first } = repository(dir)
 const repo = { key: 'git.example.com/acme/app', path: folder }
 const CODE = { attempt: 1, commit: 'a'.repeat(40), branch: 'legan/wo-1-attempt-1-abcdef', computer: 'Laptop', other: true, prompt: 'the code is here' }
 
-async function start({ againMs = 0, showMs, getCode = async () => {}, askCode = async () => ({ grant: 'g' }), code = CODE, signal = new AbortController().signal } = {}) {
+async function start({ againMs = 0, showMs, getCode = async () => {}, askCode = async () => ({ grant: 'g' }), code = CODE, at = folder, signal = new AbortController().signal } = {}) {
   const events = []
   const lines = []
   const got = []
   const context = { signal, log: line => lines.push(line), emit: event => events.push(event), secrets: ['QZQZQZQZQZQZ'], askCode, getCode: async options => { got.push(options); return getCode(options) } }
-  const from = await findCode(code, { repo, dir, tip: async () => first, context, step, keep: finish => finish(), againMs, showMs })
+  const from = await findCode(code, { repo: { ...repo, path: at }, dir, tip: async () => first, context, step, keep: finish => finish(), againMs, showMs })
   return { from, events, lines, got, said: events.filter(({ type }) => type === 'code') }
 }
 
@@ -30,7 +30,7 @@ const inSource = ['code.mjs', 'code-get.mjs', 'code-host.mjs', 'code-keep.mjs', 
 const REASONS = [...new Set([...KNOWN, ...inSource])]
 
 test('no reason for which the code doesn’t come fails the build: it starts from the report and says which reason it was', async () => {
-  for (const reason of ['disk_full', 'base_missing', 'shallow_locked', 'timed_out', 'commit_missing']) assert.ok(REASONS.includes(reason), reason)
+  for (const reason of ['disk_full', 'base_missing', 'shallow_locked', 'timed_out', 'commit_missing', 'commit_gone', 'repo_missing']) assert.ok(REASONS.includes(reason), reason)
   for (const reason of [...REASONS, 'a_reason_of_next_year']) {
     const { from, said, events, lines } = await start(fails(new ProxyFailure(reason, 'It did not work.')))
     assert.deepEqual([from, said], [null, [{ type: 'code', how: 'summary', why: reason }]], reason)
@@ -51,6 +51,13 @@ test('a permission that Legan refuses or can’t give is a reason like the other
     const { from, said, got } = await start({ askCode: async () => { throw error } })
     assert.deepEqual([from, said, got.length], [null, [{ type: 'code', how: 'summary', why }], 0])
   }
+})
+
+test('Legan’s answer that the code should be here makes it gone only when Git could read the list here', async () => {
+  const askCode = async () => { throw new Refused(403, 'commit_missing', 'Gone.') }
+  assert.equal((await start({ askCode })).said[0].why, 'commit_gone')
+  assert.equal((await start({ askCode, at: join(dir, 'nowhere') })).said[0].why, 'commit_missing')
+  assert.equal((await start(fails(new ProxyFailure('commit_missing', 'An older Legan says this.')))).said[0].why, 'commit_missing')
 })
 
 test('a busy computer is asked once more with a new permission, and not a third time', async () => {
