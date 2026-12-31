@@ -6,7 +6,7 @@ import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '.
 import { keyOf, type Actor, type Touched } from './actor.ts'
 import { editedSince } from './agentSteps.ts'
 import { recordId } from './content.ts'
-import { createSwitch, requireOn } from './switch.ts'
+import { createSwitch, factoryOff, requireOn } from './switch.ts'
 
 export type DraftKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
 export type DraftCollection = 'requirements' | 'blueprints' | 'workOrders' | 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes'
@@ -106,6 +106,7 @@ const written = (collection: string, result: MutationResult | undefined): Worksp
   if (result?.status === 'applied') return result.record
   if (result?.status === 'refused' && result.reason === 'too_large') throw new HttpError(413, 'too_large', 'This is too large to save. Split it in two.')
   if (result?.status === 'refused' && (result.reason === 'not_found' || result.reason === 'deleted')) throw notFound()
+  if (result?.status === 'refused' && result.reason === 'switched_off') throw factoryOff()
   throw new Error(`The factory could not write ${collection}: ${result?.status ?? 'no result'}`)
 }
 

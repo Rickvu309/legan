@@ -285,6 +285,29 @@ test('nothing changes while the Factory is off, and an archived record changes o
   }
 })
 
+test('a change that waits while a person switches the Factory off is refused like the next one, and saves nothing', async t => {
+  const s = await editing(t)
+  const { id } = await s.makeRequirement()
+  const before = await s.kept('requirement', id)
+  const steps = { change: () => s.change(s.agent, 'requirement', id, { title: 'Second' }, before.rev), archive: () => s.setArchived(s.agent, 'archive', 'requirement', id, before.rev) }
+  for (const [name, step] of Object.entries(steps)) {
+    await s.turn(s.who, true)
+    let asked: Promise<unknown> | undefined
+    await s.platform.db.tx(async tx => {
+      const [off] = await s.records.mutate<string>({ workspace: s.who.accountId, person: s.who.accountId }, 'browser', [{ mutationId: `off-${name}`, collection: 'storeValues', id: 'settings', op: 'put', data: { value: { features: { factory: { enabled: false } } } } }], { tx })
+      assert.equal(off?.status, 'applied')
+      asked = step()
+      asked.catch(() => {})
+      await untilWaiting(s.platform, 1)
+    })
+    assert.ok(asked)
+    const refused = { status: 403, code: 'factory_off' }
+    await assert.rejects(asked, refused, name)
+    await assert.rejects(step(), refused, name)
+  }
+  assert.deepEqual(await s.kept('requirement', id), before)
+})
+
 test('a criterion whose text stays keeps its id, whatever id comes with it', async t => {
   const s = await editing(t)
   const [a, b, c] = [{ id: 'a', text: 'First.' }, { id: 'b', text: 'Second.' }, { id: 'c', text: 'Third.' }]
