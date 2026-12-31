@@ -76,6 +76,7 @@ const TRIES: readonly Try[] = [
   ['GET /api/machines/:id/on-times', 'desk', id => ({ path: `/machines/${id}/on-times` })],
   ['GET /api/machines/:id/hub/requests', 'attic', id => ({ path: `/machines/${id}/hub/requests` })],
   ['POST /api/machines/:id/hub/requests', 'attic', id => ({ path: `/machines/${id}/hub/requests`, body: { action: 'hub_on' } })],
+  ['GET /api/machines/:id/hub/accounts', 'attic', id => ({ path: `/machines/${id}/hub/accounts` })],
   ['POST /api/machines/:id/look', 'desk', id => ({ path: `/machines/${id}/look` })],
   ['PUT /api/machines/:id/at-once', 'desk', id => ({ path: `/machines/${id}/at-once`, body: { atOnce: 3 } })],
   ['POST /api/machines/:id/sources/:sourceId/check', 'desk', (id, { source }) => ({ path: `/machines/${id}/sources/${source}/check` })],

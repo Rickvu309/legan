@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import type { HubUsageWeek } from '../../../../shared/index.ts'
-import { HttpError, parseId, takesUpTo, type AccountId, type MachineId } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import { hoursSchema, type SaveHours } from './hub-hours.ts'
 import { closed, heldEntry, MAX_GUESTS, notFound, type Hubs } from './hubs.ts'
 import { GUEST, TEAMMATE } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
-import { ownComputer } from './store.ts'
+import { computerOwner, ownComputer } from './store.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 export const WEEK_DAYS = 7
@@ -63,6 +63,11 @@ const STAYS = (caller: string) => `(not l.whole or ${caller} = any(l.removed) or
 type Former = { id: string; name: string }
 type WeekRow = { first: string | null; callers: (Omit<HubUsageWeek['callers'][number], 'former'> & { former: boolean })[] | null; accounts: HubUsageWeek['accounts'] | null; rows: HubUsageWeek['rows'] | null }
 
+async function forget(tx: Tx, hubId: MachineId) {
+  await tx.query('delete from machines_hub_usage where hub_id = $1', [hubId])
+  await tx.query('delete from machines_hub_unnamed where hub_id = $1', [hubId])
+}
+
 export function createHubUsage({ platform, requireReader }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>, saveHours: SaveHours): Part {
   const { db, clock, log } = platform
 
@@ -78,6 +83,7 @@ export function createHubUsage({ platform, requireReader }: PartContext, { open,
     await db.tx(async tx => {
       const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for no key update', [hubId, accountId])
       if (!rowCount) throw notFound()
+      if ((await computerOwner(tx, accountId, hubId)) !== accountId) return forget(tx, hubId)
       await tx.query(
         `with sent as (
            select * from jsonb_to_recordset($4) t (day date, caller text, account text, model text, kind text, caller_name text, account_name text,
@@ -180,8 +186,7 @@ export function createHubUsage({ platform, requireReader }: PartContext, { open,
     },
     async changed(tx, { machineId }, change) {
       if (change !== 'revoked') return
-      await tx.query('delete from machines_hub_usage where hub_id = $1', [machineId])
-      await tx.query('delete from machines_hub_unnamed where hub_id = $1', [machineId])
+      await forget(tx, machineId)
     },
     routes(app) {
       app.post('/runner/hub/usage', takesUpTo(MAX_BODY), async c => {

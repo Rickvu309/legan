@@ -9,7 +9,7 @@ import { sameOwner, type Computer } from './store.ts'
 
 export { hubIn }
 
-const FORM_OF: Record<AgentProtocol, HubForm | null> = { 'anthropic-messages': 'anthropic', 'openai-responses': 'responses', 'openai-chat': null }
+export const FORM_OF: Record<AgentProtocol, HubForm | null> = { 'anthropic-messages': 'anthropic', 'openai-responses': 'responses', 'openai-chat': null }
 const THROUGH_A_HUB = AGENT_IDS.filter(agent => can(agent, 'hub'))
 function runsOn(serves: readonly HubServes[], agent: AgentId): HubServes['kind'] | null {
   const kinds = serves.filter(({ form }) => form === FORM_OF[AGENTS[agent].protocol]).map(({ kind }) => kind)
