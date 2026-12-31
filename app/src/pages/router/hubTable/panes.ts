@@ -1,4 +1,4 @@
-import type { HubAction } from '../../../../../shared/index.ts'
+import type { HubPowerAction } from '../../../../../shared/index.ts'
 import { whenText } from '../../../lib/when.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
 
@@ -12,7 +12,7 @@ export function paneAt(open: string | undefined, hub: string): Pane | null {
 
 export const openOf = ({ is, id }: Pane): string => id === null ? is : `${is}:${id}`
 
-const DIALOGS = { counts: null, invite: null, on: 'hub_on', restart: 'hub_restart', off: 'hub_off' } as const satisfies Record<string, HubAction | null>
+const DIALOGS = { counts: null, invite: null, on: 'hub_on', restart: 'hub_restart', off: 'hub_off' } as const satisfies Record<string, HubPowerAction | null>
 
 export type Shows = keyof typeof DIALOGS
 
@@ -22,9 +22,9 @@ export function dialogAt(show: string | undefined, on: boolean, invites: boolean
   return at === 'invite' ? invites ? at : null : at === 'on' ? on ? null : at : at === 'restart' || at === 'off' ? on ? at : null : at
 }
 
-export const actionOf = (at: Shows): HubAction | null => DIALOGS[at]
+export const actionOf = (at: Shows): HubPowerAction | null => DIALOGS[at]
 
-export const questionOf = (action: HubAction): Shows => action === 'hub_on' ? 'on' : action === 'hub_restart' ? 'restart' : 'off'
+export const questionOf = (action: HubPowerAction): Shows => action === 'hub_on' ? 'on' : action === 'hub_restart' ? 'restart' : 'off'
 
 export const isSame = (a: Pane | null, b: Pane | null): boolean => a?.is === b?.is && a?.id === b?.id
 

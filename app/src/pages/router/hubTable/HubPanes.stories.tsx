@@ -256,7 +256,7 @@ export const PlanWhileAway: Story = {
   play: async ({ canvasElement }) => {
     const hub = await pane(canvasElement, 'Desktop')
     await expect(await within(canvasElement).findByRole('button', { name: 'Open Claude' })).toBeVisible()
-    await expect(hub.queryByText('No account for Claude Code')).toBeNull()
+    await expect(hub.queryByText(/^No account for/)).toBeNull()
   },
 }
 const uncounted = async () => ({ ...WEEK, rows: [{ ...WEEK.rows[0]!, fresh: 0, cached: 0, written: 0, output: 0, requests: 3, notCounted: 3 }] })

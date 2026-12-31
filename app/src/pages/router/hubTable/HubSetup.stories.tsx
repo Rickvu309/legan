@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Computer, HeldAccount, Hub, HubAccount, HubCaller, HubRefusalReason, OnTimes } from '../../../../../shared/index.ts'
+import type { Computer, HeldAccount, Hub, HubAccount, HubCaller, HubRefusalReason, OnTimes, StaysOn } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
@@ -223,6 +223,27 @@ export const NotOpen: Story = {
   name: 'A workspace without hubs is told so',
   play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('Hubs aren’t open for this workspace')).toBeVisible() },
 }
+const YES = { state: 'yes', why: null, fix: null } as const
+const MAC_STAYS: StaysOn = { sleep: YES, restart: YES, power: YES, battery: true, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }
+export const TurnOnMac: Story = {
+  ...shows(FOUR, { path: '/router/hub/laptop', calls: { asking: async () => ({ not: null, requests: [] }), staysOn: async () => MAC_STAYS } }),
+  name: 'Before a Mac becomes the hub, the page says that it stays awake',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Turn on the hub on Laptop')
+    await expect(await within(canvasElement).findByText('While it’s on, Legan asks the Mac to stay awake on mains power.')).toBeVisible()
+  },
+}
+const joined = (path: string): Story => ({
+  ...page(path, { setup: () => update(s => ({ computers: FOUR, hubs: [hubOn()], hubUses: [], agentAccounts: [], agentRuns: [], workspace: { ...s.workspace, role: 'Member', isShared: true } })), now: atClock(STORY_NOW), beforeEach: calling(NOTHING) }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('A hub belongs to your own workspace')).toBeVisible()
+    await expect(c.getByRole('link', { name: 'Back to Router' })).toBeVisible()
+    await expect(c.queryByRole('radio')).toBeNull()
+  },
+})
+export const JoinedWorkspace: Story = { ...joined(CHOOSE), name: 'In a workspace of someone else the page says where a hub belongs' }
+export const JoinedWorkspaceHub: Story = { ...joined(ON_DESKTOP), name: 'A hub’s address in a workspace of someone else says the same' }
 export const CantCheck: Story = {
   ...shows(FOUR, { calls: { open: async () => { throw new Error('away') } } }),
   name: 'A first request that failed is said, and can be tried again',

@@ -2,8 +2,8 @@ import type { AgentAccount, Computer, HeldAccount, HeldState, HeldWindow, Hub, H
 import { isWindows } from '../../../lib/agent/computer.ts'
 import { cutText } from '../../../lib/cutText.ts'
 import { whenText } from '../../../lib/when.ts'
-import { capital } from '../../../lib/hubs/hubs.ts'
-import { callerRows, servesLegan, type CallerRow } from '../hubFacts.ts'
+import { agentServed, capital } from '../../../lib/hubs/hubs.ts'
+import { callerRows, type CallerRow } from '../hubFacts.ts'
 import { hasPlan, signInsIn, subscriptionName } from '../hubHeld.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
@@ -194,8 +194,8 @@ export function heldOn(hub: Hub, holds: HubHolds | null = null, signIns: readonl
     return hasPlan(account) ? { ...about, kind: 'subscription', renews: 'sign_in', name: subscriptionName(agent) } : { ...about, kind: 'key', name: label }
   })
   const own = hub.accounts.map((account): HeldAccount => {
-    const { id, kind, label, on } = account
-    const agent = servesLegan({ ...account, on: true }) ? 'claude' : null
+    const { id, kind, label, on, form } = account
+    const agent = agentServed(form)
     const told = holds?.accounts.find(one => one.id === id)
     const state = !on ? 'off' : !told || told.state === 'off' ? 'ready' : told.state
     return { ...NOTHING_MORE, ...told, id, kind, name: label, agent, state }
