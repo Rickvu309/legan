@@ -77,7 +77,7 @@ export const FirstInvitation: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     await expect(await screen.findByLabelText(nameLabel)).toHaveValue('')
-    await expect(screen.getByText(/Colleagues can read past work/)).toHaveTextContent('Your Legan chats stay private.')
+    await expect(screen.getByText(/They’ll also see past work/)).toHaveTextContent('They can’t see your private documents or chats without work attached.')
   },
 }
 
@@ -151,7 +151,7 @@ export const FirstInvitationRetry: Story = {
     const field = screen.getByLabelText('Email addresses')
     await userEvent.type(field, 'one@example.test, two@example.test')
     await userEvent.click(screen.getByRole('button', { name: 'Create 2 invitations' }))
-    await waitFor(() => expect(screen.getByText('Wait 1 minute.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('Too many invitations. Try again in 1 minute.')).toBeVisible())
     await expect(field).toHaveValue('two@example.test')
     await expect(screen.queryByLabelText(nameLabel)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Create invitation' }))
@@ -229,7 +229,7 @@ export const MixedAnswers: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     const field = await screen.findByLabelText('Email addresses')
-    await expect(screen.getByText(/Colleagues can read past work/)).toHaveTextContent('Your Legan chats stay private.')
+    await expect(screen.getByText(/They’ll also see past work/)).toHaveTextContent('They can’t see your private documents or chats without work attached.')
     await userEvent.click(field)
     await userEvent.paste('new@example.test, team@example.test, wait@example.test')
     await userEvent.click(await screen.findByRole('button', { name: 'Create 3 invitations' }))
@@ -257,7 +257,7 @@ export const MixedAnswersRetry: Story = {
     await userEvent.click(field)
     await userEvent.paste([...sent, ...remaining].join(', '))
     await userEvent.click(screen.getByRole('button', { name: 'Create 5 invitations' }))
-    await waitFor(() => expect(screen.getByText('Wait 2 minutes.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('Too many invitations. Try again in 2 minutes.')).toBeVisible())
     await expect(calls).toEqual([...sent, remaining[0]])
     await expect(field).toHaveValue(remaining.join(', '))
     limited = false

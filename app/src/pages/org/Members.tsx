@@ -73,7 +73,7 @@ const filters = (pending: boolean, shared: boolean) => [
   { value: 'Member', label: 'Members' },
   ...available('guests') ? [{ value: 'Guest', label: 'Guests' }] : [],
   { value: 'Agent', label: 'Agents' },
-  ...pending ? [{ value: 'Pending', label: 'Pending invites' }] : [],
+  ...pending ? [{ value: 'Pending', label: 'Pending invitations' }] : [],
 ]
 const plural = (n: number | undefined, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const personPath = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? '/agent' : '/person/' + item.id
@@ -190,7 +190,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
       rowKey={item => shared && item.person ? `${item.id}:${revisionOf(item.person)}` : item.id}
       groups={sections} sort={sort} onSort={setSort} showActions={shared} rowActions={shared ? actionsFor : rowActions} onRowClick={item => navigate(linkOf(item))} />
   ) : pendingList ? null : role === 'Pending' && !t ? (
-    <EmptyState title="No pending invites" />
+    <EmptyState title="No pending invitations" />
   ) : (
     <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}
       action={<Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>} />
@@ -478,7 +478,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
   )
 }
 export function openInvite(teamId?: string): ReturnType<typeof toast> {
-  if (!canInvite(getState())) return toast('Ask an admin to invite members')
+  if (!canInvite(getState())) return toast('Ask an Owner or Admin to invite people')
   if (getState().workspaceInvites !== undefined) openDialog(c => <InvitePeople close={c} warning={<InviteWarning />} />)
   else openDialog(c => <Invite close={c} teamId={teamId} />)
   return undefined

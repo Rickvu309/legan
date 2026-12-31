@@ -131,7 +131,7 @@ server activity has Please add Friday’s topics.
 go /members
 click button Member, change role for Alex Birch
 click menuitemcheckbox Admin
-see Role updated
+see Role changed to Admin
 find button Admin, change role for Alex Birch
 tab A
 go /members

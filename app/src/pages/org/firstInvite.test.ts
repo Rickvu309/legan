@@ -44,8 +44,7 @@ test('an Owner alone again confirms their name in a previously shared workspace'
   assert.equal(ownerAlone({ ...workspace, role: 'Admin' }, alone), false)
 })
 
-test('the first invitation explains past work and personal chats', () => {
-  assert.match(invitationWarning, /past work/)
-  assert.match(invitationWarning, /projects, issues and docs they can open/)
-  assert.match(invitationWarning, /Your Legan chats stay private/)
+test('the first invitation says which chats and documents they can and cannot see', () => {
+  assert.match(invitationWarning, /past work and your Legan chats about it/)
+  assert.match(invitationWarning, /can’t see your private documents or chats without work attached/)
 })

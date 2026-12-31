@@ -867,7 +867,7 @@ export const InvitationDeclineRetry: Story = {
     for (const status of ['failed', 'busy'] as const) {
       reply.mockResolvedValueOnce({ status })
       await userEvent.keyboard('{Enter}')
-      await waitFor(() => expect(c.getByRole('alert')).toHaveTextContent(status === 'busy' ? /Workspace busy/ : /Couldn’t answer/))
+      await waitFor(() => expect(c.getByRole('alert')).toHaveTextContent(status === 'busy' ? /Workspace busy/ : /Couldn’t send your answer/))
       await heldEnter(decline)
       await expect(reply).toHaveBeenLastCalledWith('studio', { accept: false })
     }
@@ -890,7 +890,7 @@ export const LogInJoinRetry: Story = {
     reply.mockResolvedValueOnce({ status: 'failed' })
     const c = within(canvasElement)
     await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
-    await expect(await c.findByRole('alert')).toHaveTextContent('Couldn’t answer. Try again.')
+    await expect(await c.findByRole('alert')).toHaveTextContent('Couldn’t send your answer. Try again.')
     await expect(c.getByRole('textbox', { name: 'Your name' })).toHaveFocus()
   },
 }
@@ -974,6 +974,7 @@ export const InvitationsDeclined: Story = {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Decline' }))
     await expect(await c.findByRole('heading', { name: 'No invitations' })).toHaveFocus()
+    await expect(c.getByText('Invited with another email? Sign in with that one.')).toBeVisible()
   },
 }
 export const LogInJoinBusy: Story = {

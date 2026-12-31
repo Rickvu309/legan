@@ -11,7 +11,7 @@ export function ownerAlone(workspace: { role?: string }, roster: Roster) {
 export const saysWhatTheySee = (roster: Roster & { role: PersonRole }): boolean =>
   roster.role !== 'Guest' && alone(roster)
 
-export const invitationWarning = 'Colleagues can read past work on projects, issues and docs they can open. Your Legan chats stay private.'
+export const invitationWarning = 'They’ll also see past work and your Legan chats about it. They can’t see your private documents or chats without work attached.'
 
 export function invitationName(name: string, email?: string) {
   const fold = (value: string) => value.normalize('NFC').toLowerCase().replace(/[\s._-]/g, '')

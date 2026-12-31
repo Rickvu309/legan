@@ -29,10 +29,10 @@ export function leavingBehind(person: string, teams: Pick<Team, 'name' | 'lead' 
 export function membershipError(error: unknown) {
   const status = error && typeof error === 'object' && 'status' in error && error.status
   if (status === 403) return 'You can’t make this change.'
-  if (status === 404) return 'Membership unavailable.'
+  if (status === 404) return 'Member not found. Reload the page.'
   if (status === 412) return 'The member’s profile changed. Check the member and try again.'
   if (status === 503) return 'Nothing changed. Try again.'
-  return 'Couldn’t confirm. Try again.'
+  return 'Couldn’t confirm the change. Reload to check.'
 }
 
 export function memberContact(p: Pick<Person, 'name' | 'username' | 'email'> & { title?: string }) {

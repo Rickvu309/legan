@@ -17,7 +17,7 @@ function SignIn() {
   const allowed = useStore(canInvite)
   if (!allowed) return null
   return <div className="invitation-signin">
-    <p>Share this link. They must sign in with the invited email.</p>
+    <p>No email was sent. Share this link, and ask them to sign in with the exact email you invited.</p>
     <Button onClick={() => copyWithToast(location.origin, 'Link copied')}>Copy sign-in link</Button>
   </div>
 }
@@ -88,16 +88,16 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
         {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
       </div>}
       <label className="olabel" htmlFor="invite-email">Email addresses</label>
-      <Textarea id="invite-email" autoFocus rows={2} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
+      <Textarea id="invite-email" autoFocus rows={2} disabled={busy} value={text} placeholder="name@example.com, name@example.com" onChange={e => setText(e.target.value)} />
       <div className="invitation-results" aria-live="polite">
         {results.map(r => <p key={r.address}><strong>{r.address}</strong> <span className={r.sent ? 'mem-muted' : 'operr'}>{r.message}</span></p>)}
-        {!allowed && <p>Invitations are unavailable.</p>}
+        {!allowed && <p>You can no longer invite people here.</p>}
       </div>
       {sent && <SignIn />}
       <div className="olabel">Role</div>
       <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
-      <p className="mem-muted">{role === 'Admin' ? 'Admins also manage members and invites.' : 'Members can work in their teams.'}</p>
-      <p className="mem-muted">Invites expire in 14 days.{!sent && ' Share the sign-in link yourself.'}</p>
+      <p className="mem-muted">{role === 'Admin' ? 'Admins can also invite people, change roles and remove members.' : 'Members can open projects and issues outside private teams.'}</p>
+      <p className="mem-muted">{!sent && 'No email is sent. You’ll get a link to share. '}Invitations expire in 14 days.</p>
       {saysWhatTheySee({ people, me, role }) && warning}
     </div>
   </Dialog>
@@ -159,7 +159,7 @@ const InvitationRow = memo(function InvitationRow({ item, detail }: { item: Pend
   return <div className="invitation-row">
     <div>
       <a href={hrefTo('/invitation/' + encodeURIComponent(item.id))}>{item.address}</a>
-      <p>{item.role}{item.inviter && ', invited by ' + item.inviter}. Ends <time dateTime={item.ends}>{endDate.format(new Date(item.ends))}</time></p>
+      <p>{item.role}{item.inviter && ', invited by ' + item.inviter}. Expires <time dateTime={item.ends}>{endDate.format(new Date(item.ends))}</time></p>
     </div>
     <Withdraw id={item.id} detail={detail} />
   </div>
@@ -173,7 +173,7 @@ export function PendingInvitations({ list, retry, id, search = '', role = 'all' 
     <h2>Pending</h2>
     {list === 'loading' ? <p role="status">Loading invitations…</p>
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
-      : !items.length ? <p>{detail ? 'Invitation no longer open.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
+      : !items.length ? <p>{detail ? 'This invitation is no longer open. If they joined, they’re listed in Members.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
       : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} />)}
     {detail && items.length > 0 && <SignIn />}
   </section>

@@ -10,7 +10,9 @@ const changing = new Set<string>()
 export const revisionOf = (person: Person) => remote()?.copy('people', person.id)?.rev
 
 export function roleNotice(person: Person) {
-  return person.role === 'Admin' && <p className="member-role-notice">As a Member, they can’t manage members. Their open invitations end.</p>
+  return <p className="member-role-notice">{person.role === 'Admin'
+    ? 'As a Member, they can’t manage members, and open invitations they sent stop working.'
+    : 'As an Admin, they can invite people, change roles and remove members.'}</p>
 }
 
 export function roleItems(person: Person) {
@@ -23,7 +25,7 @@ export function roleItems(person: Person) {
       changing.add(person.id)
       try {
         await api().members.setRole(person.id, role, revision)
-        toast('Role updated')
+        toast('Role changed to ' + role)
       } catch (error) {
         toast(membershipError(error))
       } finally {
@@ -59,10 +61,10 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
     <ConfirmDialog width={460} tone="danger" title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'}
       confirm={leave ? 'Leave workspace' : 'Remove'} confirmDisabled={!allowed} onConfirm={confirm} onClose={() => close()}>
       <div className="member-departure">
-        <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} and its teams.</p>
+        <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} right away.{leave && ' To come back, you need a new invitation.'}</p>
         <p>{leave ? 'Your unfinished jobs stop and your computers disconnect from this workspace.' : 'Their unfinished jobs stop and their computers disconnect from this workspace.'}</p>
-        <p>Issues, projects and documents stay. {leave ? 'Nobody can open documents you kept private while you’re away.' : 'Nobody can open documents they kept private while they’re away.'}</p>
-        {person.role === 'Admin' && <p>{leave ? 'Your open invitations end.' : 'Their open invitations end.'}</p>}
+        <p>Issues, projects and documents stay. {leave ? 'Documents only you could open stay closed unless you rejoin.' : 'Documents only they could open stay closed unless they rejoin.'}</p>
+        {person.role === 'Admin' && <p>{leave ? 'Open invitations you sent stop working.' : 'Open invitations they sent stop working.'}</p>}
         {lost.teams.length > 0 && <p><strong>Teams without a lead</strong><br />{lost.teams.join(', ')}</p>}
         {lost.projects.length > 0 && <p><strong>Projects without a lead</strong><br />{lost.projects.join(', ')}</p>}
         {lost.empty.length > 0 && <p><strong>Private teams without members</strong><br />{lost.empty.join(', ')}</p>}
