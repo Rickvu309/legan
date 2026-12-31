@@ -195,6 +195,7 @@ test('a search asks the database as often for many records as for a few', async 
 })
 
 test('burst', async t => {
+  const lines: string[] = []
   const { c, owner, records, connect } = await desk(t)
   await fill({ records, owner }, 0, 5_000)
   const { use } = await connect(owner)
@@ -222,7 +223,7 @@ test('burst', async t => {
     })()
     await all
     await watch
-    t.diagnostic(`${size} at once: ${Math.round(performance.now() - began)} ms, most in use ${most}, a plain query alone ${Math.max(...alone)} ms, beside ${beside.toSorted((a, b) => b - a).slice(0, 5).join(', ')} ms`)
+    lines.push(`${size} at once: ${Math.round(performance.now() - began)} ms, most in use ${most}, a plain query alone ${Math.max(...alone)} ms, beside ${beside.toSorted((a, b) => b - a).slice(0, 5).join(', ')} ms`)
   }
-  assert.fail('measured')
+  assert.fail(lines.join('; '))
 })
