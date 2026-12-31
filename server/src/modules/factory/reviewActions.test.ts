@@ -31,7 +31,7 @@ async function reviewing(t: TestContext, options?: Options, opensOwn?: () => Pro
   let asked = 0
   const next = () => `ask-${++asked}`
   const { reviews } = s.handle
-  const accept = (actor: Actor, after: string | null, requestId = next(), attempt = s.attemptId) => s.settle(reviews.accept(actor, attempt, { requestId, after, changesShown: true, acceptUnproved: true, criteria: VERDICTS }))
+  const accept = (actor: Actor, after: string | null, requestId = next(), attempt = s.attemptId) => s.settle(reviews.accept(actor, attempt, { requestId, after, note: 'One more thing', changesShown: true, acceptUnproved: true, criteria: VERDICTS }))
   const change = (actor: Actor, after: string | null, requestId = next(), attempt = s.attemptId) => s.settle(reviews.requestChanges(actor, attempt, { requestId, after, changesShown: true, note: 'One more thing' }))
   const send = (actor: Actor, requestId = next()) => s.settle(reviews.deliver(actor, s.attemptId, { requestId }))
   const look = (actor: Actor, delivery: string, requestId = next()) => s.settle(reviews.checkPullRequest(actor, delivery, { requestId }))
@@ -61,7 +61,7 @@ test('an agent asks for changes, accepts and delivers by calls from code, and ea
   const [, job] = await jobsOf(s, 'deliver')
   assert.equal(job?.person, s.home)
   const run = await s.claimed()
-  for (const word of ['Claude Code', s.home, 'one-more']) assert.ok(!JSON.stringify(run.work).includes(word), word)
+  for (const word of ['Claude Code', s.home, 'One more thing']) assert.ok(!JSON.stringify(run.work).includes(word), word)
   assert.equal(await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest() }]), 200)
   assert.deepEqual([(await s.delivery())?.state, (await s.order()).stage], ['delivered', 'delivered'])
 
@@ -345,13 +345,13 @@ test('a look at the pull request by the page and by an agent under one request i
   assert.equal((await s.look(s.agent, id, 'same')).run, looks[1])
 })
 
-test('a delivery that an agent asks for again gets its first answer, also when a review came since', async t => {
+test('a delivery that an agent asks for again gets its first answer, and is refused as on the page once a review came since', async t => {
   const s = await reviewing(t)
   const first = await s.send(s.agent, 'same')
   await s.desk.report(await s.claimed(), [{ seq: 1, type: 'failed', error: 'offline', reason: 'github_unreachable' }])
-  await s.change(s.page, 'review-1')
   assert.deepEqual(await s.send(s.agent, 'same'), first)
-  await assert.rejects(s.send(s.agent, 'new'), { code: 'not_accepted' })
+  await s.change(s.page, 'review-1')
+  for (const requestId of ['same', 'new']) await assert.rejects(s.send(s.agent, requestId), { status: 409, code: 'not_accepted' }, requestId)
   assert.equal((await jobsOf(s, 'deliver')).length, 1)
 })
 

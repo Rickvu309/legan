@@ -18,22 +18,24 @@ const change = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('requirement'), of: recordId, title, body, criteria, why }),
   z.object({ kind: z.literal('blueprint'), of: recordId, title, body, why }),
 ])
-export const changesInput = z.object({
+const reviewInput = z.object({
   requestId,
   after: recordId.nullable(),
   checkedAt: z.iso.datetime().nullable().default(null),
+  decision: z.enum(['accepted', 'changes_requested']),
+  acceptUnproved: z.boolean().default(false),
   changesShown: z.boolean(),
   note: longText.transform(text => text.trim()).default(''),
   criteria: z.array(verdict).max(100).refine(list => new Set(list.map(item => item.id)).size === list.length, 'A criterion has two verdicts.').default([]),
   change: change.optional(),
   lesson: z.string().trim().min(1).max(1000).optional(),
 })
-export const acceptInput = changesInput.extend({ acceptUnproved: z.boolean().default(false) })
+export const acceptInput = reviewInput.omit({ decision: true })
+export const changesInput = acceptInput.omit({ acceptUnproved: true })
 export const proposalInput = z.object({ requestId, mark: z.string().min(1).max(64) })
 export const answerInput = z.object({ requestId })
-const choice = z.object({ decision: z.enum(['accepted', 'changes_requested']) })
 
-type ReviewInput = z.infer<typeof changesInput> & z.infer<typeof choice> & { acceptUnproved?: boolean }
+type ReviewInput = Omit<z.infer<typeof reviewInput>, 'acceptUnproved'> & { acceptUnproved?: boolean }
 
 const CLOSED: Partial<Record<WorkOrderStage, (key: string) => string>> = {
   canceled: key => `${key} is canceled. Reopen it before you review it.`,
@@ -168,9 +170,9 @@ export function createReviews({ requireReader, actions: { reviews } }: WithActio
     routes(app) {
       app.post('/factory/attempts/:id/review', oneRecord, async c => {
         const reader = await requireReader(c)
-        const input = await c.req.json<z.input<typeof acceptInput>>()
-        const { decision } = choice.parse(input)
-        return c.json({ review: await (decision === 'accepted' ? reviews.accept(reader, idIn(c), input) : reviews.requestChanges(reader, idIn(c), input)) })
+        const attempt = idIn(c)
+        const { decision, ...input } = reviewInput.parse(await c.req.json())
+        return c.json({ review: await (decision === 'accepted' ? reviews.accept(reader, attempt, input) : reviews.requestChanges(reader, attempt, input)) })
       })
 
       app.post('/factory/proposals/:id/accept', async c => c.json({ proposal: await reviews.acceptProposal(await requireReader(c), idIn(c), await c.req.json()) }))

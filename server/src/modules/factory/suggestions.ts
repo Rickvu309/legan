@@ -47,15 +47,15 @@ export type Suggestions = {
   heardFiles(tx: Tx, accountId: AccountId, run: string, read: FilesRead): Promise<void>
 }
 
-export const decideInput = z.object({
+const pageInput = z.object({
   requestId,
+  decision: z.enum(['accept', 'reject']),
   items: z.array(z.object({ suggestion: recordId, changes: z.array(z.string().min(1).max(64)).max(MAX_OPEN_CHANGES * 2).optional(), seen: z.string().min(1).max(64).optional() })).min(1).max(200),
 })
+export const decideInput = pageInput.omit({ decision: true })
 
 const requirementSection = z.enum(['overview', 'features']).catch('features')
 const blueprintSection = z.enum(['containers', 'components', 'features']).catch('features')
-
-const choice = z.object({ decision: z.enum(['accept', 'reject']) })
 
 export const undoInput = z.object({ requestId, decision: requestId })
 
@@ -542,8 +542,7 @@ export function createSuggestionLane({ requireReader, actions: { suggest } }: Wi
     routes(app) {
       app.post('/factory/suggestions/decide', takesUpTo(MAX_DECIDE_REQUEST), async c => {
         const reader = await requireReader(c)
-        const input = await c.req.json<z.input<typeof decideInput>>()
-        const { decision } = choice.parse(input)
+        const { decision, ...input } = pageInput.parse(await c.req.json())
         return c.json({ results: await suggest[decision](reader, input) })
       })
 

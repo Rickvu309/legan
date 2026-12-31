@@ -63,6 +63,7 @@ const factIn = ({ records }: Pick<Factory, 'records'>) => async <C extends keyof
 
 export type DeliverySteps = {
   prepare(accountId: AccountId, attemptId: string): Promise<Prepared>
+  prepareToDeliver(accountId: AccountId, attemptId: string): Promise<Prepared>
   deliver(tx: Tx, actor: Actor, ready: Prepared): Promise<WorkDelivery>
   check(tx: Tx, accountId: AccountId, person: AccountId, deliveryId: string, request: string, quiet?: boolean): Promise<RunView>
 }
@@ -113,11 +114,16 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     }, { tx })
   }
 
+  const prepareToDeliver: DeliverySteps['prepareToDeliver'] = async (accountId, attemptId) => {
+    const ready = await prepare(accountId, attemptId)
+    if (ready.redacted && !ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(409, 'not_accepted_redacted', `Attempt ${ready.attempt.n} holds what looks like a key, and the review doesn’t say so. Delivering it would publish the key. Review the attempt again first.`)
+    return ready
+  }
+
   const deliver: DeliverySteps['deliver'] = async (tx, actor, ready) => {
     const accountId = actor.workspace
     const attemptId = ready.attempt.id
     const startedBy = stepOf(records, actor)
-    if (ready.redacted && !ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(409, 'not_accepted_redacted', `Attempt ${ready.attempt.n} holds what looks like a key, and the review doesn’t say so. Delivering it would publish the key. Review the attempt again first.`)
     const order = await orders.lock(tx, accountId, ready.attempt.order)
     const attempt = await attempts.content(accountId, attemptId, tx)
     if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
@@ -148,7 +154,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     return run
   }
 
-  return { prepare, deliver, check }
+  return { prepare, prepareToDeliver, deliver, check }
 }
 
 export function createDeliveries(factory: WithActions): Lane {
@@ -201,9 +207,17 @@ export function createDeliveries(factory: WithActions): Lane {
         return c.json({ pullRequest: { title, body, branch, head, redacted, checkedAt } })
       })
 
-      app.post('/factory/attempts/:id/deliver', async c => c.json({ delivery: await reviews.deliver(await requireReader(c), idIn(c), await c.req.json()) }))
+      app.post('/factory/attempts/:id/deliver', async c => {
+        const reader = await requireReader(c)
+        const input = deliveryInput.parse(await c.req.json())
+        return c.json({ delivery: await reviews.deliver(reader, idIn(c), input) })
+      })
 
-      app.post('/factory/deliveries/:id/refresh', async c => c.json(await reviews.checkPullRequest(await requireReader(c), idIn(c), await c.req.json())))
+      app.post('/factory/deliveries/:id/refresh', async c => {
+        const reader = await requireReader(c)
+        const input = deliveryInput.parse(await c.req.json())
+        return c.json(await reviews.checkPullRequest(reader, idIn(c), input))
+      })
     },
   }
 }
