@@ -56,6 +56,8 @@ function toolModule(name: string, toolName: string, bytes: number): { module: Mo
   return { module, kept }
 }
 
+const listOf = (name: string, of: string) => tool(name, `Tool of ${of}.`, { reads: true, input: z.strictObject({ words: z.string() }), use: async () => '' }).listed
+
 async function two(gives: { alpha?: boolean; beta?: boolean } = {}) {
   const alpha = toolModule('alpha', 'look', 2_000)
   const beta = toolModule('beta', 'send', 500_000)
@@ -78,9 +80,13 @@ const joined = (tools: { path: string; token: string; allow: readonly string[] }
 
 test('when one module gives tools, the run gets the address, the key and the list of that module and nothing else', async () => {
   const { spec, alpha } = await two({ beta: false })
-  assert.deepEqual(spec.tools, { path: '/api/alpha/tools', token: alpha.token, allow: ['mcp__legan__look'] })
+  const { answers, ...tools } = spec.tools!
+  assert.deepEqual(tools, { path: '/api/alpha/tools', token: alpha.token, allow: ['mcp__legan__look'] })
+  assert.deepEqual(answers?.['tools/list'], { tools: [listOf('look', 'alpha')] })
+  assert.equal((answers!['initialize'] as { instructions?: string }).instructions, 'Start with alpha.')
   const { spec: other, beta } = await two({ alpha: false })
-  assert.deepEqual(other.tools, { path: '/api/beta/tools', token: beta.token, allow: ['mcp__legan__send'] })
+  assert.deepEqual({ ...other.tools, answers: null }, { path: '/api/beta/tools', token: beta.token, allow: ['mcp__legan__send'], answers: null })
+  assert.ok(!('instructions' in (other.tools!.answers!['initialize'] as object)))
   const { spec: none } = await two({ alpha: false, beta: false })
   assert.equal('tools' in none, false)
 })
@@ -95,6 +101,7 @@ test('when two modules give tools, the run gets one address with both lists, and
   assert.deepEqual(await (await ask(s, token, 'ping')).json(), { jsonrpc: '2.0', id: 7, result: {} })
   const { result } = (await (await ask(s, token, 'tools/list')).json()) as { result: { tools: { name: string; description: string }[] } }
   assert.deepEqual(result.tools.map(({ name, description }) => [name, description]), [['look', 'Tool of alpha.'], ['send', 'Tool of beta.']])
+  assert.deepEqual(spec.tools?.answers, { initialize: { ...hello.result, protocolVersion: '2025-11-25' }, 'tools/list': result })
   assert.deepEqual(await (await use(s, token, 'send', 'xin chào')).json(), { jsonrpc: '2.0', id: 7, result: { content: [{ type: 'text', text: 'beta heard 8' }] } })
   assert.deepEqual(await (await use(s, token, 'look', 'đây')).json(), { jsonrpc: '2.0', id: 7, result: { content: [{ type: 'text', text: 'alpha heard 3' }] } })
   assert.deepEqual([alpha.used, beta.used], [[{ name: 'look', words: 'đây' }], [{ name: 'send', words: 'xin chào' }]])

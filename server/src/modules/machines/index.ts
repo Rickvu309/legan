@@ -58,7 +58,7 @@ export type RunSpec = {
   folder: string
   inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
   streams: Array<'textDelta' | 'writeDelta'>
-  tools?: { path: string; token: string; allow: readonly string[]; search?: string }
+  tools?: { path: string; token: string; allow: readonly string[]; search?: string; answers?: Record<string, unknown> }
   signIn?: { method: string; fingerprint: string | null; mark: string | null; address?: string | null }
   closed?: true
   read?: { repository: string }

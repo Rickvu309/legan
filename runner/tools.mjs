@@ -21,10 +21,10 @@ export const WHY_NOT = {
 
 export function givenTools({ tools }) {
   if (!tools) return null
-  const { path, token, allow } = tools
+  const { path, token, allow, answers } = tools
   const key = typeof token === 'string' && token ? token : null
   if (!key || typeof path !== 'string' || !path.startsWith('/') || !Array.isArray(allow) || !allow.every(name => NAMED.test(name))) return { off: 'not_understood', ...(key && { key }) }
-  return { allow, path, key }
+  return { allow, path, key, answers }
 }
 
 const offNote = why => `\n\nThe tools of Legan are not here in this work, because ${WHY_NOT[why]}. Do not look for them.`

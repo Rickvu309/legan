@@ -48,6 +48,33 @@ test('a sub-agent is started, seen, written to and stopped through the address, 
   assert.match((await use(s, main, 'list_computers')).text, /“Desk”: online/)
 })
 
+const asks = async (s: Bench, spec: RunSpec, method: string) => (await (await send(s, spec, method, { protocolVersion: '2025-11-25' })).json() as { result: unknown }).result
+
+test('the greeting and the list that come with the work are what the address answers, for a chat that starts sub-agents and for one that only reads', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const sub = await s.works((await s.started(main.id)).run)
+  for (const spec of [main, sub]) assert.deepEqual(spec.tools?.answers, { initialize: await asks(s, spec, 'initialize'), 'tools/list': await asks(s, spec, 'tools/list') })
+  assert.ok(JSON.stringify(main.tools?.answers).includes('start_subagent'))
+  assert.ok(!JSON.stringify(sub.tools?.answers).includes('start_subagent'))
+})
+
+test('a list that is no longer right when the agent begins opens nothing: each call is judged by what holds then', async () => {
+  const s = await bench()
+  const closed = await s.main()
+  await setHeld(s.platform.db, closed.id as RunId, { outside: true, web: true })
+  const calls = { find_chats: { words: 'plan' }, start_subagent: part(), message_chat: { messages: [{ chat: 'A1', message: 'Go on' }] } }
+  for (const [name, args] of Object.entries(calls)) {
+    assert.ok(givenTo(closed).includes(name))
+    assert.deepEqual(await use(s, closed, name, args), { text: 'There is no such tool.', isError: true })
+  }
+  const off = await s.main()
+  await s.settings({ on: false })
+  assert.match(JSON.stringify(off.tools?.answers), /start_subagent/)
+  assert.match((await use(s, off, 'start_subagent', part())).text, /Sub-agents are turned off/)
+  assert.deepEqual(await s.subagents.list(s.me, off.id as RunId), [])
+})
+
 const givenTo = (spec: RunSpec) => (spec.tools?.allow ?? []).map(name => name.replace('mcp__legan__', ''))
 
 test('no tool to start sub-agents is given with the switch or the setting off, to a sub-agent, to work that no person started here, or to an agent that can’t', async () => {

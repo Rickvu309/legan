@@ -31,6 +31,18 @@ function givenIn({ tools }: ToolSet, allow: readonly string[]): string[] {
   return given.length < names.length ? given : []
 }
 
+type Known = { entry: Pick<ToolSet, 'instructions' | 'instructionsFor'>; tools: ToolSet['tools'] }
+
+const instructionsOf = (sets: readonly Known[]): string =>
+  sets.flatMap(({ entry, tools }) => (entry.instructions && (!entry.instructionsFor || tools.some(({ name }) => name === entry.instructionsFor)) ? [entry.instructions] : [])).join('\n\n')
+
+const listOf = (sets: readonly Known[]) => ({ tools: sets.flatMap(({ tools }) => tools) })
+
+async function answersOf(sets: readonly Known[]): Promise<Record<string, unknown>> {
+  const greeting = await answerTools(JSON.stringify({ method: 'initialize' }), [], instructionsOf(sets))
+  return { ...(greeting && 'result' in greeting && { initialize: greeting.result }), 'tools/list': listOf(sets) }
+}
+
 function readKey(authorization: string | undefined) {
   const text = /^Bearer runs_([\w-]+)$/.exec(authorization ?? '')?.[1]
   if (!text) throw closed()
@@ -63,12 +75,14 @@ export function createToolSets(db: Pick<Db, 'tx'>, accounts: Pick<IdentityHandle
     const answered = []
     for (const entry of entries) {
       const tools = await entry.provide(tx, run)
-      if (tools) answered.push({ tools, only: givenIn(entry, tools.allow) })
+      if (tools) answered.push({ tools, only: givenIn(entry, tools.allow), known: { entry, tools: entry.tools.filter(({ name }) => tools.allow.includes(`mcp__legan__${name}`)) } })
     }
-    if (answered.length < 2) return answered[0]?.tools ?? null
+    if (!answered[0]) return null
+    const answers = await answersOf(answered.map(({ known }) => known))
+    if (answered.length < 2) return { ...answered[0].tools, answers }
     const { rows } = await tx.query<{ lease_hash: string | null }>('select lease_hash from runs_runs where id = $1', [run.runId])
     if (!rows[0]?.lease_hash) throw new Error('A run gets its tools before it is handed out.')
-    return { path: PATH, token: sealed(run.runId, handOverMark(rows[0].lease_hash), answered.map(({ tools: { path, token }, only }) => [path, token, ...only])), allow: answered.flatMap(({ tools }) => tools.allow) }
+    return { path: PATH, token: sealed(run.runId, handOverMark(rows[0].lease_hash), answered.map(({ tools: { path, token }, only }) => [path, token, ...only])), allow: answered.flatMap(({ tools }) => tools.allow), answers }
   }
 
   function opened(c: Context<Env>) {
@@ -103,10 +117,8 @@ export function createToolSets(db: Pick<Db, 'tx'>, accounts: Pick<IdentityHandle
     const owner = asked?.method === 'tools/call' && sets.find(({ tools }) => tools.some(tool => tool.name === asked.name))
     if (owner) return pass(c, owner, body)
     c.header('cache-control', 'no-store')
-    if (asked?.method === 'tools/list') return c.json({ jsonrpc: '2.0', id: asked.id, result: { tools: sets.flatMap(({ tools }) => tools) } })
-    const reply = await answerTools(text, [])
-    const instructions = sets.flatMap(({ entry, tools }) => (entry.instructions && (!entry.instructionsFor || tools.some(({ name }) => name === entry.instructionsFor)) ? [entry.instructions] : [])).join('\n\n')
-    if (asked?.method === 'initialize' && instructions && reply && 'result' in reply) return c.json({ ...reply, result: { ...(reply.result as object), instructions } })
+    if (asked?.method === 'tools/list') return c.json({ jsonrpc: '2.0', id: asked.id, result: listOf(sets) })
+    const reply = await answerTools(text, [], instructionsOf(sets))
     return reply ? c.json(reply) : c.body(null, 202)
   }
 

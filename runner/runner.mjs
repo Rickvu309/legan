@@ -1354,7 +1354,7 @@ export function createRunner({
     if (given?.key) hide([given.key])
     if (given?.key) run.toolsKeys = [...run.toolsKeys ?? [], given.key]
     if (!given?.path) return null
-    const door = toolsDoor({ ask: (body, options) => api.tools(given, body, options), folder: home.sources })
+    const door = toolsDoor({ ask: (body, options) => api.tools(given, body, options), answers: given.answers, folder: home.sources })
     hide([door.secret])
     run.toolsKeys.push(door.secret)
     run.door = door

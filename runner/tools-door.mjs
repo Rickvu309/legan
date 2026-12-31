@@ -49,7 +49,7 @@ async function bodyOf(req) {
   return Buffer.concat(parts).toString()
 }
 
-export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS, readMs = READ_MS }) {
+export function toolsDoor({ ask, answers = null, folder: all, againMs = AGAIN_MS, readMs = READ_MS }) {
   const secret = randomBytes(32).toString('base64url')
   const wanted = digest(`Bearer ${secret}`)
   const over = new AbortController()
@@ -74,13 +74,20 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS, readMs = READ_
     }
   }
 
+  function learned(method, result) {
+    if (method === 'tools/list') again = new Map(result.tools.flatMap(tool => (tool && wayAgain(tool) ? [[tool.name, wayAgain(tool)]] : [])))
+    return result
+  }
+
+  for (const [method, { isRight }] of Object.entries(QUESTIONS)) if (isRight(answers?.[method])) known.set(method, Promise.resolve(learned(method, answers[method])))
+
+  const opensLine = () => ask(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }), { signal: AbortSignal.any([over.signal, AbortSignal.timeout(HELLO_MS)]), keeps: true }).then(answer => answer.arrayBuffer()).catch(() => {})
+
   async function question(method) {
     const { params, isRight } = QUESTIONS[method]
     const { status, text } = await twice(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), { signal: AbortSignal.any([over.signal, AbortSignal.timeout(HELLO_MS)]), firstMs: readMs })
     const result = status === 200 ? parsed(text.toString())?.result : null
-    if (!isRight(result)) return null
-    if (method === 'tools/list') again = new Map(result.tools.flatMap(tool => (tool && wayAgain(tool) ? [[tool.name, wayAgain(tool)]] : [])))
-    return result
+    return isRight(result) ? learned(method, result) : null
   }
 
   function answerTo(method) {
@@ -179,7 +186,11 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS, readMs = READ_
   return {
     server,
     secret,
-    ask() { for (const method of Object.keys(QUESTIONS)) void answerTo(method) },
+    ask() {
+      const methods = Object.keys(QUESTIONS)
+      if (methods.every(method => known.has(method))) return void opensLine()
+      for (const method of methods) void answerTo(method)
+    },
     answers: async () => !!await answerTo('tools/list'),
     at(port) {
       host = `127.0.0.1:${port}`

@@ -362,3 +362,50 @@ test('the file for the agent is only for this person, and can be gone after the 
   assert.ok(!existsSync(door.file))
   assert.equal((await ask(secret)).status, 200)
 })
+
+const HELLO = { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' }, instructions: 'The rules.' }
+
+test('answers that came with the work are given at once, and Legan hears only one ping before the first call', async t => {
+  const silent = Promise.withResolvers()
+  const server = await legan(t, { ping: async ({ say }) => { await silent.promise; say({}) } })
+  const door = through(t, server, { answers: { initialize: HELLO, 'tools/list': { tools: LISTED } } })
+  door.ask()
+  const { ask, call } = await opened(t, door)
+  assert.deepEqual((await ask('initialize', { protocolVersion: '2025-06-18' })).result, { ...HELLO, protocolVersion: '2025-06-18' })
+  assert.deepEqual((await ask('tools/list')).result, { tools: LISTED })
+  assert.equal(await door.answers(), true)
+  await eventually(() => server.asked('ping') === 1, 'the ping')
+  silent.resolve()
+  await sleep(100)
+  assert.equal((await call('find_chats')).status, 200)
+  assert.deepEqual(server.heard.map(({ method }) => method), ['ping', 'tools/call'])
+  assert.equal(server.connections(), 1)
+})
+
+test('a list that came with the work also says which calls may come again', async t => {
+  const server = await legan(t, { 'tools/call': ({ res, say, times }) => (times === 1 ? res.destroy() : say({ content: [] })) })
+  const { call } = await opened(t, through(t, server, { answers: { initialize: HELLO, 'tools/list': { tools: LISTED } } }))
+  assert.deepEqual([(await call('start_subagent')).status, (await call('message_chat')).status], [200, 502])
+  assert.equal(new Set(server.heard.filter(({ name }) => name === 'start_subagent').map(({ call: id }) => id)).size, 1)
+})
+
+for (const [what, answers] of [['nothing', undefined], ['half', { initialize: HELLO }], ['something else', { initialize: 'x', 'tools/list': { tools: 7 } }]]) test(`with ${what} in the work the door asks Legan as before`, async t => {
+  const server = await legan(t)
+  const door = through(t, server, { answers })
+  door.ask()
+  const { ask } = await opened(t, door)
+  assert.deepEqual([(await ask('initialize', { protocolVersion: '2025-11-25' })).result.instructions, (await ask('tools/list')).result], ['The rules.', { tools: LISTED }])
+  assert.equal(server.asked('tools/list'), 1)
+  assert.equal(server.asked('ping'), 0)
+})
+
+test('a ping that fails or never ends takes nothing from the agent', async t => {
+  for (const ping of [({ res }) => res.destroy(), () => {}]) {
+    const server = await legan(t, { ping })
+    const door = through(t, server, { answers: { initialize: HELLO, 'tools/list': { tools: LISTED } } })
+    door.ask()
+    const { call } = await opened(t, door)
+    assert.equal((await call('find_chats')).status, 200)
+    door.close()
+  }
+})

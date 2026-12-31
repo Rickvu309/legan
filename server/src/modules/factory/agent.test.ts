@@ -243,6 +243,7 @@ test('the agent has no tool to approve, accept, build, deliver or delete, and it
   const { result } = (await (await t.rpc(token, { method: 'tools/list' })).json()) as { result: { tools: { name: string }[] } }
   assert.deepEqual(result.tools.map(tool => tool.name).toSorted(), ['find_records', 'read_record', 'suggest_record', 'suggest_text', 'take_back'])
   assert.deepEqual(spec.tools?.allow.map(name => name.replace('mcp__legan__', '')).toSorted(), result.tools.map(tool => tool.name).toSorted())
+  assert.deepEqual(spec.tools?.answers?.['tools/list'], result)
   for (const name of ['approve', 'accept', 'decide', 'build', 'deliver', '__proto__', 'constructor']) assert.equal((await t.use(spec, name, {})).refused, true)
   await t.suggest(spec, { edits: [{ find: 'Nhắc', replace: 'Gọi' }] })
   const [suggestion] = await t.suggestions()
