@@ -138,7 +138,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
   const isGone = (held: HeldBy | undefined): held is HeldBy => !!held && dueOf(held) <= clock.now()
 
   async function given(tx: Tx, held: Holding, asked: string, message: string): Promise<string> {
-    const { workspace: accountId, person, session: main, runId } = held
+    const { workspace: accountId, session: main, runId } = held
     const name = search.nameOf(asked)
     const now = await asking.allowed(tx, held)
     const known = new Map((await line.of(tx, accountId, main)).map(one => [one.id, one]))
