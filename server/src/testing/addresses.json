@@ -88,6 +88,8 @@
   "POST /api/runs/:id/stop": ["signed-in", "a run", "office"],
   "POST /api/runs/:id/answer": ["signed-in", "a run", "office"],
   "POST /api/runs/:id/rerun": ["signed-in", "a run", "office"],
+  "POST /api/runs/:id/move": ["signed-in", "a run", "office"],
+  "POST /api/runs/:id/move/cancel": ["signed-in", "a run", "office"],
   "ALL /api/subagents/tools": ["run", "answers of the tools for other chats and for sub-agents"],
   "ALL /api/runs/tools": ["run", "answers of the tools of several modules"],
   "ALL /api/decks/tools": ["run", "answers of the deck tools"],

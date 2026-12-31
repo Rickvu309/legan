@@ -3410,6 +3410,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       requireStarter(row.started_by, person, 'move')
       if (row.moving && !['canceled', 'refused'].includes(row.moving.state) && samePlace(row.moving.pick, { ...pick, machine: pick.machine ?? row.moving.machine })) return row.moving.next ? await find(accountId, row.moving.next, tx) ?? row : row
       if (row.state === 'queued') return null
+      const off = row.factory && await machines.switchedOff(tx, accountId)
+      if (off) throw new HttpError(403, off.reason, off.error)
       if (!isMoving(row) && row.state !== 'running' && row.state !== 'stopping' && (row.state !== 'lost' || !row.lease_hash)) throw notMoved(row)
       const { chosen } = await placeFor(tx, row, person, pick, computers, settings)
       beginMove(row, pick, person, { ...chosen, computer: computers.find(computer => computer.id === chosen.machine)?.name ?? null }, clock.now())

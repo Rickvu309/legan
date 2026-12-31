@@ -164,6 +164,7 @@
     "`mcp:${grant.id}:${request_id}`": ["request_id"]
   },
   "runs/index.ts": {
+    "`move:${runId}`": ["runId"],
     "`runs:document:${key}`": ["key"]
   },
   "runs/prompt.ts": {

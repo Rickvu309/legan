@@ -48,10 +48,10 @@ export const DOING: Record<SessionState, string> = {
   pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding',
   stopping: 'is stopping', stopped: 'was stopped', waiting: 'is waiting', lost: 'lost contact', interrupted: 'stopped before finishing',
 }
-export const stateLine = (state: SessionState): string => STATE_LABEL[state] + '…'
+export const stateLine = (state: SessionState, run?: Pick<SessionRun, 'moving'>): string =>
+  (state === 'stopping' && run?.moving && ['stopping', 'starting'].includes(run.moving.state) ? `Moving to ${run.moving.computer}` : STATE_LABEL[state]) + '…'
 
 export const isLive = (run: { state?: string } | null | undefined): boolean => run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
-export const stoppingLine = (run: Pick<SessionRun, 'moving'>): string => run.moving && ['stopping', 'starting'].includes(run.moving.state) ? `Moving to ${run.moving.computer}…` : stateLine('stopping')
 const notStarted = (run: { state?: string; unconfirmed?: true } | null | undefined): boolean => run?.state === 'queued' || (run?.state === 'running' && run.unconfirmed === true)
 export const latestRun = <R>(session: { runs: readonly R[] }): R | undefined => session.runs[session.runs.length - 1]
 export const folderOf = (session: Pick<AgentSession, 'folder' | 'issue' | 'id'>): string => session.folder ?? session.issue ?? session.id
@@ -142,7 +142,7 @@ export function statusLine(session: Pick<AgentSession, 'runs' | 'activities'>, w
   if (isLive(run)) {
     const live = run!
     if (notStarted(live)) return waiting?.label ?? stateLine('pending')
-    if (live.state === 'stopping') return stoppingLine(live)
+    if (live.state === 'stopping') return stateLine('stopping', live)
     const step = session.activities.findLast(a => a.runId === live.id && (a.type === 'action' || a.type === 'thought'))
     const suggestion = step?.action?.state === 'failed' && suggestionOf(step.action)
     if (suggestion) return unsavedSuggestion(suggestion)
