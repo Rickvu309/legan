@@ -11,6 +11,7 @@ import { HUB_REASONS, createHubActions } from '../hub-actions.mjs'
 import { newInvitation } from '../hub-invite.mjs'
 import { hubServiceOf, recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
+import { ciOnly } from './real-processes.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
 const HERE = '127.0.0.1'
@@ -61,7 +62,7 @@ test('each thing that keeps a hub off has a word, and nothing is changed', POSIX
   }
 })
 
-test('a hub that is turned on and doesn’t answer yet says what it waits for', POSIX, async t => {
+test('a hub that is turned on and doesn’t answer yet says what it waits for', ciOnly(POSIX), async t => {
   const silent = setup(t)
   assert.equal((await silent.actions.on()).reason, 'not_listening')
   assert.deepEqual([silent.calls, silent.store.settings().on], [['start'], true])
