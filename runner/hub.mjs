@@ -38,12 +38,13 @@ function accountFor(accounts, { form, path }, body, guest) {
 
 const modelForAll = (accounts, guest, form) => accounts.find(account => account.on && formsOf(account).includes(form) && (!guest || GUEST_KINDS.has(account.kind)))?.models?.[0] ?? null
 
-export function createDoor({ admit, heard = () => true, accounts, guests = null, guard = null, limits, usage = null, log = () => {}, now = () => new Date() }) {
+export function createDoor({ admit, again = async () => null, heard = () => true, accounts, guests = null, guard = null, limits, usage = null, log = () => {}, now = () => new Date() }) {
   if (typeof admit !== 'function') throw new TypeError('A hub needs a check of who may call.')
   const { body: maxBody, all, guests: mostOfGuests, joins: mostJoins, connectMs, idleMs, lingerMs } = { ...LIMITS, ...limits }
   const open = new Set()
   const ofGuests = new Set()
   const joining = new Set()
+  const arriving = new Set()
   let closing = null
 
   const server = newServer(welcome)
@@ -55,7 +56,13 @@ export function createDoor({ admit, heard = () => true, accounts, guests = null,
     return work.finally(() => { for (const set of sets) set.delete(work) })
   }
 
-  async function welcome(req, res) {
+  function welcome(req, res) {
+    const { promise: settled, resolve: settle } = Promise.withResolvers()
+    running(settled, arriving)
+    return take(req, res, settle).finally(settle)
+  }
+
+  async function take(req, res, settle) {
     const form = formOf(req.headers)
     let admitted
     try {
@@ -72,7 +79,9 @@ export function createDoor({ admit, heard = () => true, accounts, guests = null,
         log(`hub: ${plain(caller.name, 80)}: 503 refused, the teammates have as many requests open as they may.`)
         return await refuse(res, routeOf(req)?.form ?? form, 503, 'The hub is answering as many requests of teammates as it can. Try again when one has finished.', lingerMs)
       }
-      await running(serve(req, res, caller), open, ...(shared ? [ofGuests] : []))
+      const served = running(serve(req, res, caller), open, ...(shared ? [ofGuests] : []))
+      settle()
+      await served
     } catch (error) {
       log(`hub: a request failed: ${plain(error.code ?? error.name)}`)
       if (res.headersSent) res.destroy()
@@ -115,7 +124,7 @@ export function createDoor({ admit, heard = () => true, accounts, guests = null,
       if (prompt.status === 499) return say('no account', { status: 499, outcome: 'left' })
       if (prompt.status) return no(prompt.status, prompt.message)
       if (question?.stored()) return no(400, UNCOUNTED.stored)
-      const late = route.path === '/v1/models' ? null : await guard?.again(caller)
+      const late = await again(req, caller) ?? (route.path === '/v1/models' ? null : await guard?.again(caller))
       if (late) return no(late.status, late.message, late.headers)
       if (caller.guest && !heard()) return no(NOT_HEARD.status, NOT_HEARD.message, NOT_HEARD.headers)
       const start = now()
@@ -144,7 +153,7 @@ export function createDoor({ admit, heard = () => true, accounts, guests = null,
       closing ??= (async () => {
         const closed = new Promise(ok => server.close(ok))
         const waiting = new AbortController()
-        await Promise.race([Promise.allSettled([...open, ...joining]), sleep(waitMs, null, { signal: waiting.signal }).catch(() => {})])
+        await Promise.race([Promise.allSettled(arriving).then(() => Promise.allSettled([...open, ...joining])), sleep(waitMs, null, { signal: waiting.signal }).catch(() => {})])
         waiting.abort()
         server.closeAllConnections()
         await closed

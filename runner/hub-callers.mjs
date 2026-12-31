@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { HEARD_WORDS, NOT_HEARD } from './hub-limits.mjs'
+import { MODEL_PATH, OWN, WAITS } from './hub-wire.mjs'
 import { plain } from './proxy-wire.mjs'
 import { plainAddress } from './tailscale.mjs'
 
@@ -27,6 +28,12 @@ const WORDS = {
   tailscale_silent: 'Tailscale did not say who is calling',
   busy: 'it has too many requests open at once',
   not_heard: `this hub has not heard from Legan for ${HEARD_WORDS}, so it answers no teammate until it has`,
+  [WAITS]: 'this hub has just started or its computer slept, and it waits to hear from Legan',
+}
+
+const NOT_YET = {
+  status: 503, headers: { [OWN]: WAITS },
+  message: 'The hub has just started or its computer slept, and it waits to hear from Legan. Try again in a moment.',
 }
 
 const FOR_NOW = new Set(['unsure', 'unknown_device'])
@@ -142,7 +149,7 @@ function createDevices(whois, { askMs, keepMs }) {
   return { known, ask }
 }
 
-export function createAdmission({ callers, unsure = () => false, shared = () => false, heard = () => false, network, limits, log, seen, wrong = WRONG, fresh = FRESH }) {
+export function createAdmission({ callers, unsure = () => false, shared = () => false, heard = () => false, wait = null, network, limits, log, seen, wrong = WRONG, fresh = FRESH }) {
   const tries = createTries(wrong)
   const devices = createDevices(network.whois, fresh)
   const open = new Map()
@@ -163,6 +170,15 @@ export function createAdmission({ callers, unsure = () => false, shared = () => 
     return { status, reason }
   }
 
+  const mayAnswer = async req => !wait || wait.isOver() || (req.url !== MODEL_PATH && await wait.held(req))
+
+  const counts = ({ id, hash }) => callers().some(one => one.id === id && one.hash === hash)
+
+  async function again(req, caller) {
+    if (!await mayAnswer(req)) return { ...refused(NOT_YET.status, WAITS, caller), ...NOT_YET }
+    return counts(caller) ? null : unsure() ? refused(503, 'unsure', caller) : refused(401, 'wrong_key', caller)
+  }
+
   async function stranger(req) {
     const from = plainAddress(req.socket.remoteAddress)
     if (tries.full(from)) return refused(429, 'too_many_tries')
@@ -179,6 +195,7 @@ export function createAdmission({ callers, unsure = () => false, shared = () => 
     }
     const path = pathOf(req.headers)
     if (path) return no(turnAway(path))
+    if (!await mayAnswer(req)) return no(refused(NOT_YET.status, WAITS))
     if (shared() && !heard()) return no(refused(NOT_HEARD.status, 'not_heard'))
     let who
     try {
@@ -211,23 +228,27 @@ export function createAdmission({ callers, unsure = () => false, shared = () => 
     }
     const reason = caller ? brokenRule(who, from, caller.device) : !key ? 'no_key' : unsure() ? 'unsure' : 'wrong_key'
     if (reason) return turnAway(reason)
-    if (caller.guest && !heard()) return { ...refused(NOT_HEARD.status, 'not_heard', caller), ...NOT_HEARD }
     const running = open.get(caller.id) ?? 0
     if (running >= limits.each) return refused(429, 'busy', caller)
     open.set(caller.id, running + 1)
-    seen.used(caller.id)
     let finished = false
-    return {
-      caller,
-      done() {
-        if (finished) return
-        finished = true
-        const left = open.get(caller.id) - 1
-        if (left) open.set(caller.id, left)
-        else open.delete(caller.id)
-      },
+    const done = () => {
+      if (finished) return
+      finished = true
+      const left = open.get(caller.id) - 1
+      if (left) open.set(caller.id, left)
+      else open.delete(caller.id)
     }
+    const no = refusal => {
+      done()
+      return refusal
+    }
+    if (!await mayAnswer(req)) return no({ ...refused(NOT_YET.status, WAITS, caller), ...NOT_YET })
+    if (!counts(caller)) return no(turnAway(unsure() ? 'unsure' : 'wrong_key'))
+    if (caller.guest && !heard()) return no({ ...refused(NOT_HEARD.status, 'not_heard', caller), ...NOT_HEARD })
+    seen.used(caller.id)
+    return { caller, done }
   }
 
-  return Object.assign(admit, { stranger })
+  return Object.assign(admit, { stranger, again })
 }
