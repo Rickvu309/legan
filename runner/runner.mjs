@@ -8,7 +8,7 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, takesMessages, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
-import { codexChanged, dueFor, madeSince, rememberCopies } from './copies.mjs'
+import { codexChanged, dueFor, goneOnIn, madeSince, rememberCopies } from './copies.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
@@ -38,6 +38,7 @@ import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { createSilence } from './silence.mjs'
+import { skillsLeftOut } from './turn-skills.mjs'
 import { changeStaysOn, hubMark, staysOnOf, watchStaysOn } from './stays-on.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
@@ -81,7 +82,7 @@ const MOST_AT_ONCE = 3
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
-const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
+const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, or someone went on in it since, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
 const NOT_COPIED = { error: 'The agent didn’t answer in the copy that Legan asked for, so Legan stopped it.', reason: 'not_a_copy' }
 const TELLS_MESSAGES = new Set(['claimed', 'preparing', 'running', 'stopping', 'uploading'])
 const WAITS_FOR_INPUT = new Set(['claimed', 'preparing'])
@@ -490,7 +491,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS), opens: spec.opens === true && spec.ask == null && !spec.work && !!AGENTS[spec.agent]?.open, input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, noSkills: skillsLeftOut(spec), ...(spec.ask != null && ONLY_ANSWERS), opens: spec.opens === true && spec.ask == null && !spec.work && !!AGENTS[spec.agent]?.open, input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(), line: api.takeLine(),
     }
@@ -880,9 +881,15 @@ export function createRunner({
       if (lifetime.signal.aborted) return
       if (problem && before) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
+      if (run.ask === 'again' && await goneOnIn(run.agent, sessionId, talkCopies.at(run.agent, sessionId))) {
+        talkCopies.forget(run.agent, sessionId)
+        snapshot()
+        return going() && dispatch(run, { type: 'fail', ...NOT_A_COPY })
+      }
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, noSkills: run.noSkills, signal: run.work.signal })
+      if (reach.missedSkills) log(`run ${run.id}: not every folder with ${name} skills could be read (${reach.missedSkills}). The skills that the request names are off.`)
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     } finally { if (!reach) door?.close() }
@@ -1114,7 +1121,7 @@ export function createRunner({
       }
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
-    const said = promptOf(promptWith(again ? goesOn.prompt : run.prompt + copyNote(run.seen), found, run.tools?.search))
+    const said = promptOf(promptWith(again ? goesOn.prompt : reach.request ?? run.prompt + copyNote(run.seen), found, run.tools?.search))
     const give = () => run.input ? run.input.first(said) : child.stdin.end(said)
     const hand = () => { if (!differs && !cut && run.state === 'running') give() }
     if (account.doubts()) void account.certain().then(hand)

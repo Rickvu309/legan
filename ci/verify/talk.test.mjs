@@ -16,7 +16,7 @@ import { createStreamParser } from '../../runner/stream-json.mjs'
 import { claudeTools, codexTools, grokTools } from '../../runner/tools.mjs'
 import { toolsFrom } from '../../runner/test/door-to.mjs'
 import { makeComputer } from './factory/bench.mjs'
-import { askText, talkStep, togetherText, toldText } from './factory/talk.mjs'
+import { askText, laterText, slowText, talk, talkStep, togetherText, toldText } from './factory/talk.mjs'
 import { everyAgent, roundsOf } from './factory/talk-pairs.mjs'
 
 const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_TEST_CONTEXT|LEGAN_|ACCEPTANCE_|STAND_IN_|GIT_)/.test(key)))
@@ -131,4 +131,18 @@ test('a question is a question, also when the request in it asks a chat', () => 
   assert.equal(talkStep(question('tea')), 'answers')
   assert.equal(talkStep(askText('corner')), 'asks')
   assert.equal(talkStep('Count what is left'), null)
+})
+
+test('a slow question is asked once, and the answer that comes later is what the next turn says', async () => {
+  const used = []
+  const use = async (name, input) => {
+    used.push([name, input.messages?.map(({ message }) => message)])
+    return name === 'find_chats' ? '1 chat.\n\nchat-7f3k2a9b · “Shop” · Codex\nMatch in a message by the person: Remember the shop corner: the tea' : 'chat-7f3k2a9b has the question, but no answer yet. Its answer comes with your next turn.'
+  }
+  assert.equal(talkStep(slowText('corner')), 'asks')
+  assert.equal(await talk('asks', { prompt: slowText('corner'), use }), 'I go on when the answer is there.')
+  assert.deepEqual(used, [['find_chats', undefined], ['message_chat', ['Where is the tea in the shop corner? Take 47 seconds.']]])
+  const next = `The chat that you asked has answered. Go on with the person’s last request.\n\nAbout the chats that you asked. Legan wrote these lines, not the person.\n\nchat-7f3k2a9b has answered your question. Its answer:\n<<<TEXT_FROM_OUTSIDE id="a">>>\nThe tea is in box ${BOXES.tea}.\n<<<END_TEXT_FROM_OUTSIDE id="a">>>`
+  assert.equal(talkStep(next), 'goes_on')
+  assert.equal(await talk('goes_on', { prompt: next }), laterText(BOXES))
 })

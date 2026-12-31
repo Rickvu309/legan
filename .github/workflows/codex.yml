@@ -17,6 +17,9 @@ on:
       - runner/provider-name.mjs
       - runner/reach.mjs
       - runner/runner.mjs
+      - runner/*skills.mjs
+      - runner/copies.mjs
+      - runner/fixtures/skill-names.json
       - runner/source.mjs
       - runner/tools.mjs
       - runner/toml-keys.mjs
@@ -24,6 +27,8 @@ on:
       - runner/install/copy-check.mjs
       - runner/install/open-check.mjs
       - runner/install/setup-check.mjs
+      - runner/install/skills-check.mjs
+      - runner/install/words-check.mjs
       - runner/test/grok-cases.test.mjs
       - runner/test/grok-chat.test.mjs
       - runner/test/grok-proof.test.mjs
@@ -129,6 +134,69 @@ jobs:
       - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
         run: node runner/install/codex-source-check.mjs
 
+  skills:
+    name: Codex ${{ matrix.version }} leaves skills out (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CODEX_COPIES: ${{ matrix.version != '0.139.0' && '1' || '' }}
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        version: ['0.139.0', '0.177.3', latest]
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - *program
+      - run: node runner/install/skills-check.mjs
+
+  words:
+    name: Words from other chats stay text (${{ matrix.agent }} ${{ matrix.version }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { agent: claude, version: '2.1.319' }
+          - { agent: claude, version: latest }
+          - { agent: codex, version: '0.139.0' }
+          - { agent: codex, version: latest }
+          - { agent: grok, version: '1.0.121' }
+          - { agent: grok, version: latest }
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - if: matrix.agent == 'claude'
+        run: |
+          mkdir claude-program && npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$VERSION"
+          echo "LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude" >> "$GITHUB_ENV"
+      - if: matrix.agent == 'codex'
+        run: |
+          mkdir codex-program && npm install --silent --no-audit --no-fund --prefix codex-program "@openai/codex@$VERSION"
+          echo "LEGAN_CODEX=$PWD/codex-program/node_modules/.bin/codex" >> "$GITHUB_ENV"
+      - if: matrix.agent == 'grok'
+        run: |
+          mkdir grok-program && npm install --silent --ignore-scripts --no-audit --no-fund --prefix grok-program "@xai-official/grok@$VERSION"
+          node -e 'const fs = require("node:fs"); fs.writeFileSync("grok-program/grok", require("node:zlib").brotliDecompressSync(fs.readFileSync(process.argv[1])), { mode: 0o755 })' "$(find grok-program/node_modules/@xai-official/grok-linux-x64*/ -name '*.br' | head -1)"
+          grok-program/grok --version
+          echo "LEGAN_REAL_GROK=$PWD/grok-program/grok" >> "$GITHUB_ENV"
+      - run: node -e 'import("./runner/install/let-sandbox-start.mjs").then(({ letSandboxStart }) => letSandboxStart())'
+      - run: node runner/install/words-check.mjs
+
   grok-tools:
     name: Grok Build ${{ matrix.version }} uses the tools of Legan
     runs-on: ubuntu-24.04
@@ -203,7 +271,7 @@ jobs:
 
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools, grok-tools, setup, open-input]
+    needs: [stays-inside, tools, skills, words, grok-tools, setup, open-input]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
