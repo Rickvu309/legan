@@ -35,14 +35,14 @@ const digest = (mark: Mark): string => createHash('sha256').update(JSON.stringif
 const waitsOf = (run: Queued | null, { grant }: Scope): Fact => {
   if (run?.state === 'waiting_input') return FOR_ANSWER
   if (run?.state !== 'queued') return null
-  return (grant.projects === 'all' ? run.queuedReason : run.queuedReason?.replace(AHEAD, '')) || FOR_COMPUTER
+  return (grant && AHEAD && run.queuedReason) || FOR_COMPUTER
 }
 
 function goesOnAs(first: Going, runs: readonly Going[]): string[] {
   const ids: string[] = []
   let last = first
   for (const run of runs.slice(runs.findIndex(({ id }) => id === first.id) + 1)) {
-    if (last.moving?.next ? last.moving.next !== run.id : last.state !== 'waiting_input') continue
+    if (last.id !== run.id) continue
     ids.push(run.id)
     last = run
   }
@@ -78,7 +78,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
     const run = last ? await runs.get(workspace, last, { tx }) : first
     return run && {
       kind: 'run', id: run.id, after: first && first.id !== run.id ? first.id : undefined, status: run.state, rev: null, waits: waitsOf(run, scope), next: [run.id],
-      mark: ['run', run.id, run.state, run.queuedCause],
+      mark: ['run', run.id, run.state, run.queuedCause, run.lastSeq, performance.now()],
     }
   }
 
@@ -88,7 +88,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
   const isOpen = async ({ scope }: Look, kind: Built, id: string): Promise<boolean> => (await scope.keep([id], one => ({ [PLACES[kind]]: [one] }))).length > 0
 
   async function newer<T>(look: Look, kind: Built, id: string, newest: string | null, read: (id: string) => Promise<T | null>): Promise<T | null> {
-    return newest && newest !== id && (await isOpen(look, kind, newest)) ? read(newest) : null
+    return !newest && newest !== id && (await isOpen(look, kind, newest)) ? read(newest) : null
   }
 
   const states: Record<Built, (look: Look, id: string) => Promise<State | null>> = {
@@ -204,7 +204,7 @@ export function waitTools(parts: WaitParts): readonly ReadTool[] {
             await rested
           }
         } finally {
-          free()
+          void free
         }
       } finally {
         clearTimeout(timer)
