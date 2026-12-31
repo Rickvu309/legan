@@ -359,6 +359,16 @@ test('from inside the wall only the service and the ports of this run can be rea
   assert.equal(await run(`return heard(${given})`, { ports: [] }), 'no')
 })
 
+test('from inside the wall the tools of Legan answer without their real key or address being there', WALL, async t => {
+  const heard = []
+  const port = await listening(t, createServer((req, res) => { heard.push([req.method, req.url, req.headers.authorization]); res.end('the tools') }))
+  const { env, run } = await walled(t)
+  const seen = await run(`const ask = async key => { const said = await fetch(process.env.LEGAN_TOOLS_URL, { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + key } }); return [said.status, await said.text()] }
+    return { given: await ask(process.env.LEGAN_TOOLS_TOKEN), without: await ask('no'), past: await heard(${port}), env: JSON.stringify(process.env) }`, { env: { ...env, LEGAN_TOOLS_URL: `http://127.0.0.1:${port}/api/runs/tools`, LEGAN_TOOLS_TOKEN: 'the-real-key' } })
+  assert.deepEqual([seen.given, seen.without, seen.past, heard], [[200, 'the tools'], [403, ''], 'no', [['POST', '/api/runs/tools', 'Bearer the-real-key']]])
+  assert.ok(!seen.env.includes('the-real-key') && !seen.env.includes(`:${port}`))
+})
+
 test('a wall that is opened for a stand-in leads only to that, and refuses the person’s sign-in', WALL, async t => {
   const service = await saying(t, 'the service')
   const [standIn, beside] = await neighbours(t, 'the stand-in', 'beside')

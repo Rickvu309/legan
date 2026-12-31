@@ -19,11 +19,12 @@ import { openGrokHome } from './grok-home.mjs'
 import { NOT_CHECKED, forgetConversation, keptAnswer, keptLastAsked, keptRequest, keptTrouble } from './grok-session.mjs'
 import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mjs'
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
+import { toolsAnswer } from './grok-tools-door.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
-import { claudeTools as toolsInClaude, codexTools, givenTools, noTools } from './tools.mjs'
+import { claudeTools as toolsInClaude, codexTools, givenTools, grokTools } from './tools.mjs'
 import { newer } from './update.mjs'
 
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
@@ -100,18 +101,25 @@ const claudeEnv = () => ({
 const GROK_READS = ['read_file', 'list_dir', 'grep', 'todo_write']
 const GROK_WRITES = ['search_replace', 'write']
 
-export function grokArgs({ model, sessionId, newSession, closed = false, web = true, fence = [], fork = false }) {
+export function grokArgs({ model, sessionId, newSession, closed = false, web = true, fence = [], fork = false, tools }) {
   const searches = web && !closed
   return [
     '-p', '--verbatim', ...(sessionId ? ['-r', sessionId] : []), ...(fork ? ['--fork-session'] : []), ...(sessionId && !fork ? [] : ['-s', newSession]), '--output-format', 'streaming-json', '--permission-mode', 'dontAsk', '--no-memory', '--no-subagents', '--no-plan',
     '--tools', [...GROK_READS, ...(closed ? [] : GROK_WRITES), ...(searches ? ['web_search'] : [])].join(','),
-    ...(closed ? [] : ['--allow', 'Edit', '--allow', 'Write']), ...(searches ? [] : ['--disable-web-search']), ...(model ? ['--model', model] : []), ...fence,
+    ...(closed ? [] : ['--allow', 'Edit', '--allow', 'Write']), ...(tools?.args ?? []), ...(searches ? [] : ['--disable-web-search']), ...(model ? ['--model', model] : []), ...fence,
   ]
 }
 
-async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, prompt, model, web, closed, fork = false, signal }) {
-  const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: fork ? newSession : sessionId ?? newSession, ...(fork && { copyOf: sessionId }), signed: isSigned(prompt), model, web: web && !closed, closed, signal })
+async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, prompt, model, web, closed, fork = false, tools, signal }) {
+  const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: fork ? newSession : sessionId ?? newSession, ...(fork && { copyOf: sessionId }), signed: isSigned(prompt), model, web: web && !closed, closed, tools: tools?.allow, signal })
   return { newSession, env, fence, close, clears, place }
+}
+
+async function grokReachOf({ given, ...run }) {
+  let tools = given && !given.off ? grokTools(given, { place: { folder: run.cwd } }) : null
+  const noAnswer = !!tools?.args && !await toolsAnswer(given, { signal: run.signal })
+  if (tools?.off || noAnswer) tools = null
+  return { ...await (run.chat ? grokChatReach : grokReach)({ ...run, tools }), noAnswer }
 }
 
 const grokParser = ({ source, ...options }) => createGrokParser({ ...options, source, reasonOf: message => grokReason(message, { source }) })
@@ -162,7 +170,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
-  grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), tools: noTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
+  grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
 export const worksOn = (agent, system = process.platform) => (AGENTS[agent].onlyOn ?? system) === system

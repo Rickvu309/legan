@@ -25,6 +25,7 @@ test('an old Legan is told with the version it needs, and how it updates there',
 
 test('a system or an agent without tools is told with where to go instead', () => {
   assert.equal(says('codex', { os: 'Windows 11' }), '“Desk” runs Windows, and Codex can’t use Legan’s tools there yet. Use Codex on a computer with Linux or macOS, or choose another agent.')
+  assert.equal(says('grok', { os: 'macOS 15.2' }), '“Desk” runs macOS, and Grok Build can’t use Legan’s tools there yet. Use Grok Build on a computer with Linux, or choose another agent.')
   assert.equal(says('codex', { os: null }), '“Desk” runs an unknown system, and Codex can’t use Legan’s tools there yet. Use Codex on a computer with Linux or macOS, or choose another agent.')
-  assert.equal(says('grok', {}), 'Grok Build can’t use Legan’s tools yet. Choose another agent.')
+  assert.equal(saysToolsGap({ needs: 'other_agent' }, 'grok', '“Desk”'), 'Grok Build can’t use Legan’s tools yet. Choose another agent.')
 })

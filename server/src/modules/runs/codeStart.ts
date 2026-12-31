@@ -4,7 +4,7 @@ import type { AccountId, MachineId, RunId, Tx } from '../../platform/index.ts'
 import type { AgentSpec } from './work.ts'
 
 const FROM = [0, 2, 220]
-const UNFINISHED_FROM = [0, 2, 225]
+const UNFINISHED_FROM = [0, 2, 227]
 
 export type CodeAsk = { run: RunId; owner: AccountId; person: AccountId; caller: MachineId; holder: MachineId; repository: string; commit: string }
 
