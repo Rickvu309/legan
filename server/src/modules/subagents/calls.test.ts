@@ -186,6 +186,16 @@ test('what is kept of a call holds neither its id nor its words', async () => {
   for (const word of [ID, TASK, 'Prices']) assert.ok(!kept.includes(word), word)
 })
 
+test('a chat that is deleted leaves nothing of its answers behind, and another chat keeps its own', async () => {
+  const { s, main } = await family()
+  const other = await asker(s, { sessionId: 'main-other', requestId: 'other' })
+  for (const one of [main, other]) await call(s, one, 'message_chat', { messages: [{ ...WORK.messages[0], message: `${TASK} for ${one.sessionId}` }] })
+  await s.write('agentSessions', main.sessionId, null)
+  await calm(s)
+  const { rows } = await s.platform.db.query<{ session: string; isEmpty: boolean }>(`select session_id as session, calls = '{}' as "isEmpty" from subagents_runs where session_id = any($1)`, [[main.sessionId, other.sessionId]])
+  assert.deepEqual(new Map(rows.map(({ session, isEmpty }) => [session, isEmpty])), new Map([[main.sessionId, true], [other.sessionId, false]]))
+})
+
 test('the same id at one moment on two servers is one effect with one answer, for each tool that acts', async t => {
   const { s, main, sub } = await family()
   const other = await beside(s)
