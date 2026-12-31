@@ -1,11 +1,11 @@
 import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import type { Asker } from './fromRuns.ts'
 import { requestOf } from './store.ts'
 
 const LONGEST = 100
 
 type Chats = Pick<RunsHandle['chats'], 'asker'>
-type Asker = NonNullable<Awaited<ReturnType<Chats['asker']>>>
 type Turn = { runId: RunId; requestId: string | null }
 export type Origin = { run: RunId; last: Asker | null; isWhole: boolean }
 
