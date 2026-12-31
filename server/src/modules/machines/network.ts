@@ -160,7 +160,7 @@ export function createNetworks({ platform, requireReader, mayBuild }: PartContex
       `select j.hub_id as hub, j.state, h.answering is true as answering,
          coalesce(j.refusal, (select one->>'refused' from jsonb_array_elements(h.report->'callers') one where one->>'join' = j.id)) as refusal,
          exists (select 1 from jsonb_array_elements(h.report->'accounts') one where one->>'on' = 'true') as accounts
-       from machines_hub_joins j left join machines_hubs h on h.machine_id = j.hub_id where j.caller_id = $1`,
+       from machines_hub_joins j left join machines_hubs h on h.machine_id = j.hub_id where j.caller_id = $1 and j.place = 'current'`,
       [own.id],
     )
     const holder = rows.find(row => row.id === join?.hub)

@@ -23,9 +23,10 @@ const LEFT_OUT: Record<HubPlanLeftOut, { says: string; does: string }> = {
   removed: { says: 'Left out', does: 'is left out' },
 }
 
-const OWN_BLOCKED: Record<Exclude<HubPlanBlocked, keyof typeof REFUSED>, { says: string; why: (name: string, hub: string) => string; act: string }> = {
+const OWN_BLOCKED: Record<Exclude<HubPlanBlocked, keyof typeof REFUSED>, { says: string; why: (name: string, hub: string) => string; act: string | null }> = {
   tailscale_stopped: { says: 'Tailscale is off', why: name => `Tailscale is off on ${name}. Start it, and ${name} joins by itself.`, act: START },
   tailscale_unreadable: { says: 'Can’t read Tailscale', why: name => `Legan can’t read Tailscale on ${name}. Check there that Tailscale is open and asks for nothing.`, act: AGAIN },
+  paused: { says: 'Paused', why: name => `Legan is paused on ${name}. Resume it, and ${name} changes over by itself.`, act: null },
   two_networks: { says: 'Other Tailscale network', why: (name, hub) => `${name} and ${hub} are in different Tailscale networks. Sign in to both with the same Tailscale account, and ${name} joins by itself.`, act: AGAIN },
 }
 
@@ -88,7 +89,7 @@ const JOINS: Record<Exclude<HubPlanComputer['state'], 'left_out' | 'blocked'>, [
   joining: ['Joins by itself', 'Joins when it’s back'], joined: ['Uses it already', 'Uses it already'],
 }
 
-const BLOCKED: Partial<Record<HubPlanBlocked, string>> = { tailscale_stopped: 'Tailscale is off there', tailscale_unreadable: 'Legan can’t read its Tailscale', two_networks: 'it’s in another Tailscale network' }
+const BLOCKED: Partial<Record<HubPlanBlocked, string>> = { tailscale_stopped: 'Tailscale is off there', tailscale_unreadable: 'Legan can’t read its Tailscale', two_networks: 'it’s in another Tailscale network', paused: 'Legan is paused there' }
 
 export function joinersOf(before: HubPlanBefore, computers: readonly Known[], uses: readonly HubUse[], changed: ReadonlySet<string>): Joiner[] {
   const hub = { name: computers.find(({ id }) => id === before.hub.machine)?.name ?? 'the hub', on: true }

@@ -386,6 +386,7 @@ export const runs: Module<RunsHandle> = {
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
     computers.onJoining((tx, joining) => store.computersJoin(tx, joining))
+    computers.hubFollowers(store.hubFollowers)
     computers.onReplaced((tx, before, after) => store.computerReplaced(tx, before, after))
     platform.outbox.on<HubMoved>(HUB_MOVED_TOPIC, ({ payload }) => store.hubMoved(payload))
     records.onIssuesDeleted((tx, accountId, issues) => store.issuesDeleted(tx, accountId, issues))
