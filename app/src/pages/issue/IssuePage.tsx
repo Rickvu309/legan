@@ -9,7 +9,7 @@ import {
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog, isViaTouch,
 } from '../../design-system/index.ts'
-import { branchName } from './creation.ts'
+import { branchName, subIssueDefaults } from './creation.ts'
 import { useMissingDocument } from './linkWords.ts'
 import { copyOf, isOutside, isSaidByOther } from './lifecycle.ts'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.ts'
@@ -268,7 +268,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
       </>} />
   )
 
-  const addSub = () => { setSubOpen(true); actions.newIssue?.({ parent: id, team: issue.team, project: issue.project }) }
+  const addSub = () => { setSubOpen(true); actions.newIssue?.(subIssueDefaults(issue)) }
 
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
