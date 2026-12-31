@@ -1,0 +1,1 @@
+[["BASE", "", "", ""], ["no moved check", "src/modules/mcp/tools/projects.ts", "throw new ToolRefused(MOVED)", "{}"], ["replaces text freely", "src/modules/mcp/tools/projects.ts", "if (expected === undefined && replacesText(stored.data, change.data)) throw new ToolRefused(READ_FIRST)", ""]]
