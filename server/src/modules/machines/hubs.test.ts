@@ -413,7 +413,7 @@ test('a joined workspace cannot read or change the signed-in person’s home hub
   const pick = { hub: desktop.machineId }
   for (const [method, suffix, body] of [
     ['PUT', '', pick], ['DELETE', ''], ['DELETE', '/guests/guest_anna'], ['PUT', '/guests/guest_anna/limit', { limit: null }],
-    ['GET', '/usage'], ['GET', '/used'], ['GET', '/former'], ['DELETE', '/former/guest_anna/name'],
+    ['GET', '/usage'], ['GET', '/hours?zone=UTC'], ['GET', '/used'], ['GET', '/former'], ['DELETE', '/former/guest_anna/name'],
   ] as const) {
     const response = await send(method, path + suffix, { ...owner.headers, 'x-legan-workspace': team.accountId }, body)
     assert.deepEqual([response.status, response.code], [404, 'not_found'], method + suffix)

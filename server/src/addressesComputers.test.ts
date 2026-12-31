@@ -48,6 +48,7 @@ const WAYS = [
   way('GET /api/machines/:id/addresses', at => ({ path: `/machines/${at('desk')}/addresses` })),
   way('GET /api/machines/:id/others', at => ({ path: `/machines/${at('desk')}/others` })),
   way('GET /api/machines/:id/hub/usage', at => ({ path: `/machines/${at('attic')}/hub/usage?from=2026-12-14` })),
+  way('GET /api/machines/:id/hub/hours', at => ({ path: `/machines/${at('attic')}/hub/hours?zone=UTC` })),
   way('GET /api/machines/:id/hub/used', at => ({ path: `/machines/${at('desk')}/hub/used?from=2026-12-14` })),
   way('GET /api/machines/:id/hub/former', at => ({ path: `/machines/${at('attic')}/hub/former` })),
   way('POST /api/machines/:id/look', at => ({ path: `/machines/${at('desk')}/look` })),

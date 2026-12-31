@@ -26,7 +26,7 @@ export type SaveHours = (tx: Tx, hub: { hubId: MachineId; accountId: AccountId; 
 
 const isUnknownZone = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === '22023'
 
-export function createHubHours({ platform, requireAccount }: PartContext, { open }: Pick<Hubs, 'open'>, jobHours: ReadJobHours): { part: Part; save: SaveHours } {
+export function createHubHours({ platform, requireReader }: PartContext, { open }: Pick<Hubs, 'open'>, jobHours: ReadJobHours): { part: Part; save: SaveHours } {
   const { db, clock, log } = platform
   const keptFrom = () => clock.now().getTime() - KEPT_DAYS * DAY_MS
 
@@ -97,9 +97,9 @@ export function createHubHours({ platform, requireAccount }: PartContext, { open
       },
       routes(app) {
         app.get('/machines/:id/hub/hours', async c => {
-          const accountId = await requireAccount(c)
+          const { workspace: accountId, person } = await requireReader(c)
           if (!open(accountId)) throw closed()
-          return c.json(await hoursOf(accountId, accountId, c.req.param('id'), hoursQuery.parse(c.req.query()).zone))
+          return c.json(await hoursOf(accountId, person, c.req.param('id'), hoursQuery.parse(c.req.query()).zone))
         })
       },
     },
