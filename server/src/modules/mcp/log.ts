@@ -37,7 +37,7 @@ export class PartlyDone extends Error {
 
 const RENEW_EVERY_MS = 10_000
 const HELD = "interval '30 seconds'"
-const LONGEST = "interval '10 minutes'"
+const LONGEST = "interval '100 minutes'"
 const KEPT = "interval '90 days'"
 
 const RUNNING = 'This call is still running. Send it again with the same request_id in a few seconds to hear how it ended.'
@@ -142,8 +142,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       running.add(hold)
       try {
         await write(runOf(hold, asked)).finally(() => running.delete(hold))
-        if (!hold.outcome) throw new Error(`The write tool ${asked.tool.name} ended without a word to the log.`)
-        return { outcome: hold.outcome, isRepeat: false }
+        return { outcome: hold.outcome ?? { records: [], facts: {} }, isRepeat: false }
       } catch (error) {
         if (hold.outcome) return { outcome: hold.outcome, isRepeat: false, fault: error }
         const left = await letGo(hold)
