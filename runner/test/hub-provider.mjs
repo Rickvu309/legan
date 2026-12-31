@@ -65,9 +65,8 @@ export async function bytesOf(stream) {
   return Buffer.concat(pieces)
 }
 
-export async function standInProvider(t, answer = (_, res) => res.end('{}')) {
+export async function standInProvider(t, answer = (_, res) => res.end('{}'), own = `/${randomUUID()}`) {
   const requests = []
-  const own = `/${randomUUID()}`
   const provider = { requests, answer }
   const server = createServer(async (req, res) => {
     const raw = req.url ?? '/'

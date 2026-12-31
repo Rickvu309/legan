@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -13,7 +12,7 @@ import { secretFiles } from '../reach.mjs'
 import { OUTRANKS_A_KEY, forgetSources } from '../source.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { settingsThatOutrankAKey } from './fake-source.mjs'
-import { WITH_ME, ask, bytesOf, listen } from './hub-provider.mjs'
+import { WITH_ME, ask, standInProvider } from './hub-provider.mjs'
 import { eventually, wholeLines } from './harness.mjs'
 import { nodeOptions } from './node-options.mjs'
 import { RECORDED, lookFor } from './recorded.mjs'
@@ -38,27 +37,9 @@ const PROGRAM = `${RECORDED}
   else if (then === 'signal') process.kill(process.pid, 'SIGKILL')
   else { console.log('out: ' + (process.stdin.isTTY ? '' : readFileSync(0, 'utf8'))); console.error('err'); process.exitCode = Number(then ?? 0) }`
 
-async function openHub(t) {
-  const requests = []
-  const server = createServer(async (req, res) => {
-    const seen = { method: req.method, path: req.url, headers: req.headers, body: null, left: false }
-    res.on('close', () => { seen.left = !res.writableFinished })
-    requests.push(seen)
-    try {
-      seen.body = await bytesOf(req)
-      res.end('{}')
-    } catch {
-      res.destroy()
-    }
-  })
-  const port = await listen(server)
-  t.after(() => new Promise(ok => { server.close(ok); server.closeAllConnections() }))
-  return { requests, address: `http://127.0.0.1:${port}` }
-}
-
 async function laptop(t, { program = PROGRAM, uses = true } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-hubrun-')))
-  const hub = await openHub(t)
+  const hub = await standInProvider(t, undefined, '')
   const home = legan(join(dir, 'legan'))
   const port = Number(new URL(hub.address).port)
   home.writeConfig({ server: 'http://127.0.0.1:9', token: 'made-up', name: 'Laptop' })
