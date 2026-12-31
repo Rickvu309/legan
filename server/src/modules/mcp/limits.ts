@@ -8,7 +8,7 @@ const AT_ONCE = { writes: 2, reads: 6, ofPerson: 8, unfinished: 16 }
 type Caller = Pick<Grant, 'id' | 'person'>
 
 export function createLimits({ clock }: Pick<Platform, 'clock'>): (caller: Caller) => number {
-  const upTo = (each: number) => createLimit({ each, all: Infinity, ms: FIVE_MINUTES_MS }, () => clock.now().getTime())
+  const upTo = (each: number) => createLimit({ each, ms: FIVE_MINUTES_MS }, () => clock.now().getTime())
   const [ofConnection, ofPerson] = [upTo(300), upTo(600)]
   return ({ id, person }) => ofConnection(id) || ofPerson(person)
 }

@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import type { Env } from '../../platform/index.ts'
-import { bodyOf, refused, serve, type Answer } from './answer.ts'
+import { bodyOf, refused, type Answer } from './answer.ts'
 import type { Lane, Parts } from './parts.ts'
 import { ACCESS_MS, type Issued } from './store.ts'
 
@@ -40,7 +40,7 @@ async function tokenAnswer(parts: Parts, own: string, form: Form | null): Promis
 }
 
 export const tokens: Lane = (app, parts) => {
-  const { address } = parts
+  const { address, serve } = parts
   if (!address) return
   app.post('/oauth/token', serve(formOf(TOKEN_FIELDS), form => tokenAnswer(parts, address, form)))
   app.post('/oauth/revoke', serve(formOf(REVOKE_FIELDS), async form => {

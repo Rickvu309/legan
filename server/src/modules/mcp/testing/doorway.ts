@@ -101,12 +101,14 @@ export async function doorway(t: TestContext, tools?: readonly AgentTool[]) {
     const address = new URL('/oauth/authorize', SITE)
     address.search = String(new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: CALLBACK, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: ADDRESS }))
     const { to } = await allow(address, who, choice, place)
-    const issued = await outside('/oauth/token', { method: 'POST', headers: FORM, body: String(new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, code: to.searchParams.get('code') ?? '', code_verifier: verifier, redirect_uri: CALLBACK })) })
+    const signIn = (fields: Record<string, string>, headers: Record<string, string> = {}) => outside('/oauth/token', { method: 'POST', headers: { ...FORM, ...headers }, body: String(new URLSearchParams({ client_id: clientId, ...fields })) })
+    const issued = await signIn({ grant_type: 'authorization_code', code: to.searchParams.get('code') ?? '', code_verifier: verifier, redirect_uri: CALLBACK })
     assert.equal(issued.status, 200)
-    const { access_token: token } = (await issued.json()) as { access_token: string }
+    const { access_token: token, refresh_token: refresh } = (await issued.json()) as { access_token: string; refresh_token: string }
     const grant = await connected.check(token)
     assert.ok(grant)
-    return { token, grant, end: () => connected.disconnect({ workspace: place, person: who.accountId }, grant.id) }
+    const renew = (headers?: Record<string, string>) => signIn({ grant_type: 'refresh_token', refresh_token: refresh }, headers)
+    return { token, grant, renew, end: () => connected.disconnect({ workspace: place, person: who.accountId }, grant.id) }
   }
 
   const post = async (token: string | null, body: unknown, headers: Record<string, string> = {}) => outside('/mcp', {

@@ -182,6 +182,11 @@ const usualSize = ({ clock }: Platform) => bodySize(() => new HttpError(413, 'to
 function agentsApp(handles: readonly ModuleHandle[], platform: Platform): Hono<Env> {
   const app = new Hono<Env>()
   answered(app, platform)
+  app.use('/oauth/*', async (c, next) => {
+    await next()
+    const { status } = c.res
+    if (c.error && (status === 429 || status === 503)) c.res = c.json({ error: 'temporarily_unavailable' }, status)
+  })
   app.use(mcpHostGuard(platform, (status, code, message) => new HttpError(status, code, message)))
   app.use('/mcp/*', takesUpTo(1_000_000))
   app.use('/oauth/*', takesUpTo(64 * 1024))

@@ -34,6 +34,7 @@ async function nothing(res: Response, label: string, isHead = false) {
 }
 
 const codeOf = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code
+const AT_SIGN_IN = { error: 'temporarily_unavailable' }
 
 test('at its own name only the addresses an outside agent needs are served, without the secret of the edge', async t => {
   const { ask, heard } = await setup(t)
@@ -165,24 +166,23 @@ test('a request is refused above its size, said or not, and no handler can take 
   }
 })
 
-test('one caller is refused after its share of a minute, all callers together after theirs where they share one, and each kind of address has shares of its own', async t => {
-  const kinds = [['GET /mcp', 1200, null], ['POST /oauth/token', 300, 3000], ['POST /oauth/register', 10, 60]] as const
-  for (const [route, each, most] of kinds) {
-    const all = most ?? 12_500
+test('one caller is refused after its share of a minute, no number of others uses up the share of a new one, and each kind of address has shares of its own', { timeout: 120_000 }, async t => {
+  const kinds = [['GET /mcp', 1200], ['POST /oauth/token', 300], ['POST /oauth/register', 10]] as const
+  for (const [route, each] of kinds) {
+    const all = 12_500
     const { ask, platform, heard } = await setup(t)
     const others = kinds.map(([other]) => other).filter(other => other !== route)
     const from = (n: number, asked: string = route) => ask(asked, { headers: { 'x-real-ip': `10.0.${n >> 8}.${n & 255}`, 'x-forwarded-for': `${Math.random()}`, 'x-legan-client-ip': `${Math.random()}` } })
     for (let n = 0; n < each; n++) assert.equal((await from(0)).status, 200)
     platform.clock.advance(20_000)
     const refused = await from(0)
-    assert.deepEqual([refused.status, refused.headers.get('retry-after'), await codeOf(refused)], [429, '40', 'too_many_requests'])
+    assert.deepEqual([refused.status, refused.headers.get('retry-after'), await refused.json()], [429, '40', route === 'GET /mcp' ? { error: { code: 'too_many_requests', message: 'Too many requests. Try again in 40 seconds.' } } : AT_SIGN_IN])
     for (const other of others) assert.equal((await from(0, other)).status, 200, `${other} beside ${route}`)
     for (let n = each; n < all; n++) assert.equal((await from(n)).status, 200)
-    assert.equal((await from(all)).status, most ? 429 : 200, 'a new caller')
-    for (const other of others) assert.equal((await from(all, other)).status, 200, `${other} when nobody can use ${route}`)
+    assert.equal((await from(all)).status, 200, 'a new caller')
     platform.clock.advance(40_000)
     assert.equal((await from(0)).status, 200)
-    assert.equal(heard.length, all + (most ? 5 : 6))
+    assert.equal(heard.length, all + 4)
   }
 })
 
@@ -210,12 +210,11 @@ test('a caller is one IPv4 address or one IPv6 network, however it is written, a
   }
 })
 
-test('without one plain address of the caller only the total counts, and a handler gets no address', async t => {
+test('without one plain address of the caller no share is counted, and a handler gets no address', async t => {
   for (const said of [undefined, '', 'unknown', '198.51.100.1, 198.51.100.2', '198.51.100.1, 198.51.100.1', '198.51.100.1:443', '[2001:db8::1]', 'fe80::1%eth0', '198.51.100.256']) {
     const { ask, heard } = await setup(t)
     const register = () => ask('POST /oauth/register', { headers: said === undefined ? {} : { 'x-real-ip': said } })
-    for (let n = 0; n < 60; n++) assert.equal((await register()).status, 200, `${said} ${n}`)
-    assert.equal((await register()).status, 429, said)
+    for (let n = 0; n < 11; n++) assert.equal((await register()).status, 200, `${said} ${n}`)
     assert.ok(heard.every(({ headers }) => !('x-real-ip' in headers)), said)
   }
 })
@@ -256,7 +255,7 @@ async function listening(t: TestContext, app: { fetch: (request: Request) => Res
   }
 }
 
-test('a body that does not arrive in ten seconds is refused, and only so many are waited for, of one caller and of all', async t => {
+test('a body that does not arrive in ten seconds is refused, and only so many are waited for: a caller past its share is refused, and past that of all the longest open gives way', async t => {
   const jobs: Array<{ ms: number; job: () => unknown }> = []
   const reads: Module = {
     name: 'reads',
@@ -274,19 +273,20 @@ test('a body that does not arrive in ten seconds is refused, and only so many ar
   assert.deepEqual([...new Set(one.filter(each => each.status()).map(each => each.status()))], [429])
   assert.equal((await ask('POST /mcp', { headers: { 'x-real-ip': '198.51.100.2' } })).status, 200, 'another caller')
   const many = uploads('/oauth/register', 40, n => `10.0.0.${n}`)
-  await waitFor('eight refusals of all', () => answered(many) === 8)
-  assert.equal((await ask('POST /oauth/register', { headers: { 'x-real-ip': '198.51.100.2' } })).status, 429, 'nobody has a place to register')
+  await waitFor('the eight longest open to give way', () => answered(many) === 8)
+  assert.equal((await ask('POST /oauth/register', { headers: { 'x-real-ip': '198.51.100.2' } })).status, 200, 'a registration beside them')
   assert.equal((await ask('POST /oauth/token', { headers: { 'x-real-ip': '198.51.100.1' } })).status, 200, 'a renewal beside them')
   assert.ok(performance.now() - started < 9000, 'the uploads were not all open together')
   await waitFor('every upload to be closed', () => [...one, ...many].every(each => each.isClosed), { timeoutMs: 15_000 })
   const took = performance.now() - started
   assert.ok(took > 9900 && took < 14_000, `${took} ms`)
-  for (const all of [one, many]) assert.deepEqual([408, 429].map(status => all.filter(each => each.status() === status).length), [32, 8])
+  assert.deepEqual([408, 429].map(status => one.filter(each => each.status() === status).length), [32, 8])
+  for (const { text } of many) assert.match(text, /^HTTP\/1.1 503 [^]*retry-after: 10\r\n[^]*"error":"temporarily_unavailable"/i)
   assert.deepEqual([elsewhere.status(), elsewhere.isClosed], [0, false], 'at another name nothing is cut')
   for (const path of ['/mcp', '/oauth/register']) assert.equal((await ask(`POST ${path}`, { headers: { 'x-real-ip': '198.51.100.1' } })).status, 200, `${path} afterwards`)
   for (const { ms, job } of jobs) if (ms === 60_000) await job()
-  assert.deepEqual(platform.logs.filter(line => line['event'] === 'http.refused').map(({ count, limited }) => [count, limited]), [[81, 17]])
-  assert.equal(platform.logs.filter(line => line['event'] === 'http.request').length, 4)
+  assert.deepEqual(platform.logs.filter(line => line['event'] === 'http.refused').map(({ count, limited }) => [count, limited]), [[80, 48]])
+  assert.equal(platform.logs.filter(line => line['event'] === 'http.request').length, 5)
   assert.equal(platform.logs.filter(line => line['event'] === 'http.error').length, 0)
 })
 
@@ -317,19 +317,19 @@ test('a body that has arrived gives its place back while its handler still works
   assert.deepEqual([...new Set(await Promise.all(answers))], [204])
 })
 
-test('open bodies of callers without an address count toward the total and toward no share', async t => {
-  for (const [route, all] of [['/oauth/register', 32], ['/mcp', 1024], ['/oauth/token', 1024]] as const) {
+test('open bodies of many callers keep nobody out: the one that has been open for longest gives way', async t => {
+  for (const [route, all, given] of [['/oauth/register', 32, 503], ['/mcp', 1024, 408], ['/oauth/token', 1024, 503]] as const) {
     const { app, ask, heard } = await setup(t)
     const open: ReadableStreamDefaultController<Uint8Array>[] = []
-    const answers = Array.from({ length: all }, async () => {
+    const answers = Array.from({ length: all }, async (_, n) => {
       const body = new ReadableStream<Uint8Array>({ start: controller => void open.push(controller) })
-      return (await app.request(route, { method: 'POST', headers: { host: NAME }, body, duplex: 'half' } as RequestInit)).status
+      return (await app.request(route, { method: 'POST', headers: { host: NAME, ...(n % 2 && { 'x-real-ip': networkOf(n) }) }, body, duplex: 'half' } as RequestInit)).status
     })
-    for (const headers of [{}, { 'x-real-ip': '198.51.100.1' }] as Array<Record<string, string>>) assert.equal((await ask(`POST ${route}`, { headers })).status, 429, `${route} ${JSON.stringify(headers)}`)
-    assert.equal(heard.length, 0)
+    await settled()
+    for (const headers of [{}, { 'x-real-ip': '198.51.100.1' }] as Array<Record<string, string>>) assert.equal((await ask(`POST ${route}`, { headers })).status, 200, `${route} ${JSON.stringify(headers)}`)
+    assert.equal(heard.length, 2)
     for (const controller of open) controller.close()
-    assert.deepEqual([...new Set(await Promise.all(answers))], [200], route)
-    assert.equal((await ask(`POST ${route}`, { headers: { 'x-real-ip': '198.51.100.1' } })).status, 200, `${route} afterwards`)
+    assert.deepEqual((await Promise.all(answers)).toSorted(), [...Array<number>(all - 1).fill(200), given], route)
   }
 })
 
@@ -345,7 +345,7 @@ test('uploads broken off are counted in the line of the minute and give their pl
   const before = platform.logs.length
   for (let round = 0; round < 3; round++) {
     const uploads = Array.from({ length: 32 }, () => upload('/oauth/token', '198.51.100.1'))
-    await waitFor('every place to be taken', async () => (await taken(1))[0] === 429)
+    await waitFor('every place to be taken', async () => (await taken(1))[0] === 503)
     for (const one of uploads) one.destroy()
     await waitFor('every place to be free', async () => (await taken(32)).every(status => status === 200))
   }

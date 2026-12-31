@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Context } from 'hono'
 import { newId, parseId, type Env, type Platform } from '../../platform/index.ts'
-import { bodyOf, refused, serve, type Answer } from './answer.ts'
+import { bodyOf, refused, type Answer } from './answer.ts'
 import type { Documents } from './cimd.ts'
 import { appOf, returnsTo, type App, type CanBeSeen } from './metadata.ts'
 import type { Lane } from './parts.ts'
@@ -15,9 +15,9 @@ const ALL_MINUTE = 60
 const ALL_DAY = 1000
 
 export type Apps = {
+  isKnown(clientId: string): Promise<boolean>
   known(clientId: string, redirectUri: string): Promise<{ agent: string } | 'unknown_app' | 'unknown_address' | 'busy'>
   register(app: App, caller: string | undefined): Promise<{ id: string; at: Date } | null>
-  isKnown(clientId: string): Promise<boolean>
   sweep(): Promise<void>
 }
 
@@ -32,10 +32,10 @@ export function createApps({ db, clock }: Pick<Platform, 'db' | 'clock'>, docume
   }
 
   return {
-    async known(clientId, redirectUri) {
-      const app = await (clientId.startsWith('https:') ? documents.read(clientId) : registered(clientId))
     isKnown: async clientId => clientId.startsWith('https:') || (await registered(clientId)) !== null,
 
+    async known(clientId, redirectUri) {
+      const app = await (clientId.startsWith('https:') ? documents.read(clientId) : registered(clientId))
       if (!app) return 'unknown_app'
       if (app === 'busy') return 'busy'
       return returnsTo(app, redirectUri) ? { agent: app.name ?? new URL(redirectUri).host } : 'unknown_address'
@@ -80,7 +80,7 @@ function appFrom(text: string | null, canBeSeen: CanBeSeen): ReturnType<typeof a
   }
 }
 
-export const clients: Lane = (app, { address, apps, identity }) => {
+export const clients: Lane = (app, { address, apps, identity, serve }) => {
   if (!address) return
   app.post('/oauth/register', serve(asked, async ({ text, caller }): Promise<Answer> => {
     const wanted = appFrom(text, identity.canBeSeen)

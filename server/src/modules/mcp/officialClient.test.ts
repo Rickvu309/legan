@@ -4,6 +4,7 @@ import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthCli
 import { ADDRESS, ALL, CALLBACK, doorway, overHttp } from './testing/doorway.ts'
 
 const HOUR = 60 * 60_000
+const UNKNOWN = 'app_00000000000000000000000000'
 
 class Signing implements OAuthClientProvider {
   tokensNow: StoredOAuthTokens | undefined
@@ -20,7 +21,10 @@ class Signing implements OAuthClientProvider {
     this.tokensNow = tokens
     this.saved++
   }
-  invalidateCredentials = () => { this.tokensNow = undefined }
+  invalidateCredentials = (what: string) => {
+    if (what === 'client') this.#client = undefined
+    else this.tokensNow = undefined
+  }
   redirectToAuthorization = (address: URL) => { this.went = address }
   saveCodeVerifier = (verifier: string) => { this.#verifier = verifier }
   codeVerifier = () => this.#verifier
@@ -29,7 +33,13 @@ class Signing implements OAuthClientProvider {
 for (const [version, mode] of [['2025-11-25', 'legacy'], ['2026-07-28', { pin: '2026-07-28' }]] as const) {
   test(`the official client signs in by itself, lists the tools and calls status with ${version}, renews its token, and is asked to sign in again after a disconnect`, { timeout: 60_000 }, async t => {
     const d = await doorway(t)
-    const fetch = await overHttp(t, d.app)
+    const send = await overHttp(t, d.app)
+    const from = { 'x-real-ip': '198.51.100.7' }
+    const fetch = (input: string | URL | Request, init?: RequestInit) => {
+      const sent = new Request(input, init)
+      sent.headers.set('x-real-ip', from['x-real-ip'])
+      return send(sent)
+    }
     const who = await d.person('Kestrel')
     const signing = new Signing()
     const clients: Client[] = []
@@ -44,6 +54,7 @@ for (const [version, mode] of [['2025-11-25', 'legacy'], ['2026-07-28', { pin: '
     const first = await opened()
     await assert.rejects(first.ready, UnauthorizedError)
     assert.ok(signing.went)
+    assert.equal(signing.went.searchParams.get('scope'), 'legan:act')
     const { page, to } = await d.allow(signing.went, who, ALL)
     assert.equal(page['app'], 'Official client')
     await first.transport.finishAuth(to.searchParams)
@@ -61,6 +72,11 @@ for (const [version, mode] of [['2025-11-25', 'legacy'], ['2026-07-28', { pin: '
     const { access_token: old } = signing.tokensNow ?? {}
     d.clock.advance(HOUR + 1000)
     assert.equal((await fetch(ADDRESS, { headers: { authorization: `Bearer ${old}` } })).status, 401)
+    signing.went = undefined
+    for (let n = 0; n < 300; n++) await d.outside('/oauth/token', { method: 'POST', headers: from })
+    await assert.rejects(client.callTool({ name: 'status', arguments: {} }), (error: Error) => !(error instanceof UnauthorizedError))
+    assert.deepEqual([signing.went, signing.tokensNow?.access_token], [undefined, old], 'a renewal that has to wait sends nobody to a new sign-in')
+    d.clock.advance(60_000)
     assert.ok(!(await client.callTool({ name: 'status', arguments: {} })).isError)
     assert.equal(signing.saved, 2)
     assert.notEqual(signing.tokensNow?.access_token, old)
@@ -72,5 +88,13 @@ for (const [version, mode] of [['2025-11-25', 'legacy'], ['2026-07-28', { pin: '
     await assert.rejects(client.callTool({ name: 'status', arguments: {} }), UnauthorizedError)
     assert.ok(signing.went, 'it starts a new sign-in')
     await transport.close()
+
+    signing.saveClientInformation({ client_id: UNKNOWN })
+    signing.went = undefined
+    signing.tokensNow = { access_token: 'gone', refresh_token: 'gone', token_type: 'Bearer' }
+    await assert.rejects((await opened()).ready, UnauthorizedError)
+    const next = signing.clientInformation()?.client_id
+    assert.ok(next && next !== UNKNOWN, 'an app that is not registered registers again')
+    assert.equal((signing.went as URL | undefined)?.searchParams.get('client_id'), next)
   })
 }
