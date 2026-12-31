@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import type { WorkSpec, WorkUnfinished } from '../../../../shared/index.ts'
+import type { WorkCodeStart, WorkSpec, WorkUnfinished } from '../../../../shared/index.ts'
 import { HttpError } from '../../platform/index.ts'
+import { lacksUnfinished } from './codeStart.ts'
 
 export const KEPT_MS = 7 * 24 * 60 * 60_000
 
@@ -15,7 +16,7 @@ export const unfinishedBody = z.object({
 }).refine(({ commit, why }) => !commit || !why, 'Send the commit, or why there is none.')
 
 export type Told = Omit<z.output<typeof unfinishedBody>, 'leaseToken'>
-type Row = { state: string; stop_requested_at: Date | null; lease_hash: string | null; lease_expires_at: Date | null; ended_at: Date | null; work: WorkSpec | null; unfinished: WorkUnfinished | null }
+type Row = { state: string; stop_requested_at: Date | null; lease_hash: string | null; lease_expires_at: Date | null; ended_at: Date | null; work: WorkSpec | null; code_start: WorkCodeStart | null; unfinished: WorkUnfinished | null }
 
 const refused = (text: string) => new HttpError(409, 'unfinished_refused', text)
 
@@ -25,6 +26,7 @@ export function keptCodeOf(row: Row, told: Told, now: Date): WorkUnfinished | nu
   if (row.work?.action !== 'build') throw refused('This work has no unfinished code.')
   if (mayGoOn(row)) throw new HttpError(409, 'run_going_on', 'This build has not ended in Legan yet.')
   if (row.state === 'done') throw refused('This build finished, so it has no unfinished code.')
+  if (lacksUnfinished(row)) throw refused('This build ended because the code of an earlier one was missing.')
   const until = new Date((row.ended_at ?? row.lease_expires_at ?? now).getTime() + KEPT_MS)
   if (until <= now) throw refused('This build ended more than seven days ago.')
   const { commit, files, left, finished, why } = told

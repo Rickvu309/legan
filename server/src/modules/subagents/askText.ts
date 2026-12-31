@@ -50,10 +50,10 @@ export const closedText = (name: string): string => `${name} has answered, but i
 export const stoppedText = (name: string): string => `The question to ${name} was stopped before it had an answer.`
 export const failedText = (name: string, error: string | null): string => `${name} couldn’t answer: ${error?.trim() || 'something went wrong.'} Don’t ask it the same again. You can read it with read_chat.`
 
-export function answeredText(name: string, text: string, marked: (text: string) => string, { outside, note }: { outside: boolean; note: string }): string {
+export function answeredText(name: string, text: string, marked: (text: string) => string, { outside, note, asksInCall }: { outside: boolean; note: string; asksInCall: number }): string {
   const words = text.trim()
   if (!words) return `${name} gave an empty answer. You can read it with read_chat.`
-  const part = cut(words, ANSWER_CHARS)
+  const part = cut(words, Math.floor(ANSWER_CHARS / asksInCall))
   return [
     `${name} answered. ${[note, MATERIAL].filter(Boolean).join(' ')}`,
     outside ? marked(part) : part,

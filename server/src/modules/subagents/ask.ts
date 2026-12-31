@@ -48,7 +48,7 @@ const WHY: Record<WhyNot, () => Error> = {
 
 export type Asking = {
   allowed(tx: Tx, held: Holding): Promise<{ main: Asker; requestRun: RunId; first: { run: RunId; chats: ReadonlySet<string> } }>
-  ask(held: Holding, asked: string, question: string, signal: AbortSignal): Promise<string>
+  ask(held: Holding, asked: string, question: string, signal: AbortSignal, asksInCall?: number): Promise<string>
   again(chat: Chat): Promise<void>
   stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
   removed(accountId: AccountId, session: string): Promise<void>
@@ -145,7 +145,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     })
   }
 
-  async function answered({ workspace: accountId, person, session: main, runId, outside, web }: Holding, row: AskRow): Promise<string | null> {
+  async function answered({ workspace: accountId, person, session: main, runId, outside, web }: Holding, row: AskRow, asksInCall: number): Promise<string | null> {
     const name = search.nameOf(row.asked)
     return db.tx(async tx => {
       await store.hold(tx, accountId, main)
@@ -163,7 +163,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       if (isClosed) return closedText(name)
       const rows = (await store.asks(tx, accountId, main)).filter(({ talk }) => talk === row.talk)
       const notes = notesOn(rows, await asks.read(tx, accountId, rows.map(({ run }) => run)))
-      return answeredText(name, end.text ?? '', search.marked, { outside: end.outside, note: notes.get(row.run) ?? '' })
+      return answeredText(name, end.text ?? '', search.marked, { outside: end.outside, note: notes.get(row.run) ?? '', asksInCall })
     })
   }
 
@@ -188,7 +188,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   return {
     allowed,
 
-    async ask(held, asked, question, signal) {
+    async ask(held, asked, question, signal, asksInCall = 1) {
       const { workspace: accountId, session: main, runId } = held
       const name = search.nameOf(asked)
       if (question.length > chats.messageLimit) throw no(`The question is longer than ${chats.messageLimit.toLocaleString('en-US')} characters. Shorten it.`)
@@ -203,7 +203,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
           if (signal.aborted) return waitsText(name)
           await retry({ accountId, main }, row, (await asks.read(db, accountId, [row.run])).get(row.run))
           if (!until.aborted && (await rowAt(accountId, main, key))?.run !== row.run) continue
-          return await answered(held, (await rowAt(accountId, main, key)) ?? row) ?? waitsText(name)
+          return await answered(held, (await rowAt(accountId, main, key)) ?? row, asksInCall) ?? waitsText(name)
         }
       } catch (error) {
         if (error instanceof NotStarted) throw no(error.answer.text)
