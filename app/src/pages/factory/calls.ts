@@ -77,6 +77,8 @@ export const createCalls = (request: Request) => ({
   undoSuggestions: async (input: { requestId: string; decision: string }): Promise<void> => { await request('POST', '/factory/suggestions/undo', { json: kept(input) }) },
   decideGuidance: async (id: string, decision: 'keep' | 'dismiss', input: WithRequestId) => (await request<{ note: GuidanceNote }>('POST', `/factory/guidance/${at(id)}/${decision}`, { json: kept(input) })).note,
   startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, answer?: string, anyway?: true, from?: 'unfinished' | 'default_branch' }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${at(id)}/attempts`, { json: kept(input) })).attempt,
+  moveAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, withoutCode?: true }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/move`, { json: kept(input) })).attempt,
+  moveFresh: async (id: string, input: WithRequestId) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/move/fresh`, { json: kept(input) })).attempt,
   press: async (input: WithRequestId & PressAsk) => (await request<{ press: Pressed }>('POST', '/factory/presses', { json: kept(input) })).press,
   stopAll: (project: string, input: WithRequestId) => request<StoppedAll>('POST', `/factory/projects/${at(project)}/stop-all`, { json: kept(input) }),
   leaveLine: async (id: string, input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/leave-line`, { json: kept(input) })).workOrder,

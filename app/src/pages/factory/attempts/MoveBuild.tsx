@@ -1,0 +1,99 @@
+import { useMemo, useState } from 'react'
+import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
+import { Button, Callout, Dialog, toast } from '../../../design-system/index.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
+import { useStore } from '../../../lib/store.ts'
+import { factoryApi } from '../api.ts'
+import { refusalOf } from '../kit/refusal.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
+import { BuildWith, TargetNote } from '../target/BuildWith.tsx'
+import { sentPick } from '../target/clicks.ts'
+import { otherPlace } from '../target/target.ts'
+import { useTarget, useTargetFacts } from '../target/useTarget.ts'
+import { isOnTheMove } from './move.ts'
+import { cancelBuildMove } from './runApi.ts'
+import { useSend } from './useSend.ts'
+
+const MOVES: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 'lost'])
+
+type Build = { order: WorkOrder; attempt: WorkAttempt }
+
+export function MoveBuild({ order, attempt }: Build) {
+  const [open, setOpen] = useState(false)
+  const many = useStore(s => (s.computers?.length ?? 0) > 1)
+  const isMine = useStore(s => {
+    const session = s.agentSessions.find(({ id }) => id === attempt.session)
+    return !session || isOwnChat(session, s)
+  })
+  if (!many || !isMine || !MOVES.has(attempt.state) || isOnTheMove(attempt)) return null
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Move to another computer</Button>
+      {open && <MoveDialog order={order} attempt={attempt} close={() => setOpen(false)} />}
+    </>
+  )
+}
+
+const isApart = ({ target: { machine, accountMachine } }: WorkAttempt): boolean => accountMachine !== machine
+
+function whatHappens(attempt: WorkAttempt, to: string): string {
+  const { state, n, target: { machineName: from } } = attempt
+  if (state === 'queued') return `Nothing has started yet, so attempt ${n + 1} starts on ${to} at once.`
+  if (isApart(attempt)) return `Legan stops this build. Then attempt ${n + 1} starts on ${to}, most likely from the beginning.`
+  if (state === 'lost') return `${from} is out of reach. Attempt ${n + 1} starts on ${to} when ${from} is back and has handed over the unfinished code. What attempt ${n} reports after that isn’t used.`
+  return `Legan stops this build on ${from} and saves what the agent has written. Then attempt ${n + 1} goes on from it on ${to}.`
+}
+
+function MoveDialog({ order, attempt, close }: Build & { close: () => void }) {
+  const { machine: from, machineName: old } = attempt.target
+  const facts = useTargetFacts(order.repository, attempt.session)
+  const [chosen, setChosen] = useState<WorkOrder['target']>(null)
+  const first = useMemo(() => otherPlace(facts, order.repository, attempt.target), [facts, order.repository, attempt.target])
+  const target = useTarget({ ...order, id: `move:${order.id}`, target: chosen ?? first }, true, setChosen)
+  const { choice: { machine, account, model }, state, ready } = target
+  const { busy, send } = useSend(attempt.moving?.state)
+  const [error, setError] = useState('')
+  const to = state.computer?.computer.name ?? 'the other computer'
+  const loses = attempt.state !== 'queued' && isApart(attempt)
+  const same = machine === from && account === attempt.target.account && model === attempt.target.model
+  const reason = same ? `This build is already on ${old}. Choose another computer, account or model.` : ready ? null : state.blocked?.says ?? 'Legan is checking that computer.'
+  const move = () => {
+    if (!machine || !account) return
+    setError('')
+    const source = state.account?.account.source
+    send(`move:${attempt.id}:${machine}:${account}:${model ?? ''}`, async requestId => {
+      await factoryApi().moveAttempt(attempt.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(loses && { withoutCode: true }) })
+      close()
+    }, problem => setError(refusalOf(problem)))
+  }
+  return (
+    <Dialog title="Move to another computer" width={530} onClose={close} className="fac-at-move"
+      footer={<><Button kind="ghost" onClick={close}>Not now</Button><ReasonButton kind="primary" loading={busy} reason={reason} onClick={move}>{loses ? `Move to ${to} without the files` : `Move to ${to}`}</ReasonButton></>}>
+      <div className="dialog-body">
+        <BuildWith target={target} />
+        {!same && <TargetNote target={target} />}
+        <p>{whatHappens(attempt, to)}</p>
+        {loses && <Callout size="sm" tone="pending" icon="alert" title="What the agent has written can be lost"><p>It works on {attempt.target.accountMachineName}, and its files come back to {old} only when it finishes. To keep them, wait until the build is done.</p></Callout>}
+        {attempt.state !== 'queued' && !loses && (
+          <dl>
+            <dt>Goes along</dt>
+            <dd>Every file the build changed or added, your answers, and the work order as it is now.</dd>
+            <dt>Stays on {old}</dt>
+            <dd>What the agent remembers and its steps. Files that Git ignores, such as node_modules: the install command makes them again. Files whose names can hold a secret, such as an .env that the build made.</dd>
+          </dl>
+        )}
+        <p>Checks on {to} use the variables that are set there.{attempt.state !== 'queued' && ' If the agent already sent or posted something, that stays done.'}</p>
+        {error && <p className="fac-at-problem" role="alert">{error}</p>}
+      </div>
+    </Dialog>
+  )
+}
+
+export function MoveActs({ attempt }: { attempt: WorkAttempt }) {
+  const { moving } = attempt
+  const { busy, send } = useSend(moving?.state)
+  const failed = (error: unknown) => void toast(refusalOf(error), { tone: 'error' })
+  if (moving?.state === 'stopping') return <Button loading={busy} onClick={() => send(`move-cancel:${attempt.run}`, () => cancelBuildMove(attempt.run), failed)}>Cancel the move</Button>
+  if (moving?.state !== 'starting') return null
+  return <Button loading={busy} onClick={() => send(`move-fresh:${attempt.id}`, requestId => factoryApi().moveFresh(attempt.id, { requestId }), failed)}>{`Start fresh on ${moving.computer}`}</Button>
+}
