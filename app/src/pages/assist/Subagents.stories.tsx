@@ -99,6 +99,32 @@ export const Waiting: Story = {
   },
 }
 
+export const StopByKeyboard: Story = {
+  ...open([main(), FLIGHTS, VISA], { goesOn: 'when_done' }),
+  name: 'Stop works by keyboard, and the keyboard goes on from the reply box',
+  play: async ({ canvasElement }) => {
+    const c = await block(canvasElement)
+    const { stop } = subagentCalls
+    subagentCalls.stop = async id => {
+      update(s => ({ agentSessions: s.agentSessions.map(one => one.id === id ? { ...one, runs: one.runs.map(run => ({ ...run, state: 'stopped' as const })), activities: [...one.activities, { id: 'stop', runId: one.runs[0]!.id, at: at(9), type: 'response' as const, signal: 'stop' as const, body: 'Stopped.' }] } : one) }))
+      return { stopped: 1 }
+    }
+    try {
+      const all = await c.findByRole('button', { name: 'Stop all sub-agents' })
+      all.focus()
+      for (const next of [c.getByRole('link', { name: 'Find flights that arrive before noon' }), c.getByRole('button', { name: 'Stop “Find flights that arrive before noon”' })]) {
+        await userEvent.tab()
+        await expect(next).toHaveFocus()
+      }
+      await userEvent.keyboard('{Enter}')
+      await waitFor(() => expect(c.queryByRole('button', { name: 'Stop “Find flights that arrive before noon”' })).toBeNull())
+      await waitFor(() => expect(within(canvasElement).getByRole('textbox', { name: 'Reply' })).toHaveFocus())
+    } finally {
+      subagentCalls.stop = stop
+    }
+  },
+}
+
 export const WaitingDark: Story = { ...open([main(), HOTELS, FLIGHTS, VISA], { goesOn: 'when_done', ready: 1 }), name: 'A chat waits for its sub-agents, dark', globals: { theme: 'dark' } }
 
 export const WaitingPhone: Story = {

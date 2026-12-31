@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import type { AgentSession, SubagentWaiting } from '../../../../shared/index.ts'
 import { Button, WorkSessionMark } from '../../design-system/index.ts'
 import { hrefTo } from '../../lib/router.ts'
@@ -6,6 +6,7 @@ import { isOwnChat } from '../../lib/rights/rights.ts'
 import { useStore } from '../../lib/store.ts'
 import { AGENT_NAME, SESSION_MARK, STATE_LABEL, isLive, latestRun, sessionState } from '../../lib/agent/agentSession.ts'
 import { runFacts, waitingOf } from '../../lib/waiting/waiting.ts'
+import { useKeepFocus } from './keepFocus.ts'
 import { modelRan } from './runModel.ts'
 import { goesOnLine, mayStop, stateWords, stillWorks, stopsAlso, subagentsOf, usedLine, waitsFor, waitsLabel } from './subagents.ts'
 import { stopSubagents, useSubagentsRead } from './subagentsRead.ts'
@@ -13,14 +14,15 @@ import { runMachineNames, computerList, withConfirmation } from './waiting.ts'
 import { sessionName } from './workList.ts'
 import './subagents.css'
 
-function useStopping(isStopping: boolean, stop: () => Promise<boolean>) {
-  const [isAsked, setAsked] = useState(false)
-  const busy = isAsked || isStopping
+function StopButton({ label, name, of, isStopping = false, stop }: { label: string; name: string; of: string | number | undefined; isStopping?: boolean; stop: () => Promise<boolean> }) {
+  const [asked, setAsked] = useState<typeof of>()
+  const place = useRef<HTMLSpanElement>(null)
+  useKeepFocus(place)
   const press = () => {
-    setAsked(true)
-    void stop().then(done => { if (!done) setAsked(false) })
+    setAsked(of)
+    void stop().then(done => { if (!done) setAsked(undefined) })
   }
-  return { disabledReason: busy ? `${STATE_LABEL.stopping}…` : undefined, onClick: press }
+  return <span ref={place}><Button size="sm" aria-label={name} disabledReason={isStopping || (of !== undefined && asked === of) ? `${STATE_LABEL.stopping}…` : undefined} onClick={press}>{label}</Button></span>
 }
 
 function Row({ session: stored, read, canStop }: { session: AgentSession; read: SubagentWaiting | undefined; canStop: boolean }) {
@@ -35,7 +37,6 @@ function Row({ session: stored, read, canStop }: { session: AgentSession; read: 
   const state = sessionState(session)
   const name = sessionName(session, issue)
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
-  const stop = useStopping(run?.state === 'stopping', () => stopSubagents(session.id, 'stop'))
   const status = waiting ? 'waiting' : isLive(run) && state !== 'stopping' ? 'running' : SESSION_MARK[state]
   return (
     <li className="ses-sub">
@@ -44,7 +45,7 @@ function Row({ session: stored, read, canStop }: { session: AgentSession; read: 
         <a className="ses-sub-name" href={hrefTo('/work/' + session.id)}>{name}</a>
         <span className="ses-sub-facts">{[agent, computer, stateWords(session, waiting, read)].map((fact, i) => fact && <Fragment key={i}><span>{fact}</span> </Fragment>)}</span>
       </span>
-      {canStop && isStoppable && <Button key={run?.id} size="sm" aria-label={`Stop “${name}”`} {...stop}>Stop</Button>}
+      {canStop && isStoppable && <StopButton label="Stop" name={`Stop “${name}”`} of={run?.id} isStopping={run?.state === 'stopping'} stop={() => stopSubagents(session.id, 'stop')} />}
     </li>
   )
 }
@@ -59,7 +60,6 @@ export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' |
   const isWorking = isLive(latestRun(session))
   const going = useStore(s => stopsAlso(subagents, s))
   const isGoing = subagents.some(one => stillWorks(one))
-  const stop = useStopping(false, () => stopSubagents(session.id, 'stopAll'))
   if (!subagents.length) return null
   const order = new Map(read?.subagents.map((one, i) => [one.session, { one, i }]))
   const rows = subagents.toSorted((a, b) => (order.get(a.id)?.i ?? Infinity) - (order.get(b.id)?.i ?? Infinity) || 0)
@@ -72,7 +72,7 @@ export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' |
     <section className="ses-subs" aria-label="Sub-agents">
       <div className="ses-subs-head">
         <h2 className="ses-label">Sub-agents</h2>
-        {canStop && !isWorking && going > 1 && <Button key={going} size="sm" {...stop} aria-label="Stop all sub-agents">Stop all</Button>}
+        {canStop && !isWorking && going > 1 && <StopButton label="Stop all" name="Stop all sub-agents" of={going} stop={() => stopSubagents(session.id, 'stopAll')} />}
       </div>
       <ul className="ses-subs-list">{rows.map(one => <Row key={one.id} session={one} read={order.get(one.id)?.one} canStop={canStop} />)}</ul>
       {line && <p className="ses-note">{line.lead && <strong>{line.lead}</strong>}{line.lead && line.text && ' '}{line.text}</p>}
