@@ -106,22 +106,37 @@ const isBlocked = (place: Place, order: WorkOrder): boolean => (order.blockedBy 
   return !!other && !other.archivedAt && other.stage !== 'canceled' && !pullOf(place, other)
 })
 
-const lostCommit = ({ deliveries }: Place, { latestDelivery }: WorkOrder): boolean => {
-  const pull = latestDelivery ? deliveries.get(latestDelivery)?.pullRequest : null
-  return !!pull?.lost && pull.state !== 'merged'
+type PullAsk = 'lost' | 'conflicts' | 'checks' | 'changes'
+
+const PULL_STEP: Record<PullAsk, string> = {
+  lost: 'Check the accepted commit',
+  conflicts: 'Resolve the conflicts',
+  checks: 'See the failed checks',
+  changes: 'See the requested changes',
+}
+
+function pullAsk(pull: WorkDelivery['pullRequest'] | undefined): PullAsk | null {
+  if (!pull || pull.state === 'merged') return null
+  if (pull.lost) return 'lost'
+  if (pull.state !== 'open') return null
+  if (pull.merge === 'conflicts') return 'conflicts'
+  if (pull.checks?.state === 'failed') return 'checks'
+  if (pull.review === 'changes_requested') return 'changes'
+  return null
 }
 
 function orderRow(place: Place, order: WorkOrder): Row[] {
   const { stage, latestAttempt, latestDelivery } = order
   const attempt = lastAttempt(place, order)
-  const row = (reason: Row['reason'], step: string, since = changedAt(order)): Row[] => [{
-    id: [order.id, stage, latestAttempt, DELIVERY.has(stage) && latestDelivery].filter(Boolean).join(':'), reason, title: order.title, key: order.key, path: recordPath('workOrder', order.key), step, since,
+  const row = (reason: Row['reason'], step: string, since = changedAt(order), fact?: string): Row[] => [{
+    id: [order.id, stage, latestAttempt, DELIVERY.has(stage) && latestDelivery, fact].filter(Boolean).join(':'), reason, title: order.title, key: order.key, path: recordPath('workOrder', order.key), step, since,
     session: attempt?.session ?? null,
     run: (DELIVERY.has(stage) && latestDelivery ? place.deliveries.get(latestDelivery)?.run : attempt?.run) || null,
   }]
   if (BUILDING.has(stage)) return row('working', buildingStep(stage, attempt, attempt && place.lastRun.get(attempt.session)), attempt?.startedAt)
   if (stage === 'ready') return isBlocked(place, order) ? [] : row('waiting', 'Build it')
-  if (stage === 'delivered' && lostCommit(place, order)) return row('waiting', 'Check the accepted commit')
+  const ask = stage === 'delivered' ? pullAsk(latestDelivery ? place.deliveries.get(latestDelivery)?.pullRequest : undefined) : null
+  if (ask) return row('waiting', PULL_STEP[ask], changedAt(order), ask === 'lost' ? undefined : ask)
   if ((stage === 'accepted' || stage === 'delivery_failed') && order.repository && !order.repository.startsWith('github.com/')) return row('waiting', 'See the branch')
   const step = STEPS[stage]
   if (!step) return []
