@@ -590,8 +590,8 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    platform.outbox.on<MoveAsked>(MOVE_TOPIC, ({ payload }) => store.startMoved(payload, ({ accountId, runId, pick, person, begun, started }) =>
-      rerun(accountId, runId, { requestId: `move:${runId}`, pick, startedBy: person, moved: { begun, also: (tx, next) => started(tx, next.id) } })))
+    platform.outbox.on<MoveAsked>(MOVE_TOPIC, ({ payload }) => store.startMoved(payload, ({ accountId, runId, begun, started, ...asked }) =>
+      rerun(accountId, runId, { requestId: `move:${runId}`, pick: asked.pick, startedBy: asked.person, moved: { begun, also: (tx, next) => started(tx, next.id) } })))
 
     const session = async (accountId: AccountId, sessionId: string, options: { tx?: Tx } = {}): Promise<SessionView | null> => {
       const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId, options)

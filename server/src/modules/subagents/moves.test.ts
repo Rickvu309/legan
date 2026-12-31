@@ -7,6 +7,7 @@ import type { Bench, Computer } from './testing/bench.ts'
 import { sourceOf } from './testing/bench.ts'
 import { settle, sideBySide, type Other } from './testing/sideBySide.ts'
 import { family } from './testing/turns.ts'
+import { turnsIn } from '../runs/testing/turns.ts'
 
 const laptops = new WeakMap<Bench, Promise<Computer>>()
 const laptopOf = (s: Bench) => {
@@ -172,7 +173,7 @@ test('a second move to a third computer is refused while the first is on its way
 
 test('a server that ends after any step of a move leaves one work, and the next server finishes it', async t => {
   await sideBySide(t, ['before the stop', 'before the start', 'inside the start', 'after the start'], async (s, other, want) => {
-    const { main, move, stops, live, turns, takes, laptop, finish } = await scene(s, other, 0)
+    const { main, session, move, stops, live, turns, takes, laptop, finish } = await scene(s, other, 0)
     await move(s)
     if (want === 'before the stop') assert.equal((await move(other)).status, 200)
     await stops()
@@ -182,7 +183,7 @@ test('a server that ends after any step of a move leaves one work, and the next 
       let broke = false
       db.tx = async <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(async held => {
         const answer = await work(held)
-        if (!broke && (await held.query("select 1 from runs_runs where request_id = $1", [`move:${main.id}`])).rows.length) {
+        if (!broke && (await turnsIn(held, s.me, session)).length > 1) {
           broke = true
           throw new Error('The server ended.')
         }
@@ -222,5 +223,26 @@ test('a sub-agent that moves gives its answer to the main chat once', async t =>
     assert.deepEqual([all.length, count(all[0]!.prompt, 'Answer from there.')], [1, 1])
     await finish()
     return 'moved'
+  })
+})
+
+test('an answer that the old work read by itself comes again with the next work, which has no memory of it', async t => {
+  await sideBySide(t, ['read before'], async (s, other) => {
+    const { main, specs, subs, move, stops, takes, laptop, wakes, ends, finish } = await scene(s, other, 1)
+    await s.done(specs[0]!, { text: 'Answer zero.' })
+    await settle(s, other)
+    const { path, token } = main.tools!
+    const read = await s.call(path, token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_chat', arguments: { chat: s.runs.search.nameOf(subs[0]!.session) } } })
+    assert.match(await read.text(), /Answer zero\./)
+    assert.equal((await move(other)).status, 200)
+    await stops()
+    await settle(s, other)
+    const [next] = await takes(laptop)
+    assert.equal(count(next!.prompt, 'Answer zero.'), 1)
+    await ends(laptop, next!, 'I gave it out.')
+    await settle(s, other)
+    assert.deepEqual(await wakes(), [])
+    await finish()
+    return 'read before'
   })
 })

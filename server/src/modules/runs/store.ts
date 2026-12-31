@@ -17,7 +17,7 @@ import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.
 import { hubRefusal } from './hubUse.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
-import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, MOVE_TOPIC, samePlace, saysBegun, shownMove, stopsMove, type MoveAsked, type Moving, type StartMoved } from './moves.ts'
+import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, MOVE_TOPIC, samePlace, saysBegun, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved } from './moves.ts'
 import { countedCode, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
@@ -724,7 +724,7 @@ function recordData(row: RunRow): Stored<AgentRun> {
     requestId: v.requestId,
     issue: v.issueId,
     document: v.documentId,
-    state: v.state,
+    state: shownState(v),
     agent: v.agent,
     model: v.model,
     requestedModel: v.requestedModel,
@@ -772,7 +772,7 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
   return {
     id: v.id,
     ...(v.requestId && { requestId: v.requestId }),
-    state: v.state,
+    state: shownState(v),
     startedAt: v.createdAt,
     agent: v.agent,
     ...(v.claimedAt && { claimedAt: v.claimedAt }),
@@ -3436,7 +3436,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     })
   }
 
-  const startMoved = createMoved<RunRow>({ inTx: work => db.tx(work), hold: heldRow, settle, show: (tx, row) => show(tx, row, true) })
+  const startMoved = createMoved<RunRow>({ inTx: job => db.tx(job), hold: heldRow, settle, show: (tx, row) => show(tx, row, true) })
 
   async function stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null> {
     return db.tx(async tx => {

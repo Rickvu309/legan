@@ -48,9 +48,14 @@ export const shownMove = (moving: Moving | null) =>
 export const samePlace = (a: SourcePick, b: SourcePick): boolean =>
   (['source', 'agent', 'machine', 'model'] as const).every(name => (a[name] ?? null) === (b[name] ?? null))
 
+export const shownState = (row: { state: RunState; moving: { state: Moving['state'] } | null }): RunState => row.moving?.state === 'starting' ? 'stopping' : row.state
 export const stateIn = (row: string): string => `case when ${isMovingIn(`${row}.moving`)} then 'stopping' else ${row}.state end`
 
-const closed = ({ wrote: _, ...moving }: Moving, state: Moving['state'], more: Partial<Moving> = {}): Moving => ({ ...moving, state, ...more })
+function closed(moving: Moving, state: Moving['state'], more: Partial<Moving> = {}): Moving {
+  const left = { ...moving, state, ...more }
+  delete left.wrote
+  return left
+}
 
 const refused = (code: string, text: string) => new HttpError(409, code, text)
 
