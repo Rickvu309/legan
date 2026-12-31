@@ -88,9 +88,11 @@ const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' |
 
 const starting = (name: string): string => (name === 'another person' ? 'Another person' : name)
 
-export function saysLine({ ahead }: { ahead: number }, computer: string | null): Said {
-  if (computer === null) return { cause: 'computer_full', text: 'Legan answers your earlier message first.' }
-  return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
+const ANY_COMPUTER = 'a free place on one of your computers'
+
+export function saysLine({ ahead, any }: { ahead: number; any?: true }, computer: string | null): Said {
+  if (computer === null && !any) return { cause: 'computer_full', text: 'Legan answers your earlier message first.' }
+  return { cause: 'computer_full', text: `Waiting for ${any ? ANY_COMPUTER : `“${computer}”`}. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })

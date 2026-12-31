@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lineUp, type Job } from './line.ts'
+import { lineUp, loadOf, type Job } from './line.ts'
 
 const job = (id: string, more: Partial<Job> = {}): Job => ({ id, machine: 'laptop', lender: null, counts: true, turn: null, ...more })
 const two = () => 2
-const shown = (queued: Job[], started: Job[] = [], limit: (machine: string) => number = two) => [...lineUp(queued, started, limit)].map(([id, { machine, ahead }]) => `${id} ${machine} ${ahead}`)
+const shown = (queued: Job[], started: Job[] = [], limit: (machine: string) => number = two) => [...lineUp(queued, started, limit).waits].map(([id, { machine, ahead }]) => `${id} ${machine} ${ahead}`)
 
 test('with a limit of 2, five jobs give two that start and three in line, oldest first', () => {
   const five = ['a', 'b', 'c', 'd', 'e'].map(id => job(id))
@@ -32,4 +32,23 @@ test('a turn of the conversation takes no place and starts on a full computer, a
 
 test('a job that is placed nowhere takes no place in a line', () => {
   assert.deepEqual(shown([job('a', { machine: null }), job('b'), job('c'), job('d')]), ['d laptop 0'])
+})
+
+const any = (id: string, first: string | null = null, all: readonly string[] = ['laptop', 'desk']): Job => job(id, { anyOf: { first, all } })
+const sizes = (at: string) => ({ laptop: 1, desk: 2, studio: 4 })[at] ?? 0
+const goesTo = (queued: Job[], started: Job[] = [], limit: (machine: string) => number = two) => Object.fromEntries(lineUp(queued, started, limit).goes)
+
+test('a job that any computer may take goes to the first while that has room, and then to the one with the most room', () => {
+  const all = ['laptop', 'desk', 'studio']
+  assert.deepEqual(goesTo(['a', 'b', 'c', 'd', 'e'].map(id => any(id, 'laptop', all)), [], sizes), { a: 'laptop', b: 'studio', c: 'studio', d: 'desk', e: 'studio' })
+  assert.deepEqual(goesTo([any('a', null, all)], [], sizes), { a: 'studio' })
+  assert.deepEqual(goesTo([job('a'), any('b', 'laptop')], [], () => 1), { b: 'desk' })
+})
+
+test('a job that any computer may take waits only when all are full, and counts the jobs that wait for one of them', () => {
+  const full = [job('x'), job('y', { machine: 'desk' })]
+  assert.deepEqual(shown([job('a'), any('b'), job('c', { machine: 'desk' }), any('d')], full, () => 1), ['a laptop 0', 'b null 1', 'c desk 1', 'd null 3'])
+  assert.deepEqual(goesTo([any('b')], full, () => 1), {})
+  const load = loadOf([any('b'), any('c')], [job('x')], () => 1)
+  assert.deepEqual([load('laptop'), load('desk')], [{ taken: 1, waiting: 0 }, { taken: 1, waiting: 0 }])
 })

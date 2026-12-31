@@ -482,6 +482,7 @@ export const runs: Module<RunsHandle> = {
         agent: input.agent ?? null,
         model: input.model ?? null,
         ...(input.mark && { mark: input.mark }),
+        ...(input.spread && { spread: true }),
         whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],

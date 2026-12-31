@@ -26,7 +26,7 @@ import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { choicesOf, fullPlans, unaskedAgents, type Choices } from './choices.ts'
-import { lineUp, loadOf, type InLine, type Job } from './line.ts'
+import { lineUp, loadOf, type AnyOf, type InLine, type Job, type Line } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
@@ -166,6 +166,7 @@ export type StartInput = {
   agent?: Agent
   model?: string | null
   mark?: Mark
+  spread?: boolean
   whenHeld?: Program | null
   machineId?: MachineId | null
   sources?: string[]
@@ -518,19 +519,27 @@ const TAKES_NO_PLACE: ReadonlySet<WorkKind> = new Set(['delivery', 'thread'])
 const homeOf = (work: WorkSpec | null, { places }: Known): string | null =>
   (hasAgent(work) && places.find(place => place.own.split('/')[0] === work.account)?.machine) || null
 
-const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_id' | 'started_by' | 'ask'>, machine: string | null, known: Known): Job => {
+type At = { machine: string | null; anyOf?: AnyOf }
+const NOWHERE: At = { machine: null }
+
+const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_id' | 'started_by' | 'ask'>, { machine, anyOf }: At, known: Known): Job => {
   const kind = kindOf(row)
-  return { id: row.id, machine, lender: homeOf(row.work, known), counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? row.started_by : null, ...(row.ask && { extra: true }) }
+  return { id: row.id, machine, lender: homeOf(row.work, known), counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? row.started_by : null, ...(row.ask && { extra: true }), ...(anyOf && { anyOf }) }
 }
 
-function placedAt(row: Placed, known: Known): string | null {
-  if (waitsForAgent(row.agent, kindOf(row)) || (row.work && !mayBegin(row, known))) return null
+function placedAt(row: Placed, known: Known): At {
+  if (waitsForAgent(row.agent, kindOf(row)) || (row.work && !mayBegin(row, known))) return NOWHERE
   if (row.bound) {
     const look = placeAgain(kindOf(row), { ...row, bound: row.bound }, row.started_by, known, { modes: needsModes(row), outside: needsClaude(row), reason: row.source_reason, model: row.model })
-    return look.waits || known.held(look.machine, row.work) ? null : look.machine
+    return look.waits || known.held(look.machine, row.work) ? NOWHERE : { machine: look.machine, ...(look.anyOf && { anyOf: look.anyOf }) }
   }
   const ready = known.computers.find(c => c.id === row.machine_id)?.state === 'ready' && (!row.work || known.builders.has(String(row.machine_id))) && !known.held(row.machine_id, row.work)
-  return ready ? row.machine_id : null
+  return ready ? { machine: row.machine_id } : NOWHERE
+}
+
+function settleAt(row: Pick<RunRow, 'bound' | 'computer_reason'>, machine: string, chosen: string | null): void {
+  const { spread: _spread, set: _set, ...bound } = row.bound!
+  Object.assign(row, { bound: { ...bound, prefer: machine }, ...(machine !== chosen && { computer_reason: 'same_source' }) })
 }
 
 const turnOf = (line: InLine | undefined, { computers }: Known): Waiting | null =>
@@ -1311,6 +1320,7 @@ export type QueueInput = {
   kind: WorkKind
   pick: SourcePick | null
   mark?: Mark
+  spread?: boolean
   byHand?: boolean
   agent: Agent | null
   model: string | null
@@ -1867,13 +1877,14 @@ async function jobsNow(q: Queryable, accountId: AccountId, known: Known, unread:
     [accountId, listed],
   )
   const waits = (row: Placed) => row.state === 'queued' && !listed.includes(row.id)
-  const started = rows.filter(row => !waits(row)).map(row => ({ ...jobOf(row, row.claimed_by, known), ...(row.state === 'lost' && { lender: null, turn: null }) }))
-  const queued = rows.filter(row => waits(row) && !waitedFor?.has(row.session_id)).map(row => jobOf(row, isHeld(row) ? null : placedAt(row, known), known))
+  const started = rows.filter(row => !waits(row)).map(row => ({ ...jobOf(row, { machine: row.claimed_by }, known), ...(row.state === 'lost' && { lender: null, turn: null }) }))
+  const queued = rows.filter(row => waits(row) && !waitedFor?.has(row.session_id)).map(row => jobOf(row, isHeld(row) ? NOWHERE : placedAt(row, known), known))
   const jobs = next ? [...queued, next] : queued
   return [[...jobs.filter(job => !unread.has(job.id)), ...jobs.filter(job => unread.has(job.id))], started, machine => known.limits.get(machine) ?? 1]
 }
 
-const inLine = async (...ask: Parameters<typeof jobsNow>): Promise<Map<string, InLine>> => lineUp(...await jobsNow(...ask))
+const wholeLine = async (...ask: Parameters<typeof jobsNow>): Promise<Line> => lineUp(...await jobsNow(...ask))
+const inLine = async (...ask: Parameters<typeof jobsNow>): Promise<Line['waits']> => (await wholeLine(...ask)).waits
 
 const choiceFor = (accountId: AccountId, { pick, repository }: BuildAsk, latest: Parameters<typeof earlierOf>[0] | null | undefined, known: Known, free: boolean): SourceAnswer =>
   answerFor({ kind: 'build', pick, repository, starter: accountId, modes: false, outside: false, earlier: latest ? earlierOf(latest) : null, free }, known)
@@ -3210,7 +3221,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const known = platform.config.router || namesItsOwn({ ...input, kind }, settings.settings, latest) ? await chooserFacts(tx, accountId, computers, settings) : null
       const picked = input.pick ?? (!known && input.agent ? { agent: input.agent } : null)
       await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, starter: input.startedBy, pick: picked, earlier: known || factory ? latest && earlierOf(latest) : null }, settings.settings, known?.places))
-      const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && (input.byHand || !(await wasPlacedFor(tx, accountId, input.sessionId, repository))) ? repository : null, pick: input.pick, ...(input.mark && { mark: input.mark }), earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }), free: await isFree(tx, accountId, latest?.session_id, known) }, known)
+      const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && (input.byHand || !(await wasPlacedFor(tx, accountId, input.sessionId, repository))) ? repository : null, pick: input.pick, ...(input.mark && { mark: input.mark }), ...(input.spread && { spread: true }), earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }), free: await isFree(tx, accountId, latest?.session_id, known) }, known)
       if (input.byHand && chosen?.agent && refusesOutside({ work: null, mode: reach.mode, agent: chosen.agent }, holdsIn(accountId))) throw notHeld(holdsIn(accountId))
       const own = factory ? { ...defaultAgent(settings.settings, latest && can(latest.agent, 'factoryChat') ? latest.agent : agentFor(kind, settings.settings)), model: null } : defaultAgent(settings.settings)
       if (!chosen && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()
@@ -3234,7 +3245,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const { asking, prompt, freshPrompt, snapshot } = await prompts(tx, resume)
       const now = clock.now()
       const target = targetOf(computers, chosen ? chosen.bound?.only as MachineId | null : input.machineId)
-      const next: Job = { id, machine: chosen?.machine ?? null, lender: null, counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? input.startedBy : null }
+      const next: Job = { id, machine: chosen?.machine ?? null, lender: null, counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? input.startedBy : null, ...(chosen?.anyOf && { anyOf: chosen.anyOf }) }
       const waiting = chosen ? chosen.waiting ?? (platform.config.router ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null) : waitingWithHubs(computers.filter(c => mayUse(c, input.startedBy)), signIns, await machines.hubs.places(tx, accountId, computers), { agent, work: null, mode: reach.mode }, target.machineId, target.moved, triesWindows(accountId), kind, holdsIn(accountId))
       const inserted = await one(
         tx,
@@ -3354,7 +3365,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
     const model = chosen ? chosen.model : input.model
     const id = newId('run', clock.now().getTime())
-    const next = platform.config.router && known ? jobOf({ id, kind, work: input.work, factory: null, document_id: null, started_by: input.startedBy, ask: null }, input.machineId, known) : null
+    const next = platform.config.router && known ? jobOf({ id, kind, work: input.work, factory: null, document_id: null, started_by: input.startedBy, ask: null }, { machine: input.machineId ?? null }, known) : null
     const byOrder = chosen?.bound?.brought ? orderIn(chosen.bound).order ?? { skipped: [] } : undefined
     const bound = hub && chosen?.bound ? { ...chosen.bound, only: input.machineId } : null
     const [source, label, reason, because, , picked] = choiceColumns(chosen, { without: before?.picked_account ?? null })
@@ -4032,7 +4043,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         const placed = rows.filter(row => {
           if (waitsForAgent(row.agent, kindOf(row)) || others.has(row.id) || (row.work && !builds) || waits.has(row.id) || closed.has(row.id)) return false
           const look = looks.get(row.id)
-          if (look) return !look.waits && look.machine === poll.machineId
+          if (look) return !look.waits && (look.machine === poll.machineId || !!look.anyOf?.all.includes(poll.machineId))
           return !row.bound && (!!row.work || signedIn.includes(row.agent) || !!through(row))
         })
         return { rows, known, looks, refused, closed, placed }
@@ -4194,11 +4205,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           const pending = preparations.get(id)
           return pending?.paused && pending.retryAt > now.getTime() ? pending.retryAt : null
         }
-        const line = limited && await inLine(tx, poll.accountId, limited, unreadSince, { isHeld: row => isHeldBy(holds, row) || paused(row.id) !== null || hubAgainAt(row) !== null || closed.has(row.id), listed: poll.running, waitedFor: busyHere })
+        const line = limited && await wholeLine(tx, poll.accountId, limited, unreadSince, { isHeld: row => isHeldBy(holds, row) || paused(row.id) !== null || hubAgainAt(row) !== null || closed.has(row.id), listed: poll.running, waitedFor: busyHere })
+        const goesHere = ({ id }: { id: RunId }) => {
+          const look = looks.get(id)
+          return !look?.anyOf || (line ? line.goes.get(id) : look.machine) === poll.machineId
+        }
         const here = free.filter(row => {
           const retryAt = paused(row.id) ?? hubAgainAt(row)
           if (retryAt !== null) left.retryAt = Math.min(left.retryAt, retryAt)
-          return retryAt === null && !line?.has(row.id) && !busyHere.has(row.session_id)
+          return retryAt === null && !line?.waits.has(row.id) && goesHere(row) && !busyHere.has(row.session_id)
         }).slice(0, CLAIM_BATCH)
         const queued = await tx.query<WaitingRow>(`select ${COLUMNS}, given, kinds, quote from runs_runs where id = any($1) and state = 'queued' order by turn is null, n for update skip locked`, [here.map(row => row.id)])
         lookAgain ||= queued.rows.length < here.length
@@ -4220,6 +4235,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           const look = looks.get(row.id)
           const place = look || row.work || signedIn.includes(row.agent) ? null : through(row)
           if (look && !row.work) Object.assign(row, { source: look.source, source_label: look.label, computer_reason: row.read && row.computer_reason === 'has_repository' && look.machine === row.bound?.prefer ? row.computer_reason : look.because, ...(look.model !== undefined && { model: look.model, bound: look.bound }), picked_account: look.picked, ...look.ended, ...(look.ended && { machine_id: null }), ...((look.ended || look.hubBecause) && { bound: { ...look.bound, source: look.source, ...(look.hubBecause && { hubBecause: look.hubBecause }) } }) })
+          if (row.bound?.spread) settleAt(row, poll.machineId, look?.machine ?? null)
           if (place) Object.assign(row, { source: place.source, source_label: place.label, bound: { agent: row.agent, source: place.source, only: row.machine_id, prefer: poll.machineId, repository: null, lent: false, hubBecause: hubBecause(row.machine_id) } satisfies Bound })
           if (!await mayBeginNow(row, known)) {
             lookAgain = true
