@@ -11,6 +11,7 @@ dependencies:
   - app/src/lib/accounts
   - app/src/lib/firstPick
   - app/src/lib/files
+  - app/src/lib/hiddenCharacters
   - app/src/lib/hubs
   - app/src/lib/importText
   - app/src/lib/keptField
