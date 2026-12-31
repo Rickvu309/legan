@@ -51,14 +51,15 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   const isWaitedFor = async (tx: Tx, accountId: AccountId, order: string): Promise<boolean> =>
     (await records.list(accountId, 'workOrders', { tx, fields: ['blockedBy'] })).some(one => one.data?.blockedBy?.includes(order))
 
-  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }) => {
-    const now = clock.now()
-    await plan(tx, accountId, now, pull, now < pull.soon_until && await isWaitedFor(tx, accountId, pull.order_id), change)
-  }
-
   const deliveryOf = async (tx: Tx, accountId: AccountId, id: string): Promise<WorkDelivery | null> => {
     const found = await records.get(accountId, 'workDeliveries', id, { tx })
     return found?.data && !found.deleted ? { ...found.data, id: found.id } : null
+  }
+
+  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }) => {
+    const now = clock.now()
+    const soon = now < pull.soon_until && (await isWaitedFor(tx, accountId, pull.order_id) || (await deliveryOf(tx, accountId, pull.delivery))?.pullRequest?.checks?.state === 'waiting')
+    await plan(tx, accountId, now, pull, soon, change)
   }
 
   const ask = (accountId: AccountId, { order_id: id, machine }: Pull, computers: ReadonlyMap<string, Computer>) => db.tx(async tx => {
