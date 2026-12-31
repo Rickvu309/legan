@@ -297,6 +297,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             <ReadChats ids={run?.chats} />
+            {mine && run?.toolsOff && <p className="ses-rerun">{run.toolsOff}</p>}
             {whyOpen && <RunWhy run={run} />}
             {run && <GoesOn run={run.id} />}
             {read && <p className="ses-rerun">{read}</p>}

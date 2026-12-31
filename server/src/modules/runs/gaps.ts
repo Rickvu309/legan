@@ -1,5 +1,5 @@
 import type { AgentId } from '../../../../shared/index.ts'
-import { nameOf } from '../../platform/agents/agentList.ts'
+import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { updateStep } from './fold.ts'
 import { either, type Gap } from '../../platform/holders/holders.ts'
@@ -23,3 +23,36 @@ export function saysToolsGap(gap: ToolsGap, agent: AgentId, computer: string, co
 }
 
 export const OUTSIDE_AND_WEB = { reason: 'outside_and_web', text: 'Agents in this chat can’t start sub-agents or read your other chats, because it holds text from someone else and can use the web.' } as const
+
+const LACKS = {
+  slides: ['use its slide tools'],
+  factory: ['look up or suggest changes to the project’s records'],
+  subagents: ['start sub-agents', 'read your other chats'],
+} as const satisfies Record<string, readonly string[]>
+export type Lacks = keyof typeof LACKS
+
+export const lacksText = (lacks: readonly Lacks[]): string => `Legan couldn’t ${either(lacks.flatMap(one => LACKS[one]))} in this turn.`
+
+type At = { agent: AgentId; name: string; computer: string; command: boolean }
+const NO_TOOLS: Readonly<Record<string, (at: At) => string>> = {
+  windows: ({ agent, computer }) => saysToolsGap({ needs: 'system', has: 'Windows', systems: listed(agent)?.toolsFrom?.systems.filter(system => system !== 'Windows') ?? [] }, agent, computer),
+  not_understood: ({ name, computer, command }) => `Legan on ${computer} is too old for the way ${name} gets its tools. ${howItUpdates('idle_then_retry', command)}`,
+  no_answer: ({ name, computer }) => `${name} on ${computer} couldn’t reach Legan’s tools when the work began. Send your message again to try once more.`,
+  own_safe_mode: ({ name, computer }) => `${name} is in safe mode on ${computer}, and then it takes no tools. Turn safe mode off there and start Legan again.`,
+  servers_unknown: ({ agent, name, computer }) => {
+    const file = listed(agent)?.toolServersIn
+    return file ? `Legan couldn’t read ${file} in this project. Correct or remove that file, then try again.` : `Legan couldn’t read which tool servers ${name} has on ${computer}. Check the settings of ${name} there, then try again.`
+  },
+  server_name: ({ agent, name, computer }) => {
+    const file = listed(agent)?.toolServersIn
+    const prefix = listed(agent)?.toolPrefix ?? 'legan__'
+    return `${file ? 'This project' : `${name} on ${computer}`} already has a tool server named “${prefix.replace(/^mcp__|__$/g, '')}”${file ? ` in ${file}` : ''}, and Legan needs that name. Rename it there, then try again.`
+  },
+}
+
+export const hasSentence = (reason: string): boolean => Object.hasOwn(NO_TOOLS, reason)
+
+export function saysNoTools(reason: string, agent: AgentId, computer: string, command = false): string {
+  const name = nameOf(agent)
+  return hasSentence(reason) ? NO_TOOLS[reason]!({ agent, name, computer, command }) : `${name} on ${computer} worked without Legan’s tools. Try again, or choose another computer or agent.`
+}

@@ -156,6 +156,7 @@ export type SessionRun = {
   startedIn?: string
   read?: RunRead
   chats?: string[]
+  toolsOff?: string
   tokens?: unknown
 }
 
