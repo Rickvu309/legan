@@ -178,9 +178,9 @@ function PullFacts({ pullRequest }: { pullRequest: PullRequest }) {
           <span>{fact.text}</span>
           {fact.names && fact.names.length > 0 && (
             <span className="dlv-names">
-              {fact.names.map(one => one.url?.startsWith('https://')
-                ? <a key={one.url} href={one.url} target="_blank" rel="noreferrer">{one.name}</a>
-                : <span key={one.name}>{one.name}</span>)}
+              {fact.names.map((one, i) => one.url?.startsWith('https://')
+                ? <a key={i} href={one.url} target="_blank" rel="noreferrer">{one.name}</a>
+                : <span key={i}>{one.name}</span>)}
             </span>
           )}
         </li>

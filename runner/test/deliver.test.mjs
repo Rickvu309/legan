@@ -463,6 +463,11 @@ test('an open pull request reports its draft, merge, review and checks, and a fa
   assert.equal(hidden.merge, 'clean')
   assert.equal(hidden.review, 'approved')
   assert.deepEqual(hidden.checks, { state: 'unreadable' })
+  const undecided = { isDraft: false, mergeable: 'UNKNOWN', reviewDecision: null, statusCheckRollup: null }
+  put([asGraph(undecided), asGraph({ ...undecided, mergeable: 'CONFLICTING' })])
+  assert.equal((await read()).merge, 'conflicts', 'GitHub works out conflicts only once it is asked')
+  put([asGraph(undecided), 'not-json'])
+  assert.equal((await read()).merge, 'unknown')
   put('not-json')
   const bare = await read()
   assert.equal(bare.state, 'open')

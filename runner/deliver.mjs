@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
+import { setTimeout as wait } from 'node:timers/promises'
 import { firstPart } from './cut.mjs'
 import { builtHere, isBuildBranch } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
@@ -18,6 +19,7 @@ const FACTS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner
 const NAME_MAX = 200
 const URL_MAX = 500
 const MOST_FAILING = 10
+const MERGE_AGAIN_MS = 3000
 const CHECK_FAILED = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'CANCELLED', 'ACTION_REQUIRED'])
 const CHECK_WAITING = new Set(['PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'STALE'])
 const STATUS_FAILED = new Set(['FAILURE', 'ERROR'])
@@ -318,10 +320,15 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   async function withFacts(pullRequest) {
     if (pullRequest.state !== 'open') return pullRequest
     const [owner, repoName] = name.split('/')
-    try {
+    const read = async () => {
       const result = await askingGh(commands, ['api', 'graphql', '-f', `query=${FACTS}`, '-f', `owner=${owner}`, '-f', `name=${repoName}`, '-F', `number=${pullRequest.number}`], { signal, timeoutMs, log, secrets })
-      const extra = factsOf(result.stdout, secrets)
-      return extra ? { ...pullRequest, ...extra } : pullRequest
+      return factsOf(result.stdout, secrets)
+    }
+    try {
+      const first = await read()
+      if (first?.merge !== 'unknown') return { ...pullRequest, ...first }
+      await wait(MERGE_AGAIN_MS, null, { signal }).catch(() => {})
+      return { ...pullRequest, ...(await read() ?? first) }
     } catch (error) {
       if (error instanceof Stopped) throw error
       return pullRequest

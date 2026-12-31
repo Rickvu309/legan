@@ -56,9 +56,9 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     return found?.data && !found.deleted ? { ...found.data, id: found.id } : null
   }
 
-  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }) => {
+  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }, checksMayCome = false) => {
     const now = clock.now()
-    const soon = now < pull.soon_until && (await isWaitedFor(tx, accountId, pull.order_id) || (await deliveryOf(tx, accountId, pull.delivery))?.pullRequest?.checks?.state === 'waiting')
+    const soon = now < pull.soon_until && (checksMayCome || await isWaitedFor(tx, accountId, pull.order_id) || (await deliveryOf(tx, accountId, pull.delivery))?.pullRequest?.checks?.state === 'waiting')
     await plan(tx, accountId, now, pull, soon, change)
   }
 
@@ -160,7 +160,7 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   return {
     async delivered(tx, accountId, order, delivery, machine) {
       if (!isOpen(order, delivery)) await finish(tx, accountId, order.id)
-      else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 })
+      else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 }, delivery.pullRequest?.checks?.state === 'none')
     },
 
     async lastSeen(tx, accountId, { id, order, pullRequest }) {

@@ -533,6 +533,14 @@ test('waiting checks are read every 5 minutes during the first day, and any othe
   assert.equal(await t.minutesLeft(), 30)
 })
 
+test('a pull request that opens before GitHub lists its checks is read again after 5 minutes, once', async () => {
+  const t = await pulls({ delivered: false })
+  await t.deliverAs('d1', { seenAt: t.clock.now().toISOString(), checks: { state: 'none' } })
+  assert.equal(await t.minutesLeft(), 5)
+  await t.answer((await t.after(5))[0], { checks: { state: 'none' } })
+  assert.equal(await t.minutesLeft(), 30)
+})
+
 test('a good pull request state is kept, a bad field is dropped, and the same answer writes nothing', async () => {
   const t = await counted()
   const before = await t.writes()

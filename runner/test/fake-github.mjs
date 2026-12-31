@@ -55,7 +55,9 @@ else if (args[0] === 'api' && verb === 'graphql') {
     const cut = raw.indexOf('=')
     if (cut > 0) fields[raw.slice(0, cut)] = raw.slice(cut + 1)
   }
-  const answer = state.graphql && state.graphql[fields.number]
+  const kept = state.graphql && state.graphql[fields.number]
+  const answer = Array.isArray(kept) ? kept.shift() : kept
+  if (Array.isArray(kept)) save()
   if (answer === 'hang') { setInterval(() => {}, 1000); return }
   if (!answer) return
   process.stdout.write((typeof answer === 'string' ? answer : JSON.stringify(answer)) + '\\n')
