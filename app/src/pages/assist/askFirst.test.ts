@@ -45,6 +45,8 @@ test('each kind has its own words', () => {
   assert.equal(wantsLine(wish('a')), 'Codex wants to ask')
   assert.equal(wantsLine(wish('a', { kind: 'work', agent: 'claude' })), 'Claude Code wants to give work to')
   assert.equal(wantsLine(wish('a', { kind: 'read' })), 'Codex wants to read')
+  assert.match(alsoLine(wish('a')), /read that chat and write to it again/)
+  assert.match(alsoLine(wish('a', { kind: 'work' })), /read that chat, write to it and give it more work/)
   assert.match(alsoLine(wish('a', { text: null })), /can’t be sent/)
   assert.match(alsoLine(wish('a', { kind: 'read', text: '' })), /^Allow lets it read/)
 })

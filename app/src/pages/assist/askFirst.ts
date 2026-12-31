@@ -26,8 +26,8 @@ export const wantsLine = ({ agent, kind }: Pick<SubagentsWish, 'agent' | 'kind'>
 
 const ALSO: Record<SubagentsWishKind, string> = {
   read: 'Allow lets it read that chat until this request is done.',
-  ask: 'Send also lets it write to that chat again until this request is done.',
-  work: 'Send also lets it write to that chat and give it more work until this request is done.',
+  ask: 'Send also lets it read that chat and write to it again until this request is done.',
+  work: 'Send also lets it read that chat, write to it and give it more work until this request is done.',
 }
 
 export const alsoLine = ({ kind, text }: Pick<SubagentsWish, 'kind' | 'text'>): string =>
