@@ -95,20 +95,38 @@ test('a number too large to count on from is passed over', async t => {
 test('one mail that two servers work on at the same time becomes one issue', async t => {
   const c = await bench(t, 'email')
   await c.post('Summarise the lease')
-  const { everyId } = c.s.records
+  const { nextIssueId } = c.s.records
   let other: Promise<boolean> | undefined
-  c.s.records.everyId = async (...args) => {
-    const ids = await everyId(...args)
+  c.s.records.nextIssueId = async (...args) => {
+    const id = await nextIssueId(...args)
     if (!other) {
       other = c.s.platform.db.query("update channels_inbound set claimed_until = null where status = 'accepted'").then(() => c.s.handle.processNext())
       await Promise.race([other, untilWaiting(c.s.platform, 1).catch(() => {})])
     }
-    return ids
+    return id
   }
   await c.said()
   assert.notEqual(await other, undefined)
   assert.deepEqual(await c.issues(), [['ISS-1', 'Summarise the lease']])
   assert.equal((await c.computer.claim()).length, 1)
+})
+
+test('a message that comes while another issue is being made waits, and gets the number after it at once', async t => {
+  const c = await bench(t, 'email')
+  await c.post('Summarise the lease')
+  let said: Promise<unknown> | undefined
+  const { records, platform } = c.s
+  const other = await platform.db.tx(async tx => {
+    const id = await records.nextIssueId(tx, c.accountId, null)
+    said = c.said()
+    await untilWaiting(c.s.platform, 1)
+    const [made] = await records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'other', op: 'put', collection: 'issues', id, data: { title: 'Other', description: 'Other', team: null } }], { tx })
+    assert.equal(made?.status, 'applied')
+    return id
+  })
+  await said
+  assert.deepEqual([other, await c.issues()], ['ISS-1', [['ISS-1', 'Other'], ['ISS-2', 'Summarise the lease']]])
+  assert.deepEqual(platform.logs.filter(line => line['event'] === 'channels.item_id_taken'), [])
 })
 
 const FILE = { document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'lease.txt', file_size: 12 } }
