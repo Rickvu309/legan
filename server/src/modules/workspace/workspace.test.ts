@@ -1118,6 +1118,18 @@ test('what was made under a used number belongs to the issue that had the number
   assert.deepEqual((await ws.closedRefs(a, ['SHUT-1', 'GONE-1', 'NONE-1', 'old', 'new'].map(id => ({ id, at: now() })))).map(({ id, gone, again }) => [id, gone, again]), [['SHUT-1', false, false], ['GONE-1', true, false], ['old', false, false]])
 })
 
+test('a number that was used three times belongs to the last issue, and what is older than that one is closed', async () => {
+  const a = account()
+  const refs = []
+  for (const [n, importedPrivate] of [true, true, false].entries()) {
+    const steps = [...(n ? [del('issues', 'USED-1')] : []), put('issues', 'USED-1', { title: `Issue ${n}`, importedPrivate })]
+    assert.deepEqual(statuses(await ws.mutate(a, 'browser', steps)), steps.map(() => 'applied'))
+    refs.push({ id: 'USED-1', at: platform.clock.now() })
+    platform.clock.advance(1000)
+  }
+  assert.deepEqual((await ws.closedRefs(a, refs)).map(({ at, again }) => [at, again]), refs.slice(0, 2).map(({ at }) => [at, true]))
+})
+
 test('a document follows the documents it was made from, and an issue that holds it when it names no place itself', async () => {
   const [a, other] = [account(), account()]
   await ws.mutate(other, 'browser', [put('issues', 'HOLDS-9', { title: 'Theirs', importedPrivate: true, document: 'held' })])
