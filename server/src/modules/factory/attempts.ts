@@ -14,7 +14,6 @@ import { errorOf, forPage, refuseAtOnce } from './attemptWords.ts'
 import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { recordId, requestId } from './content.ts'
 import { chatOf } from './askedBy.ts'
-import { given } from './actions/refusal.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { publicTitle } from './githubText.ts'
@@ -256,7 +255,7 @@ export function createAttempts({ requireAccount, requireReader, platform, record
     },
     routes(app) {
       app.post('/factory/work-orders/:id/attempts', takesUpTo(MAX_ANSWER_REQUEST), async c => {
-        const { attempt } = given(await builds.start(await requireReader(c), idIn(c), await c.req.json()))
+        const { attempt } = await builds.start(await requireReader(c), idIn(c), await c.req.json())
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
       app.get('/factory/attempts/:id', async c => {

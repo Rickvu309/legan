@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { HttpError, newId, ToolRefused, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentSignature, LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
-import { given } from './actions/refusal.ts'
 import type { ActAs, AgentBuilder, Builder } from './actor.ts'
 import { chatOf } from './askedBy.ts'
 import { TRY_AGAIN, oneBuild, type BuildSession, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
@@ -375,16 +374,16 @@ export function createLine(factory: WithActions & { connections: Connections }):
 
   return {
     routes(app) {
-      app.post('/factory/presses', async c => c.json({ press: given(await builds.startMany(await requireReader(c), await c.req.json())).press }))
+      app.post('/factory/presses', async c => c.json({ press: (await builds.startMany(await requireReader(c), await c.req.json())).press }))
 
       app.post('/factory/projects/:id/stop-all', async c => {
-        const { stopped, removed } = given(await builds.stopAll(await requireReader(c), idIn(c), await c.req.json()))
+        const { stopped, removed } = await builds.stopAll(await requireReader(c), idIn(c), await c.req.json())
         return c.json({ stopped, removed })
       })
 
-      app.post('/factory/holds/:id/go-on', async c => c.json({ hold: given(await builds.goOn(await requireReader(c), idIn(c), await c.req.json())).hold }))
+      app.post('/factory/holds/:id/go-on', async c => c.json({ hold: (await builds.goOn(await requireReader(c), idIn(c), await c.req.json())).hold }))
 
-      app.post('/factory/work-orders/:id/leave-line', async c => c.json({ workOrder: given(await builds.leaveLine(await requireReader(c), idIn(c), await c.req.json())).workOrder }))
+      app.post('/factory/work-orders/:id/leave-line', async c => c.json({ workOrder: (await builds.leaveLine(await requireReader(c), idIn(c), await c.req.json())).workOrder }))
     },
   }
 }
