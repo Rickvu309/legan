@@ -40,10 +40,10 @@ test('a connection of one project finds and reads only the runs of that project,
   assert.equal(readsOf(await near.use('read', { ids: [inside] }))[0]?.['status'], 'done')
 })
 
-test('the setting “Your other chats” closes runs to a connected agent too, and tells nothing about which exist', async t => {
+for (const otherChats of ['named', 'ask']) test(`“Your other chats” set to “${otherChats}” closes runs to a connected agent too, and tells nothing about which exist`, async t => {
   const { ask, put, place, full } = await setup(t)
   const run = await ask('ses-one', 'A-1', 'Picnic by the river', 'Bring a blanket.')
-  await put(place, [['settings', 'computer', { otherChats: 'named' }]])
+  await put(place, [['settings', 'computer', { otherChats }]])
   const [one, none] = [await full.use('read', { ids: [run] }), await full.use('read', { ids: [NOWHERE] })]
   assert.equal(JSON.stringify(one).replaceAll(run, ''), JSON.stringify(none).replaceAll(NOWHERE, ''))
   assert.match(one.content[0].text, /keeps their other chats closed/)
