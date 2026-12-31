@@ -85,7 +85,8 @@
       "{workspaceRoot}/site/src/kept.js",
       "{workspaceRoot}/site/worker/index.js",
       "{workspaceRoot}/site/worker/addresses.js",
-      "{workspaceRoot}/docs-site/content/**/*"
+      "{workspaceRoot}/docs-site/content/**/*",
+      "{workspaceRoot}/server/src/modules/runs/lineEnds.json"
     ]
   },
   "targetDefaults": {
