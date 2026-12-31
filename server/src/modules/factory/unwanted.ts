@@ -1,4 +1,4 @@
-import { HttpError, newId, parseId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, parseId, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { WorkAttempt, WorkOrder } from '../../../../shared/index.ts'
 import type { Actor } from './actor.ts'
 import type { Factory } from './context.ts'
@@ -28,16 +28,11 @@ const stopRuns = async ({ runs }: Stops, accountId: AccountId, ids: readonly str
 type Built = Pick<WorkAttempt, 'order' | 'n'>
 
 export async function stopBuilds<One extends Built>({ runs }: Pick<Factory, 'runs'>, tx: Tx, accountId: AccountId, attempts: readonly One[]): Promise<One[]> {
-  const now = async () => {
-    const found = []
-    for (const attempt of attempts) {
-      const run = await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n })
-      if (run) found.push({ attempt, run: run.id })
-    }
-    return found
+  const held: { attempt: One; run: RunId }[] = []
+  for (const attempt of attempts) {
+    const run = await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n })
+    if (run) held.push({ attempt, run: run.id })
   }
-  await runs.stopTogether(tx, accountId, (await now()).map(one => one.run), () => false)
-  const held = await now()
   const stopped = new Set((await runs.stopTogether(tx, accountId, held.map(one => one.run), () => true)).map(one => one.asked))
   return held.flatMap(one => (stopped.has(one.run) ? [one.attempt] : []))
 }
