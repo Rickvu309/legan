@@ -115,7 +115,13 @@ When your request needs it, an agent can find another chat of yours, read it, as
 | **Ask me first** | It sees only the titles and times of your other chats. Legan asks you before it reads one, writes to it or gives it work. |
 | **Only chats I name** | It gets only the chats that you name with `@` in your message. |
 
-An agent can always use the sub-agents it started, which are chats of their own for a part of your request. What it reads goes to the company of its AI.
+An agent can always use the [sub-agents](/product/sub-agents) it started, which are chats of their own for a part of your request. What it reads goes to the company of its AI.
+
+- **Find and read** also works while sub-agents are off. Asking a chat and giving it work needs them on.
+- **Ask** gets its answer from a copy of the chat. The chat itself doesn't change.
+- **Give work** starts the next turn of that chat.
+
+An agent can write to up to five chats in one step. If a chat runs on an account that can cost money for each use, an agent writes to it only when you name that chat with `@`, when its own chat runs on the same account, or when you chose that account for sub-agents in **Router**.
 
 With **Ask me first**, the chat shows **Needs input** when an agent wants to use another chat. Open it to see which chat it is and the whole message, then select **Send** or **Don't send**. To let an agent only read, select **Allow** or **Don't allow**.
 
