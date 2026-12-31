@@ -9,7 +9,8 @@ import { createLater, LATER_TOPIC, type Later } from './later.ts'
 import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
 import { notesOn } from './askText.ts'
 import { hears, QUESTION_RULES, WORK_RULES } from './questions.ts'
-import { requestOf, SESSION, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
+import { originOf } from './request.ts'
+import { SESSION, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
 import { leaveOut, tell, toldOf, type Brought, type ToldRow } from './told.ts'
 import { wishSays } from './consentText.ts'
@@ -247,9 +248,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     if (!base || !last) return
     const times = (await runs.chats.withdrawnAfter(db, accountId, main, base.runId)).times + Number(seen.decision.withdraw)
     const { person } = seen
-    const requestRun = requestOf({ runId: last.runId, requestId: last.requestId })
-    const request = await runs.chats.asker(db, accountId, requestRun)
-    const isOwn = request?.sessionId === main && request.person === person
+    const { run: requestRun, last: request, isWhole } = await originOf(db, runs.chats, accountId, last.runId)
+    const isOwn = isWhole && request?.sessionId === main && request.person === person
     const { hears: words } = await readable(seen, seen.decision.ready.map(({ run }) => run), { accountId, person, documentId: base.documentId })
     const ready = seen.decision.ready.map(({ run, what }) => {
       const { text, files } = seen.at.get(run)!
