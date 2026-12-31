@@ -113,8 +113,8 @@ export function keep({ file, args, cwd, env, helped = false, receipts = null, st
     return report ?? { code: null, signal: 'SIGKILL', ms: null, left: await endLeft(record, 0) }
   })])
   let limit = null
-  const stop = () => {
-    tell({ stop: true })
+  const stop = ({ hard = false } = {}) => {
+    tell({ stop: true, ...(hard && { hard }) })
     limit ??= setTimeout(() => WINDOWS ? killTree(child.pid) : child.kill('SIGKILL'), graceMs + endingMs)
   }
   void ended.finally(() => { limit ??= 0; clearTimeout(limit) })
@@ -128,7 +128,11 @@ function onWindows(command, args, { cwd, env }) {
   const { child, identity } = launched
   child.stdin.on('error', () => {})
   const closed = new Promise(ok => child.once('error', error => ok({ code: null, error: error.message })).once('close', code => ok({ code })))
-  return { child, identity, closed, stop: () => { if (child.exitCode === null && child.signalCode === null) void killTree(child.pid) } }
+  return { child, identity, closed, stop: ({ hard = false } = {}) => {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    if (hard) child.kill()
+    void killTree(child.pid)
+  } }
 }
 
 export function startKept(command, args, options) {
