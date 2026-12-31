@@ -12,6 +12,10 @@ const DOCS = 'https://docs.legan.app'
 const LOOK_EVERY_MS = 1000
 const READS = { answerMs: 30_000, databaseMs: 30_250, late: LATE.read }
 const WRITES = { answerMs: 11_000, databaseMs: 8000, late: LATE.write }
+const FULL = {
+  call: 'Too many calls are running at once, so this one was not started. Try again in 5 seconds.',
+  wait: 'Four waits of this connection, or twelve of this person, are running already, so this one was not started. Start it again when one of them has answered.',
+}
 const RESTARTING = 'Legan is restarting. Call again in a minute.'
 const HANDSHAKE_VERSIONS = ['2025-11-25', '2025-06-18']
 
@@ -81,11 +85,13 @@ export const door: Lane = (app, { platform, grants, calls }) => {
   async function use(grant: Grant, name: string, given: unknown, gone: AbortSignal): Promise<Sent> {
     const seconds = limit(grant)
     if (seconds) return refusal(`Too many calls. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`)
-    const isWrite = calls.list(grant).some(tool => tool.name === name && tool.writes)
-    const place = await enter(grant, isWrite, AbortSignal.any([gone, shutdown]))
-    if (!place) return refusal(shutdown.aborted ? RESTARTING : 'Too many calls are running at once, so this one was not started. Try again in 5 seconds.')
+    const tool = calls.list(grant).find(one => one.name === name)
+    const isWrite = !!tool?.writes
+    const waits = tool && !tool.writes ? tool.waits : undefined
+    const place = await enter(grant, isWrite ? 'write' : waits ? 'wait' : 'read', AbortSignal.any([gone, shutdown]))
+    if (!place) return refusal(shutdown.aborted ? RESTARTING : FULL[waits ? 'wait' : 'call'])
     const { ended, stop } = whileStanding(grant)
-    const longest = isWrite ? WRITES : READS
+    const longest = isWrite ? WRITES : waits ? { ...READS, answerMs: waits.answerMs, databaseMs: waits.answerMs + 250 } : READS
     const late = new AbortController()
     const timer = setTimeout(() => late.abort(), longest.answerMs)
     const closing = setTimeout(place.closed, longest.databaseMs)

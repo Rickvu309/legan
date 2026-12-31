@@ -16,6 +16,7 @@ import { runKinds } from '../kinds/runs.ts'
 import { waitingKinds } from '../kinds/waiting.ts'
 import { createServed, type Served } from '../served.ts'
 import { findTools } from '../tools/find.ts'
+import { waitTools } from '../tools/wait.ts'
 import type { Parts } from '../types.ts'
 import { bench } from './bench.ts'
 import { readsOf } from './office.ts'
@@ -33,7 +34,7 @@ export const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
   checks: [{ name: 'Unit tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }], ...more,
 })
 
-export async function factoryDesk(t: TestContext, { markdown }: { markdown?: DocumentsHandle['markdown'] } = {}) {
+export async function factoryDesk(t: TestContext, { markdown, through = parts => parts }: { markdown?: DocumentsHandle['markdown']; through?: (parts: Parts) => Parts } = {}) {
   let line: FactoryHandle | undefined
   let served: Served | undefined
   let stored: FilesHandle | undefined
@@ -43,8 +44,9 @@ export async function factoryDesk(t: TestContext, { markdown }: { markdown?: Doc
       served = createServed(platform, use(grants))
       stored = use(files)
       line = use(factory)
-      const parts = { platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: line, needs: use(needs), served } as unknown as Parts
-      return findTools({ platform, kinds: [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(kinds => kinds(parts)) })
+      const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: line, needs: use(needs), served } as unknown as Parts)
+      const kinds = [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(one => one(parts))
+      return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds })]
     },
   })
   assert.ok(served && stored && line)

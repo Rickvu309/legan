@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { DatabaseTimeout, HttpError, newId, ToolRefused, whole, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
-import { createPages, refusal, sentOf, type Sent } from './answers.ts'
+import { createCursors, createPages, refusal, sentOf, type Sent } from './answers.ts'
 import { PartlyDone } from './log.ts'
 import { createNewIds, isOffered, MISSING, readScope, writeScope } from './scope.ts'
 import type { AgentTool, Call, Parts } from './types.ts'
@@ -54,7 +54,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
   const { platform: { config, db, log: notes }, identity, grants, factory, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
-  const pages = createPages(config.edgeSecret?.reveal())
+  const [pages, cursors] = [createPages(config.edgeSecret?.reveal()), createCursors(config.edgeSecret?.reveal())]
   const list: Calls['list'] = grant => tools.filter(tool => isOffered(tool, grant))
 
   async function stillOffered(tx: Tx, tool: AgentTool, now: Grant | null): Promise<Grant> {
@@ -70,6 +70,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       actor,
       signal,
       page: pages(grant.id, tool.name, asked),
+      cursor: cursors(grant.id, tool.name, { cursor: asked['cursor'] }),
       async scopeIn(tx) {
         await tx.query('set transaction isolation level repeatable read, read only')
         return readScope(parts, tx, await stillOffered(tx, tool, await grants.look(tx, grant.id)))
