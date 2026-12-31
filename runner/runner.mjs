@@ -1017,6 +1017,10 @@ export function createRunner({
     void launched.closed.then(async ({ code, error, left }) => {
       clearTimeout(lingering)
       clearInterval(listening)
+      if (run.ask && !left && talkCopies.has(run.agent, run.sessionId)) {
+        talkCopies.use(run.agent, run.sessionId)
+        snapshot()
+      }
       if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
       if (request === 'unclear') differs = goesOn.unclear

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { UNUSED_DAYS } from './grok-home.mjs'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const AFTER_ITS_END_MS = 60 * 1000
 const USED_WITHIN_MS = UNUSED_DAYS * DAY_MS
 const nameOf = (agent, id) => `${agent}/${id}`
 const CODEX = nameOf('codex', '')
@@ -26,7 +27,7 @@ export async function codexChanged(id, home = process.env.CODEX_HOME || join(hom
 
 export function dueFor({ at, changed, now }) {
   if (changed === null) return 'keep'
-  if (changed > at + DAY_MS) return 'theirs'
+  if (changed > at + AFTER_ITS_END_MS) return 'theirs'
   return now - changed < USED_WITHIN_MS ? 'keep' : 'delete'
 }
 

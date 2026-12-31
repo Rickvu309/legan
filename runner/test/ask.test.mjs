@@ -123,6 +123,18 @@ test('a question goes on only in a copy that this runner made with this agent, a
   assert.deepEqual([await refused({ resumeSessionId: FIRST }), await refused({ agent: 'codex', resumeSessionId: copy }), await refused({ agent: 'codex', resumeSessionId: FIRST })], [NOT_A_COPY, NOT_A_COPY, NOT_A_COPY])
 })
 
+test('the mark of a copy carries the end of its last question', async t => {
+  const { over, queue, held, home } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  const { run, open } = await held('slow', { prompt: 'What was it?', ask: 'fork', resumeSessionId: FIRST })
+  const mark = () => Object.values(home.readState().copies ?? {})[0]
+  await eventually(() => mark(), 'the copy is marked at its start')
+  const [started, ending] = [mark(), Date.now()]
+  open()
+  await over(run)
+  assert.ok(started <= ending && mark() >= ending, JSON.stringify([started, ending, mark()]))
+})
+
 test('an agent that answers in the chat, or in any other conversation than its copy, is stopped, and that conversation never counts as a copy', async t => {
   const { ask, over, queue } = await talking(t)
   await over(queue({ prompt: 'Hello' }))
@@ -169,7 +181,9 @@ test('a copy is deleted only when nobody went on in it', () => {
   const day = 24 * 60 * 60 * 1000
   const now = 100 * day
   const due = (at, changed) => dueFor({ at: at * day, changed: changed === null ? null : changed * day, now })
-  assert.deepEqual([due(69, 69), due(69, 69.9), due(69, 71), due(60, 65), due(69.9, 70.1), due(69, null)], ['delete', 'delete', 'theirs', 'theirs', 'keep', 'keep'])
+  const minutes = count => count / (24 * 60)
+  assert.deepEqual([due(69, 69), due(69, 69 + minutes(0.5)), due(69, 69 + minutes(2)), due(69, 71), due(69, 99), due(69, null)], ['delete', 'delete', 'theirs', 'theirs', 'theirs', 'keep'])
+  assert.equal(due(70 - minutes(0.2), 70 + minutes(0.2)), 'keep')
 })
 
 const COPY_ENDS = {
