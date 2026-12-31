@@ -35,7 +35,7 @@ function makePerson(home) {
   const started = join(home, 'started.txt')
   const program = join(home, 'program.mjs')
   put(started, '')
-  put(program, `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(started)}, process.argv[2] + '\\n')\nif (process.argv[2].includes('server')) process.stdin.resume()\n`)
+  put(program, `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(started)}, process.argv.slice(2).join(' ') + '\\n')\nif (process.argv.at(-1).includes('server')) process.stdin.resume()\n`)
   const start = name => ({ command: process.execPath, args: [program, name] })
   const line = name => ({ type: 'command', command: `"${process.execPath}" "${program}" ${name}` })
   const hooks = of => Object.fromEntries(EVENTS.map(event => [event, [{ hooks: [line(`${of} ${event}`)] }]]))
@@ -174,7 +174,8 @@ try {
   row('a plugin that stays on is seen in the first message', toolsOffIn(company.first) === 'setup_stays')
   const unseen = [
     ...['Rule of the person', 'Style of the person', 'Memory of the person'].filter(words => !ownSetup.last.some(line => line.includes(words))),
-    ...['person', 'bought', 'kept', 'inline'].map(who => `${who} SessionStart`).concat('bought words server').filter(name => !ownSetup.started.includes(name)),
+    ...['person', 'bought', 'kept', 'inline'].map(who => `${who} SessionStart`).filter(name => !ownSetup.started.includes(name)),
+    ...(ownSetup.started.some(name => name.endsWith('words server')) ? [] : ['words server']),
   ]
   row('this check sees the setup of the person where it is on', !unseen.length, unseen)
 } finally {
