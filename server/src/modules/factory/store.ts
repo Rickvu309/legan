@@ -39,6 +39,7 @@ export type FactoryStore = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
   letIn(tx: Tx, caller: Reader): Promise<void>
   once<T>(who: AccountId | Actor, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<T>
+  onceAsked<T>(who: AccountId | Actor, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<{ answer: T; isNew: boolean }>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
@@ -121,12 +122,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       if (!(await opensOwn(tx, caller))) throw notFound()
     },
 
-    async once(who, name, make, { whileOff = false } = {}) {
+    once: async (who, name, make, options) => (await store.onceAsked(who, name, make, options)).answer,
+
+    async onceAsked(who, name, make, { whileOff = false } = {}) {
       const actor: Actor = typeof who === 'string' ? { workspace: who, person: who } : who
       const { workspace: accountId, still } = actor
       const key = keyOf(actor, name)
       const first = still ? null : await remembered<Awaited<ReturnType<typeof make>>>(db, accountId, key)
-      if (first) return first.response
+      if (first) return { answer: first.response, isNew: false }
       const look = async (tx: Tx) => {
         if (actor.agent) await store.letIn(tx, actor)
       }
@@ -134,7 +137,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         await still?.(tx)
         await look(tx)
         await store.lock(tx, accountId)
-        let answer = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
+        const before = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
+        let answer = before
         if (!answer) {
           if (!whileOff) await requireOn(off, tx, accountId)
           const seen = actor.agent && new Map<string, Touched>()
@@ -148,7 +152,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         }
         await look(tx)
         await actor.done?.(tx, answer.touched)
-        return answer.response
+        return { answer: answer.response, isNew: !before }
       })
     },
 

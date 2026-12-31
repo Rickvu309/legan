@@ -35,4 +35,4 @@ export type Factory = {
 
 export type WithActions = Factory & { actions: FactoryHandle }
 
-export type Lane = { routes(app: Hono<Env>): void; changed?(accountId: AccountId, run: RunView): Promise<void> }
+export type Lane = { routes?(app: Hono<Env>): void; changed?(accountId: AccountId, run: RunView): Promise<void> }

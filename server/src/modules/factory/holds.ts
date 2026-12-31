@@ -4,8 +4,7 @@ import type { WorkAttempt, WorkHold } from '../../../../shared/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import { attemptId } from './attempts.ts'
 import type { Factory, Lane } from './context.ts'
-import { idIn, notFound } from './store.ts'
-import { createSwitch, requireOn } from './switch.ts'
+import { notFound } from './store.ts'
 
 const AFTER_RESET_MS = 2 * 60_000
 const FAR_MS = 6 * 60 * 60_000
@@ -47,9 +46,9 @@ const keyOf = ({ order, attempt }: { order: string; attempt: number }): string =
 const openOf = async (tx: Tx, accountId: AccountId, press: string, source: string): Promise<Held | null> =>
   (await tx.query<Held>(`select ${HELD} from factory_holds where account_id = $1 and press = $2 and source = $3 and ended_at is null`, [accountId, press, source])).rows[0] ?? null
 
-export type Holds = { free(): Promise<void>; lane: Lane }
+export type Holds = { free(): Promise<void>; goOn(tx: Tx, accountId: AccountId, id: string): Promise<void>; lane: Pick<Lane, 'changed'> }
 
-export function createHolds({ platform, requireAccount, records, runs, store, orders }: Pick<Factory, 'platform' | 'requireAccount' | 'records' | 'runs' | 'store' | 'orders'>): Holds {
+export function createHolds({ platform, records, runs, store, orders }: Pick<Factory, 'platform' | 'records' | 'runs' | 'store' | 'orders'>): Holds {
   const { db, clock, config, log } = platform
   const accounts = config.factoryLimitHold as ReadonlySet<AccountId>
   const told = new Set<RunId>()
@@ -171,24 +170,11 @@ export function createHolds({ platform, requireAccount, records, runs, store, or
         }).catch((error: unknown) => log.warn('factory.hold_not_freed', { accountId, error }))
       }
     },
-    lane: {
-      changed,
-      routes(app) {
-        app.post('/factory/holds/:id/go-on', async c => {
-          const accountId = await requireAccount(c)
-          const id = idIn(c)
-          const ended = await db.tx(async tx => {
-            await store.lock(tx, accountId)
-            await requireOn(createSwitch(records), tx, accountId)
-            const { rows } = await tx.query<Held & { ended_at: Date | null }>(`select ${HELD}, ended_at from factory_holds where account_id = $1 and id = $2`, [accountId, id])
-            const [hold] = rows
-            if (!hold) throw notFound()
-            if (!hold.ended_at) await end(tx, accountId, hold)
-            return id
-          })
-          return c.json({ hold: ended })
-        })
-      },
+    async goOn(tx, accountId, id) {
+      const { rows: [hold] } = await tx.query<Held & { ended_at: Date | null }>(`select ${HELD}, ended_at from factory_holds where account_id = $1 and id = $2`, [accountId, id])
+      if (!hold) throw notFound()
+      if (!hold.ended_at) await end(tx, accountId, hold)
     },
+    lane: { changed },
   }
 }

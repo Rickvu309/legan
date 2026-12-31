@@ -7,15 +7,18 @@ import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, Work
 import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Builder } from './actor.ts'
+import { stepOf } from './agentSteps.ts'
 import { allAnswers, answersToPass } from './answers.ts'
 import { errorOf, forPage, refuseAtOnce } from './attemptWords.ts'
 import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { recordId, requestId } from './content.ts'
-import type { Factory, Lane } from './context.ts'
+import { chatOf } from './askedBy.ts'
+import { given } from './actions/refusal.ts'
+import type { Factory, Lane, WithActions } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
-import { createJoined } from './joined.ts'
 import { unmergedOf, waitsText } from './line.ts'
 import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
@@ -29,7 +32,7 @@ const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 export const LISTS_FROM = [0, 2, 120] as const
 
-const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.enum(['unfinished', 'default_branch']).optional() })
+export const startInput = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.enum(['unfinished', 'default_branch']).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
@@ -68,7 +71,7 @@ const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
   run: run.id, state: run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }),
 })
 
-export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'>
+export type StartAsk = Omit<z.output<typeof startInput>, 'requestId'>
 
 type Written = { bodies: Block[][]; texts: string[] }
 export type Prepared = { last: number | null; logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
@@ -92,10 +95,10 @@ export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string }): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; by?: Builder | undefined }): Promise<WorkAttempt>
 }
 
-const CHANGED = 'work_order_changed'
+export const CHANGED = 'work_order_changed'
 export const TRY_AGAIN: ReadonlySet<string> = new Set([CHANGED, 'document_not_ready'])
 
 const refusalOf = (error: unknown): HttpError => {
@@ -169,7 +172,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return write(accountId, found ?? { last: null, inputs: null })
   }
 
-  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press } = {}) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press, by } = {}) => {
     const inputs = await orders.startAttempt(tx, accountId, id)
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
@@ -208,18 +211,21 @@ export function createStarts({ platform, records, files, documents, machines, ru
       ? { prompt: buildPrompt({ ...told, earlier, unfinished: goesOn.attempt.n }, written.texts), noReport: false }
       : earlier && code && promptIfFits({ ...told, earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
     const otherPrompt = other?.prompt ?? null
+    const chat = await chatOf(runs, tx, by)
+    await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
       work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(!goesOn && (from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && code && { code }), account: target.account, proxy: null },
     })
+    const startedBy = by && stepOf(records, by)
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
-      builtOn: goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport }), review: null, startedAt: run.createdAt, ...outcomeOf(run),
+      builtOn: goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport }), review: null, ...(startedBy && { startedBy }), startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
-    await tx.query('insert into factory_attempts (account_id, id, body, press) values ($1, $2, $3, $4)', [accountId, attempt.id, JSON.stringify(body), press ?? null])
+    await tx.query('insert into factory_attempts (account_id, id, body, press, asked_run, asked_chat) values ($1, $2, $3, $4, $5, $6)', [accountId, attempt.id, JSON.stringify(body), press ?? null, chat?.run, chat?.session])
     await orders.record(tx, accountId, { attempt })
     return attempt
   }
@@ -227,9 +233,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
   return { read, write, prepare, start }
 }
 
-export function createAttempts({ requireAccount, requireReader, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
-  const joined = createJoined()
-
+export function createAttempts({ requireAccount, requireReader, platform, records, runs, orders, attempts, actions: { builds } }: WithActions): Lane {
   const follow = async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
     const { canceledAt } = await orders.lock(tx, accountId, order)
     const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
@@ -252,19 +256,7 @@ export function createAttempts({ requireAccount, requireReader, platform, record
     },
     routes(app) {
       app.post('/factory/work-orders/:id/attempts', takesUpTo(MAX_ANSWER_REQUEST), async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const id = idIn(c)
-        const input = startBody.parse(await c.req.json())
-        const key = `attempt:${id}:${records.replayKey(reader, input.requestId)}`
-        const begin = async () => {
-          const prepared = await starts.prepare(accountId, id, input)
-          return store.once(accountId, key, tx => starts.start(tx, accountId, reader.person, id, input, prepared))
-        }
-        const attempt = await joined(accountId, key, () => begin().catch((error: unknown) => {
-          if (error instanceof HttpError && error.code === CHANGED) return begin()
-          throw error
-        }))
+        const { attempt } = given(await builds.start(await requireReader(c), idIn(c), await c.req.json()))
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
       app.get('/factory/attempts/:id', async c => {

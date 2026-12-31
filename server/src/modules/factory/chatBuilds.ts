@@ -1,0 +1,36 @@
+import type { AccountId, RunId, Tx } from '../../platform/index.ts'
+import type { RunState } from '../../../../shared/index.ts'
+import type { Factory } from './context.ts'
+import { tellLeft } from './buildEnded.ts'
+import { stopBuilds } from './unwanted.ts'
+
+type ChatBuild = { attempt: string; order: string; n: number; askedBy: RunId; state: RunState }
+type ChatWait = { order: string; press: string; askedBy: RunId }
+export type ChatBuilds = { builds: ChatBuild[]; atWork: number; waiting: ChatWait[] }
+
+const AT_WORK: ReadonlySet<RunState> = new Set(['queued', 'running', 'stopping', 'waiting_input'])
+const MAY_WORK: ReadonlySet<RunState> = new Set([...AT_WORK, 'lost'])
+
+export async function buildsOfChat({ records }: Pick<Factory, 'records'>, tx: Tx, accountId: AccountId, chat: string): Promise<ChatBuilds> {
+  const asked = new Map((await tx.query<{ id: string; run: RunId }>('select id, asked_run as run from factory_attempts where account_id = $1 and asked_chat = $2', [accountId, chat])).rows.map(row => [row.id, row.run]))
+  const attempts = asked.size ? await records.list(accountId, 'workAttempts', { tx, ids: [...asked.keys()], fields: ['order', 'n', 'state', 'startedAt'] }) : []
+  const builds = attempts.flatMap(({ id, data }) => (data ? [{ ...data, id }] : [])).toSorted((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
+    .map(({ id, order, n, state }): ChatBuild => ({ attempt: id, order, n, askedBy: asked.get(id)!, state }))
+  const { rows: waiting } = await tx.query<ChatWait>(
+    `select one->>'order' as "order", id as press, asked_run as "askedBy" from factory_presses, jsonb_array_elements(waiting) as one
+     where account_id = $1 and asked_chat = $2 and ended_at is null order by created_at, id`,
+    [accountId, chat],
+  )
+  return { builds, atWork: builds.filter(one => AT_WORK.has(one.state)).length, waiting }
+}
+
+export async function stopChatBuilds(factory: Factory, tx: Tx, accountId: AccountId, chat: string): Promise<{ stopped: string[]; removed: string[] }> {
+  const { platform, store, orders } = factory
+  const { builds, waiting } = await buildsOfChat(factory, tx, accountId, chat)
+  const stopped = await stopBuilds(factory, tx, accountId, builds.filter(one => MAY_WORK.has(one.state)))
+  for (const { order, press } of waiting) {
+    if ((await store.read(accountId, 'workOrders', order, tx))?.data.line?.press === press) await orders.line(tx, accountId, order, null)
+    await tellLeft(platform, tx, accountId, order, press)
+  }
+  return { stopped: stopped.map(one => one.attempt), removed: waiting.map(one => one.order) }
+}
