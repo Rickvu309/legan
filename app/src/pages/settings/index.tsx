@@ -235,7 +235,7 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
     case 'audit': return <AuditLog query={query} />
     case 'projects': return id === 'statuses' ? <FeaturePage id="project-statuses" /> : id === 'updates' ? <FeaturePage id="project-updates" /> : <FeaturePage id="project-statuses" />
     default:
-      if (section === 'factory' && !factory) return <NotYours />
+      if (section === 'factory' && !factory) return <NotYours text="Only the workspace owner can manage Software factory settings." />
       if (section && isFeature(section)) return <FeaturePage id={section} />
       return (
         <div style={{ height: '100%' }}>

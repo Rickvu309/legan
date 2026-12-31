@@ -273,7 +273,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
     const nid = nextIssueId(issue.team)
     const { due, ...copied } = copyOf(issue)
     insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, ...followed(), links: [] } satisfies NewIssueInput, true)
-    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() } satisfies NewActivityItem] } }))
+    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), issue: nid, kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() } satisfies NewActivityItem] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
   }
@@ -698,7 +698,7 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
     const t = (body ?? text).trim()
     if (files.busy) return toast('Wait for the files to finish uploading.', { tone: 'error' })
     if (!t && !files.value.length) return
-    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value } satisfies NewActivityItem])
+    saveFeed(id, f => [...f, { id: uid('act'), issue: id, kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value } satisfies NewActivityItem])
     setText(''); files.clear()
     const ask = commentPrompt(t)
     if (!ask) return

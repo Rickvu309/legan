@@ -147,10 +147,10 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
         id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
         assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, ...followed(), ...(d.importedPrivate && { importedPrivate: true }),
       } satisfies NewIssueInput, true)
-      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
+      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), issue: subId, kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
     }
-    const feed: NewActivityItem[] = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
-    attached.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
+    const feed: NewActivityItem[] = [{ id: uid('act'), issue: id, kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
+    attached.forEach(n => feed.push({ id: uid('act'), issue: id, kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     if (work) {
       if (!actions.startWork?.({ issue: id, ...work, toolDraft: JSON.stringify(office.draft) })) toast('Legan doesn’t have access here')

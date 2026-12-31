@@ -112,9 +112,22 @@ click button New issue
 fill textbox Issue title = Set an agenda
 click button Create issue
 find-no dialog New issue
-see Set an agenda
+click button Set an agenda
+url /issue/
+server activity has created the issue
+fill textbox Leave a comment… = Please add Friday’s topics.
+click button Comment
+server activity has Please add Friday’s topics.
+reload
+see Please add Friday’s topics.
+go /settings/documents
+find heading Documents
+find-no switch Allow export
+go /settings/factory
+see Only the workspace owner can manage Software factory settings.
 tab B
 server issues has Set an agenda
+server activity has Please add Friday’s topics.
 go /members
 click button Member, change role for Alex Birch
 click menuitemcheckbox Admin

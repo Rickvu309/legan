@@ -181,6 +181,27 @@ export const SettingsFactory: Story = {
     await waitFor(() => expect(factoryOn(getState())).toBe(true))
   },
 }
+const joinedWorkspace = () => update(s => ({
+  workspaceInvites: false,
+  workspace: { ...s.workspace, role: 'Member', isShared: true },
+}))
+
+export const SettingsDocumentsAsMember: Story = {
+  ...page('/settings/documents', { setup: joinedWorkspace }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Allow export')).toBeVisible()
+    await expect(c.queryByRole('switch', { name: 'Allow export' })).toBeNull()
+  },
+}
+
+export const SettingsFactoryAsMember: Story = {
+  ...page('/settings/factory', { setup: joinedWorkspace }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Only the workspace owner can manage Software factory settings.')).toBeVisible()
+  },
+}
+
 export const SettingsTeams: Story = { ...page('/settings/teams'), name: 'Teams' }
 export const SettingsTeam: Story = {
   ...page('/settings/teams/mkt'),

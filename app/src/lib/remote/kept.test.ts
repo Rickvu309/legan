@@ -2827,6 +2827,30 @@ test('a reply turned down is told as a comment, and a comment with files alone b
   ])
 })
 
+for (const refused of [false, true]) test(`a comment stored individually ${refused ? 'keeps its words after a refusal' : 'saves after a reload'}`, async () => {
+  const server = zeroSaid()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  page.net.offline = true
+  mineSays(page, 'individual', 'Words to keep', { issue: 'ISS-1' })
+  await turn()
+  assert.deepEqual(page.client.waiting(), [{ collection: 'comments', id: 'ISS-1' }])
+  page.close()
+  assert.ok(keeps(browser, 'Words to keep'))
+  if (refused) turnsDown(server)
+  const reopened = await openPage(server, browser)
+  await turn(30)
+  if (refused) {
+    assert.deepEqual(reopened.questions().map(q => [q.record, q.said?.what]), [['ISS-1', 'comment']])
+    assert.equal(server.get('activity', 'individual'), undefined)
+  } else {
+    assert.equal(server.get('activity', 'individual')?.['text'], 'Words to keep')
+    assert.deepEqual(reopened.questions(), [])
+  }
+  assert.equal(reopened.client.pendingCount(), 0)
+  reopened.close()
+})
+
 test('a comment on a new item that is turned down itself is told too', async () => {
   const server = seeded()
   const { mutate } = server

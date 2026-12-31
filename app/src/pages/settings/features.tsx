@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import type { AgentSettings, FeatureSettings, ProjectStatus } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
-import { besideOthers } from '../../lib/rights/rights.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { navigate } from '../../lib/router.ts'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system/index.ts'
 import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
@@ -113,13 +113,14 @@ export function FeaturePage({ id }: { id: FeatureId }) {
   const saved = useStore(s => s.settings.features?.[id])
   const settings = useStore(s => s.settings)
   const isBeside = useStore(besideOthers)
+  const canEdit = useStore(s => may('workspace', 'change', s))
   const savedValues: Record<string, unknown> | undefined = saved
   const groupValues = (group: 'agent'): Record<string, unknown> => settings[group]
   const get = <R extends ControlRow>(r: R) => (r.group ? groupValues(r.group)?.[r.key] : savedValues?.[r.key] ?? r.value) as R['value']
   const set = (r: ControlRow, v: string | boolean) => r.group ? setIn(r.group, { [r.key]: v }) : setIn('features', { [id]: { ...saved, [r.key]: v } })
   const control = (r: Row) => {
-    if (r.type === 'toggle') return <Toggle checked={get(r)} onChange={v => set(r, v)} label={r.label} />
-    if (r.type === 'select') return <Select variant="field" align="end" value={get(r)} options={opts(r.options)} onChange={v => set(r, v)} ariaLabel={r.label} width={200} />
+    if (r.type === 'toggle') return canEdit ? <Toggle checked={get(r)} onChange={v => set(r, v)} label={r.label} /> : <Val>{get(r) ? 'On' : 'Off'}</Val>
+    if (r.type === 'select') return canEdit ? <Select variant="field" align="end" value={get(r)} options={opts(r.options)} onChange={v => set(r, v)} ariaLabel={r.label} width={200} /> : <Val>{get(r)}</Val>
     return r.value
   }
   return (
