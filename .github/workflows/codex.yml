@@ -14,11 +14,13 @@ on:
       - runner/grok-*.mjs
       - runner/open-input.mjs
       - runner/own-setup.mjs
+      - runner/provider-name.mjs
       - runner/reach.mjs
       - runner/runner.mjs
       - runner/*skills.mjs
       - runner/copies.mjs
       - runner/fixtures/skill-names.json
+      - runner/source.mjs
       - runner/tools.mjs
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
@@ -128,6 +130,8 @@ jobs:
       - *node
       - *program
       - run: node runner/install/codex-tools-check.mjs
+      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
+        run: node runner/install/codex-source-check.mjs
 
   skills:
     name: Codex ${{ matrix.version }} leaves skills out (${{ matrix.os }})
