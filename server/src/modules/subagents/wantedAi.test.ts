@@ -80,6 +80,15 @@ test('what is given in the wrong place is named with its right place', () => {
   assert.equal(refused({ agent: 'gemini' }), 'Legan knows no agent named "gemini". It knows Claude Code, Codex, Grok Build.')
 })
 
+test('the name of an address or an agent given as model is refused with what it is and how to give it', () => {
+  const address = 'Claude Code with “Gateway”, an own address, not a model. Give it as agent, and leave the model out.'
+  assert.equal(refused({ model: 'gateway' }), `"gateway" is ${address}`)
+  assert.equal(refused({ agent: 'Codex', model: 'Gateway' }), `"Gateway" is ${address}`)
+  assert.equal(refused({ model: 'Codex' }), '"Codex" is the agent Codex, not a model. Give it as agent, and leave the model out.')
+  assert.equal(refused({ model: 'codex' }, [computer('Desk', [codex(), gateway({ name: 'Codex' })])]), '"codex" is not a model, and fits more than one thing. Leave the model out. Give one of these: "Codex account" as agent for the agent Codex; "Claude Code with Codex, an own address" as agent for Claude Code with “Codex”, an own address.')
+  assert.deepEqual(pick({ model: 'gateway' }, [computer('Desk', [codex({ models: ['gateway'] }), gateway()])]), { agent: 'codex', model: 'gateway' })
+})
+
 test('a computer that is off, paused or unknown, and an agent that is not ready there, each have their own sentence', () => {
   assert.equal(refused({ computer: 'Old' }), '“Old” is offline. Leave the computer out and Legan takes one that is on, or ask the person to turn it on.')
   assert.equal(refused({ computer: 'Rest' }), '“Rest” is paused. Leave the computer out, or ask the person to resume it in Router.')

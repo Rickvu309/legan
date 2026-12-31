@@ -64,6 +64,19 @@ const pickOf = ({ agent, source, account, pickedAccount, model, machine }: Asked
   return source ? { source, ...(account && { account }), ...(pickedAccount && { pickedAccount }), ...more } : agent ? { agent, ...more } : null
 }
 
+function isTheChoice(places: readonly Place[], own: AskedAi, usual: Setting, { source, agent, model }: ChosenAi): boolean {
+  if (own.model && own.model !== model) return false
+  const taken = places.filter(place => at(place, source))
+  if (own.source) return taken.some(place => at(place, own.source ?? ''))
+  return own.agent === agent && !(usual.source && taken.some(place => place.custom))
+}
+
+function leftOut(places: readonly Place[], own: AskedAi, about: About): string {
+  const wanted = places.filter(place => (own.source ? at(place, own.source) : place.agent === own.agent && !place.custom))
+  const isClosed = wanted.length > 0 && wanted.every(place => place.costs && !isAllowed(about, place))
+  return `The person’s default for sub-agents was used, not the AI you chose. To use ${isClosed ? 'the one you chose, the person has to make it the default for sub-agents in Router' : 'another one, the person has to name it in the request'}.`
+}
+
 const AWAY = { offline: 'is offline', paused: 'is paused in Legan' } as const
 
 function checkComputer(computers: readonly SourceComputer[], machine: string | undefined): void {
@@ -196,7 +209,8 @@ export function createAi({ platform, machines, runs }: Deps) {
     const usual = pickOf(about.usual) ? { ...about.usual, ...(own?.machine && { machine: own.machine }) } : null
     const first = named ? own : own ? usual ?? own : about.session ? null : usual
     try {
-      return await lookAt(accountId, first, about, facts)
+      const found = await lookAt(accountId, first, about, facts)
+      return first === usual && own && pickOf(own) && !isTheChoice(facts.places, own, about.usual, found) ? { ...found, note: leftOut(facts.places, own, about) } : found
     } catch (error) {
       if (!(error instanceof NotStarted)) throw error
       const because = first && first === usual ? `The default for sub-agents can’t work now: ${error.answer.text}` : null
