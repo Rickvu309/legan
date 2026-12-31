@@ -15,6 +15,7 @@ dependencies:
   - app/src/lib/importText
   - app/src/lib/csv
   - app/src/lib/docs
+  - app/src/lib/planWindows
   - app/src/lib/remote
   - app/src/lib/remote#testing
   - app/src/lib/subagents
