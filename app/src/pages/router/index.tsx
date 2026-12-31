@@ -20,7 +20,7 @@ import { Tokens, useHubWeek } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobFocus, jobsOn, runningNow, type Job } from './jobs.ts'
-import { useMyComputers } from './mine.ts'
+import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
 import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, movedTo, usedHubPath } from './moved.ts'
 import { RouterSidebar } from './RouterSidebar.tsx'
 
@@ -121,7 +121,7 @@ function useNewestEnd(): string {
 function Work() {
   const current = thisWeek()
   const now = useHubWeek('', current, 'jobs', useNewestEnd())
-  const hub = useStore(s => !!(s.hubs?.length || s.hubUses?.length))
+  const hub = [useMyHubs(), useMyHubUses()].some(hubs => hubs.length)
   return (
     <>
       <WhatHappened since={now.answer?.week?.since ?? null} />

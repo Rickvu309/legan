@@ -17,6 +17,7 @@ const DEFAULT_SITE = 'https://legan.app'
 export const MARKS_FROM = '0.2.41'
 export const HUB_JOBS_FROM = '0.2.82'
 export const HUB_GUESTS_FROM = '0.2.178'
+export const HUB_ENDS_GUESTS_FROM = '0.2.198'
 export const HUB_CODEX_FROM = '0.2.232'
 export const HUB_AGENT_FROM: Readonly<Record<AgentId, string | null>> = { claude: null, codex: HUB_CODEX_FROM, grok: null }
 export const SAYS_UNSURE_FROM = '0.2.167'

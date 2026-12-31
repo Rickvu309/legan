@@ -20,7 +20,7 @@ function GuestLine({ hub, view, row: { id, name, lines, mark, removable, limit }
   }
   const guest = hub.guests?.find(one => one.id === id)
   const remove = () => confirmDialog({
-    title: `Remove ${name} from this hub?`, body: guest && endingBody(removeEnding(guest, view), view.name), tone: 'danger', confirm: 'Remove',
+    title: `Remove ${name} from this hub?`, body: guest && endingBody(removeEnding(guest, hub, view), view.name), tone: 'danger', confirm: 'Remove',
     onConfirm: async () => {
       try {
         await hubCalls.remove(hub.machine, id)
