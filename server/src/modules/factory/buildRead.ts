@@ -1,0 +1,41 @@
+import type { AccountId, Tx } from '../../platform/index.ts'
+import type { Criterion, CriterionVerdict, WorkAttempt, WorkCheck, WorkReview } from '../../../../shared/index.ts'
+import { attemptId } from './attempts.ts'
+import type { Factory } from './context.ts'
+import { factIn } from './feedback.ts'
+import { checksOf } from './gaps.ts'
+import { notFound } from './store.ts'
+
+type OneBuild = Pick<WorkAttempt, 'id' | 'order' | 'project' | 'n' | 'repository' | 'state' | 'reason' | 'error' | 'summary' | 'startedAt' | 'endedAt'> & {
+  agent: string
+  model: string | null
+  checks: Pick<WorkCheck, 'name' | 'status' | 'reason'>[]
+  checksRunning: boolean
+  files: string[]
+  open: (Criterion & { verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null })[]
+  decision: WorkReview['decision'] | null
+}
+
+export type BuildRead = OneBuild & { before: OneBuild | null }
+
+export async function readBuild({ records }: Pick<Factory, 'records'>, tx: Tx, accountId: AccountId, id: string): Promise<BuildRead> {
+  const one = async ({ id: of, order, project, n, repository, state, reason, error, summary, startedAt, endedAt, target, press, evidence, criteria, checks, review: reviewId }: WorkAttempt): Promise<OneBuild> => {
+    const review = reviewId ? await factIn(records, tx, accountId, 'workReviews', reviewId) : null
+    const verdicts = new Map(review?.criteria.map(item => [item.id, item.verdict]))
+    return {
+      id: of, order, project, n, repository, state, reason, error, summary, startedAt, endedAt, agent: target.agent, model: target.model,
+      checks: checksOf({ checks, evidence }).map(({ name, status, reason: why }) => ({ name, status, ...(why && { reason: why }) })),
+      checksRunning: press?.state === 'running',
+      files: evidence?.files.map(file => file.path) ?? [],
+      open: criteria.flatMap(item => {
+        const verdict = verdicts.get(item.id) ?? null
+        return verdict === 'met' ? [] : [{ ...item, verdict }]
+      }),
+      decision: review?.decision ?? null,
+    }
+  }
+  const attempt = await factIn(records, tx, accountId, 'workAttempts', id)
+  if (!attempt) throw notFound()
+  const before = await factIn(records, tx, accountId, 'workAttempts', attemptId(attempt.order, attempt.n - 1))
+  return { ...await one(attempt), before: before && await one(before) }
+}

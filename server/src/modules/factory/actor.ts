@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { Tx } from '../../platform/index.ts'
+import type { RunId, Tx } from '../../platform/index.ts'
 import type { Reader } from '../workspace/index.ts'
 
 type Agent = { id: string; name: string }
@@ -12,6 +12,18 @@ export type Actor = Reader & (
   | { agent?: never; still?: never; done?: never }
   | { agent: Agent; still: (tx: Tx) => Promise<void>; done?: (tx: Tx, touched: readonly Touched[] | null) => Promise<void> }
 )
+
+type AgentActor = Extract<Actor, { agent: Agent }>
+
+export type BuildPlace = { order: string | null; project: string | null; repository: string }
+
+type MayBuild = (tx: Tx, build: BuildPlace) => Promise<void>
+
+export type AgentBuilder = AgentActor & { mayBuild: MayBuild }
+
+export type Builder = (AgentBuilder | (Exclude<Actor, AgentActor> & { mayBuild?: MayBuild })) & { askedBy?: RunId }
+
+export type ActAs = <T>(who: Caller, order: string, work: (by: AgentBuilder | null) => Promise<T>) => Promise<T>
 
 export function keyOf({ workspace, person, agent }: Actor, key: string): string {
   if (!agent) return key
