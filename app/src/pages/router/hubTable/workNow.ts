@@ -115,7 +115,7 @@ const againAt = (at: string, now: Date): string => isToday(at, now) ? `at ${when
 
 export type LimitNews = { account: string; name: string; text: string }
 
-export function limitNews({ accounts }: HubTable, held: readonly HeldAccount[], now: Date, nextOf: (source: string | null) => { work: string; name: string } | null = () => null): LimitNews | null {
+export function limitNews({ accounts }: HubTable, held: readonly HeldAccount[], now: Date, nextOf: (source: string | null) => { work: string; name: string; waits: string | null } | null = () => null): LimitNews | null {
   const resting = accounts.filter(({ rests }) => rests)
   const [first] = resting
   if (!first) return null
@@ -123,7 +123,7 @@ export function limitNews({ accounts }: HubTable, held: readonly HeldAccount[], 
   const ends = resting.map(({ id }) => fullOf(id).at(-1)?.resetsAt ?? null).filter(at => at !== null).sort()
   const said = resting.length > 1 ? `${and(resting.map(({ name }) => name))} have reached their limits.` : `${and([first.name])}’s ${limitName(fullOf(first.id).at(-1)?.name)} is used up.`
   const next = resting.length === 1 ? nextOf(held.find(({ id }) => id === first.id)!.source) : null
-  if (next) return { account: first.id, name: first.name, text: `${said} N${next.work.slice(1)} goes to ${next.name}${ends.length ? ` until ${untilText(ends[0]!, now)}` : ''}.` }
+  if (next) return { account: first.id, name: first.name, text: `${said} N${next.work.slice(1)} goes to ${next.name}${ends.length ? ` until ${untilText(ends[0]!, now)}` : ''}.${next.waits ? ` ${next.waits}` : ''}` }
   const again = !ends.length ? '' : resting.length > 1 ? ` The first can work again ${againAt(ends[0]!, now)}.` : ` It can work again ${againAt(ends[0]!, now)}.`
   const none = accounts.some(({ usable, rests }) => usable && !rests) ? '' : `${again ? ' Until then no' : ' No'} account on this hub can do Legan’s work.`
   return { account: first.id, name: first.name, text: `${said}${again}${none}` }

@@ -1,12 +1,18 @@
 import type { SourcePick } from '../../../../../shared/index.ts'
-import type { Choice } from './target.ts'
+import { pickOf, type Clicked } from '../../../lib/order/order.ts'
+import type { Choice, TargetState } from './target.ts'
 
-const clicks = new Map<string, string>()
+const clicks = new Map<string, Clicked>()
 
-export function heardPick(order: string, { account }: Partial<Choice>): void {
-  if (account) clicks.set(order, account)
+export const sourceOf = ({ account }: Pick<TargetState, 'account'>, choice: Pick<Choice, 'account'>): string | null => account?.account.source ?? choice.account
+
+export function heardPick(order: string, source: string | null): void {
+  if (source) clicks.set(order, { source })
 }
 
-export const isClicked = (order: string, { account }: Pick<Choice, 'account'>): boolean => !!account && clicks.get(order) === account
+export const clickOn = (order: string): Clicked | null => clicks.get(order) ?? null
 
-export const sentPick = (source: string, { machine, model }: Pick<Choice, 'machine' | 'model'>, clicked: boolean): SourcePick => ({ source, machine, model, ...(clicked && { chosen: true, pickedAccount: true }) })
+export function sentPick(source: string, { machine, model }: Pick<Choice, 'machine' | 'model'>, clicked: Clicked | null): SourcePick {
+  const pick = pickOf({ source }, clicked)
+  return { ...pick, machine, model, ...(pick.pickedAccount && { chosen: true }) }
+}

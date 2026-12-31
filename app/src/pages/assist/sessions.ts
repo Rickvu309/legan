@@ -1,5 +1,6 @@
 import type { AgentId, AgentSession, Issue, IssueFile, NewActivityItem, NewInboxItem, NotificationSettings, SourcePick } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
+import { pickOf } from '../../lib/order/order.ts'
 import { getState, patch, subscribe, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { statusLabel, toast } from '../../design-system/index.ts'
@@ -871,7 +872,7 @@ export function runAgain(id: string, source: string | null = null, machine: stri
   if (!run || (isLive(run) && !moves) || getState().rerunning?.[id]?.from === run.id) return
   refuse(id, run.id)
   if (!moves) rerunning(id, { from: run.id, at: now() })
-  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source, pickedAccount: true, ...(machine && { machine }), ...(account !== undefined && { account }), ...markOf(source) } }), ...(moves && { ifWaiting: true }) })), error => {
+  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { ...pickOf({ source, account }, { source, account }), ...(machine && { machine }), ...markOf(source) } }), ...(moves && { ifWaiting: true }) })), error => {
     rerunning(id, null)
     if (error?.code === 'already_started') toast('This has already started', { tone: 'error' })
     else refuse(id, run.id, error ?? {})

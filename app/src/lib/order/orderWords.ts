@@ -16,7 +16,7 @@ export const CHANGE_ORDER = 'Change order'
 
 export const NEVER_MOVED = 'Running work, work you sent to an account yourself and builds that wait are never moved.'
 
-export const costLine = (name: string): string => `${name} costs money for each use.`
+export const costLine = (name: string): string => `${name.replace(/^the /, 'The ')} costs money for each use.`
 
 export function namesOf(accounts: readonly OrderAccount[]): Map<string, string> {
   return new Map(accounts.map(one => {
@@ -32,6 +32,21 @@ export const nameIn = (names: ReadonlyMap<string, string>, one: Named): string |
 const STATES: Partial<Record<SourceState, string>> = {
   offline: 'Its computer is offline', paused: 'Its computer is paused', signed_out: 'Signed out', expired: 'Signed out', changed: 'Signed out', disconnected: 'Disconnected',
   hub_off: 'The hub is off', source_off: 'Off', sources_off: 'Off', source_removed: 'Removed', key_refused: 'Key refused',
+}
+
+const signedOut = (name: string): Wait => [`${name} is signed out`, 'you sign in again']
+const off = (name: string): Wait => [`${name} is off`, 'you turn it on']
+
+type Wait = [is: string, until: string]
+
+const WAITS: Partial<Record<SourceState, (name: string) => Wait>> = {
+  offline: name => [`The computer of ${name} is offline`, 'it’s on again'],
+  paused: name => [`The computer of ${name} is paused`, 'you resume it'],
+  signed_out: signedOut, expired: signedOut, changed: signedOut,
+  disconnected: name => [`${name} is disconnected`, 'you connect it again'],
+  hub_off: name => [`The hub of ${name} is off`, 'it’s on again'],
+  source_off: off, sources_off: off,
+  key_refused: name => [`The key of ${name} was refused`, 'you change it'],
 }
 
 const KEYLESS = { hub: 'Local model', address: 'Own address', account: 'Account' }
@@ -67,15 +82,29 @@ export const yesTo = (name: string) => ({
 
 export const movedLine = (name: string, at: number, of: number): string => `${name} is now ${at + 1} of ${of}.`
 
-type Limit = { name: string; rests: boolean; costs: boolean; inOrder: boolean; any: boolean; next: string | null }
+export function waitsLine(name: string, state: SourceState): string | null {
+  const [is, until] = state === 'ready' ? [] : WAITS[state]?.(name) ?? [`${name} isn’t ready`, 'it is']
+  return is ? `${is}, so work waits there until ${until}.` : null
+}
 
-export function atLimitLine(agent: AgentId, { name, rests, costs, inOrder, any, next }: Limit): string {
+export function goesInOrder(rows: readonly OrderRow[], names: ReadonlyMap<string, string>): string | null {
+  const said = (skipped: boolean) => rows.flatMap(({ entry, account }) => account && needsYes(account, entry) === skipped ? nameIn(names, entry) ?? [] : [])
+  const [used, skipped] = [said(false), said(true)]
+  return [used.length && `${used.join(', then ')}.`, skipped.length && `Legan skips ${list.format(skipped)} until you say yes to the cost.`].filter(Boolean).join(' ') || null
+}
+
+type Limit = { name: string; rests: boolean; costs: boolean; inOrder: boolean; skipped: string | null; any: boolean; next: { name: string; state: SourceState } | null }
+
+export function atLimitLine(agent: AgentId, { name, rests, costs, inOrder, skipped, any, next }: Limit): string {
+  if (skipped) return skipped
   if (costs) return inOrder ? `${name} is used when the accounts before it in your order have reached their limits.` : `${name} isn’t in your order, so Legan doesn’t use it when another account reaches its limit.`
   if (!any) return rests ? `New work waits until ${name} is back.` : `When ${name} reaches its limit, new work waits until it’s back.`
   if (!inOrder) return `${name} isn’t in your order, so its work waits here.`
   const work = `new work for ${AGENT_NAME[agent]}`
-  if (rests) return next ? `N${work.slice(1)} goes to ${next} until ${name} is back.` : `No other account in your order can work now, so new work waits until ${name} is back.`
-  return next ? `When ${name} reaches its limit, ${work} goes to ${next} until it’s back.` : `When ${name} reaches its limit, ${work} waits, because no other account in your order can take it.`
+  const waits = next && waitsLine(next.name, next.state)
+  const then = waits ? ` ${waits}` : ''
+  if (rests) return next ? `N${work.slice(1)} goes to ${next.name} until ${name} is back.${then}` : 'No other account in your order can take new work now, so it waits until the first one is back.'
+  return next ? `When ${name} reaches its limit, ${work} goes to ${next.name} until it’s back.${then}` : `When ${name} reaches its limit, ${work} waits, because no other account in your order can take it.`
 }
 
 export function skippedLine({ skipped }: ByOrder, next: string | null, names: ReadonlyMap<string, string>, now: Date): string | null {
