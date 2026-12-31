@@ -153,7 +153,6 @@ export function createOrderPresses(factory: Factory) {
           await parts.starts.start(tx, accountId, person, id, asStart(pick), prepared.get(id), { builds, press: pressed.id, by })
           return null
         }
-        await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
         const own = await keptPick(builds, sessions.get(id)!, repository, pick)
         await parts.orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
         return { order: id, pick: own }
@@ -200,7 +199,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
   const inLineOf = async (tx: Tx, accountId: AccountId, pressId: string, id: string): Promise<WorkOrder | null> => {
     const order = (await store.read(accountId, 'workOrders', id, tx))?.data as WorkOrder | undefined
     if (order?.line?.press !== pressId) return null
-    const { rowCount } = await tx.query('select 1 from factory_presses where account_id = $1 and id = $2 and ended_at is null and waiting @> $3', [accountId, pressId, JSON.stringify([{ order: id }])])
+    const { rowCount } = await tx.query('select 1 from factory_presses where account_id = $1 and id = $2 and ended_at is null', [accountId, pressId])
     return rowCount ? order : null
   }
 
@@ -348,7 +347,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
           log.warn('factory.line_failed', { accountId, order: one.order, error })
         }
       }
-      if (due.length || !open.waiting.length) await endIfEmpty(accountId, open)
+      if (due.length) await endIfEmpty(accountId, open)
     }
   }
 

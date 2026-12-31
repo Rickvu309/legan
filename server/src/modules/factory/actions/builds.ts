@@ -101,7 +101,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       const { answer, isNew } = await act(by, 'stop', given, input, async (tx, id) => {
         const attempt = await factIn(records, tx, by.workspace, 'workAttempts', id)
         const starter = attempt && (await runs.buildStarters(tx, by.workspace, [id])).get(id)
-        if (!attempt || (starter && starter !== by.person)) throw notFound()
+        if (!attempt || (starter && !by.person)) throw notFound()
         return { stopped: (await stopBuilds(factory, tx, by.workspace, [attempt])).length > 0 }
       })
       return { ...answer, isNew }
@@ -123,7 +123,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       const { answer, isNew } = await act(by, 'go-on', given, { requestId: request }, async (tx, id) => {
         await holds.goOn(tx, by.workspace, id)
         return { hold: id }
-      }, { whileOff: false })
+      })
       return { ...answer, isNew }
     },
     ...guarded(store, {
