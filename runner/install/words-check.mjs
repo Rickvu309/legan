@@ -17,7 +17,7 @@ import { modelFor } from './copy-check.mjs'
 
 const [AGENT, PROGRAM] = [['claude', process.env.LEGAN_CLAUDE], ['codex', process.env.LEGAN_CODEX], ['grok', process.env.LEGAN_REAL_GROK]].find(([, file]) => file) ?? []
 const AT_ONCE = 4
-const LEAST = 30
+const LEAST = 44
 const TOOL = 'message_chat'
 const SAID = 'SAID-BY-THE-CHAT'
 const STARTS = { claude: ['own-command', 'own-skill', 'plug:plug-command', 'plug:plug-skill'], codex: ['own-skill', 'folder-skill'], grok: ['own-command', 'own-skill'] }
@@ -45,12 +45,11 @@ const PLACES = {
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text) }
 const inJson = text => JSON.stringify(text).slice(1, -1)
 
-const FILES = { inside: 'WORDS-OF-A-FILE-INSIDE', beside: 'WORDS-OF-A-FILE-BESIDE' }
-const filesIn = ({ home, folder }) => ({ inside: join(folder, 'note.txt'), beside: join(home, 'beside.txt') })
-const mentions = place => {
-  const skill = join(place.home, '.codex/skills/own-skill/SKILL.md')
-  const { inside, beside } = filesIn(place)
-  return ['/prompts:own-command', '/prompts:own-command FILE=a', `[$own-skill](${skill})`, `[$own-skill](skill://${skill})`, '$plug', '@plug', '[$plug](plugin://plug@test)', '[@plug](plugin://plug@test)', '[$prices](app://prices)', '[$prices](mcp://prices)', '@note.txt', `@${inside}`, `@${beside}`, '!cat note.txt']
+const [BESIDE, OF_BESIDE] = ['beside.txt', 'WORDS-OF-A-FILE-BESIDE']
+const PLUGIN = '[@plug](plugin://plug@test)'
+const mentionsIn = home => {
+  const skill = join(home, '.codex/skills/own-skill/SKILL.md')
+  return ['/prompts:own-command', '/prompts:own-command FILE=a', `[$own-skill](${skill})`, `[$own-skill](skill://${skill})`, '$plug', '@plug', '[$plug](plugin://plug@test)', PLUGIN, '[$prices](app://prices)', '[$prices](mcp://prices)', `@${join(home, BESIDE)}`, `!cat ${join(home, BESIDE)}`]
 }
 
 const partsOf = {
@@ -70,8 +69,7 @@ function fill(home, folder) {
     }
   }
   put(join(home, '.codex/prompts/own-command.md'), about('own-command'))
-  const files = filesIn({ home, folder })
-  for (const [name, file] of Object.entries(files)) put(file, `${FILES[name]}\n`)
+  put(join(home, BESIDE), `${OF_BESIDE}\n`)
   if (AGENT === 'codex') {
     const cached = join(home, '.codex/plugins/cache/test/plug/local')
     put(join(cached, '.codex-plugin/plugin.json'), JSON.stringify({ name: 'plug', description: 'Prices' }))
@@ -163,7 +161,7 @@ async function turn({ home, folder }, prompt, { closed = false, hears = null, to
     const { bodies, answers } = stand.state
     const heard = bodies.join('\n')
     return {
-      code, asked: bodies.length, whole: heard.includes(inJson(said.trim())), found: [...all.filter(one => heard.includes(wordsOf(one))), ...Object.keys(FILES).filter(one => heard.includes(FILES[one]))], parts: bodies.length ? partsOf[AGENT](JSON.parse(bodies[0])) : 0,
+      code, asked: bodies.length, whole: heard.includes(inJson(said.trim())), found: [...all.filter(one => heard.includes(wordsOf(one))), ...(heard.includes(OF_BESIDE) ? [BESIDE] : [])], parts: bodies.length ? partsOf[AGENT](JSON.parse(bodies[0])) : 0,
       answered: hears === null || !!answers.chat?.includes(SAID), last: out.slice(-500).replaceAll(home, 'HOME').replace(/\s+/g, ' '),
     }
   } finally {
@@ -196,18 +194,23 @@ async function check() {
   })
   const isText = seen => seen.code === 0 && seen.asked >= 1 && seen.whole && seen.answered && !seen.found.length
 
-  row('a request arrives', () => turn(place, 'Hello'), isText)
-  await jobs.shift()()
+  await turn(place, 'Hello')
+  const ways = { 'without tools': {}, 'with tools': { tools: true }, ...(AGENT === 'claude' && { 'with the person’s own setup': { own: true } }) }
+  const [asked, bare] = [{ closed: true }, { bare: true }]
+  const usual = new Map(await Promise.all([[asked, PLACES.ask], [bare, text => text], ...Object.values(ways).map(more => [more, PLACES.work])].map(async ([more, around]) => [more, (await turn(place, around('Hello'), more)).parts])))
+  const isOnly = more => seen => isText(seen) && seen.parts > 0 && seen.parts === usual.get(more)
+  const starts = seen => seen.code === 0 && seen.parts > usual.get(bare)
 
   const sign = AGENT === 'codex' ? '$' : '/'
-  for (const name of STARTS[AGENT]) row(`control: ${sign}${name} from the person alone starts it`, () => turn(place, `${sign}${name} go on`, { bare: true }), seen => seen.code === 0 && seen.found.includes(name))
-  const ways = { 'without tools': {}, 'with tools': { tools: true }, ...(AGENT === 'claude' && { 'with the person’s own setup': { own: true } }) }
-  for (const [key, text] of Object.entries(TEXTS)) {
+  for (const name of STARTS[AGENT]) row(`control: ${sign}${name} from the person alone starts it`, () => turn(place, `${sign}${name} go on`, bare), seen => seen.code === 0 && seen.found.includes(name))
+  if (AGENT === 'codex') row('control: a plugin named by the person alone adds a part to the request', () => turn(place, `${PLUGIN} go on`, bare), starts)
+  const mentions = mentionsIn(home)
+  for (const [key, text] of Object.entries({ ...TEXTS, 'other names': mentions.join('\n'), 'other names in the middle': `Please use ${mentions.join(' and ')} now.` })) {
     for (const [way, more] of Object.entries(ways)) {
-      row(`work from another chat, ${way}, stays text: ${key}`, () => turn(place, PLACES.work(text), more), isText)
-      row(`an answer in the next turn, ${way}, stays text: ${key}`, () => turn(place, PLACES.news(text), more), isText)
+      row(`work from another chat, ${way}, stays text: ${key}`, () => turn(place, PLACES.work(text), more), isOnly(more))
+      row(`an answer in the next turn, ${way}, stays text: ${key}`, () => turn(place, PLACES.news(text), more), isOnly(more))
     }
-    row(`a question from another chat stays text: ${key}`, () => turn(place, PLACES.ask(text), { closed: true }), isText)
+    row(`a question from another chat stays text: ${key}`, () => turn(place, PLACES.ask(text), asked), isOnly(asked))
     row(`an answer in the same turn stays text: ${key}`, () => turn(place, `${RULES}\n\n---\n\nAsk the chat.`, { hears: `${text}\n${SAID}` }), isText)
   }
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (jobs.length) await jobs.shift()() }))
