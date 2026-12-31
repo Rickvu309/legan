@@ -127,7 +127,8 @@ test('N6 deleted chats, chats of another person and closed chats are not found, 
   const [mine, theirs, gone] = [await s.chat('ses-mine'), await s.chat('ses-theirs', { startedBy: guest.person }), await s.chat('ses-gone')]
   const shared = await s.chat('ses-shared')
   await endRun(s.c.db, shared, { state: 'done', text: 'x' })
-  const second = await s.chat('ses-shared', { startedBy: guest.person })
+  const second = await s.chat('ses-shared')
+  await s.c.db.query(`update ${['runs', 'runs'].join('_')} set started_by = $2 where id = $1`, [second, guest.person])
   await s.records.mutate(s.place, 'browser', [{ mutationId: 'gone', collection: 'agentSessions', id: 'ses-gone', op: 'delete' }])
   const member = await s.connect(guest)
   const find = async (by: Any, words: string) => idsOf(await by.use('find', { kind: 'run', ...(words && { words }) }))
