@@ -3,7 +3,7 @@ import type { FactKind, Outcome } from './types.ts'
 
 type Records = Outcome['records']
 
-const KINDS = ['issue', 'project', 'document', 'comment', 'run', 'requirement', 'blueprint', 'work_order', 'test_case', 'test_run', 'feedback', 'theme'] as const
+const KINDS = ['issue', 'project', 'document', 'comment', 'run', 'requirement', 'blueprint', 'work_order', 'attempt', 'test_case', 'test_run', 'feedback', 'theme'] as const
 
 const id = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u).refine(text => text.isWellFormed())
 const revision = z.int().nonnegative().nullable()

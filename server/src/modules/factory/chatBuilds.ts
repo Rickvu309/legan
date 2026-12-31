@@ -41,6 +41,6 @@ export async function stopChatBuilds(factory: Factory, tx: Tx, by: Builder, chat
     if ((await store.read(accountId, 'workOrders', order, tx))?.data.line?.press === press) await orders.line(tx, accountId, order, null)
     await tellLeft(platform, tx, accountId, order, press)
   }
-  await store.tellOrders(tx, accountId, stopped.map(one => one.order))
+  await store.tell(tx, accountId, 'workOrders', stopped.map(one => one.order))
   return { stopped: stopped.map(one => one.attempt), removed: waiting.map(one => one.order) }
 }

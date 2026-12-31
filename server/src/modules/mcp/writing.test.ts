@@ -37,3 +37,24 @@ test('a write in parts keeps one line for each record: its revision before the f
   assert.deepEqual([keys, begun], [['one', 'two', 'three'], ['one', 'two', 'three']].map(names => names.map(about => partKey(call.key, about))))
   assert.ok(keys.every(key => /^mcp:[\w-]{43}$/.test(key)))
 })
+
+test('facts are kept with the last part, and facts of an earlier part are a fault before anything is told', async () => {
+  const marks: Outcome[] = []
+  const callOf = (id: ReturnType<typeof newId<'grant'>>, person: ReturnType<typeof newId<'acct'>>) => writingWith({
+    actor: { workspace: person, person, agent: { id, name: 'Stand-in' } },
+    signal: new AbortController().signal,
+    ...keysOf(id, 'r-1'),
+    db: { tx: async work => work(tx) },
+    name: 'plan',
+    isFactory: true,
+    tell: async (now, word) => word.mark(now),
+    begin: () => {},
+    run: { finished: [], part: async () => {}, done: async (_tx, outcome) => void marks.push(outcome) },
+    scopeIn: async () => assert.fail('No part asked for the scope.'),
+  })
+  const part = (about: string, facts?: Outcome['facts']) => ({ about, write: async ({ actorFor }: WritePart) => actorFor({ projects: ['launch'] }, facts).done(tx, []) })
+  await callOf(newId('grant'), newId('acct')).act(part('one'), part('two', { no_rule: true }))
+  assert.deepEqual(marks.splice(0), [{ records: [], facts: { no_rule: true } }])
+  await assert.rejects(callOf(newId('grant'), newId('acct')).act(part('one', { no_rule: true }), part('two')), /facts with a part that is not its last one/)
+  assert.deepEqual(marks, [])
+})

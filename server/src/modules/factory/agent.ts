@@ -3,17 +3,17 @@ import type { Context } from 'hono'
 import { answerTools, HttpError, takesUpTo, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
 import { AGENT_IDS, can, listed as listedAgent, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, FactorySuggestion, TestCase } from '../../../../shared/index.ts'
+import { approvalIn } from './blueprints.ts'
 import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
-import { casesKnownTo, copiedFrom, keepRead, shownCases, wordsOf } from './caseWords.ts'
+import { casesKnownTo, copiedIn, keepRead, shownCases } from './caseWords.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
 import { markOf } from './revisions.ts'
-import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
-import type { Draft } from './store.ts'
+import { blueprintWords, requirementWords, type Texts } from './specWords.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -295,27 +295,10 @@ export function createAgentLane(factory: Factory): Lane {
     uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsIn(tx), await suggestions.mine(tx, place))),
     tests: async (tx, texts) => {
       const mine = await suggestions.mine(tx, place)
-      const inProject = async (collection: 'testCases' | 'requirements' | 'blueprints') =>
-        (await records.list(place.accountId, collection, { tx })).flatMap(({ data, deleted }) => (data && !deleted && data.project === place.project ? [data] : []))
-      const cases = (await inProject('testCases')) as TestCase[]
-      const own = mine.flatMap(({ kind, state, record }) => (kind === 'testCase' && state === 'open' && record ? [record] : []))
-      const known = [...(await inProject('requirements')), ...(await inProject('blueprints'))].map(wordsOf)
-      return {
-        known: await casesKnownTo(tx, place.accountId, place.session, mine),
-        copied: copiedFrom(texts, [...cases.map(({ key, preconditions, steps }) => ({ name: key, preconditions, steps })), ...own.map(({ title, preconditions, steps }) => ({ name: `your test case “${title}”`, preconditions, steps }))], known),
-      }
+      const cases = mine.flatMap(({ kind, state, record }) => (kind === 'testCase' && state === 'open' && record ? [{ name: `your test case “${record.title}”`, preconditions: record.preconditions, steps: record.steps }] : []))
+      return { known: await casesKnownTo(tx, place.accountId, place.session, mine), copied: await copiedIn(records, tx, place.accountId, place.project, texts, { cases }) }
     },
-    approval: async (tx, { id, data }) => {
-      const blueprint = data as unknown as Blueprint
-      if (!blueprint.approved) return null
-      const read: Array<Draft<'requirements'> | null> = []
-      for (const pin of blueprint.approved.requirements) read.push(await store.read(place.accountId, 'requirements', pin.id, tx))
-      const pinned = read.flatMap(one => (one ? [one] : []))
-      const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
-      const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, place.accountId, place.project) })
-      const edited = textChanged ? blueprint.key : moved.length ? pinned.find(one => one.id === moved[0])?.data.key ?? 'A requirement' : null
-      return { revision: blueprint.approved.revision, edited }
-    },
+    approval: (tx, { id, data }) => approvalIn(factory, tx, place.accountId, id, data as unknown as Blueprint),
     version: async (tx, record) => versionOf(record, (await suggestions.mine(tx, place)).find(item => item.of === record.id && item.state === 'open') ?? null),
   })
 

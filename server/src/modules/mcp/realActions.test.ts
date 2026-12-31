@@ -2,15 +2,22 @@ import assert from 'node:assert/strict'
 import { AsyncResource } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
 import { z } from 'zod'
+import { documents } from '../documents/index.ts'
 import { factory, type FactoryHandle } from '../factory/index.ts'
 import { builtFrom } from '../factory/testing/builtFrom.ts'
 import { refusal } from './answers.ts'
+import { grants } from '../grants/index.ts'
+import { runs } from '../runs/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { MISSING, type Named } from './scope.ts'
+import { actingFor } from './building.ts'
 import { bench } from './testing/bench.ts'
+import { factOf } from './testing/office.ts'
+import { planTools } from './tools/plan.ts'
 import type { AgentTool, JudgedActor, WriteCall } from './types.ts'
 
 type More = Readonly<Record<string, unknown>>
-type Act = (by: JudgedActor & { mayBuild(): Promise<void> }, id: string, more: { requestId: string }) => Promise<unknown>
+type Act = (by: JudgedActor, id: string, more: { requestId: string }) => Promise<unknown>
 type Given = { id: string; named: Named; more: More }
 
 const input = { id: z.string(), named: z.record(z.string(), z.array(z.string())), more: z.record(z.string(), z.unknown()).default({}) }
@@ -57,6 +64,7 @@ const tool = (name: string, write: (given: Given, call: WriteCall) => Promise<un
   name, title: name, words: name, app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true, input, write,
   answer: async ({ records }: { records: readonly { kind: string; id: string }[] }) => ({ text: records.map(({ kind, id }) => `${kind} ${id}`).join(), data: {} }),
 }) as unknown as AgentTool
+
 async function studio(t: TestContext) {
   const s = await builtFrom({ mcp: { mode: 'on', host: 'mcp.legan.test' } })
   const { accountId } = s.person
@@ -76,8 +84,10 @@ async function studio(t: TestContext) {
   })
   const b = await bench(t, {
     platform: s.platform,
-    tools({ db }, use): AgentTool[] {
+    tools(platform, use): AgentTool[] {
+      const { db } = platform
       const work = use(factory)
+      work.builds.connections(actingFor({ platform, records: use(workspace), runs: use(runs), grants: use(grants), factory: work }))
       const actions = actionsOf(work)
       const rename = (call: WriteCall, id: string, during: () => Promise<unknown>, done: WriteCall['done'] = call.done) => db.tx(async tx => {
         const scope = await call.scopeIn(tx)
@@ -88,21 +98,23 @@ async function studio(t: TestContext) {
         await done(tx, { records: [], facts: {} })
       })
       return [
-        ...Object.entries(actions).map(([name, act]) => tool(name, ({ id, named, more }, call) => call.act(({ actorFor, key }) => act(by(actorFor(named)), id, { ...more, requestId: key })))),
-        tool('stop_inside', ({ id, named }, call) => rename(call, 'portal', () => work.builds.stop(by(call.actorFor(named)), id, { requestId: call.key }))),
+        ...Object.entries(actions).map(([name, act]) => tool(name, ({ id, named, more }, call) => call.act(({ actorFor, key }) => act(actorFor(named), id, { ...more, requestId: key })))),
+        tool('stop_inside', ({ id, named }, call) => rename(call, 'portal', () => work.builds.stop(call.actorFor(named), id, { requestId: call.key }))),
         tool('stop_asked', ({ id, named }, call) => db.tx(async tx => {
           await call.scopeIn(tx)
-          await work.builds.stop(by(call.actorFor(named)), id, { requestId: call.key })
+          await work.builds.stop(call.actorFor(named), id, { requestId: call.key })
         })),
         tool('stop_after', ({ id, named }, call) => call.act(
           { about: 'rename', write: ({ actorFor }) => rename(call, 'portal', async () => {}, tx => actorFor(named).done(tx, [])) },
-          { about: 'stop', write: ({ actorFor, key }) => work.builds.stop(by(actorFor(named)), id, { requestId: key }) },
+          { about: 'stop', write: ({ actorFor, key }) => work.builds.stop(actorFor(named), id, { requestId: key }) },
         )),
+        ...planTools({ platform, documents: use(documents), factory: work }),
       ]
     },
   })
   await s.sync(s.person, { mutationId: 'project-later', collection: 'projects', id: 'later', op: 'put', data: { id: 'later', name: 'Later' } })
-  const { use } = await b.connect({ workspace: accountId, person: accountId }, { projects: ['portal'] })
+  const connect = (repositories: 'all' | string[] = 'all') => b.connect({ workspace: accountId, person: accountId }, { level: 'act', projects: ['portal'], repositories })
+  const { use, id: connection } = await connect()
   let n = 0
   const twice = async (name: string, id: string, named: Named, more: More = {}) => {
     const given = { id, named, more, request_id: `twice-${++n}` }
@@ -149,7 +161,7 @@ async function studio(t: TestContext) {
     project, session: null, run: null, kind: 'blueprint', of, why: 'It was unclear.', state: 'open', record: null, made: null, at: AT, updatedAt: AT, decidedAt: null,
     changes: [{ id: `${id}-title`, state: 'open', decidedAt: null, part: 'title', before, after }],
   })
-  return { ...s, use, twice, runOf, stage, revOf, revisions, going, at, claimed, reviewable, factOf, put, suggested }
+  return { ...s, use, connect, connection, twice, runOf, stage, revOf, revisions, going, at, claimed, reviewable, factOf, put, suggested }
 }
 
 test('an agent cancels, stops and stops all of a queued and of a running build, and a repeat of each does nothing more', async t => {
@@ -333,3 +345,47 @@ test('an action inside a change of its tool is a fault at once, and one in a lat
   assert.equal((await s.use('stop_after', given)).isError, undefined)
   assert.deepEqual([(await s.runOf(running))?.stopRequested, await nameOf()], [true, 'Renamed'])
 })
+
+test('a cancel through set_order stops the build as on the page, and the answer and its repeat say which one', async t => {
+  const s = await studio(t)
+  const { running, queued, ends } = await s.going()
+  const idle = await s.add()
+  const cancel = async (id: string, { use }: Pick<typeof s, 'use'> = s) => use('set_order', { id, revision: await s.revOf('workOrders', id), action: 'cancel', request_id: `cancel-${id}` })
+  assert.match((await cancel(running, await s.connect(['github.com/kestrel/other']))).content[0].text, /^This connection may not use this repository/)
+  assert.equal((await s.runOf(running))?.stopRequested, false)
+  for (const id of [running, queued]) {
+    const given = { id, revision: await s.revOf('workOrders', id), action: 'cancel', request_id: `stop-${id}` }
+    const first = await s.use('set_order', given)
+    assert.deepEqual([factOf(first)['stopped'], factOf(first)['status'], factOf(first)['change']], [`${id}:1`, 'canceled', 'changed'])
+    assert.match(first.content[0].text, new RegExp(`Its build ${id}:1 was told to stop\\.`))
+    assert.deepEqual(factOf(await s.use('set_order', given))['stopped'], `${id}:1`)
+  }
+  assert.deepEqual([(await s.runOf(running))?.stopRequested, (await s.runOf(queued))?.state], [true, 'stopped'])
+  await ends()
+  assert.equal((await s.runOf(running))?.state, 'stopped')
+  assert.deepEqual([factOf(await cancel(idle))['stopped'], await s.stage(idle)], [undefined, 'canceled'])
+})
+
+for (const [what, narrow, reason] of [
+  ['stays in line while its connection may build it', null, null],
+  ['leaves the line when its connection lost the repository', "update grants_grants set repositories = '{}' where id = $1", 'connection_not_allowed'],
+  ['leaves the line when its connection lost the project', "update grants_grants set projects = array['later'] where id = $1", 'connection_not_allowed'],
+  ['leaves the line when its connection may only read', "update grants_grants set level = 'read' where id = $1", 'connection_not_allowed'],
+  ['leaves the line when its connection ended', 'update grants_grants set ended_at = now() where id = $1', 'connection_ended'],
+] as const) {
+  test(`an order that an agent pressed and that waits for another one ${what}`, async t => {
+    const s = await studio(t)
+    const [first, second] = [await s.add(), await s.add()]
+    await s.twice('link', second, { workOrders: [second, first] }, { blockedBy: [first] })
+    await s.twice('start_many', 'portal', { projects: ['portal'], workOrders: [first, second] }, { orders: [first, second], pick: s.pick })
+    const line = async () => (await s.orderOf(second)).data.line
+    assert.equal((await line())?.why.kind, 'merge')
+    const [other, { use: another }] = [await s.add(), await s.connect()]
+    if (narrow) await s.platform.db.query(narrow, [s.connection])
+    factOf(await another('link', { id: other, named: { workOrders: [other, first] }, more: { blockedBy: [first] } }))
+    await s.platform.outbox.drain()
+    const why = (await line())?.why
+    assert.deepEqual([why?.kind, why?.kind === 'refused' ? why.reason : null], reason ? ['refused', reason] : ['merge', null])
+    assert.equal((await s.orderOf(second)).data.attempts, 0)
+  })
+}

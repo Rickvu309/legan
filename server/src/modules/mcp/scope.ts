@@ -42,6 +42,8 @@ const CHANGED = 'Somebody changed this at the same moment, so nothing was change
 const TOO_LARGE = 'This is too large to save, so nothing was changed. Split it in two.'
 const NOT_ALLOWED = 'This change is not allowed here, so nothing was changed.'
 
+const NO_REPOSITORY = 'This connection may not use this repository, so nothing was changed. A person can choose its repositories in Settings, under Connected agents.'
+
 const LEVELS: Record<Level, number> = { read: 0, suggest: 1, act: 2, full: 3 }
 const COLLECTIONS: readonly Collection[] = ['issues', 'documents', 'projects']
 const PLACED: readonly Kind[] = [...COLLECTIONS, 'runs']
@@ -50,7 +52,13 @@ const HOLDERS = { issue: 'issues', project: 'projects', document: 'documents', f
 const ALONGSIDE = new Set(['agentRuns', 'agentSessions', 'documentVersions', 'inbox'])
 const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz'
 
-export const isOffered = (tool: AgentTool, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || grant.workspace === grant.person)
+export const isOffered = (tool: Pick<AgentTool, 'app' | 'level'>, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || grant.workspace === grant.person)
+
+export const mayUse = ({ repositories }: Pick<Grant, 'repositories'>, repository: string): boolean => repositories === 'all' || repositories.includes(repository)
+
+export function requireRepository(grant: Pick<Grant, 'repositories'>, repository: string): void {
+  if (!mayUse(grant, repository)) throw new ToolRefused(NO_REPOSITORY)
+}
 
 const isCollection = (name: string): name is Collection => COLLECTIONS.some(one => one === name)
 const keyOf = (collection: string, id: unknown) => `${collection}\0${String(id)}`
