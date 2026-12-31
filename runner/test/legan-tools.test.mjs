@@ -125,6 +125,39 @@ for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
   })
 }
 
+const linesOf = (dir, file) => readFileSync(join(dir, file), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+const sameIds = args => args.map(arg => arg.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID').replace(/legan-run-\w+/g, 'TEMP'))
+const minus = (list, taken) => {
+  const at = list.findIndex((_, from) => taken.every((one, i) => list[from + i] === one))
+  assert.ok(at >= 0, `${taken.join(' ')} is not in ${list.join(' ')}`)
+  return list.toSpliced(at, taken.length)
+}
+const CLAUDE_OWN_SETUP_OFF = args => {
+  const left = minus(args, ['--disable-slash-commands'])
+  const at = name => left.indexOf(name) + 1
+  const { disableAllHooks, ...settings } = JSON.parse(left[at('--settings')])
+  assert.equal(disableAllHooks, true)
+  left[at('--settings')] = JSON.stringify(settings)
+  left[at('--allowedTools')] = minus(left[at('--allowedTools')].split(' '), TOOLS.allow).join(' ')
+  return left
+}
+const WITH_TOOLS = {
+  claude: { rest: CLAUDE_OWN_SETUP_OFF, env: { more: ['CLAUDE_CODE_DISABLE_CLAUDE_MDS', 'LEGAN_TOOLS_TOKEN', 'LEGAN_TOOLS_URL'], less: ['CLAUDE_CODE_SAFE_MODE'] } },
+}
+
+for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) test(`${id} starts a chat with the tools as it starts the same chat without them`, async t => {
+  const { answersTools } = toolServer()
+  const { run, dir, backend } = await computer(t, id, answersTools)
+  await run({ tools: undefined })
+  await run()
+  const [plain, given] = linesOf(dir, 'tool-users.calls').map(argv => sameIds(argv.slice(2)))
+  const [before, after] = linesOf(dir, 'tool-users.env')
+  const { rest = args => args, env = { more: Object.keys(answer.env), less: [] } } = WITH_TOOLS[id] ?? {}
+  const added = AGENTS[id].tools({ ...GIVEN, url: `${backend.url}${TOOLS.path}` }, HERE).args
+  assert.deepEqual(rest(minus(given, added)), plain)
+  assert.deepEqual([after.filter(name => !before.includes(name)), before.filter(name => !after.includes(name))], [[...env.more].sort(), env.less])
+})
+
 const OFF = process.platform === 'win32' ? [['[]', 'windows']] : [['fail', 'servers_unknown'], [JSON.stringify([{ name: 'legan_work' }]), 'server_name']]
 
 test('Codex works without the tools when it can’t have them, and is told why', async t => {
