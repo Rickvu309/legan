@@ -1,4 +1,4 @@
-import type { AgentAccount, AiKind, Computer, Hub, HubAccount, HubCaller, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, Computer, Hub, HubAccount, HubCaller, HubGuest, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
 import { howItUpdates } from '../../lib/updates/updates.ts'
 import { AGENTS, AGENT_IDS, anyAgent, isWindows } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
@@ -172,11 +172,29 @@ export const joiningTrusts = (): string => `Joining trusts Legan to name the rig
 
 export const servesLegan = ({ on, form }: Pick<HubAccount, 'on' | 'form'>): boolean => on && agentServed(form) !== null
 
-const KEY_ENDS = 'ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.'
+const ENDS = 'access ends as soon as the hub hears from Legan'
 
-export const STOPPING = `Its key ${KEY_ENDS} Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.`
+const FINISHES = 'The hub finishes any answer already in progress.'
 
-export const REMOVING = `Their key ${KEY_ENDS} To let them in again, send a new code.`
+export type Ending = { ends: string; forget: string | null; after: string }
+
+const inShell = (name: string): string => /["$`\\!]/.test(name) ? `'${name.replaceAll("'", `'\\''`)}'` : `"${name}"`
+
+const forgetting = (name: string | null | undefined): string | null => name ? `forget ${inShell(name)}` : null
+
+export function stopEnding({ machine, callers }: Pick<Hub, 'machine' | 'callers'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>, id: string, name: string): Ending {
+  const away = id === machine ? `${hub} is offline. Its ${ENDS}.` : `${hub} is offline in Legan. If its hub still runs, ${name} can go on using it until the hub hears from Legan again, with no time limit.`
+  return {
+    ends: `${state === 'offline' ? away : `Its ${ENDS}.`} ${FINISHES}`, forget: forgetting(callers.find(caller => caller.machine === id)?.name ?? name),
+    after: 'Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.',
+  }
+}
+
+export function removeEnding({ name, limit }: Pick<HubGuest, 'name' | 'limit'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>): Ending {
+  const hour = limit !== undefined
+  const away = `${hub} is offline in Legan. If its hub still runs, ${name ?? 'this teammate'} can go on using it ${hour ? 'for up to 60 minutes after it last heard from Legan' : 'until the hub hears from Legan again'}.`
+  return { ends: `${state === 'offline' ? away : `Their ${ENDS}${hour ? ', and after 60 minutes at the latest' : ''}.`} ${FINISHES}`, forget: forgetting(name), after: 'To let them in again, send a new code.' }
+}
 
 export const UNNAMING = 'The name leaves Legan’s counts for the access that has ended. Earlier versions of the hub’s entry in your account still hold it, and the hub’s own files on its computer can hold it too. The counts stay. This can’t be undone. If this person joins the hub again, the counts can show their name again.'
 
@@ -186,7 +204,7 @@ export function removalText(id: string, hubs: readonly Hub[], uses: readonly Hub
   const lines = [
     own && 'Computers that use its hub can’t use it any more.',
     own?.guests?.length && `Teammates keep their access to its hub while it’s on. To end that, run ${leganCommand('hub forget')} there with each name, or turn off the hub.`,
-    hubs.some(hub => hub.callers.some(caller => caller.machine === id && caller.state !== 'refused')) && `Its key for the hub ${KEY_ENDS}`,
+    hubs.some(hub => hub.callers.some(caller => caller.machine === id && caller.state !== 'refused')) && `Its ${ENDS}. ${FINISHES} To end it at once, run ${leganCommand('hub forget')} with its name on the hub.`,
     guest && `${capital(guest.name ?? 'another person')}’s hub lists it until the hub’s owner removes it.`,
   ].filter(line => !!line)
   return lines.length ? lines.join(' ') : null

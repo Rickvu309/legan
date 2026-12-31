@@ -428,9 +428,20 @@ export const StopUsing: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using: Laptop' }))
     const box = within(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' }))
-    await waitFor(() => expect(box.getByText('Its key ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress. Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.')).toBeVisible())
+    await waitFor(() => expect(box.getByText('Its access ends as soon as the hub hears from Legan. The hub finishes any answer already in progress.')).toBeVisible())
+    await expect(box.getByText('~/.legan/bin/legan hub forget "laptop"')).toBeVisible()
     await userEvent.click(box.getByRole('button', { name: 'Stop using' }))
     await expect(await (await pane(canvasElement, 'Laptop')).findByRole('button', { name: 'Approve: Laptop' })).toBeVisible()
+  },
+}
+
+export const StopUsingAway: Story = {
+  ...shows([FULL], { path: '/router/hub/desktop?open=computer:laptop', computers: [{ ...DESKTOP, ...AWAY }, LAPTOP, STUDIO] }),
+  name: 'Stop using while the hub’s computer is offline says that the access has no last moment',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using: Laptop' }))
+    const box = within(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' }))
+    await expect(await box.findByText(/^Desktop is offline in Legan\. If its hub still runs, Laptop can go on using it until the hub hears from Legan again, with no time limit\./)).toBeVisible()
   },
 }
 
@@ -439,7 +450,7 @@ export const RemoveComputer: Story = {
   name: 'Removing a computer says that its hub key ends',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove' }))
-    await waitFor(() => expect(screen.getByText(/Its key for the hub ends as soon as the hub next hears from Legan\./)).toBeVisible())
+    await waitFor(() => expect(screen.getByText(/Its access ends as soon as the hub hears from Legan\./)).toBeVisible())
   },
 }
 
