@@ -1284,7 +1284,7 @@ export type WorkInput = {
 
 export type WorkAttemptRef = Pick<BuildSpec, 'order' | 'attempt'>
 
-export type Still = (tx: Tx, runs?: readonly RunId[]) => Promise<void>
+export type Still = (tx: Tx, about?: Readonly<Record<string, readonly string[]>>) => Promise<void>
 export type Also = (tx: Tx, run: RunView) => Promise<void>
 export type Done = (tx: Tx, touched: readonly { kind: 'run'; id: RunId; before: number | null; after: number }[]) => Promise<void>
 export type Judged = { still?: Still | undefined; done?: Done | undefined }
@@ -3504,7 +3504,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, { still, done }: Judged = {}): Promise<RunView> {
     return db.tx(async tx => {
-      await still?.(tx)
+      await still?.(tx, { runs: [runId] })
       const asked = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
       if (!asked?.work || !asked.machine_id) throw notFound()
       requireStarter(asked.started_by, person, 'answer')
@@ -3652,12 +3652,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function stop(accountId: AccountId, runId: RunId, person: AccountId | null, { still, done }: Judged = {}): Promise<RunView | null> {
     return db.tx(async tx => {
-      await still?.(tx, [runId])
+      await still?.(tx, { runs: [runId] })
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
       if (!row || (person !== null && (row.started_by !== person || await sourceClosed(tx, row)))) return null
       let last = row
       while (last.moving?.next) last = await heldRow(tx, accountId, last.moving.next) ?? { ...last, moving: null }
-      if (last.id !== row.id) await still?.(tx, [last.id])
+      if (last.id !== row.id) await still?.(tx, { runs: [last.id] })
       const { rev } = last
       await stopRow(tx, last)
       await doneWith(tx, last, done, rev)

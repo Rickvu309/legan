@@ -3,7 +3,7 @@ import { HttpError, newId, whole, type AccountId, type Platform, type Queryable,
 import type { AgentSignature, DataOf } from '../../../../shared/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import { keyOf, type Actor, type Touched } from './actor.ts'
+import { keyOf, type About, type Actor, type Touched } from './actor.ts'
 import { editedSince } from './agentSteps.ts'
 import { recordId } from './content.ts'
 import { createSwitch, factoryOff, requireOn } from './switch.ts'
@@ -35,11 +35,15 @@ export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 
 export type Put = { collection: string; id: string; data: Record<string, unknown> }
 
+type Once<T> =
+  | [who: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: { about?: never; whileOff?: boolean }]
+  | [who: Actor, key: string, make: (tx: Tx) => Promise<T>, options: { about: About; whileOff?: boolean }]
+
 export type FactoryStore = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
   letIn(tx: Tx, caller: Reader): Promise<void>
-  once<T>(who: AccountId | Actor, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<T>
-  onceAsked<T>(who: AccountId | Actor, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<{ answer: T; isNew: boolean }>
+  once<T>(...asked: Once<T>): Promise<T>
+  onceAsked<T>(...asked: Once<T>): Promise<{ answer: T; isNew: boolean }>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
@@ -132,9 +136,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       if (!(await opensOwn(tx, caller))) throw notFound()
     },
 
-    once: async (who, name, make, options) => (await store.onceAsked(who, name, make, options)).answer,
+    once: async (...asked) => (await store.onceAsked(...asked)).answer,
 
-    async onceAsked(who, name, make, { whileOff = false } = {}) {
+    async onceAsked(who, name, make, { about, whileOff = false } = {}) {
       const actor: Actor = typeof who === 'string' ? { workspace: who, person: who } : who
       const { workspace: accountId, still } = actor
       const key = keyOf(actor, name)
@@ -144,7 +148,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         if (actor.agent) await store.letIn(tx, actor)
       }
       return db.tx(async tx => {
-        await still?.(tx)
+        await still?.(tx, about)
         await look(tx)
         await store.lock(tx, accountId)
         const before = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)

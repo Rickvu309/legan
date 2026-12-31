@@ -150,9 +150,9 @@ test('a store that was given no rule lets no caller from code in, and pages go o
   const s = await connected(t)
   const bare = createStore(s.platform, s.records)
   await assert.rejects(s.platform.db.tx(tx => bare.letIn(tx, s.page)), MISSING)
-  await assert.rejects(bare.once(s.agent, 'bare', async () => 'made'), MISSING)
+  await assert.rejects(bare.once(s.agent, 'bare', async () => 'made', { about: { projects: ['portal'] } }), MISSING)
   assert.equal(await s.kept(), '0')
-  assert.equal(await bare.once(s.page, 'bare', async () => 'made'), 'made')
+  assert.equal(await bare.once(s.page, 'bare', async () => 'made', { about: { projects: ['portal'] } }), 'made')
 })
 
 test('a connection that ended hears so before anyone looks at the role', async t => {
