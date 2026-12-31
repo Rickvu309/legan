@@ -80,5 +80,5 @@ export async function stopUnwanted(factory: Stops, accountId: AccountId, orderId
 }
 
 export const stopAtOnce = async (factory: Stops, { workspace, agent }: Actor, orderId: string): Promise<void> => {
-  if (!agent) await stopUnwanted(factory, workspace, orderId)
+  if (agent) await stopUnwanted(factory, workspace, orderId)
 }

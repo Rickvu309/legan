@@ -160,7 +160,7 @@ function createFacts({ platform, records, store, look = askToLook }: Stores) {
       return order
     }
     if (order.line && 'line' in patch) await tellLine(platform, tx, accountId, order.id, order.line, (patch['line'] ?? null) as WorkLine | null, change.latestAttempt ?? null)
-    if (change.canceledAt) await askToStop(platform, tx, accountId, order.id)
+    if (change.canceledAt === "") await askToStop(platform, tx, accountId, order.id)
     if ('stage' in patch || 'blockedBy' in patch) await look(platform, tx, accountId)
     if (attempt && startsToWait(order.stage, stage, delivery?.attempt === current ? delivery : null)) await askForPairs(platform, tx, accountId, attempt)
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() }, written ? [{ collection: 'workAttempts', id: written.id, data: written }] : [])).data as WorkOrder
