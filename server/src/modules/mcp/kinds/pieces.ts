@@ -82,6 +82,6 @@ export function pieceOf(whole: Whole, from: string | null): Piece {
     break
   }
   const next = left && placeOf(rev, parts[left.at]!, left.offset)
-  if (next) texts.push(`There is more. Read ${id} again with from ${JSON.stringify(next)}.`)
-  return { rev, outside, text: texts.join('\n\n'), data: { ...facts, parts: shown, ...(next && { from: next }) }, ...(whole.served && { served: () => whole.served!(spanOf(whole, { at, offset }, left)) }) }
+  if (next && whole.kind !== 'requirement') texts.push(`There is more. Read ${id} again with from ${JSON.stringify(next)}.`)
+  return { rev, outside, text: texts.join('\n\n'), data: { ...facts, parts: shown, ...(next && whole.kind !== 'requirement' && { from: next }) }, ...(whole.served && { served: () => whole.served!(spanOf(whole, { at, offset }, left)) }) }
 }

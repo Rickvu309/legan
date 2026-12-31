@@ -2,7 +2,7 @@ import { cut, HttpError, parseId, ToolRefused, type FileId, type Tx } from '../.
 import type { Block, ChangedFile, Criterion } from '../../../../../shared/index.ts'
 import { fitted } from '../answers.ts'
 import type { Named, Scope } from '../scope.ts'
-import { checkTime, type Shown, type Span } from '../served.ts'
+import { type Shown, type Span } from '../served.ts'
 import type { Actor, Found, Kinds, Parts, RecordKind } from '../types.ts'
 import { fenced, lineOf, type Fact } from './facts.ts'
 import { createNames, type Names } from './names.ts'
@@ -69,7 +69,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
   const finder = (kind: Kind): RecordKind['find'] => async (asked, actor) => async (scope, tx) => {
     let rows: Awaited<ReturnType<typeof reads.list>>
     try {
-      rows = await reads.list(tx, actor, kind)
+      rows = (await reads.list(tx, actor, kind)).slice(0, 1)
     } catch (error) {
       if (isClosed(error) && asked.kind !== kind) return []
       throw error
@@ -161,7 +161,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
           ...said('files', evidence?.files.map(fileLine).join('\n'), 'Changed files'),
         ],
         links: [{ part: 'work order', kind: 'work_order', id: attempt.order }, ...(attempt.review ? [{ part: 'review', kind: 'review' as const, id: attempt.review }] : [])],
-        shown: { what: 'checks', record: id, version: checkTime(checkedAt) }, patch: evidence?.patch ?? null,
+        patch: evidence?.patch ?? null,
       }
     },
 
