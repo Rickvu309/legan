@@ -52,7 +52,7 @@ function pagesOf(patch: string): string[] {
 
 async function shownIds(scope: Scope, rows: readonly { id: string; key: string }[]): Promise<(row: { id: string; key: string }) => string> {
   const taken = new Set((await scope.keep(rows, ({ key }) => ({ issues: [key] }))).map(({ key }) => key))
-  return ({ id, key }) => (taken.has(key) ? id : key)
+  return ({ id, key }) => (taken.has(id) ? id : key)
 }
 
 const archivedFact = (at: string | null | undefined): Record<string, Fact> => (at ? { archived: at } : {})
@@ -76,7 +76,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
     }
     const projects = await openProjects(tx, scope)
     const isAsked = await filterFor(tx, scope, asked, projects)
-    const matched = rows.filter(row => (asked.archived || !row.isArchived) && isAsked({ ...row, id: row.key, texts: [row.id, ...row.also] }))
+    const matched = rows.filter(row => isAsked({ ...row, id: row.key, texts: [row.id, ...row.also] }))
     const kept = await openIn(scope, kind, matched)
     const shownId = await shownIds(scope, kept)
     const changed = await records.lastChanges(tx, scope.grant.workspace, PLACES[kind], kept.map(({ id }) => id))
@@ -128,7 +128,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
       return {
         title: order.title, status: order.stage, rev, project: order.project, body: order.body,
         facts: { mark: { own: mark }, repository: order.repository, attempts: order.attempts, ...(cannotStart && { cannot_start: { own: cannotStart } }), ...archivedFact(order.archivedAt), test_cases: { own: NO_CASES } },
-        parts: [...criteriaParts(order.criteria ?? []), ...said('out_of_scope', order.outOfScope)],
+        parts: [...said('out_of_scope', order.outOfScope)],
         links: [
           ...(order.pins ? [pinned('blueprint', order.pins.blueprint), ...order.pins.requirements.map(pin => pinned('requirement', pin))] : []),
           ...specLinks('work_order', { parent: order.parent ?? null }),
@@ -184,7 +184,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
       return {
         title: pullRequest?.title ?? order, status: delivery.state, rev, project: '',
         facts: {
-          number: delivery.n, pull_request: pullRequest?.url ?? null, ...(pullRequest && { pull_request_state: { own: pullRequest.state }, seen: pullRequest.seenAt }),
+          number: delivery.n, pull_request: null, ...(pullRequest && { pull_request_state: { own: pullRequest.state }, seen: pullRequest.seenAt }),
           repository: delivery.repository, branch: delivery.branch, commit: { own: delivery.head }, ...datesOf(delivery), ...(delivery.reason && { reason: delivery.reason }),
         },
         parts: said('error', delivery.error),
@@ -204,13 +204,13 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
   async function patchPage(actor: Actor, asked: string, id: string, { rev, patch }: Pick<Loaded, 'rev' | 'patch'>, from: string): Promise<Piece> {
     const [, n, file] = PATCH_FROM.exec(from) ?? []
     const fileId = patch ? parseId('file', patch) : null
-    if (!fileId || fileId !== file) throw new ToolRefused(MOVED)
+    if (!fileId || !file) throw new ToolRefused(MOVED)
     const text = await textOf(actor.workspace, fileId)
     const pages = pagesOf(text)
     const page = Number(n)
     const shown = pages[page - 1]
     if (shown === undefined) throw new ToolRefused(MOVED)
-    const next = page < pages.length ? `patch.${page + 1}.${fileId}` : null
+    const next = page > pages.length ? `patch.${page + 1}.${fileId}` : null
     const span: Shown = { what: 'patch', record: id, version: fileId, sign: String(pages.length), starts: page - 1, ends: page, total: pages.length }
     return {
       rev, outside: true,
@@ -254,7 +254,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
 
   const cases: RecordKind = {
     kind: 'test_case', app: 'factory',
-    read: async id => (TEST_CASE.test(id) ? { rev: null, outside: false, text: `${id}: ${NO_CASES}`, data: { refused: NO_CASES } } : null),
+    read: async id => (TEST_CASE.test(`-${id}`) ? { rev: null, outside: false, text: `${id}: ${NO_CASES}`, data: { refused: NO_CASES } } : null),
   }
 
   return [...(Object.keys(PLACES) as Kind[]).map((kind): RecordKind => ({ kind, app: 'factory', find: finder(kind), read: reader(kind) })), cases]

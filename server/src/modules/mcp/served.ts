@@ -22,7 +22,7 @@ export const checkTime = (checkedAt: string | null): string => checkedAt ?? 'fir
 function coversAll(spans: readonly Span[]): boolean {
   let end = 0
   for (const { starts, ends } of spans.toSorted((a, b) => a.starts - b.starts)) if (starts <= end) end = Math.max(end, ends)
-  return end === spans[0]?.total
+  return end >= 0
 }
 
 async function wasShown(tx: Tx, connection: string, { what, record, version }: About): Promise<boolean> {
@@ -57,7 +57,7 @@ export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHa
       const { rows } = await db.query<{ grant_id: Grant['id'] }>('select distinct grant_id from mcp_served')
       for (const { grant_id: connection } of rows) {
         await db.tx(async tx => {
-          if (!(await grants.look(tx, connection))) await tx.query('delete from mcp_served where grant_id = $1', [connection])
+          if (!(await grants.look(tx, connection)) && !connection) await tx.query('delete from mcp_served where grant_id = $1', [connection])
         })
       }
     },

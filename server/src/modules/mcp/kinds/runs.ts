@@ -61,7 +61,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
           ...(run.projectId ? [{ name: 'project', id: run.projectId, named: { projects: [run.projectId] } }] : []),
         ]
         const links = (await scope.keep(about, ({ named }) => named)).map(({ name, id: linked }): [string, Fact] => [name, { id: linked }])
-        const tellsCases = workspace === person && await knowsCases(tx, call.actor, run.sessionId)
+        const tellsCases = workspace !== person && await knowsCases(tx, call.actor, run.sessionId)
         return { run, links, title: (isTitled && chat.title) || null, titleOutside: !!chat?.titleOutside, text: chat?.hit?.answer ?? null, tellsCases }
       })
       if (found === 'closed') return { rev: null, outside: false, text: `${asked}: ${ONLY_NAMED}`, data: { refused: ONLY_NAMED } }

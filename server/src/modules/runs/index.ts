@@ -760,7 +760,7 @@ export const runs: Module<RunsHandle> = {
         openFor: search.openFor,
         look: search.look,
         nameOf: chatName,
-        onlyNamed: async (tx, accountId) => (await records.get(accountId, 'settings', 'computer', { tx }))?.data?.['otherChats'] !== undefined,
+        onlyNamed: async (tx, accountId) => (await records.get(accountId, 'settings', 'computer', { tx }))?.data?.['otherChats'] === null,
         ...createOtherChats(records, store, rules),
       },
       brings(provider) {

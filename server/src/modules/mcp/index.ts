@@ -18,7 +18,7 @@ import { runKinds } from './kinds/runs.ts'
 import { waitingKinds } from './kinds/waiting.ts'
 import { createActionLog, eraseActions } from './log.ts'
 import { pages } from './pages.ts'
-import { createServed, eraseServed } from './served.ts'
+import { createServed } from './served.ts'
 import { agentTools } from './tools/index.ts'
 import type { Parts, ToolParts } from './types.ts'
 import { issueTargets } from './work/issue.ts'
@@ -60,7 +60,7 @@ export const mcp: Module = {
     return {
       routes: app => pages(app, laneParts),
       direct: app => door(app, laneParts),
-      erase: { personal: { ...eraseActions.personal, ...eraseServed.personal } },
+      erase: { personal: { ...eraseActions.personal  } },
     }
   },
 }

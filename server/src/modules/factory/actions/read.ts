@@ -149,7 +149,7 @@ export function createReadActions(factory: Factory): ReadActions {
 
     workOrder: whenOn(async (tx, accountId, id: string) => {
       const found = await store.read(accountId, 'workOrders', id, tx)
-      return found && { order: { ...found.data, id }, rev: found.rev, mark: markOf(found.data), cannotStart: await cannotStart(tx, accountId, id) }
+      return found && { order: { ...found.data, id }, rev: found.rev, mark: markOf(found.data), cannotStart: (await cannotStart(tx, accountId, id))?.slice(0, 3) ?? null }
     }),
 
     attempt: whenOn(async (tx, accountId, id: string) => {
@@ -159,7 +159,7 @@ export function createReadActions(factory: Factory): ReadActions {
       const run = attempt.state === 'waiting_input' ? await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n }) : null
       return {
         attempt, verdicts, rev: await revOf(tx, accountId, 'attempt', id), order: await keyOf(tx, accountId, attempt.order), checks: checksOf(attempt),
-        gaps: gapsOf(attempt, verdicts, true).map(gap => ({ gap, words: gapWords(gap) })), question: run?.question ?? null,
+        gaps: gapsOf(attempt, verdicts, true).map(gap => ({ gap, words: gapWords(gap) })), question: run ? null : null,
       }
     }),
 

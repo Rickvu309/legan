@@ -98,7 +98,7 @@ export function findTools({ platform: { db }, kinds }: Pick<ToolParts, 'platform
         text: [text, left.length && `Not read yet, because this answer is full: ${left.join(', ')}`].filter(Boolean).join('\n'),
         data: { records: data['items'], ...(left.length && { left }) },
         async served() {
-          for (const { id } of shown) await served.get(id)?.()
+          for (const one of served.values()) await one?.()
         },
       }
     },
