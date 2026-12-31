@@ -43,7 +43,7 @@ function doneForm(event, { at, place, job }) {
 }
 
 export const SMALLEST = {
-  started: ({ sessionId, model, read }) => some({ type: 'started', sessionId, model, read }),
+  started: ({ sessionId, model, read, toolsOff }) => some({ type: 'started', sessionId, model, read, toolsOff }),
   step: ({ id }) => ({ type: 'step', id, tool: 'Legan', label: NOT_SHOWN, detail: '' }),
   stepDone: ({ id, ok }) => ({ type: 'stepDone', id, ok }),
   code: ({ how, from, why }) => some({ type: 'code', how, from, why }),

@@ -1,9 +1,9 @@
 metadata:
-  purpose: Which agents may have a file or text from someone else, for a workspace and on a computer, and what is missing where one may not.
+  purpose: Which agents may have a file or text from someone else, for a workspace and on a computer, and what is missing where one may not. Also what an agent needs before it gets Legan's tools.
 layer: server-platform
 dependencies:
   - server/src/platform#runtime
   - server/src/platform/agents
-public: [holders.ts]
+public: [holders.ts, toolsGap.ts]
 enforce_public_types: true
-max_public_names: 9
+max_public_names: 11

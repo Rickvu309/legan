@@ -1,7 +1,7 @@
 import { Button, Icon, Menu, usePopover } from '../../design-system/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
-import { chatTitle } from './otherChats.ts'
+import { chatTitle } from './kit/chatName.ts'
 
 type Read = { id: string; title: string }
 

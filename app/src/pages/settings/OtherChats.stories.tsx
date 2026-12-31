@@ -1,0 +1,59 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, within } from 'storybook/test'
+import type { OtherChats } from '../../../../shared/index.ts'
+import { getState, update } from '../../lib/store.ts'
+import { page, pageParameters } from '../StoryPage.tsx'
+
+const meta = { title: 'Pages/Other chats setting', id: 'pages-other-chats-setting', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const SETTINGS = '/settings/agents'
+const LABEL = 'Chats that agents may find and read'
+const set = (otherChats: string | undefined, here = true) => ({ setup: () => update(s => ({ subagentsHere: here, computer: { ...s.computer, otherChats: otherChats as OtherChats | undefined } })) })
+const choice = (canvasElement: HTMLElement, value: string) => within(canvasElement).findByRole('button', { name: `${LABEL}: ${value}` })
+const choose = async (canvasElement: HTMLElement, from: string, to: string) => {
+  await userEvent.click(await choice(canvasElement, from))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: to }))
+}
+
+export const Any: Story = {
+  ...page(SETTINGS, set(undefined)),
+  name: 'Any chat until the person chooses, and back again',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await choose(canvasElement, 'Any of my chats', 'Only chats I name')
+    await expect(getState().computer.otherChats).toBe('named')
+    await expect(c.getByText(/^An agent gets only the chats that you name with @/)).toBeVisible()
+    await choose(canvasElement, 'Only chats I name', 'Any of my chats')
+    await expect(getState().computer.otherChats).toBeUndefined()
+    await expect(c.getByText(/^An agent looks in your other chats/)).toBeVisible()
+  },
+}
+
+export const Named: Story = {
+  ...page(SETTINGS, set('named')),
+  name: 'Only chats that the person names',
+  play: async ({ canvasElement }) => { await expect(await choice(canvasElement, 'Only chats I name')).toBeVisible() },
+}
+
+export const OfALaterLegan: Story = {
+  ...page(SETTINGS, set('ask')),
+  name: 'A value that this Legan does not know shows as only named chats, and stays',
+  play: async ({ canvasElement }) => {
+    await expect(await choice(canvasElement, 'Only chats I name')).toBeVisible()
+    await expect(getState().computer.otherChats).toBe('ask')
+  },
+}
+
+export const NotHere: Story = {
+  ...page(SETTINGS, set(undefined, false)),
+  name: 'A workspace whose agents have no other chats shows nothing',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('heading', { level: 1, name: 'AI & agents' })).toBeVisible()
+    await expect(c.queryByText('Your other chats')).toBeNull()
+  },
+}
