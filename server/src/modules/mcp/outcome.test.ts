@@ -13,20 +13,25 @@ test('an outcome with known kinds, ids, revisions and declared facts is kept as 
   assert.deepEqual(checked({ records: [], facts: {} }, facts), { records: [], facts: {} })
 })
 
-test('a title is refused wherever an outcome could hold it, and the fault does not repeat it', () => {
+test('every id that a record of a workspace may have is kept', () => {
+  for (const id of ['Đà Nẵng', '発売', 'a b', 'LEG-1', `x${'😀'.repeat(127)}`]) assert.deepEqual(checked({ records: [{ ...record, kind: 'project', id }], facts: { of: id } }, facts).records[0]?.id, id)
+})
+
+test('a title is refused as a kind, a revision, a declared fact that is no id and a name of anything, and the fault does not repeat it', () => {
   for (const title of TITLES) {
     const outcomes: Outcome[] = [
-      ...['state', 'of', 'count', 'isNew', title].map(name => ({ records: [record], facts: { [name]: title } })),
-      ...['id', 'kind', 'before', 'title'].map(field => ({ records: [{ ...record, [field]: title }], facts: {} })),
+      ...['state', 'count', 'isNew', title].map(name => ({ records: [record], facts: { [name]: title } })),
+      ...['kind', 'before', 'title'].map(field => ({ records: [{ ...record, [field]: title }], facts: {} })),
     ]
     const more = { records: [], facts: {}, title }
     for (const outcome of [...outcomes, more]) assert.throws(() => checked(outcome, facts), (error: Error) => error.message.startsWith('An outcome may hold known kinds') && !error.message.includes(title), JSON.stringify(outcome))
   }
 })
 
-test('an id of more than 128 characters, a word that is not declared and a revision that is none are refused', () => {
+test('an id that no record could have, a word that is not declared and a revision that is none are refused', () => {
   const long = 'a'.repeat(129)
-  const outcomes: Outcome[] = [{ records: [{ ...record, id: long }], facts: {} }, { records: [], facts: { of: long } }, { records: [], facts: { state: 'Saffron' } }, { records: [], facts: { other: 1 } }, { records: [{ ...record, after: 1.5 }], facts: {} }]
+  for (const id of [long, '', ' da-nang', 'da\nnang', 'da\0nang', '\ud800']) assert.throws(() => checked({ records: [{ ...record, id }], facts: {} }), /^Error: An outcome may hold/)
+  const outcomes: Outcome[] = [{ records: [], facts: { of: long } }, { records: [], facts: { state: 'Saffron' } }, { records: [], facts: { other: 1 } }, { records: [{ ...record, after: 1.5 }], facts: {} }]
   for (const outcome of outcomes) assert.throws(() => checked(outcome, facts), /^Error: An outcome may hold/)
   assert.throws(() => checked({ records: [], facts: { count: 1 } }), /^Error: An outcome may hold/)
 })

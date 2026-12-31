@@ -23,7 +23,7 @@ import type { Call, Outcome, PartActor, WriteCall, WriteTool } from '../types.ts
 export const LATER: readonly Module[] = [files, machines, runs, decks, documents, factory, needs, bot, mcp]
 export const EVERY_MODULE: readonly Module[] = [identity, workspace, grants, ...LATER]
 
-export type Point = 'asked' | 'held' | 'written' | 'marked' | 'between' | 'committed' | 'answering'
+export type Point = 'asked' | 'held' | 'written' | 'marked' | 'between' | 'refusing' | 'committing' | 'committed' | 'answering'
 const told = async ({ records: [record] }: Outcome) => ({ text: String(record?.id), data: { id: record?.id } })
 type Job = { ms: number; job: () => unknown }
 
@@ -115,6 +115,10 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
   const acts = [
     acting('requirement', 'factory', (title, call) => call.act(plan(title))),
     acting('pair', 'factory', (title, call) => call.act(plan(title), plan(title))),
+    acting('halfway', 'factory', (title, call) => call.act(plan(title), async (actor, key) => {
+      await at.reached('refusing')
+      await plan(title)(actor, key)
+    })),
     acting('named', 'factory', (title, call) => call.act(named(title))),
     acting('early', 'factory', (title, call) => call.act(named(title), plan(title))),
     acting('run', 'office', (_title, call) => call.act(markedLater(async ({ workspace: place, person, still }, key) => {
@@ -131,7 +135,24 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
       await plan(title)(actor, `${key}.again`)
     }, plan(title))),
   ]
-  const tools = [issue, issueTool('titled', (made, title) => ({ records: made, facts: { state: title } })), forgets, ...acts]
+  const again: typeof issue = {
+    ...issue, name: 'again',
+    async write(given, call) {
+      await issue.write(given, call)
+      return issue.write(given, call)
+    },
+  }
+  const projectInput = { id: z.string() }
+  const project: WriteTool<typeof projectInput> = {
+    ...labels, name: 'project', input: projectInput,
+    write: ({ id }, call) => call.save(async tx => {
+      const [result] = await records.mutate<string>(call.actor, 'browser', [{ mutationId: randomUUID(), collection: 'projects', id, op: 'put', data: { name: 'Bridge', team: null, members: [] } }], { tx })
+      if (result?.status !== 'applied') throw new ToolRefused(result?.status === 'refused' ? result.reason : 'duplicate')
+      return { records: [{ kind: 'project', id, before: null, after: result.record.rev }], facts: {} }
+    }),
+    answer: told,
+  }
+  const tools = [again, project, issue, issueTool('titled', (made, title) => ({ records: made, facts: { state: title } })), forgets, ...acts]
 
   const jobs: Job[] = []
   const log = createActionLog({ ...platform, every: (ms, job) => void jobs.push({ ms, job }) })
@@ -144,19 +165,23 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
   }
   const seen: typeof db = {
     ...db,
-    tx: (inside, limits) => db.tx(tx => inside({
-      ...tx,
-      async query(sql, params) {
-        const answer = await tx.query(sql, params)
-        if (sql.includes('set outcome =')) await at.reached('marked')
-        return answer as never
-      },
-    }), limits),
+    tx: (inside, limits) => db.tx(async tx => {
+      const made = await inside({
+        ...tx,
+        async query(sql, params) {
+          const answer = await tx.query(sql, params)
+          if (sql.includes('set outcome =')) await at.reached('marked')
+          return answer as never
+        },
+      })
+      await at.reached('committing')
+      return made
+    }, limits),
   }
   const calls = createCalls({ platform: { ...platform, db: seen }, records, runs: work, grants: looking, log }, tools)
   const made: Server['made'] = async (place, tool) => {
     if (tool === 'run') return (await work.latest(place)).length
-    return (await records.list<string>(place, ['requirement', 'pair', 'twice'].includes(tool) ? 'requirements' : 'issues')).length
+    return (await records.list<string>(place, ['requirement', 'pair', 'halfway', 'twice'].includes(tool) ? 'requirements' : 'issues')).length
   }
   return { platform, handles, records, calls, jobs, at, made }
 }

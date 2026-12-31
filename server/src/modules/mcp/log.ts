@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ToolRefused, type ModuleHandle, type Platform, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
-import { checked } from './outcome.ts'
+import { checked, joined } from './outcome.ts'
 import type { Outcome, Saved, WriteTool } from './types.ts'
 
 type Asked = {
@@ -14,17 +14,26 @@ type Asked = {
 
 export type Run = {
   still(tx: Tx): Promise<void>
-  check(outcome: Outcome): Outcome
+  part(tx: Tx, n: number, records: Outcome['records']): Promise<void>
   done(tx: Tx, outcome: Outcome): Promise<void>
 }
 
 export type ActionLog = {
-  once(asked: Asked, write: (run: Run) => Promise<Saved>): Promise<{ outcome: Outcome; isRepeat: boolean }>
+  once(asked: Asked, write: (run: Run) => Promise<Saved>): Promise<{ outcome: Outcome; isRepeat: boolean; fault?: unknown }>
   sweep(): Promise<void>
 }
 
-type Hold = { grant: Grant['id']; requestId: string; attempt: number; outcome?: Outcome }
+type Hold = { grant: Grant['id']; requestId: string; attempt: number; parts: Outcome['records'][]; outcome?: Outcome }
 type Row = { given_hash: Buffer; is_held: boolean | null; outcome: Outcome | null }
+
+export class PartlyDone extends Error {
+  readonly records: Outcome['records']
+
+  constructor(records: Outcome['records'], cause: unknown) {
+    super('A part of a write was saved and a later part was not.', { cause })
+    this.records = records
+  }
+}
 
 const RENEW_EVERY_MS = 10_000
 const HELD = "interval '30 seconds'"
@@ -63,23 +72,31 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
        returning attempt`,
       [id, requestId, workspace, person, tool.name, hashOf(asked)],
     )
-    const hold: Hold = { grant: id, requestId, attempt: row!.attempt }
+    const hold: Hold = { grant: id, requestId, attempt: row!.attempt, parts: [] }
     return { hold }
   })
 
   const runOf = (hold: Hold, { tool }: Asked): Run => {
     const { grant, requestId, attempt } = hold
-    const check: Run['check'] = outcome => checked(outcome, tool.facts)
+    const check = (outcome: Outcome) => checked(outcome, tool.facts)
     return {
-      check,
       async still(tx) {
         const { rowCount } = await tx.query('select 1 from mcp_actions where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null', [grant, requestId, attempt])
         if (!rowCount) throw new ToolRefused(RUNNING)
       },
+      async part(tx, n, given) {
+        const { records } = check({ records: given, facts: {} })
+        const { rowCount } = await tx.query(
+          'update mcp_actions set parts = jsonb_set(parts, array[$4::text], $5::jsonb) where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
+          [grant, requestId, attempt, String(n - 1), JSON.stringify(records)],
+        )
+        if (!rowCount) throw new ToolRefused(RUNNING)
+        tx.afterCommit(() => void hold.parts.push(records))
+      },
       async done(tx, given) {
         const outcome = check(given)
         const { rowCount } = await tx.query(
-          'update mcp_actions set outcome = $4, done_at = clock_timestamp(), held_until = null where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
+          `update mcp_actions set outcome = $4, parts = '[]', done_at = clock_timestamp(), held_until = null where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null`,
           [grant, requestId, attempt, JSON.stringify(outcome)],
         )
         if (!rowCount) throw new ToolRefused(RUNNING)
@@ -90,16 +107,16 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     }
   }
 
-  async function letGo({ grant, requestId, attempt }: Hold): Promise<Outcome | null> {
+  async function letGo({ grant, requestId, attempt }: Hold): Promise<Outcome | 'open' | 'taken'> {
     try {
       const { rows: [row] } = await db.query<Pick<Row, 'outcome'>>(
         'update mcp_actions set held_until = null where grant_id = $1 and request_id = $2 and (done_at is not null or attempt = $3) returning outcome',
         [grant, requestId, attempt],
       )
-      return row?.outcome ?? null
+      return row ? row.outcome ?? 'open' : 'taken'
     } catch (error) {
       notes.warn('mcp.hold_not_ended', { connection: grant, error })
-      return null
+      return 'open'
     }
   }
 
@@ -128,10 +145,11 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
         if (!hold.outcome) throw new Error(`The write tool ${asked.tool.name} ended without a mark in the log.`)
         return { outcome: hold.outcome, isRepeat: false }
       } catch (error) {
-        if (hold.outcome) return { outcome: hold.outcome, isRepeat: false }
-        const outcome = await letGo(hold)
-        if (!outcome) throw error
-        return { outcome, isRepeat: true }
+        if (hold.outcome) return { outcome: hold.outcome, isRepeat: false, fault: error }
+        const left = await letGo(hold)
+        if (left === 'taken') throw error
+        if (left === 'open') throw hold.parts.length ? new PartlyDone(hold.parts.reduce(joined), error) : error
+        return { outcome: left, isRepeat: true, ...(ToolRefused.wordsFor(error) === null && { fault: error }) }
       }
     },
 

@@ -5,18 +5,20 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { ToolRefused, type Tx } from '../../platform/index.ts'
 import { eraseAccount, rehearseAccount, testPlatform, untilWaiting, waitFor } from '../../platform/testing/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { ADDRESS, connections, EVERYWHERE, type Connections } from '../grants/testing/connections.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import type { Reader } from '../workspace/index.ts'
 import type { Sent } from './answers.ts'
+import { createActionLog, type Run } from './log.ts'
 import { EVERY_MODULE, LATER, serverOn, type Point, type Server } from './testing/writes.ts'
 import type { Stopped } from './testing/stopped.ts'
-import type { Outcome } from './types.ts'
+import type { Outcome, Saved } from './types.ts'
 
 type Given = Record<string, unknown>
-type Tool = 'issue' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'early' | 'run' | 'later' | 'unmarked' | 'doubled' | 'twice'
+type Tool = 'issue' | 'again' | 'project' | 'halfway' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'early' | 'run' | 'later' | 'unmarked' | 'doubled' | 'twice'
 
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
@@ -258,6 +260,7 @@ test('a fault after the write is healed: at once when the mark is there, and by 
     assert.equal(answer.isError, undefined)
     assert.deepEqual(await s.ask(s.second, tool, { title: 'Saffron' }, `r-${n}`), answer)
   }
+  assert.deepEqual(faultsIn(s.first), Array.from({ length: 2 }, () => 'The connection to the database was lost.'))
   failAt('between')
   for (const [tool, whole] of [['run', 1], ['pair', 3]] as const) {
     assert.ok(isFault(await s.ask(s.first, tool, { title: 'Saffron' }, tool)))
@@ -292,6 +295,133 @@ test('a repeat whose answer fails for a fault says that the change was made', as
   const sent = await s.ask(s.second, 'issue', { title: 'Saffron' })
   assert.match(sent.content[0].text, /^The change was made, but .* req_\w+\.$/)
   assert.equal(sent.isError, undefined)
+})
+
+const faultsIn = (on: Server) => on.platform.logs.filter(note => note['event'] === 'mcp.failed').map(note => (note['error'] as Error).message)
+
+test('a second save in one call saves nothing, and its fault stands in the log although the agent hears of the first', async t => {
+  const s = await setup(t)
+  const answer = await s.ask(s.first, 'again', { title: 'Saffron' })
+  assert.deepEqual([answer.structuredContent?.['id'], await s.made('issue')], ['LEG-1', 1])
+  assert.deepEqual(faultsIn(s.first), ['A write tool saved twice in one call. Give each change a part of its own in one act.'])
+  assert.deepEqual([await s.ask(s.second, 'again', { title: 'Saffron' }), faultsIn(s.second)], [answer, []])
+})
+
+test('a save whose commit fails is not told as saved', async t => {
+  const s = await setup(t)
+  s.first.at.reached = async point => {
+    if (point === 'committing') throw new Error('The connection to the database was lost.')
+  }
+  assert.ok(isFault(await s.ask(s.first, 'issue', { title: 'Saffron' })))
+  assert.deepEqual([await s.made('issue'), (await s.rows())[0]?.['outcome']], [0, null])
+  assert.equal((await s.ask(s.second, 'issue', { title: 'Saffron' })).structuredContent?.['id'], 'LEG-1')
+})
+
+for (const [why, fault, words] of [
+  ['a refusal', () => new ToolRefused('The due date is a Sunday.'), /The due date is a Sunday\.$/],
+  ['a fault', () => new Error('The connection to the database was lost.'), /Something went wrong in Legan\. The number of this request is req_\w+\.$/],
+] as const) {
+  test(`${why} in a later part says which part was done, the row keeps its records, and a repeat does the rest`, async t => {
+    const s = await setup(t)
+    s.first.at.reached = async point => {
+      if (point === 'refusing') throw fault()
+    }
+    for (let i = 0; i < 2; i++) {
+      const answer = await s.ask(s.first, 'halfway', { title: 'Saffron' })
+      const [row] = await s.rows()
+      assert.ok(row)
+      const [[record] = []] = row['parts'] as Outcome['records'][]
+      assert.ok(record)
+      assert.deepEqual([record.kind, record.before, row['outcome'], row['held_until'], await s.made('halfway')], ['requirement', null, null, null, 1])
+      assert.equal(answer.isError, true)
+      assert.ok(answer.content[0].text.startsWith(`Part of this work was done and stays: requirement ${record.id}. The rest was not done. To try the rest again, send the same call with the same request_id`), answer.content[0].text)
+      assert.match(answer.content[0].text, words)
+    }
+    assert.equal((await s.ask(s.second, 'halfway', { title: 'Saffron' })).isError, undefined)
+    const [row] = await s.rows()
+    assert.deepEqual([row?.['parts'], recordsIn(row).length, await s.made('halfway')], [[], 2, 2])
+  })
+}
+
+test('a call that loses its hold between two parts says only that the call is running', async t => {
+  const s = await setup(t)
+  const [late, repeat] = [s.pause(s.first, 'refusing'), s.pause(s.second, 'refusing')]
+  const first = s.ask(s.first, 'halfway', { title: 'Saffron' })
+  await late.reached
+  await s.later(30 * SECOND)
+  const again = s.ask(s.second, 'halfway', { title: 'Saffron' })
+  await repeat.reached
+  late.go()
+  assert.deepEqual(await first, RUNNING)
+  repeat.go()
+  assert.equal((await again).isError, undefined)
+  assert.equal(await s.made('halfway'), 2)
+})
+
+test('a project with any id that a workspace allows is saved, and its row names it', async t => {
+  const s = await setup(t)
+  for (const [n, id] of ['Đà Nẵng', '発売 1', 'x'.repeat(128)].entries()) {
+    const answer = await s.ask(s.first, 'project', { id }, `r-${n}`)
+    assert.deepEqual([answer.isError, answer.content[0].text, idIn((await s.rows())[n])], [undefined, id, id])
+  }
+  for (const [n, id] of ['', ' Bridge', 'Bridge\n1', 'x'.repeat(129)].entries()) assert.deepEqual(await s.ask(s.first, 'project', { id }, `r-none-${n}`), refused('invalid_id'))
+})
+
+async function onTheLog(t: TestContext) {
+  const s = await setup(t)
+  const log = createActionLog({ ...s.c.platform, every: () => {} })
+  const { db } = s.c.platform
+  const write = (work: (run: Run) => Promise<unknown>) => log.once({ grant: s.grant, tool: { name: 'plain' }, requestId: 'r-1', given: {}, allowed: async () => {} }, async run => {
+    await work(run)
+    return {} as Saved
+  })
+  const mark = (run: Run, id: string) => db.tx((tx: Tx) => run.done(tx, { records: [{ kind: 'issue', id, before: null, after: 1 }], facts: {} }))
+  return { ...s, write, mark }
+}
+
+test('a mark is never written over, not even by its own call', async t => {
+  const s = await onTheLog(t)
+  const { outcome } = await s.write(async run => {
+    await s.mark(run, 'LEG-1')
+    await assert.rejects(s.mark(run, 'LEG-2'), ToolRefused)
+  })
+  assert.deepEqual([outcome.records[0]?.id, idIn((await s.rows())[0])], ['LEG-1', 'LEG-1'])
+})
+
+test('a try that was taken over marks neither the outcome nor a part of the newer try', async t => {
+  const s = await onTheLog(t)
+  const result = await s.write(async old => {
+    await s.later(30 * SECOND)
+    await s.write(async now => {
+      await assert.rejects(s.mark(old, 'LEG-1'), ToolRefused)
+      await assert.rejects(s.c.db.tx(tx => old.part(tx, 1, [])), ToolRefused)
+      const [row] = await s.rows()
+      assert.deepEqual([row?.['outcome'], row?.['parts'], row?.['attempt']], [null, [], 2])
+      await s.mark(now, 'LEG-2')
+    })
+    throw new Error('Too late.')
+  })
+  assert.deepEqual([result.outcome.records[0]?.id, result.isRepeat], ['LEG-2', true])
+})
+
+test('a repeat that takes a call over is renewed as its own try, with ten minutes of its own', async t => {
+  const s = await setup(t)
+  const [late, repeat] = [s.pause(s.first, 'held'), s.pause(s.second, 'held')]
+  const calls = [s.ask(s.first, 'issue', { title: 'Saffron' })]
+  await late.reached
+  await s.later(11 * MINUTE)
+  calls.push(s.ask(s.second, 'issue', { title: 'Saffron' }))
+  await repeat.reached
+  for (let i = 0; i < 2; i++) {
+    await s.later(20 * SECOND)
+    await renew(s.second)
+  }
+  assert.deepEqual(await s.ask(s.first, 'issue', { title: 'Saffron' }), RUNNING)
+  repeat.go()
+  const answer = await calls[1]
+  late.go()
+  assert.deepEqual(await calls[0], answer)
+  assert.equal(await s.made('issue'), 1)
 })
 
 for (const tool of ['forgets', 'titled', 'named', 'early', 'unmarked', 'doubled'] as const) {
@@ -483,7 +613,7 @@ test('a row holds ids, revisions, declared facts and times, and nothing of the a
   assert.equal((hash as Buffer).length, 32)
   assert.ok(startedAt instanceof Date && doneAt instanceof Date && startedAt <= doneAt)
   assert.deepEqual(row, {
-    grant_id: s.grant.id, request_id: 'r-1', account_id: s.owner.workspace, person_id: s.owner.person, tool: 'issue', attempt: 1, held_until: null,
+    grant_id: s.grant.id, request_id: 'r-1', account_id: s.owner.workspace, person_id: s.owner.person, tool: 'issue', attempt: 1, held_until: null, parts: [],
     outcome: { records: [{ kind: 'issue', id, before: null, after: 1 }], facts: { state: 'open' } },
   })
 })

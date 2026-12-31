@@ -8,13 +8,14 @@ const tx: Tx = { query: async () => ({ rows: [], rowCount: 0 }), afterCommit: co
 
 test('a write in parts keeps one line for each record: its revision before the first change and after the last', async () => {
   const marks: Outcome[] = []
+  const early: [number, Outcome['records']][] = []
   const [person, id] = [newId('acct'), newId('grant')]
   const call = writingWith({
     actor: { workspace: person, person, agent: { id, name: 'Stand-in' } },
     signal: new AbortController().signal,
     ...keysOf(id, 'r-1'),
     db: { tx: async work => work(tx) },
-    run: { still: async () => {}, check: outcome => outcome, done: async (_tx, outcome) => void marks.push(outcome) },
+    run: { still: async () => {}, part: async (_tx, n, records) => void early.push([n, records]), done: async (_tx, outcome) => void marks.push(outcome) },
     scopeIn: async () => assert.fail('No part asked for the scope.'),
   })
   const keys: string[] = []
@@ -24,5 +25,6 @@ test('a write in parts keeps one line for each record: its revision before the f
   }
   await call.act(part([{ kind: 'work_order', id: 'wor_1', before: 3, after: 4 }]), part(null), part([{ kind: 'work_order', id: 'wor_1', before: 4, after: 6 }, { kind: 'requirement', id: 'req_1', before: null, after: 1 }]))
   assert.deepEqual(marks, [{ records: [{ kind: 'work_order', id: 'wor_1', before: 3, after: 6 }, { kind: 'requirement', id: 'req_1', before: null, after: 1 }], facts: {} }])
+  assert.deepEqual(early, [[1, [{ kind: 'work_order', id: 'wor_1', before: 3, after: 4 }]], [2, []]])
   assert.deepEqual(keys, [1, 2, 3].map(n => `${call.key}.${n}`))
 })

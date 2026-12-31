@@ -2,19 +2,11 @@ import { createHash } from 'node:crypto'
 import type { Db, Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import type { Run } from './log.ts'
+import { joined } from './outcome.ts'
 import type { WriteScope } from './scope.ts'
 import type { Outcome, Saved, WriteCall } from './types.ts'
 
 type Records = Outcome['records']
-
-function joined(earlier: Records, later: Records): Records {
-  const all = new Map(earlier.map(record => [`${record.kind} ${record.id}`, record]))
-  for (const record of later) {
-    const key = `${record.kind} ${record.id}`
-    all.set(key, { ...record, before: (all.get(key) ?? record).before })
-  }
-  return [...all.values()]
-}
 
 export function keysOf(connection: Grant['id'], requestId: string): Pick<WriteCall, 'key' | 'part'> {
   const key = `mcp:${createHash('sha256').update(JSON.stringify(['legan.mcp.key', 1, connection, requestId])).digest('base64url')}`
@@ -22,9 +14,15 @@ export function keysOf(connection: Grant['id'], requestId: string): Pick<WriteCa
 }
 
 export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'actor' | 'signal' | 'key' | 'part'> & { db: Pick<Db, 'tx'>; run: Run; scopeIn(tx: Tx): Promise<WriteScope> }): WriteCall {
+  let isUsed = false
+  const useOnce = () => {
+    if (isUsed) throw new Error('A write tool saved twice in one call. Give each change a part of its own in one act.')
+    isUsed = true
+  }
   return {
     ...call,
     async save(work) {
+      useOnce()
       await db.tx(async tx => {
         const outcome = await work(tx, await scopeIn(tx))
         await run.done(tx, outcome)
@@ -32,6 +30,7 @@ export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'acto
       return {} as Saved
     },
     async act(...parts) {
+      useOnce()
       let records: Records = []
       for (const [at, part] of parts.entries()) {
         let isMarked = false
@@ -42,12 +41,12 @@ export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'acto
           async done(tx, touched) {
             if (isMarked || marking.has(tx)) throw new Error('One part of a write was marked twice. Give each change a part of its own.')
             marking.add(tx)
-            const outcome = { records: joined(records, touched ?? []), facts: {} }
-            if (at === parts.length - 1) await run.done(tx, outcome)
-            else run.check(outcome)
+            const all = joined(records, touched ?? [])
+            if (at === parts.length - 1) await run.done(tx, { records: all, facts: {} })
+            else await run.part(tx, at + 1, touched ?? [])
             tx.afterCommit(() => {
               isMarked = true
-              records = outcome.records
+              records = all
             })
           },
         }, call.part(at + 1))

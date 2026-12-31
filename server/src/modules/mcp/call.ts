@@ -4,6 +4,7 @@ import type { Grant } from '../grants/index.ts'
 import { WorkspaceError } from '../workspace/index.ts'
 import { createPages, refusal, sentOf, type Sent } from './answers.ts'
 import { isOffered, MISSING, readScope, writeScope } from './scope.ts'
+import { PartlyDone } from './log.ts'
 import type { AgentTool, Call, Parts, WriteTool } from './types.ts'
 import { keysOf, writingWith } from './writing.ts'
 
@@ -31,6 +32,14 @@ function known(error: unknown): string | null {
 }
 
 const isStop = (error: unknown, signal: AbortSignal) => signal.aborted && (error === signal.reason || (error instanceof Error && error.name === 'AbortError'))
+
+const NAMED = 10
+
+function partOf({ records }: PartlyDone): string {
+  const names = records.slice(0, NAMED).map(({ kind, id }) => `${kind.replaceAll('_', ' ')} ${id}`)
+  if (records.length > NAMED) names.push(`${records.length - NAMED} more`)
+  return `Part of this work was done and stays${names.length ? `: ${names.join(', ')}` : ''}. The rest was not done. To try the rest again, send the same call with the same request_id: what is done is not done twice.`
+}
 
 function stillOffered(tool: AgentTool, now: Grant | null): Grant {
   if (!now) throw new ToolRefused(ENDED)
@@ -67,7 +76,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     const { request_id, ...asked } = writeInput(tool).parse(args)
     const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tool, await grants[by](tx, grant.id))
     const { request_id: _sent, ...given } = args as Record<string, unknown>
-    const { outcome, isRepeat } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
+    const { outcome, isRepeat, fault } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
       const scopeIn = async (tx: Tx) => {
         const now = await allowed(tx, 'hold')
         await run.still(tx)
@@ -75,6 +84,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       }
       return tool.write(asked, writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn }))
     })
+    if (fault !== undefined && !isStop(fault, signal)) noted(grant, tool, fault)
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {
@@ -96,9 +106,10 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       if (!tool) return refusal(NO_TOOL)
       try {
         return await answered(grant, tool, given, signal)
-      } catch (error) {
-        if (isStop(error, signal)) return refusal(STOPPED)
-        return refusal(known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`)
+      } catch (thrown) {
+        const error = thrown instanceof PartlyDone ? thrown.cause : thrown
+        const words = isStop(error, signal) ? STOPPED : known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`
+        return refusal(thrown instanceof PartlyDone ? `${partOf(thrown)} ${words}` : words)
       }
     },
   }
