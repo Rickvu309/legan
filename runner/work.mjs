@@ -603,7 +603,7 @@ export async function checkAgain(built, context) {
   const { repo, blocked, signal, contained, log } = context
   await mayBuild(built.job, context)
   if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, spentOf(built))
-  const earlier = HASH.test(built.earlier) && (await builtHere(repo.path, built.earlier) || await unfinishedHere(repo.path, built.earlier)) ? built.earlier : undefined
+  const earlier = HASH.test(built.earlier) && (await git(['cat-file', '-e', `${built.earlier}^{commit}`], { cwd: repo.path, signal })).ok ? built.earlier : undefined
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)

@@ -127,7 +127,7 @@ test('a follow-up that changes nothing compared with the pull request is an atte
   assert.match(done.error, /without changing a file/)
 })
 
-test('a restart in the middle of a follow-up build goes on as other builds do', UNIX, async t => {
+for (const dropped of [false, true]) test(`a restart ${dropped ? 'after the start was let go' : 'in the middle'} of a follow-up build goes on as other builds do`, UNIX, async t => {
   const b = await builder(t, { checks: ['test -e "$GO" || { touch ../checking; sleep 60; }'], sandbox: { ...plainly, contained: (command, place) => plainly.contained(command, { ...place, env: { ...place.env, GO: join(b.dir, 'go') } }) } })
   run(b.folder, 'checkout', '-q', '-b', 'legan/wo-1-attempt-0')
   const head = commit(b.folder, { 'team.txt': 'from the team\n' }, 'Teammate')
@@ -138,6 +138,7 @@ test('a restart in the middle of a follow-up build goes on as other builds do', 
   await eventually(() => existsSync(join(b.home.work, task.id, 'checking')), 'the check')
   assert.match(run(b.folder, 'for-each-ref', 'refs/legan-unfinished'), /wo-1-onto-1/)
   await b.runner.close()
+  if (dropped) run(b.folder, 'update-ref', '-d', run(b.folder, 'for-each-ref', '--format=%(refname)', 'refs/legan-unfinished'))
   writeFileSync(join(b.dir, 'go'), '')
   b.start()
   const done = await b.last(task, SLOW_BUILD)
@@ -222,7 +223,7 @@ test('a push by a teammate between the build and the delivery is refused and sta
   const accepted = keep(hub, fileCommit(hub, { 'team.txt': 'from the team\n', 'agent.txt': 'new\n' }, 'Second', [hub.base]), 'legan/wo-1-attempt-2')
   const extra = fileCommit(hub, { 'other.txt': 'meanwhile\n' }, 'Meanwhile', [team])
   hub.git('push', '-q', 'origin', `${extra}:refs/heads/${branch}`)
-  const error = await refused(hub, 'branch_moved', { branch: 'legan/wo-1-attempt-2', head: accepted, onto: { number: 1, head: team } })
+  const error = await refused(hub, 'pull_request_moved', { branch: 'legan/wo-1-attempt-2', head: accepted, onto: { number: 1, head: team } })
   assert.match(error, /new commits/)
   assert.match(error, /build again/)
   assert.equal(/Remove that branch/.test(error), false)

@@ -312,7 +312,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const read = await runGit(['rev-parse', '--verify', '--quiet', `${commit}^{tree}`])
       return read.code === 0 ? read.stdout.trim() : null
     },
-    async replay(head, parent, refuse) {
+    async replay(head, parent) {
       const shown = await runGit(['cat-file', 'commit', head])
       if (shown.code !== 0) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
       const cut = shown.stdout.indexOf('\n\n')
@@ -324,7 +324,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       if (!COMMIT.test(tree ?? '') || !env.GIT_AUTHOR_NAME || !env.GIT_COMMITTER_NAME) throw new Failed('commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
       const made = await runGit(['commit-tree', tree, '-p', parent, '-F', '-'], { input: message, env })
       const id = made.stdout.trim().toLowerCase()
-      if (made.code !== 0 || !COMMIT.test(id)) throw refuse
+      if (made.code !== 0 || !COMMIT.test(id)) throw new Failed('commit_missing', withDetail(`Git couldn't copy the accepted commit ${head.slice(0, 7)} onto the pull request. Build the work order again to deliver it.`, made.stderr, secrets))
       return id
     },
     async ancestor(commit, of) {
@@ -351,7 +351,7 @@ function personEnv(line) {
   return { [`GIT_${kind}_NAME`]: match[1], [`GIT_${kind}_EMAIL`]: match[2], [`GIT_${kind}_DATE`]: `${match[3]} ${match[4]}` }
 }
 
-const grewOn = number => new Failed('branch_moved', `Pull request #${number} got new commits, so build again on top of them.`)
+const grewOn = number => new Failed('pull_request_moved', `Pull request #${number} got new commits, so build again on top of them.`)
 
 const SAID = { open: 'is open', merged: 'is merged', closed: 'is closed' }
 const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pullRequest.state]}.`) => ({ type: 'done', text, pullRequest })
@@ -414,17 +414,17 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
     if (!ours) throw new Failed('commit_missing', `The accepted commit ${work.head.slice(0, 7)} is no longer in ${name} on this computer. Build the work order again to deliver it.`)
     if (!there) throw grew
     if (ours === there) throw new Failed('no_changes', 'The accepted attempt changes nothing compared with this pull request, so there is nothing to push.')
-    const follow = await github.replay(work.head, seen, grew)
-    const finish = async () => {
+    const follow = await github.replay(work.head, seen)
+    const finish = async tip => {
       const now = await github.pullRequest(number)
-      return done(await withFacts({ ...now, head: now.head === seen ? follow : now.head, pushed: follow }))
+      return done(await withFacts({ ...now, head: now.head === seen ? tip : now.head, pushed: follow }))
     }
-    if (await github.ancestor(follow, live)) return finish()
+    if (await github.ancestor(follow, live)) return finish(live)
     if (live !== seen) throw grew
     onStep(`Pushing ${pull.branch}`)
     await github.push(follow, pull.branch, grew)
     onStep('Reading the pull request')
-    return finish()
+    return finish(follow)
   }
 
   if (work.onto) return followOnto()
