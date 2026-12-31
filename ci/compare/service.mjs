@@ -121,7 +121,9 @@ export function answerTo(body) {
   if (step?.over) return { ...turn, product: name, text: step.over }
   if (step) {
     const full = way.prefix + step[0]
-    if (tools.some(tool => tool.name === full)) return { ...turn, product: name, call: { name: full, input: step[1] } }
+    const own = tools.find(tool => tool.name === full)
+    const input = own?.input_schema?.properties?.messages ? { messages: [{ ...step[1], kind: 'ask' }] } : step[1]
+    if (own) return { ...turn, product: name, call: { name: full, input } }
     const wanted = way.tools[task].filter(tool => turn.place === 'there' || tool !== 't3_environment_links').map(tool => way.prefix + tool)
     if (!results.some(one => one.name === 'ToolSearch') && tools.some(tool => tool.name === 'ToolSearch')) return { ...turn, product: name, call: { name: 'ToolSearch', input: { query: `select:${wanted.join(',')}`, max_results: wanted.length } } }
     return { ...turn, product: name, text: `FAILED no tool ${full}, only ${tools.map(tool => tool.name).join(' ')}` }

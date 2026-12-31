@@ -1,8 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism, freemem, loadavg, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { asks } from './asks.mjs'
-import { openLegan } from './legan.mjs'
 import { openPrograms } from './open.mjs'
 import { PLACE, startService, toldText } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
@@ -16,7 +15,9 @@ const REST_MS = isQuiet ? 10_000 : 0
 const ALL = { find: 'Find it.', read: 'Read that chat and tell me.', ask: 'Ask the AI of that chat and tell me what it says.' }
 const TASKS = Object.fromEntries(Object.entries(ALL).filter(([task]) => !only || task === only))
 const PLACES = isQuiet ? ['there'] : ['here', 'there']
-const WAITS = isQuiet ? { legan: { there: [40, 100] }, t3: { there: [40, 100] } } : { legan: { here: [0, 40, 100], there: [0, 40, 100] }, t3: { here: [0], there: [1, 40, 100] } }
+const VARIANTS = readFileSync(join(import.meta.dirname, 'variants'), 'utf8').trim().split('\n').map(line => line.split(' ')[0])
+const NAMES = [...VARIANTS, 't3']
+const WAITS = isQuiet ? Object.fromEntries(NAMES.map(name => [name, { there: [40, 100] }])) : { ...Object.fromEntries(VARIANTS.map(name => [name, { here: [0, 40, 100], there: [0, 40, 100] }])), t3: { here: [0], there: [1, 40, 100] } }
 const tries = Number(times)
 const out = resolve('compare-out')
 mkdirSync(out, { recursive: true })
@@ -32,7 +33,8 @@ async function main() {
   stops.push(service.close)
   const claude = (await output(real, ['--version'])).trim()
   const products = {}
-  for (const [name, open] of [['legan', openLegan], ['t3', openT3]]) {
+  const opens = [...await Promise.all(VARIANTS.map(async name => [name, (await import(resolve(process.env.VARIANTS_AT, name, 'ci/compare/legan.mjs'))).openLegan])), ['t3', openT3]]
+  for (const [name, open] of opens) {
     try {
       products[name] = await open({ work: join(work, name), real, service: service.url, stops, out })
       console.log(`${name} is ready`)
@@ -53,7 +55,8 @@ async function main() {
     const mixed = cells.map((cell, n) => ({ cell, at: (n * 11 + i * 7) % cells.length })).toSorted((a, b) => a.at - b.at || a.cell.product.localeCompare(b.cell.product)).map(({ cell }) => cell)
     const pairs = [40, 100].flatMap(rtt => Object.keys(TASKS).flatMap(task => cells.filter(cell => cell.rtt === rtt && cell.task === task)))
     const list = isQuiet ? pairs : mixed
-    return i % 2 ? list.toReversed() : list
+    if (!isQuiet) return i % 2 ? list.toReversed() : list
+    return Object.values(Object.groupBy(list, ({ rtt, task }) => `${rtt} ${task}`)).toSorted(() => i % 2 ? -1 : 1).flatMap(group => [...group.slice(i % group.length), ...group.slice(0, i % group.length)])
   }).flat().map((cell, n) => ({ ...cell, shop: `s${n}q`, box: 1000 + n * 7 }))
   const wires = Object.values(products).flatMap(one => one.wires)
   const setWires = rtt => { for (const wire of wires) wire.rtt = rtt }
@@ -68,8 +71,8 @@ async function main() {
       } catch (error) { job.error = error.message }
     }
   }))
-  const counts = () => ['legan', 't3'].map(name => {
-    const mine = openPrograms(work).filter(({ product }) => product === name)
+  const counts = () => NAMES.map(name => {
+    const mine = openPrograms(work, NAMES).filter(({ product }) => product === name)
     return `${name}: ${mine.filter(({ isFirst }) => isFirst).length} Claude Code programs open (${mine.length} processes)`
   }).join(', ')
   const machine = when => console.log(`${when}: ${(freemem() / 2 ** 30).toFixed(1)} of ${(totalmem() / 2 ** 30).toFixed(1)} GiB free, load ${loadavg()[0].toFixed(1)} on ${availableParallelism()} cores, ${counts()}`)
@@ -77,7 +80,7 @@ async function main() {
   for (const [n, job] of jobs.filter(({ isTold }) => isTold).entries()) {
     if (n && n % 60 === 0) machine(`After ${n} tries`)
     const { shop, box, task, place, product, rtt } = job
-    if (isQuiet && n % 2 === 0) await new Promise(done => setTimeout(done, REST_MS))
+    if (isQuiet && n % Object.keys(products).length === 0) await new Promise(done => setTimeout(done, REST_MS))
     setWires(rtt)
     try {
       const { began, shown, isDone } = await products[product].start(`In another chat${place === 'there' ? ` on “${PLACE}”` : ''} I said where the tea of one shop is. ${TASKS[task]} [${task} ${shop} ${place}]`, 'here', `It is in box ${box}`)
@@ -90,21 +93,21 @@ async function main() {
       const passed = products[product].wires.flatMap(({ log }) => log).filter(({ at }) => at >= began && at <= end).toSorted((a, b) => a.at - b.at)
       Object.assign(job, { ms: end - began, ai: final.end - began, start: mine[0].at - began, tail: end - final.end, steps, takes: calls.map((one, k) => ({ step: steps[k], ms: mine[k + 1].at - one.end })), requests: mine.length, isRight: final.text === `It is in box ${box}.`, text: final.text, passed: passed.map(one => ({ ...one, at: one.at - began })) })
       await until(isDone, `${product} to be done`)
-      job.left = openPrograms(work).filter(one => one.product === product && one.isFirst).length
+      job.left = openPrograms(work, NAMES).filter(one => one.product === product && one.isFirst).length
     } catch (error) { job.error = error.message }
     setWires(0)
   }
   machine('After the last try')
-  const kept = openPrograms(work)
-  for (const name of ['legan', 't3']) for (const one of kept.filter(({ product }) => product === name).slice(0, 4)) console.log(`Open: ${JSON.stringify(one)}`)
+  const kept = openPrograms(work, NAMES)
+  for (const name of NAMES) for (const one of kept.filter(({ product }) => product === name).slice(0, 4)) console.log(`Open: ${JSON.stringify(one)}`)
   if (!isQuiet) {
     await new Promise(done => setTimeout(done, 150_000))
     machine('150 seconds later')
   }
   writeFileSync(join(out, 'tries.json'), JSON.stringify({ claude, t3: VERSION, tries, alone, jobs }, null, 2))
-  const lines = [`Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell. Seconds: lowest / middle / highest.${isQuiet ? ` Before each pair of tries nobody did anything for ${REST_MS / 1000} seconds.` : ''}`, '', `Claude Code alone, from its start to its first request: ${span(alone)}.`, '', '| Task | Where | Product | There and back | Right | Until the page has the answer | Until the AI has answered | AI requests | Start | Steps in ms (middle) | To the page | New connections |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
+  const lines = [`Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell. Seconds: lowest / middle / highest.${isQuiet ? ` Before each round of all products nobody did anything for ${REST_MS / 1000} seconds.` : ''}`, '', `Claude Code alone, from its start to its first request: ${span(alone)}.`, '', '| Task | Where | Product | There and back | Right | Until the page has the answer | Until the AI has answered | AI requests | Start | Steps in ms (middle) | To the page | New connections |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
   const ms = list => list.length ? `${middle(list)}` : '–'
-  for (const task of Object.keys(TASKS)) for (const place of PLACES) for (const product of ['legan', 't3']) for (const rtt of WAITS[product][place]) {
+  for (const task of Object.keys(TASKS)) for (const place of PLACES) for (const product of NAMES) for (const rtt of WAITS[product][place]) {
     const mine = jobs.filter(job => job.task === task && job.place === place && job.product === product && job.rtt === rtt)
     const right = mine.filter(({ isRight, error }) => isRight && !error)
     lines.push(`| ${task} | ${place} | ${product} | ${rtt} ms | ${right.length} of ${mine.length} | ${span(right.map(one => one.ms))} | ${span(right.map(({ ai }) => ai))} | ${[...new Set(right.map(({ requests }) => requests))].join(', ')} | ${ms(right.map(({ start }) => start))} | ${(right[0]?.takes ?? []).map(({ step }, k) => `${step} ${ms(right.flatMap(({ takes }) => takes[k]?.ms ?? []))}`).join(' → ')} | ${ms(right.map(({ tail }) => tail))} | ${ms(right.map(({ passed }) => passed.filter(({ way }) => way === 'open').length))} |`)
@@ -113,7 +116,7 @@ async function main() {
   for (const { product, task, place, rtt, error, text } of wrong.slice(0, 12)) lines.push('', `Not right: ${product} ${task} ${place} ${rtt} ms: ${error ?? text}`)
   writeFileSync(join(out, 'table.md'), `${lines.join('\n')}\n`)
   console.log(lines.join('\n'))
-  if (wrong.length || Object.keys(products).length < 2) process.exitCode = 1
+  if (wrong.length || Object.keys(products).length < NAMES.length) process.exitCode = 1
 }
 
 const limit = setTimeout(() => { console.log('Stopped after 25 minutes.'); process.exit(1) }, 25 * 60_000)

@@ -41,7 +41,7 @@ export async function openLegan({ work, real, service, stops }) {
     const computer = makeComputer(join(work, `computer-${i}`), { remotes: join(work, 'remotes') })
     mkdirSync(computer.env.LEGAN_HOME, { recursive: true })
     const env = { ...withoutOwn(), HOME: computer.home, ...computer.env, LEGAN_CLAUDE: putClaude(join(computer.home, 'own'), { real, service, email }) }
-    const legan = args => spawn(process.execPath, ['runner/cli.mjs', ...args], { env, stdio: ['ignore', 'ignore', 'inherit'], detached: true })
+    const legan = args => spawn(process.execPath, [join(import.meta.dirname, '../../runner/cli.mjs'), ...args], { env, stdio: ['ignore', 'ignore', 'inherit'], detached: true })
     const { code: pairing } = await call('POST', '/machines/pairing', {})
     const [exit] = await once(legan(['pair', pairing, '--server', `http://localhost:${wires[place].port}`, '--name', name]), 'exit')
     if (exit !== 0) throw new Error(`Pairing ${name} exited ${exit}.`)
