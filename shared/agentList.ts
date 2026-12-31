@@ -14,6 +14,7 @@ export type AgentAbility =
   | 'botConversation'
   | 'addresses'
   | 'readsChats'
+  | 'runsSubagents'
 
 export type AgentProtocol = 'anthropic-messages' | 'openai-responses' | 'openai-chat'
 

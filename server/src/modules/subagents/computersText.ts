@@ -21,14 +21,14 @@ const MODELS_WANTED = 60
 const WINDOWS = 2
 const HALF = 50
 
-const OF_THE_AGENT: Record<OfTheAgent, string> = {
+export const OF_THE_AGENT: Record<OfTheAgent, string> = {
   agent_not_open: 'Legan has not opened it to this person.',
   agent_not_chosen: 'it works only for people who chose it themselves, and this person has not. They can choose it for a chat in Legan first.',
   outside_text: 'this chat holds a file or text from someone else, and Legan does not give that to this agent yet.',
 }
 
 const NOT_NOW = 'it can’t be used now'
-const AT_THE_COMPUTER: Record<Exclude<State, 'ready' | OfTheAgent>, string> = {
+export const AT_THE_COMPUTER: Record<Exclude<State, 'ready' | OfTheAgent>, string> = {
   offline: 'the computer is offline',
   paused: 'the computer is paused',
   agent_missing: 'not installed there',
@@ -54,7 +54,7 @@ const AT_THE_COMPUTER: Record<Exclude<State, 'ready' | OfTheAgent>, string> = {
   only_by_choice: NOT_NOW,
 }
 
-const isOfTheAgent = (state: State): state is OfTheAgent => Object.hasOwn(OF_THE_AGENT, state)
+export const isOfTheAgent = (state: State): state is OfTheAgent => Object.hasOwn(OF_THE_AGENT, state)
 
 const CAN: Partial<Record<AgentAbility, string>> = {
   documents: 'documents',
@@ -72,9 +72,7 @@ function windowName(window: string): string {
   return WINDOW_NAMES[window] ?? 'another'
 }
 
-const FOR_ALL_MODELS = /^(?:five_hour|seven_day|\d+_minutes)$/
-
-const time = (at: string): string => `${at.slice(0, 16).replace('T', ' ')} UTC`
+export const time = (at: string): string => `${at.slice(0, 16).replace('T', ' ')} UTC`
 
 const running = (windows: readonly PlanWindow[], now: Date): PlanWindow[] => windows.filter(({ resetsAt }) => !resetsAt || Date.parse(resetsAt) > now.getTime()).toSorted((a, b) => b.used - a.used)
 
@@ -82,7 +80,7 @@ const LIKE_AN_ADDRESS = /@|:\/\/|:\d+$|^\S+\.\S+$/
 
 const nameShown = (name: string): string | null => (LIKE_AN_ADDRESS.test(name.trim()) ? null : name.replace(/[“”"\s]+/g, ' ').trim())
 
-function whatItIs({ agent, kind, name, costs }: AgentChoice): string {
+export function whatItIs({ agent, kind, name, costs }: AgentChoice): string {
   const shown = name === null ? null : nameShown(name)
   const program = nameOf(agent)
   if (kind === 'account') return costs ? `${program} with an account that may cost money per use` : program
@@ -91,16 +89,14 @@ function whatItIs({ agent, kind, name, costs }: AgentChoice): string {
   return `${program} with ${shown ? `“${shown}”` : 'an address without a name to show'}, ${kind === 'key' ? 'an own key that costs money per use' : 'an own address'}`
 }
 
-function whyNot(choice: AgentChoice, { ownSource, usual, not, now }: Asked): string | null {
-  const { state, windows } = choice
+function whyNot(choice: AgentChoice, { ownSource, usual, not }: Asked): string | null {
+  const { state, source, own, costs, fullUntil } = choice
+  const isOne = (key: string | null) => key !== null && (key === source || key === own)
   if (isOfTheAgent(state)) return OF_THE_AGENT[state]
   if (state !== 'ready') return AT_THE_COMPUTER[state]
-  if (not.includes(choice.source ?? '')) return 'the person turned it off for sub-agents, so one uses it only when their own message names it'
-  if (choice.costs && choice.source !== ownSource && choice.source !== usual) return 'the person has not allowed it for sub-agents'
-  const full = running(windows, now).filter(({ window, used }) => used >= 100 && FOR_ALL_MODELS.test(window))
-  if (!full.length) return null
-  const ends = full.map(({ resetsAt }) => resetsAt).toSorted((a, b) => (a === null ? 1 : b === null ? -1 : a < b ? 1 : -1))[0]
-  return `its plan limit is reached${ends ? ` until ${time(ends)}` : ''}`
+  if (not.some(isOne)) return 'the person turned it off for sub-agents, so one uses it only when their own message names it'
+  if (costs && !isOne(ownSource) && !isOne(usual)) return 'the person has not allowed it for sub-agents'
+  return fullUntil ? `its plan limit is reached until ${time(fullUntil)}` : null
 }
 
 function modelsOf({ agent, kind, models }: AgentChoice, most: number): string {

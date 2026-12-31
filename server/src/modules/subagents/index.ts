@@ -28,9 +28,9 @@ export const subagents: Module<SubagentsHandle> = {
     const { afterDeletion, afterMain, stop, stopAll } = createStop({ platform, store, runs: work })
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', ({ payload }) => afterDeletion(payload))
-    return {
-      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' } } },
-      start: createStart({ platform, store, records: use(workspace), machines: use(machines), runs: work }),
+    const records = use(workspace)
+    const handle: SubagentsHandle = {
+      start: createStart({ platform, store, records, machines: use(machines), runs: work }),
       async list(accountId, run) {
         const main = await work.chats.asker(platform.db, accountId, run)
         if (!main) return []
@@ -45,7 +45,11 @@ export const subagents: Module<SubagentsHandle> = {
       stop,
       stopAll,
       wakeId,
-      ...findAndRead({ platform, records: use(workspace), work, store }),
+    }
+    return {
+      ...handle,
+      ...findAndRead({ platform, records, work, store, subagents: handle }),
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' } } },
     }
   },
 }

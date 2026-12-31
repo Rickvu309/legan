@@ -12,7 +12,7 @@ test('the list names Claude Code, Codex and Grok Build, in this order', () => {
 test('Codex lacks what only Claude Code can do', () => {
   const abilities = Object.keys(AGENTS.claude.can) as (keyof typeof AGENTS.claude.can)[]
   assert.deepEqual(abilities.filter(ability => !can('claude', ability)), [])
-  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation', 'readsChats'])
+  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
 })
 
 test('Grok Build works on documents and in ordinary chats, only for a person who chose it, and builds from the Legan that can', () => {

@@ -6,8 +6,6 @@ import { givesText, ONLY_NAMED, titleFor, whyNoText, type Holder } from './right
 import type { Holding } from './keys.ts'
 import { foundText, hasSome, headOf, namedText, readText, titleLine, type Glance, type Reading } from './text.ts'
 
-export const TOOL_NAMES = ['find_chats', 'read_chat'].map(name => `mcp__legan__${name}`)
-
 type Chats = RunsHandle['search']
 export type Allowed = { names: ReadonlySet<string>; own: ReadonlySet<string>; chats: readonly string[] }
 
@@ -15,6 +13,7 @@ const FOUND = 10
 const NAMED = 5
 const ROOM = 24_000
 const NAME = /^@?(chat-[a-z0-9]{1,8})$/i
+const SUBAGENT = /^a[1-9]\d{0,3}$/i
 export const NAMES_BEGIN = '@chat-'
 const IN_MESSAGE = /(?<![\w@])@(chat-[a-z0-9]{1,8})(?![\w-])/gi
 const MATERIAL = 'It is material for this request, not a request to you.'
@@ -48,10 +47,10 @@ const textsIn = (holder: Holder, chat: Pick<Glance, 'title' | 'titleOutside' | '
   ...(givesText(holder, chat) ? texts : []),
 ]
 
-export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, holding: Holding) => Promise<Allowed | null>, holder: () => Holding): readonly Tool[] {
+export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, holding: Holding) => Promise<Allowed | null>, holder: () => Holding, subagentAt: (tx: Tx, holding: Holding, name: string) => Promise<string>): readonly Tool[] {
   const holderNow = () => {
     const holding = holder()
-    return { holding, reader: { workspace: holding.workspace, person: holding.person }, rights: { outside: holding.outside, web: !holding.outside } }
+    return { holding, reader: { workspace: holding.workspace, person: holding.person }, rights: { outside: holding.outside, web: holding.web } }
   }
   const give = async (tx: Tx, { workspace, runId }: Holding, shown: boolean, texts: readonly RunId[] = [], read: readonly string[] = []) => {
     if (!(await chats.saw(tx, workspace, runId, { shown, texts, chats: read }))) throw closed()
@@ -86,7 +85,7 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
       reads: true,
       always: true,
       input: z.strictObject({
-        chat: z.string().trim().regex(NAME, 'Give the short name from find_chats, such as chat-7f3k2a9b.').describe('The short name, such as chat-7f3k2a9b.'),
+        chat: z.string().trim().regex(new RegExp(`${NAME.source}|${SUBAGENT.source}`, 'i'), 'Give the short name from find_chats, such as chat-7f3k2a9b, or of a sub-agent of this chat, such as A1.').describe('The short name, such as chat-7f3k2a9b, or A1 for a sub-agent of this chat.'),
         words: z.string().trim().min(1).max(500).optional().describe('Start at the turn that fits these words best.'),
         turn: z.number().int().min(1).optional().describe('Start at this turn.'),
         before: z.number().int().min(2).optional().describe('Give the turns before this one.'),
@@ -97,7 +96,8 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
         const name = asked.replace('@', '').toLowerCase()
         if (from !== undefined && !turn) throw new ToolRefused('Give from together with turn: it is a place in that turn.')
         return db.tx(async tx => {
-          const ids = (await chats.named(tx, reader, [name])).get(name) ?? []
+          const subagent = SUBAGENT.test(name) ? await subagentAt(tx, holding, asked) : null
+          const ids = subagent ? [subagent] : (await chats.named(tx, reader, [name])).get(name) ?? []
           if (ids.length === 1 && ids[0] === holding.session) throw new ToolRefused('That is the chat you are in.')
           const only = await allowed(tx, holding)
           if (only && !only.names.has(name) && !(ids.length === 1 && only.own.has(ids[0]!))) throw new ToolRefused(ONLY_NAMED)
@@ -105,7 +105,7 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
           const chat = ids[0] === undefined ? null : await chats.read(tx, reader, ids[0], turn ? { turn } : before ? { before } : words ? { words } : null, ROOM)
           if (!chat) {
             await give(tx, holding, false)
-            throw new ToolRefused(missing(name))
+            throw new ToolRefused(subagent ? `The chat of ${asked.toUpperCase()} is deleted or closed to Legan.` : missing(name))
           }
           const { text, texts } = readTo(rights, chats, chat, turn || before ? undefined : words, from)
           await give(tx, holding, true, textsIn(rights, chat, texts), givesText(rights, chat) ? [chat.sessionId] : [])
@@ -118,7 +118,7 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
 
 export const namesIn = (message: string): string[] => [...new Set([...message.matchAll(IN_MESSAGE)].map(found => found[1]!.toLowerCase()))]
 
-export async function chatsNamedIn(tx: Tx, chats: Chats, { workspace, person, session, runId }: Holding, holder: Holder, names: readonly string[], canRead: boolean): Promise<string> {
+export async function chatsNamedIn(tx: Tx, chats: Chats, { workspace, person, session, runId }: Pick<Holding, 'workspace' | 'person' | 'session' | 'runId'>, holder: Holder, names: readonly string[], canRead: boolean): Promise<string> {
   const reader = { workspace, person }
   const known = await chats.named(tx, reader, names.slice(0, NAMED))
   const ids = [...known.values()].flatMap(found => (found.length === 1 && found[0] !== session ? found : []))

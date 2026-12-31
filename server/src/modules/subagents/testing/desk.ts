@@ -76,7 +76,7 @@ export async function desk(mode: 'off' | 'list' | 'on' = 'on') {
     assert.ok(spec.tools, 'this work got no tools')
     return request(spec.tools.path, spec.tools.token, { jsonrpc: '2.0', id: 1, method, params }, headers)
   }
-  const use = async (spec: RunSpec, name: 'find_chats' | 'read_chat', input: object): Promise<string> => {
+  const use = async (spec: RunSpec, name: string, input: object = {}): Promise<string> => {
     const res = await call(spec, 'tools/call', { name, arguments: input })
     assert.equal(res.status, 200, await res.clone().text())
     return ((await res.json()) as { result: { content: [{ text: string }] } }).result.content[0].text

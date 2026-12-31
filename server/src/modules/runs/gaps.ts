@@ -21,3 +21,5 @@ export function saysToolsGap(gap: ToolsGap, agent: AgentId, computer: string, co
   if (gap.needs === 'other_agent') return `${name} can’t use Legan’s tools yet. Choose another agent.`
   return `${computer} runs ${gap.has}, and ${name} can’t use Legan’s tools there yet. ${gap.systems.length ? `Use ${name} on a computer with ${either(gap.systems)}, or choose` : 'Choose'} another agent.`
 }
+
+export const OUTSIDE_AND_WEB = { reason: 'outside_and_web', text: 'Agents in this chat can’t start sub-agents or read your other chats, because it holds text from someone else and can use the web.' } as const

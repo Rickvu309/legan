@@ -4,8 +4,9 @@ import { once } from 'node:events'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { gunzipSync } from 'node:zlib'
+import { Hono } from 'hono'
 import { z } from 'zod'
-import { answerTools, HttpError, takesUpTo, tool, type Module } from '../../platform/index.ts'
+import { answerTools, HttpError, newId, takesUpTo, tool, type Env, type Module } from '../../platform/index.ts'
 import type { ToolsGap } from '../../platform/holders/toolsGap.ts'
 import { NO_MIGRATIONS } from '../../platform/testing/index.ts'
 import { runs } from './index.ts'
@@ -352,4 +353,24 @@ test('no key is made for a run that is not handed out, and none opens it', async
   await assert.rejects(s.platform.db.tx(tx => sets.provide(tx, { runId: spec.id } as Parameters<typeof sets.provide>[1])), /A run gets its tools before it is handed out\./)
   const guessed = key([spec.id, createHash('sha256').update('tools:null').digest('hex'), [['/api/alpha/tools', alpha.token]]])
   assert.deepEqual(await codeOf(await ask(s, guessed, 'ping')), [401, 'tools_closed'])
+})
+
+test('a module that gives a run only some of its tools shows and takes only those, and its rules come only with the tool they are for', async () => {
+  for (const names of [['read'], ['read', 'write']]) {
+    const tx = { query: async () => ({ rows: [{ lease_hash: 'lease' }] }) } as never
+    const sets = createToolSets({ tx: (work: (of: never) => unknown) => work(tx) } as never, { membershipIn: async () => ({}) } as never)
+    const app = new Hono<Env>()
+    sets.add(async () => ({ path: '/api/one', token: 'one', allow: names.map(name => `mcp__legan__${name}`) }), { path: '/api/one', tools: [{ name: 'read' }, { name: 'write' }], instructions: 'How to write.', instructionsFor: 'write' })
+    sets.add(async () => ({ path: '/api/two', token: 'two', allow: ['mcp__legan__send'] }), { path: '/api/two', tools: [{ name: 'send' }] })
+    sets.routes(app)
+    const given = await sets.provide(tx, { runId: newId('run') } as never)
+    assert.deepEqual(given?.allow, [...names, 'send'].map(name => `mcp__legan__${name}`))
+    const asked = async (method: string, params: object = {}) => {
+      const res = await app.request('/runs/tools', { method: 'POST', headers: { authorization: `Bearer ${given!.token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
+      return ((await res.json()) as { result: { tools?: { name: string }[]; instructions?: string; content?: { text: string }[] } }).result
+    }
+    assert.deepEqual((await asked('tools/list')).tools?.map(({ name }) => name), [...names, 'send'])
+    assert.equal((await asked('initialize')).instructions, names.includes('write') ? 'How to write.' : undefined)
+    if (!names.includes('write')) assert.equal((await asked('tools/call', { name: 'write', arguments: {} })).content?.[0]?.text, 'There is no such tool.')
+  }
 })
