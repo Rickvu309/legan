@@ -13,7 +13,7 @@ const SAMPLES = JSON.parse(readFileSync(new URL('../fixtures/skill-names.json', 
 const POSIX = { skip: process.platform === 'win32' && 'Folders are closed in another way on Windows' }
 
 function computer(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-skills-')))
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'legan-skills-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const [home, codexHome, work] = ['home', 'home/.codex', 'home/.legan/tasks/one'].map(name => join(dir, name))
   for (const folder of [codexHome, work]) mkdirSync(folder, { recursive: true })
@@ -52,12 +52,11 @@ test('a folder that can’t be read leaves the rest of the list and the names of
   const { dir, work, skill, look } = computer(t)
   const [open, shut] = [skill('home/.codex/skills/a', 'a'), skill('home/.agents/skills/shut/b', 'b')]
   chmodSync(join(dir, 'home/.agents/skills/shut'), 0)
-  t.after(() => chmodSync(join(dir, 'home/.agents/skills/shut'), 0o700))
-  const { settings: [setting], note, missed } = await skillsOff(work, `Use $b and [$c](${shut})`, { ...look, named: ['b'] })
-  for (const one of [pathOff(open), pathOff(shut), nameOff('b'), nameOff('c')]) assert.ok(setting.includes(one), one)
+  const [one, unclear] = await Promise.all([skillsOff(work, `Use $b and [$c](${shut})`, { ...look, named: ['b'] }), skillsOff(work, 'Use [$c](skill://somewhere) for $5', look)]).finally(() => chmodSync(join(dir, 'home/.agents/skills/shut'), 0o700))
+  const { settings: [setting], note, missed } = one
+  for (const entry of [pathOff(open), pathOff(shut), nameOff('b'), nameOff('c')]) assert.ok(setting.includes(entry), entry)
   assert.match(missed, /EACCES/)
   assert.match(note, /The person named a skill in this request: \$b\./)
-  const unclear = await skillsOff(work, 'Use [$c](skill://somewhere) for $5', look)
   assert.match(unclear.prompt, /^Use \[\$ c\]\(skill:\/\/somewhere\) for \$ 5\n\n\[Legan wrote a space after each \$ /)
 })
 
@@ -104,18 +103,21 @@ test('a build with Codex carries the list', () => {
 })
 
 test('a turn that Legan marks starts without skills, and one it doesn’t mark starts as before', async t => {
-  const { run, dir } = await setup(t)
+  const { backend, start, dir } = await setup(t)
   const home = join(dir, 'codex-home')
   withEnv(t, { CODEX_HOME: home })
   mkdirSync(join(home, 'skills/invoice'), { recursive: true })
   writeFileSync(join(home, 'skills/invoice/SKILL.md'), '---\nname: invoice\n---\n')
+  start()
   const turn = async spec => {
-    const { events } = await run({ agent: 'codex', prompt: 'Use $invoice', mode: 'work', ...spec })
-    assert.equal(events.at(-1).type, 'done', JSON.stringify(events.at(-1)))
+    const run = backend.queueRun({ folder: 'chat-1', agent: 'codex', model: null, prompt: 'Use $invoice', mode: 'work', ...spec })
+    await backend.settled(run.id)
+    const ended = backend.events(run.id).at(-1)
+    assert.equal(ended.type, 'done', JSON.stringify(ended))
     return calls(dir, 'codex').at(-1).args.filter(arg => arg.startsWith('skills.'))
   }
   assert.deepEqual(await turn({}), [])
   const [list, config] = await turn({ noSkills: ['invoice'] })
   assert.equal(list, 'skills.include_instructions=false')
-  for (const one of [pathOff(join(realpathSync(home), 'skills/invoice/SKILL.md')), nameOff('invoice')]) assert.ok(config.includes(one), config)
+  for (const one of [pathOff(join(realpathSync.native(home), 'skills/invoice/SKILL.md')), nameOff('invoice')]) assert.ok(config.includes(one), config)
 })
