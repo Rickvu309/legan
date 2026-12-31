@@ -4,6 +4,7 @@ import { openNear } from './hub-near.mjs'
 import { PROGRAMS, openSource } from './source.mjs'
 
 const KIND = /^[a-z_]{1,40}$/
+const ACCOUNT = /^[\w-]{1,64}$/
 
 const WAYS = {
   claude: {
@@ -20,7 +21,7 @@ export const goesThroughHub = agent => Object.hasOwn(WAYS, agent)
 
 const isText = value => typeof value === 'string' && value !== ''
 
-export const hubProblem = ({ hub, source }) => hub === null || (source === null && isText(hub.join) && isText(hub.name)) ? null : 'The run names an AI address that the runner cannot use.'
+export const hubProblem = ({ hub, source }) => hub === null || (source === null && isText(hub.join) && isText(hub.name) && (hub.account === undefined || (typeof hub.account === 'string' && ACCOUNT.test(hub.account)))) ? null : 'The run names an AI address that the runner cannot use.'
 
 const endOf = ({ reason, message, until }) => ({
   reason, error: message,
@@ -28,16 +29,18 @@ const endOf = ({ reason, message, until }) => ({
 })
 
 export async function openHub(run, { home, network, limits, loads, onLimit, log }) {
-  const { join, name, kind } = run.hub
+  const { join, name, kind, account = null } = run.hub
   const { form, path, refusals, env, brokeOff, unpaid } = WAYS[run.agent]
   const guest = join.startsWith('guest_')
   const hub = hubNamed({ name }, guest)
   if (hubUse(home).read()?.join !== join) throw Object.assign(new Error(`This computer no longer uses ${hub}.`), { reason: 'hub_left' })
-  const door = await openNear({ home, join, kind: KIND.test(kind ?? '') ? kind : null, network, limits, onLimit, log })
+  const door = await openNear({ home, join, kind: KIND.test(kind ?? '') ? kind : null, chosen: account, network, limits, onLimit, log })
   let source
   let named = null
   try {
-    named = run.model === null ? await door.model(run.work.signal, form) : null
+    const told = run.model === null || account !== null ? await door.asks(run.work.signal, form) : null
+    if (told?.older) throw Object.assign(new Error(told.older.message), { reason: told.older.reason })
+    named = run.model === null && told ? told.model : null
     source = openSource({ address: door.address + path, key: door.key }, { sources: home.sources, agent: run.agent, loads, refusals })
   } catch (error) {
     await door.close()

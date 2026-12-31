@@ -13,6 +13,10 @@ export const OWN_PROVIDER = 'own_provider'
 export const CUSTOM_ADDRESS = 'Custom address'
 export const PLAN_SIGN_INS: ReadonlySet<string> = new Set(AGENT_IDS.map(id => AGENTS[id].planSignIn.method))
 
+const OF_A_PLAN: ReadonlySet<string> = new Set([...PLAN_SIGN_INS, 'oauth_token', 'unread'])
+
+export const usesPlan = ({ method, address }: Pick<DetectedAccount, 'method' | 'address'>): boolean => OF_A_PLAN.has(method) && !address?.custom
+
 export const markSchema: z.ZodType<string | null> = z.string().regex(/^[0-9a-f]{64}$/).nullish().catch(null).transform(value => value ?? null)
 export const addressSchema: z.ZodType<DetectedAccount['address']> = z.object({ host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u), custom: z.boolean() }).nullish().catch(undefined)
 

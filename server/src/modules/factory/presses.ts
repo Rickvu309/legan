@@ -66,7 +66,7 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
 const keptPick = async (builds: HeldBuilds, session: BuildSession, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
   const { chosen, refused } = await builds.resolve({ repository, pick: asked, ...session })
   refuseAtOnce(refused)
-  if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model, ...(asked?.chosen && { chosen: true }) }
+  if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model, ...(chosen.hubAccount && { account: chosen.hubAccount }), ...(chosen.pickedAccount && { pickedAccount: true }), ...(asked?.chosen && { chosen: true }) }
   if (asked) return asked
   throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
 }

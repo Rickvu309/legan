@@ -171,6 +171,7 @@ test('a name that another account shares, or that only says the agent, is not th
   ]
   for (const [label, others, message, named] of rows) {
     s.machines.hubs.places = async () => [place(own, label), place(other, others)]
+    s.machines.hubs.all = async () => ({ places: [place(own, label), place(other, others)], accounts: [] })
     await s.settings({ not: [own, sourceOf('claude')], source: other })
     const main = await s.main({ message })
     const answer = await s.start(main.id, { pick: { source: own } })
@@ -298,6 +299,7 @@ test('the hub of another person is used only as the default for sub-agents or wh
   const source = 'claude/hub/guest-1'
   const place = { source, own: source, agent: 'claude', label: 'Linh’s hub', machine: s.desk.machineId, machineName: 'Desk', owner: s.me, state: 'ready', on: true, shares: false, hub: 'Linh', guest: true } satisfies SourcePlace
   s.machines.hubs.places = async () => [place]
+  s.machines.hubs.all = async () => ({ places: [place], accounts: [] })
   const answer = await s.refused(main.id, { pick: { source } })
   assert.equal(answer.reason, 'costs')
   assert.match(answer.text, /belongs to another person/)

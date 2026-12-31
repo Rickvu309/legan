@@ -27,6 +27,7 @@ const REFUSALS: Record<RefusalReason, string> = {
   taken_out: 'The list names someone who is no longer in it.',
   switched_off: 'This feature is turned off in Settings, so nothing in it can change.',
   agent_not_open: 'This agent isn’t open to you yet. Choose another agent.',
+  order_refused: 'This order of accounts can’t be used. Load the page again, then try again.',
 }
 
 export function refused(reason: RefusalReason, message = REFUSALS[reason]): Outcome {

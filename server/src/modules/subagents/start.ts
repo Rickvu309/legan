@@ -118,7 +118,7 @@ export function createStart({ platform, store, records, machines, runs, lookLate
       const { sources, inputs } = await given(accountId, ask, chat)
       const asked = requestRun === ask.run ? main : await runs.chats.asker(platform.db, accountId, requestRun)
       const message = asked?.sessionId === main.sessionId ? (await runs.chats.ownWords(platform.db, accountId, main.person, { run: requestRun })).join('\n') : ''
-      const about = { carries: [ask.run], mainSource: main.source, session: ask.to ?? null, message, person: main.person }
+      const about = { carries: [ask.run], main, session: ask.to ?? null, message, person: main.person }
       const chosen = await ai.choose(accountId, ask.pick ?? null, { ...about, usual })
       const ids = startIds(main.sessionId, ask.key)
       const session = ask.to ?? ids.session
@@ -129,13 +129,14 @@ export function createStart({ platform, store, records, machines, runs, lookLate
         sessionId: session, requestId: ids.request, parent: main.sessionId, writtenBy: { by: 'agent', run: ask.run }, kind: 'chat',
         title, message: ask.task, projectId: main.projectId, startedBy: main.person,
         sources, inputs, chosen: main.chosen,
-        pick: { source: chosen.source, model: chosen.model, ...(chosen.machine && { machine: chosen.machine }) },
+        pick: { source: chosen.source, model: chosen.model, ...(chosen.account && { account: chosen.account }), ...(chosen.machine && { machine: chosen.machine }) },
+        mark: chosen.mark,
       }, {
         still: async tx => {
           const now = await allowed(tx, accountId, ask)
           if (main.chosen.some(id => !now.main.chosen.includes(id))) throw refused('changed', 'What the person allowed this chat to change became less just now. Send the same start again.')
           if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
-          await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual, message })
+          await ai.check(tx, accountId, chosen, { main: now.main, usual: now.usual, message })
         },
         also: async (tx, run) => {
           number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, each: !!ask.each, at: platform.clock.now() })

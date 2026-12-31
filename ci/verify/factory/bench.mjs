@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { putGrok } from './grok.mjs'
 import { readTool, writeTool } from './state.mjs'
 
 const TEMPLATE = join(import.meta.dirname, '../fixtures/factory/stock-room')
@@ -35,7 +36,7 @@ function shim(bin, name, env) {
 
 const loopback = (n, block = randomInt(1, 255)) => (process.platform === 'linux' ? `127.77.${block}.${n}` : '127.0.0.1')
 
-export function makeComputer(home, { address = loopback(1), name = 'build-computer', remotes, peers = [], person = 'owner', codex = false }) {
+export function makeComputer(home, { address = loopback(1), name = 'build-computer', remotes, peers = [], person = 'owner', codex = false, grok = false }) {
   const bin = join(home, 'bin')
   mkdirSync(bin, { recursive: true })
   const calls = join(home, 'agent-calls.jsonl')
@@ -47,6 +48,7 @@ export function makeComputer(home, { address = loopback(1), name = 'build-comput
     env: {
       PATH: `${bin}:${process.env.PATH}`, LEGAN_HOME: join(home, '.legan'), LEGAN_CLAUDE: at.claude, LEGAN_CODEX: at.codex ?? join(home, 'no-codex'), LEGAN_GROK: join(home, 'no-grok'), LEGAN_GH: at.gh, LEGAN_TAILSCALE: at.tailscale,
       ACCEPTANCE_AGENT_CALLS: calls,
+      ...(grok && { LEGAN_GROK: putGrok(home, person) }),
     },
   }
 }
@@ -83,13 +85,13 @@ export function makeRepository(dir, { ssh }) {
 
 export const checkoutState = checkout => ({ head: git(checkout, 'rev-parse', 'HEAD'), branch: git(checkout, 'branch', '--show-current'), status: git(checkout, 'status', '--porcelain'), changes: git(checkout, 'diff', 'HEAD'), stashes: git(checkout, 'stash', 'list') })
 
-export function makeBench(path, { codex = false } = {}) {
+export function makeBench(path, { codex = false, grok = false } = {}) {
   const dir = resolve(path)
   if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${dir} is not empty; name a new folder`)
   const remotes = join(dir, 'remotes')
   const block = randomInt(1, 255)
   const names = COMPUTERS.map((name, i) => ({ name: `${name}-computer`, address: loopback(i + 1, block) }))
-  const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { ...names[i], remotes, codex, person: i === 0 ? 'owner' : 'partner', peers: names.filter((_, other) => other !== i) })]))
+  const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { ...names[i], remotes, codex, grok: grok && name === 'account', person: i === 0 ? 'owner' : 'partner', peers: names.filter((_, other) => other !== i) })]))
   return { dir, ...makeRepository(dir, { ssh: join(dir, 'build/bin/ssh') }), computers }
 }
 

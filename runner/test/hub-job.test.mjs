@@ -14,6 +14,7 @@ import { repository } from './git-fixture.mjs'
 import { eventually, setup, sleep, wholeLines } from './harness.mjs'
 import { RECORDED, lookFor } from './recorded.mjs'
 import { listen, standInProvider } from './hub-provider.mjs'
+import { createOldDoor, eitherDoor } from './old-hub.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'a hub is a source on Linux and macOS' }
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
@@ -60,14 +61,15 @@ process.stdin.on('data', d => prompt += d).on('end', async () => {
 const WORKS = 'const { status, text } = await ask(); status === 200 ? done() : fail("API Error: " + status + " " + text)'
 const LINGERS = 'await ask(); write(); say("asked"); while (true) { await wait(50); if (fs.existsSync(process.argv[1] + ".again")) { fs.rmSync(process.argv[1] + ".again"); await ask() } }'
 
-async function standInHub(t, { answer, models = null, accounts } = {}) {
+async function standInHub(t, { answer, models = null, accounts, old } = {}) {
   const provider = await standInProvider(t, answer)
   const saw = []
-  const door = createDoor({
+  const doors = {
     admit: async req => { const own = req.headers['x-api-key'] === HUB_KEY; saw.push({ method: req.method, path: req.url, own, work: req.headers['x-legan-work'] }); return own ? { caller: { id: 'c1', name: 'Laptop' }, done() {} } : { status: 401, reason: 'wrong_key' } },
     accounts: () => (accounts?.() ?? [{ models }]).map(more => ({ id: 'a', label: 'Work key', form: 'anthropic', address: provider.address, key: PROVIDER_KEY, on: true, models: null, ...more })),
-  })
-  const port = await listen(door.server)
+  }
+  const door = createDoor(doors)
+  const port = await listen(old ? eitherDoor(t, old, createOldDoor(doors), door) : door.server)
   t.after(() => door.close({ waitMs: 0 }))
   return { provider, saw, port, close: () => door.close({ waitMs: 0 }) }
 }
@@ -621,3 +623,31 @@ for (const kind of KINDS) {
     assert.equal((await c.ask(kind, { hub: undefined, prompt: `fail(${JSON.stringify(words)})` })).error, words)
   })
 }
+
+test('a job through the hub names the account that Legan chose for it, and a name that makes no sense starts nothing', UNIX, async t => {
+  const hub = await standInHub(t, { accounts: () => [{ id: 'first' }, { id: 'second', models: ['second-model'] }] })
+  const c = await computer(t, hub)
+  const through = account => ({ model: null, hub: { join: 'join-1', name: 'Desktop', kind: 'chat', account } })
+  assert.equal((await c.ask('document', { ...through('second'), prompt: 'const { status, text } = await ask("second-model"); status === 200 ? done() : fail(text)' })).type, 'done')
+  assert.ok(c.calls().at(-1).args.includes('second-model'), 'the model of that account')
+  const before = c.calls().length
+  for (const odd of ['', 'a b', 7, null]) assert.equal((await c.ask('document', through(odd))).type, 'failed', JSON.stringify(odd))
+  assert.equal(c.calls().length, before)
+})
+
+for (const kind of KINDS) test(`a ${kind} for a chosen account starts nothing at a hub that still runs older code, whatever version it reports`, UNIX, async t => {
+  let old = true
+  const hub = await standInHub(t, { old: () => old, accounts: () => [{ id: 'paid' }, { id: 'local', kind: 'local', key: null }] })
+  const c = await computer(t, hub)
+  const spec = { model: 'haiku', hub: { join: 'join-1', name: 'Desktop', kind: 'chat', account: 'local' } }
+  const run = c.send(kind, spec)
+  const end = await c.endOf(run)
+  assert.deepEqual([end.type, end.reason, end.seq], ['failed', 'hub_outdated', 1])
+  assert.match(end.error, /^The hub on Desktop runs an older Legan/)
+  assert.deepEqual([hub.provider.requests.length, c.calls().filter(({ settings }) => settings?.env?.ANTHROPIC_BASE_URL).length], [0, 0])
+  await c.shut()
+  old = false
+  assert.equal((await c.ask(kind, spec)).type, 'done')
+  assert.ok(hub.provider.requests.length > 0)
+  for (const { headers } of hub.provider.requests) assert.equal(headers['x-api-key'], undefined, 'never the paid key')
+})

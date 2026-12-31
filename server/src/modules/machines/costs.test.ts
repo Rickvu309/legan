@@ -22,6 +22,8 @@ const CASES: [string, SourcePlace, never[], boolean][] = [
   ['the own hub with a key', hub({ hubRuns: 'key' }), [], true],
   ['the own hub with an AI on the own computer', hub({ hubRuns: 'local' }), [], false],
   ['the own hub before anything is known of it', hub(), [], true],
+  ['a local AI chosen on the own hub, which also has a key', hub({ hubRuns: 'key', custom: { kind: 'local', model: null } }), [], false],
+  ['a key chosen on the own hub, which also has a local AI', hub({ hubRuns: 'local', custom: { kind: 'key', model: null } }), [], true],
   ['the hub of another person', hub({ hubRuns: 'local', guest: true }), [], true],
 ]
 for (const [name, at, signIns, pays] of CASES) test(`${name} ${pays ? 'costs money' : 'costs nothing'}`, () => assert.equal(costsMoney(at, signIns), pays))
