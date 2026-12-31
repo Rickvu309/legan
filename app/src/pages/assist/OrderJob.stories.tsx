@@ -61,9 +61,9 @@ const job = (run: Partial<AgentRun>, answered = false) => () => {
   return `/work/${ID}`
 }
 
-const shows = (path: string, setup: () => string | void, { order = paid(2), answer = NOBODY }: { order?: AccountOrder; answer?: SourceAnswer } = {}) => page(path, {
+const shows = (path: string, setup: () => string | void, { order = paid(2), answer = NOBODY, key = DEEPSEEK }: { order?: AccountOrder; answer?: SourceAnswer; key?: OrderAccount } = {}) => page(path, {
   setup, now: atClock(NOW),
-  beforeEach: [() => orderServer({ accounts: [HOME, DEEPSEEK], order }).install(), () => {
+  beforeEach: [() => orderServer({ accounts: [HOME, key], order }).install(), () => {
     sent = []
     asked = []
     const never = (input: Sent) => { sent.push(input); return new Promise<never>(() => {}) }
@@ -121,9 +121,19 @@ export const UseWhereItWaits: Story = {
     const thread = await threadOf(canvasElement)
     await expect(await thread.findByText(NEEDS_YES)).toBeVisible()
     const button = await thread.findByRole('button', { name: 'Use DeepSeek' })
-    await expect(thread.getByText('DeepSeek costs money for each use.')).toBeVisible()
+    await expect(thread.getByText('DeepSeek costs money for each use. This conversation goes on at DeepSeek, also with its next messages. Your order doesn’t change.')).toBeVisible()
     await userEvent.click(button)
     await waitFor(() => expect(sent).toMatchObject([{ pick: { source: HUB, pickedAccount: true, account: 'deepseek' }, ifWaiting: true }]))
+  },
+}
+
+export const UseWhereItWaitsAway: Story = {
+  ...shows('/work', job({ state: 'queued', queuedCause: 'source_gone', queuedReason: NEEDS_YES }), { order: paid(1), key: { ...DEEPSEEK, state: 'hub_off' } }),
+  name: 'A job says before the press that it would wait again, when its account can’t work now',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByRole('button', { name: 'Use DeepSeek' })).toBeVisible()
+    await expect(thread.getByText('DeepSeek costs money for each use. This conversation goes on at DeepSeek, also with its next messages. Your order doesn’t change. The hub of DeepSeek is off, so work waits there until it’s on again.')).toBeVisible()
   },
 }
 
@@ -134,7 +144,7 @@ export const GoOnWith: Story = {
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
     const button = await thread.findByRole('button', { name: 'Go on with DeepSeek' })
-    await expect(thread.getByText('DeepSeek costs money for each use.')).toBeVisible()
+    await expect(thread.getByText('DeepSeek costs money for each use. This conversation goes on at DeepSeek, also with its next messages. Your order doesn’t change.')).toBeVisible()
     await userEvent.click(button)
     await waitFor(() => expect(sent.map(({ pick }) => pick)).toEqual([{ source: HUB, pickedAccount: true, account: 'deepseek' }]))
   },
@@ -145,7 +155,7 @@ export const GoOnWaits: Story = {
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
     await expect(await thread.findByRole('button', { name: 'Go on with Claude (work)' })).toBeVisible()
-    await expect(thread.getByText('The computer of Claude (work) is offline, so work waits there until it’s on again.')).toBeVisible()
+    await expect(thread.getByText('This conversation goes on at Claude (work), also with its next messages. Your order doesn’t change. The computer of Claude (work) is offline, so work waits there until it’s on again.')).toBeVisible()
   },
 }
 export const NoNext: Story = {
