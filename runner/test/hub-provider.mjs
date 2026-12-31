@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { randomInt } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { createServer, request } from 'node:http'
 import { createServer as tcp } from 'node:net'
 import { within } from './clock.mjs'
@@ -67,9 +67,19 @@ export async function bytesOf(stream) {
 
 export async function standInProvider(t, answer = (_, res) => res.end('{}')) {
   const requests = []
+  const own = `/${randomUUID()}`
   const provider = { requests, answer }
   const server = createServer(async (req, res) => {
-    const seen = { method: req.method, path: req.url, headers: req.headers, body: null, left: false }
+    const raw = req.url ?? '/'
+    const path = raw.split('?')[0]
+    if (path !== own && !path.startsWith(`${own}/`)) {
+      try { t.diagnostic(`${req.method} ${raw} ${Object.keys(req.headers).join(',')} ${server.address()?.port ?? ''}`) } catch {}
+      res.writeHead(404)
+      req.resume()
+      res.end()
+      return
+    }
+    const seen = { method: req.method, path: raw.slice(own.length) || '/', headers: req.headers, body: null, left: false }
     res.on('close', () => { seen.left = !res.writableFinished })
     requests.push(seen)
     try {
@@ -79,7 +89,7 @@ export async function standInProvider(t, answer = (_, res) => res.end('{}')) {
       res.destroy()
     }
   })
-  provider.address = `http://127.0.0.1:${await listen(server)}`
+  provider.address = `http://127.0.0.1:${await listen(server)}${own}`
   t.after(() => new Promise(ok => { server.close(ok); server.closeAllConnections() }))
   return provider
 }
