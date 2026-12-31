@@ -54,7 +54,7 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
     const queued = !order.line && order.stage === 'queued' ? latest : undefined
     const run = queued && runBy.get(queued.run)
     const hold = queued && holdOf(queued, run)
-    const { words, short, group, tone } = isInLine(order) ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }) }
+    const { words, short, group, tone } = isInLine(order) || order.line ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }) }
     const stopped = order.line?.why.kind === 'merge' ? order.line.why.orders.map(stoppedFor).find(one => one) : undefined
     const why = stopped ? `Legan no longer checks if ${stopped.key} is merged` : order.line ? lineWords(order.line.why, known) : hold ? time(heldWords(hold, true)) : saidOf(run) || null
     const under = parent ? byId.get(parent) : undefined

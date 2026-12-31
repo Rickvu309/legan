@@ -70,7 +70,7 @@ export function stageItems(row: OrderRow): MenuItem[] {
   }))
 }
 
-export const lineItems = ({ id, key, order }: Pick<OrderRow, 'id' | 'key' | 'order'>): MenuItem[] => isInLine(order) ? [
+export const lineItems = ({ id, key, order }: Pick<OrderRow, 'id' | 'key' | 'order'>): MenuItem[] => isInLine(order) || order.line ? [
   { id: 'anyway', label: 'Build anyway…', icon: 'bot', onSelect: () => openPress({ project: order.project, orders: [id], now: true }) },
   { id: 'leave', label: 'Take out of the line', icon: 'close', onSelect: () => leaveLine({ id, key }) },
   { separator: true },

@@ -35,7 +35,7 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const both = order.stage === 'failed' && review && build ? { primary: <>{build.primary}{review.primary}</>, note: <><p>{review.note}</p>{build.note}</> } : null
   const line = isInLine(saved) && row.why ? { primary: <><Button kind="primary" onClick={() => openPress({ project: saved.project, orders: [saved.id], now: true })}>Build anyway…</Button><LeaveLine order={saved} /></>, note: lineNote(row) } : null
   const next = ownStep(order, action, edits.edit) ?? line ?? delivery ?? both ?? review ?? build
-  const hasLeft = !!saved.line && !isInLine(saved)
+  const hasLeft = !saved.id && !isInLine(saved)
   return { step: hasLeft ? { primary: next?.primary, note: <><p>{row.why}</p>{next?.note}</> } : next, buildAgain: build?.buildAgain }
 }
 
