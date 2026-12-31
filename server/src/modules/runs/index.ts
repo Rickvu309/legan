@@ -76,7 +76,6 @@ import {
   type ToolCheck,
   type ToolsMissing,
   type ToolsProvider,
-  type ToolsRun,
   type WorkAttemptRef,
   type WorkGrants,
   type WorkInput,

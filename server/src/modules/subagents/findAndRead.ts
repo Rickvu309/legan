@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { answerTools, takesUpTo, type AccountId, type ModuleHandle, type Platform, type Tx } from '../../platform/index.ts'
 import { can } from '../../platform/agents/agentList.ts'
-import type { RunsHandle, ToolsRun } from '../runs/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createKeys, type Holding } from './keys.ts'
 import { isShut, reachIn } from './rights.ts'
@@ -14,6 +14,7 @@ const MAX_REQUEST_BYTES = 100_000
 
 const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex')
 
+type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
 type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'latest' | 'on'> }
 
 export function findAndRead({ platform, records, work, store }: Deps): Pick<ModuleHandle, 'routes'> {
