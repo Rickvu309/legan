@@ -44,6 +44,7 @@ export type ReadActions = {
   access(tx: Tx, caller: Caller): Promise<Access>
   list(tx: Tx, caller: Caller, kind: Kind, ids?: readonly string[]): Promise<Listed[]>
   idOf(tx: Tx, caller: Caller, kind: Kind, name: string): Promise<string | null>
+  idsOf(tx: Tx, caller: Caller, kind: Exclude<Kind, 'attempt'>, names: readonly string[]): Promise<(string | null)[]>
   requirement(tx: Tx, caller: Caller, id: string): Promise<Spec<'requirements'> | null>
   blueprint(tx: Tx, caller: Caller, id: string): Promise<Spec<'blueprints'> | null>
   workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; textMark: string; cannotStart: string | null; hasSteps: boolean; outside: boolean } | null>
@@ -148,16 +149,19 @@ export function createReadActions(factory: Factory): ReadActions {
     return { order: order.key, hasSteps: tellsSteps(order), own: new Set(isOthers ? [] : [order.title, ...(Array.isArray(order.criteria) ? order.criteria.map(({ text }) => text) : [])]) }
   }
 
-  async function idOf(tx: Tx, accountId: AccountId, kind: Kind, name: string): Promise<string | null> {
-    if (kind === 'attempt') {
-      const [, order = '', n] = ATTEMPT.exec(name) ?? []
-      const id = await idOf(tx, accountId, 'work_order', order)
-      return id && `${id}:${Number(n)}`
-    }
-    const key = name.trim().toUpperCase()
+  async function idsOf(tx: Tx, accountId: AccountId, kind: Exclude<Kind, 'attempt'>, names: readonly string[]): Promise<(string | null)[]> {
     const isKeyed = kind !== 'review' && kind !== 'delivery'
-    const rows = await rowsOf(tx, accountId, kind, ['key'], isKeyed ? undefined : [name])
-    return rows.find(({ id, data }) => id === name || (isKeyed && data['key'] === key))?.id ?? null
+    const rows = names.length ? await rowsOf(tx, accountId, kind, ['key'], isKeyed ? undefined : names) : []
+    const ids = new Set(rows.map(({ id }) => id))
+    const keys = new Map(isKeyed ? rows.map(({ id, data }) => [data['key'], id] as const) : [])
+    return names.map(name => (ids.has(name) ? name : keys.get(name.trim().toUpperCase()) ?? null))
+  }
+
+  async function idOf(tx: Tx, accountId: AccountId, kind: Kind, name: string): Promise<string | null> {
+    if (kind !== 'attempt') return (await idsOf(tx, accountId, kind, [name]))[0] ?? null
+    const [, order = '', n] = ATTEMPT.exec(name) ?? []
+    const [id] = await idsOf(tx, accountId, 'work_order', [order])
+    return id ? `${id}:${Number(n)}` : null
   }
 
   const whenOn = <Asked extends unknown[], Told>(read: (tx: Tx, accountId: AccountId, ...asked: Asked) => Promise<Told>) => async (tx: Tx, { workspace }: Caller, ...asked: Asked): Promise<Told> => {
@@ -174,6 +178,8 @@ export function createReadActions(factory: Factory): ReadActions {
     }),
 
     idOf: whenOn(idOf),
+
+    idsOf: whenOn(idsOf),
 
     requirement: whenOn(async (tx, accountId, id: string) => {
       const found = await readOwn(tx, accountId, 'requirements', id)

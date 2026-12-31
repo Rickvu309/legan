@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import type { TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
-import { copiedFrom, keepRead } from './caseWords.ts'
+import { copiedFrom, keepRead, wordsOf } from './caseWords.ts'
 import { createStore } from './store.ts'
 import { setupAgent, type Said } from './testing/agent.ts'
 import { REPO, setupBuilds } from './testing/builds.ts'
@@ -173,4 +173,29 @@ test('text counts as copied from 40 characters on', () => {
 test('the words that a work order repeats are quoted up to a whole character', () => {
   const long = `${'a'.repeat(199)}👩‍👩‍👧‍👦 and more`
   assert.deepEqual(copiedFrom([long], [{ name: 'TC-1', steps: [{ id: 's1', action: long, expected: '' }] }], []), { name: 'TC-1', words: 'a'.repeat(199) })
+})
+
+const phrase = 'Mark the seventh invoice as paid, then open the outbox'
+const inCase = (action: string) => [{ name: 'TC-1', steps: [{ id: 's1', action, expected: '' }] }]
+
+test('a step is found in a table, in a list and behind Markdown marks, and a text that the project already has is none', () => {
+  for (const [what, text, action] of [
+    ['a table', wordsOf({ body: [{ id: 'b', type: 'table', rows: [['Do', phrase]] }] }), phrase],
+    ['a list item', phrase, `2. ${phrase}`],
+    ['marks in the step', phrase, phrase.replace('seventh', '**seventh**')],
+    ['marks in the text', phrase.replace('seventh invoice', '`seventh` _invoice_'), phrase],
+    ['two paragraphs', wordsOf({ body: [{ id: 'a', type: 'p', text: phrase.slice(0, 16) }, { id: 'b', type: 'p', text: phrase.slice(17) }] }), phrase],
+  ] as const) {
+    assert.equal(copiedFrom([`Before. ${text} After.`], inCase(action), [])?.name, 'TC-1', what)
+    assert.equal(copiedFrom([`Before. ${text} After.`], inCase(action), [`Known: ${phrase}`]), null, what)
+  }
+})
+
+test('a long text is compared with very many steps in one pass over it', () => {
+  const cases = Array.from({ length: 40_000 }, (_, n) => ({ name: `TC-${n}`, steps: [{ id: 's1', action: `Step ${n} opens the outbox and counts every letter in it`, expected: '' }] }))
+  const text = 'A client gets one reminder in the morning. '.repeat(10_000)
+  const started = performance.now()
+  assert.equal(copiedFrom([text], cases, []), null)
+  assert.equal(copiedFrom([`${text}Step 39999 opens the outbox and counts every letter in it`], cases, [])?.name, 'TC-39999')
+  assert.ok(performance.now() - started < 4_000)
 })

@@ -4,9 +4,9 @@ import { fenced, lineOf } from '../kinds/facts.ts'
 import { oneLine } from '../names.ts'
 import { MISSING, type Named } from '../scope.ts'
 import type { AgentTool, ToolParts, WriteTool } from '../types.ts'
+import { droppedFacts, editsInput, factsOf, FORMAT, leftOutOf, openLinks } from './text.ts'
 
 const id = z.string().min(1).max(128)
-const FORMAT = 'Markdown: #, ## and ### headings, paragraphs, one-level lists, - [ ] tasks, > quotes, tables, code fences, bold, italic, underline as <u>, strikethrough and links. A line with only [Picture: what it shows] is a picture that is there already: keep, move or remove that line, with its number, but a picture can’t be added. A line with only [LEG-1](legan:issue/LEG-1) or [name](legan:doc/ID) is a live link to an issue or a document that this connection can open. Don’t repeat the title as a heading.'
 
 const input = {
   id: id.optional().describe('The document to change. Leave it out to make a new one.'),
@@ -15,7 +15,7 @@ const input = {
   issue: id.optional().describe('For a new document: the issue it goes on.'),
   title: z.string().trim().min(1).optional().describe('One line. Needed for a new document.'),
   text: z.string().optional().describe(`The whole text, with everything that should stay, at most 200 KB. ${FORMAT}`),
-  edits: z.array(z.strictObject({ find: z.string().min(1).describe('Text that occurs exactly once in the Markdown that read gave, copied exactly.'), replace: z.string() })).min(1).max(100).optional().describe('Small changes to a document that is there, made one after another. Give either edits or text.'),
+  edits: editsInput.optional().describe('Small changes to a document that is there, made one after another. Give either edits or text.'),
   fields: z.never({ error: 'The fields of a template can only be filled in by a person, on the page of the document. Leave fields out.' }).optional(),
 }
 
@@ -37,16 +37,7 @@ function askedOf({ id: known, revision, project, issue, title, text, edits }: Gi
   return { known, revision }
 }
 
-const LEFT_OUT = {
-  no_image: 'the address of an image, because only a person can add a picture',
-  no_rule: 'a line of dashes between two parts, which a document doesn’t have',
-  no_note: 'a footnote, or a link address that nothing uses',
-  no_html: 'HTML that a document can’t hold, such as <div> or a comment',
-  no_link: 'an address that a link can’t have',
-  no_language: 'the language of a code block',
-  no_cells: 'the cells of a table row past its last column',
-} as const
-const facts = { change: ['created', 'changed', 'unchanged'], version: 'number', no_image: 'boolean', no_rule: 'boolean', no_note: 'boolean', no_html: 'boolean', no_link: 'boolean', no_language: 'boolean', no_cells: 'boolean' } as const
+const facts = { change: ['created', 'changed', 'unchanged'], version: 'number', ...droppedFacts } as const
 const SAID = { created: 'Made the document', changed: 'Saved the document', unchanged: 'The document already says this, so nothing changed' }
 type Change = keyof typeof SAID
 const isChange = (value: unknown): value is Change => facts.change.some(one => one === value)
@@ -65,7 +56,7 @@ export function documentsTools({ platform: { db }, records, documents: { forAgen
       const reader = { workspace, person }
       const [title, words] = [given.title === undefined ? undefined : oneLine(given.title, Infinity), { text: given.text, edits: given.edits }]
       const saved = (document: string, { dropped }: Awaited<ReturnType<typeof forAgents.draft>>, { change, before, after, version }: Awaited<ReturnType<typeof forAgents.change>>) =>
-        ({ records: [{ kind: 'document', id: document, before, after }], facts: { change, ...(version !== null && { version }), ...Object.fromEntries(dropped.map(kind => [`no_${kind}`, true])) } })
+        ({ records: [{ kind: 'document', id: document, before, after }], facts: { change, ...(version !== null && { version }), ...factsOf(dropped) } })
 
       if ('on' in asked) {
         const draft = await forAgents.draft(reader, null, { title, ...words })
@@ -85,7 +76,7 @@ export function documentsTools({ platform: { db }, records, documents: { forAgen
       const seen = await db.tx(async tx => {
         const scope = await call.scopeIn(tx)
         await scope.require({ documents: [known] })
-        return forAgents.open(tx, reader, known, revision, links => scope.keep(links, ({ type, ref }): Named => ({ [type === 'issue' ? 'issues' : 'documents']: [ref] })))
+        return forAgents.open(tx, reader, known, revision, links => openLinks(scope, links))
       })
       const draft = await forAgents.draft(reader, seen, { title, ...words })
       return call.save(async (tx, scope) => {
@@ -102,7 +93,7 @@ export function documentsTools({ platform: { db }, records, documents: { forAgen
       const outside = records.isOutside({ ...row.data })
       const hasMoved = row.rev !== record.after
       const said = `${isChange(change) ? SAID[change] : SAID.changed}${typeof version === 'number' ? `, as version ${version}` : ''}.`
-      const leftOut = Object.entries(LEFT_OUT).flatMap(([name, words]) => (others[name] ? [words] : []))
+      const leftOut = leftOutOf(others)
       return {
         text: [lineOf('document', { id: row.id }, { own: `revision ${row.rev}` }), fenced(title, outside), said, ...(leftOut.length ? [`Not in the document: ${leftOut.join('; ')}.`] : []), ...(hasMoved ? ['Somebody has changed it since. Read it again before you change it.'] : [])].join('\n'),
         data: { id: row.id, rev: row.rev, change, ...(version !== undefined && { version }), title, outside, ...(leftOut.length && { left_out: leftOut }), ...(hasMoved && { changed_since: true }) },
