@@ -2,7 +2,7 @@ import { HttpError, type AccountId, type Platform, type Tx } from '../../platfor
 import type { WorkFailure } from '../../../../shared/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Lane, WithActions } from './context.ts'
+import type { Factory, Lane } from './context.ts'
 
 type Refusal = { reason: WorkFailure; error: string }
 
@@ -25,7 +25,7 @@ export async function switchedOnAt(records: WorkspaceHandle, accountId: AccountI
   return found?.now ? found.rev : null
 }
 
-export const isOn = async (records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> => (await switchedOnAt(records, accountId, options)) !== null
+const isOn = async (records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> => (await switchedOnAt(records, accountId, options)) !== null
 
 export async function onEverSince<T extends number | null>(records: WorkspaceHandle, tx: Tx, accountId: AccountId, revs: readonly T[]): Promise<(since: T) => number | null> {
   const known = revs.flatMap(rev => rev ?? [])
@@ -37,13 +37,18 @@ export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (t
 
 export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (config.factoryBuilders.has(accountId) ? null : NOT_OPEN)
 
-export function createSwitchState({ platform, requireReader, membershipIn, actions }: WithActions & Pick<IdentityHandle, 'requireReader' | 'membershipIn'>): Lane {
+export type Access = { enabled: boolean; mayBuild: boolean }
+
+export const accessIn = async ({ records, buildGate }: Pick<Factory, 'records' | 'buildGate'>, tx: Tx, accountId: AccountId): Promise<Access> =>
+  ({ enabled: await isOn(records, accountId, { tx }), mayBuild: (await buildGate(tx, accountId)) === null })
+
+export function createSwitchState({ platform, requireReader, membershipIn, records, buildGate }: Factory & Pick<IdentityHandle, 'requireReader' | 'membershipIn'>): Lane {
   return {
     routes(app) {
       app.get('/factory', async c => {
         const reader = await requireReader(c)
         const answer = await platform.db.tx(async tx => {
-          const { enabled, mayBuild } = await actions.read.access(tx, reader.workspace)
+          const { enabled, mayBuild } = await accessIn({ records, buildGate }, tx, reader.workspace)
           return { enabled, mayEnable: (await membershipIn(tx, reader))?.role === 'Owner', mayBuild, mayTest: mayBuild }
         })
         return c.json(answer, 200, { 'cache-control': 'no-store' })
