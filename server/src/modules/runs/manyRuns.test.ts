@@ -137,3 +137,17 @@ test('in a narrower scope a run that read or quotes other chats is open only whe
   assert.deepEqual(Object.entries(runs).filter(([, id]) => narrow.has(id)).map(([name]) => name), ['that read nothing', 'that read one inside', 'that read each other', 'that quotes one inside'])
   assert.deepEqual(await look(), new Set(ids))
 })
+
+test('a source that closed closes the later turns of its chat too, but not one that went on without it, and a run that leaves itself out is not open', async () => {
+  const s = await studio()
+  await s.records.mutate<string>(s.owner, 'browser', [{ mutationId: 'put-private', collection: 'issues', id: 'SHUT', op: 'put', data: { title: 'Pay', importedPrivate: true } }])
+  const turn = (sessionId: string, given: string, without = '{}') => s.run(s.owner, { sessionId }, `given = '${given}', without = '${without}', state = 'done', ended_at = now()`)
+  const before = await turn('talk', '{}')
+  const first = await turn('talk', '{SHUT}')
+  const next = await turn('talk', '{}')
+  const fresh = await turn('talk', '{}', `{${before},${first},${next}}`)
+  const elsewhere = await turn('another', '{}')
+  assert.deepEqual([...await s.runs.closedRuns(s.owner, [before, first, next, fresh, elsewhere])], [first, next])
+  await s.platform.db.query('update runs_runs set without = array[id] where id = $1', [elsewhere])
+  assert.deepEqual(await s.openTo(s.owner, [before, elsewhere]), new Set([before]))
+})
