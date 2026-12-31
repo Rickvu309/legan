@@ -84,8 +84,6 @@ export function createReviewActions(factory: Factory): ReviewActions {
           await platform.db.tx(async tx => {
             await by.still(tx, await about(tx))
             await store.letIn(tx, by)
-            const order = await orderOf(tx, by, id)
-            if (order) await store.askFor(tx, by, order)
           })
         }
         throw error

@@ -124,7 +124,6 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     const accountId = by.workspace
     const attemptId = ready.attempt.id
     const startedBy = stepOf(records, by)
-    await store.askFor(tx, by, ready.attempt.order)
     const order = await orders.lock(tx, accountId, ready.attempt.order)
     await store.tellOrders(tx, accountId, [order.id])
     const attempt = await attempts.content(accountId, attemptId, tx)
@@ -148,7 +147,6 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     const accountId = by.workspace
     const delivery = await fact(accountId, 'workDeliveries', deliveryId, tx)
     if (!delivery) throw notFound()
-    await store.askFor(tx, by, delivery.order)
     const order = await orders.lock(tx, accountId, delivery.order)
     await store.tellOrders(tx, accountId, [order.id])
     const attempt = await attempts.content(accountId, delivery.attempt, tx)

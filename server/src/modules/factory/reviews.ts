@@ -87,7 +87,6 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
   const review: ReviewSteps['review'] = async (tx, by, attemptId, input) => {
     const accountId = by.workspace
     const { order: orderId } = await need(tx, accountId, 'workAttempts', attemptId)
-    await store.askFor(tx, by, orderId)
     const order = await orders.lock(tx, accountId, orderId)
     await store.tellOrders(tx, accountId, [orderId])
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
