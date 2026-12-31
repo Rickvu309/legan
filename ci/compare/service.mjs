@@ -112,7 +112,7 @@ export function answerTo(body) {
   if (!turn) return { side: true, text: 'ok' }
   const { task, shop, results } = turn
   if (task === 'told') return { task, shop, text: 'Noted.' }
-  if (task === 'question') return { task, shop, text: `The tea of shop ${shop} is in box ${FACT(shop).exec(words)?.[1] ?? 'unknown'}.` }
+  if (task === 'question') return { task, shop, knowsWork: words.includes(`[work ${shop}]`), text: `The tea of shop ${shop} is in box ${FACT(shop).exec(words)?.[1] ?? 'unknown'}.` }
   const product = productOf(tools) ?? (JSON.stringify(body.messages).includes('mcp__t3-code__') ? ['t3', T3] : ['legan', LEGAN])
   const [name, way] = product
   const wrong = results.find(({ failed }) => failed)
@@ -144,9 +144,9 @@ export async function startService(logFile) {
       return say(path.endsWith('/models') ? { data: [] } : {})
     }
     const body = JSON.parse(Buffer.concat(parts).toString())
-    const { side = false, task, shop, place, product, call, text, results, wait = 0, say: spoken = null, sawQuestion } = answerTo(body)
+    const { side = false, task, shop, place, product, call, text, results, wait = 0, say: spoken = null, sawQuestion, knowsWork } = answerTo(body)
     if (wait) await new Promise(done => setTimeout(done, wait))
-    const entry = { at, side, task, shop, place, product, ...(call ? { call: call.name, input: call.input } : { text }), model: body.model, tools: body.tools?.length ?? 0, ...(sawQuestion && { sawQuestion }) }
+    const entry = { at, side, task, shop, place, product, ...(call ? { call: call.name, input: call.input } : { text }), model: body.model, tools: body.tools?.length ?? 0, ...(sawQuestion && { sawQuestion }), ...(knowsWork !== undefined && { knowsWork }) }
     if (results?.length) entry.last = results.at(-1)
     const block = call ? { type: 'tool_use', id: `toolu_${randomUUID().replaceAll('-', '')}`, name: call.name, input: call.input } : { type: 'text', text }
     const blocks = [...(spoken ? [{ type: 'text', text: spoken }] : []), block]

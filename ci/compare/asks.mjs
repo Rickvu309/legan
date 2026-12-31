@@ -65,6 +65,7 @@ export async function asks({ products, service, tries, out, head }) {
       await until(isDone, `${way} to be done`, 150_000)
       if (state === 'works') {
         await until(() => of('work').some(({ call }) => !call), `the work on ${shop} to end`)
+        job.knowsWork = of('question').some(({ knowsWork }) => knowsWork) || of('work').some(({ sawQuestion }) => sawQuestion)
         job.isInTheChat = of('work').some(({ sawQuestion }) => sawQuestion)
       }
     } catch (error) { job.error = error.message }
@@ -84,13 +85,13 @@ export async function asks({ products, service, tries, out, head }) {
   for (const job of jobs.filter(one => one.state === 'off' && chats.has(one))) await run(job)
 
   writeFileSync(join(out, 'asks.json'), JSON.stringify({ off, jobs }, null, 2))
-  const lines = [head, '', `${RTT} ms there and back on each line. Seconds: lowest / middle / highest.`, '', '| The asked chat | Where | Way | Right | Until the answer or the refusal | AI requests | Still at work when the answer came | The question is in the chat itself | Steps in ms (middle) |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- |']
+  const lines = [head, '', `${RTT} ms there and back on each line. Seconds: lowest / middle / highest.`, '', '| The asked chat | Where | Way | Right | Until the answer or the refusal | AI requests | Still at work when the answer came | The question is in the chat itself | The one that answers knows the work going on | Steps in ms (middle) |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
   for (const state of ['works', 'just off', 'off']) for (const place of ['here', 'there']) for (const way of ways) {
     const mine = jobs.filter(job => job.state === state && job.place === place && job.way === way)
     if (!mine.length) continue
     const fine = mine.filter(({ ms, error }) => ms && !error)
     const count = key => state === 'works' ? `${fine.filter(job => job[key]).length} of ${fine.length}` : ''
-    lines.push(`| ${state} | ${place} | ${way} | ${mine.filter(({ isRight, error }) => isRight && !error).length} of ${mine.length} | ${span(fine.map(({ ms }) => ms))} | ${[...new Set(fine.map(({ requests }) => requests))].join(', ')} | ${count('stillWorked')} | ${count('isInTheChat')} | ${(fine[0]?.steps ?? []).map((step, k) => `${step} ${middle(fine.map(({ takes }) => takes[k]).filter(Boolean))}`).join(' → ')} |`)
+    lines.push(`| ${state} | ${place} | ${way} | ${mine.filter(({ isRight, error }) => isRight && !error).length} of ${mine.length} | ${span(fine.map(({ ms }) => ms))} | ${[...new Set(fine.map(({ requests }) => requests))].join(', ')} | ${count('stillWorked')} | ${count('isInTheChat')} | ${count('knowsWork')} | ${(fine[0]?.steps ?? []).map((step, k) => `${step} ${middle(fine.map(({ takes }) => takes[k]).filter(Boolean))}`).join(' → ')} |`)
   }
   for (const { way, state, firstTurn, ms } of jobs) if (firstTurn) lines.push('', `${way}, ${state}: the first turn ended without the answer after ${(firstTurn / 1000).toFixed(2)} s, the answer came by itself after ${(ms / 1000).toFixed(2)} s`)
   const wrong = jobs.filter(({ isRight, error }) => !isRight || error)
