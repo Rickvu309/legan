@@ -24,7 +24,7 @@ export function givenTools({ tools }) {
   const { path, token, allow, answers } = tools
   const key = typeof token === 'string' && token ? token : null
   if (!key || typeof path !== 'string' || !path.startsWith('/') || !Array.isArray(allow) || !allow.every(name => NAMED.test(name))) return { off: 'not_understood', ...(key && { key }) }
-  return { allow, path, key, answers }
+  return { allow, path, key, ...(answers && { answers }) }
 }
 
 const offNote = why => `\n\nThe tools of Legan are not here in this work, because ${WHY_NOT[why]}. Do not look for them.`
