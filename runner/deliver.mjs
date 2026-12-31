@@ -270,3 +270,5 @@ export async function deliver(work, { repo = null, commands = {}, signal, onStep
     return { type: 'failed', error: redact(`Legan couldn't deliver this work: ${error.message}`), reason: 'pull_request_refused' }
   }
 }
+
+export const mergeIt = (commands, n) => askingGh(commands, ['pr', 'merge', String(n), '--auto'])

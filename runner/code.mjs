@@ -214,3 +214,5 @@ export async function receiveCommit(repo, commit, base, { temp, tip, limits = LI
     drop,
   }
 }
+
+export const TOOL = 'gh'

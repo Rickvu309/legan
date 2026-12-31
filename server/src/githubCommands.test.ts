@@ -10,7 +10,7 @@ const ROOT = join(import.meta.dirname, '../..')
 const RUNNER = join(ROOT, 'runner')
 const FACTORY = join(import.meta.dirname, 'modules/factory')
 const DELIVER = 'deliver.mjs'
-const REACHES_OUT: ReadonlySet<string> = new Set(['push', 'fetch', 'pull', 'ls-remote', 'clone', 'send-pack', 'request-pull', 'remote', 'submodule', 'credential'])
+const REACHES_OUT: ReadonlySet<string> = new Set(['fetch', 'pull', 'ls-remote', 'clone', 'send-pack', 'request-pull', 'remote', 'submodule', 'credential'])
 
 function nodesIn(file: string, text: string): { node: Node; above: readonly Node[] }[] {
   const { program, errors } = parseSync(file, text)

@@ -108,7 +108,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
       agent: attempt.target.agent, kind: 'delivery', machineId: machine as NonNullable<RunView['machineId']>,
       work: {
         action: 'deliver', order: attempt.order, key: order.key, attempt: attempt.n, repository: delivery.repository, branch: delivery.branch,
-        base, head: delivery.head, title, body, pullRequest: delivery.pullRequest?.number ?? null, ...(quiet && { quiet }),
+        base, head: delivery.head, title, body, pullRequest: delivery.pullRequest?.number ?? null, ...(quiet && { quiet, action: 'deliver' as const }),
       },
     }, { tx })
   }

@@ -115,7 +115,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
       proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: actor.person, ...(agent && { agent }),
     }
-    await orders.record(tx, accountId, { review: written })
+    await (agent ? store.put(tx, accountId, 'workReviews', reviewId, written) : orders.record(tx, accountId, { review: written }))
     return written
   }
 

@@ -5,7 +5,6 @@ import { keyOf, type Actor } from '../actor.ts'
 import type { Factory } from '../context.ts'
 import { createDeliverySteps, deliveryInput } from '../deliveries.ts'
 import { acceptInput, answerInput, changesInput, createReviewSteps, proposalInput } from '../reviews.ts'
-import { idFrom } from '../store.ts'
 import { stopUnwanted } from '../unwanted.ts'
 
 export type ReviewActions = {
@@ -18,6 +17,8 @@ export type ReviewActions = {
   deliver(actor: Actor, attempt: string, input: z.input<typeof deliveryInput>): Promise<WorkDelivery>
   checkPullRequest(actor: Actor, delivery: string, input: z.input<typeof deliveryInput>): Promise<{ run: string }>
 }
+
+const idFrom = (given: unknown): string => String(given)
 
 const refusalOf = (error: unknown): HttpError => {
   if (error instanceof HttpError) return error
