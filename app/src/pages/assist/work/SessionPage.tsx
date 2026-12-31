@@ -34,6 +34,7 @@ import { replyDraftKey, usePendingReply, useReplySending } from '../replies.ts'
 import { promptTitle } from '../kit/quote.ts'
 import { QuoteChip, removeQuoteOnBackspace } from '../kit/QuotedText.tsx'
 import { useReplySources } from '../replySources.ts'
+import { useChatMentions } from '../otherChats.ts'
 import { keepExtras, useKeptExtras } from '../keptExtras.ts'
 import { quotedFrom } from '../followUpInput.ts'
 import './session-page.css'
@@ -201,6 +202,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const toggle = useRef<HTMLButtonElement>(null)
   const reply = useRef<HTMLTextAreaElement>(null)
+  const mentions = useChatMentions(session.id)
   const column = useRef<HTMLDivElement>(null)
   const arrived = useArrivalFromHome(column, reply)
   const foot = useRef<HTMLDivElement>(null)
@@ -299,7 +301,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
           onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} {...attach.pill} />
+          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} sending={sending} stopping={run?.state === 'stopping'} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {!live && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>
       </Panel>

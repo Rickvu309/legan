@@ -9,6 +9,8 @@ import { newRun, patchRun } from '../runs.ts'
 import { MODELS } from '../data.ts'
 import { agentIssue, canAssign } from '../access.ts'
 import { useSources } from '../Sources.tsx'
+import { useMentions } from '../Mentions.tsx'
+import { useChatMentions } from '../otherChats.ts'
 import { WorkFiles } from '../workFiles.tsx'
 import { useKeptUploads } from '../keptUploads.ts'
 import { extrasOf, fromLegan, keepExtras, pickedSources, putDraft, useKeptExtras } from '../keptExtras.ts'
@@ -199,6 +201,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const issue = found && agentIssue(workspace, found) ? found : null
   const uploads = useKeptUploads('work')
   const wrap = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const zone = useRef<HTMLDivElement>(null)
   const computerChip = useRef<HTMLElement>(null)
   const modelSlot = useRef<HTMLSpanElement>(null)
@@ -240,6 +243,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const startsBare = !!issue && (remote || code)
   const existing = startsBare ? sessionOfIssue(workspace, issue.id) : null
   const sending = useReplySending(existing)
+  const mention = useMentions(field, text, setText, useChatMentions(existing?.id))
   const busy = !!existing && (sending || isLive(latestRun(existing)))
   const waiting = busy ? waitingOf(latestRun(existing), agentRuns) : null
   const workProject = issue ? issue.project ?? null : project
@@ -392,7 +396,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     <Panel bodyClassName="as-hero" bodyRef={zone}>
       <div className="as-hero-col" ref={wrap} data-drop={dropping || undefined}>
         <HomeHeading />
-        <Composer className="as-hero-composer" label="Message Legan" rows={1} modes={modes} mode={mode} onModeChange={pickMode} modesIconOnly={tabsFolded} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
+        <Composer className="as-hero-composer" label="Message Legan" inputRef={field} assist={mention} rows={1} modes={modes} mode={mode} onModeChange={pickMode} modesIconOnly={tabsFolded} modeTools={modeTools} value={text} onChange={setText} onSubmit={send}
           card={issueCard || undefined} attachments={attachments} submitReason={reason?.text}
           placeholder={busy ? `Draft a follow-up for ${issue!.id}` : existing ? `Continue ${issue!.id} (optional instructions)`
               : startsBare ? `Add instructions for ${issue!.id} (optional)`

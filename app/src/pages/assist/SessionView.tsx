@@ -42,6 +42,9 @@ import { draftOf, plainLabel, resultLine } from './resultDraft.ts'
 import type { ResultDraft } from './resultDraft.ts'
 import { ToolsFold, WorkedFor } from './chat.tsx'
 import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
+import { useChatMentions } from './otherChats.ts'
+import { useMentions } from './Mentions.tsx'
+import { ReadChats } from './ReadChats.tsx'
 import { LateAnswer } from './LateAnswer.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
@@ -289,6 +292,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {run?.startedAgain && <p className="ses-rerun">Started again from the link in an email.</p>}
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
+            <ReadChats ids={run?.chats} />
             {whyOpen && <RunWhy run={run} />}
             {read && <p className="ses-rerun">{read}</p>}
             {!run
@@ -862,6 +866,8 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const { chips } = useSources(sources, onSourcesChange)
   const { quote, quoted } = useKeptExtras(draft)
   const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready, ...quotedFrom(quote, quoted) })
+  const field = useRef<HTMLTextAreaElement>(null)
+  const mention = useMentions(field, text, setText, useChatMentions(session.id))
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
     if (reason) return
@@ -873,7 +879,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
     <div ref={box} className="ses-reply-box">
       {quote && <QuoteChip quote={quote} onRemove={() => keepExtras(draft, { quote: null })} />}
       {(uploads?.files.length || chips) ? <WorkFiles files={uploads?.files ?? []} onRemove={key => uploads?.remove(key)}>{chips}</WorkFiles> : null}
-      <Composer variant="reply" className="ses-reply" value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
+      <Composer variant="reply" className="ses-reply" inputRef={field} assist={mention} value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
         placeholder={placeholder} disabled={live}
         footerRight={(live || sending) && <Button size="sm" icon="stop" onClick={() => stopWork(session.id)}>Stop</Button>} />

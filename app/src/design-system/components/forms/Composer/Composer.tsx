@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { SegmentedControl } from '../../navigation/SegmentedControl/SegmentedControl.tsx'
 import { IconButton } from '../../actions/IconButton/IconButton.tsx'
 import { Textarea } from '../Input/Input.tsx'
@@ -18,6 +18,14 @@ export interface ComposerMode {
 export interface ComposerSubmitOptions {
   mode: string | undefined
   background?: boolean
+}
+
+export interface ComposerAssist {
+  list: ReactNode
+  field: HTMLAttributes<HTMLTextAreaElement>
+  look: () => void
+  key: (event: KeyboardEvent) => boolean
+  close: () => void
 }
 
 export interface ComposerProps {
@@ -47,6 +55,8 @@ export interface ComposerProps {
   submitting?: boolean
   allowEmpty?: boolean
   rows?: number
+  inputRef?: RefObject<HTMLTextAreaElement | null>
+  assist?: ComposerAssist
   className?: string
 }
 
@@ -54,14 +64,15 @@ export function Composer({
   variant = 'prompt', value, defaultValue = '', onChange, onSubmit, placeholder,
   label, 'aria-describedby': describedBy,
   modes, mode, onModeChange, modesIconOnly = false, modeTools, leading, card, attachments, submitReason, footerLeft, footerRight, submitLabel = 'Send', enterSends = false, backgroundLabel,
-  disabled = false, submitting = false, allowEmpty = false, rows, className = '',
+  disabled = false, submitting = false, allowEmpty = false, rows, inputRef, assist, className = '',
 }: ComposerProps) {
   const controlled = value !== undefined
   const [own, setOwn] = useState(defaultValue)
   const text = controlled ? value : own
   const [ownMode, setOwnMode] = useState(mode ?? modes?.[0]?.id)
   const currentMode = mode ?? ownMode
-  const area = useRef<HTMLTextAreaElement>(null)
+  const ownArea = useRef<HTMLTextAreaElement>(null)
+  const area = inputRef ?? ownArea
   const reasonId = useId()
   const described = [describedBy, submitReason && reasonId].filter(Boolean).join(' ') || undefined
   const inline = variant === 'comment' || variant === 'reply'
@@ -94,12 +105,14 @@ export function Composer({
         </div>
       )}
       {card ?? <div className="composer-card" onMouseDown={e => { if (e.target === e.currentTarget) { e.preventDefault(); area.current?.focus() } }}>
+        {assist?.list}
         {leading && inline && <span className="composer-lead">{leading}</span>}
         <Textarea bare autoSize ref={area} className="composer-input" rows={minRows} value={text} placeholder={placeholder}
           aria-label={label || placeholder || 'Message'} aria-describedby={described} disabled={disabled}
-          onChange={e => set(e.target.value)}
+          {...assist?.field} onSelect={assist?.look} onBlur={assist?.close}
+          onChange={e => { set(e.target.value); assist?.look() }}
           onKeyDown={e => {
-            if (composing(e)) return
+            if (composing(e) || assist?.key(e)) return
             if (sendsMessage(e, enterSends)) { e.preventDefault(); submit(!!backgroundLabel && e.shiftKey) }
             else if (e.key === 'Escape' && inline) e.currentTarget.blur()
           }} />
