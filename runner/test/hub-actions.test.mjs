@@ -197,7 +197,7 @@ test('what a request began is on disk until it has ended, and a terminal leaves 
   assert.deepEqual([(await refused.actions.restart('hrq_3')).reason, refused.store.asked()], ['failed', null])
 })
 
-test('what a stopped runner left is finished: a hub that is gone or still the old one starts, a newer one is left alone, and one that is off stays off', POSIX, async t => {
+test('what a stopped runner left is finished: a hub that is gone or still the old one starts, a newer one is left alone, and one that is off stays off', ciOnly(POSIX), async t => {
   const address = `${HERE}:${await door(t)}`
   const [me, parent] = [await recordOf(process.pid), await recordOf(process.ppid)]
   const left = { request: 'hrq_1', action: 'hub_restart', at: Date.now(), hub: parent }
