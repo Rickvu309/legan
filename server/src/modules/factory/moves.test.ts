@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HttpError, type RunId } from '../../platform/index.ts'
-import { untilWaiting } from '../../platform/testing/holding.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { permitsOf } from '../machines/testing/install.ts'
+import { whileWaiting } from '../runs/testing/kept.ts'
 import { nextOf } from './moves.ts'
 import { evidence, setupBuilds } from './testing/builds.ts'
 
@@ -258,7 +258,7 @@ for (const isSaved of [true, false]) test(`a Factory turned off ${isSaved ? 'aft
   const spec = await s.working()
   await s.move()
   await s.stops(spec)
-  if (isSaved) await s.crashAt('insert into runs_runs', () => s.tell(spec, { commit: LEFT })).catch(() => {})
+  if (isSaved) await s.crashAt('insert into factory_attempts', () => s.tell(spec, { commit: LEFT })).catch(() => {})
   assert.deepEqual(await s.states(), [['stopping', 'starting']])
   await s.turn(s.person, false)
   await s.minute()
@@ -277,15 +277,8 @@ test('a Factory turned off while the next attempt waits to start starts nothing'
   const spec = await s.working()
   await s.move()
   await s.stops(spec)
-  await s.crashAt('insert into runs_runs', () => s.tell(spec, { commit: LEFT })).catch(() => {})
-  const { looked } = await s.inTx(async tx => {
-    await tx.query('select 1 from runs_runs where id = $1 for update', [spec.id])
-    const looked = s.minute()
-    await untilWaiting(s.platform, 1)
-    await s.turn(s.person, false)
-    return { looked }
-  })
-  await looked
+  await s.crashAt('insert into factory_attempts', () => s.tell(spec, { commit: LEFT })).catch(() => {})
+  await whileWaiting(s.platform, spec.id, s.minute, () => s.turn(s.person, false))
   assert.deepEqual([await s.states(), (await s.attempt(1)).moving?.text], [[['stopped', 'refused']], OFF])
 })
 
