@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { AsyncLocalStorage } from 'node:async_hooks'
 import { test } from 'node:test'
 import { newId, ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
 import { inThisOrder, untilWaiting } from '../../platform/testing/index.ts'
 import type { BuildPlace } from './actor.ts'
+import { afterTheCommit } from './testing/afterTheCommit.ts'
 import { setupConnection } from './testing/connection.ts'
 import { REPO } from './testing/builds.ts'
 import { orderIn } from './testing/presses.ts'
@@ -233,32 +233,6 @@ test('a stop that breaks off in the middle stops nothing, and one that is answer
   await stop()
   assert.equal((await s.runOf(id))?.state, 'stopped')
 })
-
-const inAct = new AsyncLocalStorage<{ isDown: boolean }>()
-
-const afterTheCommit = async (s: Bench, work: () => Promise<unknown>, atTheEnd = () => {}) => {
-  const { db } = s.platform
-  const { tx } = db
-  db.tx = async run => {
-    const act = inAct.getStore()
-    if (!act) return tx.call(db, run) as never
-    if (act.isDown) throw new Error('down')
-    const answer = await tx.call(db, async held => {
-      const made = await run(held)
-      inAct.exit(atTheEnd)
-      return made
-    })
-    act.isDown = true
-    return answer as never
-  }
-  const act = { isDown: false }
-  try {
-    await inAct.run(act, work)
-  } finally {
-    db.tx = tx
-  }
-  assert.ok(act.isDown)
-}
 
 const waitingChecks = async (s: Bench, id: string): Promise<RunId> => {
   await pageStart(s, id, 'build')
