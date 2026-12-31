@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { agreeing, SAYS } from './testing/consent.ts'
-import { sourceOf } from './testing/bench.ts'
+import { laptopFor, movesTo } from './testing/moving.ts'
 import { beside } from './testing/sideBySide.ts'
 import { calm, give, news, TO, turnsOf, working, workplace } from './testing/work.ts'
 
@@ -129,18 +129,8 @@ test('a waiting request brings the chat to the Inbox once', async () => {
 
 async function moved(first: (t: Awaited<ReturnType<typeof agreeing>>) => Promise<unknown>) {
   const t = await agreeing()
-  const laptop = await t.s.pair('Laptop')
-  await t.s.poll(laptop)
-  await t.s.roomy(laptop)
   await first(t)
-  const res = await t.s.app.request(`/api/runs/${t.main.id}/move`, { method: 'POST', headers: t.s.person.headers, body: JSON.stringify({ pick: { source: sourceOf('claude'), machine: laptop.machineId } }) })
-  assert.equal(res.status, 200)
-  await t.s.report(t.main, [{ type: 'stopped' }])
-  await calm(t.s)
-  const next = (await t.s.poll(laptop)).find(({ sessionId }) => sessionId === t.main.sessionId)
-  assert.ok(next, 'the work goes on there')
-  const res2 = await t.s.call(`/api/runner/runs/${next.id}/events`, laptop.token, { leaseToken: next.leaseToken, events: [{ seq: 1, type: 'started', sessionId: 'agent-there' }] })
-  assert.equal(res2.status, 200)
+  const next = await movesTo(t.s, t.main, await laptopFor(t.s))
   return { ...t, next }
 }
 

@@ -9,11 +9,12 @@ import { CANT_START_MS, LOST_MS } from './decide.ts'
 import type { HeldBy, Progress, WaitingMessage } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
-import { firstRequest, whyNot } from './mayWrite.ts'
+import { firstRequest, whyNot, type First } from './mayWrite.ts'
 import { NotStarted } from './refused.ts'
 import { settingOf } from './setting.ts'
 import type { Agreed } from './wishes.ts'
-import { requestOf, type AskRow, type StoppedBy, type Store } from './store.ts'
+import { requestAt } from './request.ts'
+import type { AskRow, StoppedBy, Store } from './store.ts'
 import { tell, tellAnew } from './told.ts'
 import { closed, missing, namesIn } from './tools.ts'
 import { againText, heldBackText, noneWaitsText, refusedBecause, sentText, startsNowText, takenBackText, whyHeld } from './workText.ts'
@@ -86,7 +87,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
   async function costs(tx: Tx, accountId: AccountId, { person, from, asked }: { person: AccountId; from: RunId; asked: string }, at: RunId): Promise<void> {
     const [main, usual, place] = [await chats.asker(tx, accountId, from), await settingOf(records, accountId, { tx }), await chats.asker(tx, accountId, at)]
     if (!main || !usual || !place) return
-    const own = (await chats.ownWords(tx, accountId, person, { run: requestOf({ runId: from, requestId: main.requestId }) })).flatMap(namesIn)
+    const own = (await chats.ownWords(tx, accountId, person, { run: await requestAt(tx, chats, accountId, from) })).flatMap(namesIn)
     await ai.checkCosts(tx, accountId, { source: place.source, account: place.account }, { main, usual, isNamed: own.includes(search.nameOf(asked)) })
   }
 
@@ -113,7 +114,8 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     await costs(tx, accountId, { person, from: runId, asked }, newest.runId)
   }
 
-  async function mayGiveMore(tx: Tx, held: Pick<Holding, 'workspace' | 'person' | 'runId'>, asked: string, first: { run: RunId; chats: ReadonlySet<string> }): Promise<void> {
+  async function mayGiveMore(tx: Tx, held: Pick<Holding, 'workspace' | 'person' | 'runId'>, asked: string, first: First): Promise<void> {
+    if (!first.isWhole) throw no('Legan can’t tell any more which chat this work came from, because an earlier turn is gone, so you can’t give work to another chat here. Do it here, or ask the person to go on with a new message.')
     await mayGive(tx, held, asked, first.chats)
     if (await store.ofRequest(tx, held.workspace, first.run, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
   }

@@ -2,9 +2,10 @@ import type { AccountId, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { namedOnly } from './namedOnly.ts'
+import { originOf } from './request.ts'
 import { settingOf } from './setting.ts'
 import { agreedChats } from './wishes.ts'
-import { requestOf, type Store } from './store.ts'
+import type { Store } from './store.ts'
 
 type Deps = { records: Pick<WorkspaceHandle, 'get'>; runs: Pick<RunsHandle, 'chats' | 'search'>; store: Pick<Store, 'latest' | 'on'> }
 export type WhyNot = 'subagents_off' | 'chat_closed' | 'only_named' | 'not_agreed'
@@ -22,18 +23,18 @@ export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId
   return (await agreedChats(tx, runs.chats, { accountId, main, run, kind })).has(asked) ? null : 'not_agreed'
 }
 
-export async function firstRequest(tx: Tx, chats: Pick<RunsHandle['chats'], 'asker'>, accountId: AccountId, run: RunId): Promise<{ run: RunId; chats: ReadonlySet<string> }> {
+export type First = { run: RunId; chats: ReadonlySet<string>; isWhole: boolean }
+
+export async function firstRequest(tx: Tx, chats: Pick<RunsHandle['chats'], 'asker'>, accountId: AccountId, run: RunId): Promise<First> {
   const seen = new Set<string>()
   let request = run
   for (let i = 0; i < LONGEST; i++) {
-    const own = await chats.asker(tx, accountId, request)
-    if (!own) break
-    const before = requestOf({ runId: request, requestId: own.requestId })
-    const first = before === request ? own : await chats.asker(tx, accountId, before)
-    request = before
-    seen.add(own.sessionId)
-    if (first?.writtenBy?.by !== 'agent' || !first.writerRun) break
-    request = first.writerRun
+    const { run: first, last, isWhole } = await originOf(tx, chats, accountId, request)
+    request = first
+    if (!last) break
+    seen.add(last.sessionId)
+    if (last.writtenBy?.by !== 'agent' || !last.writerRun) return { run: request, chats: seen, isWhole }
+    request = last.writerRun
   }
-  return { run: request, chats: seen }
+  return { run: request, chats: seen, isWhole: true }
 }
