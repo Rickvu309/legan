@@ -1,4 +1,4 @@
-import type { HubAction, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, TokenWeek } from '../../../../shared/index.ts'
+import type { HubAction, HubHolds, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, TokenWeek } from '../../../../shared/index.ts'
 import { api, remote, type ApiError } from '../../lib/remote/index.ts'
 
 export type Former = { id: string; name: string }
@@ -10,6 +10,7 @@ export const hubCalls = {
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,
   asking: async (machine: string): Promise<HubRequests | null> => remote() ? api().request<HubRequests>('GET', `${at(machine)}/requests`) : null,
   ask: async (machine: string, action: HubAction): Promise<HubRequest> => (await api().request<{ request: HubRequest }>('POST', `${at(machine)}/requests`, { json: { action } })).request,
+  accounts: async (hub: string): Promise<HubHolds | null> => remote() ? api().request<HubHolds>('GET', `${at(hub)}/accounts`) : null,
   use: async (machine: string, hub: string): Promise<string> => (await api().request<{ join: { id: string } }>('PUT', at(machine), { json: { hub } })).join.id,
   usage: async (hub: string, from: string): Promise<HubUsageWeek | null> => remote() ? api().request<HubUsageWeek>('GET', `${at(hub)}/usage?from=${from}`) : null,
   used: async (machine: string, from: string): Promise<HubUsedWeek | null> => remote() ? api().request<HubUsedWeek>('GET', `${at(machine)}/used?from=${from}`) : null,

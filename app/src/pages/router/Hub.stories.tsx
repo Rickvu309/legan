@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AiSource, Computer, Hub, HubAccount, HubAction, HubCaller, HubReason, HubRefusal, HubRequest, HubRequests, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AiSource, Computer, HeldAccount, Hub, HubAccount, HubAction, HubCaller, HubReason, HubRefusal, HubRequest, HubRequests, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
@@ -267,13 +267,23 @@ export const TokensFail: Story = {
   },
 }
 
+const HELD: HeldAccount = {
+  id: 'desktop-claude', kind: 'subscription', agent: 'claude', name: 'Claude', who: SIGNED_IN.label, plan: 'max', source: 'claude/mark/one', alsoOn: ['Laptop'], renews: 'sign_in', state: 'ready',
+  windows: [{ name: 'five_hour', leftPercent: 62, resetsAt: ago(-150), reportedAt: ago(4) }],
+}
+
 export const OneKey: Story = {
-  ...shows([hubOn('desktop', [], { accounts: [KEY] })], { computers: [DESKTOP, LAPTOP] }),
+  ...shows([hubOn('desktop', [], { accounts: [KEY] })], { computers: [DESKTOP, LAPTOP], calls: { accounts: async () => ({ accounts: [HELD], shares: false }) } }),
+  name: 'An API key and a subscription',
   play: async ({ canvasElement }) => {
     const accounts = within(await within(canvasElement).findByRole('region', { name: 'Accounts' }))
+    await expect(await accounts.findByRole('button', { name: 'Choose work: Claude Max' })).toBeVisible()
     await userEvent.click(accounts.getByRole('button', { name: 'Add account' }))
-    await expect(accounts.getByText('~/.legan/bin/legan hub add key')).toBeVisible()
-    await expect(accounts.getByText('~/.legan/bin/legan hub add local')).toBeVisible()
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add an AI account' }))
+    await userEvent.click(dialog.getByRole('button', { name: /^API key/ }))
+    await expect(dialog.getByText('~/.legan/bin/legan hub add key')).toBeVisible()
+    await userEvent.click(dialog.getByRole('button', { name: /^Model on Desktop/ }))
+    await expect(dialog.getByText('~/.legan/bin/legan hub add local')).toBeVisible()
   },
 }
 
@@ -281,7 +291,7 @@ export const Empty: Story = {
   ...shows([hubOn('desktop', [], { accounts: [] })], { computers: [DESKTOP] }),
   name: 'A new hub without an account or another computer',
   play: async ({ canvasElement }) => {
-    await expect((await rows(canvasElement, 'Accounts'))[0]).toContain('Add the first account')
+    await expect((await rows(canvasElement, 'Accounts'))[0]).toContain('No account yet')
     await expect((await rows(canvasElement, 'Computers'))[0]).toContain('No other computer yet')
   },
 }

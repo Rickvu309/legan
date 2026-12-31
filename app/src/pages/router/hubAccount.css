@@ -1,0 +1,22 @@
+.hub-add { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-6); min-height: 300px; font-size: var(--text-sm); line-height: 1.5; color: var(--muted); }
+.hub-add-ways { display: grid; align-content: start; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.hub-add-ways .btn { display: flex; align-items: center; gap: var(--space-3); justify-content: flex-start; width: 100%; height: auto; margin: 0; padding: var(--space-2); font: inherit; text-align: start; white-space: normal; color: inherit; }
+.hub-add-ways .btn[aria-pressed="true"] { background: var(--selected); }
+.hub-add-ways .btn > span:last-child { display: grid; min-width: 0; }
+.hub-add-mark { display: grid; place-items: center; flex: none; width: var(--space-8); height: var(--space-8); color: var(--heading); }
+:is(.hub-add, .hub-ask) b { font-weight: var(--weight-medium); color: var(--heading); }
+.hub-add-how { min-width: 0; }
+.hub-add-how h3 { margin: 0 0 var(--space-1); font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--heading); }
+.hub-add-how :is(p, .cblock) { margin: 0 0 var(--space-3); }
+.hub-add-how :is(.cblock-pre, .cblock-code, .cblock-line, .cblock-text) { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hub-add-wait { display: flex; align-items: center; gap: var(--space-2); }
+.hub-ask { display: grid; gap: var(--space-4); font-size: var(--text-sm); line-height: 1.5; color: var(--muted); }
+.hub-ask p { margin: 0; }
+.hub-ask .hub-ask-question { font-size: var(--text-md); color: var(--heading); }
+.hub-ask ul { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.hub-ask li { display: flex; align-items: flex-start; gap: var(--space-3); }
+.hub-ask li > span, .hub-ask-jobs > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.hub-ask-jobs { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+@media (max-width: 640px) {
+  .hub-add { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+}
