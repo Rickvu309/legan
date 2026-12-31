@@ -16,7 +16,7 @@ fill textbox Requirement title = Show what to reorder
 click button Create requirement
 find-no dialog New requirement
 server requirements has "key":"REQ-1"
-go /work
+go /work?home=work
 drawn
 click button Add computer
 find dialog Add computer
@@ -52,7 +52,7 @@ open {link}
 url {task}{path}
 drawn
 tab C
-go /work
+go /work?home=work
 drawn
 click textbox Message Legan
 type {stand-in:until-told} Count the stock until I say stop
@@ -60,7 +60,7 @@ press Enter
 url /work/
 see Working until told to finish.
 tab B
-go /work
+go /work?home=work
 drawn
 click textbox Message Legan
 type {stand-in:report} Write a short note about oat milk
@@ -89,7 +89,7 @@ value textbox Title = Count the beans twice
 shot old-link-at-office
 note The unsent message comes along, once, and can be sent
 address office
-go /work
+go /work?home=work
 url {office}/
 drawn
 value textbox Message Legan = {stand-in:report} Write a short note about oat milk

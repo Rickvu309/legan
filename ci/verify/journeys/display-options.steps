@@ -144,7 +144,7 @@ drawn
 click button Display options
 find button Ordering: Manual
 press Escape
-go /work
+go /work?home=work
 drawn
 click button Display options
 click button Ordering: Activity
@@ -157,14 +157,14 @@ click button Display options
 find button Ordering: Created
 shot work-display of dialog Display options
 press Escape
-go /work
+go /work?home=work
 click button Add computer
 find dialog Add computer
 connect-computer
 in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 server computers has Verify computer
-go /work
+go /work?home=work
 drawn
 click button ~Computer:
 find menuitem ~Add computer
