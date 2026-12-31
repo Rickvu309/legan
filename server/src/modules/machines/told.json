@@ -337,8 +337,17 @@
       "fits": "whether the build conflicts with the default branch",
       "packages": "which lists of packages changed",
       "patchWhole": "if something was hidden or cut",
+      "since": "what is new since the earlier attempt a build went on from",
       "left": "says how many are missing",
       "unread": "which of them the runner couldn't read"
+    }
+  },
+  "../runs/work.ts since": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "patch": "what is new since the earlier attempt a build went on from",
+      "files": "the number of those files",
+      "cut": "whether it was cut"
     }
   },
   "../runs/work.ts file": {
