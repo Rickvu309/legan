@@ -18,7 +18,7 @@ test('I1 the index: time to build, a write at the same time, size, and the plan 
   await db.query('drop index workspace_changes_factory')
   const fill = async (who: string, collections: readonly string[], ids: number, rounds: number) => {
     for (let round = 1; round <= rounds; round++) await db.query(`insert into workspace_changes (account_id, collection, id, op, rev, data, origin, mutation_id, created_at)
-      select $1, one, 'r' || n, 'put', $3, jsonb_build_object('title', 'Record ' || n, 'body', (select string_agg(md5(n::text || k::text || $3::text), ' ') from generate_series(1, 30) k)), 'browser', one || n || '-' || $3, now() from unnest($2::text[]) one, generate_series(1, $4::int) n`, [who, collections, round, ids])
+      select $1, one, 'r' || n, 'put', $3::int, jsonb_build_object('title', 'Record ' || n, 'body', (select string_agg(md5(n::text || k::text || $3::int), ' ') from generate_series(1, 30) k)), 'browser', one || n || '-' || $3::int, now() from unnest($2::text[]) one, generate_series(1, $4::int) n`, [who, collections, round, ids])
   }
   await fill(account, FACTORY, 5_000, 6)
   await fill(other, ['issues', 'documents', 'projects', 'activity'], 10_000, 6)
