@@ -191,8 +191,9 @@ async function copyIn(conversation, signal) {
   const copy = join(folderAt(runsOf()), newRun())
   open.add(copy)
   try {
-    if (isOwnFolder(from) && await copyConversation(from, folderAt(copy), conversation, { most: MOST_IN_A_COPY, signal })) return copy
-    throw problem('The conversation of this chat is no longer on this computer, so Legan couldn’t answer from a copy of it.', 'conversation_gone')
+    if (!isOwnFolder(from)) throw problem('The conversation of this chat is no longer on this computer, so Legan couldn’t answer from a copy of it.', 'conversation_gone')
+    if (await copyConversation(from, folderAt(copy), conversation, { most: MOST_IN_A_COPY, signal })) return copy
+    throw problem('Grok Build has saved nothing of this chat yet, so there is nothing to answer from.', 'conversation_gone')
   } catch (error) {
     dropCopy(copy)
     throw NOT_COPIED[error.code] ? problem(...NOT_COPIED[error.code]) : error

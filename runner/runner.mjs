@@ -65,6 +65,7 @@ const asksInVietnamese = prompt => {
 }
 const checkWords = run => CHECKS[run.checkMarker][asksInVietnamese(run.prompt) ? 'vi' : 'en']
 const FACTS_MS = 500
+const DELETE_MS = 30 * 1000
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
 export const KNOWN_EVERYWHERE = ['claude', 'codex']
@@ -1394,6 +1395,7 @@ export function createRunner({
   let toldOfTalks = false
   async function tidyTalks() {
     if (lifetime.signal.aborted) return
+    void deleteOldCopies()
     try {
       await clearLeft()
       await removeUnused({ busy: () => [...runs.values(), ...saving].flatMap(run => [run.sessionId, run.resumeSessionId]) })
@@ -1401,6 +1403,20 @@ export function createRunner({
     } catch (error) {
       if (!toldOfTalks) log(`Couldn't remove the unused conversations with Grok Build (${error.code ?? error.name}). Legan tries again later.`)
       toldOfTalks = true
+    }
+  }
+
+  const triedToDelete = new Set()
+
+  async function deleteOldCopies() {
+    for (const id of talkCopies.old()) {
+      if (lifetime.signal.aborted) return
+      if (triedToDelete.has(id) || [...runs.values(), ...saving].some(run => talksOf(run).includes(id))) continue
+      triedToDelete.add(id)
+      const { failed } = await quiet(commands.codex, ['delete', '--force', id], home.tasks, DELETE_MS, lifetime.signal)
+      if (failed) continue
+      talkCopies.forget('codex', id)
+      snapshot()
     }
   }
 

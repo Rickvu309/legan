@@ -152,6 +152,34 @@ test('a copy counts for 30 days after its last question', () => {
   assert.deepEqual(rememberCopies(copies.saved(), () => now).saved(), { [`claude/${OTHER}`]: 100 * day }, 'older marks go when the runner starts')
 })
 
+const [OLD, NEW] = ['01a2ca8b-2082-7fa3-9038-cc91b90a1f04', '01a2ca8b-2172-7e90-a6a1-6a8809b9cd84']
+
+test('an old copy with Codex keeps its mark until it is deleted, for 30 more days at most', () => {
+  const day = 24 * 60 * 60 * 1000
+  let now = 100 * day
+  const copies = rememberCopies({ [`codex/${OLD}`]: 69 * day, [`codex/${NEW}`]: 71 * day, [`claude/${OLD}`]: 69 * day, 'codex/--all': 69 * day }, () => now)
+  assert.deepEqual([copies.has('codex', OLD), copies.old()], [false, [OLD]])
+  copies.forget('codex', OLD)
+  assert.deepEqual([copies.old(), copies.saved()], [[], { [`codex/${NEW}`]: 71 * day, 'codex/--all': 69 * day }])
+  now = 131 * day
+  assert.equal(rememberCopies(copies.saved(), () => now).saved(), undefined)
+})
+
+for (const works of [true, false]) test(`the runner deletes only its own old copies with Codex${works ? '' : ', and keeps the mark when that fails'}`, async t => {
+  const ctx = await setup(t)
+  const day = 24 * 60 * 60 * 1000
+  const asked = join(ctx.dir, 'deleted.txt')
+  ctx.commands.codex = fakeAgent(ctx.dir, 'deletes', `if (process.argv.includes('delete')) { require('node:fs').appendFileSync(${JSON.stringify(asked)}, process.argv.slice(2).join(' ') + '\\n'); process.exit(${works ? 0 : 1}) }
+console.log('codex-cli 0.180.0')`)
+  const copies = { [`codex/${OLD}`]: Date.now() - 31 * day, [`codex/${NEW}`]: Date.now() - day }
+  ctx.home.writeState({ ...ctx.home.readState(), copies })
+  ctx.start()
+  await eventually(() => existsSync(asked), 'the old copy is deleted')
+  if (works) await eventually(() => !ctx.home.readState().copies[`codex/${OLD}`], 'its mark goes')
+  assert.equal(readFileSync(asked, 'utf8'), `delete --force ${OLD}\n`)
+  assert.deepEqual(Object.keys(ctx.home.readState().copies), works ? [`codex/${NEW}`] : [`codex/${OLD}`, `codex/${NEW}`])
+})
+
 test('the chat takes its next message while a question is answered from a copy of it', async t => {
   const { backend, ask, over, queue, held } = await talking(t)
   await over(queue({ prompt: 'Hello' }))
@@ -363,12 +391,12 @@ test('a conversation with Grok Build that has a link or a special file in it is 
 test('a saved conversation without any message has no copy', UNIX, async t => {
   const { run, first, talk, lying } = await grokTalk(t)
   const before = lying()
-  const gone = async () => { const { type, reason } = last((await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })).events); return [type, reason, lying()] }
+  const gone = async () => { const { type, reason, error } = last((await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })).events); return [type, reason, error, lying()] }
   for (const files of [{ 'summary.json': '{}', 'chat_history.jsonl': '' }, { 'summary.json': '{}' }, {}]) {
     rmSync(talk, { recursive: true })
     mkdirSync(talk)
     for (const [name, text] of Object.entries(files)) writeFileSync(join(talk, name), text)
-    assert.deepEqual(await gone(), ['failed', 'conversation_gone', before], Object.keys(files).join())
+    assert.deepEqual(await gone(), ['failed', 'conversation_gone', 'Grok Build has saved nothing of this chat yet, so there is nothing to answer from.', before], Object.keys(files).join())
   }
 })
 
