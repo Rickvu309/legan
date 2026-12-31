@@ -2,6 +2,7 @@ import type { PlanLimit, QueuedCause, SourcePick, WorkKind } from '../../../../s
 import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
 import type { Writer } from './carried.ts'
 import type { RunFile } from './context.ts'
+import { isMovingIn, stateIn } from './moves.ts'
 import type { RunState } from './states.ts'
 
 export type Progress = {
@@ -17,14 +18,14 @@ type Row = Omit<Progress, 'resetsAt'> & { limit: PlanLimit | null }
 const MOVED = `case when r.source_reason in ('sent_by_hand', 'picked') and r.bound is not null then
   jsonb_strip_nulls(jsonb_build_object('source', r.bound->'source', 'agent', r.agent, 'model', r.model, 'machine', r.bound->'only', 'chosen', true)) end`
 
-export const GOES_ON = "(r.state in ('queued', 'running', 'stopping', 'waiting_input') or (r.state = 'lost' and r.lease_hash is not null and r.stop_requested_at is null))"
+export const GOES_ON = `(r.state in ('queued', 'running', 'stopping', 'waiting_input') or ${isMovingIn('r.moving')} or (r.state = 'lost' and r.lease_hash is not null and r.stop_requested_at is null))`
 
 const PER_CHAT = 60
 
 export async function progress(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<Progress[]> {
   if (!sessionIds.length) return []
   const { rows } = await q.query<Row>(
-    `select r.id as "runId", r.session_id as "sessionId", coalesce(r.started_by, r.account_id) as person, r.request_id as "requestId", jsonb_path_query_first(r.quote, '$[*].wrote') as "writtenBy", r.repeats, r.state, ${GOES_ON} is true as "goesOn",
+    `select r.id as "runId", r.session_id as "sessionId", coalesce(r.started_by, r.account_id) as person, r.request_id as "requestId", jsonb_path_query_first(r.quote, '$[*].wrote') as "writtenBy", r.repeats, ${stateIn('r')} as state, ${GOES_ON} is true as "goesOn",
        r.queued_cause as cause, r.queued_reason as waits, r.created_at as "createdAt", r.ended_at as "endedAt", case when r.state = 'lost' then r.lease_expires_at end as "lostAt",
        r.result_text as text, r.question, r.error, r.reason, r.plan_limit as limit,
        coalesce((select jsonb_agg(f) from jsonb_array_elements(r.result_files) f where f->'aside' is null and f->'textLater' is null), '[]') as files,
@@ -40,7 +41,7 @@ export async function progress(q: Queryable, accountId: AccountId, sessionIds: r
 
 export async function endsOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, { state: RunState; reason: string | null; goesOn: boolean; asksWhat: boolean }>> {
   if (!runIds.length) return new Map()
-  const { rows } = await q.query<{ id: RunId; state: RunState; reason: string | null; goesOn: boolean; asksWhat: boolean }>(`select id, state, reason, ${GOES_ON} is true as "goesOn", agreed is not distinct from 'asked' as "asksWhat" from runs_runs r where account_id = $1 and id = any($2)`, [accountId, runIds])
+  const { rows } = await q.query<{ id: RunId; state: RunState; reason: string | null; goesOn: boolean; asksWhat: boolean }>(`select id, ${stateIn('r')} as state, reason, ${GOES_ON} is true as "goesOn", agreed is not distinct from 'asked' as "asksWhat" from runs_runs r where account_id = $1 and id = any($2)`, [accountId, runIds])
   return new Map(rows.map(({ id, ...row }) => [id, row]))
 }
 

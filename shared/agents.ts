@@ -218,6 +218,7 @@ export type AgentRun = {
   queuedCause: QueuedCause | null
   stopRequested: boolean
   interrupted: boolean
+  moving?: RunMove
   lostWhile: 'running' | 'stopping' | null
   writtenBy?: MessageWriter
   sources: string[]
@@ -244,6 +245,15 @@ export type AgentRun = {
   work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'> & { repository?: string }
   read?: RunRead
   late?: LateAnswer
+}
+
+export type RunMove = {
+  state: 'stopping' | 'starting' | 'moved' | 'finished' | 'canceled' | 'refused'
+  machine: string
+  computer: string
+  agent: AgentId
+  next?: string
+  text?: string
 }
 
 export type LocalAgentCheck = {

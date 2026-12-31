@@ -27,6 +27,7 @@ import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import { unfinishedBody } from './unfinished.ts'
+import { MOVE_TOPIC, type MoveAsked } from './moves.ts'
 import {
   alreadyStarted,
   requireStarter,
@@ -107,7 +108,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
 export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
-export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
+export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; also: Also } }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; still?: Still; also?: Also }): Promise<RunView>
@@ -290,6 +291,7 @@ const startBody = z.object({
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
 const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(MESSAGE_LIMIT), ...carried, addedByHand: sources })
+const moveBody = z.object({ pick })
 const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
@@ -578,6 +580,7 @@ export const runs: Module<RunsHandle> = {
         previous: run.id,
         repeats: run.id,
         ...(input.unlessMoved && { unlessMoved: true }),
+        ...input.moved,
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
@@ -586,6 +589,9 @@ export const runs: Module<RunsHandle> = {
         ...(input.knows && { knows: input.knows }),
       })
     }
+
+    platform.outbox.on<MoveAsked>(MOVE_TOPIC, ({ payload }) => store.startMoved(payload, ({ accountId, runId, pick, person, begun, started }) =>
+      rerun(accountId, runId, { requestId: `move:${runId}`, pick, startedBy: person, moved: { begun, also: (tx, next) => started(tx, next.id) } })))
 
     const session = async (accountId: AccountId, sessionId: string, options: { tx?: Tx } = {}): Promise<SessionView | null> => {
       const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId, options)
@@ -854,6 +860,17 @@ export const runs: Module<RunsHandle> = {
           const run = await store.stop(accountId, runParam(c), person)
           if (!run) throw notFound()
           return c.json({ run: pageAgents(c).run(run) })
+        })
+        app.post('/runs/:id/move', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const { pick: to } = moveBody.parse(whole(await c.req.json()))
+          if (!to) throw new HttpError(422, 'invalid_request', 'Say where this should go.')
+          if (!platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
+          return c.json({ run: pageAgents(c).run(await store.moveWork(accountId, person, runParam(c), to)) })
+        })
+        app.post('/runs/:id/move/cancel', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          return c.json({ run: pageAgents(c).run(await store.cancelMove(accountId, person, runParam(c))) })
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

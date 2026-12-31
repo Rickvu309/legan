@@ -6,6 +6,7 @@ import type { RunFile } from './context.ts'
 import { endsOf, progress, withdrawnAfter } from './progress.ts'
 import type { OutsideNow } from './judged.ts'
 import type { ClosedFor } from './reader.ts'
+import { isMovingIn, stateIn } from './moves.ts'
 import type { RunState } from './states.ts'
 
 export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
@@ -15,7 +16,7 @@ export type RunStopped = { runId: RunId; accountId: AccountId; sessionId: string
 export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; chosen: string[]; works: boolean; byHand: boolean; writtenBy: Writer | null }
 export type NewestRun = { sessionId: string; runId: RunId; person: AccountId; state: RunState; goesOn: boolean }
 
-const GOES_ON = "(state in ('queued', 'running', 'stopping', 'waiting_input') or (state = 'lost' and lease_hash is not null and stop_requested_at is null))"
+const GOES_ON = `(state in ('queued', 'running', 'stopping', 'waiting_input') or ${isMovingIn('moving')} or (state = 'lost' and lease_hash is not null and stop_requested_at is null))`
 
 const RECENT_RUNS = 500
 
@@ -54,7 +55,7 @@ export const chats: Omit<Chats, 'outsideNow' | 'closedFor'> = {
   async newest(q, accountId, sessionIds) {
     const { rows } = await q.query<{ session_id: string; id: RunId; person: AccountId; state: RunState; goes_on: boolean }>(
       `select newest.* from unnest($2::text[]) as chat(id) cross join lateral (
-         select session_id, id, coalesce(started_by, account_id) as person, state, ${GOES_ON} is true as goes_on from runs_runs where account_id = $1 and session_id = chat.id and turn is null order by n desc limit 1) newest`,
+         select session_id, id, coalesce(started_by, account_id) as person, ${stateIn('runs_runs')} as state, ${GOES_ON} is true as goes_on from runs_runs where account_id = $1 and session_id = chat.id and turn is null order by n desc limit 1) newest`,
       [accountId, sessionIds],
     )
     return new Map(rows.map(row => [row.session_id, { sessionId: row.session_id, runId: row.id, person: row.person, state: row.state, goesOn: row.goes_on }]))
