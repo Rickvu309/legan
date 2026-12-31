@@ -39,9 +39,8 @@ for (const [name, { door: hasDoor, proxies, around }] of Object.entries({ direct
     const held = claudeTools(door ? { ...given, url: door.origin + door.path, key: door.own } : given, { env: {} })
     const home = join(work, `${randomUUID()}`)
     mkdirSync(home)
-    const session = randomUUID()
     const shop = `s${wire.port}`
-    const child = spawn(real, claudeArgs({ tools: held, newSession: session, grants: [] }), { cwd: home, env: { ...withoutOwn(), HOME: home, ANTHROPIC_BASE_URL: service.url, CLAUDE_CODE_OAUTH_TOKEN: 'made-up', ENABLE_TOOL_SEARCH: 'true', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ...held.env, ...(proxies && { HTTP_PROXY: address, http_proxy: address, HTTPS_PROXY: address, https_proxy: address, NO_PROXY: around ? '127.0.0.1' : '', no_proxy: around ? '127.0.0.1' : '' }) }, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(real, claudeArgs({ tools: held }), { cwd: home, env: { ...withoutOwn(), HOME: home, ANTHROPIC_BASE_URL: service.url, CLAUDE_CODE_OAUTH_TOKEN: 'made-up', ENABLE_TOOL_SEARCH: 'true', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ...held.env, ...(proxies && { HTTP_PROXY: address, http_proxy: address, HTTPS_PROXY: address, https_proxy: address, NO_PROXY: around ? '127.0.0.1' : '', no_proxy: around ? '127.0.0.1' : '' }) }, stdio: ['pipe', 'pipe', 'pipe'] })
     let out = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', part => { out += part })
     child.stdin.end(`${toldText(shop, 7)}\nFind it. [find ${shop} here]`.replace(/\[told \w+\]/, ''))
