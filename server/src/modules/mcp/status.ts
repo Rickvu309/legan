@@ -34,7 +34,7 @@ export const status: Tools = ({ platform: { config, db }, identity, machines, fa
         const scope = await scopeIn(tx)
         const projects = await scope.list('projects', { fields: ['name'] })
         const computers = await machines.list(workspace, tx)
-        return { grant: scope.grant, projects, computers, factory: workspace === person ? await factory.read.access(tx, workspace) : null }
+        return { grant: scope.grant, projects, computers, factory: await identity.opensOwn(tx, scope.grant) ? await factory.read.access(tx, workspace) : null }
       })
       const { level, repositories } = now.grant
       const isOpen = (key: string) => repositories === 'all' || repositories.includes(key)

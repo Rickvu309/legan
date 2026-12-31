@@ -30,10 +30,10 @@ function waiting(t: TestContext) {
   }
   const save: WriteTool = {
     ...labels, name: 'save', writes: true, destructive: false, idempotent: true, input: {},
-    async write(_asked, { signal }) {
+    async write(_asked, { signal, save: keep }) {
+      await keep(async () => ({ records: [], facts: {} }))
       seen.push(signal)
       await gate.promise
-      return { records: [], facts: {} }
     },
     answer: async () => ({ text: 'saved', data: {} }),
   }
@@ -286,12 +286,13 @@ test('a connection gets 300 calls in five minutes and is then told how long to w
 test('30 changes of one connection behind a held lock leave the database free for everybody else, and those that were not started say so', { timeout: 30_000 }, async t => {
   const held: { db?: Platform['db'] } = {}
   let begun = 0
-  const save: WriteTool = {
-    ...labels, name: 'save', writes: true, destructive: false, idempotent: true, input: {},
-    async write(_asked, { scopeIn }) {
+  const saveInput = { waits: z.boolean() }
+  const save: WriteTool<typeof saveInput> = {
+    ...labels, name: 'save', writes: true, destructive: false, idempotent: true, input: saveInput,
+    async write({ waits }, { save: keep }) {
       begun++
-      await held.db?.tx(scopeIn)
-      return { records: [], facts: {} }
+      if (waits) await held.db?.tx(tx => tx.query('select pg_advisory_xact_lock(1002)'))
+      await keep(async () => ({ records: [], facts: {} }))
     },
     answer: async () => ({ text: 'saved', data: {} }),
   }
@@ -309,15 +310,15 @@ test('30 changes of one connection behind a held lock leave the database free fo
   const textOf = async (token: string, name: string, given = {}) => JSON.stringify((await heard(await d.post(token, call(name, given)))).result?.['content'])
   const [locked, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   const lock = db.tx(async tx => {
-    await d.grants.hold(tx, one.grant.id)
+    await tx.query('select pg_advisory_xact_lock(1002)')
     locked.resolve()
     await free.promise
   })
   await locked.promise
-  const answers = Array.from({ length: 30 }, (_, n) => asked(textOf(one.token, 'save', { request_id: `r-${n}` })))
+  const answers = Array.from({ length: 30 }, (_, n) => asked(textOf(one.token, 'save', { request_id: `r-${n}`, waits: true })))
   try {
     await waitFor('two changes to begin', () => begun >= 2)
-    const others = asked(Promise.all([textOf(two.token, 'read'), textOf(two.token, 'save', { request_id: 'mine' }), textOf(one.token, 'read'), db.query('select 1')]))
+    const others = asked(Promise.all([textOf(two.token, 'read'), textOf(two.token, 'save', { request_id: 'mine', waits: false }), textOf(one.token, 'read'), db.query('select 1')]))
     const [read2, save2, read1] = await waitFor('everybody else to be answered', others, { timeoutMs: 2000 })
     assert.deepEqual([read2, save2, read1].map(text => /"(read|saved)"/.exec(text)?.[1]), ['read', 'saved', 'read'])
     let refused = 0
@@ -406,7 +407,7 @@ test('reads that go on after their answer give their places back, and one person
   assert.match(JSON.stringify(await heard(await d.post(other.token, call('echo')))), /nothing/)
 })
 
-test('a call in the middle of its work ends when its connection ends, a change that began does not', { timeout: 30_000 }, async t => {
+test('a call in the middle of its work ends when its connection ends, a change that was made is still told', { timeout: 30_000 }, async t => {
   const { seen, gate, tools } = waiting(t)
   const d = await doorway(t, tools)
   const { token, end } = await d.connect(await d.person())

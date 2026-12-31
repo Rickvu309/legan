@@ -53,15 +53,15 @@ export async function doorway(t: TestContext, tools?: readonly AgentTool[]) {
   }
   const standIn: Module = {
     name: 'mcp',
-    migrations: NO_MIGRATIONS,
+    migrations: new URL('../migrations/', import.meta.url),
     start(platform, use) {
-      const parts = { platform: { ...platform, shutdown: AbortSignal.any([platform.shutdown, stopping.signal]) }, grants: use(grants), records: use(workspace), runs: use(runs), log: createActionLog(platform) }
+      const parts = { platform: { ...platform, shutdown: AbortSignal.any([platform.shutdown, stopping.signal]) }, identity: use(identity), grants: use(grants), records: use(workspace), runs: use(runs), factory: use(factory), log: createActionLog(platform) }
       return { direct: app => door(app, { ...parts, calls: createCalls(parts, tools ?? []) } as Parameters<Lane>[1]) }
     },
   }
-  const usual = [identity, workspace, grants, files, machines, runs]
+  const usual = [identity, workspace, grants, files, machines, runs, decks, documents, factory]
   const jobs: { ms: number; job: () => unknown }[] = []
-  const { app, platform } = await testApp([...usual, ...(tools ? [standIn] : [decks, documents, factory, needs, bot, mcp]), probe], { mcp: { mode: 'on', host: HOST }, every: (ms, job) => void jobs.push({ ms, job }) })
+  const { app, platform } = await testApp([...usual, ...(tools ? [standIn] : [needs, bot, mcp]), probe], { mcp: { mode: 'on', host: HOST }, every: (ms, job) => void jobs.push({ ms, job }) })
   t.after(() => platform.close())
   const { grants: connected, records } = held
   assert.ok(connected && records)
