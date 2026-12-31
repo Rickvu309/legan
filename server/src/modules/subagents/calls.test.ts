@@ -267,13 +267,13 @@ for (const kind of both) test(`${kind} that needs a yes: the same id asks the pe
   assert.deepEqual([await sentOnce(), await t.states()], [1, [`${kind} sent`]])
 })
 
-test('a message that needs a yes, with the same id at one moment on two servers, opens one request with one answer', async ({ after }) => {
+test('a message that needs a yes, with the same id at one moment on two servers, opens one request with one answer', async one => {
   const t = await agreeing()
   const other = await beside(t.s)
-  after(() => other.platform.close())
-  const [one, two] = await Promise.all([call(t.s, t.main, 'message_chat', asks('work')), call(other, t.main, 'message_chat', asks('work'))])
-  assert.match(one, /^The person has to agree first/)
-  assert.equal(two, one)
+  one.after(() => other.platform.close())
+  const [first, second] = await Promise.all([call(t.s, t.main, 'message_chat', asks('work')), call(other, t.main, 'message_chat', asks('work'))])
+  assert.match(first, /^The person has to agree first/)
+  assert.equal(second, first)
   assert.deepEqual(await t.states(), ['work open'])
 })
 
