@@ -76,7 +76,7 @@ test('a sub-agent uses the account of the hub that its chat runs on, never anoth
 test('a key that the person picked for the chat serves its sub-agents without a yes in the order', async () => {
   const { s, source } = await withKey()
   await orderIs(s, [{ source: CLAUDE }])
-  const main = await s.main({ pick: { source } })
+  const main = await s.main({ pick: { source, pickedAccount: true } })
   const sub = await s.started(main.id, { pick: { source } })
   assert.equal((await s.works(sub.run)).id, sub.run)
   assert.equal((await s.run(sub.run)).choice?.source, source)
@@ -153,7 +153,7 @@ for (const [name, named] of [
   const [wake] = await f.wakes()
   const laptop = await s.pair('Laptop')
   await s.poll(laptop, { accounts: [signIn('claude')] })
-  await s.runs.rerun(s.me, wake!.id, { startedBy: s.me, pick: named ? { source, account: local } : { agent: 'claude', machine: laptop.machineId } })
+  await s.runs.rerun(s.me, wake!.id, { startedBy: s.me, pick: named ? { source, account: local, pickedAccount: true } : { agent: 'claude', machine: laptop.machineId } })
   const moved = (await f.wakes()).at(-1)!
   for (let i = 0; i < 40; i++) {
     s.platform.clock.advance(5000)
@@ -165,6 +165,6 @@ for (const [name, named] of [
   await s.drain()
   const next = (await f.wakes()).at(-1)!
   assert.notEqual(next.id, moved.id)
-  const { source: at, only, account, usual } = next
-  assert.deepEqual({ source: at, only, account, usual }, named ? { source, only: null, account: local, usual: null } : { source: CLAUDE, only: laptop.machineId, account: null, usual: true })
+  const { source: at, only, account, picked } = next
+  assert.deepEqual({ source: at, only, account, picked }, named ? { source, only: null, account: local, picked: { source, account: local } } : { source: CLAUDE, only: laptop.machineId, account: null, picked: null })
 })

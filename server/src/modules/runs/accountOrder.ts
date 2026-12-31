@@ -43,12 +43,17 @@ export const mayStay = (agent: AgentId, { source, account }: Start, facts: Accou
     return (found.length ? found.some(place => source !== null && sameAccount(place, source, account)) : entry.source === source && entry.account === account) && !unpaidIn(entry, found)
   })
 
-export type Mark = { brought?: true | undefined; usual?: true | undefined }
+export type PickedAccount = { source: string; account?: string }
 
-export function mayWorkAt(agent: AgentId, { source, account, brought, usual }: Start & Mark, facts: Accounts & OrderFacts): boolean {
+export type Mark = { brought?: true | undefined; picked?: PickedAccount | null | undefined }
+
+export const isPicked = (picked: PickedAccount | null | undefined, { source, account }: Start, { places }: { places: readonly SourcePlace[] }): boolean =>
+  !!picked && source !== null && picked.account === account && (picked.source === source || places.some(place => holds(place, picked.source) && holds(place, source)))
+
+export function mayWorkAt(agent: AgentId, { source, account, brought, picked }: Start & Mark, facts: Accounts & OrderFacts): boolean {
   if (brought) return mayStay(agent, { source, account }, facts)
   const isFree = () => !(account === undefined ? facts.places : facts.named ?? []).some(place => place.agent === agent && source !== null && sameAccount(place, source, account) && costs(place))
-  return !usual || source === null || !facts.order?.[agent]?.length || isFree() || mayStay(agent, { source, account }, facts)
+  return source === null || isPicked(picked, { source, account }, facts) || !facts.order?.[agent]?.length || isFree() || mayStay(agent, { source, account }, facts)
 }
 
 export function nextAfter(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts): NextAccount | null {
