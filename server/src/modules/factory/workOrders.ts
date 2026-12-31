@@ -5,6 +5,7 @@ import type { AgentStep, Block, Criterion, DataOf, KnownCases, OrderSource, Spec
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Actor } from './actor.ts'
+import { buildNow } from './attempts.ts'
 import { tellAttempt, tellLine } from './buildEnded.ts'
 import { stepOf } from './agentSteps.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
@@ -29,7 +30,7 @@ export type AttemptInputs = {
   requirements: SpecRevisionContent[]
 }
 
-export type OrderFact = { attempt: WorkAttempt } | { review: WorkReview } | { delivery: WorkDelivery }
+export type OrderFact = { attempt: WorkAttempt; move?: Partial<WorkOrder> } | { review: WorkReview } | { delivery: WorkDelivery }
 
 export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
@@ -202,12 +203,12 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
 
     async record(tx, accountId, fact) {
       if ('attempt' in fact) {
-        const { attempt } = fact
+        const { attempt, move } = fact
         const order = await lock(tx, accountId, attempt.order)
         const before = await read(tx, accountId, 'workAttempts', attempt.id)
         const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
         if (before) await tellAttempt(platform, tx, accountId, before, next)
-        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
+        return settle(tx, accountId, order, { ...(attempt.n > order.attempts && { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null }), ...move }, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {
         const { review } = fact
@@ -389,7 +390,9 @@ export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: stri
   const { lock, settle } = createFacts(factory)
   const order = await lock(tx, actor.workspace, id)
   const change = MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor))
-  if (move === 'cancel') await stopLatest(factory, tx, actor.workspace, order)
+  const stopped = move === 'cancel' ? await stopLatest(factory, tx, actor.workspace, order) : null
+  const build = stopped && await buildNow(factory, tx, actor.workspace, id, stopped.n)
+  if (build) return factory.orders.record(tx, actor.workspace, { attempt: build.attempt, move: change })
   return settle(tx, actor.workspace, order, change)
 }
 

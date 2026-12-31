@@ -233,16 +233,22 @@ export function createStarts({ platform, records, files, documents, machines, ru
   return { read, write, prepare, start }
 }
 
+export async function buildNow({ records, runs }: Pick<Factory, 'records' | 'runs'>, tx: Tx, accountId: AccountId, order: string, n: number): Promise<{ attempt: WorkAttempt; run: RunView } | null> {
+  const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
+  const run = await runs.buildOf(tx, accountId, { order, attempt: n })
+  if (!attempt || !run) return null
+  const { said: _earlier, unfinished: _before, hold, ...facts } = attempt
+  const builtOn = builtOnNow(attempt.builtOn, run)
+  return { run, attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } }
+}
+
 export function createAttempts({ requireAccount, requireReader, platform, records, runs, orders, attempts, actions: { builds } }: WithActions): Lane {
   const follow = async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
     const { canceledAt } = await orders.lock(tx, accountId, order)
-    const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
-    const run = await runs.buildOf(tx, accountId, { order, attempt: n })
-    if (!attempt || !run) return null
-    const { said: _earlier, unfinished: _before, hold, ...facts } = attempt
-    const builtOn = builtOnNow(attempt.builtOn, run)
-    await orders.record(tx, accountId, { attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
-    return canceledAt && (run.state === 'running' || run.state === 'queued') ? run : null
+    const now = await buildNow({ records, runs }, tx, accountId, order, n)
+    if (!now) return null
+    await orders.record(tx, accountId, { attempt: now.attempt })
+    return canceledAt && (now.run.state === 'running' || now.run.state === 'queued') ? now.run : null
   }
 
   return {
