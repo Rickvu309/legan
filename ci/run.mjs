@@ -438,7 +438,6 @@ const STEPS = {
   'server:static': serverStatic,
   'server:sandbox': [atRoot('server:sandbox', 'node ci/sandbox-tests.mjs')],
   server: serverTests.length ? [
-    ...serverStatic,
     testsIn('server', atRoot('server:test', `bun run --cwd server test -- ${serverTests.join(' ')}`)),
   ] : shard ? [
     testsIn('server', atRoot('server:test', `bun run --cwd server test --shard ${shard}`)),
