@@ -232,16 +232,17 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
 
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
       return db.tx(async tx => {
-        const { rows } = await tx.query<{ account_id: AccountId; name: string }>(
+        const { rows } = await tx.query<{ account_id: AccountId; name: string; seen_before: Date | null }>(
           `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10, not_taken = $11
-           where id = $1 and revoked_at is null returning account_id, name`,
+           from (select id as entry, last_seen_at as seen_before from machines_computers where id = $1 for no key update) was
+           where id = entry and revoked_at is null returning account_id, name, seen_before`,
           [machineId, clock.now(), JSON.stringify([...report.agents, ...report.missing ?? []]), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null, newerNotTaken(report)],
         )
         const row = rows[0]
         if (!row) return false
         await holdLater(tx, machineId)
         await settleLater(tx, machineId, true, new Date(clock.now().getTime() - OFFLINE_AFTER_MS))
-        await reported(tx, { accountId: row.account_id, machineId, name: row.name }, report)
+        await reported(tx, { accountId: row.account_id, machineId, name: row.name }, report, row.seen_before)
         await mirror.reconcile(tx, machineId)
         return true
       })

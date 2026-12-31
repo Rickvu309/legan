@@ -35,6 +35,7 @@ const SOURCES = {
   hubTold: { file: 'runner/hub-invite.mjs', pattern: /^export const TOLD_DAYS = (\d+)$/gm, unit: 'day' },
   hubHeard: { file: 'runner/hub-limits.mjs', pattern: /^const HEARD_MINUTES = (\d+)$/gm, unit: 'minute' },
   hubRecord: { file: 'runner/hub-usage.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
+  onTimes: { file: 'server/src/modules/machines/on-times.ts', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
   hubCounts: { file: 'server/src/modules/machines/hub-usage.ts', pattern: /^const MAX_AGE_DAYS = (\d+)$/gm, unit: 'day' },
 }
 const SUMS = { mailInCopy: ['mail', 'databaseCopy'], heldInCopy: ['held', 'databaseCopy'] }

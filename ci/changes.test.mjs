@@ -158,7 +158,7 @@ test('the workspace address rule the Worker shares with identity also runs the s
 
 test('a change to any file that holds a time the Privacy page states runs the site lane', () => {
   for (const file of TIME_FILES) assert.ok(changes([file]).lanes.includes('site'), file)
-  for (const name of ['grants', 'hub-usage']) assertSelects([`server/src/modules/machines/${name}.ts`], { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null })
+  for (const name of ['grants', 'hub-usage', 'on-times']) assertSelects([`server/src/modules/machines/${name}.ts`], { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null })
 })
 
 test('the docs picture the home page shows also runs the site lane, and no other docs file does', () => {
