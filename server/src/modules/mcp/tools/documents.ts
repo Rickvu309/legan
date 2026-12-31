@@ -37,7 +37,7 @@ function askedOf({ id: known, revision, project, issue, title, text, edits }: Gi
   return { known, revision }
 }
 
-const LEFT_OUT = {
+export const LEFT_OUT = {
   no_image: 'the address of an image, because only a person can add a picture',
   no_rule: 'a line of dashes between two parts, which a document doesn’t have',
   no_note: 'a footnote, or a link address that nothing uses',
