@@ -554,7 +554,7 @@ export const LeftLineMenus: Story = {
     await expect([await items(/WO-1/), await items(/WO-3/)]).toEqual([false, true])
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Work order list options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Stop all…' }))
-    await expect(await screen.findByRole('alertdialog', { name: 'Take 1 work order out of the line?' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'Take 1 work order out of the line?' })).toBeVisible())
   },
 }
 
