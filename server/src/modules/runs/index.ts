@@ -173,7 +173,7 @@ export type RunsHandle = {
   keepResults(hasMore?: HasMoreResults): void
   resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
-  search: Pick<Search, 'openFor' | 'find' | 'newest' | 'look'> & OtherChats & { nameOf(sessionId: string): string }
+  search: Pick<Search, 'openFor' | 'look'> & OtherChats & { nameOf(sessionId: string): string }
 }
 
 const SWEEP_EVERY_MS = 1000
@@ -719,7 +719,7 @@ export const runs: Module<RunsHandle> = {
       },
       resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
       explain: store.explain,
-      search: { openFor: search.openFor, find: search.find, newest: search.newest, look: search.look, nameOf: chatName, ...createOtherChats(records, store, rules) },
+      search: { openFor: search.openFor, look: search.look, nameOf: chatName, ...createOtherChats(records, store, rules) },
       brings(provider) {
         rules.brings = provider
         platform.outbox.on<SubagentsLook>(LOOK_TOPIC, ({ payload }) => provider.looks(payload))

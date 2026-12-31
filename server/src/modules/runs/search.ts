@@ -7,13 +7,11 @@ import { aboveQuestion, withoutMarker } from './question.ts'
 import { agentsOwn } from './store.ts'
 import { wordsOf } from './words.ts'
 
-export type Found = { sessionId: string; title: string; runId: RunId | null; kind: 'title' | 'message' | 'answer'; at: string }
+export type Found = { sessionId: string; runId: RunId | null; kind: 'title' | 'message' | 'answer' }
 
 export type Search = {
   openFor(accounts: 'all' | ReadonlySet<string>): void
-  find(reader: Reader, text: string, most?: number): Promise<Found[]>
-  newest(reader: Reader, most?: number): Promise<Found[]>
-  look(reader: Reader, text: string, among: readonly string[] | null, most: number): Promise<Omit<Found, 'title' | 'at'>[]>
+  look(reader: Reader, text: string, among: readonly string[] | null, most: number): Promise<Found[]>
   put(tx: Tx, run: { id: RunId; account_id: AccountId; session_id: string }): Promise<void>
   changed: NonNullable<Policy['written']>
   removed: NonNullable<Policy['removed']>
@@ -26,7 +24,6 @@ type Hit = { session_id: string; run_id: string; kind: Found['kind']; at: Date }
 
 export const CHATS = 'agentSessions'
 const MOST_WORDS = 12
-const FOUND = 10
 const CHATS_AT_ONCE = 20
 const RUNS_AT_ONCE = 100
 const BYTES_AT_ONCE = 250_000
@@ -151,8 +148,6 @@ export function answerOf({ result, late, note, question, above }: Said): string 
 }
 
 const remove = (tx: Tx, workspace: AccountId, chats: readonly string[]) => tx.query('delete from runs_search where account_id = $1 and session_id = any($2)', [workspace, chats])
-
-const ofHit = (hit: Hit): Pick<Found, 'runId' | 'kind'> => ({ runId: hit.kind === 'title' ? null : (hit.run_id as RunId), kind: hit.kind })
 
 export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | 'clock'>, records: Pick<WorkspaceHandle, 'list' | 'mutate'>, identities?: Pick<IdentityHandle, 'account'>): Search {
   let accounts: 'all' | ReadonlySet<string> = new Set()
@@ -304,14 +299,6 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
     return words.length ? search(reader, words, most) : (await db.query<Hit>(NEWEST_CHATS, [workspace, person, most])).rows
   }
 
-  async function live(reader: Reader, hits: readonly Hit[]): Promise<Found[]> {
-    const titles = new Map((await records.list(reader.workspace, CHATS, { ids: hits.map(hit => hit.session_id), fields: ['title'] })).map(chat => [chat.id, titleIn(chat.data)]))
-    return hits.flatMap(hit => {
-      const title = titles.get(hit.session_id)
-      return title === undefined ? [] : [{ sessionId: hit.session_id, title, ...ofHit(hit), at: hit.at.toISOString() }]
-    })
-  }
-
   return {
     openFor(listed) {
       accounts = listed
@@ -339,10 +326,8 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
         filling = false
       })
     },
-    newest: async (reader, most = FOUND) => live(reader, await hitsFor(reader, '', null, most)),
     async look(reader, text, among, most) {
-      return (await hitsFor(reader, text, among, most)).map(hit => ({ sessionId: hit.session_id, ...ofHit(hit) }))
+      return (await hitsFor(reader, text, among, most)).map(hit => ({ sessionId: hit.session_id, runId: hit.kind === 'title' ? null : (hit.run_id as RunId), kind: hit.kind }))
     },
-    find: async (reader, text, most = FOUND) => (text.trim() ? live(reader, await hitsFor(reader, text, null, most)) : []),
   }
 }
