@@ -481,6 +481,8 @@ export const OnlyForYourTerminal: Story = {
     const travel = await pane(canvasElement, 'Travel')
     await expect(travel.getByText('Runs Windows. Legan can’t send its work through a hub yet.')).toBeVisible()
     await expect(travel.getByRole('button', { name: 'Stop using the hub: Travel' })).toBeEnabled()
+    openPane('hub')
+    await expect(await (await pane(canvasElement, 'Desktop')).findByText('No account for Claude Code or Codex')).toBeVisible()
   },
 }
 
