@@ -9,7 +9,7 @@ import { cutToFit, type AccountTile, type HubTable as Table, type OnTable } from
 import { accountLine, computerLine, reachOf, tableLayout, type Room, type Spot, type TableLayout } from './tableLayout.ts'
 import type { Flow } from './workNow.ts'
 
-export type TableDoes = { act: (computer: Pick<OnTable, 'id'>) => void; blocked: string | undefined; more: (list: 'computers' | 'accounts') => void; add: () => void; open: (pane: Pane) => void }
+export type TableDoes = { act: (computer: Pick<OnTable, 'id'>) => void; blocked: string | undefined; more: (list: 'computers' | 'accounts') => void; add: () => void; open: (pane: Pane) => void; see: (machine: string) => void }
 
 const FITS_A_CAPTION = 14
 
@@ -22,8 +22,8 @@ type Shown = { computers: OnTable[]; moreComputers: number; accounts: AccountTil
 export function shownOn(table: Table): Shown {
   const computers = cutToFit(table.computers)
   const accounts = cutToFit(table.accounts)
-  const joined = computers.shown.filter(({ state }) => state === 'joined').length
-  const allJoined = computers.rest.length > 0 && computers.rest.every(({ state }) => state === 'joined')
+  const joined = computers.shown.filter(({ state }) => state === 'joined' || state === 'cut').length
+  const allJoined = computers.rest.length > 0 && computers.rest.every(({ state }) => state === 'joined' || state === 'cut')
   return { computers: computers.shown, moreComputers: computers.rest.length, accounts: accounts.shown, moreAccounts: accounts.rest.length, joined: joined + Number(allJoined) }
 }
 
@@ -43,8 +43,8 @@ function Opens({ name, pane, lights, size }: { name: string; pane: Pane; lights:
 const underHeight = ({ says, act }: Pick<OnTable, 'says' | 'act'>): number => 21 + (says ? 19 : 0) + (act ? 30 : 0)
 
 function ComputerUnder({ computer, does, layout: { drop, label, small } }: { computer: OnTable; does: TableDoes; layout: TableLayout }) {
-  const { state, says, act, why, name } = computer
-  const told = state === 'refused' ? why : null
+  const { state, says, act, why, name, stuck } = computer
+  const told = state === 'refused' || stuck ? why : null
   const text = says && (small ? brief(says.text) : fitting(says.text, label, !!says.tone))
   const keeps = useKeepsFocus<HTMLDivElement>()
   return (
@@ -117,7 +117,7 @@ export function HubTable({ table, room, news, on, does, flows, lit: hovered, onL
     dims: ({ is, id }) => lit !== null && moving.length > 0 && !moving.some(flow => (is === 'computer' ? flow.computer : flow.account) === id),
   }
   const lines = [
-    ...computers.slice(0, joined).map((computer, i) => ({ id: `computer ${computer.id}`, d: computerLine(layout, i, joined), live: on && computer.lit, out: false, flow: moving.findIndex(flow => flow.computer === computer.id) })),
+    ...computers.slice(0, joined).map((computer, i) => ({ id: `computer ${computer.id}`, d: computerLine(layout, i, joined), live: on && computer.lit && computer.state !== 'cut', out: false, flow: moving.findIndex(flow => flow.computer === computer.id) })),
     ...accounts.map((account, i) => ({ id: `account ${account.id}`, d: accountLine(layout, i), live: on && account.usable && !account.rests, out: true, flow: moving.findIndex(flow => flow.account === account.id) })),
   ]
   const holder = tight ? 'the hub' : holderOf(table.name)

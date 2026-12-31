@@ -1,3 +1,4 @@
+import { CODE_SHORT, waitText } from '../lib/mailCode/index.ts'
 import { NAME_LONG, SLUG_SHAPE } from '../lib/workspaceRules/index.ts'
 
 export type Refusal = { code: string; retryAfter?: number }
@@ -15,7 +16,7 @@ export const COPY = {
   slugHint: '3 to 32 lowercase letters, numbers or hyphens.',
   emailMissing: 'Enter your email address.',
   emailInvalid: 'Enter a valid email address.',
-  codeShort: 'Enter the 6-digit code from the email.',
+  codeShort: CODE_SHORT,
   resent: 'New code sent. Use the latest email.',
   nameMissing: 'Enter a name for your workspace.',
   nameLong: NAME_LONG,
@@ -34,10 +35,6 @@ export const COPY = {
   linkUsed: 'That sign-in link is used or has expired. Enter your email to get a new one.',
 }
 
-const count = (n: number, unit: string): string => (n === 1 ? `1 ${unit}` : `${n} ${unit}s`)
-const minutes = (seconds: number): number => (seconds < 60 ? 0 : Math.ceil(seconds / 60))
-const waitText = (seconds: number): string => (minutes(seconds) ? count(minutes(seconds), 'minute') : count(seconds, 'second'))
-
 export function startMessage(result: Refusal): string {
   if (result.code === 'auth_rate_limited') return `Wait ${waitText(result.retryAfter || 60)}, then try again.`
   if (result.code === 'mail_failed') return 'We couldn’t send the email. Try again in a minute.'
@@ -51,10 +48,6 @@ export function verifyMessage(result: Refusal): string {
   if (result.code === 'invalid_request') return COPY.codeShort
   return UNREACHABLE
 }
-
-export const resendLabel = (wait: number): string => (wait > 0 ? `Resend code in ${minutes(wait) ? `${minutes(wait)} min` : `${wait}s`}` : 'Resend code')
-
-export const codeDigits = (value: unknown): string => String(value).replace(/\D/g, '').slice(0, 6)
 
 export const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
