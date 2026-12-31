@@ -40,7 +40,7 @@ export const lineOf = (lead: string, ...facts: readonly Fact[]): string => [oneL
 export const factLine = (name: string, fact: Fact): string => `${name}: ${printed(fact) || 'none'}`
 
 export function shownFact(fact: Fact): unknown {
-  if (typeof fact === 'string') return isFree(fact) ? { text: fact, outside: true } : fact
+  if (typeof fact === 'string') return fact
   if (typeof fact !== 'object' || fact === null) return fact ?? null
   return 'own' in fact ? fact.own : 'counts' in fact ? fact.counts : fact
 }
