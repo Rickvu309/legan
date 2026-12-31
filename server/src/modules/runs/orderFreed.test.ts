@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { SourcePick } from '../../../../shared/index.ts'
+import { HOME, orderBench, PAID, WORK } from './testing/order.ts'
+import { COSTS, lone } from './testing/orderMoney.ts'
+
+type Lone = Awaited<ReturnType<typeof lone>>
+
+const chatAt = (source: string) => ({ routes: { chat: { agent: 'claude', source, model: null } } })
+
+const FIRST: Record<string, { pick?: (s: Lone) => SourcePick; sent?: true }> = {
+  'nothing': {},
+  'the program': { pick: () => ({ agent: 'claude' }) },
+  'the computer': { pick: s => ({ agent: 'claude', machine: s.laptop.machineId }) },
+  'the account that the page only showed': { pick: () => ({ source: WORK }) },
+  'the account, sent there by a page that doesn’t say who picked it': { sent: true },
+}
+
+for (const [first, { pick, sent }] of Object.entries(FIRST)) for (const named of [false, true]) test(`a job that waits for a yes, started with ${first}, begins when the person picks that same account${named ? ' and its computer' : ''}`, async () => {
+  const s = await lone(COSTS)
+  await s.orderIs([])
+  const { id } = await s.start({ sessionId: 'talk', pick: pick?.(s) ?? null })
+  const sendTo = async (to: SourcePick) => s.post(`/api/runs/${id}/rerun`, { pick: to, ifWaiting: true })
+  if (sent) assert.equal((await sendTo({ source: WORK })).status, 200)
+  await s.settled()
+  assert.deepEqual(await s.beat(s.laptop), [])
+  const picked = { source: WORK, pickedAccount: true, ...(named && { machine: s.laptop.machineId }) } as const
+  assert.equal((await sendTo(picked)).status, 200)
+  await s.settled()
+  assert.deepEqual((await s.beat(s.laptop)).map(one => one.id), [id])
+  const again = await sendTo(picked)
+  assert.deepEqual([again.status, again.body.run?.id], [200, id])
+})
+
+test('a job that waits at an account of a hub begins when the person picks that same account of the hub', async () => {
+  const s = await orderBench()
+  await s.join()
+  await s.orderIs({ source: HOME })
+  const at = { source: s.HUB, account: 'acc-1' }
+  const { id } = await s.start({ sessionId: 'talk', pick: at })
+  await s.settled()
+  assert.deepEqual(await s.beat(s.laptop), [])
+  await s.post(`/api/runs/${id}/rerun`, { pick: { ...at, pickedAccount: true } })
+  await s.settled()
+  assert.deepEqual((await s.beat(s.laptop)).map(one => one.id), [id])
+})
+
+test('waiting work whose first account is gone, and whose key was taken out of the order, goes to the account that the setting names now, and is marked with it', async () => {
+  const s = await orderBench({ signIn: COSTS })
+  const key = { source: await s.keySource(), paid: { at: PAID, rev: 1 } }
+  assert.equal(await s.save({ claude: [{ source: HOME }, key] }, chatAt(HOME)), 'applied')
+  const resetsAt = new Date(s.platform.clock.now().getTime() + 4 * 60 * 60_000).toISOString()
+  await s.tell(s.desktop, { more: { left: [{ agent: 'claude', window: 'five_hour', used: 100, resetsAt, agoMs: 0, reached: true }] } })
+  const { id } = await s.start({ sessionId: 'talk' })
+  const mark = async () => (await s.platform.db.query<{ source: string; picked_account: unknown }>('select source, picked_account from runs_runs where id = $1', [id])).rows[0]
+  assert.deepEqual(await mark(), { source: key.source, picked_account: { source: HOME } })
+  assert.equal(await s.save({ claude: [{ source: HOME }] }, chatAt(WORK)), 'applied')
+  assert.ok((await s.request('DELETE', `/api/machines/${s.desktop.machineId}`, { headers: s.person.headers })).ok)
+  await s.settled()
+  assert.deepEqual(await mark(), { source: WORK, picked_account: { source: WORK } })
+  assert.deepEqual((await s.beat(s.laptop)).map(one => one.id), [id])
+})
