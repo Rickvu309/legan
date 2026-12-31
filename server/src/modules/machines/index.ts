@@ -202,7 +202,7 @@ export const machines: Module<MachinesHandle> = {
       platform,
       records,
       requireReader: accounts.requireReader,
-      signedInAt: accounts.signedInAt,
+      confirmedLately: accounts.confirmedLately,
       requireMachine,
       computer: (accountId, machineId) => store.get(accountId, machineId),
     }
