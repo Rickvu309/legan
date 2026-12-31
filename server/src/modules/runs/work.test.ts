@@ -487,6 +487,11 @@ test('a delivery needs no ready agent and no grant, keeps its pull request as re
     const after = await s.runs.get(s.accountId, run.id)
     assert.deepEqual([after?.state, after?.pullRequest], i === 1 || i === 2 ? ['failed', null] : ['done', reported])
   }
+  const kept = { ...pullRequest, pushed: 'c'.repeat(40) }
+  const again = await s.start({ ...work(s.laptop.machineId, 1, { work: deliver, requestId: 'deliver-pushed', message: 'Deliver attempt 1' }), prompt: null })
+  const againSpec = only(await s.claim(s.laptop.token, [], []))
+  await s.report(s.laptop.token, again.id, againSpec.leaseToken, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: kept }])
+  assert.equal((await s.runs.get(s.accountId, again.id))?.pullRequest?.pushed, kept.pushed)
   const inbox = (await s.records.snapshot(s.accountId)).records.filter(r => r.collection === 'inbox')
   assert.deepEqual(inbox, [])
   assert.equal(await s.platform.db.tx(tx => s.runs.buildOf(tx, s.accountId, { order: 'wor_1', attempt: 1 })), null)
