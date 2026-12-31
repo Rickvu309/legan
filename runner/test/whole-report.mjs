@@ -13,6 +13,7 @@ export const REPORT = {
   closes: true,
   looked: { mark: 1.5, agoMs: 20 },
   network: { tailscale: 'needs_approval', keyExpiresAt: '2027-03-01T10:00:00.000Z', blocksIncoming: false, mark: 'd'.repeat(64), sharing: true, addresses: [{ id: 'src-0123456789abcdef', rev: 1, on: 'this', open: false }] },
+  staysOn: { sleep: { state: 'no', why: 'idle', fix: 'keep_awake' }, restart: { state: 'yes', why: null, fix: null }, power: { state: 'unknown', why: 'unreadable', fix: null }, battery: true },
   checking: ['check_1'],
   running: ['run_1'],
   stopping: ['run_1'],

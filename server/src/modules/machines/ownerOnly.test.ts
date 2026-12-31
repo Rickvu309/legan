@@ -20,6 +20,7 @@ const ROUTES: Array<[string, string, object?]> = [
   ['GET', '/tailscale'],
   ['POST', '/tailscale/sign-in'],
   ['POST', '/tailscale/link'],
+  ['GET', '/stays-on'],
 ]
 const TABLES = [
   ['machines_hubs', 'machine_id'],
@@ -28,7 +29,11 @@ const TABLES = [
   ['machines_on_times', 'machine_id'],
   ['machines_hub_requests', 'machine_id'],
   ['machines_tailscale_sign_ins', 'machine_id'],
+  ['machines_stays_on', 'machine_id'],
 ] as const
+
+const yes = { state: 'yes', why: null, fix: null }
+const STAYS_ON = { sleep: yes, restart: yes, power: yes, battery: false }
 
 test('a hub lives in a person’s own workspace: for a computer in a joined one Legan keeps nothing of it and answers nobody', async t => {
   const started = t.mock.method(machines, 'start')
@@ -58,7 +63,7 @@ test('a hub lives in a person’s own workspace: for a computer in a joined one 
   for (const { token } of [desktop, laptop]) {
     const by = { authorization: `Bearer ${token}` }
     const at = new Date(Math.floor(platform.clock.now().getTime() / 900_000) * 900_000).toISOString()
-    assert.equal((await send(by, 'POST', '/runner/poll', { agents: [], running: [], version: LATEST_RUNNER_VERSION, hub: { rev: null, on: true, state: { address: '100.64.0.9:47820', version: null, accounts: [], callers: [] } } })).status, 200)
+    assert.equal((await send(by, 'POST', '/runner/poll', { agents: [], running: [], version: LATEST_RUNNER_VERSION, staysOn: STAYS_ON, hub: { rev: null, on: true, state: { address: '100.64.0.9:47820', version: null, accounts: [], callers: [] } } })).status, 200)
     assert.equal((await send(by, 'POST', '/runner/hub/usage', { ledger: 'ledger-one', days: [{ day: at.slice(0, 10), totals: [TOTAL] }], hours: [{ at, tokens: 5, requests: 1 }] })).status, 200)
   }
   assert.equal((await call(owner, 'POST', `/machines/${desktop.machineId}/tailscale/sign-in`)).status, 202)

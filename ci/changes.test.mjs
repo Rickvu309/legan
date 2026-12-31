@@ -179,7 +179,7 @@ test('the lists of fields a run’s prompt reads also run the static lane, where
 })
 
 test('both sides of a runner’s report also run the static lane, where they are compared', () => {
-  for (const file of ['accounts', 'hubs', 'left', 'network', 'own-sources', 'poll', 'sources']) {
+  for (const file of ['accounts', 'hubs', 'left', 'network', 'own-sources', 'poll', 'sources', 'stays-on']) {
     assertSelects([`server/src/modules/machines/${file}.ts`], { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null })
   }
   for (const path of ['runner/report.mjs', 'runner/test/whole-report.mjs']) {
