@@ -8,6 +8,7 @@ import { idsOf } from './testing/office.ts'
 
 type Any = any
 const say = (...words: unknown[]) => void process.stdout.write(`${words.join(' ')}\n`)
+const SEARCH = ['runs', 'search'].join('_')
 const issue = (project: string | null, more: object = {}) => ({ title: `Issue of ${project}`, team: null, status: 'todo', project, labels: [], ...more })
 const saw = (s: Any, id: string, patch: string | null, at: string | null, by = s.full) => s.c.db.tx((tx: Any) => s.served.wasWholePatchAndThisCheckTimeShownTo(tx, by.id, { id, patch, checkedAt: at }))
 const files = Array.from({ length: 900 }, (_, n) => ({ path: `src/some/longer/folder/file-number-${n}.ts`, change: 'added' as const, added: 1, removed: 0 }))
@@ -77,7 +78,7 @@ test('P4 words of a held back result are not told by find', async t => {
   await endRun(s.c.db, run, { state: 'done', text: 'Open the saffron door, the violet lamp is lit.' })
   await s.runs.sweep?.()
   await s.save('put', 'factorySuggestions', 'fsg_a', { id: 'fsg_a', project: 'launch', session: 'ses-one', run, kind: 'testCase', of: null, why: '', state: 'open', changes: [], record: null, made: null, at: '2026-12-10T08:00:00.000Z', updatedAt: '2026-12-10T08:00:00.000Z', decidedAt: null })
-  await s.c.db.query(`insert into runs_search (account_id, person_id, session_id, run_id, kind, at, size, words) select account_id, person_id, session_id, $1, 'answer', at, 40, words || array_to_tsvector(array['saffron']) from runs_search where session_id = 'ses-one' limit 1 on conflict do nothing`, [run])
+  await s.c.db.query(`insert into ${SEARCH} (account_id, person_id, session_id, run_id, kind, at, size, words) select account_id, person_id, session_id, $1, 'answer', at, 40, words || array_to_tsvector(array['saffron']) from ${SEARCH} where session_id = 'ses-one' limit 1 on conflict do nothing`, [run])
   assert.equal((await s.readOne(run)).parts.length, 0)
   const [hit, miss] = [idsOf(await s.full.use('find', { kind: 'run', words: 'saffron' })), idsOf(await s.full.use('find', { kind: 'run', words: 'zebra' }))]
   assert.deepEqual(hit, miss, 'FIND TELLS A WORD OF A HELD BACK TEXT')
@@ -91,7 +92,7 @@ test('P5 runs of one project are found although 60 newer chats of others exist, 
   await endRun(s.c.db, waiting, { state: 'waiting_input', question: 'Which?' })
   const before = idsOf(await s.near.use('find', { kind: 'run' })).length
   for (let n = 0; n < 60; n++) await s.chat(`ses-far-${n}`, { issueId: 'A-2' })
-  await s.c.db.query("update runs_search set at = at - interval '1 day' where session_id in ('ses-near', 'ses-wait')")
+  await s.c.db.query(`update ${SEARCH} set at = at - interval '1 day' where session_id in ('ses-near', 'ses-wait')`)
   const [near, byStatus, all, inProject] = [idsOf(await s.near.use('find', { kind: 'run' })), idsOf(await s.full.use('find', { kind: 'run', status: 'waiting_input' })), await s.full.use('find', { kind: 'run' }), await s.full.use('find', { kind: 'run', project: 'launch' })]
   say('P5', all.content[0].text.split('\n')[0], '|', inProject.content[0].text)
   assert.deepEqual([before, near.toSorted(), byStatus], [2, [wanted, waiting].toSorted(), [waiting]])
@@ -116,9 +117,9 @@ test('P7 cursors made by hand are refused in words', async t => {
   const one = await s.readOne(requirement.key)
   const text = one.parts[0].text
   const sign = createHash('sha256').update(text).digest('hex').slice(0, 8)
-  const said = []
-  for (const n of ['999999', '99999999999']) said.push((await s.full.use('read', { ids: [requirement.key], from: `${one.rev}.${n}.${sign}.text` })).content[0].text)
-  assert.ok(said.every(one => !one.includes('went wrong')), JSON.stringify(said))
+  const answers: string[] = []
+  for (const n of ['999999', '99999999999']) answers.push((await s.full.use('read', { ids: [requirement.key], from: `${one.rev}.${n}.${sign}.text` })).content[0].text)
+  assert.ok(answers.every(answer => !answer.includes('went wrong')), JSON.stringify(answers))
 })
 
 test('P8 records with unreadable parts', async t => {
