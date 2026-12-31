@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AiKind, OrderEntry, SourceComputer, SourcePlace, SourceSetting } from '../../../../shared/index.ts'
 import { accountsToOrder, nextAfter } from './accountOrder.ts'
-import { decide, type RuleAsk, type RuleFacts } from './rule.ts'
+import { accountNow, decide, type Bound, type RuleAsk, type RuleFacts } from './rule.ts'
 
 const ME = 'acct_me'
 const REPO = 'github.com/example/shop'
@@ -168,4 +168,25 @@ test('a sign-in that two computers share needs a yes when it costs on one of the
   const places = [work(), home(), home({ machine: 'laptop', machineName: 'Laptop', costs: true })]
   assert.equal(told({ places, order: listed(WORK, HOME), rests: DOWN }, 'chat').source, WORK)
   assert.equal(told({ places, order: [...listed(WORK), { source: HOME, paid: { at: PAID } }], rests: DOWN }, 'chat').source, HOME)
+})
+
+const now = (bound: Bound, facts: Given) => accountNow('chat', bound, null, given(facts), { moves: true, anew: agent => ({ agent, source: null, model: null }) })
+
+test('work that goes back from the next account to its default does not use the default when that costs money by then', () => {
+  const order = listed(WORK, HOME)
+  const moved = now({ agent: 'claude', source: WORK, only: null, prefer: null, repository: null, lent: false, usual: true }, { order, rests: DOWN })
+  assert.equal(moved?.bound.source, HOME)
+  assert.equal(now(moved.bound, { order })?.bound.source, WORK)
+  assert.equal(now(moved.bound, { order, places: [work({ costs: true }), home()] })?.bound.source, HOME)
+})
+
+test('work that begins again at another account still prefers the computer that holds its code', () => {
+  const again = now({ agent: 'claude', source: WORK, only: null, prefer: null, repository: null, lent: false, brought: true, code: 'studio' }, { order: listed(HOME), places: [work({ costs: true }), home()] })
+  assert.deepEqual([again?.again, again?.bound.source, again?.bound.code], [true, HOME, 'studio'])
+})
+
+test('work that carries a mark waits at its account when the order does not allow it, and is not moved to another one', () => {
+  const ask = { pick: { source: KEY }, mark: { brought: true as const } }
+  assert.partialDeepStrictEqual(told({ order: [paid, ...listed(HOME)], ask }, 'chat'), { source: KEY, waits: null })
+  assert.partialDeepStrictEqual(told({ order: listed(HOME), ask }, 'chat'), { source: KEY, waits: 'not_in_order' })
 })

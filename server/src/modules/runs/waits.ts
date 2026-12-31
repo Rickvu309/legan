@@ -98,6 +98,7 @@ export const waitsOnWindows = (computer: string, next: string): Said => ({ cause
 export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
+  const ownChoice = builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'
   if (gap) return { cause: 'chosen_not_ready', text: saysGap(gap, agent, computer ? `“${computer}”` : 'your computer', !!needsCommand) }
   if (state === 'choose') return {
     cause: 'sign_in',
@@ -112,13 +113,17 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
   if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
+  if (state === 'not_in_order' && !name && computer) return {
+    cause: 'agent_not_ready',
+    text: `The account for ${nameOf(agent)} on “${computer}” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or ${ownChoice}.`,
+  }
   if (state === 'not_in_order' && !name) return {
     cause: 'agent_not_ready',
-    text: `No account in your order for ${nameOf(agent)} can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or ${builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'}.`,
+    text: `No account in your order for ${nameOf(agent)} can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or ${ownChoice}.`,
   }
   if (state === 'not_in_order') return {
     cause: 'source_gone',
-    text: `“${name}” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or ${builds ? 'stop this build, then build again' : 'send this again'}.`,
+    text: `“${name}” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or ${builds ? 'stop this build, then build again' : ownChoice}.`,
   }
   if (hub && state === 'source_off') return { cause: 'sign_in', text: `“${name}” is off in the hub on “${hub}”. Turn it on there with ~/.legan/bin/legan hub switch, and the work begins.` }
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '', false)

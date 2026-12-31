@@ -126,7 +126,7 @@ const STATES = {
 const everyReason = (kind: WorkKind): string[] => {
   const said = (Object.keys(STATES) as WaitsFor['state'][]).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway' }, { ...asked, kind }).text)
   said.push(saysWaiting({ state: 'runner_outdated', computer: 'Desk', needsCommand: true }, { ...asked, kind }).text)
-  said.push(saysWaiting({ state: 'not_in_order', computer: null }, { ...asked, kind }).text)
+  for (const computer of [null, 'Desk']) said.push(saysWaiting({ state: 'not_in_order', computer }, { ...asked, kind }).text)
   type Computers = Parameters<typeof waitingFor>[0]
   type SignIns = Parameters<typeof waitingFor>[1]
   const desk = { id: 'desk', name: 'Desk', status: 'online', pausedAt: null, agents: [{ id: 'codex' }] }
