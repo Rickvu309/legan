@@ -50,7 +50,7 @@ export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'acto
               records = outcome.records
             })
           },
-        }, call.part(at + 1))
+        }, call.key)
         if (!isMarked) throw new Error('A part of a write ended without telling which records it changed.')
       }
       return {} as Saved
