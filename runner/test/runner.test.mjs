@@ -1006,7 +1006,7 @@ test('a deck run reaches Legan’s deck tools and nothing of the person’s own 
   assert.deepEqual([call.safeMode, call.noMemory], [null, '1'])
   assert.deepEqual(call.tools, { url: `${backend.url}/api/decks/tools`, token: DECK_TOOLS.token })
   assert.deepEqual(Object.keys(JSON.parse(after('--mcp-config')).mcpServers), ['legan'])
-  assert.deepEqual(settingsOf(call), { disableAllHooks: true, permissions: IN_FOLDER })
+  assert.deepEqual(settingsOf(call), { disableAllHooks: true, outputStyle: 'default', permissions: IN_FOLDER })
   for (const flag of ['--strict-mcp-config', '--disable-slash-commands']) assert.ok(call.args.includes(flag), flag)
   assert.ok(after('--allowedTools').split(' ').includes('mcp__legan__airdesign_execute'))
   assert.ok(!after('--allowedTools').includes('*'))

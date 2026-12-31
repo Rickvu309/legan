@@ -152,35 +152,39 @@ async function look(base, name) {
   return { first, lines: linesOf(asked[0], home), last: linesOf(asked.at(-1), home), tools: asked[0].tools.map(tool => tool.name), started: [...new Set(readFileSync(started, 'utf8').split('\n').filter(Boolean))].sort() }
 }
 
-onlyInCi('The check of a start with the real Claude Code')
-const base = realpathSync(mkdtempSync(join(homedir(), 'legan-setup-')))
-const rows = []
-const row = (name, ok, more = []) => { rows.push(ok); console.log(`${ok ? 'ok ' : 'NOT'} ${name}`); if (!ok) for (const line of more.slice(0, 12)) console.log(`    ${line.slice(0, 200)}`) }
-try {
-  console.log(`Claude Code ${spawnSync(PROGRAM, ['--version'], { encoding: 'utf8' }).stdout.trim()}`)
-  const seen = {}
-  for (const name of Object.keys(CASES)) seen[name] = await look(base, name)
-  const { plain, again, tools, ownSetup, ownSetupTools, company } = seen
-  const same = (name, one, two) => {
-    row(`${name}: the first request is the same`, !difference(one.lines, two.lines).length, difference(one.lines, two.lines))
-    row(`${name}: the last request is the same`, !difference(one.last, two.last).length, difference(one.last, two.last))
-    row(`${name}: the same programs start`, one.started.join() === two.started.join())
+async function check() {
+  onlyInCi('The check of a start with the real Claude Code')
+  const base = realpathSync(mkdtempSync(join(homedir(), 'legan-setup-')))
+  const rows = []
+  const row = (name, ok, more = []) => { rows.push(ok); console.log(`${ok ? 'ok ' : 'NOT'} ${name}`); if (!ok) for (const line of more.slice(0, 12)) console.log(`    ${line.slice(0, 200)}`) }
+  try {
+    console.log(`Claude Code ${spawnSync(PROGRAM, ['--version'], { encoding: 'utf8' }).stdout.trim()}`)
+    const seen = {}
+    for (const name of Object.keys(CASES)) seen[name] = await look(base, name)
+    const { plain, again, tools, ownSetup, ownSetupTools, company } = seen
+    const same = (name, one, two) => {
+      row(`${name}: the first request is the same`, !difference(one.lines, two.lines).length, difference(one.lines, two.lines))
+      row(`${name}: the last request is the same`, !difference(one.last, two.last).length, difference(one.last, two.last))
+      row(`${name}: the same programs start`, one.started.join() === two.started.join())
+    }
+    same('a chat, and the same chat again', plain, again)
+    same('a chat, and the same chat with tools', plain, tools)
+    same('a chat, and with tools for a person who turned safe mode off', plain, ownSetupTools)
+    row('a chat with tools has the tool it was given', tools.tools.includes('mcp__legan__find_chats') && !plain.tools.includes('mcp__legan__find_chats'))
+    row('a chat with tools starts with no plugin of the person', toolsOffIn(tools.first) === null && toolsOffIn(ownSetupTools.first) === null)
+    row('a plugin that stays on is seen in the first message', toolsOffIn(company.first) === 'setup_stays')
+    const unseen = [
+      ...['Rule of the person', 'Style of the person', 'Memory of the person'].filter(words => !ownSetup.last.some(line => line.includes(words))),
+      ...['person', 'bought', 'kept', 'inline'].map(who => `${who} SessionStart`).filter(name => !ownSetup.started.includes(name)),
+      ...(ownSetup.started.some(name => name.endsWith('words server')) ? [] : ['words server']),
+    ]
+    row('this check sees the setup of the person where it is on', !unseen.length, unseen)
+  } finally {
+    rmSync(base, REMOVE)
   }
-  same('a chat, and the same chat again', plain, again)
-  same('a chat, and the same chat with tools', plain, tools)
-  same('a chat, and with tools for a person who turned safe mode off', plain, ownSetupTools)
-  row('a chat with tools has the tool it was given', tools.tools.includes('mcp__legan__find_chats') && !plain.tools.includes('mcp__legan__find_chats'))
-  row('a chat with tools starts with no plugin of the person', toolsOffIn(tools.first) === null && toolsOffIn(ownSetupTools.first) === null)
-  row('a plugin that stays on is seen in the first message', toolsOffIn(company.first) === 'setup_stays')
-  const unseen = [
-    ...['Rule of the person', 'Style of the person', 'Memory of the person'].filter(words => !ownSetup.last.some(line => line.includes(words))),
-    ...['person', 'bought', 'kept', 'inline'].map(who => `${who} SessionStart`).filter(name => !ownSetup.started.includes(name)),
-    ...(ownSetup.started.some(name => name.endsWith('words server')) ? [] : ['words server']),
-  ]
-  row('this check sees the setup of the person where it is on', !unseen.length, unseen)
-} finally {
-  rmSync(base, REMOVE)
+  const failed = rows.filter(ok => !ok).length
+  console.log(failed ? `${failed} of ${rows.length} rows are not as they should be` : `All ${rows.length} rows are as they should be`)
+  return failed ? 1 : 0
 }
-const failed = rows.filter(ok => !ok).length
-console.log(failed ? `${failed} of ${rows.length} rows are not as they should be` : `All ${rows.length} rows are as they should be`)
-process.exit(failed ? 1 : 0)
+
+if (import.meta.main) process.exit(await check())
