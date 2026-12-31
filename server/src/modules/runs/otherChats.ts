@@ -54,9 +54,10 @@ const AT_ONCE = 20
 const TITLE_CHARS = 200
 const AROUND_TURN = 40
 const HAS_ANSWER: ReadonlySet<RunState> = new Set(['done', 'waiting_input'])
-const NAMED = `select name, array_agg(session_id order by session_id) as chats from unnest($3::text[], $4::text[]) as asked(name, words) cross join lateral (
-  select session_id from runs_search s where s.words @@ asked.words::tsquery and account_id = $1 and person_id = $2 and kind = 'title' order by session_id limit 2
-) theirs group by name`
+const NAMED = `with hits as materialized (
+  select account_id, person_id, session_id, kind from runs_search where words @@ $3::tsquery
+)
+select session_id from hits where account_id = $1 and person_id = $2 and kind = 'title' order by session_id`
 const endOf = ({ state, agent, reason, plan_limit: limit }: Row) => ({ state, agent, reason, resetsAt: limit?.resetsAt ?? null })
 const NOTHING: Said = { message: '', answer: '', writer: null, quotes: false }
 
@@ -119,8 +120,8 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
     async named(tx, reader, names) {
       const asked = [...new Set(names)]
       if (!asked.length) return new Map()
-      const { rows } = await tx.query<{ name: string; chats: string[] }>(NAMED, [reader.workspace, reader.person, asked, asked.map(name => `'${ownerWord(reader)}' & '${nameWord(name)}'`)])
-      return new Map(rows.map(row => [row.name, row.chats]))
+      const { rows } = await tx.query<{ session_id: string }>(NAMED, [reader.workspace, reader.person, `'${ownerWord(reader)}' & (${asked.map(name => `'${nameWord(name)}'`).join(' | ')})`])
+      return Map.groupBy(rows.map(row => row.session_id), chatName)
     },
 
     async glance(tx, reader, chats) {

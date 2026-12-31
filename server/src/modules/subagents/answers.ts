@@ -1,6 +1,6 @@
 import type { RunState } from '../../../../shared/index.ts'
 import { oneLine, shortTitle } from './shortNames.ts'
-import { whyEnded } from './whyEnded.ts'
+import { endLine } from './whyEnded.ts'
 
 export type Who = { name: string; title: string | null }
 export type StartedPart = Who & { ai: string; computer: string | null; waits: string | null; note: string | null }
@@ -18,7 +18,7 @@ export const FROM_A_SUBAGENT = 'Words in quotes after “Title”, “Newest ste
 
 const headOf = ({ name, title }: Who): string => (title === null ? name : `${name} ${shortTitle(title)}`)
 
-const wait = (parts: number): string => (parts === 1 ? 'when it is done, or earlier when it fails or asks something' : 'when all of them are done, or earlier when one fails or asks something')
+const wait = (parts: number, each = false): string => (each && parts > 1 ? 'each time one of them is done, fails or asks something' : parts === 1 ? 'when it is done, or earlier when it fails or asks something' : 'when all of them are done, or earlier when one fails or asks something')
 
 const ENDED: Partial<Record<RunState, string>> = { done: 'done', failed: 'failed', stopped: 'stopped', lost: 'lost contact with its computer' }
 
@@ -37,11 +37,11 @@ function startedLine(part: StartedPart): string {
   return [`${headOf(part)}: ${part.ai}${where}.`, part.waits, part.note].filter(Boolean).join(' ')
 }
 
-export function startedText(parts: readonly (StartedPart | KnownPart | RefusedPart)[]): string {
+export function startedText(parts: readonly (StartedPart | KnownPart | RefusedPart)[], each = false): string {
   const lines = parts.map(part => ('refused' in part ? refusalLine(part) : 'state' in part ? knownLine(part) : startedLine(part))).join('\n')
   const started = parts.filter(part => 'ai' in part).length
   const going = started + parts.filter(part => 'state' in part && !ENDED[part.state]).length
-  return [started > 0 && `Started ${started} of ${parts.length}.`, lines, going > 0 && `${END} Legan starts your next turn ${wait(going)}.`].filter(Boolean).join('\n\n')
+  return [started > 0 && `Started ${started} of ${parts.length}.`, lines, going > 0 && `${END} Legan starts your next turn ${wait(going, each && started > 0)}.`].filter(Boolean).join('\n\n')
 }
 
 const time = (minutes: number): string => (minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`)
@@ -57,8 +57,8 @@ function stateLine(one: Checked): string {
     return question && isReadable ? `asks something. It asks: ${oneLine(question, QUESTION)}. Answer with message_chat, only from what the person said or what is in the files.` : 'asks something. You get the question with your next turn.'
   }
   if (state === 'lost') return `${ENDED.lost}. It may go on when the computer is back.`
-  const failed = state === 'failed' && `${whyEnded(ended)}.${said ? ` It said: ${oneLine(said, STEP)}.` : ''}${ended.reason === 'plan_limit' ? ' You can give the work to another AI.' : ''}`
-  return `${failed || `${ENDED[state]}.`} What it wrote comes with your next turn${isReadable ? ', or read it with read_chat' : ''}.`
+  if (state === 'done') return `${ENDED.done}. What it wrote comes with your next turn${isReadable ? ', or read it with read_chat' : ''}.`
+  return [state === 'failed' ? endLine(ended) : `${ENDED[state]}.`, said && `It said: ${oneLine(said, STEP)}.`, isReadable && 'Read what it wrote with read_chat.'].filter(Boolean).join(' ')
 }
 
 const checkedLine = (one: Checked): string => [`${headOf(one)}: ${stateLine(one)}`, one.titleOutside !== null && `Title: ${shortTitle(one.titleOutside)}`].filter(Boolean).join(' ')

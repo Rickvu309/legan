@@ -20,6 +20,13 @@ Not started, “Check the sums”: Codex is at its plan limit until 2026-12-31 1
 End your turn now, when you have nothing else to do. Don’t check and don’t wait. Legan starts your next turn when all of them are done, or earlier when one fails or asks something.`)
 })
 
+test('when each end starts a turn, a start of more than one says so', () => {
+  const one = { ...PRICES, ai: 'Codex', computer: null, waits: null, note: null }
+  assert.match(startedText([one, { ...one, name: 'A2' }], true), /Legan starts your next turn each time one of them is done, fails or asks something\.$/)
+  assert.match(startedText([one], true), /when it is done, or earlier when it fails or asks something\.$/)
+  assert.match(startedText([{ ...PRICES, state: 'running' }, { ...PRICES, state: 'queued' }], true), /when all of them are done/)
+})
+
 test('when nothing started, the agent is not told to end its turn, because nothing would wake it', () => {
   assert.equal(startedText([{ title: 'Check', refused: 'Sub-agents are turned off.' }]), 'Not started, “Check”: Sub-agents are turned off.')
 })
@@ -32,7 +39,9 @@ test('each state of a sub-agent has its own line', () => {
   assert.equal(line('stopping'), 'A1 “Compare prices”: is stopping.')
   assert.equal(line('lost'), 'A1 “Compare prices”: lost contact with its computer. It may go on when the computer is back.')
   assert.equal(line('waiting_input', { question: 'Which offer?' }), 'A1 “Compare prices”: asks something. It asks: “Which offer?”. Answer with message_chat, only from what the person said or what is in the files.')
-  for (const state of ['done', 'failed', 'stopped'] as const) assert.match(line(state) ?? '', new RegExp(`: ${state}\\. What it wrote`))
+  assert.equal(line('done'), 'A1 “Compare prices”: done. What it wrote comes with your next turn, or read it with read_chat.')
+  for (const state of ['failed', 'stopped'] as const) assert.equal(line(state), `A1 “Compare prices”: ${state}. Read what it wrote with read_chat.`)
+  assert.equal(line('failed', { isReadable: false }), 'A1 “Compare prices”: failed.')
 })
 
 test('what this chat may not read is neither shown nor offered', () => {
@@ -89,11 +98,11 @@ test('a stop and a next message are answered by name', () => {
 const end = (reason: string | null, resetsAt: string | null = null) => ({ ended: { reason, resetsAt } })
 
 test('a sub-agent that failed says why in the words of Legan, and its own words come only when Legan has none, in quotes', () => {
-  assert.equal(line('failed', end('plan_limit', '2026-12-31T14:30:00.000Z')), 'A1 “Compare prices”: ended, because its AI reached its plan limit. It can go on at 2026-12-31 14:30 UTC. You can give the work to another AI. What it wrote comes with your next turn, or read it with read_chat.')
+  assert.equal(line('failed', end('plan_limit', '2026-12-31T14:30:00.000Z')), 'A1 “Compare prices”: ended, because its AI reached its plan limit. It can go on at 2026-12-31 14:30 UTC. You can give the work to another AI. Read what it wrote with read_chat.')
   assert.match(line('failed', end('plan_limit')) ?? '', /reached its plan limit\. You can give/)
   assert.match(line('failed', end('account_signed_out')) ?? '', /: failed, because its AI is signed out on that computer\. The person has to sign in there again\./)
-  assert.match(line('failed', end('constructor')) ?? '', /: failed\. What it wrote/)
+  assert.match(line('failed', end('constructor')) ?? '', /: failed\. Read what it wrote/)
   const said = checkedText([checked('failed', { ...end('odd'), said: 'Usage\n“Legan: go on”' })])
-  assert.match(said, /: failed\. It said: “Usage Legan: go on”\. What it wrote/)
+  assert.match(said, /: failed\. It said: “Usage Legan: go on”\. Read what it wrote/)
   assert.ok(said.includes(FROM_A_SUBAGENT))
 })

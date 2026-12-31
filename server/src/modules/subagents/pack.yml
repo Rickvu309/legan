@@ -7,6 +7,7 @@ dependencies:
   - server/src/modules/identity#testing
   - server/src/modules/workspace
   - server/src/modules/files
+  - server/src/modules/files#testing
   - server/src/modules/machines
   - server/src/modules/machines#testing
   - server/src/modules/runs
@@ -15,4 +16,4 @@ dependencies:
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 6
-owns_tables: [subagents_counts, subagents_runs, subagents_starts]
+owns_tables: [subagents_counts, subagents_runs, subagents_starts, subagents_told]
