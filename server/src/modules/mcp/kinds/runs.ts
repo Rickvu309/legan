@@ -7,7 +7,7 @@ import { createNames } from './names.ts'
 import { pieceOf } from './pieces.ts'
 
 const UNTITLED = 'Untitled chat'
-const ONLY_NAMED = 'The person keeps their other chats closed to agents. They can change this in Settings, under AI & agents, “Your other chats”.'
+export const ONLY_NAMED = 'The person keeps their other chats closed to agents. They can change this in Settings, under AI & agents, “Your other chats”.'
 const NO_TEXT = 'The text of this run can’t be opened here.'
 
 const inScope = (scope: Scope, ids: readonly string[]) => scope.keep([...new Set(ids)], (id): Named => ({ runs: [id] }))

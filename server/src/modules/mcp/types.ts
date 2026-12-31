@@ -12,7 +12,7 @@ import type { MachinesHandle } from '../machines/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Answer, Page } from './answers.ts'
+import type { Answer, Cursor, Page } from './answers.ts'
 import type { Calls } from './call.ts'
 import type { ActionLog } from './log.ts'
 import type { Named, Scope, WriteScope } from './scope.ts'
@@ -42,7 +42,7 @@ export type Actor = {
   agent: { id: Grant['id']; name: string }
 }
 
-export type Call = { actor: Actor; signal: AbortSignal; page: Page; scopeIn(tx: Tx): Promise<Scope> }
+export type Call = { actor: Actor; signal: AbortSignal; page: Page; cursor: Cursor; scopeIn(tx: Tx): Promise<Scope> }
 
 export type Outcome = {
   records: readonly { kind: string; id: string; before: number | null; after: number | null }[]
@@ -79,6 +79,7 @@ type Listed<S extends z.ZodRawShape> = { name: string; title: string; words: str
 
 export type ReadTool<S extends z.ZodRawShape = z.ZodRawShape> = Listed<S> & {
   writes: false
+  waits?: { answerMs: number }
   use(given: Given<S>, call: Call): Promise<ReadAnswer>
 }
 

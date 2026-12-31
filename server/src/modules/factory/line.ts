@@ -47,6 +47,14 @@ export function waitsText(key: string, unmerged: readonly Unmerged[], nameless =
   ].join(' ')
 }
 
+export const reviewsWait = (count: number): string => `${count === 1 ? '1 result waits' : `${count} results wait`} for your review`
+
+export function lineText(why: LineReason, blocked: string | null): string | null {
+  if (why.kind === 'refused') return why.text
+  if (why.kind === 'reviews') return why.count ? `${reviewsWait(why.count)}.` : 'Starts when a build of this project is reviewed.'
+  return blocked
+}
+
 export function waitOf(unmerged: readonly Unmerged[]): LineReason | null {
   const ended = unmerged.find(one => one.ended)
   if (ended) return { kind: 'not_merged', order: ended.id }
