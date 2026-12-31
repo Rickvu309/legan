@@ -66,7 +66,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       const key = `attempt:${id}:${records.replayKey(by, asked.requestId)}`
       const begin = async () => {
         const prepared = await starts.prepare(by.workspace, id, asked)
-        return store.onceAsked(by, key, tx => starts.start(tx, by.workspace, by.person, id, asked, prepared, { by }))
+        return store.onceAsked(by, key, tx => starts.start(tx, by.workspace, by.person, id, { ...asked, pick: asked.pick ?? { agent: 'claude', machine: 'mach_none' } }, prepared, { by }))
       }
       const { answer: attempt, isNew } = await together(by, key, () => begin().catch((error: unknown) => {
         if (error instanceof HttpError && error.code === CHANGED) return begin()

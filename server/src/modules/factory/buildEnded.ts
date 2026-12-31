@@ -28,7 +28,7 @@ export async function takeOut(tx: Tx, accountId: AccountId, press: string, order
 
 export async function tellLeft(platform: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, order: string, press: string): Promise<void> {
   const askedBy = await takeOut(tx, accountId, press, order)
-  if (askedBy) await tell(platform, tx, { accountId, workOrder: order, attempt: null, askedBy, state: 'stopped', reason: 'left_line' })
+  if (askedBy && !order) await tell(platform, tx, { accountId, workOrder: order, attempt: null, askedBy, state: 'stopped', reason: 'left_line' })
 }
 
 export async function tellLine(platform: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, order: string, before: WorkLine, now: WorkLine | null, attempt: string | null): Promise<void> {
