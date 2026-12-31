@@ -1,6 +1,5 @@
 import type { z } from 'zod'
 import type { GuidanceNote, SpecProposal, WorkDelivery, WorkReview } from '../../../../../shared/index.ts'
-import { HttpError } from '../../../platform/index.ts'
 import { keyOf, type Actor } from '../actor.ts'
 import type { Factory } from '../context.ts'
 import { createDeliverySteps, deliveryInput } from '../deliveries.ts'
@@ -19,13 +18,8 @@ export type ReviewActions = {
   checkPullRequest(actor: Actor, delivery: string, input: z.input<typeof deliveryInput>): Promise<{ run: string }>
 }
 
-const refusalOf = (error: unknown): HttpError => {
-  if (error instanceof HttpError) return error
-  throw error
-}
-
 export function createReviewActions(factory: Factory): ReviewActions {
-  const { records, store } = factory
+  const { platform, records, store } = factory
   const steps = createReviewSteps(factory)
   const deliveries = createDeliverySteps(factory)
 
@@ -60,11 +54,16 @@ export function createReviewActions(factory: Factory): ReviewActions {
     async deliver(actor, given, input) {
       const id = idFrom(given)
       const { requestId } = deliveryInput.parse(input)
-      const ready = await deliveries.prepare(actor.workspace, id).catch(refusalOf)
-      return store.once(actor, `delivery:${id}:${records.replayKey(actor, requestId)}`, async tx => {
-        if (ready instanceof HttpError) throw ready
-        return deliveries.deliver(tx, actor, ready)
+      const ready = await deliveries.prepareToDeliver(actor.workspace, id).catch(async (error: unknown) => {
+        if (actor.agent) {
+          await platform.db.tx(async tx => {
+            await actor.still(tx)
+            await store.letIn(tx, actor)
+          })
+        }
+        throw error
       })
+      return store.once(actor, `delivery:${id}:${records.replayKey(actor, requestId)}`, tx => deliveries.deliver(tx, actor, ready))
     },
     async checkPullRequest(actor, given, input) {
       const id = idFrom(given)
