@@ -14,7 +14,7 @@ export type Tx = Queryable & { afterCommit(fn: () => void): void }
 export type Limits = { work?: string; queryMs?: number; lockMs?: number; endsAt?: number }
 
 const AGAIN_MS = 30_000
-const around = new AsyncLocalStorage<{ beforeCommit?: (tx: Tx) => Promise<void>; endsAt?: number }>()
+const around = new AsyncLocalStorage<{ beforeCommit?: (tx: Tx) => Promise<void>; endsAt?: number; enter?: (() => Promise<() => void>) | undefined }>()
 const LOCKS_AGAIN_MS = 200
 
 export async function retryLocks<T>(attempts: number, work: () => Promise<T>, exhausted: () => Error): Promise<T> {
@@ -45,7 +45,7 @@ export type Db = Queryable & {
   readonly connections: number
   tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
   during<T>(beforeCommit: (tx: Tx) => Promise<void>, work: () => Promise<T>): Promise<T>
-  endingAt<T>(endsAt: number, work: () => Promise<T>): Promise<T>
+  endingAt<T>(endsAt: number, work: () => Promise<T>, enter?: () => Promise<() => void>): Promise<T>
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
   ping(): Promise<boolean>
   close(): Promise<void>
@@ -245,27 +245,37 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
     query: (sql, params) => (around.getStore()?.endsAt === undefined ? ordinaryQuery(sql, params) : handle.tx(tx => tx.query(sql, params))),
     listen: (channel, onNotify) => around.exit(() => listen(channel, onNotify)),
     during: (beforeCommit, work) => around.run({ ...around.getStore(), beforeCommit }, work),
-    endingAt: (endsAt, work) => around.run({ ...around.getStore(), endsAt }, work),
+    endingAt: (endsAt, work, enter) => around.run({ ...around.getStore(), endsAt, enter }, work),
     async tx(fn, limits = {}) {
-      const { beforeCommit, endsAt: workEndsAt = Infinity } = around.getStore() ?? {}
+      const { enter, ...entered } = around.getStore() ?? {}
+      if (enter) {
+        const leave = await enter()
+        return around.run(entered, () => handle.tx(fn, limits)).finally(leave)
+      }
+      const { beforeCommit, endsAt: workEndsAt = Infinity } = entered
       const endsAt = Math.min(limits.endsAt ?? Infinity, workEndsAt)
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
       let ended: DatabaseTimeout | undefined
+      const end = () => (ended ??= new DatabaseTimeout('query', limits.work ?? usual, limits.queryMs ?? queryMs))
       const notEnded = () => {
-        if (performance.now() < workEndsAt) return
-        ended ??= new DatabaseTimeout('query', limits.work ?? usual, limits.queryMs ?? queryMs)
-        throw ended
+        if (ended || performance.now() >= workEndsAt) throw end()
       }
       notEnded()
       const client = await acquire(limits)
       const hooks: Array<() => void> = []
       let unusable: Error | undefined
       let failed: unknown
+      let timer: NodeJS.Timeout | undefined
+      const untilEnd = <R>(work: Promise<R>): Promise<R> =>
+        workEndsAt === Infinity ? work : Promise.race([work, new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(end()), workEndsAt - performance.now())
+        })])
       const ask = async <R extends Row>(sql: string, params?: readonly unknown[]): Promise<QueryResult<R>> => {
         notEnded()
         const ms = leftMs()
         try {
           if (endsAt < Infinity) await client.query({ text: `set local statement_timeout = ${ms}`, query_timeout: ms + silentMs } as Asked)
+          notEnded()
           return await timed(sql, () => run(client.query<R>({ text: sql, values: params && [...params], query_timeout: ms + silentMs } as Asked)))
         } catch (error) {
           if (isSilent(error)) unusable = error as Error
@@ -284,8 +294,10 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       try {
         await client.query(['begin', ...own.map(limit => `set local ${limit}`)].join('; '))
         const tx: Tx = { query, afterCommit: hook => void hooks.push(hook) }
-        const result = await fn(tx)
-        await beforeCommit?.(tx)
+        const result = await untilEnd(fn(tx).then(async made => {
+          await beforeCommit?.(tx)
+          return made
+        }))
         const gone = lostClients.get(client)
         if (gone) throw gone
         if (ended) throw ended
@@ -311,6 +323,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         }
         throw told(error, limits)
       } finally {
+        clearTimeout(timer)
         unusable = lostClients.get(client) ?? unusable
         if (unusable) log.warn('db.client_lost', { error: unusable.message })
         client.release(unusable)
