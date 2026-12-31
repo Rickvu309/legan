@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { testSignIn } from './modules/identity/index.ts'
 import type { RunSpec } from './modules/machines/index.ts'
+import { wantsToAsk } from './modules/subagents/testing/wishes.ts'
 import type { RunId } from './platform/index.ts'
 import { eachForItsOwn, holdsNone, listening, secretsOf, twoAccounts, way, type Ask, type At, type Person } from './testing/addresses.ts'
 import { standInComputer } from './testing/standInComputer.ts'
@@ -88,6 +89,8 @@ async function sample(who: Person, words: typeof MARKED) {
   const { run: partRun } = part.subagent
   await computer.report(await computer.next(({ id }) => id === partRun), { type: 'started' }, { type: 'done', text: words.chat, files: [] })
   startsParts(false)
+  ids['wish'] = `wish_${name}`
+  await wantsToAsk(platform, { id: at('wish'), person: who.accountId, main: `${name}-open`, asked: at('session'), run: open.id as RunId, message: words.chat })
   Object.assign(ids, { part: part.subagent.session, main: `${name}-open`, run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
 
   platform.clock.advance(61_000)
@@ -146,6 +149,10 @@ const WAYS = [
   way('GET /api/subagents/chats/:id', at => ({ path: `/subagents/chats/${at('part')}` })),
   way('POST /api/subagents/chats/:id/stop', at => ({ path: `/subagents/chats/${at('part')}/stop`, body: {} })),
   way('POST /api/subagents/chats/:id/stop-all', at => ({ path: `/subagents/chats/${at('main')}/stop-all`, body: {} })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/yes', at => ({ path: `/subagents/chats/${at('main')}/wishes/${at('wish')}/yes` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/yes', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/yes` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/no', at => ({ path: `/subagents/chats/${at('main')}/wishes/${at('wish')}/no` })),
+  way('POST /api/subagents/chats/:id/wishes/:wish/no', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/no` })),
   way('POST /api/runs/:id/stop', at => ({ path: `/runs/${at('open')}/stop`, body: {} })),
   way('POST /api/documents/:id/ask', (at, own) => asking(own, { sessionId: at('second') })),
   way('POST /api/runs', at => run({ files: [{ fileId: at('file') }] })),
