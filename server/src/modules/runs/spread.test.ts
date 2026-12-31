@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
+import { setPollHold } from '../machines/index.ts'
+import { UNTAKEN_MS } from './line.ts'
 import { LEASE_MS } from './store.ts'
 import { account, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 
@@ -235,7 +237,7 @@ test('the reason stays true when a start that never arrived is taken again', asy
   }
 })
 
-test('a sub-agent leaves the free place that an earlier build on two computers waits for, and goes on after it', async () => {
+async function buildThatWaits() {
   const s = await world({ Desk: 1, Lab: 1 }, 'Desk', { Lab: [account('claude', MARK)] })
   const [desk, lab] = [s.at['Desk']!, s.at['Lab']!]
   const beat = (at: Paired, running: string[] = []) => s.poll(at, undefined, running, undefined, at === desk ? { proxy: { address: '100.64.0.9:47810', name: null } } : {})
@@ -247,17 +249,95 @@ test('a sub-agent leaves the free place that an earlier build on two computers w
   const work = { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: owner, proxy: null } as WorkSpec
   const build = await s.start({ sessionId: 'wo-1', prompt: 'Build it.', pick: { source, machine: lab.machineId }, machineId: lab.machineId, work })
   assert.equal(build.queuedReason, 'Waiting for “Desk”. This is next.')
+  return { ...s, desk, lab, beat, runsOf, busy, busyRun: busyRun!, build }
+}
+
+test('a sub-agent leaves the free place that an earlier build on two computers waits for, and goes on after it', async () => {
+  const s = await buildThatWaits()
+  const { desk, lab, beat, runsOf, busy, busyRun, build } = s
   const [first, second] = await s.subs(2)
   const kept = 'A free place is kept for a job that needs two computers.'
   assert.deepEqual(await s.where([first!, second!]), [`${AHEAD} ${kept}`, `Waiting for a free place on one of your computers. 2 jobs are ahead. ${kept}`])
   assert.deepEqual((await s.runs.choices(s.person.accountId, s.person.accountId, false)).map(({ name, load }) => [name, load.kept]).toSorted(), [['Desk', undefined], ['Lab', 1]])
   assert.deepEqual(runsOf(await beat(lab)), [])
-  await s.finish(desk, busy, busyRun!.leaseToken)
+  await s.finish(desk, busy, busyRun.leaseToken)
   assert.deepEqual(runsOf(await beat(desk)), [])
   const [building] = runsOf(await beat(lab))
   assert.equal(building?.id, build.id)
   await s.settled()
   assert.deepEqual(await s.where([first!, second!]), [NEXT, AHEAD])
   await s.finish(lab, build.id, building!.leaseToken, { type: 'failed', error: 'No.' })
-  assert.deepEqual([runsOf(await beat(lab)).map(({ id }) => id), runsOf(await beat(desk)).map(({ id }) => id)], [[second], [first]])
+  assert.deepEqual([runsOf(await beat(lab)).map(({ id }) => id), runsOf(await beat(desk)).map(({ id }) => id)], [[first], [second]])
+})
+
+test('a run that its computer has not taken after 5 seconds goes to the free one that asks, and not before', async () => {
+  const s = await world({ Desk: 1, Lab: 1 }, 'Desk')
+  const id = await s.sub()
+  s.platform.clock.advance(UNTAKEN_MS - 1)
+  assert.deepEqual(await s.ask('Lab'), [])
+  s.platform.clock.advance(1)
+  assert.deepEqual(await s.ask('Lab'), [id])
+  assert.equal((await s.run(id)).choice?.computer, 'same_source')
+  assert.deepEqual(await s.ask('Desk'), [])
+})
+
+test('the open request of the free computer looks again when the 5 seconds are over', async t => {
+  const s = await world({ Desk: 1, Lab: 1 }, 'Desk')
+  t.after(() => setPollHold(s.platform, 0))
+  const id = await s.sub()
+  s.platform.clock.advance(UNTAKEN_MS - 200)
+  setPollHold(s.platform, 10_000)
+  const began = performance.now()
+  const asked = s.ask('Lab')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  s.platform.clock.advance(200)
+  assert.deepEqual(await asked, [id])
+  assert.ok(performance.now() - began < 5000, 'it did not wait for the end of its request')
+})
+
+test('after 5 seconds no computer takes more than its places, and each run goes out once', async () => {
+  const s = await world({ Desk: 2, Lab: 2 }, 'Desk')
+  const ids = await s.subs(5)
+  s.platform.clock.advance(UNTAKEN_MS)
+  assert.deepEqual(await s.ask('Lab'), ids.slice(0, 2))
+  assert.deepEqual(await s.ask('Desk'), ids.slice(2, 4))
+  assert.deepEqual(await s.where(ids.slice(4)), [NEXT])
+})
+
+test('when the first computer is back in the moment the 5 seconds end, only one of the two gets the run', async t => {
+  const s = await world({ Desk: 1, Lab: 1 }, 'Desk')
+  const other = await s.beside()
+  t.after(() => other.platform.close())
+  other.platform.clock.now = s.platform.clock.now
+  for (let round = 0; round < 12; round++) {
+    const id = await s.sub()
+    s.platform.clock.advance(UNTAKEN_MS)
+    const given = await Promise.all([s.poll(s.at['Desk']!), other.poll(s.at['Lab']!)])
+    const taken = given.map(commands => commands.flatMap(command => (command.type === 'run' ? [command.run] : [])))
+    assert.deepEqual(taken.flat().map(run => run.id), [id])
+    await s.finish(s.at[taken[0]!.length ? 'Desk' : 'Lab']!, id, taken.flat()[0]!.leaseToken)
+  }
+})
+
+test('after 5 seconds a sub-agent still leaves the place that an earlier build on two computers waits for', async () => {
+  const s = await buildThatWaits()
+  const [first] = await s.subs(1)
+  s.platform.clock.advance(UNTAKEN_MS)
+  assert.deepEqual(s.runsOf(await s.beat(s.lab)), [])
+  await s.finish(s.desk, s.busy, s.busyRun.leaseToken)
+  assert.deepEqual(s.runsOf(await s.beat(s.desk)), [])
+  assert.deepEqual(s.runsOf(await s.beat(s.lab)).map(({ id }) => id), [s.build.id])
+  assert.equal((await s.run(first!)).state, 'queued')
+})
+
+test('after 5 seconds a named computer, a conversation and a chat of the person keep their computer', async () => {
+  const s = await world({ Desk: 1, Lab: 4 }, 'Desk')
+  const before = await s.sub({ sessionId: 'sub-one' })
+  await s.ask('Desk')
+  await s.ends('Desk', before)
+  await s.sub({ sessionId: 'sub-one', pick: null })
+  await s.sub({ spread: false })
+  await s.sub({ pick: { ...PICK, machine: s.at['Desk']!.machineId } })
+  s.platform.clock.advance(UNTAKEN_MS)
+  assert.deepEqual(await s.ask('Lab'), [])
 })

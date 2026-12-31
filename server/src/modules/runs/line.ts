@@ -2,6 +2,10 @@ export type Job = { id: string; machine: string | null; lender: string | null; c
 
 export type AnyOf = { first: string | null; all: readonly string[] }
 
+export const UNTAKEN_MS = 5000
+
+export const firstFor = ({ first, all }: AnyOf, machine: string, waitedMs: number): AnyOf => ({ first: waitedMs >= UNTAKEN_MS && all.includes(machine) ? machine : first, all })
+
 export type InLine = { machine: string | null; ahead: number; any?: true; kept?: true }
 
 export function placesTaken(started: readonly Job[]): Map<string, number> {
