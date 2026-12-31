@@ -5,12 +5,17 @@ export type Former = { id: string; name: string }
 
 const at = (machine: string): string => `/machines/${encodeURIComponent(machine)}/hub`
 
+export function nothingThere(error: unknown): null {
+  if ((error as Partial<ApiError>).status === 404) return null
+  throw error
+}
+
 export const hubCalls = {
   countsAfterMs: 6 * 60_000,
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,
-  asking: async (machine: string): Promise<HubRequests | null> => remote() ? api().request<HubRequests>('GET', `${at(machine)}/requests`) : null,
+  asking: async (machine: string): Promise<HubRequests | null> => remote() ? api().request<HubRequests>('GET', `${at(machine)}/requests`).catch(nothingThere) : null,
   ask: async (machine: string, action: HubAction): Promise<HubRequest> => (await api().request<{ request: HubRequest }>('POST', `${at(machine)}/requests`, { json: { action } })).request,
-  accounts: async (hub: string): Promise<HubHolds | null> => remote() ? api().request<HubHolds>('GET', `${at(hub)}/accounts`) : null,
+  accounts: async (hub: string): Promise<HubHolds | null> => remote() ? api().request<HubHolds>('GET', `${at(hub)}/accounts`).catch(nothingThere) : null,
   use: async (machine: string, hub: string): Promise<string> => (await api().request<{ join: { id: string } }>('PUT', at(machine), { json: { hub } })).join.id,
   usage: async (hub: string, from: string): Promise<HubUsageWeek | null> => remote() ? api().request<HubUsageWeek>('GET', `${at(hub)}/usage?from=${from}`) : null,
   used: async (machine: string, from: string): Promise<HubUsedWeek | null> => remote() ? api().request<HubUsedWeek>('GET', `${at(machine)}/used?from=${from}`) : null,
