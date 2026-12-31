@@ -1,7 +1,7 @@
 import { HttpError } from '../../platform/index.ts'
 
 const REFUSED = {
-  unknown_app: [400, 'Legan doesn’t know this app. Go back to the app and connect again.'],
+  unknown_app: [400, 'Legan doesn’t know this app. Remove Legan in the app, then add it again.'],
   unknown_address: [400, 'This app asked to go back to an address it didn’t register, so Legan won’t send you there.'],
   busy: [503, 'Legan is checking too many apps right now. Try again in a minute.'],
   too_many_asks: [429, 'Too many requests to connect. Try again later.'],
