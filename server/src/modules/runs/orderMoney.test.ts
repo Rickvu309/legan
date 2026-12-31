@@ -49,6 +49,6 @@ test('of the jobs from before, only one that a person sent to a key that they pi
 test('every statement that writes a new job writes whether the person picked its account', () => {
   const inserts = readdirSync(new URL('.', import.meta.url)).filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts'))
     .flatMap(file => readFileSync(new URL(file, import.meta.url), 'utf8').match(/insert into runs_runs \([^)]*\)/g) ?? [])
-  assert.equal(inserts.length, 3)
+  assert.equal(inserts.length, 4)
   for (const insert of inserts) assert.match(insert, /\bpicked_account\b/)
 })
