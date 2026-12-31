@@ -45,6 +45,7 @@ export type FactoryStore = {
   read<C extends ReadCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
   require<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C>>
   patch<C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: Partial<DataOf<C>>, also?: readonly Put[]): Promise<Draft<C>>
+  edit<C extends DraftCollection>(tx: Tx, person: Reader, collection: C, id: string, data: Partial<DataOf<C>>): Promise<Draft<C>>
   remove(tx: Tx, accountId: AccountId, collection: DraftCollection, id: string): Promise<void>
   put<C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>): Promise<void>
 }
@@ -72,10 +73,17 @@ const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draf
 const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T; touched: Touched[] | null } | null> =>
   (await q.query<{ response: T; touched: Touched[] | null }>('select response, touched from factory_requests where account_id = $1 and key = $2', [accountId, key])).rows[0] ?? null
 
-const touching = new WeakMap<Tx, Map<string, Touched>>()
+type Step = { agent: NonNullable<Actor['agent']>; touched: Map<string, Touched> }
+
+const steps = new WeakMap<Tx, Step>()
+
+const agentIn = (tx: Tx) => {
+  const agent = steps.get(tx)?.agent
+  return agent && { agent }
+}
 
 function touch(tx: Tx, { collection, id, rev, deleted }: WorkspaceRecord) {
-  const touched = touching.get(tx)
+  const touched = steps.get(tx)?.touched
   const kind = NAMES.get(collection)
   if (!touched || !kind) return
   const earlier = touched.get(id)
@@ -106,7 +114,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
 
   const write = async <C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, op: 'put' | 'patch', data: DataOf<C> | Partial<DataOf<C>>, first: readonly Put[] = []) => {
     const changes = [...first.map(put => ({ ...put, op: 'put' as const })), { collection, id, op, data: data as Record<string, unknown> }]
-    const results = await records.mutate<string>(accountId, ORIGIN, changes.map(change => ({ mutationId: `factory:${newId('req', clock.now().getTime())}`, ...change })), { tx })
+    const results = await records.mutate<string>(accountId, ORIGIN, changes.map(change => ({ mutationId: `factory:${newId('req', clock.now().getTime())}`, ...change })), { tx, ...agentIn(tx) })
     const now = changes.map((change, i) => written(change.collection, results[i]))
     for (const record of now) touch(tx, record)
     return now.at(-1) as WorkspaceRecord<C>
@@ -137,13 +145,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         let answer = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (!answer) {
           if (!whileOff) await requireOn(off, tx, accountId)
-          const seen = actor.agent && new Map<string, Touched>()
-          if (seen) touching.set(tx, seen)
+          const step = actor.agent && { agent: actor.agent, touched: new Map<string, Touched>() }
+          if (step) steps.set(tx, step)
           const response = whole(await make(tx).catch(async (error: unknown) => {
             if (error instanceof HttpError) await look(tx)
             throw error
           }))
-          answer = { response, touched: seen ? [...seen.values()] : null }
+          answer = { response, touched: step ? [...step.touched.values()] : null }
           await tx.query('insert into factory_requests (account_id, key, response, created_at, touched) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response), clock.now(), answer.touched && JSON.stringify(answer.touched)])
         }
         await look(tx)
@@ -193,6 +201,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       const draft = live(record)
       if (!draft) throw notFound()
       return { ...draft, data: withoutEmpty(draft.data) }
+    },
+
+    async edit(tx, { workspace, person }, collection, id, data) {
+      const [result] = await records.mutate<string>({ workspace, person }, 'browser', [{ mutationId: `factory:${newId('req', clock.now().getTime())}`, collection, id, op: 'patch', data: data as Record<string, unknown> }], { tx, ...agentIn(tx) })
+      const record = written(collection, result)
+      touch(tx, record)
+      const draft = live(record as WorkspaceRecord<typeof collection>)
+      if (!draft) throw notFound()
+      return draft
     },
 
     async remove(tx, accountId, collection, id) {

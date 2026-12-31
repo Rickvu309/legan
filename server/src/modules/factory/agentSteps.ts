@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { AgentStep, TextAuthor } from '../../../../shared/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Policy, WorkspaceHandle } from '../workspace/index.ts'
 import type { Actor } from './actor.ts'
+import { isReplaced } from './diff.ts'
 import type { SpecText } from './suggestions.ts'
 
 type Data = Readonly<Record<string, unknown>>
@@ -22,3 +23,6 @@ export function editedSince(before: Data | null, next: Data): { textBy?: TextAut
   if (!textBy || textBy.edited || !before || isDeepStrictEqual(versionTextOf(before), versionTextOf(next))) return {}
   return { textBy: { ...textBy, edited: true } }
 }
+
+export const authorshipOf: NonNullable<Policy['derived']> = (next, before, { person, agent }) =>
+  agent && isReplaced(versionTextOf(before ?? {}).body, versionTextOf(next).body) ? { textBy: { by: person, agent } } : editedSince(before, next)
