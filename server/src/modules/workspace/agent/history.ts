@@ -18,11 +18,11 @@ export const entryPut = ({ records, platform: { clock } }: AgentParts, reader: R
 
 export const historyWrites = (parts: AgentParts): HistoryWrites => ({
   async comment(tx, reader, agent, { key, id, issue, text }) {
-    const put = entryPut(parts, reader, { key, id }, { issue, kind: 'comment', text: text.trim(), replies: [], attach: [] })
+    const put = entryPut(parts, reader, { key, id }, { issue, kind: 'comment', text, replies: [], attach: [] })
     const records = parts.records()
     const [added] = await records.mutate(reader, 'browser', [put], { tx, agent })
     const about = added?.status === 'applied' ? (await records.get(reader.workspace, ISSUES_COLLECTION, issue, { tx }))?.data : null
-    const isMarked = !about || (records.isOutside(about) && !about.web)
+    const isMarked = !about || (records.isOutside(about) && about.title === '')
     return { added, marked: isMarked ? null : await records.markOutside(reader.workspace, 'server:workspace', { mutationId: `workspace:outside:${key}`, id: issue }, { tx }) }
   },
 })

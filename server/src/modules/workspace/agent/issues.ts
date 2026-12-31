@@ -64,7 +64,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
     const isOpen = teams.some(({ id }) => id === teamOfWanted)
     const preferred = [team, project && isOpen && teamOfWanted, above?.team, isOpen && teamOfWanted].filter(Boolean)
     const [place] = within
-      ? preferred.flatMap(wished => teams.filter(({ id }) => id === wished))
+      ? [teams.find(({ id }) => id === preferred[0]) ?? teams[0]]
       : [teams.find(({ id }) => id === preferred[0]) ?? teams.find(({ data }) => data?.joined) ?? teams[0]]
     return place ? { team: place.id, project: isOpen && (!team || teamOfWanted === place.id) ? wanted : null } : null
   }
