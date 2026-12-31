@@ -1,9 +1,12 @@
 import { writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { readCalls } from '../core/call-log.mjs'
 import { logCall } from './state.mjs'
+import { rememberedIn, talk, talkStep } from './talk.mjs'
 import { doPart, partStep } from './team.mjs'
+import { toolsAt } from './tools.mjs'
 import { logTo } from './work.mjs'
 
 const home = process.env.STAND_IN_HOME
@@ -37,14 +40,38 @@ function sandbox(command) {
   writeFileSync(target, 'legan')
 }
 
+const timedId = () => {
+  const now = Date.now().toString(16).padStart(12, '0')
+  return `${now.slice(0, 8)}-${now.slice(8)}-7000-8000-${randomBytes(6).toString('hex')}`
+}
+
+const SERVER = 'legan_work'
+
+async function openTools() {
+  const start = `mcp_servers.${SERVER}.`
+  const set = Object.fromEntries(args.filter(arg => arg.startsWith(start)).map(arg => [arg.slice(start.length, arg.indexOf('=')), JSON.parse(arg.slice(arg.indexOf('=') + 1))]))
+  const tools = toolsAt({ url: set.url, headers: { authorization: `Bearer ${process.env[set.bearer_token_env_var]}` }, allowed: set.enabled_tools })
+  await tools.open()
+  let used = 0
+  return async (name, input) => {
+    const item = { id: `tool_${++used}`, type: 'mcp_tool_call', server: SERVER, tool: name, arguments: input }
+    out({ type: 'item.started', item: { ...item, status: 'in_progress' } })
+    const text = await tools.call(name, input)
+    out({ type: 'item.completed', item: { ...item, result: { content: [{ type: 'text', text }] }, status: 'completed' } })
+    return text
+  }
+}
+
 async function work() {
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
   const prompt = Buffer.concat(chunks).toString('utf8')
   const step = partStep(prompt)
   const log = logTo(calls)
-  const session = randomUUID()
-  log({ chat: 'part', part: step?.name, session, marker: 'chat', agent: 'codex', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
+  const talks = talkStep(prompt)
+  const resume = ['fork', 'resume'].includes(args[1]) ? args.at(-2) : null
+  const session = args[1] === 'fork' ? timedId() : resume ?? randomUUID()
+  log({ chat: talks ?? 'part', part: step?.name, session, resume, marker: 'chat', agent: 'codex', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
   process.on('SIGTERM', () => process.exit(143))
   out({ type: 'thread.started', thread_id: session })
   out({ type: 'turn.started' })
@@ -53,8 +80,14 @@ async function work() {
     log({ ended: true, code })
     process.exitCode = code
   }
-  if (!step) return end(1, { type: 'turn.failed', error: { message: 'The stand-in Codex answers only the parts of a team.' } })
-  end(0, { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: await doPart(step) } }, { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
+  const fails = message => end(1, { type: 'turn.failed', error: { message } })
+  if (!step && !talks) return fails('The stand-in Codex answers only the parts of a team and chats that ask each other.')
+  try {
+    const text = talks ? await talk(talks, { prompt, use: talks === 'asks' ? await openTools() : null, remembered: rememberedIn(readCalls(calls), resume) }) : await doPart(step)
+    end(0, { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text } }, { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
+  } catch (error) {
+    fails(`The stand-in could not finish: ${error.message}`)
+  }
 }
 
 if (args[0] !== 'exec') logCall(home, 'codex', args)
