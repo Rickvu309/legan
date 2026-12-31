@@ -10,6 +10,7 @@ import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
 
+const LIMITED = { ...UNIX, timeout: 120_000 }
 const REFS = 'refs/legan-unfinished'
 const HALF = "fs.writeFileSync('half.js', 'half\\n')"
 const STARTED = "fs.writeFileSync('../started', '')"
@@ -39,7 +40,7 @@ const ENDS = {
   'the agent asks': [`${HALF}; done('LEGAN_QUESTION: Which one?')`, 'question'],
   'the build is stopped': [WAITS, 'stopped'],
 }
-for (const [how, [work, type]] of Object.entries(ENDS)) test(`the code is kept when ${how}, as one commit that no branch shows`, UNIX, async t => {
+for (const [how, [work, type]] of Object.entries(ENDS)) test(`the code is kept when ${how}, as one commit that no branch shows`, LIMITED, async t => {
   const b = await bench(t)
   const task = type === 'stopped' ? await b.stopped(work) : b.order(work)
   assert.equal((await b.last(task, SLOW_BUILD)).type, type)
@@ -49,7 +50,7 @@ for (const [how, [work, type]] of Object.entries(ENDS)) test(`the code is kept w
   await eventually(() => !b.notes().length, 'the note to go')
 })
 
-test('a build that finishes keeps no unfinished code, and one that changed nothing says so', UNIX, async t => {
+test('a build that finishes keeps no unfinished code, and one that changed nothing says so', LIMITED, async t => {
   const b = await bench(t)
   assert.equal((await b.last(b.order(FIX), SLOW_BUILD)).type, 'done')
   assert.deepEqual([b.backend.unfinished.asked, b.refs(), b.notes()], [[], [], []])
@@ -59,14 +60,14 @@ test('a build that finishes keeps no unfinished code, and one that changed nothi
   assert.deepEqual(b.refs(), [])
 })
 
-test('ignored files and files that can hold a secret are left out, and only the second kind is counted', UNIX, async t => {
+test('ignored files and files that can hold a secret are left out, and only the second kind is counted', LIMITED, async t => {
   const b = await bench(t)
   const task = b.order(`fs.mkdirSync('deps'); fs.writeFileSync('deps/a.js', 'x'); fs.writeFileSync('.env', 'A=1'); ${HALF}; process.exit(1)`)
   const { commit: head, left } = await b.said(task)
   assert.deepEqual([b.inside(head), left], [['half.js'], 1])
 })
 
-test('a saved key and another repository each have their reason, and nothing is kept', UNIX, async t => {
+test('a saved key and another repository each have their reason, and nothing is kept', LIMITED, async t => {
   const b = await bench(t)
   const ways = {
     patch_refused: "fs.mkdirSync('inner'); process.chdir('inner'); git('init', '-q'); fs.writeFileSync('a', 'x'); git('add', 'a'); git('-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit', '-qm', 'x'); process.exit(1)",
@@ -80,7 +81,7 @@ test('a saved key and another repository each have their reason, and nothing is 
   }
 })
 
-test('the person sees the stop at once, also when Legan doesn’t answer about the code', UNIX, async t => {
+test('the person sees the stop at once, also when Legan doesn’t answer about the code', LIMITED, async t => {
   const b = await bench(t)
   b.backend.unfinished.lose = () => true
   const task = b.order(WAITS)
@@ -95,7 +96,7 @@ test('the person sees the stop at once, also when Legan doesn’t answer about t
   assert.deepEqual(b.refs(), [head])
 })
 
-test('a lost answer is asked for again with the same commit', UNIX, async t => {
+test('a lost answer is asked for again with the same commit', LIMITED, async t => {
   const b = await bench(t)
   let lost = 0
   b.backend.unfinished.lose = told => told.commit && ++lost < 3
@@ -107,7 +108,7 @@ test('a lost answer is asked for again with the same commit', UNIX, async t => {
   assert.deepEqual([[...new Set(commits)], b.refs()], [[commits[0]], [commits[0]]])
 })
 
-test('nothing is saved when the person has no right any more', UNIX, async t => {
+test('nothing is saved when the person has no right any more', LIMITED, async t => {
   const b = await bench(t)
   b.backend.unfinished.refuse = 'factory_off'
   const task = await b.stopped()
@@ -115,7 +116,7 @@ test('nothing is saved when the person has no right any more', UNIX, async t => 
   assert.deepEqual([b.told(task), b.refs()], [undefined, []])
 })
 
-test('a runner that ended in the middle saves what is in the folder when it is back', UNIX, async t => {
+test('a runner that ended in the middle saves what is in the folder when it is back', LIMITED, async t => {
   const b = await bench(t)
   const task = b.order(WAITS)
   await b.begun()
@@ -146,14 +147,17 @@ const api = { unfinished: async (id, told) => told.commit && at === 'told' ? die
 const contextOf = async () => ({ repo, contain, secrets: [], identity: await identity(repo) })
 await createLeftovers({ home, api, openPlace, signal: new AbortController().signal }).sweep({ active: () => false, contextOf })
 `
-for (const [when, at] of Object.entries(DIES)) test(`a save that is killed ${when} is finished later as the same commit, and leaves nothing half-written`, UNIX, async t => {
+for (const [when, at] of Object.entries(DIES)) test(`a save that is killed ${when} is finished later as the same commit, and leaves nothing half-written`, LIMITED, async t => {
   const b = await bench(t)
   const task = b.order(WAITS)
   await b.begun()
   await b.runner.close()
-  const child = spawn(process.execPath, ['--input-type=module', '-e', DYING.replaceAll('HERE', JSON.stringify(new URL('..', import.meta.url).href.replace(/\/$/, ''))), at, b.home.home], { stdio: ['ignore', 'ignore', 'inherit'] })
-  const [, signal] = await once(child, 'exit')
-  assert.equal(signal, 'SIGKILL')
+  const child = spawn(process.execPath, ['--input-type=module', '-e', DYING.replaceAll('HERE', JSON.stringify(new URL('..', import.meta.url).href.replace(/\/$/, ''))), at, b.home.home], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 60_000 })
+  let said = ''
+  child.stderr.on('data', data => { said += data })
+  const [code, signal] = await once(child, 'exit')
+  child.stderr.destroy()
+  assert.deepEqual([code, signal], [null, 'SIGKILL'], said)
   const [note] = b.notes().map(name => JSON.parse(readFileSync(join(b.home.home, 'runner-left', name), 'utf8')))
   const parts = () => readdirSync(join(b.folder, '.git/objects/pack')).filter(name => name.startsWith('tmp_'))
   assert.deepEqual([b.refs(), parts().length > 0], at === 'rename' ? [[], true] : [[note.commit], false])
@@ -165,7 +169,7 @@ for (const [when, at] of Object.entries(DIES)) test(`a save that is killed ${whe
   run(b.folder, 'fsck', '--connectivity-only')
 })
 
-test('a build waits a short time for a folder that is still being saved, then takes one of its own', UNIX, async t => {
+test('a build waits a short time for a folder that is still being saved, then takes one of its own', LIMITED, async t => {
   const b = await builder(t)
   const claim = waitMs => claimFolder({ repository: b.key, order: 'wo1' }, { id: 'next', home: b.home, repo: { install: 'true' }, blocked: null, contained: plainly.contained, signal: new AbortController().signal, log() {}, waitMs })
   const first = await claim()
@@ -180,7 +184,7 @@ test('a build waits a short time for a folder that is still being saved, then ta
   assert.equal((await waiting).dir, first.dir)
 })
 
-test('the next build goes on from it here, and the reference goes when that build has finished', UNIX, async t => {
+test('the next build goes on from it here, and the reference goes when that build has finished', LIMITED, async t => {
   const b = await bench(t)
   const { commit: head } = await b.said(await b.stopped())
   const code = { attempt: 1, commit: head, branch: 'legan/wo-1-attempt-1', computer: 'Desk', unfinished: true, prompt: `if (!fs.existsSync('half.js')) throw 1; ${FIX}` }
@@ -193,7 +197,7 @@ test('the next build goes on from it here, and the reference goes when that buil
   assert.equal(b.backend.events(gone.id).find(({ type }) => type === 'code').how, 'summary')
 })
 
-test('old references go by their age and their number, with half-written files, and nothing else does', UNIX, async t => {
+test('old references go by their age and their number, with half-written files, and nothing else does', LIMITED, async t => {
   const b = await builder(t)
   const { folder } = repository(b.dir, 'old')
   const DAY = 24 * 60 * 60 * 1000

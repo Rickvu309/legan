@@ -13,6 +13,7 @@ export type AgentAbility =
   | 'factoryChat'
   | 'botConversation'
   | 'addresses'
+  | 'readsChats'
 
 export type AgentProtocol = 'anthropic-messages' | 'openai-responses' | 'openai-chat'
 

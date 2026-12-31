@@ -20,7 +20,7 @@ type Props = Account & {
 
 export function SignedInAs({ email, onChangeEmail, busy }: Account) {
   return <Stack gap={1} align="center" className="join-account">
-    {email && <Text as="p" tone="muted">You’re signed in as <bdi>{email}</bdi></Text>}
+    {email && <Text as="p" tone="muted">Signed in as <bdi>{email}</bdi></Text>}
     <Button kind="ghost" disabled={busy} onClick={onChangeEmail}>Use another email</Button>
   </Stack>
 }
@@ -67,11 +67,11 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
       if (!data || busy) return
       const next = data.invitations
       const same = next.find(item => item.id === selected?.id)
-      if (!next.length && onCreate) return onCreate('This invitation is no longer open.')
+      if (!next.length && onCreate) return onCreate('Invitation closed.')
       setItems(next)
       if (same) select(same)
       else if (selected || next.length === 1) {
-        choose(next.length === 1 ? next[0] : undefined, selected ? 'The previous invitation is no longer open.' : '')
+        choose(next.length === 1 ? next[0] : undefined, selected ? 'Previous invitation closed.' : '')
       }
     }
     const restored = (event: PageTransitionEvent) => { if (event.persisted) void refresh() }
@@ -108,16 +108,16 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
     setBusy(null)
     if (result.status === 'invalid') return setError(result.message)
     if (result.status === 'failed' || result.status === 'busy') {
-      setNotice(result.status === 'busy' ? 'This workspace is busy. Try again.' : 'Couldn’t answer. Try again.')
+      setNotice(result.status === 'busy' ? 'Workspace busy. Try again.' : 'Couldn’t answer. Try again.')
       return
     }
     const next = (updated?.invitations ?? items).filter(item => item.id !== selected.id)
     const replacement = updated && next.some(item => !items.some(previous => previous.id === item.id))
     let message = ''
     if (result.status === 'ended') {
-      if (replacement) message = 'The previous invitation is no longer open. Review the new invitation before joining.'
-      else if (list && !updated) message = 'This invitation is no longer open. Reload to check for new invitations.'
-      else message = 'This invitation is no longer open. Ask for a new one.'
+      if (replacement) message = 'Invitation replaced. Review the new one.'
+      else if (list && !updated) message = 'Invitation closed. Reload to check for new ones.'
+      else message = 'Invitation closed. Ask for a new one.'
     }
     if (!next.length && onCreate) return onCreate(message)
     setItems(next)
@@ -143,7 +143,7 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
     </Stack> : items.map(item => <Button key={item.id} className="join-choice" onClick={() => choose(item)}>
       <Stack as="span" gap={1}><bdi>{item.workspace}</bdi><Text tone="muted">{description(item)}</Text></Stack>
     </Button>)}
-    {onCreate && <Button kind="ghost" disabled={!!busy} onClick={() => onCreate('')}>Create your own workspace instead</Button>}
+    {onCreate && <Button kind="ghost" disabled={!!busy} onClick={() => onCreate('')}>Create a workspace</Button>}
     <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} />
   </Stack>
 }

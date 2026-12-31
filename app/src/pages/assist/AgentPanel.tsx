@@ -35,6 +35,7 @@ import { documentRun } from '../workspace/documents/index.ts'
 import { useWaiting } from '../../lib/waiting/waiting.ts'
 import { lower, standInWords, unreadyAgent } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
+import { beside, useChatMentions } from './otherChats.ts'
 import { fromLegan, isFilled, keepExtras, pickedSources, putDraft, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -585,6 +586,8 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     patchRun(chatId.current!, { messages: next })
   }, (live: string, busy: boolean) => patchRun(chatId.current!, { live, busy }))
   const input = useRef<HTMLTextAreaElement>(null)
+  const findChat = useChatMentions(session?.id)
+  const findMentions = place && factory ? beside(words => factory.find(place.project, words, getState()), findChat) : chat ? null : findChat
   const footer = useRef<HTMLDivElement>(null)
   const setQuote = (next: Quote | null) => {
     if (onOpen) setPageQuote(next)
@@ -778,7 +781,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
         onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
         placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
-        mentions={place && factory ? words => factory.find(place.project, words, getState()) : null}
+        mentions={findMentions}
         {...(session ? attach.pill : { sources, onSourcesChange: setSources })}
         model={remote || session || place ? runChoice.pill : { value: model, options: MODELS.map(m => ({ value: m, label: m.replace(/^Claude /, ''), iconNode: <ModelLogo model={m} /> })), onChange: (m: string) => { update({ agentModel: m }); if (chat) patchRun(chat.id, { model: m }) } }} />
       {(remote || session || place) && <AccountLine uses={runChoice.uses} className="ap-uses" />}

@@ -369,7 +369,7 @@ export function Person({ params }: { params: { id: string } }) {
 function InviteWarning() {
   return (
           <p className="oinvite-sees">
-            {invitationWarning} Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
+            {invitationWarning} <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Check team visibility</a>.
           </p>
   )
 }

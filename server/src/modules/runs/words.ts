@@ -27,3 +27,12 @@ export function rootOf(word: string): string {
 export const listOf = (text: string): string[] => (folded(cut(text, MOST_CHARS)).match(WORD) ?? []).map(rootOf)
 
 export const wordsOf = (text: string): string[] => [...new Set(listOf(text))]
+
+export function placesOf(text: string): { word: string; at: number }[] {
+  const roots = new Map<string, string>()
+  return Array.from(text.matchAll(WORD), ({ 0: word, index: at }) => {
+    const root = roots.get(word) ?? rootOf(folded(word))
+    roots.set(word, root)
+    return { word: root, at }
+  })
+}
