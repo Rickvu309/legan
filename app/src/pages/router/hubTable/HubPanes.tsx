@@ -268,9 +268,9 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
   const on = useTailscale(book, { computer: known, machine: id, name: known?.name ?? '', hub: table.name })
   const { Computers: Reach } = actions
   if (!computer) return null
-  const { name, state, says, why, act } = computer
+  const { name, state, says, why, act, atMac } = computer
   const blocked = !!blocksJoining(on.state, name)
-  const told = blocked || !!on.view && waitsForMac(on.state?.tailscale, known?.os)
+  const told = blocked || !!atMac && !!on.view && waitsForMac(on.state?.tailscale, known?.os)
   const title = says ? <SaysText says={says} /> : NOT_USED
   const caller = hub.callers.find(({ machine }) => machine === id)
   const joined = caller?.state === 'joined'
