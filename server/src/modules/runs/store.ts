@@ -3377,10 +3377,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null`, [accountId, runId])
   }
 
+  async function endLine(tx: Tx, row: RunRow): Promise<void> {
+    await records.mutate(row.account_id, ORIGIN, [], { tx })
+    await stopLine(tx, platform, row)
+  }
+
   async function stopAsking(tx: Tx, row: RunRow): Promise<void> {
     const now = clock.now()
     await tellStopped(tx, row)
-    await stopLine(tx, platform, row)
+    await endLine(tx, row)
     Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now })
     await show(tx, row, true)
     await notice(tx, row, 'inbox-stopped')
@@ -3391,7 +3396,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function stopRow(tx: Tx, row: RunRow): Promise<void> {
     const now = clock.now()
     if (!row.stop_requested_at) await tellStopped(tx, row)
-    if (!row.work && !row.turn) await stopLine(tx, platform, row)
+    if (!row.work && !row.turn) await endLine(tx, row)
     if (row.state === 'queued') {
       Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now, queued_reason: null, queued_cause: null })
       await dropFreshPrompt(tx, row)

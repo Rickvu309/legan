@@ -76,3 +76,11 @@ export function startSays(db: Db, code: string, text = ''): () => void {
 export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
 }
+
+export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\b/
+
+export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)
+
+export async function waitsStill(q: Queryable, message: string): Promise<void> {
+  await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
+}

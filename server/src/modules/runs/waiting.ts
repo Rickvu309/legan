@@ -25,7 +25,7 @@ export type Line = {
 }
 
 type Start = (accountId: AccountId, input: StartInput, options: { still(tx: Tx): Promise<void>; also(tx: Tx, run: RunView): Promise<void> }) => Promise<unknown>
-type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; lock(tx: Tx, accountId: AccountId, session: string): Promise<unknown>; start: Start }
+type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; lock(tx: Tx, accountId: AccountId, session: string): Promise<unknown>; holdWorkspace(tx: Tx, accountId: AccountId): Promise<unknown>; hasChat(tx: Tx, accountId: AccountId, session: string): Promise<boolean>; start: Start }
 
 export const NEXT_TOPIC = 'runs.line.next'
 
@@ -93,7 +93,7 @@ async function newest(q: Queryable, accountId: AccountId, session: string, { not
 
 const mayBegin = (before: Newest | null, after: RunId | null): boolean => (before?.id ?? null) === after && (!before || before.state === 'lost' || FREE.has(before.state))
 
-export function createLine({ platform, lock, start }: Deps): Line {
+export function createLine({ platform, lock, holdWorkspace, hasChat, start }: Deps): Line {
   const { db, clock, log } = platform
 
   const checks: MayStart[] = []
@@ -111,14 +111,27 @@ export function createLine({ platform, lock, start }: Deps): Line {
     return these.filter(id => rows[0]?.chosen.includes(id))
   }
 
-  const goesOn = async (tx: Tx, accountId: AccountId, session: string, besideLost = false): Promise<void> => {
+  async function hold(tx: Tx, accountId: AccountId, session: string): Promise<Newest | null> {
+    await lock(tx, accountId, session)
     const last = await newest(tx, accountId, session, { held: true })
+    await holdWorkspace(tx, accountId)
+    return last
+  }
+
+  async function goneOf(tx: Tx, accountId: AccountId, { session, from }: Pick<WaitingMessage, 'session' | 'from'>): Promise<string[]> {
+    const gone: string[] = []
+    for (const id of from === null ? [session] : [session, from]) if (!await hasChat(tx, accountId, id)) gone.push(id)
+    return gone
+  }
+
+  const goesOn = async (tx: Tx, accountId: AccountId, session: string, last: Newest | null, besideLost = false): Promise<void> => {
     if (!last || FREE.has(last.state) || (besideLost && last.state === 'lost')) await addNext(tx, platform, accountId, session, last?.id ?? null)
   }
 
   return {
     async put(tx, accountId, { session, person, from, writtenBy, key, countsFor, message, carries }, { besideLost = false } = {}) {
-      await lock(tx, accountId, session)
+      const last = await hold(tx, accountId, session)
+      if ((await goneOf(tx, accountId, { session, from })).length) throw new HttpError(404, 'chat_deleted', 'That chat was deleted.')
       const { rows: [added] } = await tx.query<WaitingMessage>(
         `insert into runs_waiting (id, account_id, session_id, person_id, from_session, written_by, request_key, counts_for, message, carries, sent_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (account_id, request_key) do nothing returning ${FIELDS}`,
@@ -126,7 +139,7 @@ export function createLine({ platform, lock, start }: Deps): Line {
       )
       const { rows: [known] } = added ? { rows: [added] } : await tx.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and request_key = $2`, [accountId, key])
       if (!known || known.person !== person || known.session !== session) throw new HttpError(404, 'not_found', 'Not found.')
-      if (known.state === 'waiting') await goesOn(tx, accountId, session, besideLost)
+      if (known.state === 'waiting') await goesOn(tx, accountId, session, last, besideLost)
       return { message: known, isNew: !!added }
     },
 
@@ -152,7 +165,9 @@ export function createLine({ platform, lock, start }: Deps): Line {
 
     async stop(tx, accountId, ids, reason) {
       const { rows: sessions } = await tx.query<{ session: string }>("select distinct session_id as session from runs_waiting where account_id = $1 and id = any($2) and state = 'waiting' order by session_id", [accountId, ids])
+      if (!sessions.length) return []
       for (const { session } of sessions) await lock(tx, accountId, session)
+      await holdWorkspace(tx, accountId)
       const { rows } = await tx.query<{ id: string }>("update runs_waiting set state = 'stopped', reason = $3, ended_at = $4 where account_id = $1 and id = any($2) and state = 'waiting' returning id", [accountId, ids, reason, clock.now()])
       return rows.map(({ id }) => id)
     },
@@ -162,10 +177,9 @@ export function createLine({ platform, lock, start }: Deps): Line {
       const last = await newest(db, accountId, session)
       if (!one || !mayBegin(last, after)) return
       const unlessChanged = (act: (tx: Tx) => Promise<unknown>) => db.tx(async tx => {
-        await lock(tx, accountId, session)
-        const now = await newest(tx, accountId, session, { held: true })
+        const now = await hold(tx, accountId, session)
         await act(tx)
-        if ((now?.id ?? null) === after) await goesOn(tx, accountId, session)
+        if ((now?.id ?? null) === after) await goesOn(tx, accountId, session, now)
       })
       const chosen = last?.chosen.length && one.writtenBy?.by === 'agent' ? await bothMayChange(accountId, one.writtenBy.run, last.chosen) : []
       try {
@@ -190,6 +204,8 @@ export function createLine({ platform, lock, start }: Deps): Line {
           return
         }
         await unlessChanged(async tx => {
+          const gone = await goneOf(tx, accountId, one)
+          if (gone.length) return forgetLine(tx, platform, accountId, gone)
           await tx.query("update runs_waiting set state = 'refused', reason = $3, ended_at = $4 where account_id = $1 and id = $2 and state = 'waiting'", [accountId, one.id, error.code, clock.now()])
           await tell(tx, platform, accountId, `${one.id}:refused`, [one])
         })

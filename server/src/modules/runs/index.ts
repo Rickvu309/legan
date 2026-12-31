@@ -502,7 +502,7 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    const line = createLine({ platform, lock: lockSession, start })
+    const line = createLine({ platform, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), hasChat: async (tx, accountId, id) => !!(await records.get(accountId, SESSIONS_COLLECTION, id, { tx }))?.data, start })
     platform.outbox.on<StartNext>(NEXT_TOPIC, ({ payload }) => line.begin(payload))
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still }: { still?: Still } = {}): Promise<RunView> => {

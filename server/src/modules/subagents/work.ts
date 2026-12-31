@@ -150,6 +150,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     async send(held, asked, message) {
       if (message.length > chats.messageLimit) throw no(`The message is longer than ${chats.messageLimit.toLocaleString('en-US')} characters. Shorten it.`)
       return db.tx(tx => given(tx, held, asked, message)).catch((error: unknown) => {
+        if (error instanceof HttpError && error.code === 'chat_deleted') throw no(missing(search.nameOf(asked)))
         throw error instanceof NotStarted ? no(error.answer.text) : error
       })
     },
