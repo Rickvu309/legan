@@ -180,6 +180,7 @@ jobs:
       - env:
           REMOTE_STORYBOOK: ${{ needs.storybook.result }}
           PROOF_BASE_STORYBOOK: ${{ steps.base.outputs.storybook }}
+          LEGAN_CHECK_SUDO: ${{ contains(fromJSON('["journey","journeys","drive"]'), inputs.task) && '1' || '' }}
         run: node ci/remote.mjs run
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

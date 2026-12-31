@@ -83,7 +83,7 @@ async function teamOnce({ team, runnerDir }) {
     for (const { data: { machine, agent, method, label, person = null } } of accounts) await call('POST', `/machines/${machine}/accounts`, { agent, method, label, person })
     await call('POST', '/sync/mutations', { mutations: [{ mutationId: randomBytes(8).toString('hex'), collection: 'settings', id: 'computer', op: 'put', data: { machine: main.id, subagents: { on: true } } }] })
     const id = () => `bench-${randomBytes(6).toString('hex')}`
-    await call('POST', '/runs', { requestId: id(), sessionId: id(), agent: 'claude', message: '[stand-in:team:all] Count what is left in the shop' })
+    await call('POST', '/runs', { requestId: id(), sessionId: id(), agent: 'claude', message: '[stand-in:team:open] Count what is left in the shop' })
     const times = await until(() => {
       const now = teamTimes(computers.flatMap(({ calls }) => readCalls(calls)))
       return now?.isDone && now
