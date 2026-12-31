@@ -13,7 +13,7 @@ import { TIMES } from '../proxy-wire.mjs'
 import { tailnetOf } from '../tailscale.mjs'
 import { SLOW_BUILD, builder } from './builder.mjs'
 import { SIGN_IN_NAMES, fakeAgent } from './fake-agents.mjs'
-import { repository, run as git } from './git-fixture.mjs'
+import { commit as change, repository, run as git } from './git-fixture.mjs'
 import { NO_TAILSCALE, alive, eventually } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
@@ -233,6 +233,47 @@ for (const [name, end] of Object.entries({
   b.untouched()
 })
 
+async function pair(t, times, answers = {}) {
+  const there = await bench(t, { times, legan: answers })
+  const b = await builder(t, { sweepLeftMs: 200, network: { ...tailnetOf('https://legan.example', NO_TAILSCALE), address: async () => '127.0.0.1', allowed: () => true, times } })
+  const opened = await there.open({})
+  b.backend.grants.answer = ({ step }) => step === 'open' ? opened : {}
+  const start = (work = {}) => b.order(HALF, { proxy: { machine: 'mach_x', address: '127.0.0.1:1', grant: `lgg_${'a'.repeat(43)}` }, ...work })
+  const stopped = async () => {
+    const task = start()
+    await eventually(there.works, 'the agent on the other computer')
+    b.backend.askStop(task.id)
+    await b.backend.settled(task.id, SLOW_BUILD)
+    assert.equal(b.backend.events(task.id).at(-1).type, 'stopped')
+    return task
+  }
+  const said = task => b.backend.until(() => b.backend.runs.get(task.id).unfinished, 60_000, 'what became of the files')
+  return { ...b, works: there.works, begins: start, stopped, said }
+}
+
+test('a stopped attempt that follows a pull request keeps its files on the start of that attempt, also when the pull request got new commits meanwhile', { ...POSIX, timeout: 120_000 }, async t => {
+  const b = await pair(t, quick)
+  const pull = (files, message) => {
+    git(b.folder, 'checkout', '-q', '-B', 'pull', files.from)
+    const head = change(b.folder, files.put, message)
+    git(b.folder, 'push', '-q', '-f', 'origin', 'pull')
+    git(b.bare, 'update-ref', 'refs/pull/1/head', head)
+    git(b.folder, 'checkout', '-q', 'main')
+    return head
+  }
+  const old = pull({ from: 'main', put: { 'team.txt': 'old\n' } }, 'Old head')
+  const seen = pull({ from: old, put: { 'team.txt': 'seen\n' } }, 'The head that the person saw')
+  const task = b.begins({ attempt: 2, onto: { number: 1, head: seen } })
+  await eventually(b.works, 'the agent on the other computer')
+  pull({ from: seen, put: { 'team.txt': 'newer\n' } }, 'A teammate')
+  b.backend.askStop(task.id)
+  await b.backend.settled(task.id, SLOW_BUILD)
+  const { commit, why } = await b.said(task)
+  assert.equal(why, undefined)
+  assert.deepEqual([git(b.folder, 'rev-parse', `${commit}^`), git(b.folder, 'show', `${commit}:team.txt`), git(b.folder, 'show', `${commit}:half.js`)], [b.first, 'seen', 'half'])
+  assert.deepEqual(git(b.folder, 'diff', '--name-only', seen, commit).split('\n').toSorted(), ['README.md', 'half.js'])
+})
+
 for (const [name, ends] of Object.entries({
   'when the files are back': { handMs: 30_000, answers: true },
   'when their time is over': { handMs: 1500, answers: false },
@@ -240,15 +281,8 @@ for (const [name, ends] of Object.entries({
   const asked = Promise.withResolvers()
   const may = Promise.withResolvers()
   const times = { ...quick, handMs: ends.handMs }
-  const there = await bench(t, { times, legan: { handover: async () => { asked.resolve(); await may.promise; return { ok: true } } } })
-  const b = await builder(t, { sweepLeftMs: 200, network: { ...tailnetOf('https://legan.example', NO_TAILSCALE), address: async () => '127.0.0.1', allowed: () => true, times } })
-  const opened = await there.open({})
-  b.backend.grants.answer = ({ step }) => step === 'open' ? opened : {}
-  const task = b.order(HALF, { proxy: { machine: 'mach_x', address: '127.0.0.1:1', grant: `lgg_${'a'.repeat(43)}` } })
-  await eventually(there.works, 'the agent on the other computer')
-  b.backend.askStop(task.id)
-  await b.backend.settled(task.id, SLOW_BUILD)
-  assert.equal(b.backend.events(task.id).at(-1).type, 'stopped')
+  const b = await pair(t, times, { handover: async () => { asked.resolve(); await may.promise; return { ok: true } } })
+  const task = await b.stopped()
   await asked.promise
   const update = await offerUpdate(t, b)
   assert.ok(await update.waitsFor(/\(ending\)/), 'the way back keeps its runner')

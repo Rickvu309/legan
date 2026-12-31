@@ -14,7 +14,7 @@ import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 
-const HANDS_OVER_FROM = [0, 2, 253]
+const HANDS_OVER_FROM = [0, 2, 256]
 const LOOK_EVERY_MS = 60_000
 const NO_WORD_MS = 3 * 60_000
 const LONGEST_MS = 7 * 24 * 60 * 60_000

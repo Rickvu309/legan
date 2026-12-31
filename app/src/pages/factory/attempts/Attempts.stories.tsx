@@ -725,11 +725,11 @@ export const MoveWithFilesFromThere: Story = {
 }
 
 export const MoveWithoutTheFiles: Story = {
-  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE })], computers: { runnerVersion: '0.2.252' } }),
+  ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE })], computers: { runnerVersion: '0.2.255' } }),
   play: async ({ canvasElement }) => {
     await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Move to another computer' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
-    await waitFor(() => expect(dialog.getByText(/^It works on Workstation, and its files come back to Studio Mac only when it finishes\./)).toBeVisible())
+    await waitFor(() => expect(dialog.getByText(/^It works on Workstation, and its files come back to Studio Mac only when it finishes, because Legan on one of the two computers is too old\./)).toBeVisible())
     await waitFor(async () => expect(await dialog.findByRole('button', { name: 'Move to Workstation without the files' })).not.toHaveAttribute('aria-disabled'))
   },
 }

@@ -34,7 +34,7 @@ export function MoveBuild({ order, attempt }: Build) {
   )
 }
 
-const HANDS_OVER_FROM = [0, 2, 253]
+const HANDS_OVER_FROM = [0, 2, 256]
 
 function handsOver({ runnerVersion }: Pick<Computer, 'runnerVersion'>): boolean {
   const have = /^(\d+)\.(\d+)\.(\d+)/.exec(runnerVersion ?? '')?.slice(1).map(Number) ?? []

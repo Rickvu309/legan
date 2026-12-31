@@ -97,8 +97,8 @@ const lentTo = async (s: Awaited<ReturnType<typeof bench>>, desk: string, laptop
   await s.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-1' }])
   return spec
 }
-const NEW = '0.2.253'
-const OLD = '0.2.252'
+const NEW = '0.2.256'
+const OLD = '0.2.255'
 
 test('a build whose agent works on another computer moves with its files when both computers can bring them back', async () => {
   const s = await bench()
