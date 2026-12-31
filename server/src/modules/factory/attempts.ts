@@ -172,6 +172,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
   }
 
   const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press, by } = {}) => {
+    await store.askFor(tx, by, id)
     const inputs = await orders.startAttempt(tx, accountId, id)
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
