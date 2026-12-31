@@ -187,6 +187,8 @@ function userName() {
   }
 }
 
+const refused = (reason, message, more) => Object.assign(new Error(message), { reason, ...more })
+
 const linksOf = home => ({ node: join(home.home, 'node', 'bin', 'node'), linked: join(home.home, LINKED) })
 
 export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000, endMs, killMs, endEarlier = endLeft } = {}) {
@@ -215,7 +217,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
         if (await launchctl('bootstrap', `gui/${uid}`, this.file)) return
         await sleep(tryMs)
       }
-      throw new Error('macOS didn’t accept the background service of the hub. Log out and back in, then turn on the hub again.')
+      throw refused('service_refused', 'macOS didn’t accept the background service of the hub. Log out and back in, then turn on the hub again.')
     },
   }
   const systemd = {
@@ -232,7 +234,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     },
     async start() {
       if (await systemctl('daemon-reload') && await systemctl('enable', UNIT) && await systemctl('restart', UNIT)) return
-      throw new Error(`systemd didn’t start the background service of the hub. To see why, run: systemctl --user status ${UNIT}`)
+      throw refused('service_refused', `systemd didn’t start the background service of the hub. To see why, run: systemctl --user status ${UNIT}`)
     },
   }
   const mac = platform === 'darwin'
@@ -261,11 +263,11 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     if (mac || written() === null || await owner() === 'another' || await systemctl('show-environment')) return
     const why = 'The hub runs as a service of systemd, and this terminal can’t reach it'
     const then = `Run this, then try again: export XDG_RUNTIME_DIR=/run/user/${uid}\nIf this computer has no systemd any more, delete ${manager.file} and try again.`
-    throw Object.assign(new Error(`${why}, so nothing was changed. ${then}`), { kept: `${why}. ${then}` })
+    throw refused('no_systemd', `${why}, so nothing was changed. ${then}`, { kept: `${why}. ${then}` })
   }
 
   async function canTurnOn() {
-    if (await kind() !== 'detached' && await owner() === 'another') throw new Error('Another Legan on this login already has the hub service, so nothing was changed. One login can run one hub.')
+    if (await kind() !== 'detached' && await owner() === 'another') throw refused('another_legan', 'Another Legan on this login already has the hub service, so nothing was changed. One login can run one hub.')
     await canTurnOff()
   }
 
@@ -275,7 +277,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     const stuck = await endEarlier([store.loop(), ...store.leftBehind()].filter(Boolean), endMs, killMs)
     if (stuck) {
       const why = `The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`
-      throw Object.assign(new Error(why), { kept: why })
+      throw refused('stuck', why, { kept: why })
     }
     if (ours && !keep) await manager.forget()
   }
