@@ -8,7 +8,7 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
-import { rememberCopies } from './copies.mjs'
+import { madeSince, rememberCopies } from './copies.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
@@ -74,7 +74,7 @@ const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
 const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
-const NOT_COPIED = { error: 'The agent went on in the chat itself instead of a copy, so Legan stopped it.', reason: 'not_a_copy' }
+const NOT_COPIED = { error: 'The agent didn’t answer in the copy that Legan asked for, so Legan stopped it.', reason: 'not_a_copy' }
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
@@ -871,6 +871,7 @@ export function createRunner({
     const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets, sessionId: fork ? reach.newSession : sessionId ?? reach.newSession, source: !!source, ...(before && { before }) })
     run.rest = parse.rest
     const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }), ...(found?.off && { toolsOff: found.off }) } : event
+    const isTheCopy = id => fork && !reach.newSession ? madeSince(id, since) : id === (fork ? reach.newSession : sessionId)
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
     let differs = null
@@ -956,12 +957,12 @@ export function createRunner({
         }
         else {
           if (event.type === 'started') {
-            if (fork && event.sessionId === sessionId) {
+            if (run.ask && !isTheCopy(event.sessionId)) {
               differs = NOT_COPIED
               return kill(run)
             }
             run.sessionId = event.sessionId
-            if (run.ask && run.sessionId) {
+            if (run.ask) {
               talkCopies.use(run.agent, run.sessionId)
               snapshot()
             }

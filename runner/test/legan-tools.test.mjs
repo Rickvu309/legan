@@ -104,9 +104,15 @@ for (const [id, answer] of answers) if (answer && !answer.off) {
     const before = heard.length
     const asked = await run({ ...question, resumeSessionId: CHAT })
     assert.deepEqual([asked.said.offered, asked.said.prompt, asked.began.toolsOff, about(args()), heard.length], [[], 'What was it?', undefined, [], before])
-    const { id: failing } = backend.queueRun({ agent: id, folder: 'chat-1', mode: 'work', tools: TOOLS, ...question, resumeSessionId: made })
-    await backend.settled(failing, 60000)
-    assert.equal(backend.events(failing).at(-1).reason, 'not_a_copy')
+    const refused = async spec => {
+      const { id: at } = backend.queueRun({ agent: id, folder: 'chat-1', mode: 'work', tools: TOOLS, ...question, ...spec })
+      await backend.settled(at, 60000)
+      return backend.events(at).map(({ type, reason }) => [type, reason])
+    }
+    assert.deepEqual(await refused({ prompt: '[stays]', resumeSessionId: CHAT }), [['failed', 'not_a_copy']], 'the program reports a third conversation')
+    const starts = () => readFileSync(join(dir, 'tool-users.calls'), 'utf8').split('\n').length
+    const started = starts()
+    assert.deepEqual([await refused({ ask: 'again', resumeSessionId: made }), starts()], [[['failed', 'not_a_copy']], started], 'and it counts as no copy')
     const next = await run({ resumeSessionId: made })
     assert.deepEqual([next.said.offered, next.said.prompt, about(args())], [offered, prompt, first])
   })

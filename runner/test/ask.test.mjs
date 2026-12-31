@@ -4,7 +4,7 @@ import fs, { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
-import { rememberCopies } from '../copies.mjs'
+import { madeSince, rememberCopies } from '../copies.mjs'
 import { claudeArgs, codexArgs, forks, grokArgs } from '../agents.mjs'
 import { CHECK_FILE } from '../files.mjs'
 import { COPY_FOLDER } from '../copy.mjs'
@@ -17,6 +17,7 @@ import { UNIX, withGrok } from './with-grok.mjs'
 
 const [FIRST, OTHER] = ['b5a0c2d4-0000-4000-8000-000000000001', 'b5a0c2d4-0000-4000-8000-000000000002']
 const last = list => list.at(-1)
+const copyIn = events => events.find(({ type }) => type === 'started')?.sessionId
 const after = (args, flag) => args[args.indexOf(flag) + 1]
 
 const TALKER = `const fs = require('node:fs')
@@ -28,7 +29,7 @@ const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : 
 const forked = args.includes('--fork-session')
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
-  out({ type: 'system', subtype: 'init', session_id: forked && !prompt.includes('[stays]') ? '${OTHER}' : resume ?? '${FIRST}', model: 'haiku' })
+  out({ type: 'system', subtype: 'init', session_id: prompt.includes('[third]') ? '${OTHER}' : forked && !prompt.includes('[stays]') ? args[args.indexOf('--session-id') + 1] : resume ?? '${FIRST}', model: 'haiku' })
   const hold = /\\[until (\\S+)\\]/.exec(prompt)?.[1]
   if (hold) { fs.writeFileSync(hold + '.waits', ''); while (!fs.existsSync(hold)) await new Promise(ok => setTimeout(ok, 20)) }
   if (prompt.includes('[write]')) fs.writeFileSync('made.md', '# Made')
@@ -64,10 +65,11 @@ test('a question is answered from a copy while the chat itself works, and only t
   writeFileSync(join(folder, 'half.md'), 'Half of a file')
   const events = await ask()
   const done = last(events)
-  assert.deepEqual([done.type, done.files, events.find(({ type }) => type === 'started').sessionId], ['done', [], OTHER], JSON.stringify(done))
+  assert.deepEqual([done.type, done.files], ['done', []], JSON.stringify(done))
   const { args, prompt, files } = JSON.parse(done.text)
   assert.deepEqual([prompt, files.includes('half.md')], ['What was it?', true])
-  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session'), after(args, '--tools')], [FIRST, true, 'Read,Glob,Grep,TodoWrite'])
+  assert.notEqual(copyIn(events), FIRST)
+  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session'), after(args, '--session-id'), after(args, '--tools')], [FIRST, true, copyIn(events), 'Read,Glob,Grep,TodoWrite'])
   chat.open()
   const own = last(await over(chat.run))
   assert.deepEqual([own.type, own.files.length], ['done', 2])
@@ -94,16 +96,16 @@ test('whatever comes with a question, its copy only reads, and what lies in the 
 test('a second question goes to the same copy, and a copy answers one question at a time', async t => {
   const { ask, over, queue, held } = await talking(t)
   await over(queue({ prompt: 'Hello' }))
-  await ask()
-  const second = await held('second', { prompt: 'And then?', ask: 'again', resumeSessionId: OTHER })
-  const [again, fresh] = [last(await ask({ ask: 'again', resumeSessionId: OTHER })), last(await ask())]
+  const copy = copyIn(await ask())
+  const second = await held('second', { prompt: 'And then?', ask: 'again', resumeSessionId: copy })
+  const [again, fresh] = [last(await ask({ ask: 'again', resumeSessionId: copy })), last(await ask())]
   assert.deepEqual([again.type, again.reason, fresh.type], ['failed', 'folder_busy', 'done'])
   second.open()
   const chat = await held('chat', { prompt: 'Go on', resumeSessionId: FIRST })
   assert.equal(last(await ask({ ask: 'again', resumeSessionId: FIRST })).reason, 'not_a_copy', 'a question never goes into the chat itself')
   chat.open()
   const { args } = JSON.parse(last(await over(second.run)).text)
-  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session')], [OTHER, false])
+  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session')], [copy, false])
 })
 
 test('a question goes on only in a copy that this runner made with this agent, also after a restart', async t => {
@@ -112,21 +114,31 @@ test('a question goes on only in a copy that this runner made with this agent, a
   const refused = async spec => (await ask({ ask: 'again', ...spec })).map(({ type, reason }) => [type, reason])
   const NOT_A_COPY = [['failed', 'not_a_copy']]
   assert.deepEqual([await refused({ resumeSessionId: FIRST }), await refused({ resumeSessionId: OTHER })], [NOT_A_COPY, NOT_A_COPY])
-  assert.equal(last(await ask()).type, 'done')
+  const copy = copyIn(await ask())
   await runner.close()
-  assert.deepEqual(Object.keys(home.readState().copies), [`claude/${OTHER}`])
+  assert.deepEqual(Object.keys(home.readState().copies), [`claude/${copy}`])
   start()
-  const { args } = JSON.parse(last(await ask({ ask: 'again', resumeSessionId: OTHER })).text)
-  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session')], [OTHER, false])
-  assert.deepEqual([await refused({ resumeSessionId: FIRST }), await refused({ agent: 'codex', resumeSessionId: OTHER }), await refused({ agent: 'codex', resumeSessionId: FIRST })], [NOT_A_COPY, NOT_A_COPY, NOT_A_COPY])
+  const { args } = JSON.parse(last(await ask({ ask: 'again', resumeSessionId: copy })).text)
+  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session')], [copy, false])
+  assert.deepEqual([await refused({ resumeSessionId: FIRST }), await refused({ agent: 'codex', resumeSessionId: copy }), await refused({ agent: 'codex', resumeSessionId: FIRST })], [NOT_A_COPY, NOT_A_COPY, NOT_A_COPY])
 })
 
-test('an agent that goes on in the chat instead of a copy is stopped, and the chat never counts as a copy', async t => {
+test('an agent that answers in the chat, or in any other conversation than its copy, is stopped, and that conversation never counts as a copy', async t => {
   const { ask, over, queue } = await talking(t)
   await over(queue({ prompt: 'Hello' }))
-  const events = await ask({ prompt: '[stays]' })
-  assert.deepEqual(events.map(({ type, reason }) => [type, reason]), [['failed', 'not_a_copy']])
-  assert.equal(last(await ask({ ask: 'again', resumeSessionId: FIRST })).reason, 'not_a_copy')
+  for (const [prompt, id] of [['[stays]', FIRST], ['[third]', OTHER]]) {
+    assert.deepEqual((await ask({ prompt })).map(({ type, reason }) => [type, reason]), [['failed', 'not_a_copy']], prompt)
+    assert.equal(last(await ask({ ask: 'again', resumeSessionId: id })).reason, 'not_a_copy', prompt)
+  }
+  const copy = copyIn(await ask())
+  assert.equal(last(await ask({ prompt: '[third]', ask: 'again', resumeSessionId: copy })).reason, 'not_a_copy')
+  assert.equal(last(await ask({ ask: 'again', resumeSessionId: OTHER })).reason, 'not_a_copy')
+})
+
+test('the id of a conversation that carries its time tells whether it was made since the start', () => {
+  const start = Date.UTC(2026, 11, 31)
+  const at = (ms, version = 7) => { const hex = ms.toString(16).padStart(12, '0'); return `${hex.slice(0, 8)}-${hex.slice(8)}-${version}483-9b3b-68167cd22470` }
+  assert.deepEqual([at(start), at(start + 5), at(start - 1), at(start + 5, 4), FIRST, undefined, null].map(id => madeSince(id, start)), [true, true, false, false, false, false, false])
 })
 
 test('a copy counts for 30 days after its last question', () => {
@@ -141,11 +153,11 @@ test('a copy counts for 30 days after its last question', () => {
 })
 
 test('the chat takes its next message while a question is answered from a copy of it', async t => {
-  const { ask, over, queue, held } = await talking(t)
+  const { backend, ask, over, queue, held } = await talking(t)
   await over(queue({ prompt: 'Hello' }))
   const asked = await held('asked', { prompt: 'What was it?', ask: 'fork', resumeSessionId: FIRST })
   assert.equal(last(await over(queue({ prompt: 'Go on', resumeSessionId: FIRST }))).type, 'done')
-  assert.equal(last(await ask({ ask: 'again', resumeSessionId: OTHER })).reason, 'folder_busy', 'the copy itself is at work')
+  assert.equal(last(await ask({ ask: 'again', resumeSessionId: copyIn(backend.events(asked.run.id)) })).reason, 'folder_busy', 'the copy itself is at work')
   asked.open()
   assert.equal(last(await over(asked.run)).type, 'done')
 })
@@ -209,8 +221,8 @@ test('an agent answers from a copy only in a version that was tried, and where i
 
 test('only the copy of a conversation gets the words for a copy', () => {
   const closed = { closed: true, web: false, sessionId: FIRST, model: 'one' }
-  const claude = fork => claudeArgs({ ...closed, grants: { added: [] }, fork })
-  assert.deepEqual(claude(true).filter(arg => !claude(false).includes(arg)), ['--fork-session'])
+  const claude = fork => claudeArgs({ ...closed, grants: { added: [] }, newSession: OTHER, fork })
+  assert.deepEqual(claude(true).filter(arg => !claude(false).includes(arg)), ['--fork-session', '--session-id', OTHER])
   const tools = codexTools({ allow: ['mcp__legan__find_chats'], url: 'https://legan.example/tools', key: 'made-up' }, { servers: [], system: 'linux' })
   const codex = fork => codexArgs({ ...closed, task: '/one', tools, fork })
   assert.deepEqual([codex(true).slice(0, 2), codex(false).slice(0, 2)], [['exec', 'fork'], ['exec', 'resume']])

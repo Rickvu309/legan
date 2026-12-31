@@ -42,7 +42,7 @@ function claudeTools({ chat, closed, web }) {
   return web ? TOOLS : TOOLS.filter(tool => !WEB_TOOLS.includes(tool))
 }
 
-export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, chat = false, web = true, grants = personalGrants(), source, fork = false } = {}) {
+export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, chat = false, web = true, grants = personalGrants(), source, newSession, fork = false } = {}) {
   const own = claudeTools({ chat, closed, web })
   const ownSetupOff = !!tools || closed || chat || !web
   return [
@@ -51,7 +51,7 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
     ...(tools?.args ?? []),
     '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), permissions: inFolder(grants.added) }, source),
     ...(ownSetupOff ? ['--disable-slash-commands'] : []), ...(chat ? ['--no-session-persistence'] : []),
-    '--model', model, ...(sessionId ? ['--resume', sessionId] : []), ...(fork ? ['--fork-session'] : []),
+    '--model', model, ...(sessionId ? ['--resume', sessionId] : []), ...(fork ? ['--fork-session', '--session-id', newSession] : []),
   ]
 }
 
@@ -160,7 +160,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 }
 
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
+  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), tools: noTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }

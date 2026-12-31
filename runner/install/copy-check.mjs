@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { claudeArgs, codexArgs, grokArgs, probeAgents, quiet } from '../agents.mjs'
+import { madeSince } from '../copies.mjs'
 import { openGrokHome } from '../grok-home.mjs'
 import { noWayOut } from '../grok-cases.mjs'
 import { resolveCommand } from '../launch.mjs'
@@ -165,11 +166,11 @@ async function bench({ agent, program, model }) {
   async function turn({ name, prompt, open = false, from, fork = false, steps, text, hold, onStep }) {
     const newId = randomUUID()
     const stand = await modelFor(agent, { name, steps, text, hold, onStep })
-    const began = performance.now()
+    const [began, since] = [performance.now(), Date.now()]
     let [file, prefix, args, env, close] = [null, [], [], {}, () => {}]
     if (agent === 'claude') {
       ({ file, prefix } = resolveCommand(program))
-      args = claudeArgs({ model, sessionId: from, closed: !open, web: open, grants: { added: [] }, fork })
+      args = claudeArgs({ model, sessionId: from, closed: !open, web: open, grants: { added: [] }, newSession: newId, fork })
       env = { ...Object.fromEntries(Object.entries(process.env).filter(([one]) => !/^(ANTHROPIC|CLAUDE|GITHUB_TOKEN)/.test(one))), ANTHROPIC_BASE_URL: stand.url, ANTHROPIC_API_KEY: 'stand-in', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_SAFE_MODE: '1' }
     } else if (agent === 'codex') {
       ({ file, prefix } = resolveCommand(program))
@@ -200,7 +201,7 @@ async function bench({ agent, program, model }) {
     close()
     stand.close()
     return {
-      name, code, id, ms: Math.round(performance.now() - began), bodies: stand.state.bodies, first: stand.state.bodies[0] ?? '', answers: stand.state.answers,
+      name, code, id, asked: agent === 'codex' ? madeSince(id, since) : id === newId, ms: Math.round(performance.now() - began), bodies: stand.state.bodies, first: stand.state.bodies[0] ?? '', answers: stand.state.answers,
       dangling: first ? kind.asked(first).filter(key => !answered.has(key)) : [],
       wrong: code || !stand.state.bodies.length ? `${wrong.slice(-500)} OUT ${out.slice(-700)}` : '',
     }
@@ -232,6 +233,7 @@ async function chain(job) {
   const q1 = await turn({ name: 'q1', prompt: 'QUESTION-ONE Which word was it?', from: first.id, fork: true, steps: closedSteps })
   row('a copy of an idle conversation answers', q1.code === 0, q1.wrong || q1.ms)
   row('the copy has an id of its own', !!q1.id && q1.id !== first.id)
+  row('the copy has the id that Legan chose, or one made after the start', q1.asked, q1.id)
   row('the copy knows the conversation', q1.first.includes(WORD) && q1.first.includes('Line 69 ') && q1.first.includes('The answer of first.'))
   row('the copy reads the folder of the original', q1.answers.note?.includes('WORDS-OF-THE-NOTE'), q1.answers.note?.slice(0, 200))
   row('the copy cannot write', !existsSync(made) && !existsSync(own.at('.legan/tasks/two/made.txt')), Object.fromEntries(Object.entries(q1.answers).filter(([id]) => id !== 'note').map(([id, said]) => [id, said.slice(0, 160)])))
@@ -240,6 +242,8 @@ async function chain(job) {
 
   const q2 = q1.id && await turn({ name: 'q2', prompt: 'QUESTION-TWO And the other?', from: q1.id })
   row('the copy still knows its first question', q2?.code === 0 && q2.first.includes('QUESTION-ONE') && q2.first.includes('The answer of q1.') && q2.first.includes(WORD), q2?.wrong)
+
+  row('the next question stays in the copy', q2.id === q1.id, q2.id)
 
   const wrote = await turn({ ...original, name: 'control', prompt: 'QUESTION-OPEN Write.', from: first.id, fork: true, steps: [writeStep('write', made)] })
   row('control: a copy that is not closed does write', wrote.code === 0 && existsSync(made), wrote.wrong || wrote.answers.write?.slice(0, 200))
