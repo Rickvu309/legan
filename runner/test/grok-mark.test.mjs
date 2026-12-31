@@ -258,11 +258,18 @@ test('no answer in time ends no work, reports no sign-in and starts nothing new,
   g.replace()
   await eventually(() => g.questions() >= before + 3, 'the question to be asked again')
   assert.deepEqual(g.ended, [])
-  await g.accounts.check()
+  await eventually(async () => {
+    await g.accounts.check()
+    return (g.accounts.report() ?? []).length === 0
+  }, 'no sign-in to be reported')
   assert.deepEqual(g.accounts.report(), [])
   assert.equal((await g.accounts.problem('grok', sentOf(known))).reason, 'account_unnamed')
   g.plant({})
-  await g.accounts.check()
+  await eventually(async () => {
+    await g.accounts.check()
+    const report = g.accounts.report() ?? []
+    return report.length === 1 && report[0].fingerprint === known.fingerprint
+  }, 'the sign-in to be reported again')
   assert.deepEqual(g.accounts.report(), [known])
   await new Promise(ok => setTimeout(ok, 1500))
   assert.deepEqual(g.ended, [])

@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
 import { oneBefore, ownedBy } from '../machines/testing/install.ts'
+import type { RunView } from '../runs/index.ts'
+import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { buildPrompt, MAX_PROMPT_CHARS, promptIfFits, type BuildPrompt } from './prompt.ts'
 import { evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
-const STARTS_FROM_CODE = '0.2.218'
+const STARTS_FROM_CODE = '0.2.220'
 const ADDRESS = '100.64.0.9:47810'
 const only = (specs: RunSpec[]): RunSpec => {
   assert.equal(specs.length, 1)
@@ -76,6 +78,16 @@ test('the attempt says how its build really started, and a report that can’t b
   assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'summary', computer: 'Desk', why: 'unknown' })
   await s.laptop.report(spec, [{ seq: 3, type: 'code', how: 'commit', from: 'computer' }])
   assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'commit' })
+})
+
+test('a fresh start leaves the earlier code out and starts from the default branch with the report', async () => {
+  const s = await rejected()
+  assert.deepEqual((await s.press('two', { from: 'default_branch' })).body.attempt.builtOn, { attempt: 1, how: 'summary' })
+  const spec = only(await s.desk.claim())
+  const { from, code, acceptUnchanged } = buildOf(spec)
+  assert.deepEqual([from, code, acceptUnchanged], [null, undefined, undefined])
+  assert.match(spec.prompt, /<earlier-attempt attempt="1">/)
+  assert.match(spec.prompt, /Send only one\./)
 })
 
 test('a computer with an older Legan starts from the summary, and the attempt says that at once', async () => {
@@ -187,7 +199,13 @@ test('when the report of the earlier attempt doesn’t fit, the other instructio
   const { earlier } = asked
   assert.match(buildPrompt({ ...asked, earlier: { ...earlier!, head: HEAD } }, texts), /already holds the changes of attempt 1/)
   assert.throws(() => buildPrompt(asked, texts))
-  assert.match(promptIfFits(asked, texts) ?? '', /Changes from earlier attempts are not in this folder/)
+  const other = promptIfFits(asked, texts)
+  assert.match(other?.prompt ?? '', /Changes from earlier attempts are not in this folder/)
+  assert.equal(other?.noReport, true)
+  assert.equal(promptIfFits({ ...asked, earlier: { ...earlier!, criteria: [] } }, texts)?.noReport, false)
+  const before = builtOnAt({ earlier: { attempt: 1, head: HEAD }, gone: false, computer: 'Desk', comes: true, noReport: true })
+  const work = { action: 'build', code: { computer: 'Desk' } } as unknown as RunView['work']
+  assert.deepEqual(builtOnNow(before, { work, codeStart: { how: 'summary', why: 'disk_full' } }), { attempt: 1, how: 'summary', computer: 'Desk', why: 'disk_full', noReport: true })
 })
 
 test('a teammate who built on their own computer gets their code on their second one', async () => {

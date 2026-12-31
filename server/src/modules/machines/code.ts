@@ -74,7 +74,7 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
     const caller = rows.find(({ id }) => id === callerId)
     const holder = rows.find(({ id }) => id === holderId)
     if (!caller || !holder || caller === holder || caller.owner !== person || holder.owner !== person) return { refusal: unknown() }
-    const problem = sideRefusal(caller) ?? sideRefusal(holder)
+    const problem = sideRefusal({ ...caller, paused: false }) ?? sideRefusal(holder)
     if (problem) return { refusal: problem }
     if (freshness(holder.last_seen_at, clock.now()).status !== 'online') return { refusal: refusal('machine_offline', `${holder.name} is offline.`) }
     if (!holder.address) return { refusal: refusal('proxy_off', `The proxy is off on ${holder.name}. To turn it on, run ${LEGAN} proxy on there.`) }

@@ -26,7 +26,7 @@ test('only Grok Build needs a sign-in that names its account and a certain Legan
 
 test('an agent may have text from others only where its proof has passed on a system', () => {
   assert.deepEqual(AGENT_IDS.filter(id => can(id, 'outsideText') && AGENTS[id].outsideFrom?.systems.length === 0), [])
-  assert.deepEqual([AGENTS.claude.outsideFrom, AGENTS.codex.outsideFrom], [null, { agent: '0.177.3', legan: '0.2.215', systems: ['Linux', 'macOS'] }])
+  assert.deepEqual([AGENTS.claude.outsideFrom, AGENTS.codex.outsideFrom], [null, { agent: '0.177.3', legan: '0.2.218', systems: ['Linux', 'macOS'] }])
 })
 
 test('an agent that answers a Factory chat may also have text from others', () => {

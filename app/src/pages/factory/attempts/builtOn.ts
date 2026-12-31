@@ -23,17 +23,19 @@ const WHY: Record<string, (names: Names) => string> = {
   shallow_locked: n => `the file .git/shallow.lock blocks the repository on ${n.here}`,
   code_not_kept: n => `${n.here} couldn’t save the code in its repository. Check that Legan can write to the .git folder there, and that no old file ending in .lock is left in it`,
   legan_unreachable: n => `${n.here} couldn’t reach Legan to ask for the code. Check its internet connection`,
+  legan_unreachable_there: n => `${n.from} couldn’t reach Legan to check the permission`,
   grant_refused: n => `Legan gave no permission to get the code from ${n.from}`,
 }
 
 export function builtOnLine({ builtOn, target }: Pick<WorkAttempt, 'builtOn' | 'target'>): string | null {
   if (!builtOn || builtOn.coming) return null
-  const { attempt, how, why, computer, unfinished } = builtOn
+  const { attempt, how, why, computer, unfinished, noReport } = builtOn
   if (unfinished && how === 'commit') return `Went on from the unfinished code of attempt ${attempt}.`
   if (how === 'commit') return `Built on what attempt ${attempt} changed.`
-  const start = unfinished ? `Started without the unfinished code of attempt ${attempt}` : `Started again from the default branch, with attempt ${attempt}’s report`
-  if (!why) return `${start}.`
+  const start = unfinished ? `Started without the unfinished code of attempt ${attempt}` : `Started again from the default branch${noReport ? '' : `, with attempt ${attempt}’s report`}`
+  const end = noReport ? `. Attempt ${attempt}’s report was too long to pass on.` : '.'
+  if (!why) return `${start}${end}`
   const reason = Object.hasOwn(WHY, why) ? WHY[why] : undefined
   const names = { from: computer ?? 'the other computer', here: target.machineName }
-  return `${start}, because ${reason ? reason(names) : `${names.here} couldn’t get the code from ${names.from}`}.`
+  return `${start}, because ${reason ? reason(names) : `${names.here} couldn’t get the code from ${names.from}`}${end}`
 }

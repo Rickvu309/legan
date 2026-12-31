@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
+import { fstatSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { basename, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { Readable } from 'node:stream'
+import { Unreachable } from './api.mjs'
 import { firstPart } from './cut.mjs'
 import { chunksOf, listReal, openReal, readReal, writeReal } from './real-files.mjs'
 import { hiding } from './redact.mjs'
@@ -135,12 +137,31 @@ function readResult(dir, path, as = path) {
   return { path: as, bytes: new Blob([bytes]), sha: sha256(bytes) }
 }
 
+export class FileChanged extends Error {}
+
+async function* unchanged(file, changed) {
+  yield* chunksOf(file)
+  if (!sameStat(file.stat, fstatSync(file.fd))) throw changed()
+}
+
+function openResult(dir, path) {
+  try {
+    return openReal(dir, path)
+  } catch (error) {
+    throw error.code === 'ENOENT' ? new Error(`“${path}” was deleted before all of it was sent.`, { cause: error }) : error
+  }
+}
+
 export async function withResult(dir, path, send) {
-  const file = openReal(dir, path)
+  const file = openResult(dir, path)
+  let changed = null
+  const isChanged = () => { changed = new FileChanged(`“${path}” kept changing while it was sent. Wait until nothing writes to it, then try again.`); return changed }
   try {
     const { size } = file.stat
     if (size > MAX_FILE) throw new Error(`${path} is too large.`)
-    return await send({ size, chunks: () => chunksOf(file) })
+    return await send({ size, chunks: () => unchanged(file, isChanged) })
+  } catch (error) {
+    throw changed && error instanceof Unreachable ? changed : error
   } finally {
     await file.close()
   }

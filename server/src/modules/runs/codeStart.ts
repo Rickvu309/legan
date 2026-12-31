@@ -3,8 +3,8 @@ import type { WorkCode, WorkCodeStart, WorkSpec } from '../../../../shared/index
 import type { AccountId, MachineId, RunId, Tx } from '../../platform/index.ts'
 import type { AgentSpec } from './work.ts'
 
-const FROM = [0, 2, 218]
-const UNFINISHED_FROM = [0, 2, 219]
+const FROM = [0, 2, 220]
+const UNFINISHED_FROM = [0, 2, 223]
 
 export type CodeAsk = { run: RunId; owner: AccountId; person: AccountId; caller: MachineId; holder: MachineId; repository: string; commit: string }
 

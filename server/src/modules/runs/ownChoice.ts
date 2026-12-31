@@ -14,6 +14,7 @@ const agentIn = (value: unknown): unknown => (typeof value === 'object' && value
 
 function savedFor(settings: unknown, agent: AgentId): boolean {
   if (agentIn(settings) === agent) return true
+  if (typeof settings === 'object' && settings !== null && 'subagents' in settings && agentIn(settings.subagents) === agent) return true
   const routes = typeof settings === 'object' && settings !== null && 'routes' in settings ? settings.routes : null
   return typeof routes === 'object' && routes !== null && Object.values(routes).some(route => agentIn(route) === agent)
 }

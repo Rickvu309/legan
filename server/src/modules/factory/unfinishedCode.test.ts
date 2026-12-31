@@ -138,7 +138,7 @@ test('another computer gets the permission for the unfinished commit, and an old
   await s.lend()
   const pressed = await s.press('two', { ...s.there, from: 'unfinished' })
   assert.deepEqual(pressed.body.attempt.builtOn, { attempt: 1, how: 'summary', computer: 'Desk', coming: true, unfinished: true })
-  const old = only(await s.laptop.claim([], { version: '0.2.218' }))
+  const old = only(await s.laptop.claim([], { version: '0.2.222' }))
   await s.platform.outbox.drain()
   assert.equal(buildOf(old).code, undefined)
   assert.equal((await s.attempt(2)).builtOn?.why, 'runner_outdated_here')

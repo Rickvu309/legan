@@ -121,6 +121,7 @@ type LaterState = {
   rerunning?: Record<string, Rerun | null>
   remote?: { status: string }
   conversation?: boolean
+  subagentsHere?: boolean
 }
 
 export type AppState = Synced & AreaState & LaterState

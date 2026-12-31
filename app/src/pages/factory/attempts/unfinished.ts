@@ -30,3 +30,11 @@ export function goesOnFrom({ id }: Pick<WorkOrder, 'id'>, attempts: readonly Wor
   }
   return null
 }
+
+export const isStuck = (latest: Pick<WorkAttempt, 'reason' | 'builtOn'> | null): boolean => latest?.reason === 'install_failed' && latest.builtOn?.how === 'commit'
+
+export function choiceNote(latest: WorkAttempt | null, on: WorkAttempt | null): string | null {
+  const keeps = on && `Go on keeps what attempt ${on.n} had written.`
+  if (isStuck(latest)) return `${keeps ?? `Build again keeps what attempt ${latest?.builtOn?.attempt} changed.`} If the install command needs a newer file from the default branch, start fresh.`
+  return keeps && `${keeps} Start fresh leaves it out.`
+}

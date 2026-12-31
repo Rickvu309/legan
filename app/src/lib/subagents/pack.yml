@@ -1,0 +1,9 @@
+metadata:
+  purpose: Whether this workspace has sub-agents, what the person set for them, and which AI accounts they may use.
+layer: platform
+public: [subagents.ts]
+dependencies:
+  - app/src/lib
+  - app/src/lib#testing
+  - app/src/lib/accounts
+max_public_names: 7

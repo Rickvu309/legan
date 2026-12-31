@@ -38,6 +38,7 @@ test('an agent that is not listed never passes as new enough', () => {
   const problem = (version: string, os = 'Ubuntu 24.04') => answers(agent => withMinimum(program(agent, version), os).problem ?? null)
   assert.deepEqual(problem(NEW), [null, null, 'outdated', 'outdated'])
   assert.deepEqual(problem('0.0.1'), ['outdated', 'outdated', 'outdated', 'outdated'])
+  assert.deepEqual([problem('0.139.0-alpha.2')[1], problem('0.138.0-alpha.2')[1]], [null, 'outdated'])
   assert.deepEqual([problem('0.139.0')[1], problem('0.139.0', 'macOS 26.1')[1], problem('0.156.0', 'macOS 26.1')[1]], [null, 'outdated', null])
   assert.deepEqual(answers(agent => withMinimum(program(agent, NEW, 'signed_out'), 'Ubuntu 24.04').problem), Array(4).fill('signed_out'))
 })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkAttempt } from '../../../../../shared/index.ts'
 import { nowMs } from '../kit/clock.ts'
-import { goesOnFrom, unfinishedLine } from './unfinished.ts'
+import { choiceNote, goesOnFrom, isStuck, unfinishedLine } from './unfinished.ts'
 
 const day = 86_400_000
 const inDays = (days: number) => new Date(nowMs() + days * day).toISOString()
@@ -28,4 +28,13 @@ test('the line says where the code is and until when, or why it isn’t kept', (
   assert.match(unfinishedLine(attempt(1, { unfinished: { why: 'something_new' } })) ?? '', /couldn’t keep/)
   assert.equal(unfinishedLine(attempt(1, { unfinished: kept(), evidence })), null)
   assert.equal(unfinishedLine(attempt(1)), null)
+})
+
+test('an install command that failed on earlier code offers a fresh start and says when that helps', () => {
+  const stuck = attempt(2, { reason: 'install_failed', builtOn: { attempt: 1, how: 'commit' } })
+  assert.deepEqual([isStuck(stuck), isStuck(attempt(2, { reason: 'install_failed', builtOn: { attempt: 1, how: 'summary' } })), isStuck(attempt(1, { reason: 'install_failed', builtOn: null })), isStuck(null)], [true, false, false, false])
+  assert.equal(choiceNote(stuck, null), 'Build again keeps what attempt 1 changed. If the install command needs a newer file from the default branch, start fresh.')
+  assert.equal(choiceNote(stuck, attempt(1)), 'Go on keeps what attempt 1 had written. If the install command needs a newer file from the default branch, start fresh.')
+  assert.equal(choiceNote(attempt(1), attempt(1)), 'Go on keeps what attempt 1 had written. Start fresh leaves it out.')
+  assert.equal(choiceNote(attempt(1), null), null)
 })

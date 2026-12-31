@@ -29,7 +29,7 @@ const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 export const LISTS_FROM = [0, 2, 120] as const
 
-const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.literal('unfinished').optional() })
+const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional(), from: z.enum(['unfinished', 'default_branch']).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
@@ -192,8 +192,9 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
-    const before = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map())
-    const goesOn = asked.from ? await unfinishedFor({ records, platform, machines }, tx, accountId, person, order, target.machine) : null
+    const found = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map())
+    const before = found && asked.from === 'default_branch' ? { ...found, gone: false, commit: null, earlier: { ...found.earlier, head: null } } : found
+    const goesOn = asked.from === 'unfinished' ? await unfinishedFor({ records, platform, machines }, tx, accountId, person, order, target.machine) : null
     const earlier = before && (goesOn ? { ...before.earlier, head: null } : before.earlier)
     const from = earlier?.head ?? null
     const written = prepared?.written
@@ -203,9 +204,10 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const prompt = buildPrompt({ ...told, earlier }, written.texts)
     const reviewed = before?.commit && !before.gone ? { attempt: before.earlier.attempt, commit: before.commit, branch: branchFor(order.key, before.earlier.attempt, id), machine: before.machine, computer: before.computer, ...(!before.here && { other: true as const }) } : null
     const code = goesOn ? { attempt: goesOn.attempt.n, commit: goesOn.kept.commit, branch: branchFor(order.key, goesOn.attempt.n, id), machine: goesOn.machine, computer: goesOn.computer, unfinished: true as const, ...(!goesOn.here && { other: true as const }) } : reviewed
-    const otherPrompt = goesOn
-      ? buildPrompt({ ...told, earlier, unfinished: goesOn.attempt.n }, written.texts)
+    const other = goesOn
+      ? { prompt: buildPrompt({ ...told, earlier, unfinished: goesOn.attempt.n }, written.texts), noReport: false }
       : earlier && code && promptIfFits({ ...told, earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
+    const otherPrompt = other?.prompt ?? null
     const run = await builds.start({
       startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
@@ -214,7 +216,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
-      builtOn: goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt }), review: null, startedAt: run.createdAt, ...outcomeOf(run),
+      builtOn: goesOn ? goesOnFrom(goesOn) : before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport }), review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
     await tx.query('insert into factory_attempts (account_id, id, body, press) values ($1, $2, $3, $4)', [accountId, attempt.id, JSON.stringify(body), press ?? null])

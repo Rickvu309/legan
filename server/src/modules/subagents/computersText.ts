@@ -10,7 +10,7 @@ type State = AgentChoice['state']
 type OfTheAgent = 'agent_not_open' | 'agent_not_chosen' | 'outside_text'
 
 export type Wanted = { agent: AgentId | null; computer: string | null }
-type Asked = { wanted: Wanted; ownSource: string | null; now: Date; holds(agent: string): boolean }
+type Asked = { wanted: Wanted; ownSource: string | null; usual: string | null; not: readonly string[]; now: Date; holds(agent: string): boolean }
 
 const ROOM = 8_000
 const IN_FULL = 5
@@ -91,11 +91,12 @@ function whatItIs({ agent, kind, name, costs }: AgentChoice): string {
   return `${program} with ${shown ? `“${shown}”` : 'an address without a name to show'}, ${kind === 'key' ? 'an own key that costs money per use' : 'an own address'}`
 }
 
-function whyNot(choice: AgentChoice, { ownSource, now }: Asked): string | null {
+function whyNot(choice: AgentChoice, { ownSource, usual, not, now }: Asked): string | null {
   const { state, windows } = choice
   if (isOfTheAgent(state)) return OF_THE_AGENT[state]
   if (state !== 'ready') return AT_THE_COMPUTER[state]
-  if (choice.costs && choice.source !== ownSource) return 'the person has not allowed it for sub-agents'
+  if (not.includes(choice.source ?? '')) return 'the person turned it off for sub-agents, so one uses it only when their own message names it'
+  if (choice.costs && choice.source !== ownSource && choice.source !== usual) return 'the person has not allowed it for sub-agents'
   const full = running(windows, now).filter(({ window, used }) => used >= 100 && FOR_ALL_MODELS.test(window))
   if (!full.length) return null
   const ends = full.map(({ resetsAt }) => resetsAt).toSorted((a, b) => (a === null ? 1 : b === null ? -1 : a < b ? 1 : -1))[0]

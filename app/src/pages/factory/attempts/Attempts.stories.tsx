@@ -471,6 +471,20 @@ export const FailedOnTheInstall: Story = {
     await expect(within(one.getByRole('region', { name: 'Log of the install command' })).getByText('npm error code EUSAGE')).toBeVisible()
   },
 }
+export const FailedOnTheInstallOfEarlierCode: Story = {
+  ...scene({ stage: 'failed', attempts: [first(), second('failed', { reason: 'install_failed', error: INSTALL_ENDED })], reviews: [review(1, 'changes_requested')], steps: { 'run-2': { end: INSTALL_ENDED } } }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    await expect(next.getByText('Build again keeps what attempt 1 changed. If the install command needs a newer file from the default branch, start fresh.')).toBeVisible()
+    await expect(next.getByRole('button', { name: 'Build again' })).toBeVisible()
+    const fresh = next.getByRole('button', { name: 'Start fresh' })
+    await waitFor(() => expect(fresh).toBeEnabled())
+    await userEvent.click(fresh)
+    await card(canvasElement, 3)
+    await waitFor(() => expect(getState().workAttempts?.find(({ n }) => n === 3)?.builtOn).toEqual({ attempt: 1, how: 'summary' }))
+  },
+}
+export const FailedOnTheInstallOfEarlierCodeStill: Story = scene({ stage: 'failed', attempts: [first(), second('failed', { reason: 'install_failed', error: INSTALL_ENDED })], reviews: [review(1, 'changes_requested')], steps: { 'run-2': { end: INSTALL_ENDED } } })
 export const FailedOnTheInstallOnAPhone: Story = phone('failed-on-the-install')
 
 export const FailedOnTheAccount: Story = {
