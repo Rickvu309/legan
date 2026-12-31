@@ -16,6 +16,7 @@
       "looked": "when the runner last checked them",
       "running": "which jobs are running",
       "stopping": "which of them it was told to stop",
+      "silence": "Why Legan didn't hear from it",
       "looking": "whether it is checking the computer again right now",
       "version": "The runner's version",
       "notTaken": "a newer version that did not start, did not keep running there or needs a newer Node.js",
@@ -30,7 +31,15 @@
       "sources": "An AI address of your own is saved",
       "sourcesHeld": "Only that there is one",
       "network": "Whether Tailscale works on the computer",
+      "staysOn": "Whether the computer can stay on all day",
       "checking": "that it is still running"
+    }
+  },
+  "poll.ts silenceSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "why": "the computer was asleep, it was restarted or switched off, the runner wasn't running, or it couldn't reach Legan",
+      "agoMs": "how long ago the runner started or last heard from Legan"
     }
   },
   "network.ts networkSchema": {
@@ -42,6 +51,23 @@
       "mark": "a scrambled mark of your Tailscale network",
       "sharing": "whether it shares its accounts",
       "addresses": "whether it is on that computer or on another of your devices"
+    }
+  },
+  "stays-on.ts staysOnSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "sleep": "whether it sleeps when nobody uses it",
+      "restart": "whether a hub on it would start again after a restart",
+      "power": "whether it runs on mains power",
+      "battery": "whether it has a battery"
+    }
+  },
+  "stays-on.ts lineSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "state": "yes, no or not known",
+      "why": "one word for the reason",
+      "fix": "one word for what would change it"
     }
   },
   "addresses.ts answerBody": {
@@ -66,6 +92,29 @@
       "grant": "the one-time permission Legan gave for the code",
       "address": "the address the request came from",
       "session": "a random id for the transfer"
+    }
+  },
+  "hub-requests.ts startBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for"
+    }
+  },
+  "hub-requests.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for",
+      "done": "whether it worked",
+      "failed": "one of a fixed list of reasons"
+    }
+  },
+  "tailscale-sign-in.ts signInBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for",
+      "step": "how far the sign-in is",
+      "reason": "one of a fixed list of reasons",
+      "link": "the link to Tailscale's own sign-in page"
     }
   },
   "connections.ts startBody": {
@@ -264,7 +313,16 @@
     "says": {
       "ledger": "The token counts of each day",
       "names": "with the names of those computers and accounts",
-      "days": "The token counts of each day"
+      "days": "The token counts of each day",
+      "hours": "The tokens and the number of requests of each quarter of an hour of today and yesterday"
+    }
+  },
+  "hub-hours.ts quarter": {
+    "page": "your-computer/hub",
+    "says": {
+      "at": "each quarter of an hour of today and yesterday",
+      "tokens": "The tokens and the number of requests",
+      "requests": "The tokens and the number of requests"
     }
   },
   "hub-usage.ts total": {

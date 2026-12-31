@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, serve, storyIds } from './proof/shoot.mjs'
+import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, serve, startAtWords, storyIds } from './proof/shoot.mjs'
 import { restoreStorybook } from './proof/restore.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, pageOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
@@ -509,6 +509,99 @@ test('a page is shot from its own build with its heading at the top, and a side 
   await assert.rejects(capture(page, { page: 'docs:/docs/one#gone', theme: 'light', width: 1440 }, where, 'two.png'), /nothing with the id gone/)
   await assert.rejects(capture(page, { page: 'docs:/docs/none', theme: 'light', width: 1440 }, where, 'two.png'), /the build holds no such page/)
   assert.ok(!seen.includes('two.png'))
+})
+
+test('a page target can name words that stand on the page, with a colon in them, and the theme and width still follow', () => {
+  const { target } = checkTarget(parseTarget('page', 'docs:/docs/hub#"One step: sign in":dark:390'))
+  assert.deepEqual(target, { page: 'docs:/docs/hub#"One step: sign in"', theme: 'dark', width: 390 })
+  assert.deepEqual(pageOf(target), { site: 'docs', path: '/docs/hub', heading: undefined, words: 'One step: sign in' })
+  assert.equal(slugOf(target, 0), '01-docs-docs-hub-One-step-sign-in-dark-390')
+  assert.deepEqual(parseTarget('page', 'site:/#"a b"'), { page: 'site:/#"a b"' })
+  assert.deepEqual(checkTask({ task: 'proof', options: { targets: [target] } }).problems, [])
+  for (const page of ['site:/#""', 'site:/#" "', 'site:/#"a', 'site:/#"a]b"', 'site:/#"a|b"', 'site:/#"a\nb"', 'site:/#"a"b']) assert.match(checkTarget({ page }).problem, /is not a page of the guide or the site/, page)
+  assert.throws(() => parseTarget('page', 'site:/#"a b":big'), /not :big/)
+})
+
+test('a page is shot at the words it names, a side without them says so, and words that stand twice are named in the line and the body', async t => {
+  const server = createServer((req, res) => res.end())
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok))
+  t.after(() => server.close())
+  const shots = []
+  const page = { cdp: { send: async () => {} }, quiet: async () => {}, go: async () => {}, js: async code => code.includes('startAtWords') ? code.endsWith('("a b")') ? 2 : 0 : true, screenshot: async file => shots.push(file) }
+  const where = { sites: { docs: `http://127.0.0.1:${server.address().port}` } }
+  const at = words => ({ page: `docs:/one#"${words}"`, theme: 'light', width: 1440 })
+  assert.deepEqual(await capture(page, at('a b'), where, 'one.png'), { played: null, spots: 2 })
+  await assert.rejects(capture(page, at('gone'), where, 'two.png'), /docs:\/one#"gone": the page shows these words nowhere/)
+  assert.deepEqual(shots, ['one.png'])
+  const pair = { ...changed, label: labelOf(at('a b')), afterSpots: 2 }
+  assert.match(lineOf(pair), /; after: the words stand 2 times on the page, shot at the first/)
+  assert.match(blockOf({ base: 'a'.repeat(40), head: 'b'.repeat(40), pairs: [pair] }, new Map()), / After: the words stand 2 times on the page, shot at the first\./)
+})
+
+const box = (top, height, { left = 0, width = 700 } = {}) => ({ top, left, width, height, right: left + width, bottom: top + height })
+const element = (tagName, { text = '', rect = box(0, 20), display = 'block', position = 'static', visible = true } = {}, children = []) => {
+  const el = {
+    tagName, children, style: { display, position }, scrolled: 0,
+    textContent: text + children.map(child => child.textContent).join(''),
+    contains: other => other === el || children.some(child => child.contains(other)),
+    closest: name => el.tagName.toLowerCase() === name ? el : el.parentElement?.closest(name) ?? null,
+    checkVisibility: () => visible,
+    getBoundingClientRect: () => rect,
+    scrollIntoView: () => { el.scrolled++ },
+  }
+  for (const child of children) child.parentElement = el
+  return el
+}
+const every = el => [el, ...el.children.flatMap(every)]
+const startOn = (t, parts, words) => {
+  const moved = []
+  const fakes = { document: { querySelectorAll: () => parts.flatMap(every) }, getComputedStyle: el => el.style, innerHeight: 900, scrollBy: ({ top }) => moved.push(top) }
+  for (const [name, value] of Object.entries(fakes)) {
+    globalThis[name] = value
+    t.after(() => delete globalThis[name])
+  }
+  return { spots: startAtWords(words), moved }
+}
+
+test('the start is the smallest visible block that holds the words, just under a header that stays in place', t => {
+  const header = element('HEADER', { text: 'Has just started', rect: box(0, 101, { width: 1440 }), position: 'sticky' })
+  const sidebar = element('NAV', { rect: box(101, 799, { width: 264 }), position: 'sticky' }, [element('A', { text: 'has just started', display: 'flex' })])
+  const hidden = element('P', { text: 'has just started', visible: false })
+  const bold = element('STRONG', { text: 'just', display: 'inline' })
+  const said = element('P', { rect: box(200, 60, { left: 300 }) }, [element('SPAN', { text: 'A hub has\n  ', display: 'inline' }), bold, element('SPAN', { text: ' started', display: 'inline' })])
+  const again = element('P', { text: 'It has just started.', rect: box(500, 20, { left: 300 }) })
+  const main = element('MAIN', { rect: box(-900, 3000, { left: 300 }) }, [hidden, said, again])
+  assert.deepEqual(startOn(t, [header, sidebar, main], 'has just started'), { spots: 2, moved: [200 - 101 - 16] })
+  assert.deepEqual([main, hidden, said, bold, again].map(el => el.scrolled), [0, 0, 1, 0, 0])
+  assert.deepEqual(startOn(t, [header, sidebar, main], 'never said'), { spots: 0, moved: [] })
+})
+
+test('words in a table start the picture at their whole row', t => {
+  const cell = element('TD', { text: 'Stays on all day', rect: box(420, 20), display: 'table-cell' })
+  const row = element('TR', { rect: box(400, 60), display: 'table-row' }, [element('TD', { text: 'Hub', rect: box(400, 60), display: 'table-cell' }), cell])
+  assert.deepEqual(startOn(t, [element('TABLE', { display: 'table' }, [row])], 'on all day'), { spots: 1, moved: [400 - 16] })
+})
+
+test('words far down in a block that is taller than the window start the picture a few lines above them', t => {
+  const nodes = [{ data: 'A long text. ' }, { data: '\n  and the new\n words' }]
+  const long = element('P', { text: nodes.map(node => node.data).join(''), rect: box(116, 1600) })
+  const ranges = []
+  const lineAt = lineTop => {
+    let at = -1
+    document.createTreeWalker = () => ({ nextNode() { return nodes[++at] ?? null }, get currentNode() { return nodes[at] } })
+    document.createRange = () => ({ setStart: (node, i) => ranges.push([node, i]), setEnd() {}, getBoundingClientRect: () => box(lineTop, 24) })
+  }
+  const scrolls = []
+  startOn(t, [], 'nothing')
+  document.querySelectorAll = () => [long]
+  globalThis.scrollBy = ({ top }) => scrolls.push(top)
+  lineAt(1300)
+  startAtWords('the new words')
+  assert.deepEqual(scrolls.splice(0), [1300 - (900 - 16) / 3 - 16])
+  assert.deepEqual(ranges.at(-1), [nodes[1], 7])
+  lineAt(300)
+  startAtWords('the new words')
+  assert.deepEqual(scrolls, [116 - 16], 'words near the top of the block keep the start of the block')
 })
 
 test('the picture server answers a malformed path with 400 and still serves the next page', { timeout: 10_000 }, async t => {

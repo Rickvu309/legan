@@ -68,6 +68,18 @@ test('a colleague’s active run on the departing computer ends without naming i
   assert.doesNotMatch(run.error ?? '', /Member desk/)
 })
 
+test('work that waits for a hub on the departing computer no longer names it, whichever agent it is for', async () => {
+  const s = await studio()
+  const ids = await Promise.all(['claude', 'codex'].map(async agent => {
+    const { id } = await s.start({ pick: { source: SHARED, machine: s.mine.machineId } })
+    await s.platform.db.query('update runs_runs set source = $2, source_label = $3 where id = $1', [id, `${agent}/hub/${s.desk.machineId}`, 'the hub on Member desk'])
+    return id
+  }))
+  assert.equal((await s.leave()).status, 200)
+  const { rows } = await s.platform.db.query<{ source_label: string | null }>('select source_label from runs_runs where id = any($1)', [ids])
+  assert.deepEqual(rows, [{ source_label: null }, { source_label: null }])
+})
+
 test('a failed removal rolls back the stop and the computer can still finish its work', async t => {
   const s = await studio()
   const run = await s.startMember()

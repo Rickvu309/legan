@@ -10,6 +10,7 @@ import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { createHubs } from './hubs.ts'
 import { neverOn } from './parts.ts'
 import { pollBody } from './poll.ts'
+import { HUB_ENDS_GUESTS_FROM, oneBefore } from './testing/install.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const HUB_AT = '100.64.0.9:47820'
@@ -413,7 +414,7 @@ test('a joined workspace cannot read or change the signed-in person’s home hub
   const pick = { hub: desktop.machineId }
   for (const [method, suffix, body] of [
     ['PUT', '', pick], ['DELETE', ''], ['DELETE', '/guests/guest_anna'], ['PUT', '/guests/guest_anna/limit', { limit: null }],
-    ['GET', '/usage'], ['GET', '/used'], ['GET', '/former'], ['DELETE', '/former/guest_anna/name'],
+    ['GET', '/usage'], ['GET', '/hours?zone=UTC'], ['GET', '/used'], ['GET', '/former'], ['DELETE', '/former/guest_anna/name'],
   ] as const) {
     const response = await send(method, path + suffix, { ...owner.headers, 'x-legan-workspace': team.accountId }, body)
     assert.deepEqual([response.status, response.code], [404, 'not_found'], method + suffix)
@@ -614,7 +615,9 @@ test('an unchanged computer is told nothing, writes nothing, and its poll costs 
     platform.db.tx = fn => real(tx => fn({ ...tx, query: (sql, params) => (asked.push(sql), tx.query(sql, params)) }))
     const told = await ctx.poll(desktop, hub).finally(() => (platform.db.tx = real))
     assert.deepEqual(told, { commands: [] })
-    return asked.filter(sql => /machines_hub/.test(sql))
+    const [seen, ...rest] = asked.filter(sql => /machines_hub/.test(sql) && !/machines_on_times/.test(sql))
+    assert.match(seen ?? '', /^update machines_computers set last_seen_at/)
+    return rest
   }
   assert.equal((await count({ rev, state: used })).length, 1)
   assert.equal((await count({ rev, state: { ...used, callers: [{ ...used.callers[0], lastUsedAt: '2026-12-24T10:14:59.000Z' }] } })).length, 1)
@@ -716,6 +719,20 @@ test('the hub’s owner sees each teammate with a code, apart from the computers
   assert.equal('removed' in (await ctx.wanted(ctx.desktop)), false)
 })
 
+test('the hub’s record says that a teammate’s access ends without Legan only from the version that keeps that rule', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const says = async (over: Partial<HubReport>) => {
+    await ctx.settled(ctx.desktop, report(over))
+    return (await ctx.only()).guestsEnd
+  }
+  const guests = [ANNA]
+  assert.equal(await says({ version: HUB_ENDS_GUESTS_FROM }), undefined)
+  assert.equal(await says({ guests, version: oneBefore(HUB_ENDS_GUESTS_FROM) }), undefined)
+  assert.equal(await says({ guests, version: HUB_ENDS_GUESTS_FROM }), true)
+  assert.equal(await says({ guests, version: null }), undefined)
+})
+
 test('a removal in the app waits for the hub until the hub no longer lists the teammate', async t => {
   const ctx = await setup(t)
   const { desktop, owner } = ctx
@@ -771,7 +788,7 @@ test('a removal that waits is carried out when the removed computer of the hub i
   const ctx = await removedMeanwhile(t)
   const { desktop, owner, kept, lists } = ctx
   assert.deepEqual(await ctx.shown(), [])
-  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, account_id: owner.accountId, answering: false, report: null, shown: null, removed: [ANNA.id], limits: [], ended: {}, let_in: [] }])
+  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, account_id: owner.accountId, answering: false, report: null, shown: null, turned_at: null, turned: null, removed: [ANNA.id], limits: [], ended: {}, let_in: [] }])
 
   const next = await ctx.again()
   assert.equal(next.sameAccount, true)
@@ -1207,8 +1224,8 @@ test('the answer to a hub’s report carries the newest revision of its list, al
   const { accountId } = owner
   const hubs = createHubs({
     platform, records: workspaceHandle, mayBuild: neverOn, computer: async () => null,
-    requireReader: async () => ({ workspace: accountId, person: accountId }), requireMachine: async () => ({ accountId, machineId }),
-  })
+    requireReader: async () => ({ workspace: accountId, person: accountId }), confirmedLately: async () => true, requireMachine: async () => ({ accountId, machineId }),
+  }, async (_tx, _account, _person, _computers, run) => (await run()).result)
   assert.equal((await ctx.send('DELETE', `/machines/${machineId}/hub/guests/${ANNA.id}`, owner.headers)).status, 204)
   const again = { ...ANNA, id: 'guest_again', before: [ANNA.id] }
   const hub = sentBy(report({ guests: [again, BEN] }))
@@ -1228,7 +1245,7 @@ test('the answer to a hub’s report carries the newest revision of its list, al
   hubs.heard(null)
   db.query = real
   await read.promise
-  await db.tx(tx => hubs.part.reported!(tx, { accountId, machineId, name: 'Desktop' }, body))
+  await db.tx(tx => hubs.part.reported!(tx, { accountId, machineId, name: 'Desktop' }, body, null))
   const { rev } = await ctx.wanted(desktop)
   assert.equal(held.news().hub, rev)
   release.resolve()
@@ -1646,12 +1663,12 @@ for (const ahead of ['the press', 'the pairing'] as const) {
   test(`a teammate removed while the hub’s computer is paired again stays removed: ${ahead} comes first`, async t => {
     const ctx = await limiting(t, ANNA, BEN)
     const { code } = await ctx.computers.createPairingCode(ctx.owner.accountId)
-    const pairHolds = 'where token_hash = $1 for update'
+    const pairHolds = 'where token_hash = $1 for no key update'
     let pressed: Reply | undefined
     let paired: Reply | undefined
     const press = async () => void (pressed = await ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${ANNA.id}`, ctx.owner.headers))
     const pair = async () => void (paired = await ctx.send('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: ctx.desktop.token }))
-    await (ahead === 'the press' ? oneBehindTheOther(ctx.platform, press, PRESS_HOLDS, pair, 'order by revoked_at is null, id for update') : oneBehindTheOther(ctx.platform, pair, pairHolds, press, PRESS_HOLDS))
+    await (ahead === 'the press' ? oneBehindTheOther(ctx.platform, press, PRESS_HOLDS, pair, 'order by revoked_at is null, id for no key update') : oneBehindTheOther(ctx.platform, pair, pairHolds, press, PRESS_HOLDS))
     assert.deepEqual([pressed?.status, paired?.status], [204, 200])
     assert.deepEqual((await ctx.wanted(paired?.body as Paired)).removed, [ANNA.id])
   })

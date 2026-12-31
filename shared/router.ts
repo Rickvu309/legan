@@ -56,7 +56,7 @@ export type SourcePlace = {
 
 export type SourceComputer = { id: string; name: string; owner: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[]; checking?: readonly AgentId[]; signedOut?: readonly AgentId[] }
 
-export type SourceSetting = { agent: AgentId; source: string | null; model: string | null }
+export type SourceSetting = { agent: AgentId; source: string | null; model: string | null; machine?: string | undefined }
 
 export type SourceFacts = { places: readonly SourcePlace[]; computers: readonly SourceComputer[] }
 

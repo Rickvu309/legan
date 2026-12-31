@@ -31,7 +31,7 @@ find dialog Use Grok Build?
 in dialog Use Grok Build?: click button Use Grok Build
 find button ~Sub-agents: Grok Build
 note one call starts three sub-agents on two computers, and the chat goes on by itself with their words
-go /work
+go /work?home=work
 click textbox Message Legan
 type {stand-in:team:all} Count what is left in the shop
 press Enter
@@ -42,7 +42,7 @@ see-after Together: = Tuesday
 see-after Together: = Nine sacks
 see-after Together: = Forty are chipped
 note Stop on the chat ends its sub-agents on both computers
-go /work
+go /work?home=work
 click textbox Message Legan
 type {stand-in:team:held} Count it all again
 press Enter
@@ -51,7 +51,7 @@ agents-working 2 here, 2 there
 click button Stop responding
 agents-working 0 here, 0 there
 note a computer is lost in the middle, and the chat still finishes with what the others found
-go /work
+go /work?home=work
 click textbox Message Legan
 type {stand-in:team:lost} Count it once more
 press Enter

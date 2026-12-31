@@ -3,7 +3,7 @@ export const TEMP = '.123.tmp'
 export const HUB_LOGS = ['hub.log', 'hub.log.1', 'hub.log.lock', 'hub.log.next', 'hub.log.1.next']
 
 export const HUB_FILES = [
-  ...['hub', 'accounts', 'callers', 'joined', 'forgotten', 'invites', 'guests', 'limits', 'live', 'background', 'seen', 'usage-sent', 'usage/ledger', 'usage/days/2026-12-24'].flatMap(name => [`${name}.json`, `${name}.json${TEMP}`]),
+  ...['hub', 'accounts', 'callers', 'joined', 'forgotten', 'invites', 'guests', 'limits', 'live', 'background', 'asked', 'seen', 'usage-sent', 'wait', 'heard', 'usage/ledger', 'usage/days/2026-12-24'].flatMap(name => [`${name}.json`, `${name}.json${TEMP}`]),
   'errors.log', 'guests.ended.json', 'limits.ended.json', 'usage/stopped', 'lists.lock.12', 'lists.0b6f3c1e-7d2a-4c58-9e10-5a4b3c2d1e0f.tmp', 'usage/records/2026-12-24.jsonl',
 ]
 

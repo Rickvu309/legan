@@ -25,6 +25,7 @@ import { createFacts } from './facts.ts'
 import { readableDocuments } from './links.ts'
 import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
+import { createHubOff } from './hubOff.ts'
 import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
@@ -66,6 +67,7 @@ export type BotHandle = {
   look(): Promise<number>
   retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   lookAtNotices(): Promise<void>
+  lookAtHubs(): Promise<void>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome, agent: AgentId): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
@@ -134,6 +136,7 @@ export const bot: Module<BotHandle> = {
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
     const notices = createNotices({ platform, identity: signedIn, record: recordEntry, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
+    const hubOff = createHubOff({ platform, identity: signedIn, record: recordEntry, voice, hubs: paired.hubsOff, work, needs: every, stops, reach: () => parts.reach ?? null, speak: () => (parts.speak ? speak : null), dropRest: () => parts.dropRest ?? null })
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
     const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
@@ -232,6 +235,7 @@ export const bot: Module<BotHandle> = {
       look: turns.look,
       retryLink: notices.retryLink,
       lookAtNotices: notices.look,
+      lookAtHubs: hubOff.look,
       begin: turns.begin,
       ended: turns.ended,
       proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
