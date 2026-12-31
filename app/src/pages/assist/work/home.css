@@ -70,20 +70,23 @@
 .app > .panel.office-panel { margin: var(--space-3) var(--space-3) var(--space-12) 0; }
 .office-panel > .panel-head { height: calc(var(--space-12) + var(--space-2)); }
 .office-panel > .panel-head .side-toggle { display: none; }
-.office-body { position: relative; display: flex; flex-direction: column; }
-.office-watermark { position: absolute; left: 50%; top: 0; z-index: 0; color: var(--heading); opacity: 0.012; pointer-events: none; transform: translate(-50%, -62%); }
-.office-col { position: relative; z-index: 1; width: 58%; margin: 0 auto; padding: 264px 0 var(--space-12); }
+.office-body { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.office-watermark { position: absolute; left: 0; right: 0; top: 0; z-index: 0; display: flex; justify-content: center; color: var(--heading); opacity: 0.012; pointer-events: none; transform: translateY(-62%); }
+.office-watermark svg { width: min(360px, 100%); height: auto; }
+.office-col { position: relative; z-index: 1; width: 58%; max-width: 100%; min-width: 0; margin: 0 auto; padding: 264px 0 var(--space-12); }
 .office-title { position: relative; z-index: 1; margin: 0 0 var(--space-8); font: var(--weight-medium) var(--text-2xl)/1.25 var(--font-sans); letter-spacing: -0.02em; text-align: center; color: var(--heading); transform: translateY(calc(var(--space-1-5) * -1)); }
 .office-chat.btn.ghost { display: inline-flex; align-items: center; gap: 4px; height: auto; border: 0; border-radius: 0; padding: 0; background: none; box-shadow: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
-.office-chat.btn.ghost:hover { background: none; color: inherit; }
+.office-chat.btn.ghost:hover { background: var(--hover-control); color: var(--heading); }
 .office-chat .ico { color: var(--muted); }
-.office-composer.as-hero-composer .composer-card { min-height: calc(var(--space-12) + var(--space-12) + var(--space-10)); padding: var(--space-4); border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--raised); box-shadow: none; }
+.office-composer.as-hero-composer { min-width: 0; max-width: 100%; }
+.office-composer.as-hero-composer .composer-card { min-width: 0; max-width: 100%; min-height: calc(var(--space-12) + var(--space-12) + var(--space-10)); padding: var(--space-4); border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--raised); box-shadow: none; }
 .office-composer.as-hero-composer .composer-card:focus-within { border-color: var(--field); box-shadow: none; }
 .office-composer.as-hero-composer .composer-input { min-height: var(--space-7); padding-top: var(--space-0-5); padding-bottom: 0; font-size: var(--text-xl); line-height: var(--space-7); font-weight: var(--weight-normal); letter-spacing: 0.12px; }
 .office-composer.as-hero-composer .composer-input::placeholder { color: color-mix(in srgb, var(--caption) 74%, var(--raised)); }
 .office-composer.as-hero-composer .composer-card > .composer-foot { margin-top: auto; }
 .office-composer .composer-left { align-items: center; gap: 2px; }
 .office-composer .as-computer.btn { min-width: 0; max-width: 220px; height: 28px; padding: 0 4px; gap: 6px; border-radius: var(--r-item); box-shadow: none; color: var(--body); background: none; }
+.office-composer .as-computer.btn:hover { background: var(--hover-control); color: var(--heading); }
 .office-composer .as-computer.btn > .as-computer-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .office-composer .as-computer .ico,
 .office-composer .as-computer .as-model-caret { color: var(--muted); }
@@ -106,5 +109,4 @@ button.office-card.btn.ghost:focus-visible { outline: 2px solid var(--accent); o
 .office-dock .ico { width: 18px; height: 18px; }
 .office-dock .office-agent.btn { height: 28px; padding: 0 2px; gap: var(--space-2); border: 0; border-radius: var(--r-item); color: inherit; font-size: var(--text-lg); font-weight: var(--weight-medium); background: none; box-shadow: none; }
 .office-dock .office-history.icon-btn { width: 28px; height: 28px; color: inherit; background: none; box-shadow: none; }
-.office-dock .office-history .ico { transform: translateX(var(--space-1-5)); }
 @media (max-width: 720px) { .office-cards { grid-template-columns: 1fr; } }

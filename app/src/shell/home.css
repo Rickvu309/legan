@@ -27,7 +27,7 @@
 .account-me { flex: 1; justify-content: flex-start; min-width: 0; padding-inline: var(--space-2); font-weight: var(--weight-regular); }
 .account-mark { display: inline-flex; }
 .office-workspace.btn.ghost { display: flex; align-items: center; gap: 6px; height: auto; border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; font: inherit; color: var(--heading); white-space: nowrap; text-align: start; cursor: pointer; }
-.office-workspace.btn.ghost:hover { background: none; color: var(--heading); }
+.office-workspace.btn.ghost:hover { background: var(--hover-control); color: var(--heading); }
 .office-mark { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: 8px; font-weight: var(--weight-semibold); letter-spacing: 0; }
 .office-workspace-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .office-workspace .ico { flex: none; color: var(--muted); }
