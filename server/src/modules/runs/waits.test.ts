@@ -152,6 +152,14 @@ test('the reasons that the Router page’s test reads are the ones the server wr
   assert.deepEqual(written, reasons, 'write the new reasons into testing/waitingReasons.json')
 })
 
+test('a test that an agent can’t start for lack of a yes says to run the agent again: nothing waits, and there is no build to stop', () => {
+  for (const [computer, name] of [['Desk', 'My gateway'], ['Desk', undefined], [null, undefined]] as const) {
+    const { text } = saysWaiting({ state: 'not_in_order', computer, ...(name && { name }) }, { ...asked, kind: 'test' })
+    assert.match(text, /, then run the agent again\.$/)
+    assert.doesNotMatch(text, /build|the work begins/)
+  }
+})
+
 test('no other file of runs writes the name of the Factory’s page by hand', () => {
   const named = readdirSync(import.meta.dirname).filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts') && readFileSync(join(import.meta.dirname, file), 'utf8').includes(COMPUTERS_PAGES.factory))
   assert.deepEqual(named, ['waits.ts'])

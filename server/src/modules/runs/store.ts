@@ -43,7 +43,7 @@ import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } 
 import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
-import { withCosts, type Mark, type PickedAccount } from './accountOrder.ts'
+import { isPicked, withCosts, type Mark, type PickedAccount } from './accountOrder.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { agentFor, defaultAgent, movedComputer, movedHub, movedSource, readOrder, savedFor, settingFor } from './setting.ts'
 import { filesBehind, type ClosedFor } from './reader.ts'
@@ -386,8 +386,8 @@ const notMoved = ({ state }: Pick<RunRow, 'state'>): HttpError => {
   if (state === 'failed') return new HttpError(409, 'already_ended', 'This ended before it could move. To run it, send it to the account again.')
   return alreadyStarted()
 }
-const alreadyMoved = (row: RunRow, { source, account, model, machine }: SourcePick & { account?: string | undefined }): boolean =>
-  row.source_reason === 'sent_by_hand' && row.bound?.source === source && row.bound?.account === account && (model === undefined || model === row.model) && (!machine || machine === row.bound?.only)
+const alreadyMoved = (row: RunRow, { source, account, pickedAccount, model, machine }: SourcePick & { account?: string | undefined }): boolean =>
+  row.source_reason === 'sent_by_hand' && (!pickedAccount || (!!source && isPicked(row.picked_account, { source, account }, { places: [] }))) && row.bound?.source === source && row.bound?.account === account && (model === undefined || model === row.model) && (!machine || machine === row.bound?.only)
 const agentUnknown = () => new HttpError(409, AGENT_UNKNOWN.reason, AGENT_UNKNOWN.error)
 const notHeld = (holds: Holds) => { const { reason, error } = notHeldBy(holds); return new HttpError(409, reason, error) }
 const leaseLost = () => new HttpError(409, 'lease_lost', 'This run is no longer yours to report on. Stop the agent.')
