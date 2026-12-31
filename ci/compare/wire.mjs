@@ -26,8 +26,11 @@ export async function openWire({ name, to, opening, stops }) {
         } else done()
       }
       from.on('data', part => {
-        const line = way === 'out' ? REQUEST.exec(part.toString('latin1', 0, 300)) : null
-        log.push({ at: Date.now(), wire: name, conn, way, size: part.length, ...(line && { call: `${line[1]} ${line[2]}` }) })
+        const text = part.toString('latin1', 0, 4000)
+        const line = way === 'out' ? REQUEST.exec(text) : null
+        const asks = way === 'out' ? /"method":"([\w/]+)"/.exec(text)?.[1] : null
+        const status = way === 'back' ? /^HTTP\/1\.1 (\d+)/.exec(text)?.[1] : null
+        log.push({ at: Date.now(), wire: name, conn, way, size: part.length, ...(line && { call: `${line[1]} ${line[2]}` }), ...(asks && { asks }), ...(status && { status }) })
         later(() => { if (!into.destroyed) into.write(part) })
       })
       from.on('end', () => later(() => into.end()))
