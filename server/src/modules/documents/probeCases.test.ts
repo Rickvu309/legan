@@ -29,13 +29,13 @@ test('cases', async () => {
   }
   const same = (text: string) => ({ text })
   void same; void red; void shut
-  const table = (cells: [string, string | null][]): Block => ({ id: 'T', type: 'table', rows: [['Việc', 'Link'], cells.map(([text]) => text)], cellHtml: [[null, null], cells.map(([, html]) => html)] })
-  const link: [string, string] = ['bản đồ', '<a href="https://a.b/?q=x|y">bản đồ</a>']
-  for (const [name, first] of [['bold ends with a space', ['Giá sau', '<b>Giá </b>sau']], ['bold in the middle of a word', ['Giátiền,x', '<b>Giá</b>tiền<b>,</b>x']], ['bold and italic', ['Giá sau', '<b>Giá</b> <i>sau</i>']], ['plain', ['Giá', null]]] as [string, [string, string | null]][]) {
-    await run(`TABLE beside ${name}`, [para('A', 'Một'), table([first, link])], { edits: [{ find: 'Một', replace: 'Hai' }] })
-  }
-  const pic = { id: 'P', type: 'picture', file: 'f', alt: '', width: 3, height: 4 } as Block
-  await run('hidden after a picture and a changed table', [para('A', 'Một'), pic, table([['x', null], ['y', null]]), shut('S'), para('B', 'Cuối')], { edits: [{ find: '| x |', replace: '| z |' }] })
-  await run('hidden between two changed', [para('A', 'Một'), shut('S'), para('B', 'Hai'), shut('S2'), para('C', 'Ba')], { edits: [{ find: 'Một', replace: 'Một!' }, { find: 'Hai', replace: 'Hai!' }, { find: 'Ba', replace: 'Ba!' }] })
+  const nfd = 'Ảnh kho hàng'.normalize('NFD')
+  await run('picture with decomposed words, unchanged', [para('A', 'Một'), { id: 'P', type: 'picture', file: 'f', alt: nfd, width: 3, height: 4 }], same)
+  await run('picture with decomposed words, a word elsewhere', [para('A', 'Một'), { id: 'P', type: 'picture', file: 'f', alt: nfd, width: 3, height: 4 }], { edits: [{ find: 'Một', replace: 'Hai' }] })
+  await run('picture with composed words, a word elsewhere', [para('A', 'Một'), { id: 'P', type: 'picture', file: 'f', alt: nfd.normalize('NFC'), width: 3, height: 4 }], { edits: [{ find: 'Một', replace: 'Hai' }] })
+  await run('step after a hidden link', [{ id: 'a', type: 'ol', text: 'Một' }, shut('S'), { id: 'b', type: 'ol', start: 35, text: 'Ba lăm' }], { edits: [{ find: 'lăm', replace: 'mươi lăm' }] })
+  await run('steps numbered on after a hidden link', [{ id: 'a', type: 'ol', text: 'Một' }, shut('S'), { id: 'b', type: 'ol', start: 2, text: 'Hai' }, { id: 'c', type: 'ol', text: 'Ba' }], { edits: [{ find: 'Hai', replace: 'Hai rưỡi' }] })
+  await run('bold line that begins with spaces, a word elsewhere', [para('A', 'Một'), { id: 'L', type: 'p', text: 'Mục:\n   thụt vào nhé', html: '<b>Mục:\n   thụt </b>vào nhé' }], { edits: [{ find: 'Một', replace: 'Hai' }] })
+  await run('plain line that begins with spaces, a word elsewhere', [para('A', 'Một'), para('L', 'Mục:\n   thụt vào')], { edits: [{ find: 'Một', replace: 'Hai' }] })
   throw new Error(`REPORT\n${out.join('\n')}\nEND`)
 })
