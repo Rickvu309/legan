@@ -29,7 +29,7 @@ const NOT_GIVEN = 'If the task in this call was a different one, it was not give
 
 const knownLine = (part: KnownPart): string => {
   const ended = ENDED[part.state]
-  return `${headOf(part)}: this key started it before, so nothing new started. ${NOT_GIVEN} It ${ended ? (part.state === 'done' || part.state === 'stopped' ? `is ${ended}` : ended) : 'still goes on'}. For other work, use a new key.`
+  return `${headOf(part)}: this key started it before, so nothing new started. ${NOT_GIVEN} It ${ended ? (part.state === 'done' ? 'is done' : part.state === 'stopped' ? 'was stopped' : ended) : 'still goes on'}. For other work, use a new key.`
 }
 
 function startedLine(part: StartedPart): string {

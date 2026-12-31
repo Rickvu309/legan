@@ -12,6 +12,7 @@ import { settingOf } from './setting.ts'
 import { subagentNamed } from './shortNames.ts'
 import { startTools } from './startTools.ts'
 import type { Store } from './store.ts'
+import { closedTo, openTitle } from './titles.ts'
 import { chatsNamedIn, closed, NAMES_BEGIN, namesIn, toolsOf, type Allowed } from './tools.ts'
 
 const ROUTE = '/subagents/tools'
@@ -41,7 +42,8 @@ export function findAndRead({ platform, records, work, store, subagents, questio
   async function subagentAt(tx: Tx, { workspace, person, session }: Holding, name: string): Promise<string> {
     const rows = (await store.latest(tx, workspace, session)).filter(row => row.startedBy === person)
     const outside = await work.chats.holdOutside(tx, workspace, rows.map(row => row.session))
-    const found = subagentNamed(rows.map(row => ({ ...row, clean: !outside.has(row.session) })), name, await store.given(tx, workspace, session))
+    const shut = await closedTo(work, { accountId: workspace, person, documentId: null }, rows.flatMap(row => row.from), { tx })
+    const found = subagentNamed(rows.map(row => ({ ...row, title: openTitle(row, shut), clean: !outside.has(row.session) })), name, await store.given(tx, workspace, session))
     if ('refused' in found) throw new ToolRefused(found.refused)
     return found.found.session
   }
