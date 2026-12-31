@@ -5,7 +5,7 @@ import type { OrderEntry } from '../../../../shared/index.ts'
 import { WORK } from './testing/order.ts'
 import { COSTS, isSent, lone, MONEY, tableOf, work } from './testing/orderMoney.ts'
 
-tableOf('a chat')
+for (const [name, check] of tableOf('a chat')) test(name, check)
 
 for (const [money, { signIn, before, after, may }] of Object.entries(MONEY)) for (const named of [false, true]) {
   test(`an agent’s test at an account that is ${money}${named ? ', and the settings name the account' : ''}`, async () => {

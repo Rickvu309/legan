@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
 import type { OrderEntry, SourcePick, WorkSpec } from '../../../../../shared/index.ts'
 import { HttpError, type MachineId, type RunId } from '../../../platform/index.ts'
 import { orderBench, PAID, WORK, WORK_LABEL } from './order.ts'
@@ -116,21 +115,21 @@ export async function isSent(s: Lone, start: () => Promise<RunId>, takeBack: () 
   return !!job
 }
 
-export function tableOf(...roads: (keyof typeof ROADS)[]): void {
-  for (const road of roads) for (const [money, { signIn, before, after, may }] of Object.entries(MONEY)) {
-    const { earlier, ready, go }: Road = ROADS[road]
-    test(`${road} at the default account, which is “${money}”: only a yes or the person’s own pick of the account spends`, async () => {
-      const s = await lone(signIn)
-      for (const [picked, pick] of Object.entries(PICKS)) for (const times of [1, 2, 3]) {
-        const name = `${Object.keys(PICKS).indexOf(picked)}-${times}`
-        const asked = (n: number): Asked => ({ name, n, pick: n === 1 ? pick(s) : null })
-        await s.orderIs(null)
-        for (let n = 1; n < times; n++) await done(s, await earlier(s, asked(n)))
-        const prepared = await ready(s, asked(times))
-        await s.orderIs(before)
-        const sent = await isSent(s, () => go(s, asked(times), prepared), () => s.orderIs(after))
-        assert.equal(sent, may || picked === 'the account', `picked ${picked}, time ${times}`)
-      }
-    })
-  }
-}
+type Cell = [name: string, check: () => Promise<void>]
+
+export const tableOf = (...roads: (keyof typeof ROADS)[]): Cell[] => roads.flatMap(road => Object.entries(MONEY).map(([money, { signIn, before, after, may }]): Cell => {
+  const { earlier, ready, go }: Road = ROADS[road]
+  return [`${road} at the default account, which is “${money}”: only a yes or the person’s own pick of the account spends`, async () => {
+    const s = await lone(signIn)
+    for (const [picked, pick] of Object.entries(PICKS)) for (const times of [1, 2, 3]) {
+      const name = `${Object.keys(PICKS).indexOf(picked)}-${times}`
+      const asked = (n: number): Asked => ({ name, n, pick: n === 1 ? pick(s) : null })
+      await s.orderIs(null)
+      for (let n = 1; n < times; n++) await done(s, await earlier(s, asked(n)))
+      const prepared = await ready(s, asked(times))
+      await s.orderIs(before)
+      const sent = await isSent(s, () => go(s, asked(times), prepared), () => s.orderIs(after))
+      assert.equal(sent, may || picked === 'the account', `picked ${picked}, time ${times}`)
+    }
+  }]
+}))
