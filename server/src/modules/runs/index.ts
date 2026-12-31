@@ -551,6 +551,10 @@ export const runs: Module<RunsHandle> = {
 
     const ownLine = (deps: Pick<Parameters<typeof createOwnLine>[0], 'hold' | 'goesOn'>): OwnLine => createOwnLine({
       platform, ...deps, hasChat, show: lineIn(records, platform), member: store.holdStarter, costs: costsOf,
+      async hasLeft(tx, accountId, person) {
+        const members = await accounts.membersIn(tx, accountId)
+        return members.length > 0 && !members.some(one => one.person === person)
+      },
       async mayOpen(accountId, person, sessionId) {
         const { rows: [last] } = await platform.db.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1', [accountId, sessionId])
         return !!last && await store.accessFor({ workspace: accountId, person }, last.id) === 'starter'

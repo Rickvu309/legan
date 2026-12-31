@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { CHANGES_TURN, endedByEarlierServer, markStopped, seenByEarlierServer, turnsIn } from '../runs/testing/turns.ts'
+import { CHANGES_TURN, endedByEarlierServer, markStopped, seenByEarlierServer, stopByEarlierServer, turnsIn } from '../runs/testing/turns.ts'
 import { asker } from './testing/asks.ts'
 import { sourceOf } from './testing/bench.ts'
 import { CHAT, own, type Own } from './testing/ownLine.ts'
@@ -270,4 +270,57 @@ test('nothing that a stop or a failure holds is started by the sweep', async () 
   await s.tidy()
   await s.drain()
   assert.equal((await turnsIn(s.platform.db, s.me, CHAT)).length, 1)
+})
+
+const stoppedElsewhere = (s: Own, { id }: Pick<RunSpec, 'id'>, state: 'stopping' | 'stopped') => {
+  s.platform.clock.advance(1000)
+  return stopByEarlierServer(s.platform.db, id, state, s.platform.clock.now())
+}
+
+test('a stop that an earlier server took pauses what waited before it when the turn ends', async () => {
+  const s = await own()
+  const works = await s.working()
+  await s.waits('Before')
+  await stoppedElsewhere(s, works, 'stopping')
+  s.platform.clock.advance(1000)
+  await s.waits('After')
+  await stopped(s, works)
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'After'], ['paused']])
+})
+
+test('after a stop that an earlier server took and ended, a new message starts and what waited before is paused', async () => {
+  const s = await own()
+  const works = await s.working()
+  await s.waits('Before')
+  await stoppedElsewhere(s, works, 'stopped')
+  s.platform.clock.advance(1000)
+  assert.ok((await s.send('After')).waiting)
+  await s.drain()
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'After'], ['paused']])
+})
+
+test('what a stop of an earlier server held stays held after a turn that this server started past it', async () => {
+  const s = await own()
+  const works = await s.working()
+  await s.waits('Before')
+  await stoppedElsewhere(s, works, 'stopped')
+  s.platform.clock.advance(1000)
+  assert.ok((await s.send('After', { waits: undefined })).run)
+  await s.ends()
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'After'], ['paused']])
+})
+
+test('Send after a stop is not held by that stop when the turn ends', async () => {
+  const s = await own()
+  const works = await s.working()
+  const { id } = await s.waits('One')
+  await s.waits('Two')
+  s.platform.clock.advance(1000)
+  await stop(s, works)
+  s.platform.clock.advance(1000)
+  assert.equal((await s.press('send', id)).state, 'waiting')
+  await stopped(s, works)
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'One'], ['paused']])
+  await s.ends()
+  assert.deepEqual([await s.messages(), await s.states()], [['Go', 'One'], ['paused']])
 })

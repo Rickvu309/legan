@@ -3,7 +3,7 @@ import type { PlanLimit } from '../../../../shared/index.ts'
 import { LOOK_TOPIC, WITHDRAWN, type SubagentsLook } from './brings.ts'
 import type { WrittenBy } from './carried.ts'
 import { stateIn } from './moves.ts'
-import { IN_ORDER, pauseOwn, STATE, WAITS, type OwnLine, type Sent, type ShowLine } from './ownLine.ts'
+import { IN_ORDER, pauseBeforeStop, pauseOwn, STATE, WAITS, type OwnLine, type Sent, type ShowLine } from './ownLine.ts'
 import type { RunRow, RunView, StartInput } from './store.ts'
 
 export type WaitingState = 'waiting' | 'started' | 'refused' | 'stopped'
@@ -49,7 +49,8 @@ async function head(q: Queryable, accountId: AccountId, session: string): Promis
   return rows[0] ?? null
 }
 
-async function addNext(tx: Tx, { outbox, clock }: Pick<Platform, 'outbox' | 'clock'>, accountId: AccountId, session: string, after: RunId | null): Promise<void> {
+async function addNext(tx: Tx, { outbox, clock }: Pick<Platform, 'outbox' | 'clock'>, show: ShowLine, accountId: AccountId, session: string, after: RunId | null): Promise<void> {
+  if (await pauseBeforeStop(tx, { clock }, accountId, session)) await show(tx, accountId, session)
   if (!await head(tx, accountId, session)) return
   await tx.query(`update runs_waiting set starts_after = $3 where account_id = $1 and session_id = $2 and ${WAITS} and paused_at is null`, [accountId, session, after])
   await outbox.add(tx, NEXT_TOPIC, newId('next', clock.now().getTime()), { order: 'none', owner: accountId, session, after } satisfies StartNext)
@@ -72,8 +73,8 @@ export async function tellWriters(tx: Tx, platform: Told, { id, rev, account_id:
 const wasStopped = ({ state, reason, moving, stop_requested_at: asked }: Ended): boolean =>
   state === 'stopped' && (reason === WITHDRAWN || (asked !== null && moving?.state !== 'refused' && reason !== 'source_closed'))
 
-export async function lineAfter(tx: Tx, platform: Told, row: Ended): Promise<void> {
-  if (row.state === 'done' || wasStopped(row)) await addNext(tx, platform, row.account_id, row.session_id, row.id)
+export async function lineAfter(tx: Tx, platform: Told, show: ShowLine, row: Ended): Promise<void> {
+  if (row.state === 'done' || wasStopped(row)) await addNext(tx, platform, show, row.account_id, row.session_id, row.id)
   await tellWriters(tx, platform, row)
 }
 
@@ -141,7 +142,7 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
   }
 
   const goesOn: GoesOn = async (tx, accountId, session, last, besideLost = false) => {
-    if (!last || FREE.has(last.state) || (besideLost && last.state === 'lost')) await addNext(tx, platform, accountId, session, last?.id ?? null)
+    if (!last || FREE.has(last.state) || (besideLost && last.state === 'lost')) await addNext(tx, platform, show, accountId, session, last?.id ?? null)
   }
 
   const own = ownWith({ hold, goesOn })
@@ -200,7 +201,7 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
          where last.state = 'done' and line.starts_after is distinct from last.id limit ${AT_ONCE}`)
       for (const { accountId, session } of rows) await db.tx(async tx => {
         const last = await hold(tx, accountId, session)
-        if (last?.state === 'done' && (await head(tx, accountId, session))?.startsAfter !== last.id) await addNext(tx, platform, accountId, session, last.id)
+        if (last?.state === 'done' && (await head(tx, accountId, session))?.startsAfter !== last.id) await addNext(tx, platform, show, accountId, session, last.id)
       })
       return rows.length
     },
@@ -214,7 +215,7 @@ export function createLine({ platform, show, own: ownWith, input, lock, holdWork
         await act?.(tx)
         if ((now?.id ?? null) !== after) return
         const first = await head(tx, accountId, session)
-        if (first?.startsAfter === after && mayBegin(now, after)) await addNext(tx, platform, accountId, session, after)
+        if (first?.startsAfter === after && mayBegin(now, after)) await addNext(tx, platform, show, accountId, session, after)
         else await leaveLine(tx, platform, accountId, session)
       })
       if (!mayBegin(last, after)) return lookAgain()

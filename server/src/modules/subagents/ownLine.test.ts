@@ -287,6 +287,7 @@ test('a message waits while the chat moves to another computer, and starts there
   await s.poll(laptop)
   const works = await s.working()
   await s.waits('One')
+  s.platform.clock.advance(1000)
   assert.equal((await s.request(`/api/runs/${works.id}/move`, { pick: { source: sourceOf('claude'), machine: laptop.machineId } })).status, 200)
   await s.waits('Two')
   await s.report(works, [{ type: 'stopped' }])

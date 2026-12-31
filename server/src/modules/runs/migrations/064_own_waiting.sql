@@ -1,5 +1,6 @@
 alter table runs_waiting add column sent jsonb;
 alter table runs_waiting add column paused_at timestamptz;
+alter table runs_waiting add column let_go_at timestamptz;
 alter table runs_waiting add column place bigint;
 alter table runs_waiting add column said text;
 alter table runs_waiting add column instead_of text[] not null default '{}';

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
+import { leftByEarlierServer, turnsIn } from '../runs/testing/turns.ts'
 import { CHAT, own, type Own } from './testing/ownLine.ts'
 
 const SECRET = 'The price is 700'
@@ -146,6 +147,7 @@ test('when the page of a chat is closed to the person, their turn ends and the m
   assert.ok(run)
   await s.poll(desk)
   assert.ok((await sendAs('One', { documentId: 'doc-team' })).waiting)
+  s.platform.clock.advance(1000)
   await doc('Restricted')
   await s.poll(desk, { running: [run.id] })
   await s.drain()
@@ -153,4 +155,26 @@ test('when the page of a chat is closed to the person, their turn ends and the m
   assert.deepEqual([state, reason], ['stopped', 'source_closed'])
   const chat = await s.records.get(s.me, 'agentSessions', 'ses-member')
   assert.deepEqual((chat?.data as { line?: { state: string }[] } | undefined)?.line?.map(item => item.state), ['waiting'])
+  await doc('Workspace')
+  assert.ok((await sendAs('Second', { documentId: 'doc-team' })).waiting)
+  await s.drain()
+  assert.deepEqual((await turnsIn(s.platform.db, s.me, 'ses-member')).map(({ message }) => message), ['Go', 'One'])
+})
+
+test('words of a person who left while an earlier server handled it never start, and are erased', async () => {
+  const { s, member, sendAs } = await shared()
+  const { run } = await sendAs('Go')
+  const { waiting } = await sendAs('For me only')
+  assert.ok(run && waiting)
+  await s.working()
+  const mine = await s.waits('From the owner')
+  assert.equal((await s.app.request(`/api/members/${member.accountId}`, { method: 'DELETE', headers: s.person.headers })).status, 200)
+  await s.drain()
+  await leftByEarlierServer(s.platform.db, waiting.id, 'For me only', run.id as RunId)
+  await s.runs.line.begin({ order: 'none', owner: s.me, session: 'ses-member', after: run.id as RunId })
+  assert.equal((await turnsIn(s.platform.db, s.me, 'ses-member')).length, 1)
+  assert.ok((await s.kept()).includes('For me only'))
+  await s.tidy()
+  assert.ok(!(await s.kept()).includes('For me only'))
+  assert.equal((await s.read(mine.id)).text, 'From the owner')
 })
