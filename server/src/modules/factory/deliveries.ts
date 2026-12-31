@@ -130,7 +130,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
       id: newId('dlv', now.getTime()), order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
       branch: ready.branch, head: ready.head, pullRequest: null, error: null, reason: null, ...(startedBy && { startedBy }), startedAt: now.toISOString(), endedAt: null,
     }
-    const run = await startRun(tx, accountId, actor.person, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
+    const run = await startRun(tx, accountId, accountId, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
     const queued = { ...delivery, run: run.id }
     await orders.record(tx, accountId, { delivery: queued })
     return queued
