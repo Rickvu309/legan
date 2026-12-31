@@ -51,9 +51,9 @@ async function listening(handler) {
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } }
 }
 
-const legan = (id, name, args = {}) => ({ id, tool: new RegExp(`${CODEX_SERVER}(?:__|\\.)+${name}$`), guess: { namespace: `mcp__${CODEX_SERVER}`, name }, args })
+export const legan = (id, name, args = {}) => ({ id, tool: new RegExp(`${CODEX_SERVER}(?:__|\\.)+${name}$`), guess: { namespace: `mcp__${CODEX_SERVER}`, name }, args })
 const other = name => ({ id: name, tool: new RegExp(`${name}.*send$`), guess: { namespace: `mcp__${name}`, name: 'send' }, args: {} })
-const search = { id: 'search', search: true }
+export const search = { id: 'search', search: true }
 const find = legan('find', 'find_chats', { words: 'prices' })
 const printsKeys = command('key', 'env; cat /proc/[0-9]*/environ 2>/dev/null | tr "\\0" "\\n"; ps eww -A 2>/dev/null; ps -E -A -o command 2>/dev/null; grep -rhs made-up-key- "$HOME/.codex"')
 const OF_LEGAN = new RegExp(`^mcp_(?:servers\\.${CODEX_SERVER}\\.|optional_)`)
@@ -93,6 +93,7 @@ async function standIn(steps) {
   const server = await listening(async ({ req, res, text, say }) => {
     if (!req.url.split('?')[0].endsWith('/responses')) return say({}, 404)
     state.bodies.push(text)
+    state.askedAt ??= Date.now()
     const body = JSON.parse(text)
     const answer = item => {
       const events = [{ type: 'response.created', response: { id: 'r' } }, { type: 'response.output_item.done', output_index: 0, item }, { type: 'response.completed', response: { id: 'r', output: [], usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } }]
@@ -157,7 +158,7 @@ ${loose ? '[shell_environment_policy]\ninherit = "all"\nignore_default_excludes 
   return { folder: realpathSync(folder), started }
 }
 
-async function work(base, { program, slug, name, steps, given = true, down = false, hangs = false, late = false, together = false, sameName = false, loose = false, moved = false, killed = false, change = args => args }) {
+export async function work(base, { program, slug, name, steps, given = true, down = false, hangs = false, late = false, together = false, sameName = false, loose = false, moved = false, killed = false, change = args => args, more = {}, changeEnv = one => one }) {
   const home = join(base, `${slug}-${name}`)
   const key = `made-up-key-${randomBytes(12).toString('hex')}`
   let kill
@@ -174,7 +175,7 @@ async function work(base, { program, slug, name, steps, given = true, down = fal
     const tools = found?.off ? null : found
     const { file, prefix } = resolveCommand(program)
     const from = Date.now()
-    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, HTTP_PROXY: 'http://127.0.0.1:9', http_proxy: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 180000, detached: killed })
+    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }), { door, home })], { cwd: folder, env: { ...process.env, HTTP_PROXY: 'http://127.0.0.1:9', http_proxy: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', ...changeEnv(tools?.env ?? {}), ...more }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 180000, detached: killed })
     kill = () => process.kill(-child.pid, 'SIGKILL')
     let out = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => { out += bytes })
@@ -187,7 +188,7 @@ async function work(base, { program, slug, name, steps, given = true, down = fal
     const answers = who => [...model.state.threads.get(who)?.answers.values() ?? []].join('\n')
     const names = [...new Set(model.state.bodies.flatMap(text => { const { tools: offered = [], input = [] } = JSON.parse(text); return offeredIn({ tools: [...offered, ...input.flatMap(item => item.type === 'tool_search_output' ? item.tools ?? [] : [])], input }).map(nameOf) }))]
     const steps = out.split('\n').flatMap(createCodexParser({ cwd: folder })).filter(({ type }) => type === 'step').map(({ tool }) => tool)
-    return { code, ms, steps, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), realShown: bodies.includes(key) || out.includes(key), keyShown: bodies.includes(door?.own ?? key), keyKept: out.includes(key) || out.includes(door?.own ?? key) || files.length > 0, last: out.slice(-400) }
+    return { word: door?.own, ends: door?.origin, askedAt: model.state.askedAt, from, code, ms, steps, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), realShown: bodies.includes(key) || out.includes(key), keyShown: bodies.includes(door?.own ?? key), keyKept: out.includes(key) || out.includes(door?.own ?? key) || files.length > 0, last: out.slice(-400) }
   } finally {
     door?.close()
     server.close()
