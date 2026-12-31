@@ -16,9 +16,7 @@ const ROUTES: Array<[string, string, object?]> = [
 ]
 const TABLES = [['machines_hub_hours', 'hub_id']] as const
 
-const opens = (status: number | string | undefined) => Number(status) < 300
-
-test('what Legan keeps of a member’s computer is for that member only, and goes when they leave the workspace', async t => {
+test('a hub lives in a person’s own workspace: for a computer in a joined one Legan keeps nothing of it and answers nobody', async t => {
   const started = t.mock.method(machines, 'start')
   const { app, platform } = await testApp([identity, workspace, machines], { hub: { mode: 'on' } })
   t.after(() => platform.close())
@@ -50,20 +48,13 @@ test('what Legan keeps of a member’s computer is for that member only, and goe
     assert.equal((await send(by, 'POST', '/runner/hub/usage', { ledger: 'ledger-one', days: [{ day: at.slice(0, 10), totals: [TOTAL] }], hours: [{ at, tokens: 5, requests: 1 }] })).status, 200)
   }
   const kept = async ({ machineId }: Paired) => Promise.all(TABLES.map(async ([table, column]) => [table, (await platform.db.query(`select 1 from ${table} where ${column} = $1`, [machineId])).rowCount > 0]))
-  const all = TABLES.map(([table]) => [table, true])
-  assert.deepEqual([await kept(desktop), await kept(laptop)], [all, all])
-
+  const [stored, nothing] = [true, false].map(is => TABLES.map(([table]) => [table, is]))
   const asked = (who: TestSignIn, { machineId }: Paired) => Promise.all(ROUTES.map(async ([method, path, body]) => [`${method} ${path}`, (await call(who, method, `/machines/${machineId}${path}`, body)).status]))
   const nobody = ROUTES.map(([method, path]) => [`${method} ${path}`, 404])
-  assert.deepEqual([await asked(owner, laptop), await asked(member, desktop)], [nobody, nobody])
   for (const role of ['Admin', 'Member'] as const) {
     await people.setRole(member.accountId, role)
-    assert.deepEqual(await asked(member, desktop), nobody, role)
-    for (const [path, status] of await asked(owner, desktop)) assert.ok(opens(status), `${path} ${status}`)
-    for (const [path = '', status] of await asked(member, laptop)) assert.equal(opens(status), !String(path).includes(' /hub'), `${path} ${status}: a hub is only for a person’s own workspace`)
+    assert.deepEqual([await asked(member, desktop), await asked(member, laptop), await asked(owner, laptop)], [nobody, nobody, nobody], role)
+    for (const [path, status] of await asked(owner, desktop)) assert.ok(Number(status) < 300, `${path} ${status}`)
   }
-
-  assert.equal((await call(member, 'DELETE', `/members/${member.accountId}`)).status, 200)
-  assert.deepEqual([await kept(desktop), await kept(laptop)], [all, TABLES.map(([table]) => [table, false])])
-  assert.deepEqual(await asked(owner, laptop), nobody)
+  assert.deepEqual([await kept(desktop), await kept(laptop)], [stored, nothing])
 })

@@ -4,7 +4,7 @@ import { HttpError, type AccountId, type MachineId, type Tx } from '../../platfo
 import { closed, notFound, type Hubs } from './hubs.ts'
 import { hubIn } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
-import { ownComputer } from './store.ts'
+import { computerOwner, ownComputer } from './store.ts'
 
 const HOUR_MS = 60 * 60_000
 const DAY_MS = 24 * HOUR_MS
@@ -83,7 +83,7 @@ export function createHubHours({ platform, requireReader }: PartContext, { open 
     async save(tx, { hubId, accountId, ledger }, hours) {
       const now = clock.now().getTime()
       const kept = hours.filter(({ at }) => Date.parse(at) >= keptFrom() && Date.parse(at) <= now + DAY_MS)
-      if (!kept.length) return
+      if (!kept.length || (await computerOwner(tx, accountId, hubId)) !== accountId) return
       await tx.query(
         `insert into machines_hub_hours as kept (hub_id, at, ledger, account_id, tokens, requests)
          select $1, t.at, $2, $3, t.tokens, t.requests from jsonb_to_recordset($4) t (at timestamptz, tokens bigint, requests bigint) order by t.at
