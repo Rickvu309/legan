@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { AGENT_IDS, can, isAgent, listed as listedAgent, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { cut, HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
@@ -3674,8 +3675,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const tools = gap ? null : await firstOf(run.mode === 'chat' ? rules.chatTools : rules.tools, provider => provider(tx, run))
     if (gap && run.mode !== 'chat') for (const without of rules.toolsMissing) await without(tx, run, gap)
     if (off.closed && await wasClosed(tx, row.id)) off.closed = 'before'
+    const before = row.tools_off
     row.tools_off = off.lacks.length || off.closed ? { ...off, ...(gap && { gap }) } : null
-    await tx.query('update runs_runs set tools_off = $2 where id = $1', [row.id, row.tools_off && JSON.stringify(row.tools_off)])
+    if (!isDeepStrictEqual(row.tools_off, before)) await tx.query('update runs_runs set tools_off = $2 where id = $1', [row.id, row.tools_off && JSON.stringify(row.tools_off)])
     return tools
   }
 

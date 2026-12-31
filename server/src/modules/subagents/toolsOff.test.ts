@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AGENTS } from '../../platform/agents/agentList.ts'
+import type { Tx } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 
@@ -79,4 +80,35 @@ test('a chat that holds text from someone else and can use the web says so at th
   assert.equal(await turnOf(true), undefined)
   await s.settings({ on: true })
   assert.equal(await turnOf(true), OUTSIDE)
+})
+
+test('a run is written only when what it should have changes, and a run that is handed out again loses what no longer holds', async t => {
+  const s = await bench()
+  const { db } = s.platform
+  const tx = db.tx.bind(db)
+  let writes = 0
+  t.after(() => Object.assign(db, { tx }))
+  Object.assign(db, { tx: (use: (at: Tx) => Promise<unknown>) => tx(at => use(new Proxy(at, { get: (of, name) => name !== 'query' ? Reflect.get(of, name) : (text: string, values?: unknown[]) => {
+    if (/ set tools_off = /.test(text)) writes++
+    return of.query(text, values as never)
+  } }))) })
+  const again = async (id: string) => {
+    s.platform.clock.advance(120_000)
+    const spec = (await s.poll(s.desk)).find(run => run.id === id)
+    assert.ok(spec, 'the run is handed out again')
+    return spec
+  }
+  await s.settings({ on: false })
+  const plain = await s.main()
+  await s.done(await again(plain.id))
+  assert.equal(writes, 0)
+  await s.settings({ on: true })
+  const main = await s.main()
+  assert.equal(writes, 1)
+  await again(main.id)
+  assert.equal(writes, 1)
+  await s.settings({ on: false })
+  const last = await again(main.id)
+  assert.equal(writes, 2)
+  assert.equal(await lost(s, last), undefined)
 })
