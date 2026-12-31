@@ -8,7 +8,7 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
-import { madeSince, rememberCopies } from './copies.mjs'
+import { codexChanged, dueFor, madeSince, rememberCopies } from './copies.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
@@ -1407,16 +1407,28 @@ export function createRunner({
   }
 
   const triedToDelete = new Set()
+  let deleting = false
 
   async function deleteOldCopies() {
-    for (const id of talkCopies.old()) {
-      if (lifetime.signal.aborted) return
-      if (triedToDelete.has(id) || [...runs.values(), ...saving].some(run => talksOf(run).includes(id))) continue
-      triedToDelete.add(id)
-      const { failed } = await quiet(commands.codex, ['delete', '--force', id], home.tasks, DELETE_MS, lifetime.signal)
-      if (failed) continue
-      talkCopies.forget('codex', id)
-      snapshot()
+    if (deleting) return
+    deleting = true
+    try {
+      for (const { id, at } of talkCopies.old()) {
+        if (lifetime.signal.aborted) return
+        if (triedToDelete.has(id) || [...runs.values(), ...saving].some(run => talksOf(run).includes(id))) continue
+        const due = dueFor({ at, changed: await codexChanged(id), now: clock() })
+        if (due === 'keep') continue
+        if (due === 'delete') {
+          triedToDelete.add(id)
+          if ((await quiet(commands.codex, ['delete', '--force', id], home.tasks, DELETE_MS, lifetime.signal)).failed) continue
+        }
+        talkCopies.forget('codex', id)
+        snapshot()
+      }
+    } catch (error) {
+      log(`Couldn't look for old copies with Codex (${error.code ?? error.name}). Legan tries again later.`)
+    } finally {
+      deleting = false
     }
   }
 

@@ -8,7 +8,7 @@ import { dirname, join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { claudeArgs, codexArgs, grokArgs, probeAgents, quiet } from '../agents.mjs'
 import { codexAsker } from '../codex-app.mjs'
-import { madeSince } from '../copies.mjs'
+import { codexChanged, madeSince } from '../copies.mjs'
 import { openGrokHome } from '../grok-home.mjs'
 import { noWayOut } from '../grok-cases.mjs'
 import { resolveCommand } from '../launch.mjs'
@@ -283,6 +283,9 @@ async function chain(job) {
   row('the next turn of the original knows its own turns and no question', third.code === 0 && ['FIRST-REQUEST', 'SECOND-REQUEST', 'The end of second.', 'THIRD-REQUEST'].every(words => third.first.includes(words)) && !third.first.includes('QUESTION-'), third.wrong)
   row('the next turn has no tool call without its answer', !third.dangling.length)
   if (agent === 'codex') {
+    const before = await codexChanged(q1.id)
+    const more = await turn({ name: 'more', prompt: 'QUESTION-MORE And that?', from: q1.id })
+    row('going on in a copy changes its file, so the runner sees it', before !== null && more.code === 0 && await codexChanged(q1.id) > before, { before, after: await codexChanged(q1.id), wrong: more.wrong })
     const holding = id => filesIn(own.at('.codex')).filter(file => file.includes(id))
     const listed = await codexAsker({ answerMs: 20000 })(job.program, talk, ['thread/list', { limit: 100 }])
     const seen = JSON.stringify(listed)

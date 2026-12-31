@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import fs, { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
-import { madeSince, rememberCopies } from '../copies.mjs'
+import { dueFor, madeSince, rememberCopies } from '../copies.mjs'
 import { claudeArgs, codexArgs, forks, grokArgs } from '../agents.mjs'
 import { CHECK_FILE } from '../files.mjs'
 import { COPY_FOLDER } from '../copy.mjs'
@@ -12,7 +12,7 @@ import { clearLeft, grokHome, openGrokHome } from '../grok-home.mjs'
 import { copyConversation } from '../grok-session.mjs'
 import { codexTools } from '../tools.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
-import { eventually, setup } from './harness.mjs'
+import { eventually, setup, withEnv } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
 const [FIRST, OTHER] = ['b5a0c2d4-0000-4000-8000-000000000001', 'b5a0c2d4-0000-4000-8000-000000000002']
@@ -152,32 +152,54 @@ test('a copy counts for 30 days after its last question', () => {
   assert.deepEqual(rememberCopies(copies.saved(), () => now).saved(), { [`claude/${OTHER}`]: 100 * day }, 'older marks go when the runner starts')
 })
 
-const [OLD, NEW] = ['01a2ca8b-2082-7fa3-9038-cc91b90a1f04', '01a2ca8b-2172-7e90-a6a1-6a8809b9cd84']
+const [OLD, NEW, LAST] = ['01a2ca8b-2082-7fa3-9038-cc91b90a1f04', '01a2ca8b-2172-7e90-a6a1-6a8809b9cd84', '01a2ca8b-4aaf-70d3-baeb-937d327c8aa5']
 
 test('an old copy with Codex keeps its mark until it is deleted, for 30 more days at most', () => {
   const day = 24 * 60 * 60 * 1000
   let now = 100 * day
   const copies = rememberCopies({ [`codex/${OLD}`]: 69 * day, [`codex/${NEW}`]: 71 * day, [`claude/${OLD}`]: 69 * day, 'codex/--all': 69 * day }, () => now)
-  assert.deepEqual([copies.has('codex', OLD), copies.old()], [false, [OLD]])
+  assert.deepEqual([copies.has('codex', OLD), copies.old()], [false, [{ id: OLD, at: 69 * day }]])
   copies.forget('codex', OLD)
   assert.deepEqual([copies.old(), copies.saved()], [[], { [`codex/${NEW}`]: 71 * day, 'codex/--all': 69 * day }])
   now = 131 * day
   assert.equal(rememberCopies(copies.saved(), () => now).saved(), undefined)
 })
 
-for (const works of [true, false]) test(`the runner deletes only its own old copies with Codex${works ? '' : ', and keeps the mark when that fails'}`, async t => {
+test('a copy is deleted only when nobody went on in it', () => {
+  const day = 24 * 60 * 60 * 1000
+  const now = 100 * day
+  const due = (at, changed) => dueFor({ at: at * day, changed: changed === null ? null : changed * day, now })
+  assert.deepEqual([due(69, 69), due(69, 69.9), due(69, 71), due(60, 65), due(69.9, 70.1), due(69, null)], ['delete', 'delete', 'theirs', 'theirs', 'keep', 'keep'])
+})
+
+const COPY_ENDS = {
+  'is deleted': { file: 'sessions', changed: 31, deletes: true, marked: false },
+  'that is put away is deleted': { file: 'archived_sessions', changed: 31, deletes: true, marked: false },
+  'keeps its mark when the deletion fails': { file: 'sessions', changed: 31, fails: true, deletes: true, marked: true },
+  'in which the person went on stays, and is no copy any more': { file: 'sessions', changed: 2, deletes: false, marked: false },
+  'without a file is left alone': { deletes: false, marked: true },
+}
+for (const [what, { file, changed, fails, deletes, marked }] of Object.entries(COPY_ENDS)) test(`an old copy with Codex ${what}`, async t => {
   const ctx = await setup(t)
   const day = 24 * 60 * 60 * 1000
-  const asked = join(ctx.dir, 'deleted.txt')
-  ctx.commands.codex = fakeAgent(ctx.dir, 'deletes', `if (process.argv.includes('delete')) { require('node:fs').appendFileSync(${JSON.stringify(asked)}, process.argv.slice(2).join(' ') + '\\n'); process.exit(${works ? 0 : 1}) }
+  const [asked, own] = [join(ctx.dir, 'deleted.txt'), join(ctx.dir, 'own-codex')]
+  withEnv(t, { CODEX_HOME: own })
+  const put = (folder, id, days) => {
+    const [at, path] = [new Date(Date.now() - days * day), join(own, folder, '2026/12/01')]
+    mkdirSync(path, { recursive: true })
+    writeFileSync(join(path, `rollout-${id}.jsonl`), '{}')
+    utimesSync(join(path, `rollout-${id}.jsonl`), at, at)
+  }
+  if (file) put(file, OLD, changed)
+  put('sessions', LAST, 31)
+  ctx.commands.codex = fakeAgent(ctx.dir, 'deletes', `if (process.argv.includes('delete')) { require('node:fs').appendFileSync(${JSON.stringify(asked)}, process.argv.slice(2).join(' ') + '\\n'); process.exit(process.argv.includes('${OLD}') && ${!!fails} ? 1 : 0) }
 console.log('codex-cli 0.180.0')`)
-  const copies = { [`codex/${OLD}`]: Date.now() - 31 * day, [`codex/${NEW}`]: Date.now() - day }
-  ctx.home.writeState({ ...ctx.home.readState(), copies })
+  const marks = () => Object.keys(ctx.home.readState().copies)
+  ctx.home.writeState({ ...ctx.home.readState(), copies: { [`codex/${OLD}`]: Date.now() - 31 * day, [`codex/${NEW}`]: Date.now() - day, [`codex/${LAST}`]: Date.now() - 31 * day } })
   ctx.start()
-  await eventually(() => existsSync(asked), 'the old copy is deleted')
-  if (works) await eventually(() => !ctx.home.readState().copies[`codex/${OLD}`], 'its mark goes')
-  assert.equal(readFileSync(asked, 'utf8'), `delete --force ${OLD}\n`)
-  assert.deepEqual(Object.keys(ctx.home.readState().copies), works ? [`codex/${NEW}`] : [`codex/${OLD}`, `codex/${NEW}`])
+  await eventually(() => !marks().includes(`codex/${LAST}`), 'the runner has looked at every old copy')
+  assert.deepEqual(readFileSync(asked, 'utf8').trim().split('\n'), [...(deletes ? [`delete --force ${OLD}`] : []), `delete --force ${LAST}`])
+  assert.deepEqual(marks(), [...(marked ? [`codex/${OLD}`] : []), `codex/${NEW}`])
 })
 
 test('the chat takes its next message while a question is answered from a copy of it', async t => {
