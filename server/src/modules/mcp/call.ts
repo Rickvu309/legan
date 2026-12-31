@@ -44,10 +44,10 @@ function known(error: unknown): string | null {
 
 const isStop = (error: unknown, signal: AbortSignal) => signal.aborted && (error === signal.reason || (error instanceof Error && error.name === 'AbortError'))
 
-function partOf({ records }: PartlyDone): string {
+function partOf({ records, isRestKnown }: PartlyDone): string {
   const names = records.slice(0, NAMED).map(({ kind, id }) => `${kind.replaceAll('_', ' ')} ${id}`)
   if (records.length > NAMED) names.push(`${records.length - NAMED} more`)
-  return `Part of this work was done and stays${names.length ? `: ${names.join(', ')}` : ''}. The rest was not done. To try the rest again, send the same call with the same request_id: what is done is not done twice.`
+  return `Part of this work was done and stays${names.length ? `: ${names.join(', ')}` : ''}. The rest ${isRestKnown ? 'was not' : 'may not be'} done. To try the rest again, send the same call with the same request_id: what is done is not done twice.`
 }
 
 export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Calls {

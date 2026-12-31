@@ -31,10 +31,12 @@ type Row = { given_hash: Buffer; is_held: boolean | null; outcome: Outcome | nul
 
 export class PartlyDone extends Error {
   readonly records: Outcome['records']
+  readonly isRestKnown: boolean
 
-  constructor(records: Outcome['records'], cause: unknown) {
-    super('A part of a write was saved and a later part was not.', { cause })
+  constructor(records: Outcome['records'], isRestKnown: boolean, cause: unknown) {
+    super('A part of a write was saved and a later part was not, or nobody can tell.', { cause })
     this.records = records
+    this.isRestKnown = isRestKnown
   }
 }
 
@@ -112,16 +114,16 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     }
   }
 
-  async function letGo({ grant, requestId, attempt, parts }: Hold): Promise<Pick<Row, 'outcome' | 'parts'> | 'taken'> {
+  async function letGo({ grant, requestId, attempt, parts }: Hold): Promise<(Pick<Row, 'outcome' | 'parts'> & { isKnown: boolean }) | 'taken'> {
     try {
       const { rows: [row] } = await db.endingAt(performance.now() + LET_GO_MS, () => db.query<Pick<Row, 'outcome' | 'parts'>>(
         'update mcp_actions set held_until = null where grant_id = $1 and request_id = $2 and (done_at is not null or attempt = $3) returning outcome, parts',
         [grant, requestId, attempt],
       ))
-      return row ?? 'taken'
+      return row ? { ...row, isKnown: true } : 'taken'
     } catch (error) {
       notes.warn('mcp.hold_not_ended', { connection: grant, error })
-      return { outcome: null, parts }
+      return { outcome: null, parts, isKnown: false }
     }
   }
 
@@ -153,7 +155,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
         if (hold.outcome) return { outcome: hold.outcome, isRepeat: false, fault: error }
         const left = await letGo(hold)
         if (left === 'taken') throw error
-        if (!left.outcome) throw left.parts.length ? new PartlyDone(left.parts.map(({ records }) => records).reduce(joined), error) : error
+        if (!left.outcome) throw left.parts.length ? new PartlyDone(left.parts.map(({ records }) => records).reduce(joined), left.isKnown, error) : error
         return { outcome: left.outcome, isRepeat: true, ...(ToolRefused.wordsFor(error) === null && { fault: error }) }
       }
     },
