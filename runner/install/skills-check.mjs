@@ -122,6 +122,8 @@ async function main() {
   try { rmSync(base, REMOVE) } catch {}
 }
 
-onlyInCi('The check of skills')
-await main()
-process.exit()
+if (import.meta.main) {
+  onlyInCi('The check of skills')
+  await main()
+  process.exit()
+}
