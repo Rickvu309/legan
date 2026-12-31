@@ -12,7 +12,6 @@ import { openTeam } from './visibility.ts'
 export const MAX_PROPOSALS = 10
 
 const CHARS = { title: 120, description: 1_000, owner: 100, date: 100 } as const
-const NUMBERS_TRIED = 20
 
 export type ProposalAnswer = 'accept' | 'decline' | 'reopen'
 
@@ -30,6 +29,8 @@ function descriptionOf({ description, owner, date }: ProposedIssue): string {
   return [description, named].filter(Boolean).join('\n\n')
 }
 
+const unavailable = () => new HttpError(409, 'proposal_unavailable', 'Legan can’t create this issue for you. Create it yourself.')
+
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 
 type Accepted = { proposal: ProposedIssue; person: string; from: string | null; behind: string[]; key: string; outside: boolean }
@@ -39,14 +40,6 @@ export type Proposals = {
 }
 
 export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, store: Store, records: WorkspaceHandle, runs: Pick<RunsHandle, 'get' | 'issueOf'>, wroteOutside: WroteOutside, behindRun: Behind, accounts: IdentityHandle): Proposals {
-  const freeNumber = async (tx: Tx, accountId: AccountId, key: string): Promise<number> => {
-    const used = (await records.everyId(accountId, 'issues', { tx })).flatMap(id => {
-      const match = /^(.+)-(\d+)$/.exec(id)
-      return match?.[1] === key ? [Number(match[2])] : []
-    })
-    return used.filter(number => Number.isSafeInteger(number + 1)).reduce((most, number) => Math.max(most, number), 0) + 1
-  }
-
   const ruleOf = async (tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<{ isPrivate: boolean; isClosed: boolean }> => {
     const origins = await records.withOrigins(accountId, ids, { tx })
     const at = clock.now()
@@ -70,30 +63,25 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
       project: project?.data && !project.deleted && !isClosed ? source.project : null,
       ...(isPrivate && { importedPrivate: true as const }),
     }
-    if (!await records.canReadProposedIssue(tx, reader, place)) throw new HttpError(409, 'proposal_unavailable', 'Legan can’t create this issue for you. Create it yourself.')
-    const prefix = text(team?.data?.['key']) ?? 'ISS'
-    const first = await freeNumber(tx, accountId, prefix)
+    if (!await records.canReadProposedIssue(tx, reader, place)) throw unavailable()
+    const id = await records.nextIssueId(tx, accountId, source.team)
     const at = clock.now().toISOString()
-    for (let tried = 0; tried < NUMBERS_TRIED && Number.isSafeInteger(first + tried); tried++) {
-      const id = `${prefix}-${first + tried}`
-      const made = await records.createIssue(accountId, PROPOSAL_SOURCE.origin, {
-        mutationId: `${PROPOSAL_SOURCE.mutation}${key}:${id}`,
-        id,
-        issue: {
-          ...place, title: proposal.title, description: descriptionOf(proposal), status: text(team?.data?.['defaultStatus']) ?? 'backlog', priority: 'none',
-          assignee: null, creator: person, labels: [], due: null, dueFull: null, dueSort: null, dueDate: null,
-          parent: null, subscribed: true, createdAt: at, outside,
-        },
-      }, { tx })
-      if (made.status !== 'applied') continue
-      await records.addActivity(accountId, PROPOSAL_SOURCE.origin, {
-        mutationId: `${PROPOSAL_SOURCE.mutation}${key}:activity`,
-        id: `${PROPOSAL_SOURCE.activity}${key}`,
-        entry: { issue: id, kind: 'event', who: person, text: `created the issue from a proposal in ${from}`, at, attach: [] },
-      }, { tx })
-      return id
-    }
-    throw new HttpError(409, 'no_free_number', `No free issue number is left for ${prefix}. Create the issue yourself.`)
+    const made = await records.createIssue(accountId, PROPOSAL_SOURCE.origin, {
+      mutationId: `${PROPOSAL_SOURCE.mutation}${key}:${id}`,
+      id,
+      issue: {
+        ...place, title: proposal.title, description: descriptionOf(proposal), status: text(team?.data?.['defaultStatus']) ?? 'backlog', priority: 'none',
+        assignee: null, creator: person, labels: [], due: null, dueFull: null, dueSort: null, dueDate: null,
+        parent: null, subscribed: true, createdAt: at, outside,
+      },
+    }, { tx })
+    if (made.status !== 'applied') throw unavailable()
+    await records.addActivity(accountId, PROPOSAL_SOURCE.origin, {
+      mutationId: `${PROPOSAL_SOURCE.mutation}${key}:activity`,
+      id: `${PROPOSAL_SOURCE.activity}${key}`,
+      entry: { issue: id, kind: 'event', who: person, text: `created the issue from a proposal in ${from}`, at, attach: [] },
+    }, { tx })
+    return id
   }
 
   return {

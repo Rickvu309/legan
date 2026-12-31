@@ -5,6 +5,7 @@ import { HttpError, type AccountId, type Module, type Queryable, type Tx } from 
 import { identity, type IdentityHandle } from '../identity/index.ts'
 import { noteLinked, type LinkedFiles } from './attaching.ts'
 import { fileHoldersIn, type FileHolder } from './fileHolders.ts'
+import { filesOf } from './recordFiles.ts'
 import { WorkspaceError } from './grammar.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, CHANNEL, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
@@ -13,6 +14,7 @@ import { ownId, plainId } from './own.ts'
 import { PERSON_KEYS, replayKey } from './replay.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { applyInParts } from './parts.ts'
+import { nextIssueId } from './issueNumbers.ts'
 import { countVersions, idsFor, isTransaction, pastFor, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readProposalVersions, readSnapshot, readTrueSince, readValue, type ChangesSince, type ProposalSource, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
 import { placeRolesIn, readingIn, soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
@@ -21,6 +23,7 @@ import { allowedWeb, withOwnWeb, PLACE_FIELDS } from './recordAccess.ts'
 import { activitySources, fieldsSql, gateIn, openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
 import { openTo } from './openTo.ts'
 import { projectSource, readSourceKinds, rowsNamed, rowsThen, sourceId, type SourceKind } from './sources.ts'
+import { noteTried, readHasWritten, readIsFree, watchWrites } from './watched.ts'
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { agentWrites, type AgentWrites } from './agent/index.ts'
@@ -111,6 +114,7 @@ export type WorkspaceHandle = {
   signatureOf(agent: Agent): Agent
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
+  openTeam(tx: Tx, reader: Reader, id: string): Promise<WorkspaceRecord<'teams'> | null>
   allowedWeb(reader: Reader, web: unknown, carried?: readonly { id: string; outside?: unknown; agentWords?: unknown }[]): boolean
   storedPerson(reader: Reader): string
   documentWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<DocAccessRole | null>
@@ -125,6 +129,10 @@ export type WorkspaceHandle = {
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; closed: ReadonlySet<string | undefined>; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
   wakeReaders(tx: Tx, accountId: AccountId): Promise<void>
+  watchWrites: typeof watchWrites
+  hasWritten(tx: Tx, accountId: AccountId): Promise<boolean>
+  isFree(tx: Tx, accountId: AccountId, collection: string, id: string): Promise<boolean>
+  nextIssueId(tx: Tx, accountId: AccountId, team: string | null, besides?: readonly string[]): Promise<string>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   forLegan(workspace: AccountId, reason: Reason): {
     get<C extends string>(collection: C, id: string, options?: Reading): Promise<WorkspaceRecord<C> | null>
@@ -161,6 +169,7 @@ export type WorkspaceHandle = {
   openTo(reader: Reader, documentIds: readonly string[], options?: Options): Promise<ReadonlySet<string>>
   openBeside(tx: Tx, accountId: AccountId, issueId: string, documentIds: readonly string[]): Promise<ReadonlySet<string>>
   fileHolders(tx: Tx, reader: Reader, fileIds: readonly string[]): Promise<ReadonlyMap<string, FileHolder[]>>
+  filesIn(collection: string, data: Readonly<Record<string, unknown>> | null): readonly string[]
   onFilesLinked(files: LinkedFiles): void
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
@@ -197,12 +206,13 @@ export const workspace: Module<WorkspaceHandle> = {
     const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []
     const subscriptions = createSubscriptions(platform.db, platform.log)
     const linkedFiles: LinkedFiles[] = []
-    const noted = async (tx: Tx, accountId: AccountId, results: MutationResult[]) => {
+    const noted = async (tx: Tx, accountId: AccountId, byPerson: boolean, mutations: readonly Pick<Mutation, 'collection' | 'id' | 'data'>[], results: MutationResult[]) => {
+      noteTried(tx, byPerson, mutations, results)
       await noteLinked(tx, accountId, linkedFiles, results)
       return results
     }
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
-      const [result] = await inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace')))
+      const [result] = await inTx(platform.db, options.tx, async tx => noted(tx, accountId, false, [mutation], await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace')))
       if (!result) throw new Error('A batch of one mutation returned no result.')
       return result
     }
@@ -258,6 +268,11 @@ export const workspace: Module<WorkspaceHandle> = {
       }) : () => false,
       sourceKinds: (accountId, sources, options = {}) => readSourceKinds(options.tx ?? platform.db, accountId, sources),
       projectSource,
+      async openTeam(tx, reader, id) {
+        const rows = await readList(tx, reader.workspace, 'teams', { ids: [id] })
+        const [open] = await visibleIn(tx, reader, signedIn.membershipIn, rows)
+        return open as WorkspaceRecord<'teams'> | undefined ?? null
+      },
       async openIssues(tx, reader, ids) {
         const rows = await readList(tx, reader.workspace, ISSUES_COLLECTION, { ids })
         const visible = await visibleIn(tx, reader, signedIn.membershipIn, rows)
@@ -279,14 +294,18 @@ export const workspace: Module<WorkspaceHandle> = {
         }
         if (typeof writer !== 'string') {
           if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
-          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page, options.agent))
+          return inTx(platform.db, options.tx, async tx => {
+            const results = await writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page, options.agent)
+            noteTried(tx, true, mutations, results)
+            return results
+          })
         }
         if (origin !== 'browser') {
           for (const m of mutations) {
             if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
-        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page, options.agent)))
+        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, origin === 'browser', mutations, await applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page, options.agent)))
       },
       mutateInParts: (writer, mutations, page) => applyInParts(platform.db, rules, writer, mutations, (part, whenShared) => {
         const options: WriteOptions = { ...(whenShared && { whenShared }), ...(page && { page }) }
@@ -309,6 +328,10 @@ export const workspace: Module<WorkspaceHandle> = {
       async wakeReaders(tx, accountId) {
         await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
       },
+      watchWrites,
+      hasWritten: readHasWritten,
+      isFree: readIsFree,
+      nextIssueId,
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
       forLegan(accountId, reason) {
@@ -382,6 +405,7 @@ export const workspace: Module<WorkspaceHandle> = {
         })
       },
       openBeside: (tx, accountId, issueId, documentIds) => openBeside(tx, accountId, signedIn, issueId, documentIds),
+      filesIn: (collection, data) => filesOf(collection, data).ids,
       fileHolders: (tx, reader, fileIds) => fileHoldersIn(tx, reader, signedIn, fileIds),
       onFilesLinked: files => void linkedFiles.push(files),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
@@ -427,7 +451,7 @@ export const workspace: Module<WorkspaceHandle> = {
           const idOf = (id: string) => membership.role === 'Owner' ? id : ownId(id, person)
           const mutation = await choose(tx, idOf)
           if (!mutation) return null
-          const [result] = await noted(tx, accountId, await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace', undefined, undefined, {
+          const [result] = await noted(tx, accountId, false, [mutation], await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace', undefined, undefined, {
             keyOf: id => replayKey(reader, id).key,
             rule: async m => ({ m }),
             own: { person, idOf: m => idOf(m.id) },
