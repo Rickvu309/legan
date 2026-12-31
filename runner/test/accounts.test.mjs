@@ -735,23 +735,23 @@ test('the address is read as Claude Code reads it: the settings file first, also
 })
 
 test('the runner asks for the workspace key once, reports marks, and no token or path of the address leaves the computer', async t => {
-  const ctx = await setup(t, { backend: { me: { accountsKey: KEY } } })
+  const me = { accountsKey: KEY }
+  const ctx = await setup(t, { backend: { me } })
   plant(ctx, 'claude', { loggedIn: true, authMethod: 'oauth_token' })
   withEnv(t, { ANTHROPIC_BASE_URL: GATEWAY, ANTHROPIC_AUTH_TOKEN: TOKEN })
   const { runner, lines } = ctx.start({ probeEveryMs: 150 })
   await ctx.backend.until(() => reported(ctx, 'claude')?.mark, 30000, 'the mark')
   const { mark } = reported(ctx, 'claude')
+  me.accountsKey = KEY.split('').toReversed().join('')
   const polls = machine(ctx).polls
   await ctx.backend.until(() => machine(ctx).polls > polls + 3, 30000, 'more status checks')
   await runner.close()
-  const asked = () => ctx.backend.log.filter(l => l.route === 'GET /api/runner/me').length
-  assert.equal(asked(), 1)
+  assert.equal(reported(ctx, 'claude').mark, mark)
   if (process.platform !== 'win32') assert.equal(statSync(join(ctx.home.home, 'accounts.shared-key')).mode & 0o777, 0o600)
   machine(ctx).accounts = null
   ctx.start()
   await ctx.backend.until(() => reported(ctx, 'claude'), 30000, 'the restarted runner')
   assert.equal(reported(ctx, 'claude').mark, mark)
-  assert.equal(asked(), 1)
   const files = readdirSync(ctx.home.home).filter(name => name.startsWith('accounts')).map(name => readFileSync(join(ctx.home.home, name), 'utf8'))
   for (const text of [...machine(ctx).told, ...files, lines.join('\n')]) assert.ok(!text.includes('PLANTED'), text)
   assert.ok(![...machine(ctx).told, lines.join('\n')].some(text => text.includes(KEY)))
