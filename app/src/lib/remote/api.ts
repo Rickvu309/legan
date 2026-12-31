@@ -350,6 +350,8 @@ export function createApi({
       stop: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/stop`)).run,
       answer: async (runId: string, input: RunMessage) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
       rerun: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,
+      move: async (runId: string, pick: SourcePick) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/move`, { json: { pick } })).run,
+      cancelMove: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/move/cancel`)).run,
     },
     issues: {
       allowWeb: async (issueId: string, allowed: boolean) => {

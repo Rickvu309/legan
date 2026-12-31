@@ -2,6 +2,7 @@ import { HttpError, newId, type AccountId, type Platform, type Queryable, type R
 import type { PlanLimit } from '../../../../shared/index.ts'
 import { LOOK_TOPIC, WITHDRAWN, type SubagentsLook } from './brings.ts'
 import type { WrittenBy } from './carried.ts'
+import { stateIn } from './moves.ts'
 import type { RunRow, RunView, StartInput } from './store.ts'
 
 export type WaitingState = 'waiting' | 'started' | 'refused' | 'stopped'
@@ -87,7 +88,7 @@ type Newest = Pick<RunRow, 'id' | 'state' | 'kind' | 'issue_id' | 'document_id' 
 
 async function newest(q: Queryable, accountId: AccountId, session: string, { not = null, held = false }: { not?: RunId | null; held?: boolean } = {}): Promise<Newest | null> {
   const { rows } = await q.query<Newest>(
-    `select id, state, kind, issue_id, document_id, project_id, coalesce(chosen, '[]') as chosen from runs_runs where account_id = $1 and session_id = $2 and turn is null and id is distinct from $3 order by n desc limit 1${held ? ' for update' : ''}`, [accountId, session, not])
+    `select id, ${stateIn('runs_runs')} as state, kind, issue_id, document_id, project_id, coalesce(chosen, '[]') as chosen from runs_runs where account_id = $1 and session_id = $2 and turn is null and id is distinct from $3 order by n desc limit 1${held ? ' for update' : ''}`, [accountId, session, not])
   return rows[0] ?? null
 }
 
@@ -148,7 +149,7 @@ export function createLine({ platform, lock, holdWorkspace, hasChat, start }: De
       const { rows } = await q.query<{ session: string; run: RunId; state: HeldBy['state']; since: Date; at: Date; reason: string | null; limit: PlanLimit | null }>(
         `select first.session_id as session, r.id as run, r.state, r.created_at as since, case when r.state = 'lost' then r.lease_expires_at else coalesce(r.ended_at, r.created_at) end as at, r.reason, r.plan_limit as "limit"
          from (select distinct on (session_id) session_id, starts_after from runs_waiting where account_id = $1 and session_id = any($2) and state = 'waiting' order by session_id, n) first
-         cross join lateral (select id, state, lease_expires_at, ended_at, created_at, reason, plan_limit from runs_runs where account_id = $1 and session_id = first.session_id and turn is null order by n desc limit 1) r
+         cross join lateral (select id, ${stateIn('runs_runs')} as state, lease_expires_at, ended_at, created_at, reason, plan_limit from runs_runs where account_id = $1 and session_id = first.session_id and turn is null order by n desc limit 1) r
          where r.state in ('failed', 'stopped', 'waiting_input', 'lost') and r.id is distinct from first.starts_after`,
         [accountId, sessions],
       )
