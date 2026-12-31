@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Computer, HubAction, HubRequests } from '../../../../shared/index.ts'
+import type { HubAction, HubRequests } from '../../../../shared/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
-import { HUB_ACTIONS, isGoing, isMac, refusedNow, type Refused } from './hubRequests.ts'
+import { HUB_ACTIONS, isGoing, refusedNow, type Refused } from './hubRequests.ts'
 import { STAYS_ON_ACTIONS } from './staysOn.ts'
 
 const AGAIN_MS = 1000
@@ -63,17 +63,4 @@ export function useHubRequests(machine: string, changed: string): Asking {
     setPressed(null)
   }
   return { answer, unread, pressed, refused, read, ask }
-}
-
-export function useKeepsAwake(computer: Computer | undefined, isOn: boolean): boolean {
-  const [answer, setAnswer] = useState<{ asked: string; keeps: boolean } | null>(null)
-  const id = computer && isMac(computer.os) && !isOn ? computer.id : null
-  const asked = `${id} ${computer?.runnerVersion}`
-  useEffect(() => {
-    if (id === null) return
-    let left = false
-    void hubCalls.staysOn(id).then(now => { if (!left) setAnswer({ asked, keeps: now?.changes === true }) }, () => {})
-    return () => { left = true }
-  }, [id, asked])
-  return id !== null && answer?.asked === asked && answer.keeps
 }

@@ -227,13 +227,14 @@ export const NotOpen: Story = {
   play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('Hubs aren’t open for this workspace')).toBeVisible() },
 }
 const YES = { state: 'yes', why: null, fix: null } as const
-const MAC_STAYS: StaysOn = { sleep: YES, restart: YES, power: YES, battery: true, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }
+const MAC_STAYS: StaysOn = { sleep: { state: 'no', why: 'without_hub', fix: null }, restart: YES, power: YES, battery: true, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }
 export const TurnOnMac: Story = {
   ...shows([LAPTOP], { calls: { staysOn: async () => MAC_STAYS } }),
-  name: 'Before a Mac becomes the hub, the page says that it stays awake',
+  name: 'Before a Mac becomes the hub, the page says once that it is asked to stay awake',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, LEAD.title)
-    await expect(await within(canvasElement).findByText(/While it’s on, Legan asks the Mac to stay awake on mains power\./)).toBeVisible()
+    await expect(await within(canvasElement).findByText(/While the hub is on, Legan asks the Mac to stay awake on mains power\./)).toBeVisible()
+    await expect(canvasElement.textContent?.match(/asks the Mac to stay awake/g)).toHaveLength(1)
   },
 }
 const joined = (path: string): Story => ({
