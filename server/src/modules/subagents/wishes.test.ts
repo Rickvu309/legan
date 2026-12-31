@@ -4,9 +4,10 @@ import type { SubagentsChat, SubagentsWishAnswer } from '../../../../shared/inde
 import type { AccountId, RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { markOutside } from '../runs/testing/turns.ts'
+import { MOST_OPEN } from './limits.ts'
 import { createStore, requestOf } from './store.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
-import { createWishes, MOST_OPEN, WishRefused, type NewWish, type SendWish } from './wishes.ts'
+import { createWishes, WishRefused, type NewWish, type SendWish } from './wishes.ts'
 
 const PRIVATE = 'Which price did we choose?'
 
@@ -24,7 +25,7 @@ async function two(given?: SendWish) {
   const spec = await s.main()
   const [main, asked] = [(await s.run(spec.id)).sessionId, (await s.run(other.id)).sessionId]
   const store = createStore(s.platform)
-  const server = (how: SendWish = send) => createWishes({ platform: s.platform, store, records: s.records, runs: s.runs, send: how })
+  const server = (how: SendWish = send) => createWishes({ platform: s.platform, store, records: s.records, runs: s.runs, send: how, lookLater: async () => {} })
   const wishes = server()
   const wish = (more: Partial<NewWish> = {}): NewWish => ({ accountId: s.me, person: s.me, main, asked, kind: 'ask', message: PRIVATE, run: spec.id as RunId, request: spec.id as RunId, agent: 'claude', ...more })
   const open = (more: Partial<NewWish> = {}) => s.platform.db.tx(tx => wishes.open(tx, wish(more)))
@@ -166,7 +167,7 @@ for (const { name, reason, act } of MEANWHILE) test(`all is read again at the ye
 test('text of a document that the person may no longer open is neither shown nor sent', async () => {
   const t = await two()
   const id = await t.opened()
-  const closing = createWishes({ platform: t.s.platform, store: createStore(t.s.platform), records: t.s.records, runs: { ...t.s.runs, closedRuns: async (_account, runs) => new Set(runs) }, send: async (_wish, { still }) => { await t.s.platform.db.tx(still) } })
+  const closing = createWishes({ platform: t.s.platform, store: createStore(t.s.platform), records: t.s.records, runs: { ...t.s.runs, closedRuns: async (_account, runs) => new Set(runs) }, send: async (_wish, { still }) => { await t.s.platform.db.tx(still) }, lookLater: async () => {} })
   assert.deepEqual((await closing.shown(t.reader, t.main)).map(one => one.text), [null])
   assert.equal((await closing.yes(t.reader, t.main, id))?.refused?.reason, 'closed')
 })

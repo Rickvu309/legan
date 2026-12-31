@@ -10,7 +10,7 @@ test('finished work that waits for the account of Grok Build stays running on th
   if (!desk) return
   const { platform, quiet, seen } = desk
   const { id } = await desk.send('Write the report.')
-  await waitFor('the document to be written', () => desk.written(), seen)
+  await desk.later('the document to be written', id, () => desk.written())
   writeFileSync(quiet, '')
   desk.renew(1)
   const until = async () => (await platform.db.query<{ at: Date }>('select lease_expires_at as at from runs_runs where id = $1', [id])).rows[0]?.at?.getTime() ?? 0

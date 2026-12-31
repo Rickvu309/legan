@@ -73,6 +73,10 @@ export function startSays(db: Db, code: string, text = ''): () => void {
   return () => { db.tx = tx }
 }
 
+export async function deleteTurn(db: Db, run: RunId): Promise<void> {
+  await db.query('delete from runs_runs where id = $1', [run])
+}
+
 export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
 }

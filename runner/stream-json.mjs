@@ -168,8 +168,9 @@ export function stepLabels({ file, short }) {
 }
 
 const GONE_HERE = /^(?:Error: )?Session does not exist locally\b/m
+const OTHER_PROVIDER = /^(?:Error: )?thread\/resume: thread\/resume failed: (?:This chat uses model provider |failed to load configuration: Cannot change this thread.s model provider )/m
 export const conversationGone = (sessionId, text) => !!sessionId
-  && (GONE_HERE.test(text) || [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`, `No session found with ID: ${sessionId}`].some(words => text.includes(words)))
+  && (GONE_HERE.test(text) || OTHER_PROVIDER.test(text) || [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`, `No session found with ID: ${sessionId}`].some(words => text.includes(words)))
 
 export function taskPaths(cwd, secrets) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd

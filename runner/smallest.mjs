@@ -208,7 +208,7 @@ export function shortened(event, where, limit = EVENT_BYTES) {
 
 export function smaller(event, { computer, place, job = false }) {
   const at = named(computer)
-  const form = { seq: event.seq, ...SMALLEST[event.type](event, { at, place, job }) }
+  const form = { seq: event.seq, ...SMALLEST[event.type](event, { at, place, job }), ...some({ messages: event.messages }) }
   return isDeepStrictEqual(form, JSON.parse(JSON.stringify(event))) ? null : form
 }
 

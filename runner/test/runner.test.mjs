@@ -759,14 +759,15 @@ test('the reason why a run ended is found in the whole words of the program', as
   const { backend, start } = await setup(t)
   start()
   const id = 'b5a0c2d4-0000-4000-8000-000000000009'
-  for (const [spec, ends, reason] of [
+  for (const [at, [spec, ends, reason]] of [
     [{ resumeSessionId: id }, { words: `'/srv/lan No conversation found with session ID: ${id}'` }, 'conversation_gone'],
     [{ resumeSessionId: id, agent: 'codex' }, { words: `'/srv/lan no rollout found for thread id ${id}'`, inside: true }, 'conversation_gone'],
+    [{ resumeSessionId: id, agent: 'codex' }, { words: 'Error: thread/resume: thread/resume failed: This chat uses model provider “legan_0e6cf380c114”, which is no longer configured. (code -32600)' }, 'conversation_gone'],
     [{}, { words: "'/srv/lan Failed to authenticate. API Error: 401 made up'", inside: true }, 'account_expired'],
     [{ agent: 'codex' }, { words: "'/srv/lan unexpected status 401 Unauthorized: made up'", inside: true }, 'account_expired'],
     [{}, { words: ENDED, limited: true }, 'plan_limit'],
-  ]) {
-    const run = backend.queueRun({ ...spec, prompt: `[ends]${JSON.stringify(ends)}`, folder: `why-${reason}-${spec.agent ?? 'claude'}` })
+  ].entries()) {
+    const run = backend.queueRun({ ...spec, prompt: `[ends]${JSON.stringify(ends)}`, folder: `why-${at}` })
     await backend.settled(run.id)
     const last = backend.events(run.id).at(-1)
     assert.deepEqual([last.type, last.reason], ['failed', reason], ends.words)
@@ -1004,17 +1005,19 @@ test('a deck run reaches Legan’s deck tools and nothing of the person’s own 
   const [call] = calls(dir)
   const after = flag => call.args[call.args.indexOf(flag) + 1]
   assert.deepEqual([call.safeMode, call.noMemory], [null, '1'])
-  assert.deepEqual(call.tools, { url: `${backend.url}/api/decks/tools`, token: DECK_TOOLS.token })
-  assert.deepEqual(Object.keys(JSON.parse(after('--mcp-config')).mcpServers), ['legan'])
+  assert.deepEqual(Object.keys(call.tools), ['legan'])
+  const { url, headers } = call.tools.legan
+  const secret = headers.Authorization.slice('Bearer '.length)
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/tools$/)
   assert.deepEqual(settingsOf(call), { disableAllHooks: true, outputStyle: 'default', permissions: IN_FOLDER })
   for (const flag of ['--strict-mcp-config', '--disable-slash-commands']) assert.ok(call.args.includes(flag), flag)
   assert.ok(after('--allowedTools').split(' ').includes('mcp__legan__airdesign_execute'))
   assert.ok(!after('--allowedTools').includes('*'))
-  assert.ok(!call.args.join(' ').includes(DECK_TOOLS.token))
-  assert.ok(!lines.join('\n').includes(DECK_TOOLS.token))
+  const keys = [DECK_TOOLS.token, secret]
+  for (const key of keys) assert.ok(![call.args.join(' '), lines.join('\n')].some(text => text.includes(key)))
   const files = readdirSync(home.home, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
   assert.ok(files.length > 0)
-  assert.deepEqual(files.filter(file => readFileSync(file, 'utf8').includes(DECK_TOOLS.token)), [])
+  assert.deepEqual(files.filter(file => keys.some(key => readFileSync(file, 'utf8').includes(key))), [])
 })
 
 test('a run the server marks as closed starts closed, and one it doesn’t mark keeps its tools', async t => {
@@ -1074,7 +1077,7 @@ test('a computer whose owner turned on safe mode starts as if no deck tools were
   const run = backend.queueRun({ prompt: 'make slides', folder: 'deck-safe', tools: DECK_TOOLS })
   await backend.settled(run.id)
   const [call] = calls(dir)
-  assert.deepEqual([run.status, call.safeMode, call.tools.token], ['done', '1', null])
+  assert.deepEqual([run.status, call.safeMode, call.tools], ['done', '1', null])
   assert.ok(!call.args.includes('--mcp-config'))
 })
 
@@ -1084,7 +1087,7 @@ test('tools this runner does not know start the work as if none were given', asy
   const strange = backend.queueRun({ prompt: 'make slides', folder: 'deck-3', tools: { ...DECK_TOOLS, allow: ['Bash'] } })
   await backend.settled(strange.id)
   const [call] = calls(dir)
-  assert.deepEqual([strange.status, call.safeMode, call.tools.token], ['done', '1', null])
+  assert.deepEqual([strange.status, call.safeMode, call.tools], ['done', '1', null])
   assert.ok(!call.args.includes('--mcp-config'))
 })
 

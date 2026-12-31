@@ -17,7 +17,7 @@ const STATES: Record<State, string> = {
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
-const time = (at: string): string => `${at.slice(0, 16).replace('T', ' ')} UTC`
+export const timeOf = (at: string): string => `${at.slice(0, 16).replace('T', ' ')} UTC`
 
 type Hits = ReturnType<WordsIn>
 
@@ -56,7 +56,7 @@ type Names = (agent: string) => string
 export const titleLine = (title: string | null): string => `“${title || 'Untitled'}”`
 
 export const headOf = ({ title, agent, at, state }: Pick<Glance, 'title' | 'agent' | 'at' | 'state'>, name: string, nameOf: Names, showsTitle: boolean): string =>
-  [name, title === null ? 'title not shown, because something in it is deleted or closed to Legan' : showsTitle && titleLine(title), nameOf(agent), time(at), STATES[state]].filter(Boolean).join(' · ')
+  [name, title === null ? 'title not shown, because something in it is deleted or closed to Legan' : showsTitle && titleLine(title), nameOf(agent), timeOf(at), STATES[state]].filter(Boolean).join(' · ')
 
 type Written = Pick<Reading['turns'][number], 'writer' | 'quotes'>
 
@@ -125,7 +125,7 @@ export function readText({ turns, total, isBack }: Pick<Reading, 'turns' | 'tota
     const part = cut(text.slice(first), SHOWN_OF_TURN)
     const end = first + part.length
     const about = part.length < text.length ? ` (${first < text.length ? `characters ${first} to ${end} of` : 'nothing is left from there, it has only'} ${text.length})` : ''
-    return { turn, text: `[${number}] ${time(at)}${about}\n${part}`, goesOn: end < text.length ? `Turn ${number} goes on: use turn ${number} with from ${end}. ` : '' }
+    return { turn, text: `[${number}] ${timeOf(at)}${about}\n${part}`, goesOn: end < text.length ? `Turn ${number} goes on: use turn ${number} with from ${end}. ` : '' }
   })
   let left = room - FOOT
   const kept = (isBack ? shown.toReversed() : shown).filter((one, i) => {

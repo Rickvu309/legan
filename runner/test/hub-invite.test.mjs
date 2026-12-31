@@ -1150,7 +1150,7 @@ test('while another process holds the lists, a command fails and says that nothi
   assert.equal((await w.message(an.key)).status, 401)
 })
 
-test('removing a hub that teammates used leaves nothing of it, also what a process that ended left behind', LINUX, async t => {
+test('removing a hub that teammates used leaves nothing of it, also the lists file of a process killed while it waited after the write was renamed', LINUX, async t => {
   const w = await world(t)
   const an = await w.guest()
   assert.equal((await w.message(an.key)).status, 200)
@@ -1161,7 +1161,7 @@ test('removing a hub that teammates used leaves nothing of it, also what a proce
   const slow = await holding(t, folder, 60_000)
   const next = spawn(process.execPath, ['--input-type=module', '-e', `import { withLists } from ${JSON.stringify(LOCK)}; withLists(${JSON.stringify(folder)}, () => {}, { waitMs: 60_000 })`], { stdio: 'ignore' })
   t.after(() => next.kill('SIGKILL'))
-  const waits = () => readdirSync(folder).filter(name => /^lists\..*\.tmp$/.test(name)).length === 1
+  const waits = () => readdirSync(folder).filter(name => /^lists\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/.test(name)).length === 1
   await eventually(waits, 'the next one to wait')
   const ended = new Promise(ok => next.once('exit', ok))
   next.kill('SIGKILL')

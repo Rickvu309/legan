@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { nowMs, whenText } from '../kit/clock.ts'
 import { test } from 'node:test'
-import { ONLY_STARTER, branchPlace, buildsYourself, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
+import type { PullRequest } from '../../../../../shared/index.ts'
+import { ONLY_STARTER, branchPlace, buildsYourself, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullFacts, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -254,6 +255,26 @@ test('a colleague is told to build again only where a new build is allowed, and 
   for (const stage of ['review', 'accepted', 'delivering', 'delivered', 'closed', 'canceled']) assert.equal(may({ stage }), false, stage)
   const { text, act } = failureWords({ reason: null, error: null }, place, false, true)
   assert.deepEqual([text, act], [`${ONLY_STARTER} You can build this work order again on your own computer.`, 'build'])
+})
+
+test('an open pull request says what was read, and nothing that was not', () => {
+  const open = { url: '', number: 1, title: '', branch: '', head: '', state: 'open' as const, seenAt: '' }
+  const said = (extra: Partial<PullRequest>) => pullFacts({ ...open, ...extra })
+  const failed = { state: 'failed' as const, passed: 12, failed: 2, waiting: 0, failing: [{ name: 'Lint', url: 'https://github.com/acme/app/runs/1' }, { name: 'Types' }] }
+  assert.deepEqual(said({ draft: true, merge: 'conflicts', review: 'changes_requested', checks: failed }).map(one => [one.text, one.look]), [
+    ['Draft', undefined], ['Conflicts with the default branch', 'bad'], ['Changes requested', 'bad'], ['2 of 14 checks failed', 'bad'],
+  ])
+  assert.deepEqual(said({ checks: failed })[0]?.names, failed.failing)
+  assert.deepEqual(said({ review: 'approved', checks: { state: 'passed', passed: 14, failed: 0, waiting: 0, failing: [] } }).map(one => [one.text, one.look]), [['Approved', 'good'], ['All 14 checks passed', 'good']])
+  assert.deepEqual(said({ checks: { state: 'passed', passed: 0, failed: 0, waiting: 0, failing: [] } }), [{ text: 'Checks passed', look: 'good' }])
+  assert.deepEqual(said({ checks: { state: 'failed', passed: 0, failed: 0, waiting: 0, failing: [] } }), [{ text: 'Checks failed', look: 'bad' }])
+  assert.deepEqual(said({ checks: { state: 'waiting', passed: 3, failed: 0, waiting: 2, failing: [] } }), [{ text: 'Checks still running' }])
+  assert.deepEqual(said({ checks: { state: 'unreadable' } }), [{ text: 'Legan can’t read checks with this GitHub sign-in' }])
+  assert.deepEqual(said({ review: 'required' }), [{ text: 'Review required' }])
+  for (const extra of [{}, { merge: 'clean' as const }, { merge: 'unknown' as const }, { review: 'none' as const }, { checks: { state: 'none' as const } }]) assert.deepEqual(said(extra), [], JSON.stringify(extra))
+  assert.deepEqual(pullFacts({ ...open, state: 'merged', merge: 'conflicts', checks: failed }), [])
+  assert.equal(said({ checks: { state: 'waiting', passed: 1, failed: 0, waiting: 1, failing: [] } }).some(one => one.look), false)
+  assert.equal(said({ checks: { state: 'unreadable' }, merge: 'unknown' }).some(one => one.look), false)
 })
 
 test('on accepted work the way through the review is named only to who can go it to the end', () => {

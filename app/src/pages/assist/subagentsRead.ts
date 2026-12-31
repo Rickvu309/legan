@@ -6,6 +6,7 @@ import { latestRun } from '../../lib/agent/agentSession.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
 import { asksFirst } from './askFirst.ts'
+import { wroteToChats } from './messagesUsed.ts'
 import { nextLost, subagentsOf } from './subagents.ts'
 import { startedByChat } from './writer.ts'
 
@@ -37,7 +38,8 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
   const subagents = useStore(s => subagentsOf(s.agentSessions, id))
   const isSubagent = startedByChat(session) !== null
   const wishes = useStore(() => asksFirst(session)) ? session.wishes!.join(' ') : ''
-  const key = !isHere ? '' : isSubagent ? (latestRun(session)?.state === 'stopped' ? stateKey(session) : '') : subagents.length || wishes ? [wishes, ...[session, ...subagents].map(stateKey)].join(' ') : ''
+  const wrote = useStore(() => wroteToChats(session))
+  const key = !isHere ? '' : isSubagent ? (latestRun(session)?.state === 'stopped' ? stateKey(session) : '') : subagents.length || wishes || wrote ? [wishes, ...[session, ...subagents].map(stateKey)].join(' ') : ''
   useEffect(() => {
     if (!key) return
     let isCurrent = true

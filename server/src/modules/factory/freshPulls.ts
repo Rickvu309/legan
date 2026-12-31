@@ -35,6 +35,12 @@ const saysNothingNew = ({ seenAt: _seen, ...now }: PullRequest, { unseen, pullRe
   return isDeepStrictEqual(now, known)
 }
 
+const withKnownFacts = (now: PullRequest, known: PullRequest | null): PullRequest => {
+  if (now.state !== 'open' || now.merge || now.review || now.checks || known?.head !== now.head) return now
+  const { draft, merge, review, checks } = known
+  return { ...now, ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }) }
+}
+
 export type Answers = {
   lastSeen(tx: Tx, accountId: AccountId, delivery: WorkDelivery): Promise<string | null>
   delivered(tx: Tx, accountId: AccountId, order: WorkOrder, delivery: WorkDelivery, machine: string): Promise<void>
@@ -51,14 +57,15 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   const isWaitedFor = async (tx: Tx, accountId: AccountId, order: string): Promise<boolean> =>
     (await records.list(accountId, 'workOrders', { tx, fields: ['blockedBy'] })).some(one => one.data?.blockedBy?.includes(order))
 
-  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }) => {
-    const now = clock.now()
-    await plan(tx, accountId, now, pull, now < pull.soon_until && await isWaitedFor(tx, accountId, pull.order_id), change)
-  }
-
   const deliveryOf = async (tx: Tx, accountId: AccountId, id: string): Promise<WorkDelivery | null> => {
     const found = await records.get(accountId, 'workDeliveries', id, { tx })
     return found?.data && !found.deleted ? { ...found.data, id: found.id } : null
+  }
+
+  const planNext = async (tx: Tx, accountId: AccountId, pull: Pull, change: { run: RunId | null; misses: number }, checksMayCome = false) => {
+    const now = clock.now()
+    const soon = now < pull.soon_until && (checksMayCome || await isWaitedFor(tx, accountId, pull.order_id) || (await deliveryOf(tx, accountId, pull.delivery))?.pullRequest?.checks?.state === 'waiting')
+    await plan(tx, accountId, now, pull, soon, change)
   }
 
   const ask = (accountId: AccountId, { order_id: id, machine }: Pull, computers: ReadonlyMap<string, Computer>) => db.tx(async tx => {
@@ -159,7 +166,7 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
   return {
     async delivered(tx, accountId, order, delivery, machine) {
       if (!isOpen(order, delivery)) await finish(tx, accountId, order.id)
-      else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 })
+      else await planNext(tx, accountId, await follow(tx, accountId, clock.now(), delivery, machine), { run: null, misses: 0 }, delivery.pullRequest?.checks?.state === 'none')
     },
 
     async lastSeen(tx, accountId, { id, order, pullRequest }) {
@@ -168,7 +175,8 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       return pullRequest && kept && kept > pullRequest.seenAt ? kept : pullRequest?.seenAt ?? null
     },
 
-    async seen(tx, accountId, before, known, run, seen) {
+    async seen(tx, accountId, before, known, run, answer) {
+      const seen = withKnownFacts(answer, known.pullRequest)
       const { unseen: _unseen, ...delivery } = known
       const found = { ...delivery, pullRequest: seen }
       const same = run.work?.action === 'deliver' && run.work.quiet === true && saysNothingNew(seen, known)

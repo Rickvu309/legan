@@ -5,14 +5,17 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi } from './ai.ts'
 import type { Asking } from './ask.ts'
+import { once } from './calls.ts'
 import { CANT_START_MS, LOST_MS } from './decide.ts'
 import type { HeldBy, Progress, WaitingMessage } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
-import { whyNot } from './mayWrite.ts'
+import { firstRequest, whyNot, type First } from './mayWrite.ts'
 import { NotStarted } from './refused.ts'
 import { settingOf } from './setting.ts'
-import { requestOf, type AskRow, type StoppedBy, type Store } from './store.ts'
+import type { Agreed } from './wishes.ts'
+import { requestAt } from './request.ts'
+import type { AskRow, StoppedBy, Store } from './store.ts'
 import { tell, tellAnew } from './told.ts'
 import { closed, missing, namesIn } from './tools.ts'
 import { againText, heldBackText, noneWaitsText, refusedBecause, sentText, startsNowText, takenBackText, whyHeld } from './workText.ts'
@@ -29,6 +32,8 @@ type Deps = {
 export type WorkItem = { line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null }
 export type Working = {
   send(held: Holding, asked: string, message: string): Promise<string>
+  check(held: Holding, asked: string, message: string): Promise<void>
+  sendAgreed: Agreed
   takeBack(held: Holding, asked: string): Promise<string>
   stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
 }
@@ -37,7 +42,7 @@ const GOES_ON: ReadonlySet<string> = new Set(['queued', 'running', 'stopping', '
 const MAY_BE_DONE: ReadonlySet<string> = new Set(['done', 'lost'])
 const STOPPED: Readonly<Record<string, StoppedBy>> = { taken_back: 'main_agent', with_main: 'with_main' }
 const no = (text: string) => new ToolRefused(text)
-const itself = { text: null, question: null, error: null, files: [], isClean: true, asksWhat: false, stopAsked: false, moved: null, requestId: null, writtenBy: null, repeats: null, lostAt: null, kind: null, source: null, model: null, issueId: null, documentId: null, projectId: null, resetsAt: null } as const
+const itself = { text: null, question: null, error: null, files: [], isClean: true, asksWhat: false, stopAsked: false, isMoved: false, moved: null, requestId: null, writtenBy: null, repeats: null, lostAt: null, kind: null, source: null, model: null, issueId: null, documentId: null, projectId: null, resetsAt: null } as const
 
 const dueOf = ({ state, at }: HeldBy): Date => (state === 'lost' ? new Date(at.getTime() + LOST_MS) : at)
 
@@ -55,7 +60,7 @@ export async function workItems(q: Queryable, { store, runs }: { store: Pick<Sto
   return pairs.flatMap(({ row, line }) => (line.state === 'started' ? startedItems(line, turns.filter(turn => turn.sessionId === row.asked)) : [lineItem(line, held.get(row.asked))]))
 }
 
-const synthetic = ({ id, session, person, sentAt }: WaitingMessage, more: Partial<Progress> & Pick<Progress, 'state'>): Progress => ({
+export const synthetic = ({ id, session, person, sentAt }: Pick<WaitingMessage, 'id' | 'session' | 'person' | 'sentAt'>, more: Partial<Progress> & Pick<Progress, 'state'>): Progress => ({
   ...itself, files: [], runId: id as RunId, sessionId: session, person, createdAt: sentAt, endedAt: null, goesOn: false, cause: null, waits: null, reason: null, ...more,
 })
 const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => ({ line: line.id, progress: synthetic(line, { state: 'failed', endedAt: line.endedAt ?? line.sentAt, reason: 'work_refused', waits: refusedBecause(reason) }), isNewest: true, stoppedBy: null })
@@ -83,14 +88,14 @@ export function createWorking({ platform: { db, clock }, store, records, machine
   async function costs(tx: Tx, accountId: AccountId, { person, from, asked }: { person: AccountId; from: RunId; asked: string }, at: RunId): Promise<void> {
     const [main, usual, place] = [await chats.asker(tx, accountId, from), await settingOf(records, accountId, { tx }), await chats.asker(tx, accountId, at)]
     if (!main || !usual || !place) return
-    const own = (await chats.ownWords(tx, accountId, person, { run: requestOf({ runId: from, requestId: main.requestId }) })).flatMap(namesIn)
+    const own = (await chats.ownWords(tx, accountId, person, { run: await requestAt(tx, chats, accountId, from) })).flatMap(namesIn)
     await ai.checkCosts(tx, accountId, { source: place.source, account: place.account }, { main, usual, isNamed: own.includes(search.nameOf(asked)) })
   }
 
   line.mayStart(async (tx, accountId, message, run) => {
     if (message.writtenBy?.by !== 'agent' || message.from === null) return
     const [asked, person] = [message.session, message.person]
-    const why = await whyNot(tx, { records, runs, store }, { accountId, main: message.from, person, asked })
+    const why = await whyNot(tx, { records, runs, store }, { accountId, main: message.from, person, to: { asked, kind: 'work', run: message.writtenBy.run } })
       ?? (await search.whole(tx, { workspace: accountId, person }, asked) ? null : 'chat_closed')
       ?? ((await chats.asker(tx, accountId, run.id))?.byHand ? null : 'not_for_work')
     if (why) throw new HttpError(409, why, refusedBecause(why))
@@ -100,7 +105,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     await lookLater(tx, accountId, message.from, new Date(clock.now().getTime() + CANT_START_MS))
   })
 
-  async function mayGive(tx: Tx, { workspace: accountId, person, runId }: Holding, asked: string, before: ReadonlySet<string>): Promise<void> {
+  async function mayGive(tx: Tx, { workspace: accountId, person, runId }: Pick<Holding, 'workspace' | 'person' | 'runId'>, asked: string, before: ReadonlySet<string>): Promise<void> {
     const name = search.nameOf(asked)
     if (await store.isSubagent(tx, accountId, asked)) throw no(`${name} is a sub-agent. Only the chat that started it gives it work, by its short name there, such as A1.`)
     if (!await search.whole(tx, { workspace: accountId, person }, asked)) throw no(missing(name))
@@ -110,10 +115,33 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     await costs(tx, accountId, { person, from: runId, asked }, newest.runId)
   }
 
+  async function mayGiveMore(tx: Tx, held: Pick<Holding, 'workspace' | 'person' | 'runId'>, asked: string, first: First): Promise<void> {
+    if (!first.isWhole) throw no('Legan can’t tell any more which chat this work came from, because an earlier turn is gone, so you can’t give work to another chat here. Do it here, or ask the person to go on with a new message.')
+    await mayGive(tx, held, asked, first.chats)
+    if (await store.ofRequest(tx, held.workspace, first.run, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+  }
+
+  async function putInLine(tx: Tx, { workspace: accountId, person, session: main, runId }: Pick<Holding, 'workspace' | 'person' | 'session' | 'runId'>, asked: string, message: string, request: RunId): Promise<RunId> {
+    const before = (await store.works(tx, accountId, main)).filter(row => row.asked === asked && row.mainRun === runId).length
+    const key = createHash('sha256').update(JSON.stringify(['work', runId, asked, message, before])).digest('hex')
+    const { message: put } = await line.put(tx, accountId, { session: asked, person, from: main, writtenBy: { by: 'agent', run: runId }, key: `subagents:work:${key}`, countsFor: request, message: message.trim(), carries: [] })
+    await store.addAsk(tx, accountId, { kind: 'work', mainSession: main, key, startedBy: person, mainRun: runId, requestRun: request, asked, talk: asked, run: put.id as RunId, at: clock.now() })
+    await lookLater(tx, accountId, main, new Date(clock.now().getTime() + CANT_START_MS))
+    return put.id as RunId
+  }
+
+  const fits = (message: string): void => {
+    if (message.length > chats.messageLimit) throw no(`The message is longer than ${chats.messageLimit.toLocaleString('en-US')} characters. Shorten it.`)
+  }
+  const saidWhy = (asked: string) => (error: unknown): never => {
+    if (error instanceof HttpError && error.code === 'chat_deleted') throw no(missing(search.nameOf(asked)))
+    throw error instanceof NotStarted ? no(error.answer.text) : error
+  }
+
   const isGone = (held: HeldBy | undefined): held is HeldBy => !!held && dueOf(held) <= clock.now()
 
   async function given(tx: Tx, held: Holding, asked: string, message: string): Promise<string> {
-    const { workspace: accountId, person, session: main, runId } = held
+    const { workspace: accountId, session: main, runId } = held
     const name = search.nameOf(asked)
     const now = await asking.allowed(tx, held)
     const known = new Map((await line.of(tx, accountId, main)).map(one => [one.id, one]))
@@ -132,15 +160,11 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     const states = new Map((await workItems(tx, { store, runs }, accountId, main)).flatMap(({ line: id, progress, isNewest }) => (isNewest ? [[id, progress.state] as const] : [])))
     const hasIt = ({ run, mainRun }: AskRow, state = states.get(run) ?? '') => GOES_ON.has(state) || (mainRun === runId && MAY_BE_DONE.has(state))
     if (same.some(row => hasIt(row))) return againText(name)
-    await mayGive(tx, held, asked, now.first.chats)
-    if (await store.ofRequest(tx, accountId, now.first.run, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
-    const key = createHash('sha256').update(JSON.stringify(['work', runId, asked, message, gave.filter(({ mainRun }) => mainRun === runId).length])).digest('hex')
-    const { message: put } = await line.put(tx, accountId, { session: asked, person, from: main, writtenBy: { by: 'agent', run: runId }, key: `subagents:work:${key}`, countsFor: now.first.run, message: message.trim(), carries: [] })
-    await store.addAsk(tx, accountId, { kind: 'work', mainSession: main, key, startedBy: person, mainRun: runId, requestRun: now.first.run, asked, talk: asked, run: put.id as RunId, at: clock.now() })
-    await lookLater(tx, accountId, main, new Date(clock.now().getTime() + CANT_START_MS))
+    await mayGiveMore(tx, held, asked, now.first)
+    const put = await putInLine(tx, held, asked, message, now.first.run)
     const waits = await heldNow()
     if (isGone(waits)) {
-      await tell(tx, accountId, main, runId, [{ run: put.id as RunId, what: 'cant_start', hasWords: false }], clock.now())
+      await tell(tx, accountId, main, runId, [{ run: put, what: 'cant_start', hasWords: false }], clock.now())
       return heldBackText(name, waits)
     }
     return sentText(name, !!(await chats.newest(tx, accountId, [asked])).get(asked)?.goesOn)
@@ -148,22 +172,41 @@ export function createWorking({ platform: { db, clock }, store, records, machine
 
   return {
     async send(held, asked, message) {
-      if (message.length > chats.messageLimit) throw no(`The message is longer than ${chats.messageLimit.toLocaleString('en-US')} characters. Shorten it.`)
-      return db.tx(tx => given(tx, held, asked, message)).catch((error: unknown) => {
-        if (error instanceof HttpError && error.code === 'chat_deleted') throw no(missing(search.nameOf(asked)))
-        throw error instanceof NotStarted ? no(error.answer.text) : error
+      fits(message)
+      return db.tx(async tx => {
+        await store.hold(tx, held.workspace, held.session)
+        return once(tx, held, () => given(tx, held, asked, message))
+      }).catch(saidWhy(asked))
+    },
+
+    async check(held, asked, message) {
+      fits(message)
+      await db.tx(async tx => mayGiveMore(tx, held, asked, (await asking.allowed(tx, held)).first)).catch(saidWhy(asked))
+    },
+
+    async sendAgreed({ accountId, person, main, asked, message, run }, { still, also }) {
+      await db.tx(async tx => {
+        await still(tx)
+        const held = { workspace: accountId, person, session: main, runId: run }
+        const first = await firstRequest(tx, chats, accountId, run)
+        await mayGiveMore(tx, held, asked, first)
+        await also(tx)
+        await putInLine(tx, held, asked, message, first.run)
       })
     },
 
-    async takeBack({ workspace: accountId, person, session: main, runId }, asked) {
+    async takeBack(held, asked) {
+      const { workspace: accountId, person, session: main, runId } = held
       return db.tx(async tx => {
         await store.hold(tx, accountId, main)
         const own = await chats.asker(tx, accountId, runId)
         if (!own?.works || own.person !== person || own.sessionId !== main) throw closed()
-        const rows = (await store.works(tx, accountId, main)).filter(row => row.asked === asked)
-        const taken = await line.stop(tx, accountId, rows.map(({ run }) => run), 'taken_back')
-        if (!taken.length) throw no(noneWaitsText(search.nameOf(asked)))
-        return takenBackText(search.nameOf(asked), taken.length)
+        return once(tx, held, async () => {
+          const rows = (await store.works(tx, accountId, main)).filter(row => row.asked === asked)
+          const taken = await line.stop(tx, accountId, rows.map(({ run }) => run), 'taken_back')
+          if (!taken.length) throw no(noneWaitsText(search.nameOf(asked)))
+          return takenBackText(search.nameOf(asked), taken.length)
+        })
       })
     },
 

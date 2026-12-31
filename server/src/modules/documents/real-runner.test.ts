@@ -111,6 +111,8 @@ test('the real runner edits report.md for a document and the result lands in the
   await until(async () => (await handles.machines.list(accountId))?.[0]?.status === 'online', 'the runner to come online')
   await until(async () => !!(await handles.machines.list(accountId))?.[0]?.lookedAt, 'the runner to finish its first look at the computer')
   setPollHold(platform, POLL_HOLD_MS)
+  const ticking = setInterval(() => platform.clock.advance(100), 100)
+  t.after(() => clearInterval(ticking))
 
   const body = [{ type: 'h', level: 1, id: 'b1', text: 'Báo cáo thuê văn phòng' }, { type: 'p', id: 'b2', text: 'Văn phòng ở Hà Nội.' }]
   const put = await app.request('/api/sync/mutations', {

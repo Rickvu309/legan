@@ -289,11 +289,11 @@ test('only the copy of a conversation gets the words for a copy', () => {
   const closed = { closed: true, web: false, sessionId: FIRST, model: 'one' }
   const claude = fork => claudeArgs({ ...closed, grants: { added: [] }, newSession: OTHER, fork })
   assert.deepEqual(claude(true).filter(arg => !claude(false).includes(arg)), ['--fork-session', '--session-id', OTHER])
-  const tools = codexTools({ allow: ['mcp__legan__find_chats'], url: 'https://legan.example/tools', key: 'made-up' }, { servers: [], system: 'linux' })
+  const tools = codexTools({ allow: ['mcp__legan__find_chats'], file: '/made-up/run/tools.json' }, { servers: [], system: 'linux' })
   const codex = fork => codexArgs({ ...closed, task: '/one', tools, fork })
   assert.deepEqual([codex(true).slice(0, 2), codex(false).slice(0, 2)], [['exec', 'fork'], ['exec', 'resume']])
   assert.deepEqual(codex(true).slice(2), codex(false).slice(2))
-  for (const setting of ['mcp_servers.legan_work.url="https://legan.example/tools"', 'features.shell_snapshot=false']) assert.ok(codex(true).includes(setting), setting)
+  for (const setting of ['mcp_servers.legan_work.enabled=true', 'features.shell_snapshot=false']) assert.ok(codex(true).includes(setting), setting)
   const grok = fork => grokArgs({ ...closed, newSession: OTHER, fork })
   assert.deepEqual([after(grok(true), '-r'), after(grok(true), '-s'), grok(true).includes('--fork-session')], [FIRST, OTHER, true])
   assert.deepEqual([grok(false).includes('-s'), grok(false).includes('--fork-session')], [false, false])

@@ -12,16 +12,16 @@ import { OLDEST_GROK, grokDefaultModel, grokReason, grokStillLooks, grokThere, g
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
-import { NAMES_OF_A_SOURCE } from './source.mjs'
+import { NAMES_OF_A_SOURCE, aroundProxies, hasProxies, settingsOfPerson } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { openGrokHome } from './grok-home.mjs'
 import { NOT_CHECKED, forgetConversation, keptAnswer, keptLastAsked, keptRequest, keptTrouble } from './grok-session.mjs'
 import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mjs'
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
-import { toolsAnswer } from './grok-tools-door.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
+import { CLAUDE_OPEN } from './open-input.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { claudeTools as toolsInClaude, codexTools, givenTools, grokTools } from './tools.mjs'
@@ -46,11 +46,12 @@ function claudeTools({ chat, closed, web }) {
 export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, chat = false, web = true, grants = personalGrants(), source, newSession, fork = false } = {}) {
   const own = claudeTools({ chat, closed, web })
   const ownSetupOff = !!tools || closed || chat || !web
+  const files = [settingsOfPerson()]
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
     '--tools', own.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...own, ...(tools?.allow ?? [])].join(' '),
     ...(tools?.args ?? []),
-    '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), ...tools?.settings, permissions: inFolder(grants.added) }, source),
+    '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), ...tools?.settings, ...(tools && hasProxies(files) && { env: aroundProxies(['127.0.0.1'], files) }), permissions: inFolder(grants.added) }, source),
     ...(ownSetupOff ? ['--disable-slash-commands'] : []), ...(chat ? ['--no-session-persistence'] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []), ...(fork ? ['--fork-session', '--session-id', newSession] : []),
   ]
@@ -117,7 +118,7 @@ async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, p
 
 async function grokReachOf({ given, ...run }) {
   let tools = given && !given.off ? grokTools(given, { place: { folder: run.cwd } }) : null
-  const noAnswer = !!tools?.args && !await toolsAnswer(given, { signal: run.signal })
+  const noAnswer = !!tools?.args && !await given.answers()
   if (tools?.off || noAnswer) tools = null
   return { ...await (run.chat ? grokChatReach : grokReach)({ ...run, tools }), noAnswer }
 }
@@ -168,16 +169,16 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 }
 
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
+  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
 export const worksOn = (agent, system = process.platform) => (AGENTS[agent].onlyOn ?? system) === system
 
-export function toolsFor(run, server, reach) {
-  const given = givenTools(run, server)
-  return given?.off ? given : given && { key: given.key, ...AGENTS[run.agent].tools(given, reach) }
+export function toolsFor(run, door, reach) {
+  const given = givenTools(run)
+  return given?.off ? given : given && AGENTS[run.agent].tools({ allow: given.allow, get file() { return door.file } }, reach)
 }
 
 const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']
@@ -242,6 +243,8 @@ export async function changedVersion({ agent, allowed, command, cwd, signal }) {
 
 const FORKS_FROM = { codex: '0.177.3' }
 export const forks = ({ id, version, noSandbox }) => !!version && !noSandbox && worksOn(id) && ![oldestOf(id), FORKS_FROM[id]].some(oldest => oldest && newer(oldest, version))
+
+export const takesMessages = ({ id, version, noSandbox }) => !!AGENTS[id].open && !!version && !noSandbox && worksOn(id) && !newer(oldestOf(id), version)
 
 const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 
