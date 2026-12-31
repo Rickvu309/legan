@@ -3,7 +3,7 @@ import type { Db, Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import type { Run } from './log.ts'
 import { joined } from './outcome.ts'
-import { namesNothing, type WriteScope } from './scope.ts'
+import { namedWith, namesNothing, type WriteScope } from './scope.ts'
 import type { Outcome, WriteCall } from './types.ts'
 
 type Records = Outcome['records']
@@ -23,14 +23,29 @@ export function keysOf(connection: Grant['id'], requestId: string): Pick<WriteCa
   return { key: `mcp:${createHash('sha256').update(JSON.stringify(['legan.mcp.key', 1, connection, requestId])).digest('base64url')}` }
 }
 
-export function writingWith({ actor, signal, key, name, isFactory, db, run, scopeIn, tell }: Path): WriteCall {
+export function writingWith({ actor, signal, key, name, isFactory, db, run, scopeIn: open, tell }: Path): WriteCall {
+  const changing = new Set<Tx>()
+  const scopeIn: WriteCall['scopeIn'] = async tx => {
+    const scope = await open(tx)
+    return {
+      ...scope,
+      async change(before, write) {
+        if (!changing.has(tx)) {
+          changing.add(tx)
+          tx.afterCommit(() => void changing.delete(tx))
+        }
+        return scope.change(before, write)
+      },
+    }
+  }
   const done: WriteCall['done'] = (tx, outcome) => tell(tx, { records: outcome.records, mark: now => run.done(now, outcome) })
   const actorWith = (toldOf: (tx: Tx, records: Records) => Promise<void>): WriteCall['actorFor'] => before => {
     if (isFactory && namesNothing(before)) throw new Error(`The tool ${name} started an action of the Factory without naming the records it is about.`)
     return {
       ...actor,
-      async still(tx, about = []) {
-        await (await scopeIn(tx)).require({ ...before, runs: [...before.runs ?? [], ...about] })
+      async still(tx, about = {}) {
+        if (changing.size) throw new Error(`The tool ${name} ran an action of a module inside a change of its own, so the two could wait for each other. Give the action a part of its own: call.act with the actor of actorFor.`)
+        await (await open(tx)).require(namedWith(before, about))
       },
       done: (tx, touched) => toldOf(tx, touched ?? []),
     }

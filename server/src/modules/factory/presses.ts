@@ -234,7 +234,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     const { id: pressId, switchRev } = open
     const accountId = by.workspace
     const free = await db.tx(async tx => {
-      await by.still?.(tx)
+      await by.still?.(tx, { workOrders: [id] })
       await store.lock(tx, accountId)
       const order = await inLineOf(tx, accountId, pressId, id)
       if (!order) {
@@ -250,14 +250,14 @@ export function createLine(factory: WithActions & { connections: Connections }):
     const prepared = await starts.prepare(accountId, id)
     let isWritten = false
     try {
-      await store.once(by.agent ? by : accountId, `line:${pressId}:${id}`, async tx => {
+      await store.once(by, `line:${pressId}:${id}`, async tx => {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
         const attempt = await starts.start(tx, accountId, by.person, id, asStart(pick), prepared, { press: pressId, by })
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         isWritten = true
         return attempt.id
-      })
+      }, { about: { workOrders: [id] } })
     } catch (error) {
       if (error instanceof NoLongerFree) return
       if (by.agent && isWritten && isRefusal(error)) throw mayNot(by.agent)
@@ -283,7 +283,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     }
     return {
       ...by,
-      still: tx => orBarred(by.still(tx).then(() => store.letIn(tx, by))),
+      still: (tx, about) => orBarred(by.still(tx, about).then(() => store.letIn(tx, by))),
       mayBuild: (tx, build) => orBarred(by.mayBuild(tx, build)),
     }
   }
