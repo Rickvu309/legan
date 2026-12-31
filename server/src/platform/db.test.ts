@@ -398,6 +398,7 @@ test('once its end has passed work starts no query, and a transaction that hides
 test('a transaction that does nothing at its end is given up then, and what it held is free', async t => {
   const { platform, db } = await impatient(t, { queryMs: 20_000 })
   const seen = Promise.withResolvers<Tx>()
+  const started = performance.now()
   const gone = db.endingAt(performance.now() + 300, () => db.tx(async tx => {
     await tx.query("update kept set name = 'other'")
     seen.resolve(tx)
@@ -405,8 +406,26 @@ test('a transaction that does nothing at its end is given up then, and what it h
   }))
   const tx = await seen.promise
   await assert.rejects(gone, kindOf('query'))
+  assert.ok(performance.now() - started < 3000)
   await assert.rejects(tx.query('select 1'), kindOf('query'))
   assert.equal((await platform.db.tx(own => own.query("update kept set name = 'mine' where name = 'first'"), { lockMs: 1000 })).rowCount, 1)
+})
+
+test('a query that a transaction left behind is not asked once the transaction is over, whether it was saved or not', async t => {
+  const { platform, db } = await impatient(t, { queryMs: 20_000 })
+  for (const isSaved of [true, false]) {
+    const left: Promise<unknown>[] = []
+    const held = Promise.withResolvers<Tx>()
+    const whole = db.endingAt(performance.now() + 20_000, () => db.tx(async tx => {
+      held.resolve(tx)
+      left.push(tx.query("insert into kept values ('left')").catch((error: unknown) => error))
+      if (!isSaved) throw new Error('Not now.')
+    }))
+    await (isSaved ? whole : assert.rejects(whole, /Not now/))
+    left.push((await held.promise).query("insert into kept values ('late')").catch((error: unknown) => error))
+    for (const error of await Promise.all(left)) assert.match(String(error), /^Error: The transaction is over/)
+    assert.deepEqual((await platform.db.query('select name from kept')).rows, [{ name: 'first' }])
+  }
 })
 
 test('work that enters before each transaction holds its place only while one is open, and one inside another takes none', async t => {
