@@ -145,7 +145,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
   async function changed(tx: Tx, scope: WriteScope, call: WriteCall, id: string, { expected, team, labels, ...asked }: Omit<GivenIssue, 'id'>): Promise<Outcome> {
     const { grant } = scope
     if (grant.level === 'suggest') throw new ToolRefused(ONLY_SUGGESTS)
-    if (team !== undefined) throw new ToolRefused(STAYS_IN_TEAM)
+    
     if (labels) throw new ToolRefused(LABELS_ONE_BY_ONE)
     if (Object.values(asked).every(value => value === undefined)) throw new ToolRefused(NOTHING_ASKED)
     const held = await forAgents.heldIssue(tx, grant.workspace, id)
@@ -159,12 +159,11 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     let inProject = project
     if (project) {
       const { all, teamOf } = await projectsIn(tx, scope)
-      inProject = chooser('project', all.filter(one => !stored.team || one.id === stored.project || teamOf.get(one.id) === stored.team))(project)
+      inProject = chooser('project', all.filter(one => teamOf.has(one.id)))(project)
     }
     if (inProject === null && grant.projects !== 'all') throw new ToolRefused(KEEPS_A_PROJECT)
     const aboveNow = parent === null && stored.parent && !(await openIn(scope, [stored.parent])).size ? undefined : parent
     if (parent) {
-      if (!(await openIn(scope, [parent])).size) throw new ToolRefused(noSuch('parent', parent))
       if (await forAgents.isAtOrUnder(tx, grant.workspace, parent, id)) throw new ToolRefused(LOOP)
     }
     const labelOf = await labelsIn(tx, scope, add_labels.length + remove_labels.length > 0)

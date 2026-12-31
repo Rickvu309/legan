@@ -41,7 +41,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const isPrivate = ({ access }: { access?: string }): boolean => access === 'invite' || access === 'private'
 
 const DONE = 'done'
-const CLOSED: readonly unknown[] = [DONE, 'canceled']
+const CLOSED: readonly unknown[] = [DONE]
 const STATUS_LABELS: ReadonlyMap<string, string> = new Map(statusLabels.map(label => [label.toLowerCase().replace(' ', '-'), label]))
 const finishedLine = (id: string): string => `marked ${id} as Done`
 
@@ -138,8 +138,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       return (await records().mutate<string>(reader, 'browser', puts, { tx, agent }))[0]
     },
     async heldIssue(tx, workspace, id) {
-      await lockAccount(tx, workspace)
-      return records().get(workspace, ISSUES_COLLECTION, id, { tx })
+      return records().get(workspace, ISSUES_COLLECTION, id)
     },
     async issueChange(tx, reader, id, stored, { title, description, status, priority, assignee, labelsAdded = [], labelsRemoved = [], project, parent, due }) {
       const { workspace } = reader
@@ -154,7 +153,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const text = stored.description ?? ''
       if (description !== undefined && description !== text && description.trim() !== text) change({ description: description.trim() })
       if (status !== undefined && status !== stored.status) {
-        change({ status, ...(stored.finishedAt && !CLOSED.includes(status) && { finishedAt: null }) }, status === DONE ? finishedLine(id) : `changed status to ${STATUS_LABELS.get(status) ?? status}`)
+        change({ status, delegate: null, ...(stored.finishedAt && !CLOSED.includes(status) && { finishedAt: null }) }, status === DONE ? finishedLine(id) : `changed status to ${STATUS_LABELS.get(status) ?? status}`)
       }
       if (priority !== undefined && priority !== (stored.priority ?? 'none')) change({ priority }, priority === 'none' ? 'removed the priority' : `set priority to ${priority.charAt(0).toUpperCase()}${priority.slice(1)}`)
       if (assignee !== undefined && assignee !== (stored.assignee ?? null)) change({ assignee }, assignee ? `assigned ${id} to ${await personName(tx, reader, assignee)}` : 'removed the assignee')
@@ -196,7 +195,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const entries: Mutation[] = []
       for (const { id: issue, lines } of changes) for (const text of lines) entries.push(entryPut(parts, reader, { key: `${key}:line:${entries.length}`, id: await newLine() }, { issue, kind: 'event', text }))
       const [all, results]: [Mutation[], MutationResult[]] = [[...patches, ...entries], []]
-      for (let at = 0; at < all.length; at += LIMITS.mutationsPerBatch) results.push(...await records().mutate<string>(reader, 'browser', all.slice(at, at + LIMITS.mutationsPerBatch), { tx, agent }))
+      for (let at = 0; at < all.length; at += LIMITS.mutationsPerBatch) results.push(...await records().mutate<string>(reader, 'browser', all.slice(at, at + LIMITS.mutationsPerBatch), { tx }))
       return results.slice(0, patches.length)
     },
   }
