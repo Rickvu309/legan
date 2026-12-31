@@ -31,6 +31,7 @@ import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import { unfinishedBody } from './unfinished.ts'
+import { BUILD_MOVE_TOPIC, type BuildMoves } from './buildMoves.ts'
 import { MOVE_TOPIC, type MoveAsked } from './moves.ts'
 import {
   alreadyStarted,
@@ -143,6 +144,7 @@ export type RunsHandle = {
   buildGate(gate: BuildGate): void
   buildHold(hold: BuildHold, accounts: ReadonlySet<AccountId>): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
+  buildMoves: BuildMoves<RunView> & { on(handler: (asked: MoveAsked) => Promise<void>): void }
   questionPrefix: string
   mayReadSharedIssue(accountId: AccountId, runId: RunId): Promise<boolean>
   startedBy(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
@@ -854,6 +856,7 @@ export const runs: Module<RunsHandle> = {
           if (run) await handler(payload.accountId, run)
         })
       },
+      buildMoves: { ...store.buildMoves, on: handler => platform.outbox.on<MoveAsked>(BUILD_MOVE_TOPIC, ({ payload }) => handler(payload)) },
       questionPrefix: QUESTION_PREFIX,
       sweep,
       session,

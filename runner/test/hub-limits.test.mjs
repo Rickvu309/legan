@@ -18,7 +18,7 @@ import { removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { readTotals, usedOf } from '../hub-usage.mjs'
 import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, standInProvider, startOnFreePort } from './hub-provider.mjs'
 
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
 const [HUB, AN, BO, OWN, AN_2] = ['127.0.0.1', '127.0.0.2', '127.0.0.3', '127.0.0.4', '127.0.0.5']
@@ -62,15 +62,10 @@ async function world(t, { answer = answered, records = {}, limits = {}, before =
   let port
   async function start() {
     hub = createHub({ home, network, log: line => lines.push(line), lookMs: 30, seenMs: 20, fresh: { askMs: 0, keepMs: 0 }, now: () => clock.now })
-    for (let tries = 0; tries < 50 && !hub.address(); tries++) {
-      if (tries % 10 === 0) {
-        port = 24_000 + Math.floor(Math.random() * 8000)
-        store.saveSettings({ on: true, port, owner: 'Mira' })
-      }
-      if (!tries) await hub.start()
-      else await sleep(30)
-    }
-    assert.ok(hub.address(), 'the hub found a free port')
+    await startOnFreePort(hub, free => {
+      port = free
+      store.saveSettings({ on: true, port, owner: 'Mira' })
+    })
   }
   const stop = () => hub.close({ waitMs: 0 })
   await start()

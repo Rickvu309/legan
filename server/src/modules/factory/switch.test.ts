@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentSession } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
+import { whileWaiting } from '../runs/testing/kept.ts'
 import { factoryOn } from './switch.ts'
 import { BODY, setup } from './testing/bench.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
@@ -61,6 +62,8 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/attempts/:id/review': t => ({ path: `/factory/attempts/${t.attemptId}/review`, body: { ...request, after: 'review-1', decision: 'accepted', changesShown: true } }),
   'POST /factory/attempts/:id/deliver': t => ({ path: `/factory/attempts/${t.attemptId}/deliver`, body: request }),
   'POST /factory/attempts/:id/checks': t => ({ path: `/factory/attempts/${t.attemptId}/checks`, body: request }),
+  'POST /factory/attempts/:id/move': t => ({ path: `/factory/attempts/${t.attemptId}/move`, body: { ...request, machine: t.desk.machineId } }),
+  'POST /factory/attempts/:id/move/fresh': t => ({ path: `/factory/attempts/${t.attemptId}/move/fresh`, body: request }),
   'POST /factory/checks': t => ({ body: { ...request, machine: t.desk.machineId, repository: REPO } }),
   'POST /factory/holds/:id/go-on': () => ({ path: '/factory/holds/hld_1/go-on', body: request }),
   'POST /factory/deliveries/:id/refresh': () => ({ path: '/factory/deliveries/dlv_1/refresh', body: request }),
@@ -145,6 +148,17 @@ test('a switch turned off while a request waits its turn still stops that reques
     })
     assert.deepEqual(await answer, OFF, route)
   }
+})
+
+test('a switch turned off while a build waits for the run before it starts nothing', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  const [run] = await s.desk.claim()
+  assert.ok(run)
+  await s.settle(s.runs.stop(s.person.accountId, run.id as RunId))
+  await s.desk.report(run, [{ seq: 1, type: 'stopped' }])
+  const { status, body } = await whileWaiting(s.platform, run.id, () => s.press('two'), () => s.turn(s.person, false))
+  assert.deepEqual([status, body.error?.code, (await s.order()).attempts], [403, 'factory_off', 1])
 })
 
 test('nothing that starts or answers a work run gets around the switch from inside the server', async () => {

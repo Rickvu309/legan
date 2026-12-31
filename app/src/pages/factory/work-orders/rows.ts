@@ -6,6 +6,7 @@ import { checksUntil, stoppedCheck } from './waiting.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { HELD, heldWords, holdOf, saidOf } from '../attempts/held.ts'
+import { moveWords } from '../attempts/move.ts'
 import { waitingOn } from '../kit/change.ts'
 import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
@@ -54,9 +55,10 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
     const queued = !order.line && order.stage === 'queued' ? latest : undefined
     const run = queued && runBy.get(queued.run)
     const hold = queued && holdOf(queued, run)
-    const { words, short, group, tone } = isInLine(order) ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }) }
+    const moves = order.stage === 'running' && moveWords(latest)
+    const { words, short, group, tone } = isInLine(order) ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }), ...(moves && { words: moves, short: latest?.moving?.waits ? 'Waiting to move' : 'Moving' }) }
     const stopped = order.line?.why.kind === 'merge' ? order.line.why.orders.map(stoppedFor).find(one => one) : undefined
-    const why = stopped ? `Legan no longer checks if ${stopped.key} is merged` : order.line ? lineWords(order.line.why, known) : hold ? time(heldWords(hold, true)) : saidOf(run) || null
+    const why = stopped ? `Legan no longer checks if ${stopped.key} is merged` : order.line ? lineWords(order.line.why, known) : hold ? time(heldWords(hold, true)) : moves ? latest?.moving?.waits?.text ?? null : saidOf(run) || null
     const under = parent ? byId.get(parent) : undefined
     const source = order.pins ? sources.get(order.pins.blueprint.id) : undefined
     const own = children.get(order.id) ?? []

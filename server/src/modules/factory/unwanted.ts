@@ -3,6 +3,7 @@ import type { WorkAttempt, WorkOrder } from '../../../../shared/index.ts'
 import type { Actor } from './actor.ts'
 import type { Factory } from './context.ts'
 import { attemptsOf } from './feedback.ts'
+import { isOnTheMove } from './moving.ts'
 
 type Stops = Pick<Factory, 'platform' | 'records' | 'runs' | 'orders'>
 
@@ -39,7 +40,7 @@ export async function stopBuilds<One extends Built>({ runs }: Pick<Factory, 'run
 
 export async function stopLatest({ records, runs }: Pick<Factory, 'records' | 'runs'>, tx: Tx, accountId: AccountId, { latestAttempt }: Pick<WorkOrder, 'latestAttempt'>): Promise<Built | null> {
   const latest = latestAttempt ? (await records.get(accountId, 'workAttempts', latestAttempt, { tx }))?.data : null
-  return latest && MAY_RETURN.has(latest.state) ? (await stopBuilds({ runs }, tx, accountId, [latest]))[0] ?? null : null
+  return latest && (MAY_RETURN.has(latest.state) || isOnTheMove(latest)) ? (await stopBuilds({ runs }, tx, accountId, [latest]))[0] ?? null : null
 }
 
 export const stopDelivery = async (factory: Stops, accountId: AccountId, orderId: string): Promise<void> => stopRuns(factory, accountId, await factory.platform.db.tx(async tx => {

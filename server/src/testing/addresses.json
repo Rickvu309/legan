@@ -173,6 +173,8 @@
   "POST /api/factory/feedback/work": ["signed-in", "a requirement or a work order", "factory"],
   "GET /api/factory/attempts/:id": ["signed-in", "an attempt with its evidence and files", "factory"],
   "POST /api/factory/attempts/:id/checks": ["signed-in", "an attempt", "factory"],
+  "POST /api/factory/attempts/:id/move": ["signed-in", "an attempt", "factory"],
+  "POST /api/factory/attempts/:id/move/fresh": ["signed-in", "an attempt", "factory"],
   "POST /api/factory/attempts/:id/review": ["signed-in", "a review", "factory"],
   "GET /api/factory/attempts/:id/pull-request": ["signed-in", "title and text of a pull request", "factory"],
   "POST /api/factory/attempts/:id/deliver": ["signed-in", "a delivery", "factory"],

@@ -21,6 +21,7 @@ import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedba
 import { unmergedOf, waitsText } from './line.ts'
 import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
+import { isOnTheMove } from './moving.ts'
 import { goesOnFrom, unfinishedFor } from './unfinished.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -53,7 +54,7 @@ export function createAttemptReader(db: Queryable, records: WorkspaceHandle): At
   }
 }
 
-type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'said' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt' | 'unfinished'>
+type Outcome = Pick<WorkAttempt, 'run' | 'state' | 'evidence' | 'said' | 'summary' | 'error' | 'reason' | 'limit' | 'endedAt' | 'unfinished' | 'moving'>
 
 function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null {
   if (!said) return null
@@ -67,10 +68,10 @@ function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null
 }
 
 const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
-  run: run.id, state: run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }),
+  run: run.id, state: run.moving?.state === 'starting' ? 'stopping' : run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }), ...(run.unfinished && { unfinished: run.unfinished }), ...(run.moving && { moving: run.moving }),
 })
 
-export type StartAsk = Omit<z.output<typeof startInput>, 'requestId'>
+export type StartAsk = Omit<z.output<typeof startInput>, 'requestId'> & { moves?: true }
 
 type Written = { bodies: Block[][]; texts: string[] }
 export type Prepared = { last: number | null; logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
@@ -91,9 +92,10 @@ export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>,
 })
 
 export type Starts = {
-  read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Read>
+  place(own: BuildSession, repository: string, asked: Pick<StartAsk, 'pick' | 'machine' | 'account' | 'model'>, builds: HeldBuilds): Promise<{ pick: ReturnType<Factory['runs']['readPick']>; target: WorkTarget; model: string | null }>
+  read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
-  prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Prepared>
+  prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Prepared>
   start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; by?: Builder | undefined }): Promise<WorkAttempt>
 }
 
@@ -138,10 +140,10 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return allAnswers(sent, before?.answers ?? [], { attempt: last, question, answer: unsent, withNextBuild: true })
   }
 
-  const read: Starts['read'] = async (tx, accountId, id, { anyway = false } = {}) => {
+  const read: Starts['read'] = async (tx, accountId, id, { anyway = false, moves } = {}) => {
     const order = await store.read(accountId, 'workOrders', id, tx)
     const last = order && await lastReviewed(tx, accountId, order.data as WorkOrder)
-    const inputs = await orders.startAttempt(tx, accountId, id).catch((error: unknown) => refusalOf(error) && null)
+    const inputs = await orders.startAttempt(tx, accountId, id, { moves }).catch((error: unknown) => refusalOf(error) && null)
     const waits = inputs && !anyway && (await unmergedOf({ records, store }, tx, accountId, inputs.order)).length > 0
     return { last: last?.attempt ?? null, inputs: waits ? null : inputs }
   }
@@ -171,15 +173,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return write(accountId, found ?? { last: null, inputs: null })
   }
 
-  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press, by } = {}) => {
-    await store.askFor(tx, by, id)
-    const inputs = await orders.startAttempt(tx, accountId, id)
-    await requireOn(buildGate, tx, accountId)
-    const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
-    const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
-    if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
+  const place: Starts['place'] = async (own, repository, asked, builds) => {
     const pick = runs.readPick(asked.pick)
-    const own = (builds.sessions ?? await runs.buildSessions(tx, accountId, person, [id])).get(id)!
     const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick, starts: true })
     refuseAtOnce(refused)
     const at = chosen ?? refused ?? asked
@@ -190,7 +185,18 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const answer = machine && account ? await builds.target({ machine, account, repository, model }) : null
     if (answer && !answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
     if (refused || !answer) throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
-    const { target } = answer
+    return { pick, target: answer.target, model }
+  }
+
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press, by } = {}) => {
+    await store.askFor(tx, by, id)
+    const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves })
+    await requireOn(buildGate, tx, accountId)
+    const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
+    const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
+    if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
+    const own = (builds.sessions ?? await runs.buildSessions(tx, accountId, person, [id])).get(id)!
+    const { pick, target, model } = await place(own, repository, asked, builds)
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
@@ -230,26 +236,28 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return attempt
   }
 
-  return { read, write, prepare, start }
+  return { place, read, write, prepare, start }
 }
 
 export async function buildNow({ records, runs }: Pick<Factory, 'records' | 'runs'>, tx: Tx, accountId: AccountId, order: string, n: number): Promise<{ attempt: WorkAttempt; run: RunView } | null> {
   const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
   const run = await runs.buildOf(tx, accountId, { order, attempt: n })
   if (!attempt || !run) return null
-  const { said: _earlier, unfinished: _before, hold, ...facts } = attempt
+  const { said: _earlier, unfinished: _before, moving: _moving, hold, ...facts } = attempt
   const builtOn = builtOnNow(attempt.builtOn, run)
   return { run, attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } }
 }
 
+export const createFollow = ({ records, runs, orders }: Pick<Factory, 'records' | 'runs' | 'orders'>) => async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
+  const { canceledAt } = await orders.lock(tx, accountId, order)
+  const now = await buildNow({ records, runs }, tx, accountId, order, n)
+  if (!now) return null
+  await orders.record(tx, accountId, { attempt: now.attempt })
+  return canceledAt && (now.run.state === 'running' || now.run.state === 'queued' || isOnTheMove(now.run)) ? now.run : null
+}
+
 export function createAttempts({ requireAccount, requireReader, platform, records, runs, orders, attempts, actions: { builds } }: WithActions): Lane {
-  const follow = async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
-    const { canceledAt } = await orders.lock(tx, accountId, order)
-    const now = await buildNow({ records, runs }, tx, accountId, order, n)
-    if (!now) return null
-    await orders.record(tx, accountId, { attempt: now.attempt })
-    return canceledAt && (now.run.state === 'running' || now.run.state === 'queued') ? now.run : null
-  }
+  const follow = createFollow({ records, runs, orders })
 
   return {
     async changed(accountId, { work }) {

@@ -9,6 +9,7 @@ import { takeOut, tellLeft } from './buildEnded.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { LOOK_TOPIC, reviewLimitOf, unmergedOf, waitOf, type LookAsked } from './line.ts'
+import { isOnTheMove } from './moving.ts'
 import { readTogether, startTogether, type Together } from './pressReads.ts'
 import { idIn, notFound } from './store.ts'
 import { createSwitch, onEverSince, requireOn, switchedOnAt } from './switch.ts'
@@ -183,10 +184,10 @@ export function createOrderPresses(factory: Factory) {
     await store.requireProject(tx, accountId, project)
     const all = await ordersIn(tx, accountId, project)
     const ids = all.flatMap(one => one.latestAttempt ?? [])
-    const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'n', 'state', 'repository'] })).flatMap(({ data }) => data ?? [])
-      .filter(one => LIVE.has(one.state) || one.state === 'lost')
+    const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'n', 'state', 'repository', 'moving'] })).flatMap(({ data }) => data ?? [])
+      .filter(one => LIVE.has(one.state) || one.state === 'lost' || isOnTheMove(one))
     const allowed = await allowedOf(by, tx, last, ({ order, repository }) => ({ order, project, repository }))
-    const live = allowed.filter(one => LIVE.has(one.state))
+    const live = allowed.filter(one => LIVE.has(one.state) || isOnTheMove(one))
     const mayReturn = allowed.filter(one => one.state === 'lost')
     await stopBuilds(factory, tx, accountId, [...live, ...mayReturn])
     const inLine = await allowedOf(by, tx, all.filter(one => one.line), ({ id: order, repository }) => ({ order, project, repository }))

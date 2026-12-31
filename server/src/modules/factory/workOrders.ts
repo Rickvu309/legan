@@ -34,7 +34,7 @@ export type OrderFact = { attempt: WorkAttempt; move?: Partial<WorkOrder> } | { 
 
 export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
-  startAttempt(tx: Tx, accountId: AccountId, id: string): Promise<AttemptInputs>
+  startAttempt(tx: Tx, accountId: AccountId, id: string, options?: { moves?: boolean | undefined }): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
   line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null): Promise<WorkOrder>
 }
@@ -182,9 +182,9 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
   return {
     lock,
 
-    async startAttempt(tx, accountId, id) {
+    async startAttempt(tx, accountId, id, { moves = false } = {}) {
       const order = await lock(tx, accountId, id)
-      allow(order, START)
+      if (!moves || GATE[order.stage] !== 'building') allow(order, START)
       if (order.archivedAt) throw new HttpError(409, 'work_order_archived', `${order.key} is archived. Restore it before you build it.`)
       if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
       if (!order.ready) throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)

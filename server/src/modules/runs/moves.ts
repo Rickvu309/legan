@@ -1,4 +1,4 @@
-import type { AgentId, SourcePick } from '../../../../shared/index.ts'
+import type { AgentId, RunMove, SourcePick } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { Mark } from './accountOrder.ts'
 import type { Choice } from './choose.ts'
@@ -8,6 +8,8 @@ import type { RunState } from './states.ts'
 
 export const MOVE_TOPIC = 'runs.moves'
 export type MoveAsked = { accountId: AccountId; runId: RunId }
+
+export type MoveWait = NonNullable<RunMove['waits']>
 
 export type Moving = {
   state: 'stopping' | 'starting' | 'moved' | 'finished' | 'canceled' | 'refused'
@@ -20,6 +22,13 @@ export type Moving = {
   wrote?: string
   next?: RunId
   text?: string
+  account?: string
+  picked?: true
+  cut?: true
+  fresh?: true
+  told?: true
+  sent?: true
+  waits?: MoveWait
 }
 
 export type MovingRow = Marked & {
@@ -47,7 +56,7 @@ export const isMovingIn = (column: string): string => `coalesce(${column}->>'sta
 export const LEFT_MOVING = "moving->>'state' = 'stopping' and state in ('stopped', 'failed', 'done', 'waiting_input', 'lost')"
 
 export const shownMove = (moving: Moving | null) =>
-  moving && { state: moving.state, machine: moving.machine, computer: moving.computer, agent: moving.agent, ...(moving.next && { next: moving.next }), ...(moving.text && { text: moving.text }) }
+  moving && { state: moving.state, machine: moving.machine, computer: moving.computer, agent: moving.agent, ...(moving.next && { next: moving.next }), ...(moving.text && { text: moving.text }), ...(moving.sent && { sent: true as const }), ...(moving.waits && { waits: moving.waits }) }
 
 const accountIn = (pick: SourcePick): string | undefined => (pick.source ? pick.account : undefined)
 
@@ -66,28 +75,40 @@ export const markIn = (row: Marked, pick: SourcePick): { mark?: Mark } => (pick.
 export const shownState = (row: { state: RunState; moving: { state: Moving['state'] } | null }): RunState => row.moving?.state === 'starting' ? 'stopping' : row.state
 export const stateIn = (row: string): string => `case when ${isMovingIn(`${row}.moving`)} then 'stopping' else ${row}.state end`
 
-function closed(moving: Moving, state: Moving['state'], more: Partial<Moving> = {}): Moving {
+export function closed(moving: Moving, state: Moving['state'], more: Partial<Moving> = {}): Moving {
   const left = { ...moving, state, ...more }
   delete left.wrote
+  delete left.waits
+  delete left.sent
   return left
 }
 
-const refused = (code: string, text: string) => new HttpError(409, code, text)
+export const refused = (code: string, text: string) => new HttpError(409, code, text)
 
-export function beginMove(row: MovingRow, pick: SourcePick, person: AccountId, { machine, agent, computer, waiting }: Place, now: Date): void {
+export function beginMove(row: MovingRow, pick: SourcePick, person: AccountId, place: Place, now: Date): void {
+  const { machine, computer } = place
+  mayStop(row)
+  if (machine && computer && machine === row.claimed_by && (!pick.source || (pick.source === row.source && pick.account === accountOf(row).account)) && (pick.model === undefined || pick.model === row.model)) throw refused('works_there', `This already works on ${computer}.`)
+  noteMove(row, pick, person, place, now)
+}
+
+export function mayStop(row: MovingRow): void {
   if (row.moving && isMoving(row)) throw refused('already_moving', `This is already moving to ${row.moving.computer}. Cancel that first.`)
   if (row.state === 'stopping' || row.stop_requested_at) throw refused('already_stopped', 'This is being stopped, so it can’t move.')
+}
+
+export function noteMove(row: MovingRow, pick: SourcePick, person: AccountId, { machine, agent, computer, waiting }: Place, now: Date, more: Pick<Moving, 'account' | 'picked'> = {}): void {
+  mayStop(row)
   if (waiting && waiting.cause !== 'computer_full') throw refused(waiting.cause, waiting.text)
   if (!machine || !agent || !computer) throw refused('cannot_move', 'None of your other computers can take this now.')
-  if (machine === row.claimed_by && (!pick.source || (pick.source === row.source && pick.account === accountOf(row).account)) && (pick.model === undefined || pick.model === row.model)) throw refused('works_there', `This already works on ${computer}.`)
-  row.moving = { state: 'stopping', pick: { ...pick, machine }, person, machine, computer, agent, at: now.toISOString() }
+  row.moving = { state: 'stopping', pick: { ...pick, machine }, person, machine, computer, agent, at: now.toISOString(), ...more }
   row.stop_requested_at = now
   if (row.state === 'lost') endMoved(row, now)
   else row.state = 'stopping'
 }
 
 export function endMoved(row: MovingRow, now: Date): void {
-  Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: now })
+  Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: now, moving: row.moving && { ...row.moving, cut: true } })
 }
 
 export function afterEnd(row: MovingRow, wrote: string): boolean {
@@ -96,12 +117,18 @@ export function afterEnd(row: MovingRow, wrote: string): boolean {
     row.moving = closed(row.moving, 'finished')
     return false
   }
-  row.moving = { ...row.moving, state: 'starting', ...(wrote.trim() && { wrote: lastPart(wrote.trim(), WROTE_CHARS) }) }
+  row.moving = { ...closed(row.moving, 'starting'), ...(wrote.trim() && { wrote: lastPart(wrote.trim(), WROTE_CHARS) }) }
+  return true
+}
+
+export function hearsStop(row: MovingRow): boolean {
+  if (row.moving?.state !== 'stopping' || row.state !== 'stopping' || row.moving.sent) return false
+  row.moving = { ...row.moving, sent: true }
   return true
 }
 
 export function cancelMove(row: MovingRow): void {
-  if (row.moving?.state !== 'stopping' || row.state !== 'stopping' || row.stop_sent_at) throw refused('too_late', row.moving ? `It’s too late to cancel. Legan has already stopped this to move it to ${row.moving.computer}.` : 'This isn’t moving.')
+  if (row.moving?.state !== 'stopping' || row.state !== 'stopping' || row.stop_sent_at) throw refused('too_late', isMoving(row) ? `It’s too late to cancel. This is already being stopped, and the move to ${row.moving!.computer} goes on.` : 'This isn’t moving any more.')
   Object.assign(row, { state: 'running', stop_requested_at: null, moving: closed(row.moving, 'canceled') })
 }
 

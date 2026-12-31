@@ -123,6 +123,10 @@
     "`press:${id}:${request}`": ["request"],
     "keyOf(by, `press:${id}:${request}`)": ["request"]
   },
+  "factory/moves.ts": {
+    "`move:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
+    "`move-fresh:${id}:${records.replayKey(reader, request)}`": ["request"]
+  },
   "factory/presses.ts": {
     "`line:${pressId}:${id}`": []
   },

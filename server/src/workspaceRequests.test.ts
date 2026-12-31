@@ -134,6 +134,8 @@ const notConverted = [
   'POST /api/factory/attempts/:id/review',
   'GET /api/factory/attempts/:id/pull-request',
   'POST /api/factory/attempts/:id/deliver',
+  'POST /api/factory/attempts/:id/move',
+  'POST /api/factory/attempts/:id/move/fresh',
   'POST /api/factory/deliveries/:id/refresh',
   'POST /api/factory/proposals/:id/accept',
   'POST /api/factory/proposals/:id/dismiss',

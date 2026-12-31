@@ -339,6 +339,14 @@ export function picked(facts: Facts, repository: string | null, choice: Choice, 
   return filledIn(facts, repository, otherModels ? { ...now, model: null } : now)
 }
 
+export function otherPlace(facts: Facts, repository: string | null, { machine, account, agent, model }: Pick<WorkAttempt['target'], 'machine' | 'account' | 'agent' | 'model'>): WorkOrder['target'] {
+  const other = computerOptions(facts, repository).find(({ computer, blocked }) => computer.id !== machine && !blocked)?.computer.id
+  if (!other) return null
+  const there = isAddress(account) || isHubSource(account) ? undefined : facts.accounts.find(one => one.machine === other && one.agent === agent && one.state === 'ready')
+  const next = picked(facts, repository, { machine, account, model }, { machine: other, account: there?.id ?? account })
+  return next.machine && next.account ? { machine: next.machine, account: next.account, model: there ? model : next.model } : null
+}
+
 export function usualChoice(facts: Facts, repository: string | null, last: Choice | null): Choice {
   const usual = repository ? facts.answer?.usual : null
   if (usual?.account) return isAddress(usual.account) ? { ...usual, model: null } : usual
