@@ -60,6 +60,7 @@ import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
 import { WrittenBy } from './WrittenBy.tsx'
 import { isOwnChat } from '../../lib/rights/rights.ts'
+import { goesOnByItself } from './waitingReplies.ts'
 import { countOf, stoppedLine, stopsAlso, subagentsOf, waitsFor, waitsLabel } from './subagents.ts'
 import { useSubagentsRead } from './subagentsRead.ts'
 import { firstAsked } from './writer.ts'
@@ -230,7 +231,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
       return
     }
     const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
-    if (busy) return void toast('Legan is still working. Send this once it’s done.')
+    if (busy && !goesOnByItself(current.current)) return void toast('Legan is still working. Send this once it’s done.')
     if (retryReply(stored.id, requestId)) return
     followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
   }, [stored.id, replyBox])
@@ -725,11 +726,17 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
       <WrittenBy session={sentSession} a={a}>{sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}</WrittenBy>
     ) : (
       <div className={'ses-prompt ' + className}>
-        <PromptBubble text={a.body!} files={a.files} connection={a.connection} mark={a.reply === 'failed' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
+        <PromptBubble text={a.body!} files={a.files} connection={a.connection} mark={a.reply === 'failed' && a.reason !== 'waits' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
         {sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}
         {a.reply && (
           <div className="ses-prompt-row ses-prompt-note" aria-live="polite">
-            {a.reply === 'failed' && (
+            {a.reply === 'failed' && a.reason === 'waits' && (
+              <>
+                <span>Waits until Legan is done. Keep this page open.</span>
+                <Button size="sm" variant="ghost" onClick={() => onDiscard?.(a.id!)}>Discard</Button>
+              </>
+            )}
+            {a.reply === 'failed' && a.reason !== 'waits' && (
               <>
                 <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
                 <Button size="sm" variant="ghost" onClick={() => onRetry?.(a.id!)}>{retryLabel}</Button>
@@ -936,7 +943,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
       {(uploads?.files.length || chips) ? <WorkFiles files={uploads?.files ?? []} onRemove={key => uploads?.remove(key)}>{chips}</WorkFiles> : null}
       <Composer variant="reply" className="ses-reply" inputRef={field} assist={mention} value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
-        placeholder={placeholder} disabled={live}
+        placeholder={placeholder} disabled={live && !goesOnByItself(session)}
         footerRight={(live || sending) && <Button size="sm" icon="stop" onClick={() => stopWork(session.id)}>Stop</Button>} />
       {!live && <AccountLine uses={uses} />}
     </div>

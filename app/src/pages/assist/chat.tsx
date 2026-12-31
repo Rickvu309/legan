@@ -300,7 +300,7 @@ export function Thread({ messages, stream, arrived, onTask, onEdit, onReply, onB
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, stopLabel, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
+export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, keeps = false, stopLabel, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
   value: string
   onChange: (value: string) => void
   onSend: () => void
@@ -309,6 +309,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
   busy: boolean
   sending?: boolean
   stopping?: boolean
+  keeps?: boolean
   placeholder?: string
   label?: string
   inputRef?: Ref<HTMLTextAreaElement> | undefined
@@ -320,10 +321,10 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
 }) {
   const picker = useSources(sources, onSourcesChange ?? (() => {}), { onFiles: uploads?.add })
   const { tools, selected, chips }: Partial<typeof picker> = onSourcesChange ? picker : {}
-  const busy = working || sending
   const stuck = failedFiles(uploads?.files ?? [])
   const typed = value.trim().length > 0
   const ready = typed && !uploads?.uploading && !stuck
+  const busy = (working && !(keeps && ready)) || sending
   const field = useRef<HTMLTextAreaElement | null>(null)
   const setField = useCallback((node: HTMLTextAreaElement | null) => {
     field.current = node
