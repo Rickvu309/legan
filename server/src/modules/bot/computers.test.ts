@@ -56,3 +56,7 @@ test('a turn that waits because Grok Build isn’t signed in with the person’s
   assert.equal(new Set((['account', 'key', 'team', undefined] as const).map(unnamed => signInWait(unnamed)?.about)).size, 4)
   assert.deepEqual([signInWait('organization')?.about, signInWait('unclear')?.about], [signInWait('team')?.about, signInWait('team')?.about])
 })
+
+test('an answer that waits for a newer Legan names the computer that updates itself', () => {
+  assert.equal(answersWhen({ agent: 'codex', state: 'runner_outdated', computer: 'Laptop' }, [], false)?.until, 'Legan on Laptop has updated itself. It does that when it is idle')
+})

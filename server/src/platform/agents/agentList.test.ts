@@ -49,7 +49,7 @@ test('Legan may pick Claude Code and Codex by itself, and passes over one that a
   Object.assign(AGENTS.claude, { byChoice: true })
   assert.deepEqual([can('claude', 'documents'), mayPick('claude', 'documents'), mayPick('codex', 'documents'), mayPick('third', 'documents')], [true, false, true, false])
   assert.equal(firstAble('documents'), 'codex')
-  assert.throws(() => firstAble('outsideText'), /Legan may pick no agent on the list for outsideText/)
+  assert.throws(() => firstAble('agentTests'), /Legan may pick no agent on the list for agentTests/)
 })
 
 test('a sentence names every agent that can do the work, also one that a person has to choose', t => {

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import type { RunId, Tx } from '../../platform/index.ts'
-import { answersWhen } from '../bot/computers.ts'
 import { CHECKS_BUILDS_FROM, HUB_CODEX_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { LATE_OPEN } from './late.ts'
@@ -1083,7 +1082,7 @@ async function guestBench(router: boolean, own: Side = SIGNED_OUT) {
   return { ...s, beat, older }
 }
 
-const waitsOnLaptop = (agent: 'claude' | 'codex') => [{ agent, state: 'runner_outdated', computer: 'Laptop' }, 'Legan on Laptop has updated itself. It does that when it is idle']
+const waitsOnLaptop = (agent: 'claude' | 'codex') => ({ agent, state: 'runner_outdated', computer: 'Laptop' })
 const MIRAS = 'claude/hub/guest_anna'
 const GUEST_OFF = 'Mira’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.'
 const GUEST_OFFERED = 'No Claude Code account is ready on your computers. Mira’s hub is used only when you choose it. Sign in to Claude Code and the work begins, or send this again with Mira’s hub.'
@@ -1193,7 +1192,7 @@ for (const router of [true, false]) {
       const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
       const wait = await turns.waits(s.person.accountId)
       assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), wait)
-      return [wait, answersWhen(wait, [], false)?.until]
+      return wait
     }
     const own = await hubBench({ router })
     await own.join()
