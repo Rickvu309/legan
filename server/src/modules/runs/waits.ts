@@ -8,7 +8,7 @@ import { saysGap } from './gaps.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
 
 export type ToChoose = { agent: AgentId; computer: string }
-type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; byItself?: boolean; picked?: boolean; toChoose?: () => ToChoose | null; unsent?: boolean }
+type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; byItself?: boolean; picked?: boolean; toChoose?: () => ToChoose | null; unsent?: boolean; refused?: boolean }
 type Said = { cause: QueuedCause; text: string }
 
 export const AGENT_UNKNOWN = {
@@ -95,11 +95,11 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
 
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
 
-export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   const ownChoice = builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'
-  const thenBegins = kind === 'test' ? ', then run the agent again' : `, and the work begins, or ${ownChoice}`
+  const thenBegins = refused && builds && kind !== 'test' ? ' or choose an account, then build again' : kind === 'test' ? ', then run the agent again' : `, and the work begins, or ${ownChoice}`
   if (gap) return { cause: 'chosen_not_ready', text: saysGap(gap, agent, computer ? `“${computer}”` : 'your computer', !!needsCommand) }
   if (state === 'choose') return {
     cause: 'sign_in',
@@ -124,7 +124,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
   }
   if (state === 'not_in_order') return {
     cause: 'source_gone',
-    text: `“${name}” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there${kind === 'build' ? ', and the work begins, or stop this build, then build again' : thenBegins}.`,
+    text: `“${name}” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there${kind === 'build' && !refused ? ', and the work begins, or stop this build, then build again' : thenBegins}.`,
   }
   if (hub && state === 'source_off') return { cause: 'sign_in', text: `“${name}” is off in the hub on “${hub}”. Turn it on there with ~/.legan/bin/legan hub switch, and the work begins.` }
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '', false)
