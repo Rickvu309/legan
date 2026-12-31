@@ -6,6 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
 import { CLOSED_HERE } from './answers.ts'
 import type { Asking } from './ask.ts'
+import type { Consent } from './consent.ts'
 import { createKeys, type Holding } from './keys.ts'
 import { namedOnly } from './namedOnly.ts'
 import { isShut, ONLY_NAMED } from './rights.ts'
@@ -28,9 +29,9 @@ const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
 type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
-type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed'>; giving: Pick<Working, 'send' | 'takeBack'> }
+type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed'>; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent }
 
-export function findAndRead({ platform, records, work, store, subagents, questionFor, asking, giving }: Deps): Pick<ModuleHandle, 'routes'> {
+export function findAndRead({ platform, records, work, store, subagents, questionFor, asking, giving, consent }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
   const keys = createKeys(platform)
   const isOpen = (workspace: AccountId, person: AccountId): boolean => person === workspace && store.on(workspace)
@@ -46,21 +47,29 @@ export function findAndRead({ platform, records, work, store, subagents, questio
     return found.found.session
   }
 
-  const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt)
-  const chatNamed = (holding: Holding, name: string, isTakenBack = false): Promise<string> => db.tx(async tx => {
+  const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt, consent.read)
+  const chatNamed = (holding: Holding, name: string, isTakenBack = false): Promise<{ id: string; mustAsk: boolean }> => db.tx(async tx => {
     if (!isTakenBack) await asking.allowed(tx, holding)
     const ids = (await work.search.named(tx, { workspace: holding.workspace, person: holding.person }, [name])).get(name) ?? []
     if (ids.length === 1 && ids[0] === holding.session) throw new ToolRefused('That is the chat you are in.')
     const only = isTakenBack ? null : await allowed(tx, holding)
-    if (only && !only.names.has(name) && !(ids.length === 1 && only.own.has(ids[0]!))) throw new ToolRefused(ONLY_NAMED)
+    const isShutHere = !!only && !only.names.has(name) && !(ids.length === 1 && only.own.has(ids[0]!))
+    if (isShutHere && !only.asks) throw new ToolRefused(ONLY_NAMED)
     if (ids.length > 1) throw new ToolRefused(twice(name))
     if (!ids[0]) throw new ToolRefused(missing(name))
-    return ids[0]
+    return { id: ids[0], mustAsk: isShutHere }
   })
+  const sends = async (holding: Holding, name: string, kind: 'ask' | 'work', message: string, send: (id: string) => Promise<string>): Promise<string> => {
+    const { id, mustAsk } = await chatNamed(holding, name)
+    return (mustAsk ? await consent.write(holding, id, kind, message) : null) ?? send(id)
+  }
   const toChats = (signal: AbortSignal): ToChat => ({
-    ask: async (holding, name, question) => asking.ask(holding, await chatNamed(holding, name), question, signal),
-    work: async (holding, name, message) => giving.send(holding, await chatNamed(holding, name), message),
-    takeBack: async (holding, name) => giving.takeBack(holding, await chatNamed(holding, name, true)),
+    ask: (holding, name, question) => sends(holding, name, 'ask', question, id => asking.ask(holding, id, question, signal)),
+    work: (holding, name, message) => sends(holding, name, 'work', message, id => giving.send(holding, id, message)),
+    takeBack: async (holding, name) => {
+      const { id } = await chatNamed(holding, name, true)
+      return await consent.withdraw(holding, id) ?? giving.takeBack(holding, id)
+    },
   })
   const subagentTools = (holder: () => Holding, signal: AbortSignal) => startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal) }, holder)
   const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown))]
