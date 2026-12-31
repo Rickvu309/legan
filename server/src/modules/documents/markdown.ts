@@ -9,7 +9,7 @@ import { nfc } from '../../platform/whole.ts'
 import { nestedContainers } from './containers.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
 import { nextNumber } from './docxText.ts'
-import { inOrder } from './inOrder.ts'
+import { inOrder, type InOrder } from './inOrder.ts'
 import { itemLimit, LIMITS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
 import { readReportChart, REPORT_CHART, reportChartIn, reportChartTable, writeReportChart } from './reportChart.ts'
 import { DocumentBodySchema } from './schemas.ts'
@@ -151,7 +151,7 @@ function guard(markdown: string): Problem | null {
   return null
 }
 
-export const DROPPED = ['image', 'rule', 'note', 'html', 'link', 'language'] as const
+export const DROPPED = ['image', 'rule', 'note', 'html', 'link', 'language', 'cells'] as const
 export type Dropped = (typeof DROPPED)[number]
 export type ReadBody = { ok: true; value: DocumentBody; dropped?: Dropped[]; lost?: string[] } | Extract<Result<DocumentBody>, { ok: false }>
 
@@ -247,6 +247,7 @@ function tableCells(node: Table, walk: Walk): Run[][][] {
   const rows = node.children.map(row => row.children.map(cell => phrasing(cell.children, walk)))
   walk.inCell = false
   const width = Math.max(1, rows[0]?.length ?? 1)
+  if (rows.some(row => row.slice(width).some(runs => textOf(runs).trim()))) walk.dropped.add('cells')
   return rows.map(r => Array.from({ length: width }, (_, c) => r[c] ?? []))
 }
 
@@ -382,6 +383,31 @@ function wasGivenAs({ block, text }: Piece, charts: boolean): string {
   return block.type === 'ol' ? stepText(nfc(text).trimEnd()) : nfc(text).trimEnd()
 }
 
+function formattedFirst(given: readonly Piece[], texts: readonly string[], { same, instead }: InOrder): Map<number, number> {
+  const kept = new Map(same)
+  const segmentOf = new Map([...same].map(([segment, from]) => [from, segment]))
+  const changed = new Set(instead.values())
+  const rank = (from: number) => (given[from]?.isWhole ? 2 : 0) + (segmentOf.has(from) ? 0 : 1)
+  let open = new Map<string, number[]>()
+  const settle = (equal: readonly number[]) => {
+    const segments = equal.flatMap(from => segmentOf.get(from) ?? [])
+    const chosen = equal.toSorted((a, b) => rank(a) - rank(b)).slice(0, segments.length).toSorted((a, b) => a - b)
+    for (const [at, segment] of segments.entries()) kept.set(segment, chosen[at] ?? 0)
+  }
+  for (const [from, text] of texts.entries()) {
+    const equal = open.get(text) ?? []
+    if (segmentOf.has(from) || changed.has(from)) {
+      for (const [other, all] of open) if (other !== text || changed.has(from)) settle(all)
+      open = new Map()
+    }
+    if (changed.has(from)) continue
+    equal.push(from)
+    open.set(text, equal)
+  }
+  for (const equal of open.values()) settle(equal)
+  return kept
+}
+
 function sameContent(left: ReadonlySet<number>, previous: DocumentBody): (key: string) => number | undefined {
   const pool = Map.groupBy(left, from => contentKey(previous[from] as Block))
   return key => {
@@ -410,7 +436,10 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   const previous = options.previous ?? []
   const given = piecesOf(previous)
   const segments = segmentsOf(tree, source)
-  const { same, instead } = inOrder(given.map(piece => wasGivenAs(piece, options.reportCharts === true)), segments.map(cameAs))
+  const texts = given.map(piece => wasGivenAs(piece, options.reportCharts === true))
+  const order = inOrder(texts, segments.map(cameAs))
+  const { instead } = order
+  const same = formattedFirst(given, texts, order)
   const left = new Set(previous.keys())
   for (const from of same.values()) left.delete(from)
 

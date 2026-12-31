@@ -189,9 +189,9 @@ test('a call that is sent again makes one document, and is answered with what is
 test('what a document can’t hold is named in the answer, also when the call is sent again, and nothing is named when all of it was taken', async t => {
   const { owner, connect } = await desk(t)
   const { use } = await connect(owner)
-  const call = { project: 'launch', title: 'Ghi chú', text: 'Xem ![kho](https://a.vn/kho.png)\n\n---\n\nHết', request_id: 'left' }
+  const call = { project: 'launch', title: 'Ghi chú', text: 'Xem ![kho](https://a.vn/kho.png)\n\n---\n\n| a |\n| --- |\n| b | c |\n\nHết', request_id: 'left' }
   const sent = await use('save_document', call)
-  const left = ['the address of an image, because only a person can add a picture', 'a line of dashes between two parts, which a document doesn’t have']
+  const left = ['the address of an image, because only a person can add a picture', 'a line of dashes between two parts, which a document doesn’t have', 'the cells of a table row past its last column']
   assert.deepEqual(factOf(sent)['left_out'], left)
   assert.match(sent.content[0].text, new RegExp(`Not in the document: ${left.join('; ')}\\.`))
   assert.doesNotMatch(sent.content[0].text, /a\.vn/)
