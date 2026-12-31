@@ -7,7 +7,7 @@ import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { entry, fromOf, ownPlan, planMoves, planOf, planServer } from './planStory.ts'
-import { FINE } from './testing/hubDay.ts'
+import { FINE, linesWhole } from './testing/hubDay.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-move', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -81,6 +81,7 @@ const cramped = (root: ParentNode) => [...root.querySelectorAll('.hubt-checks li
 const wholeButtons: Story['play'] = async ({ canvasElement }) => {
   await waitFor(() => expect(canvasElement.querySelector('.hubt-checks .btn')).toBeVisible())
   await expect([squeezed(canvasElement), cramped(canvasElement)]).toEqual([[], []])
+  await linesWhole(document)
 }
 
 const wholeOnPhone = (id: string, name: string, width = 360): Story => ({
@@ -90,6 +91,7 @@ const wholeOnPhone = (id: string, name: string, width = 360): Story => ({
     const heads = [...doc.querySelectorAll('.hubt-parts[data-move] header')]
     await waitFor(() => expect(heads.filter(head => head.scrollWidth > head.clientWidth + 1).map(words)).toEqual([]))
     await expect([squeezed(doc), cramped(doc)]).toEqual([[], []])
+    await linesWhole(doc)
   },
 })
 
@@ -179,7 +181,10 @@ export const AccountsStep: Story = {
   },
 }
 const ACCOUNTS = moves({ from: { ...BEFORE, missing: [NEEDS_DEEP] }, hubs: [{ ...OLD, guests: TEAM }, { ...NEW, accounts: [SPARE, NEW_QWEN] }] })
-export const AccountsView: Story = { ...ACCOUNTS, name: 'Moving the hub: accounts are missing', play: wholeButtons }
+export const AccountsView: Story = { ...ACCOUNTS, name: 'Moving the hub: accounts are missing', play: async context => {
+  await wholeButtons(context)
+  await expect([...context.canvasElement.querySelectorAll('.hubt-under .hubt-says, .hubt-under .hubt-dot')].map(words)).toContain('Not moved yet')
+} }
 export const AccountsPhone: Story = wholeOnPhone('accounts-view', 'Moving the hub: accounts are missing, on a phone', 390)
 export const AccountsAllThere: Story = {
   ...moves({ from: { ...BEFORE, accounts: PAIRS }, hubs: [OLD, { ...NEW, accounts: [NEW_DEEP, NEW_QWEN] }] }),

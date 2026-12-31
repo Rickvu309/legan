@@ -53,10 +53,18 @@ export const brief = (text: string): string => BRIEF[text] ?? text
   .replace(/^Rests until ([^,]*).*$/, 'Until $1')
   .replace(/^Uses /, '')
 
-const LETTER = 6
-const DOT = 14
+const WIDTHS: Readonly<Record<string, number>> = {
+  ijl: 3.2, 'I’': 3.4, '!\',.:;': 3.8, 't|': 4.2, '()/[]f': 4.6, '1r': 4.9, '-–_': 5.6, 's*?"': 6.5, ackvxyz7JL: 6.9, '25EFehnou': 7.4,
+  '3689bdgpq': 7.6, '#$&+04BPRSTZ': 7.9, AKVXYD: 8.6, CGHU: 9, NOQ: 9.3, w: 10, 'Mm…': 11,
+}
+const SPACE = 3.4
+const WIDEST = 12.2
+const LETTERS = new Map(Object.entries(WIDTHS).flatMap(([letters, width]) => [...letters].map((letter): [string, number] => [letter, width])))
+const DOT = 13
 
-export const fitting = (text: string, room: number, dot: boolean): string => text.length * LETTER + (dot ? DOT : 0) >= room ? brief(text) : text
+export const widthOf = (text: string): number => [...text].reduce((sum, letter) => sum + (letter.trim() ? LETTERS.get(letter) ?? WIDEST : SPACE), 0)
+
+export const fitting = (text: string, room: number, dot: boolean): string => Math.ceil(widthOf(text)) + (dot ? DOT : 0) > room ? brief(text) : text
 
 const HEADING = { wide: 14, small: 11.7 }
 const PADDING = 32
