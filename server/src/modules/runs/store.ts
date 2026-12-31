@@ -2347,7 +2347,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (allowed && !chat.data['outside'] && !outside.length) throw new HttpError(409, 'not_outside', 'Legan can already use the web in this chat.')
     const key = records.replayKey(reader, requestId)
     const mutationId = person === workspace ? `runs:web:${key}` : `runs:web-person:${key.slice(key.indexOf(':') + 1)}`
-    const web = allowed ? { by: person, at: clock.now().toISOString(), covers: [...new Set([...outside, ...files, ...runs])] } : null
+    const web = allowed ? { by: person, at: clock.now().toISOString(), covers: [...new Set([...outside, ...files])] } : null
     const [result] = await records.mutate(workspace, ORIGIN, [{ mutationId, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { web } }], { tx })
     if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
   })
@@ -2691,7 +2691,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const read = found.filter(({ collection, id }) => collection === 'projects' || (!hidden.has(id) && (collection !== 'documents' || open.has(id))))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
     const written = writer ?? input.quote?.find(place => place.wrote) ?? null
-    const brought = [...(carried.outside ? input.carries ?? [] : []), ...(input.rewrite?.row.quote ?? []).flatMap(place => (place.carried && place.run) || [])]
+    const brought = [...(input.carries ?? []), ...(input.rewrite?.row.quote ?? []).flatMap(place => (place.carried && place.run) || [])]
     const barred = brought.length > 0 || earlier.some(run => run.carried)
     const web = { reader, sessionId: earlier.length ? input.sessionId : null, now: { issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, barred, arrived: brought, ids: [...asked, ...read.map(({ id }) => id)] }
     const last = earlier.at(-1)
@@ -3093,7 +3093,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const mayChange = [...new Set([...still, ...chosenNow(input, read)])]
     const prepared = await prepare(accountId, id, input, gathered, mayChange, hasSources, groundless)
     const { marked, reach, isAllowed, held, folder, inputs, note, added, without, noted, kinds, prompts, places } = prepared
-    if (brought?.heldBack && how === 'keep_the_web' && !reach.web) throw new NoWebToKeep()
+    if (brought?.heldBack && how === 'keep_the_web') throw new NoWebToKeep()
     if (!(await sameMarks(accountId, marked.origins))) return null
     return db.tx(async tx => {
       await input.still?.(tx)
