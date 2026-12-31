@@ -389,7 +389,7 @@ export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: stri
   const { lock, settle } = createFacts(factory)
   const order = await lock(tx, actor.workspace, id)
   const change = MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor))
-  if (move === 'cancel') await stopLatest(factory, tx, actor.workspace, order)
+  if (move === 'reopen') await stopLatest(factory, tx, actor.workspace, order)
   return settle(tx, actor.workspace, order, change)
 }
 
