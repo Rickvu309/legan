@@ -10,10 +10,10 @@ import type { Store } from './store.ts'
 import { closedTo } from './titles.ts'
 
 type Refusal = { reason: string; text: string }
-export type NewWish = { accountId: AccountId; person: AccountId; main: string; asked: string; kind: SubagentsWishKind; message: string; run: RunId; request: RunId; agent: AgentId }
+export type NewWish = { accountId: AccountId; person: AccountId; main: string; asked: string; kind: SubagentsWishKind; message: string; review?: boolean; run: RunId; request: RunId; agent: AgentId }
 export type Wish = NewWish & { id: string; state: SubagentsWishState; reason: string | null; at: Date; endedAt: Date | null }
 export type Opened = { is: 'open'; id: string } | { is: 'allowed' | 'no' | 'another_open' | 'full' }
-export type Agreed = (wish: Pick<Wish, 'accountId' | 'person' | 'main' | 'asked' | 'message' | 'run'>, inIts: Parameters<SendWish>[1]) => Promise<void>
+export type Agreed = (wish: Pick<Wish, 'accountId' | 'person' | 'main' | 'asked' | 'message' | 'run' | 'review'>, inIts: Parameters<SendWish>[1]) => Promise<void>
 export type SendWish = (wish: Wish, inIts: { still(tx: Tx): Promise<void>; also(tx: Tx): Promise<void> }) => Promise<void>
 
 type Deps = {
@@ -26,7 +26,7 @@ type Deps = {
 }
 
 const COVERS: Record<SubagentsWishKind, number> = { read: 0, ask: 1, work: 2 }
-const FIELDS = 'id, account_id as "accountId", person_id as person, main_session as main, asked_session as asked, kind, message, main_run as run, request_run as request, agent, state, reason, created_at as at, ended_at as "endedAt"'
+const FIELDS = 'id, account_id as "accountId", person_id as person, main_session as main, asked_session as asked, kind, message, review, main_run as run, request_run as request, agent, state, reason, created_at as at, ended_at as "endedAt"'
 
 const GONE = {
   off: { reason: 'off', text: 'Agents can’t use your other chats now, so this wasn’t sent.' },
@@ -178,7 +178,7 @@ export function createWishes({ platform: { db, clock }, store, records, runs, se
     no,
 
     async open(tx: Tx, wish: NewWish): Promise<Opened> {
-      const { accountId, person, main, asked, kind, message, run, request, agent } = wish
+      const { accountId, person, main, asked, kind, message, review = false, run, request, agent } = wish
       await store.hold(tx, accountId, main)
       const rows = await wishesOf(tx, accountId, main)
       const same = rows.filter(row => row.asked === asked)
@@ -186,12 +186,12 @@ export function createWishes({ platform: { db, clock }, store, records, runs, se
       if (now.some(({ state }) => state === 'no')) return { is: 'no' }
       if (now.some(row => row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])) return { is: 'allowed' }
       const open = same.find(({ state }) => state === 'open')
-      if (open) return open.kind === kind && open.message === message ? { is: 'open', id: open.id } : { is: 'another_open' }
+      if (open) return open.kind === kind && open.review === review && open.message === message ? { is: 'open', id: open.id } : { is: 'another_open' }
       if (rows.filter(({ state }) => state === 'open').length >= MOST_OPEN) return { is: 'full' }
       const id = newId('wish', clock.now().getTime())
       await tx.query(
-        'insert into subagents_wishes (id, account_id, person_id, main_session, asked_session, kind, message, main_run, request_run, agent, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
-        [id, accountId, person, main, asked, kind, message, run, request, agent, clock.now()],
+        'insert into subagents_wishes (id, account_id, person_id, main_session, asked_session, kind, message, main_run, request_run, agent, created_at, review) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)',
+        [id, accountId, person, main, asked, kind, message, run, request, agent, clock.now(), review],
       )
       await sign(tx, wish, `${id}:open`)
       return { is: 'open', id }
@@ -209,7 +209,7 @@ export function createWishes({ platform: { db, clock }, store, records, runs, se
       if (!rows.length) return []
       const from = [...new Set(rows.map(({ run }) => run))]
       const [closed, outside, chat] = await Promise.all([closedTo(runs, { accountId: workspace, person, documentId: null }, from), runs.chats.outsideNow(workspace, from), runs.chats.holdOutside(db, workspace, [main])])
-      return rows.map(({ id, asked, kind, message, run, agent, at }) => ({ id, chat: asked, kind, text: closed.has(run) ? null : message, outside: outside.has(run) || chat.has(main), agent, at: at.toISOString() }))
+      return rows.map(({ id, asked, kind, message, review, run, agent, at }) => ({ id, chat: asked, kind, ...(review && { review: true as const }), text: closed.has(run) ? null : message, outside: outside.has(run) || chat.has(main), agent, at: at.toISOString() }))
     },
 
     stopped: (accountId: AccountId, main: string, upTo?: RunId): Promise<void> =>

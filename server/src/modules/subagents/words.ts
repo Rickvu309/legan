@@ -2,6 +2,7 @@ import { cut, type FileId, type RunId } from '../../platform/index.ts'
 import type { BroughtPart, Progress } from './fromRuns.ts'
 import type { What } from './decide.ts'
 import { shownQuestion } from './questions.ts'
+import { withItsEnd } from './rounds.ts'
 import { endLine, isKnownEnd } from './whyEnded.ts'
 import { workSays } from './workText.ts'
 
@@ -9,7 +10,7 @@ export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; note?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; note?: string }
 
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
 
@@ -19,17 +20,17 @@ const hasWords = ({ what, run }: Made): boolean => WITH_WORDS.has(what) && !(wha
 const filesOf = ({ what, run }: Made): Progress['files'] => (WITH_FILES.has(what) ? run.files : [])
 export const bringsAny = (made: Made): boolean => hasWords(made) || filesOf(made).length > 0
 
-const askSays = (what: What, run: Part['run']): string => {
-  if (what === 'done') return 'has answered your question.'
+const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: boolean): string => {
+  if (what === 'done') return isReview ? 'has sent its review.' : 'has answered your question.'
   if (what === 'failed') return isKnownEnd(run) ? `couldn’t answer. It ${endLine(run)}` : 'couldn’t answer.'
-  if (what === 'stopped') return 'was stopped before it answered.'
+  if (what === 'stopped') return isByPerson ? 'was stopped by the person before it answered. Don’t write to it again now. A new message of the person opens the way again.' : 'was stopped before it answered.'
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
 }
 
-const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish }: Part): string => {
+const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview }: Part): string => {
   if (isWish) return run.waits ?? ''
   if (isWork) return workSays(name, what, run, endLine(run))
-  if (isAsked) return askSays(what, run)
+  if (isAsked) return askSays(what, run, stoppedBy === 'person', !!isReview)
   switch (what) {
     case 'done': return 'is done.'
     case 'failed': return hears === 'other' ? 'failed.' : endLine(run)
@@ -130,7 +131,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
       text && WORDS[part.what],
       isCut && (part.isAsked && !part.isWork ? '(Cut, because it is long. Ask for the rest with message_chat.)' : `(Cut, because it is long. Read the rest with read_chat and the name ${part.name}.)`),
     ].filter(Boolean).join(' ')
-    return { ...(part.isAsked && { isAsked: true as const }), says: line, words: [titleOf(part), text && cut(text, room[i]!)].filter(Boolean).join('\n') || null }
+    return { ...(part.isAsked && { isAsked: true as const }), says: line, words: [titleOf(part), text && (part.isReview ? withItsEnd : cut)(text, room[i]!)].filter(Boolean).join('\n') || null }
   })
 }
 

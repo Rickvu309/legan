@@ -27,13 +27,13 @@ export const createSend = ({ asking, giving }: { asking: Pick<Asking, 'sendAgree
 export function createConsent({ db, runs, wishes, asking, giving }: Deps) {
   const { chats, search } = runs
 
-  async function wanted(tx: Tx, held: Holding, asked: string, kind: SubagentsWishKind, message: string): Promise<string | null> {
+  async function wanted(tx: Tx, held: Holding, asked: string, kind: SubagentsWishKind, message: string, review = false): Promise<string | null> {
     if (!held.starts) throw new ToolRefused(NAME_IT)
     const { workspace: accountId, person, session: main, runId: run } = held
     await asking.allowed(tx, held)
     const agent = (await runs.get(accountId, run, { tx }))?.agent
     if (!agent) throw closed()
-    const { is } = await wishes.open(tx, { accountId, person, main, asked, kind, message, run, request: await requestAt(tx, chats, accountId, run), agent })
+    const { is } = await wishes.open(tx, { accountId, person, main, asked, kind, message, review, run, request: await requestAt(tx, chats, accountId, run), agent })
     const name = search.nameOf(asked)
     if (is === 'allowed') return null
     if (is === 'open') return openedText(name, kind)
@@ -43,12 +43,13 @@ export function createConsent({ db, runs, wishes, asking, giving }: Deps) {
   return {
     read: (tx: Tx, held: Holding, asked: string): Promise<string | null> => wanted(tx, held, asked, 'read', ''),
 
-    async write(held: Holding, asked: string, kind: 'ask' | 'work', message: string): Promise<string | null> {
+    async write(held: Holding, asked: string, wanting: 'ask' | 'review' | 'work', message: string): Promise<string | null> {
+      const kind = wanting === 'review' ? 'ask' : wanting
       const { workspace: accountId, session: main, runId: run } = held
       if (!held.starts) throw new ToolRefused(NAME_IT)
       if ((await agreedChats(db, chats, { accountId, main, run, kind })).has(asked)) return null
-      await (kind === 'work' ? giving : asking).check(held, asked, message)
-      return db.tx(tx => wanted(tx, held, asked, kind, message))
+      await (wanting === 'work' ? giving.check(held, asked, message) : asking.check(held, asked, message, wanting))
+      return db.tx(tx => wanted(tx, held, asked, kind, message, wanting === 'review'))
     },
 
     withdraw: (held: Holding, asked: string): Promise<string | null> => db.tx(async tx => {

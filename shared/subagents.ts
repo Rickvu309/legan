@@ -21,7 +21,7 @@ export type SubagentsWishKind = 'read' | 'ask' | 'work'
 
 export type SubagentsWishState = 'open' | 'sent' | 'no' | 'gone'
 
-export type SubagentsWish = { id: string; chat: string; kind: SubagentsWishKind; text: string | null; outside: boolean; agent: AgentId; at: string }
+export type SubagentsWish = { id: string; chat: string; kind: SubagentsWishKind; review?: true; text: string | null; outside: boolean; agent: AgentId; at: string }
 
 export type SubagentsWishAnswer = { state: SubagentsWishState; refused?: { reason: string; text: string } }
 
