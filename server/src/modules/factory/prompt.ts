@@ -183,11 +183,11 @@ export function buildPrompt({ inputs, checks, feedback, answers, guidance, earli
   return prompt
 }
 
-export function promptIfFits(asked: BuildPrompt, texts: readonly string[]): string | null {
+export function promptIfFits(asked: BuildPrompt, texts: readonly string[]): { prompt: string; noReport: boolean } | null {
   const { earlier } = asked
   for (const one of [earlier, earlier && { ...earlier, summary: null }, ...(earlier?.head ? [] : [null])]) {
     try {
-      return buildPrompt({ ...asked, earlier: one }, texts)
+      return { prompt: buildPrompt({ ...asked, earlier: one }, texts), noReport: one !== earlier && !earlier?.head }
     } catch (error) {
       if (!(error instanceof HttpError)) throw error
     }

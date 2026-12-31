@@ -395,7 +395,7 @@ export type WorkFailure =
 
 export type WorkHold = { id: string; waits: 'reset' | 'trial' | 'go_on'; resetsAt: string | null }
 
-export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary'; computer?: string; coming?: true; why?: string }
+export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary'; computer?: string; coming?: true; why?: string; noReport?: true }
 
 export type WorkAttempt = {
   id: string

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
 import { oneBefore, ownedBy } from '../machines/testing/install.ts'
+import type { RunView } from '../runs/index.ts'
+import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { buildPrompt, MAX_PROMPT_CHARS, promptIfFits, type BuildPrompt } from './prompt.ts'
 import { evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
@@ -187,7 +189,13 @@ test('when the report of the earlier attempt doesn’t fit, the other instructio
   const { earlier } = asked
   assert.match(buildPrompt({ ...asked, earlier: { ...earlier!, head: HEAD } }, texts), /already holds the changes of attempt 1/)
   assert.throws(() => buildPrompt(asked, texts))
-  assert.match(promptIfFits(asked, texts) ?? '', /Changes from earlier attempts are not in this folder/)
+  const other = promptIfFits(asked, texts)
+  assert.match(other?.prompt ?? '', /Changes from earlier attempts are not in this folder/)
+  assert.equal(other?.noReport, true)
+  assert.equal(promptIfFits({ ...asked, earlier: { ...earlier!, criteria: [] } }, texts)?.noReport, false)
+  const before = builtOnAt({ earlier: { attempt: 1, head: HEAD }, gone: false, computer: 'Desk', comes: true, noReport: true })
+  const work = { action: 'build', code: { computer: 'Desk' } } as unknown as RunView['work']
+  assert.deepEqual(builtOnNow(before, { work, codeStart: { how: 'summary', why: 'disk_full' } }), { attempt: 1, how: 'summary', computer: 'Desk', why: 'disk_full', noReport: true })
 })
 
 test('a teammate who built on their own computer gets their code on their second one', async () => {
