@@ -5,7 +5,7 @@ import { useDisplayPeople } from '../../lib/presentation.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
 import { may } from '../../lib/rights/rights.ts'
-import { getState, uid, useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
@@ -22,7 +22,8 @@ import { UpdatesTab } from './Updates.tsx'
 import { ProjectEngagement } from './ProjectEngagement.tsx'
 import './ProjectPage.css'
 import { useProjectIssues } from './ProjectIssues.tsx'
-import { deleteProject, projectMoreMenu, projectPickers, setProject, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.tsx'
+import { newMilestone, projectChange, setProject, toggledMilestone } from './projectRules.ts'
+import { deleteProject, projectMoreMenu, projectPickers, teamIcon, toggleFavorite, toggleSubscribed } from './projectActions.tsx'
 
 type Row = ReturnType<typeof useProjects>[number]
 type Tab = 'overview' | 'activity' | 'issues'
@@ -82,7 +83,7 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
     })
   }
   const add = () => {
-    if (name.trim()) set([...ms, { id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 }])
+    if (name.trim()) set([...ms, newMilestone(name, date)])
     setName(''); setDate(''); setAdding(false)
   }
   return (
@@ -91,7 +92,7 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
         <div key={m.id} className="ws-mrow">
           {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
           <button type="button" className="ws-mtoggle halo sq" aria-pressed={m.done} aria-label={m.done ? `Mark ${m.name} as not done` : `Mark ${m.name} as done`}
-            onClick={() => set(ms.map(x => (x.id === m.id ? { ...x, done: !x.done, count: !x.done ? x.total : x.count } : x)))}>
+            onClick={() => set(ms.map(x => (x.id === m.id ? toggledMilestone(x) : x)))}>
             <Diamond done={m.done} />
           </button>
           <PillTip name={m.name}>{ref => <span ref={ref} className="ws-mname">{m.name}</span>}</PillTip>
@@ -259,9 +260,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const pct = pctOf(p.counts)
   const pick = projectPickers(p, { people, teams, labels, initiatives })
   const set = (changes: Partial<Project>, note?: string) => setProject(p.id, changes, note)
-  const setDate = (field: 'start' | 'target', v: string) => set({ [field]: v }, field === 'target'
-    ? (v ? `${who} set the target to ${v}` : `${who} cleared the target`)
-    : (v ? `${who} set the start date to ${v}` : `${who} cleared the start date`))
+  const setDate = (field: 'start' | 'target', v: string) => set(...projectChange[field](who, v))
   const go = (t: string, write?: string) => navigate(t === 'factory' ? '/factory/' + p.id : '/project/' + p.id + (t === 'overview' ? '' : '?tab=' + t + (write ? '&compose=' + write : '')))
   const del = () => { deleteProject(p.id, { onRestore: () => navigate('/project/' + p.id) }); navigate('/projects') }
   const link = pageLink()
