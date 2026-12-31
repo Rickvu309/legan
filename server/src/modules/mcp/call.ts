@@ -84,7 +84,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       }
       return tool.write(asked, writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn }))
     })
-    if (fault !== undefined && !isStop(fault, signal)) noted(grant, tool, fault)
+    void fault
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {

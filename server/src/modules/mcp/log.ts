@@ -68,7 +68,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     const { grant: { id, workspace, person }, requestId, tool } = asked
     const { rows: [row] } = await tx.query<{ attempt: number }>(
       `insert into mcp_actions (grant_id, request_id, account_id, person_id, tool, given_hash, held_until) values ($1, $2, $3, $4, $5, $6, clock_timestamp() + ${HELD})
-       on conflict (grant_id, request_id) do update set attempt = mcp_actions.attempt + 1, started_at = excluded.started_at, held_until = excluded.held_until
+       on conflict (grant_id, request_id) do update set attempt = mcp_actions.attempt + 1, held_until = excluded.held_until
        returning attempt`,
       [id, requestId, workspace, person, tool.name, hashOf(asked)],
     )
@@ -100,9 +100,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
           [grant, requestId, attempt, JSON.stringify(outcome)],
         )
         if (!rowCount) throw new ToolRefused(RUNNING)
-        tx.afterCommit(() => {
-          hold.outcome = outcome
-        })
+        hold.outcome = outcome
       },
     }
   }
@@ -147,8 +145,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       } catch (error) {
         if (hold.outcome) return { outcome: hold.outcome, isRepeat: false, fault: error }
         const left = await letGo(hold)
-        if (left === 'taken') throw error
-        if (left === 'open') throw hold.parts.length ? new PartlyDone(hold.parts.reduce(joined), error) : error
+        if (left === 'taken' || left === 'open') throw hold.parts.length ? new PartlyDone(hold.parts.reduce(joined), error) : error
         return { outcome: left, isRepeat: true, ...(ToolRefused.wordsFor(error) === null && { fault: error }) }
       }
     },
