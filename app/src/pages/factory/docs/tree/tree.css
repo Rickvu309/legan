@@ -1,5 +1,8 @@
 .doc-tree-page { --control-md: var(--space-11); --control-sm: var(--control-touch); --text-sm: var(--text-lg); --text-xs: var(--text-md); padding: 0 var(--space-3) var(--space-10); }
 
+.doc-start-agents { max-width: 600px; margin: 0 auto; padding: var(--space-5) var(--space-5) 0; }
+.doc-start-agents:empty { display: none; }
+
 .doc-start { max-width: 600px; margin: 0 auto; padding: clamp(var(--space-8), 12vh, 96px) var(--space-5) var(--space-10); container: doc-start / inline-size; }
 .doc-start-title { font: var(--type-editor-heading); letter-spacing: var(--tracking-editor-heading); color: var(--heading); }
 .doc-start-text { margin-top: var(--space-2); font: var(--type-reading); color: var(--muted); text-wrap: pretty; }
