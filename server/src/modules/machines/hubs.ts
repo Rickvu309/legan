@@ -86,7 +86,9 @@ const reportSchema = (loopback: boolean): z.ZodType<HubReport | null> =>
     .nullable()
     .catch(null)
 
-const fieldSchema = z.looseObject({ rev: z.string().max(64).nullable().catch(null) })
+const fieldSchema = z.looseObject({ rev: z.string().max(64).nullable().catch(null), on: z.boolean().nullable().catch(null) })
+
+export const hubIsSetOn = (hub: unknown): boolean | null => fieldSchema.safeParse(hub).data?.on ?? null
 
 const deviceAddress = (loopback: boolean) =>
   z.string().max(45).refine(value => (isIPv4(value) || isIPv6(value)) && hostAndPort(loopback).safeParse(`${isIPv6(value) ? `[${value}]` : value}:1`).success, 'must be this computer’s own Tailscale address')
