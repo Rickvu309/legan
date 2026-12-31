@@ -1,16 +1,15 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { cut, ToolRefused } from '../../../platform/index.ts'
 import { oneLine } from '../names.ts'
 import { fitted, lengthOf, ROOM } from '../answers.ts'
 import type { ReadAnswer } from '../types.ts'
+import { factLine, fenced, lineOf, shownFact, type Fact } from './facts.ts'
 
 type Data = Readonly<Record<string, unknown>>
 
 export type Part = { key: string; line: string; text: string; outside: boolean; data: Data; from?: string | null }
 
-export type Marked = { id: string; name: string; outside: boolean }
-
-export type Whole = { kind: string; id: string; title: string; status: string | null; rev: number | null; outside: boolean; data: Data; parts: readonly Part[] }
+export type Whole = { kind: string; id: string; title: string; status: string | null; rev: number | null; outside: boolean; facts: Readonly<Record<string, Fact>>; parts: readonly Part[] }
 
 export type Piece = ReadAnswer & { rev: number | null; outside: boolean }
 
@@ -21,19 +20,6 @@ const PLACE = /^(\d+|-)\.(\d+)\.([0-9a-f]{8})\.(.+)$/s
 const MOVED = 'This has changed, or it has no such place. Read it again from the start.'
 
 const signOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 8)
-
-export function fenced(text: string, outside: boolean, joint = '\n'): string {
-  if (!outside) return text
-  const id = randomBytes(8).toString('hex')
-  return `<<outside ${id}>>${joint}${text}${joint}<<end of outside ${id}>>`
-}
-
-const isMarked = (value: unknown): value is Marked => typeof value === 'object' && value !== null && 'outside' in value
-
-function factLine([name, value]: readonly [string, unknown]): string {
-  if (isMarked(value)) return `${name}: ${value.id} ${fenced(value.name, value.outside, ' ')}`
-  return `${name}: ${typeof value === 'string' ? oneLine(value) : JSON.stringify(value)}`
-}
 
 const placeOf = (rev: number | null, { key, text }: Part, offset: number): string => `${rev ?? '-'}.${offset}.${signOf(text)}.${key}`
 
@@ -47,11 +33,11 @@ function startOf({ rev, parts }: Whole, from: string | null): { at: number; offs
 }
 
 export function pieceOf(whole: Whole, from: string | null): Piece {
-  const { kind, id, status, rev, outside, data, parts } = whole
+  const { kind, id, status, rev, outside, parts } = whole
   const title = cut(whole.title, LONGEST_TITLE)
   const { at, offset } = startOf(whole, from)
-  const head = [[kind, id, status, rev !== null && `revision ${rev}`].filter(Boolean).join(' | '), fenced(title, outside), ...Object.entries(data).map(factLine)].join('\n')
-  const facts = { kind, id, title, status, rev, outside, ...data }
+  const head = [lineOf(kind, { id }, status, rev === null ? null : { own: `revision ${rev}` }), fenced(oneLine(title, LONGEST_TITLE), outside), ...Object.entries(whole.facts).map(([name, fact]) => factLine(name, fact))].join('\n')
+  const facts = { kind, id, title, status: shownFact(status), rev, outside, ...Object.fromEntries(Object.entries(whole.facts).map(([name, fact]) => [name, shownFact(fact)])) }
   const texts = [head]
   const shown: Data[] = []
   let size = lengthOf(head) + lengthOf(facts) + JOINTS

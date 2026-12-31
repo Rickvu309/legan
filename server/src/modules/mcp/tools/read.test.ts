@@ -47,7 +47,7 @@ test('an issue comes with its fields, parent, children, documents, comments, res
   const { use } = await connect(owner)
   const sent = await use('read', { ids: ['R-1'] })
   const [read] = readsOf(sent)
-  assert.deepEqual([read?.id, read?.['kind'], read?.['title'], read?.['status'], read?.rev, read?.['outside'], read?.['labels'], read?.['project']], ['R-1', 'issue', 'Mở trang', 'in-progress', 2, false, ['Hợp đồng'], { id: 'launch', name: 'Ra mắt', outside: false }])
+  assert.deepEqual([read?.id, read?.['kind'], read?.['title'], read?.['status'], read?.rev, read?.['outside'], read?.['labels'], read?.['project']], ['R-1', 'issue', 'Mở trang', 'in-progress', 2, false, [{ id: 'l-1', name: 'Hợp đồng', outside: false }], { id: 'launch', name: 'Ra mắt', outside: false }])
   assert.deepEqual(read?.parts.map(({ part, id, text: words }) => [part, id, words]), [
     ['description', undefined, 'Viết lời chào.'],
     ['parent', 'R-2', 'Cả trang'], ['child', 'R-3', 'Chọn ảnh'], ['child', 'R-4', 'Nói riêng'],

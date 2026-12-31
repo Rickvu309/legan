@@ -6,6 +6,7 @@ import { secondIn } from '../../../platform/testing/index.ts'
 import { decks, type DecksHandle } from '../../decks/index.ts'
 import { documents, type DocumentsHandle } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
+import { runs } from '../../runs/index.ts'
 import { workspace } from '../../workspace/index.ts'
 import type { Sent } from '../answers.ts'
 import { officeKinds } from '../kinds/office.ts'
@@ -59,7 +60,7 @@ export async function office(t: TestContext, { kinds = [], markdown, unjudged, f
         const read = await handle.text(...asked)
         return fileText ? fileText(read) : read
       }
-      return findTools({ platform, kinds: [...officeKinds({ platform, records: use(workspace), files: { ...handle, text }, documents: { ...use(documents), ...(markdown && { markdown }), ...(unjudged && { unjudged }) }, decks: engine }), ...kinds] })
+      return findTools({ platform, kinds: [...officeKinds({ platform, records: use(workspace), files: { ...handle, text }, documents: { ...use(documents), ...(markdown && { markdown }), ...(unjudged && { unjudged }) }, runs: use(runs), decks: engine }), ...kinds] })
     },
   })
   assert.ok(stored && engine)
@@ -77,8 +78,8 @@ export async function office(t: TestContext, { kinds = [], markdown, unjudged, f
     const [result] = await b.records.mutate<string>(place, 'browser', [{ mutationId: `patch-${++n}`, op: 'patch', collection, id, data }])
     assert.equal(result?.status, 'applied')
   }
-  const upload = async (place: AccountId, name: string, text: string): Promise<FileId> => {
-    const { id } = await handle.put(place, { name, body: new TextEncoder().encode(text), source: 'upload', uploader: place })
+  const upload = async (place: AccountId, name: string, text: string, source: 'upload' | 'channel' = 'upload'): Promise<FileId> => {
+    const { id } = await handle.put(place, { name, body: new TextEncoder().encode(text), source, ...(source === 'upload' && { uploader: place }) })
     return id
   }
   const { db } = b.c.platform
