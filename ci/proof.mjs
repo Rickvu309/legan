@@ -107,7 +107,8 @@ A story is a Storybook story id, shot at rest; a story identical at rest is shot
 shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app.
 A page is a page of the guide (docs) or of the public site (site), built from each side, such as docs:/your-computer/hub#<id>;
 with #<id> both sides are shot with that heading at the top. With #"<words>", such as 'docs:/your-computer/hub#"One hub for"',
-both sides are shot with the smallest block that shows those words at the top, just under a header that stays in place;
+both sides are shot with the smallest block that shows those words at the top, just under a header that stays in place,
+or, if that block is taller than the window and the words stand far down in it, a few lines above the words;
 of several, the first, and the printed line says so. A side without the words has no picture, so name words that stand on
 both sides, such as the sentence before a new one. A drive runs verify steps on a stack of each side.`
 
