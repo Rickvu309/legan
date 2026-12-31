@@ -4,9 +4,12 @@ import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsR
 import { isWindows } from '../../lib/agent/computer.ts'
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { STOPPING, accountLine, callerRows, hubView, servesLegan, useLabel, type CallerAction, type CallerRow, type HubView, type Mark } from './hubFacts.ts'
+import { STOPPING, accountLine, callerRows, hubView, servesLegan, signInsOn, useLabel, type CallerAction, type CallerRow, type HubView, type Mark } from './hubFacts.ts'
 import { newestOf } from './countsLater.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
+import { addHubAccount } from './HubAccountDialog.tsx'
+import { works } from './hubHeld.ts'
+import { useSignIns } from './hubSignIns.tsx'
 import { Guests } from './hubGuests.tsx'
 import { HubPower, useHubRequests, type Asking } from './hubPower.tsx'
 import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
@@ -64,6 +67,7 @@ export function HubHome() {
   const computers = useMyComputers()
   const hubs = useMyHubs()
   const uses = useMyHubUses()
+  const accounts = useStore(s => s.agentAccounts)
   const mayHave = useMayHaveHub(!hubs.length && computers.length > 0)
   const starts = !hubs.length && mayHave && computers.length > 0
   if (!hubs.length && !uses.length && !starts) return null
@@ -71,7 +75,7 @@ export function HubHome() {
     <SettingsSection className="s-section" title="Hub">
       {(hubs.length > 0 || uses.length > 0) && (
         <SettingsCard flush>
-          {hubs.map(hub => <HubRow key={hub.id} hub={hub} view={hubView(hub, computers)} />)}
+          {hubs.map(hub => <HubRow key={hub.id} hub={hub} view={hubView(hub, computers, undefined, signInsOn(hub, accounts))} />)}
           {uses.map(use => <UsedHubRow key={use.id} use={use} />)}
         </SettingsCard>
       )}
@@ -163,28 +167,20 @@ function Callers({ hub, name }: { hub: Hub; name: string }) {
 }
 
 function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boolean }) {
-  const [asked, setAsked] = useState(false)
-  const none = !hub.accounts.length
-  const adding = asked || none
+  const { signIns, rows, known } = useSignIns(hub)
+  const none = !hub.accounts.length && !signIns.length
   return (
-    <SettingsSection className="s-section" title="Accounts" actions={!none && <Button size="sm" aria-expanded={asked} onClick={() => setAsked(!asked)}>{asked ? 'Hide commands' : 'Add account'}</Button>}>
-      {!none && (
-        <SettingsCard flush>
-          {hub.accounts.map(account => (
-            <SettingsRow key={account.id} className="pc-row" label={account.label} description={accountLine(account)}>
-              <State tone={account.on && online ? 'review' : 'neutral'} label={account.on ? 'On' : 'Off'} />
-            </SettingsRow>
-          ))}
-          {!hub.accounts.some(servesLegan) && <SettingsRow className="pc-row" label="No account for Claude Code" description="Legan can’t send work through this hub until you turn one on or add one." />}
-        </SettingsCard>
-      )}
-      {adding && (
-        <SettingsCard flush>
-          <SettingsRow className="pc-row" label={none ? 'Add the first account' : `Open Terminal on ${name}`} description={none ? `Open Terminal on ${name}. Enter keys only there, never in Legan.` : 'Enter keys only there, never in Legan.'} />
-          <Command name="API key" args="add key" />
-          <Command name="Local model" args="add local" />
-        </SettingsCard>
-      )}
+    <SettingsSection className="s-section" title="Accounts" actions={<Button size="sm" onClick={() => addHubAccount(hub.machine)}>Add account</Button>}>
+      <SettingsCard flush>
+        {rows}
+        {hub.accounts.map(account => (
+          <SettingsRow key={account.id} className="pc-row" label={account.label} description={accountLine(account)}>
+            <State tone={account.on && online ? 'review' : 'neutral'} label={account.on ? 'On' : 'Off'} />
+          </SettingsRow>
+        ))}
+        {none && known && <SettingsRow className="pc-row" label="No account yet" description={`Sign in to a Claude or ChatGPT subscription on ${name}, or add an API key or a model that runs there.`} />}
+        {!none && !hub.accounts.some(servesLegan) && !signIns.some(works) && <SettingsRow className="pc-row" label="No account for Claude Code" description="Legan can’t send work through this hub until you turn one on or add one." />}
+      </SettingsCard>
     </SettingsSection>
   )
 }
@@ -192,9 +188,10 @@ function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boole
 export function HubPage({ id }: { id: string }) {
   const computers = useMyComputers()
   const hub = useStore(s => s.hubs?.find(one => one.machine === id))
+  const accounts = useStore(s => s.agentAccounts)
   const computer = computers.find(one => one.id === id)
   const asking = useHubRequests(id, `${hub?.on} ${computer?.status} ${computer?.runnerVersion}`)
-  if (hub) return <HubDetail hub={hub} view={hubView(hub, computers)} asking={asking} computer={computer} />
+  if (hub) return <HubDetail hub={hub} view={hubView(hub, computers, undefined, signInsOn(hub, accounts))} asking={asking} computer={computer} />
   if (computer && !isWindows(computer) && (asking.unread || (asking.answer !== null && asking.answer?.not !== 'not_open'))) return (
     <SettingsPage className="s-page" title={`Hub on ${computer.name}`} above={<BackToRouter />} aria-busy={!asking.answer && !asking.unread}
       description={asking.answer && <Inline gap={3} wrap><State tone="neutral" label="Off" /><span>No computer uses it.</span></Inline>}>

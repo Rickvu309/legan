@@ -1,4 +1,4 @@
-import type { AiKind, Computer, Hub, HubAccount, HubCaller, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, Computer, Hub, HubAccount, HubCaller, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
 import { howItUpdates } from '../../lib/updates/updates.ts'
 import { AGENTS, isWindows } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
@@ -53,7 +53,8 @@ export function refusalText({ by, reason }: HubRefusal, caller: string, hub: str
   }
 }
 
-export function hubView(hub: Hub, computers: readonly Known[], now = new Date()): HubView {
+export function hubView(hub: Hub, computers: readonly Known[], now = new Date(), signIns = 0): HubView {
+  const held = hub.accounts.length + signIns
   const holder = computers.find(computer => computer.id === hub.machine)
   const name = holder?.name ?? 'a computer'
   const shown = { id: hub.machine, name, next: howItUpdates('next_version', holder) }
@@ -61,9 +62,12 @@ export function hubView(hub: Hub, computers: readonly Known[], now = new Date())
   if (holder?.status !== 'online') return { ...shown, state: 'offline', tone: 'neutral', label: 'Offline', line: holder?.lastSeenAt ? `Last seen ${agoText(holder.lastSeenAt, now)}.` : 'Not connected yet.' }
   return {
     ...shown, state: 'online', tone: 'review', label: 'Online',
-    line: `${hub.accounts.length ? counted(hub.accounts.length, 'account', 'accounts') : 'No account yet'}. ${whoUses(hub, computers)}.`,
+    line: `${held ? counted(held, 'account', 'accounts') : 'No account yet'}. ${whoUses(hub, computers)}.`,
   }
 }
+
+export const signInsOn = ({ machine }: Pick<Hub, 'machine'>, accounts: readonly Pick<AgentAccount, 'machine' | 'state'>[] | undefined): number =>
+  accounts?.filter(account => account.machine === machine && account.state !== 'disconnected').length ?? 0
 
 function whoUses(hub: Hub, known: readonly Known[]): string {
   const computers = hubPlaces([hub], [], known)[0]!.users.length

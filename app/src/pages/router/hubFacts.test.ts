@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubCaller, HubRefusal, HubRefusalReason, HubUse } from '../../../../shared/index.ts'
-import { STOPPING, accountLine, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, useLabel, usedRows, usedView } from './hubFacts.ts'
+import { STOPPING, accountLine, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, signInsOn, useLabel, usedRows, usedView } from './hubFacts.ts'
 
 const NOW = new Date('2026-12-24T13:20:00.000Z')
 const before = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -226,4 +226,12 @@ test('a hub that may need its next version says how its computer gets it', () =>
   assert.equal(next(), 'It may need its next version, which it installs by itself.')
   assert.equal(next({ notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' }), 'It may need its next version. The computer’s page shows the command for it.')
   assert.equal(hubView(hub(), [], NOW).next, next())
+})
+
+test('the line of a hub counts the sign-ins on its computer with its keys', () => {
+  const accounts = [{ machine: 'desktop', state: 'ready' }, { machine: 'desktop', state: 'disconnected' }, { machine: 'laptop', state: 'ready' }] as const
+  assert.equal(signInsOn(hub(), accounts), 1)
+  assert.equal(signInsOn(hub(), undefined), 0)
+  assert.match(hubView(hub(), [DESKTOP], NOW, 1).line, /^2 accounts\./)
+  assert.match(hubView(hub([], { accounts: [] }), [DESKTOP], NOW, 1).line, /^1 account\./)
 })

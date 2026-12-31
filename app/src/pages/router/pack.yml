@@ -10,6 +10,7 @@ dependencies:
   - app/src/lib/docs
   - app/src/lib/hubs
   - app/src/lib/places
+  - app/src/lib/planWindows
   - app/src/lib/remote
   - app/src/lib/remote#testing
   - app/src/lib/stopping
