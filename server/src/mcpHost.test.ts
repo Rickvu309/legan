@@ -528,9 +528,11 @@ test('a token that holds is remembered by itself, also at a discovery address, u
   const { ask, holders, give, use, strange, fill } = await signingIn(t)
   give(1)
   assert.equal(await use(1, networkOf(1)), 202)
-  assert.equal((await ask('GET /.well-known/oauth-protected-resource', { headers: { authorization: `Bearer ${tokenOf(1)}`, 'x-real-ip': networkOf(1) } })).status, 200)
+  const discovery = async (network: string) => (await ask('GET /.well-known/oauth-protected-resource', { headers: { authorization: `Bearer ${tokenOf(1)}`, 'x-real-ip': network } })).status
+  assert.equal(await discovery(networkOf(1)), 200)
   await fill(networkOf(9))
   for (const header of [`Bearer ${tokenOf(1)}`, `bearer   ${tokenOf(1)}`]) assert.equal(await use(1, networkOf(9), header), 202)
+  assert.equal(await discovery(networkOf(9)), 429, 'a discovery address counts with its network, whoever asks')
   for (const header of [`Bearer ${tokenOf(1).slice(1)}`, `Bearer ${tokenOf(1)} x`, `Basic ${tokenOf(1)}`]) assert.equal(await use(1, networkOf(9), header), 429, header)
   holders.clear()
   assert.deepEqual([await use(1, networkOf(9)), await use(1, networkOf(9)), await strange(networkOf(8))], [401, 429, 401])

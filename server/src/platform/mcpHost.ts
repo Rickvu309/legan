@@ -198,7 +198,8 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
   return async (c, next) => {
     const { method, raw } = c.req
     const { headers } = raw
-    const kind = open.get(`${method} ${new URL(c.req.url).pathname}`)
+    const { pathname } = new URL(c.req.url)
+    const kind = open.get(`${method} ${pathname}`)
     if (!kind) throw refuse(c, 404, 'not_found', 'Nothing is here.')
     if (headers.has('origin')) throw refuse(c, 403, 'origin_refused', 'This address is for agents. A web page can’t use it.')
     if (headers.has('cookie') && method !== 'GET' && method !== 'HEAD') throw refuse(c, 403, 'cookie_refused', 'This address is for agents. It takes no cookies.')
@@ -206,7 +207,7 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
     const said = headers.get('authorization')
     const token = (said && BEARER.exec(said)?.[1]) || null
     const key = token && createHash('sha256').update(token).digest('base64url')
-    const holder = key && kind === kinds.get(CALLS) ? known.get(key) : undefined
+    const holder = key && pathname === '/mcp' ? known.get(key) : undefined
     const wait = holder ? 0 : kind.wait(caller)
     if (wait) throw later(c, wait)
     const dropped = [...headers.keys()].filter(header => !KEPT.test(header))
