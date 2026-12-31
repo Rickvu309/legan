@@ -37,7 +37,7 @@ const reading = ({ call, sync, record }: Asks, who: TestSignIn) => {
 }
 
 async function planning(t: TestContext) {
-  const bench = await withHandle(t, setup)
+  const bench = await withHandle(t, setup, async () => true)
   const who = await bench.person('owner@example.test')
   const colleague = somebodyElse()
   return { ...bench, ...reading(bench, who), who, plan: bench.handle.plan, colleague, agent: actorOf(who.accountId, colleague), step: stepBy(colleague) }
@@ -244,7 +244,7 @@ test('the job of a build has a commit title and a branch without the person or t
 })
 
 test('an approval of a revision that a review made keeps who approved it, and a second press keeps the first', async t => {
-  const s = await withHandle(t, setupAgent)
+  const s = await withHandle(t, setupAgent, async () => true)
   const { person, blueprintId: id } = s
   const colleague = somebodyElse()
   const { accountId } = person
