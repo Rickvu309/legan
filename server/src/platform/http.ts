@@ -185,7 +185,7 @@ function agentsApp(handles: readonly ModuleHandle[], platform: Platform): Hono<E
   app.use('/oauth/*', async (c, next) => {
     await next()
     const { status } = c.res
-    if (c.error && (status === 429 || status === 503)) c.res = c.json({ error: 'temporarily_unavailable' }, status)
+    if (c.error && c.req.path === '/' && (status === 429 || status === 503)) c.res = c.json({ error: 'temporarily_unavailable' }, status)
   })
   app.use(mcpHostGuard(platform, (status, code, message) => new HttpError(status, code, message)))
   app.use('/mcp/*', takesUpTo(1_000_000))

@@ -13,7 +13,7 @@ const REMEMBERED = 10_000
 const COUNTED = 100_000
 const WAIT_MS = 3000
 const LOOK_UPS = { each: 4, all: 8 }
-const OF_CONNECTION = { tokens: 3, asks: 600, bodies: 2 }
+const OF_CONNECTION = { tokens: 3, asks: 1200, bodies: 2 }
 const OF_PERSON = { asks: 1200, bodies: 4, bodiesOfAll: 1024 }
 const PACE = { fromSeconds: 3, bytesPerSecond: 32 * 1024 }
 const BEARER = /^Bearer +([\w-]{43})$/i
@@ -81,7 +81,7 @@ function createPlaces({ each, all }: Bodies) {
     const before = caller === null ? 0 : (held.get(caller) ?? 0)
     if (before >= each) return null
     const [oldest] = open
-    if (oldest && open.size >= all) for (const end of oldest) end()
+    if (oldest && open.size >= all) return null
     const leave = () => {
       if (!open.delete(leave) || caller === null) return
       const rest = (held.get(caller) ?? 1) - 1

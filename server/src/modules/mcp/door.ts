@@ -11,7 +11,7 @@ import type { AgentTool, Lane } from './types.ts'
 const DOCS = 'https://docs.legan.app'
 const LOOK_EVERY_MS = 1000
 const READS = { answerMs: 30_000, databaseMs: 30_250, late: LATE.read }
-const WRITES = { answerMs: 11_000, databaseMs: 8000, late: LATE.write }
+const WRITES = { answerMs: 11_000, databaseMs: 60_000, late: LATE.write }
 const RESTARTING = 'Legan is restarting. Call again in a minute.'
 const HANDSHAKE_VERSIONS = ['2025-11-25', '2025-06-18']
 
@@ -84,6 +84,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const isWrite = calls.list(grant).some(tool => tool.name === name && tool.writes)
     const place = await enter(grant, isWrite, AbortSignal.any([gone, shutdown]))
     if (!place) return refusal(shutdown.aborted ? RESTARTING : 'Too many calls are running at once, so this one was not started. Try again in 5 seconds.')
+    const held = await place.inDatabase(gone).catch(() => null)
     const { ended, stop } = whileStanding(grant)
     const longest = isWrite ? WRITES : READS
     const late = new AbortController()
@@ -91,8 +92,9 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const closing = setTimeout(place.closed, longest.databaseMs)
     const signal = AbortSignal.any([gone, shutdown, ended, late.signal])
     const cuts = isWrite ? late.signal : signal
-    const answer = db.endingAt(performance.now() + longest.databaseMs, () => calls.use(grant, name, given, signal), () => place.inDatabase(cuts)).finally(() => {
+    const answer = db.endingAt(performance.now() + longest.databaseMs, () => calls.use(grant, name, given, signal), async () => held ?? (() => {})).finally(() => {
       clearTimeout(closing)
+      held?.()
       place.ended()
     })
     const cut = Promise.withResolvers<Sent>()

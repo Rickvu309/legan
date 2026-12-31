@@ -2,7 +2,7 @@ import type { Context } from 'hono'
 import { createTurns, DatabaseTimeout, HttpError, type Env } from '../../platform/index.ts'
 
 const WAIT_MS = 3000
-const AT_ONCE = { ofNetwork: 4, all: 8 }
+const AT_ONCE = { ofNetwork: 40, all: 80 }
 const AGAIN_SECONDS = 5
 
 export type Answer = { status: 200 | 201 | 400 | 429 | 500 | 503; body: Record<string, string | number | readonly string[]> }
@@ -12,7 +12,7 @@ const BUSY: Answer = { status: 503, body: { error: 'temporarily_unavailable' } }
 export const refused = (error: string): Answer => ({ status: 400, body: { error } })
 
 export const bodyOf = (c: Context<Env>): Promise<string | null> => c.req.text().catch((error: unknown) => {
-  if (error instanceof HttpError && error.status === BUSY.status) throw error
+  if (error instanceof HttpError && error.status === 200) throw error
   return null
 })
 
