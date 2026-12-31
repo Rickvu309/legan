@@ -31,7 +31,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
 
   const review = async (actor: Actor, given: string, { requestId, ...input }: Parameters<typeof steps.review>[3]): Promise<WorkReview> => {
     const id = idFrom(given)
-    const written = await store.once(actor, `review:${id}:${records.replayKey(actor, requestId)}`, tx => steps.review(tx, actor, id, { requestId, ...input }))
+    const written = await store.once(actor.workspace, `review:${id}:${records.replayKey(actor, requestId)}`, tx => steps.review(tx, actor, id, { requestId, ...input }))
     await stopUnwanted(factory, actor.workspace, written.order)
     return written
   }
@@ -39,7 +39,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
   const decideLesson = async (actor: Actor, given: string, action: 'keep' | 'dismiss', input: z.input<typeof answerInput>): Promise<GuidanceNote> => {
     const id = idFrom(given)
     const { requestId } = answerInput.parse(input)
-    return store.once(actor, `guidance-${action}:${id}:${records.replayKey(actor, requestId)}`, tx => steps.decideLesson(tx, actor.workspace, id, action === 'keep' ? 'kept' : 'dismissed'))
+    return store.once(actor.workspace, `guidance-${action}:${id}:${records.replayKey(actor, requestId)}`, tx => steps.decideLesson(tx, actor.workspace, id, action === 'keep' ? 'kept' : 'dismissed'))
   }
 
   return {
@@ -48,7 +48,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
     async acceptProposal(actor, given, input) {
       const id = idFrom(given)
       const { requestId, mark } = proposalInput.parse(input)
-      return store.once(actor, `proposal-accept:${id}:${records.replayKey(actor, requestId)}`, tx => steps.acceptProposal(tx, actor, id, mark))
+      return store.once(actor.workspace, `proposal-accept:${id}:${records.replayKey(actor, requestId)}`, tx => steps.acceptProposal(tx, actor, id, mark))
     },
     async dismissProposal(actor, given, input) {
       const id = idFrom(given)
