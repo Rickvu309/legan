@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { loseMemory } from '../runs/testing/turns.ts'
 import { bench, type Bench } from './testing/bench.ts'
@@ -155,4 +156,48 @@ test('a chat that lost its memory is told only of the answers that it may still 
   const { prompt } = (await f.turns()).at(-1)!
   assert.match(prompt, /You already had the answers[\s\S]*- A2/)
   assert.doesNotMatch(prompt, /- A1/)
+})
+
+for (const how of ['document', 'issue'] as const) test(`the title of a sub-agent that was started from an ${how} is in no answer of the tools once that is private, and the sub-agent can still be used`, async () => {
+  const s = await bench()
+  await s.write('documents', 'B', page('B'))
+  await s.write('issues', 'ISS', { title: 'An issue', description: 'Own', project: null })
+  const old = await s.main(HOW[how].asks)
+  await s.done(await s.works((await s.started(old.id, { title: 'PRICE 5000' })).run))
+  const said = async (name: string, args: object = {}) => {
+    const res = await s.app.request(old.tools!.path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${old.tools!.token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+    return (await res.json() as { result: { content: { text: string }[] } }).result.content[0]!.text
+  }
+  const asked = [['check_subagents', {}], ['read_chat', { chat: 'A7' }], ['stop_subagent', { chat: 'A7' }], ['stop_subagent', { chat: 'A1' }]] as const
+  for (const [name, args] of asked) assert.match(await said(name, args), /A1 “PRICE 5000”/, name)
+  await HOW[how].close(s)
+  for (const [name, args] of [...asked, ['read_chat', { chat: 'A1' }], ['message_chat', { chat: 'A1', message: 'Go on' }]] as const) {
+    const text = await said(name, args)
+    assert.match(text, /A1|chat-/, name)
+    assert.doesNotMatch(text, /PRICE/, name)
+  }
+  assert.match(await said('check_subagents'), /^A1: (waits|works)/)
+})
+
+test('Legan’s own turn leaves out a title that came from a document which is private now', async () => {
+  const s = await bench()
+  await s.write('documents', 'B', page('B'))
+  const f = await family(s, 1, HOW.document.asks)
+  await s.done(f.main)
+  await s.done(f.specs[0]!, { text: 'One.' })
+  await HOW.document.close(s)
+  await s.drain()
+  await f.write()
+  const { prompt } = (await f.turns()).at(-1)!
+  assert.match(prompt, /A1 is done\./)
+  assert.doesNotMatch(prompt, /Part 1/)
+})
+
+test('a chat on the page of a document keeps the titles it wrote from that document', async () => {
+  const s = await bench()
+  await s.write('documents', 'B', page('B'))
+  const main = await s.main({ documentId: 'B' })
+  await s.started(main.id, { title: 'Part 1' })
+  await HOW.document.close(s)
+  assert.deepEqual((await s.subagents.list(s.me, main.id as RunId)).map(one => one.title), ['Part 1'])
 })

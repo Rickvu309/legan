@@ -5,6 +5,7 @@ import { markRun } from '../runs/testing/chosen.ts'
 import { markWaiting } from '../runs/testing/turns.ts'
 import { bench } from './testing/bench.ts'
 import { makes } from './testing/makes.ts'
+import { toolsOf } from './testing/tools.ts'
 import { family } from './testing/turns.ts'
 
 const page = (id: string) => ({ title: `Document ${id}`, blocks: [{ id: `${id}-1`, type: 'paragraph', text: 'Own' }] })
@@ -93,4 +94,36 @@ test('why a turn of another person waits is said neither to the main chat nor to
   const said = JSON.stringify([await wakes(), await s.subagents.waits(s.me, s.me, session)])
   assert.match(said, /cant_start/)
   assert.doesNotMatch(said, /Mai/)
+})
+
+test('why a turn of another person failed is said neither in the next turn of the main chat nor by check_subagents', async () => {
+  const s = await bench()
+  const { main, subs, specs, wakes } = await family(s, 2)
+  await s.done(main)
+  const ends = { type: 'failed', error: 'Raw words', reason: 'account_signed_out' }
+  await s.report(specs[1]!, [ends])
+  await s.done(specs[0]!, { text: 'One.' })
+  const other = await s.runs.start(s.me, { sessionId: subs[0]!.session, requestId: 'other', message: 'Mine', startedBy: s.me })
+  await s.report(await s.works(other.id), [ends])
+  await markRun(s.platform.db, other.id, { startedBy: newId('acct') })
+  await s.drain()
+  const [wake] = await wakes()
+  assert.match(wake!.prompt, /A1 “Part 1” failed\. Its last turn belongs to another person/)
+  assert.match(wake!.prompt, /A2 “Part 2” failed, because its AI is signed out/)
+  await s.works(wake!.id)
+  const checked = await (await toolsOf(s, wake!.id)).says('check_subagents')
+  assert.match(checked, /A1 “Part 1”: failed\. /)
+  assert.match(checked, /A2 “Part 2”: failed, because its AI is signed out/)
+  for (const text of [checked, wake!.prompt]) assert.doesNotMatch(text, /Raw words/)
+})
+
+test('the time when a plan limit ends is told to the owner only for a turn of their own', async () => {
+  const s = await bench()
+  const { main, session, specs } = await family(s, 2)
+  await s.done(main)
+  const resetsAt = '2027-01-01T14:30:00.000Z'
+  for (const spec of specs) await s.report(spec, [{ type: 'failed', error: 'Raw words', reason: 'plan_limit', limit: { window: 'five_hour', resetsAt } }])
+  await markRun(s.platform.db, specs[0]!.id, { startedBy: newId('acct') })
+  const waits = await s.subagents.waits(s.me, s.me, session)
+  assert.deepEqual(waits?.subagents.map(({ name, state, until }) => [name, state, until]), [['A1', 'ended', undefined], ['A2', 'ended', resetsAt]])
 })

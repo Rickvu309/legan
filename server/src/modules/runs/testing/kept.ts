@@ -31,3 +31,7 @@ export const loseRun = async (db: Queryable, run: RunId): Promise<void> => {
 export const setHeld = async (db: Queryable, run: RunId, { outside, web }: { outside: boolean; web: boolean }): Promise<void> => {
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', web])
 }
+
+export const setReason = async (db: Queryable, run: RunId, reason: string): Promise<void> => {
+  await db.query('update runs_runs set reason = $2 where id = $1', [run, reason])
+}
