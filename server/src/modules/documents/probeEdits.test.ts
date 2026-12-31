@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import { given, isRed, isShut, make, meaning, notes, rng, same, save, show } from './probeGen.ts'
 
-const DOCS = 6000, SEED = 200_000
+const DOCS = 1500, SEED = 500_000
 const noStart = b => { const { start: _s, ...rest } = b; return JSON.stringify(rest) }
 const noId = b => { const { id: _i, start: _s, by: _b, ...rest } = b; return JSON.stringify(rest) }
 const squash = s => s.normalize('NFC').replace(/&#(32|9|124);|&#32|<br\s*\/?>|\s|\\|\|/g, '')

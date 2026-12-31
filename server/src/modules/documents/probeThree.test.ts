@@ -18,7 +18,8 @@ test('three at once', { timeout: 1_200_000 }, async () => {
   const word = who => `${who} zq${++made}q`
   await s.newDocument(browser, 'doc', { title: 'Trang', body: [{ id: 'a', type: 'p', text: 'Một' }, { id: 'b', type: 'p', text: 'Hai' }] })
   const now = async () => { const { rev, data } = await s.doc(accountId, 'doc'); return { rev, body: data.body } }
-  const person = async () => {
+  const person = async (wait = 0) => {
+    await sleep(wait)
     const { rev, body } = await now()
     await sleep(Math.random() * 80)
     const mine = word('Người')
@@ -27,7 +28,8 @@ test('three at once', { timeout: 1_200_000 }, async () => {
     count(`person ${res.status} ${got.status ?? got.error?.code}`)
     if (res.status === 200) said.add(mine)
   }
-  const agent = async () => {
+  const agent = async (wait = 0) => {
+    await sleep(wait)
     const { rev } = await now()
     try {
       const seen = await db.tx(tx => forAgents.open(tx, reader, 'doc', rev, async l => l))
@@ -40,15 +42,15 @@ test('three at once', { timeout: 1_200_000 }, async () => {
     } catch (error) { count(`agent ${error instanceof ToolRefused ? 'refused, moved on' : 'ERROR ' + String(error).slice(0, 160)}`) }
   }
   const began = Date.now()
-  for (let round = 0; round < 40; round++) {
+  for (let round = 0; round < 90; round++) {
     const asked = await s.call(browser, 'POST', '/api/documents/doc/ask', { requestId: `ask-${++made}`, sessionId: `ses-${round}`, message: 'Viết thêm.', agent: 'claude' })
     if (asked.status !== 200) { count(`ask ${asked.status} ${(await asked.text()).slice(0, 100)}`); continue }
     const spec = await runner.claim()
     const { body } = await now()
     const mine = word('Legan')
     const report = `${blocksToMarkdown(body)}\n${mine}\n`
-    const legan = async () => { await sleep(Math.random() * 60); await runner.finish(spec, { 'report.md': report }); said.add(mine); count('legan finished') }
-    const got = await Promise.allSettled([legan(), person(), agent(), ...(round % 2 ? [agent(), person()] : [])])
+    const legan = async () => { await sleep(round % 3 === 0 ? 0 : Math.random() * 500); await runner.finish(spec, { 'report.md': report }); said.add(mine); count('legan finished') }
+    const got = await Promise.allSettled([legan(), person(round % 3 === 0 ? 400 : round % 3 === 1 ? 250 : 0), agent(round % 3 === 0 ? Math.random() * 300 : round % 3 === 1 ? 0 : 200), ...(round % 2 ? [agent(Math.random() * 600), person(Math.random() * 600)] : [])])
     for (const g of got) if (g.status === 'rejected') out.push(`round ${round} ${String(g.reason).slice(0, 300)}`)
     await s.platform.outbox.drain()
     const ids = (await now()).body.map(b => b.id)
