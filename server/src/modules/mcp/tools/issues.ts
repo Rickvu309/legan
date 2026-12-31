@@ -56,7 +56,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     return { teams: scope.grant.projects === 'all' ? teams : teams.filter(({ id }) => projects.some(project => teamOf.get(project.id) === id)), projects, teamOf }
   }
 
-  const named = z.string().trim().max(LONGEST_NAME).refine(canBeSeen, 'Give an id or a name.')
+  const named = z.string().trim().max(LONGEST_NAME).min(1, 'Give an id or a name.')
   const issueInput = {
     title: z.string().trim().max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.').refine(canBeSeen, 'Give the issue a title.'),
     description: z.string().optional().describe('Markdown. It is kept as you write it.'),
@@ -66,7 +66,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     status: z.enum(OPEN).optional().describe('Left out: backlog. A connection that may only suggest always starts in triage.'),
     priority: z.enum(PRIORITIES).optional(),
     assignee: named.nullable().optional().describe('Id or name, or me for the person of this connection.'),
-    labels: z.array(named).max(50).optional().describe('Ids or names of labels that exist.'),
+    labels: z.array(named).max(51).optional().describe('Ids or names of labels that exist.'),
     due: z.iso.date().optional().describe('Such as 2027-01-31.'),
   }
   const saveIssue: WriteTool<typeof issueInput> = {

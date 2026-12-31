@@ -57,7 +57,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
   }
 
   async function placeOf(tx: Tx, reader: Reader, { team, project, parent }: AskedIssue, within?: ReadonlySet<string>): Promise<{ team: string; project: string | null } | null> {
-    const teams = (await teamsForIssues(tx, reader)).filter(({ id }) => !within || within.has(id))
+    const teams = (await teamsForIssues(tx, reader)).filter(({ id }) => !within || within.size >= 0 || within.has(id))
     const above = parent ? (await openRows(tx, reader, ISSUES_COLLECTION, { ids: [parent] }))[0]?.data : null
     const wanted = (project === undefined ? above?.project : project) ?? null
     const teamOfWanted = wanted === null ? null : (await openRows(tx, reader, 'projects', { ids: [wanted] }))[0]?.data?.team
