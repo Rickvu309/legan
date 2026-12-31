@@ -11,10 +11,11 @@ import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
 import { ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES } from './limits.ts'
 import { NotNow, NotStarted } from './refused.ts'
-import { firstRequest, whyNot, type WhyNot } from './mayWrite.ts'
+import { firstRequest, whyNot, type First, type WhyNot } from './mayWrite.ts'
+import { requestAt } from './request.ts'
 import { givesText, ONLY_NAMED } from './rights.ts'
 import { settingOf } from './setting.ts'
-import { askId, requestOf, talkOf, type AskRow, type Store } from './store.ts'
+import { askId, talkOf, type AskRow, type Store } from './store.ts'
 import type { Agreed } from './wishes.ts'
 import { tell } from './told.ts'
 import { readText } from './text.ts'
@@ -49,7 +50,7 @@ const WHY: Record<WhyNot, () => Error> = {
 }
 
 export type Asking = {
-  allowed(tx: Tx, held: Holding): Promise<{ main: Asker; requestRun: RunId; first: { run: RunId; chats: ReadonlySet<string> } }>
+  allowed(tx: Tx, held: Holding): Promise<{ main: Asker; requestRun: RunId; first: First }>
   ask(held: Holding, asked: string, question: string, signal: AbortSignal): Promise<string>
   check(held: Holding, asked: string, question: string): Promise<void>
   sendAgreed: Agreed
@@ -76,7 +77,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     if (!main?.works || main.person !== person || main.sessionId !== session || person !== accountId) throw closed()
     if (!main.byHand || await store.isSubagent(tx, accountId, session)) throw no('Only a chat that the person started in the app can write to another chat.')
     await mayStart(tx, { chat: { accountId, main: session }, person })
-    return { main, requestRun: requestOf({ runId, requestId: main.requestId }), first: await firstRequest(tx, chats, accountId, runId) }
+    return { main, requestRun: await requestAt(tx, chats, accountId, runId), first: await firstRequest(tx, chats, accountId, runId) }
   }
 
   async function earlier({ accountId, main }: Chat, asked: string, notThis: RunId | null): Promise<{ last: RunId | null; before: Before[] }> {
@@ -140,7 +141,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     if (end?.state !== 'failed' || end.way === 'saved' || row.stoppedBy || row.tries >= MOST_TRIES || !FROM_SAVED.has(end.reason ?? '')) return
     const by = await chats.asker(db, accountId, row.mainRun)
     if (!by) return
-    const about: About = { chat, person: row.startedBy, asked: row.asked, talk: row.talk, by: row.mainRun, question: end.question, main: by, requestRun: requestOf({ runId: row.mainRun, requestId: by.requestId }) }
+    const about: About = { chat, person: row.startedBy, asked: row.asked, talk: row.talk, by: row.mainRun, question: end.question, main: by, requestRun: await requestAt(db, chats, chat.accountId, row.mainRun) }
     const still = async (tx: Tx) => {
       await store.hold(tx, accountId, main)
       return (await store.asks(tx, accountId, main)).some(one => one.run === row.run && !one.stoppedBy && one.tries < MOST_TRIES)
@@ -246,7 +247,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       if (!by) throw closed()
       const key = keyOf(run, asked, message)
       const { run: request } = await db.tx(tx => firstRequest(tx, chats, accountId, run))
-      const about: About = { chat: { accountId, main }, person, asked, talk: talkOf(main, asked), by: run, question: message, main: by, requestRun: requestOf({ runId: run, requestId: by.requestId }), isAgreed: true }
+      const about: About = { chat: { accountId, main }, person, asked, talk: talkOf(main, asked), by: run, question: message, main: by, requestRun: await requestAt(db, chats, accountId, run), isAgreed: true }
       await put(about, askId(main, key, 1), { onlySaved: false, replaces: null }, async tx => {
         await still(tx)
         await mayAskMore(tx, accountId, request, await store.asks(tx, accountId, main), asked)

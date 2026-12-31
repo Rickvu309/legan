@@ -5,7 +5,8 @@ import type { IdentityHandle } from '../identity/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
 import type { createStop } from './stop.ts'
-import { requestOf, type Store } from './store.ts'
+import { requestIn } from './request.ts'
+import type { Store } from './store.ts'
 import type { Waits } from './wake.ts'
 import type { Wishes } from './wishes.ts'
 
@@ -29,6 +30,7 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     const first = turns.findIndex(({ isClean }) => !isClean)
     const ended = first > 0 ? turns[first] : undefined
     const webEnded = ended && outside.some(({ endedAt }) => endedAt && endedAt <= ended.createdAt) ? ended.runId : null
+    const requestOf = requestIn(turns)
     const request = requestOf(turns.at(-1)!)
     const own = turns.filter(turn => requestOf(turn) === request).map(({ runId }) => runId)
     return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }

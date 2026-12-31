@@ -53,10 +53,11 @@ export const talkOf = (mainSession: string, asked: string): string => `${TALK}${
 
 export const askId = (mainSession: string, key: string, tries: number): string => `${ASK}${createHash('sha256').update(JSON.stringify([mainSession, key])).digest('hex').slice(0, 40)}:${tries}`
 
+const MOVED = 'move:'
 export const wakeId = (requestRun: string, name: string): string => `${WAKE}${requestRun}:${name}`
 
 export const requestOf = ({ runId, requestId }: { runId: RunId; requestId: string | null }): RunId =>
-  (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : runId) as RunId
+  (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : requestId?.startsWith(MOVED) ? requestId.slice(MOVED.length) : runId) as RunId
 
 const rowsOf = async (q: Queryable, accountId: AccountId, mainSession: string, kind: 'ask' | 'work'): Promise<AskRow[]> => (await q.query<AskRow>(
   `select * from (select n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", started_by as "startedBy", tries, stopped_by as "stoppedBy"

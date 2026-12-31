@@ -6,9 +6,10 @@ import { createAi, type AskedAi } from './ai.ts'
 import { CANT_START_MS } from './decide.ts'
 import { AT_ONCE, KEY_LIMIT, MESSAGES_PER_REQUEST, PER_REQUEST, TITLE_LIMIT } from './limits.ts'
 import { firstRequest } from './mayWrite.ts'
+import { requestAt } from './request.ts'
 import { NotStarted, refused, type RefusedStart } from './refused.ts'
 import { settingOf } from './setting.ts'
-import { requestOf, startIds, type KeptStart, type Store } from './store.ts'
+import { startIds, type KeptStart, type Store } from './store.ts'
 
 export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string; each?: boolean }
 export type Subagent = { session: string; run: RunId; title: string; number: number }
@@ -77,7 +78,7 @@ export function createStart({ platform, store, records, machines, runs, lookLate
     }
     const going = rows.filter(row => row.session !== to && newest.get(row.session)?.goesOn).length
     if (going >= AT_ONCE) throw refused('too_many_now', `This chat already has ${AT_ONCE} sub-agents at work, and that is the most at once. Wait until one has ended, or stop one.`)
-    const requestRun = requestOf({ runId: run, requestId: now.requestId })
+    const requestRun = await requestAt(tx, runs.chats, accountId, run)
     const { run: first } = await firstRequest(tx, runs.chats, accountId, run)
     const sent = await store.ofRequest(tx, accountId, first, to !== undefined)
     if (to !== undefined && sent >= MESSAGES_PER_REQUEST) throw refused('too_many_messages', `This request of the person already sent ${MESSAGES_PER_REQUEST} next messages to its sub-agents, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
