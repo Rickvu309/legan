@@ -79,8 +79,8 @@ function putPrograms(home, { url, nowhere }) {
   writeFileSync(join(home, '.codex/auth.json'), signedInCodex())
   writeFileSync(join(home, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true }))
   return {
-    claude: put(join(home, 'own/claude'), [`case " $* " in *" auth status "*) echo ${quote(status)}; exit 0;; esac`, given({ ...nothingElse, ...serviceOf.claude(url) }), `exec ${quote(REAL.claude)} "$@"`]),
-    codex: put(join(scope, 'legan-check/codex'), [given({ ...nothingElse, ...serviceOf.codex() }), `if [ "$1" = exec ]; then exec ${quote(REAL.codex)} ${provider(url).map(quote).join(' ')} "$@"; fi`, `exec ${quote(REAL.codex)} "$@"`]),
+    claude: put(join(home, 'own/claude'), [`case " $* " in *" auth status "*) echo ${quote(status)}; exit 0;; esac`, given({ ...nothingElse, ANTHROPIC_BASE_URL: url, CLAUDE_CODE_OAUTH_TOKEN: 'made-up', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }), `exec ${quote(REAL.claude)} "$@"`]),
+    codex: put(join(scope, 'legan-check/codex'), [given({ ...nothingElse, ...serviceOf.codex() }), `if [ "$1" = exec ]; then shift; exec ${quote(REAL.codex)} exec ${provider(url).map(quote).join(' ')} "$@"; fi`, `exec ${quote(REAL.codex)} "$@"`]),
     grok: put(join(home, 'own/grok'), [`case "$1" in models|agent) exec ${quote(signedIn)} "$@";; esac`, `exec ${quote(REAL.grok)} "$@"`]),
   }
 }
@@ -117,7 +117,7 @@ async function check() {
     const runner = spawn(process.execPath, [RUNNER, JSON.stringify({ commands, grok: REAL.grok, service: plan.url })], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     const said = []
     for (const stream of [runner.stdout, runner.stderr]) stream.on('data', part => said.push(part))
-    closes.push(() => end(runner), () => { if (rows.includes(false) || !rows.length) console.log(`The runner said:\n${Buffer.concat(said).toString().slice(-6000)}`) })
+    closes.push(() => end(runner), () => { if (rows.includes(false) || !rows.length) console.log(`Asked for and closed: ${[...new Set(nowhere.asked)].join(', ') || 'nothing'}\nThe runner said:\n${Buffer.concat(said).toString().slice(-6000)}`) })
     let computer
     try {
       computer = await until(async () => {
