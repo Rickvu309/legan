@@ -10,7 +10,7 @@ import { pageErrors } from './pageError.ts'
 import { officeNeeds, readKnown, sharedIssueNotice, waitsForComputer, zoneIn } from './office.ts'
 
 export type NeedsHandle = {
-  list(accountId: AccountId, zone?: string | null): Promise<Need[]>
+  list(accountId: AccountId, zone?: string | null, person?: AccountId): Promise<Need[]>
   sharedIssueNotice(accountId: AccountId, runId: RunId): Promise<Need | undefined>
   zone(accountId: AccountId, options?: { tx?: Tx }): Promise<string | null>
 }
@@ -23,7 +23,7 @@ export const needs: Module<NeedsHandle> = {
     const records = use(workspace)
     const builds = use(factory)
     const runner = use(runs)
-    const list = async (accountId: AccountId, zone: string | null = null, person = accountId): Promise<Need[]> => {
+    const list: NeedsHandle['list'] = async (accountId, zone = null, person = accountId) => {
       const known = await readKnown(records, runner, platform.clock, accountId, zone, person)
       if (person !== accountId) return officeNeeds(known)
       const built = await builds.needs(accountId, known)

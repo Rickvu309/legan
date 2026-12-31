@@ -64,3 +64,7 @@ export async function markUsedWeb(db: Db, run: RunId): Promise<void> {
 export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
 }
+
+export async function endRun(db: Db, run: RunId, end: { state: 'done' | 'waiting_input'; text?: string; question?: string; work?: object }): Promise<void> {
+  await db.query('update runs_runs set state = $2, result_text = $3, question = $4, work = coalesce($5::jsonb, work), ended_at = created_at where id = $1', [run, end.state, end.text ?? null, end.question ?? null, end.work ? JSON.stringify(end.work) : null])
+}
