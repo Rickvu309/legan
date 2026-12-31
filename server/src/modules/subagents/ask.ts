@@ -1,0 +1,237 @@
+import { createHash } from 'node:crypto'
+import { HttpError, ToolRefused, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import { nameOf } from '../../platform/agents/agentList.ts'
+import type { MachinesHandle } from '../machines/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
+import { createAi } from './ai.ts'
+import { answeredText, askPrompt, closedText, failedText, heldText, notesOn, stoppedText, waitsText, type Before } from './askText.ts'
+import { CANT_START_MS } from './decide.ts'
+import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
+import type { Holding } from './keys.ts'
+import { ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES } from './limits.ts'
+import { NotStarted } from './refused.ts'
+import { namedOnly } from './namedOnly.ts'
+import { givesText, ONLY_NAMED } from './rights.ts'
+import { settingOf } from './setting.ts'
+import { askId, requestOf, talkOf, type AskRow, type Store } from './store.ts'
+import { tell } from './told.ts'
+import { readText } from './text.ts'
+import { closed, namesIn } from './tools.ts'
+
+type Deps = {
+  platform: Platform
+  store: Store
+  records: Pick<WorkspaceHandle, 'get'>
+  machines: MachinesHandle
+  runs: RunsHandle
+  lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
+  waitMs?: number
+}
+type Chat = { accountId: AccountId; main: string }
+type About = { chat: Chat; person: AccountId; asked: string; talk: string; by: RunId; question: string; main: Asker; requestRun: RunId }
+
+const PLANS = 3
+const BEFORE_SHOWN = 5
+const SAVED_ROOM = 60_000
+const OVER: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
+const FROM_SAVED: ReadonlySet<string> = new Set(['not_a_copy', 'conversation_gone', 'ask_lost', 'agent_outdated', 'folder_busy'])
+
+const no = (text: string) => new ToolRefused(text)
+const missing = (name: string) => no(`The person has no chat named ${name} that you can ask. Use find_chats to find it by its words.`)
+
+export type Asking = {
+  allowed(tx: Tx, held: Holding): Promise<unknown>
+  ask(held: Holding, asked: string, question: string, signal: AbortSignal): Promise<string>
+  again(chat: Chat): Promise<void>
+  stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
+  removed(accountId: AccountId, session: string): Promise<void>
+}
+
+export function createAsking({ platform, store, records, machines, runs, lookLater, waitMs = ANSWER_WAIT_MS }: Deps): Asking {
+  const { db, clock } = platform
+  const { search, asks, chats } = runs
+  const ai = createAi({ platform, machines, runs })
+
+  async function mayStart(tx: Tx, { chat: { accountId, main }, person, asked }: { chat: Chat; person: AccountId; asked?: string }): Promise<void> {
+    if (!store.on(accountId) || !await settingOf(records, accountId, { tx })) throw no('Sub-agents are turned off, so you can’t ask another chat. The person can turn them on in Settings.')
+    if (!(await records.get(accountId, 'agentSessions', main, { tx }))?.data) throw closed()
+    const only = asked ? await namedOnly(tx, { records, runs, store }, { workspace: accountId, person, session: main }) : null
+    if (asked && only && !only.chats.includes(asked)) throw no(ONLY_NAMED)
+  }
+
+  async function allowed(tx: Tx, { workspace: accountId, person, runId, session }: Pick<Holding, 'workspace' | 'person' | 'runId' | 'session'>): Promise<{ main: Asker; requestRun: RunId }> {
+    await store.hold(tx, accountId, session)
+    const main = await chats.asker(tx, accountId, runId)
+    if (!main?.works || main.person !== person || main.sessionId !== session || person !== accountId) throw closed()
+    if (!main.byHand || await store.isSubagent(tx, accountId, session)) throw no('Only a chat that the person started in the app can ask another chat.')
+    await mayStart(tx, { chat: { accountId, main: session }, person })
+    return { main, requestRun: requestOf({ runId, requestId: main.requestId }) }
+  }
+
+  async function earlier({ accountId, main }: Chat, asked: string, notThis: RunId | null): Promise<{ last: RunId | null; before: Before[] }> {
+    const rows = (await store.asks(db, accountId, main)).filter(row => row.asked === asked && row.run !== notThis)
+    const last = rows.at(-1)
+    const ids = rows.slice(-BEFORE_SHOWN).map(row => row.run)
+    const [ends, closedNow] = await Promise.all([asks.read(db, accountId, ids), runs.closedRuns(accountId, ids)])
+    const done = ids.flatMap(id => {
+      const end = ends.get(id)
+      return end?.state === 'done' && end.text && !closedNow.has(id) ? [{ question: end.question, answer: end.text }] : []
+    })
+    return { last: last?.run ?? null, before: done }
+  }
+
+  async function costs({ chat: { accountId }, asked, requestRun, main, person }: About, plan: AskPlan): Promise<void> {
+    const usual = await settingOf(records, accountId)
+    if (!usual) throw no('Sub-agents are turned off, so you can’t ask another chat.')
+    const own = (await chats.ownWords(db, accountId, person, { run: requestRun })).flatMap(namesIn)
+    await ai.checkAsked(db, accountId, plan.chosen, { main, usual, isNamed: own.includes(search.nameOf(asked)) })
+  }
+
+  async function put(about: About, requestId: string, { onlySaved, replaces }: { onlySaved: boolean; replaces: RunId | null }, still: (tx: Tx) => Promise<boolean>, also: (tx: Tx, run: RunId) => Promise<void>): Promise<void> {
+    const { chat, person, asked, talk, by, question, requestRun } = about
+    const { accountId, main } = chat
+    const reader = { workspace: accountId, person }
+    for (let i = 0; i < PLANS; i++) {
+      const whole = await db.tx(tx => search.whole(tx, reader, asked))
+      if (!whole) throw missing(search.nameOf(asked))
+      const { last, before } = await earlier(chat, asked, replaces)
+      const plan = await asks.plan(accountId, person, { of: asked, ...whole, by, before: replaces ? null : last, onlySaved })
+      if ('refused' in plan) throw no(plan.refused.text)
+      await costs(about, plan)
+      const reading = plan.way === 'saved' ? await db.tx(tx => search.read(tx, reader, asked, null, SAVED_ROOM)) : null
+      const saved = reading ? readText(reading, { room: SAVED_ROOM }, nameOf, search.wordsIn).text : ''
+      const request = (await chats.ownWords(db, accountId, person, { run: requestRun })).join('\n').trim()
+      const prompt = askPrompt({ way: plan.way, from: search.nameOf(main), question, request, before, saved, between: search.between })
+      const isIn = await db.tx(async tx => {
+        if (!await still(tx)) return true
+        await mayStart(tx, about)
+        const run = await asks.start(tx, accountId, plan, { talk, requestId, person, bySession: main, message: question, prompt })
+        if (!run) return false
+        await also(tx, run)
+        await lookLater(tx, accountId, main, new Date(clock.now().getTime() + CANT_START_MS))
+        return true
+      })
+      if (isIn) return
+    }
+    throw no(`${search.nameOf(asked)} changes just now. Ask it again in a moment.`)
+  }
+
+  const openOf = async (tx: Tx, accountId: AccountId, rows: readonly AskRow[]): Promise<AskRow[]> => {
+    const ends = await asks.read(tx, accountId, rows.map(row => row.run))
+    return rows.filter(row => !OVER.has(ends.get(row.run)?.state ?? 'done'))
+  }
+
+  const rowAt = async (accountId: AccountId, main: string, key: string) => (await store.asks(db, accountId, main)).find(row => row.key === key) ?? null
+
+  async function retry(chat: Chat, row: AskRow, end: AskEnd | undefined): Promise<void> {
+    const { accountId, main } = chat
+    if (end?.state !== 'failed' || end.way === 'saved' || row.stoppedBy || row.tries >= MOST_TRIES || !FROM_SAVED.has(end.reason ?? '')) return
+    const by = await chats.asker(db, accountId, row.mainRun)
+    if (!by) return
+    const about: About = { chat, person: row.startedBy, asked: row.asked, talk: row.talk, by: row.mainRun, question: end.question, main: by, requestRun: requestOf({ runId: row.mainRun, requestId: by.requestId }) }
+    const still = async (tx: Tx) => {
+      await store.hold(tx, accountId, main)
+      return (await store.asks(tx, accountId, main)).some(one => one.run === row.run && !one.stoppedBy && one.tries < MOST_TRIES)
+    }
+    await put(about, askId(main, row.key, row.tries + 1), { onlySaved: end.way === 'fork' || end.reason !== 'not_a_copy', replaces: row.run }, still, (tx, run) => store.askedAgain(tx, accountId, row.run, run)).catch(async (error: unknown) => {
+      if (!(error instanceof ToolRefused) && !(error instanceof NotStarted) && !(error instanceof HttpError && error.status < 500)) throw error
+      await db.tx(tx => store.askedAgain(tx, accountId, row.run, null))
+    })
+  }
+
+  async function answered({ workspace: accountId, person, session: main, runId, outside, web }: Holding, row: AskRow): Promise<string | null> {
+    const name = search.nameOf(row.asked)
+    return db.tx(async tx => {
+      await store.hold(tx, accountId, main)
+      const end = (await asks.read(tx, accountId, [row.run])).get(row.run)
+      if (!end || !OVER.has(end.state)) return null
+      const isClosed = (await runs.closedRuns(accountId, [row.run], { tx })).size > 0 || (await chats.closedFor({ workspace: accountId, person }, [row.run], { tx })).size > 0
+      const words = end.state === 'done' ? end.text : end.state === 'failed' ? end.error : null
+      const isHeld = !givesText({ outside, web }, { outside: end.outside })
+      if (end.state === 'done' && !isClosed && isHeld) return heldText(name)
+      const isGiven = !isClosed && (end.state === 'done' || (end.state === 'failed' && !isHeld))
+      if (!(await search.saw(tx, accountId, runId, { shown: isGiven, texts: isGiven ? [row.run] : [], chats: isGiven ? [row.asked] : [] }))) throw closed()
+      await tell(tx, accountId, main, runId, [{ run: row.run, what: end.state, hasWords: isGiven && !!words?.trim() }], clock.now())
+      if (end.state === 'stopped') return stoppedText(name)
+      if (end.state === 'failed') return failedText(name, isGiven ? words : null)
+      if (isClosed) return closedText(name)
+      const rows = (await store.asks(tx, accountId, main)).filter(({ talk }) => talk === row.talk)
+      const notes = notesOn(rows, await asks.read(tx, accountId, rows.map(({ run }) => run)))
+      return answeredText(name, end.text ?? '', search.marked, { outside: end.outside, note: notes.get(row.run) ?? '' })
+    })
+  }
+
+  async function first(held: Holding, asked: string, key: string, question: string): Promise<void> {
+    const { workspace: accountId, person, session: main, runId } = held
+    const name = search.nameOf(asked)
+    const mayAsk = async (tx: Tx) => {
+      const now = await allowed(tx, held)
+      const rows = await store.asks(tx, accountId, main)
+      if (rows.some(row => row.key === key)) return null
+      if (await store.ofRequest(tx, accountId, now.requestRun, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+      if ((await openOf(tx, accountId, rows.filter(row => row.asked === asked))).length) throw no(`Your last question to ${name} has no answer yet. Ask the next one after it.`)
+      return now
+    }
+    const now = await db.tx(mayAsk)
+    if (!now) return
+    const about: About = { chat: { accountId, main }, person, asked, talk: talkOf(main, asked), by: runId, question, main: now.main, requestRun: now.requestRun }
+    await put(about, askId(main, key, 1), { onlySaved: false, replaces: null }, async tx => !!await mayAsk(tx), (tx, run) =>
+      store.addAsk(tx, accountId, { mainSession: main, key, startedBy: person, mainRun: runId, requestRun: now.requestRun, asked, talk: about.talk, run, at: clock.now() }))
+  }
+
+  return {
+    allowed,
+
+    async ask(held, asked, question, signal) {
+      const { workspace: accountId, session: main, runId } = held
+      const name = search.nameOf(asked)
+      if (question.length > chats.messageLimit) throw no(`The question is longer than ${chats.messageLimit.toLocaleString('en-US')} characters. Shorten it.`)
+      const key = createHash('sha256').update(JSON.stringify([runId, asked, question])).digest('hex')
+      const until = AbortSignal.any([signal, platform.shutdown, AbortSignal.timeout(waitMs)])
+      try {
+        await first(held, asked, key, question)
+        for (;;) {
+          const row = await rowAt(accountId, main, key)
+          if (!row) throw closed()
+          await asks.wait(accountId, row.run, until)
+          if (signal.aborted) return waitsText(name)
+          await retry({ accountId, main }, row, (await asks.read(db, accountId, [row.run])).get(row.run))
+          if (!until.aborted && (await rowAt(accountId, main, key))?.run !== row.run) continue
+          return await answered(held, (await rowAt(accountId, main, key)) ?? row) ?? waitsText(name)
+        }
+      } catch (error) {
+        if (error instanceof NotStarted) throw no(error.answer.text)
+        throw error
+      }
+    },
+
+    async again(chat) {
+      const rows = (await store.asks(db, chat.accountId, chat.main)).filter(row => row.tries < MOST_TRIES)
+      const ends = await asks.read(db, chat.accountId, rows.map(row => row.run))
+      for (const row of rows) await retry(chat, row, ends.get(row.run))
+    },
+
+    async stop(accountId, main, which) {
+      await db.tx(async tx => {
+        await store.hold(tx, accountId, main)
+        const goes: RunId[] = []
+        for (const row of await openOf(tx, accountId, await store.asks(tx, accountId, main))) if (await which(row, tx)) goes.push(row.run)
+        if (!goes.length) return
+        await store.stopped(tx, accountId, goes, 'with_main')
+        await asks.stop(tx, accountId, goes)
+      })
+    },
+
+    async removed(accountId, session) {
+      await this.stop(accountId, session, () => true)
+      await db.tx(async tx => {
+        await store.hold(tx, accountId, session)
+        const talks = await store.talksOf(tx, accountId, session)
+        if (talks.length) await asks.forget(tx, accountId, talks)
+      })
+      const askers = new Set((await store.askersOf(db, accountId, session)).map(({ main }) => main))
+      for (const main of askers) await this.stop(accountId, main, row => row.asked === session)
+    },
+  }
+}

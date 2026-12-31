@@ -8,7 +8,7 @@ export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other' }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; note?: string }
 
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
 
@@ -18,7 +18,15 @@ const hasWords = ({ what, run }: Made): boolean => WITH_WORDS.has(what) && !(wha
 const filesOf = ({ what, run }: Made): Progress['files'] => (WITH_FILES.has(what) ? run.files : [])
 export const bringsAny = (made: Made): boolean => hasWords(made) || filesOf(made).length > 0
 
-const says = ({ what, run, stoppedBy, asksPerson, hears }: Part): string => {
+const askSays = (what: What, run: Part['run']): string => {
+  if (what === 'done') return 'has answered your question.'
+  if (what === 'failed') return isKnownEnd(run) ? `couldn’t answer. It ${endLine(run)}` : 'couldn’t answer.'
+  if (what === 'stopped') return 'was stopped before it answered.'
+  return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
+}
+
+const says = ({ what, run, stoppedBy, asksPerson, hears, isAsked }: Part): string => {
+  if (isAsked) return askSays(what, run)
   switch (what) {
     case 'done': return 'is done.'
     case 'failed': return hears === 'other' ? 'failed.' : endLine(run)
@@ -90,10 +98,11 @@ const LEFT_OUT = {
   other: 'because its last turn belongs to another person.',
 }
 
-export const notesOf = (parts: readonly Pick<Part, 'hears' | 'what' | 'run'>[]): string[] =>
+export const notesOf = (parts: readonly Pick<Part, 'hears' | 'what' | 'run' | 'isAsked'>[]): string[] =>
   (['closed', 'other'] as const).flatMap(why => {
-    const left = parts.filter(part => part.hears === why && bringsAny(part))
-    return [left.some(one => hasWords(one)) && 'An answer', left.some(one => !hasWords(one)) && 'A file'].flatMap(it => (it ? [`${it} of a sub-agent is left out here, ${LEFT_OUT[why]}`] : []))
+    const left = parts.filter(part => part.hears === why && !part.isAsked && bringsAny(part))
+    const isAskLeft = parts.some(part => part.hears === why && part.isAsked && bringsAny(part))
+    return [...(isAskLeft ? [`An answer of another chat is left out here, ${LEFT_OUT[why]}`] : []), ...[left.some(one => hasWords(one)) && 'An answer', left.some(one => !hasWords(one)) && 'A file'].flatMap(it => (it ? [`${it} of a sub-agent is left out here, ${LEFT_OUT[why]}`] : []))]
   })
 
 export const notDone = (parts: readonly Titled[]): BroughtPart[] =>
@@ -109,19 +118,25 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
     const its = hasWords(part) ? 'Its words' : 'Its files'
     const line = [
       `${labelOf(part)} ${says(part)}`,
+      part.hears === 'words' && part.what === 'done' && part.note,
       part.hears === 'later' && `${its} hold text from someone else, and this turn may use the web, so they are not here. Legan starts another turn with them after this one.`,
-      part.hears === 'never' && `${its} hold text from someone else, and the AI of this chat can’t read such text. The person can read them in the chat of that sub-agent.`,
+      part.hears === 'never' && `${its} hold text from someone else, and the AI of this chat can’t read such text. The person can read them in ${part.isAsked ? 'that chat' : 'the chat of that sub-agent'}.`,
       part.hears === 'closed' && `${its} came from a document or an issue that this chat may no longer read, so they are not here.`,
       part.hears === 'other' && 'Its last turn belongs to another person, so its words are not here.',
       part.hears === 'words' && filesLine(filesOf(part).length, part.given ?? files[i]!.length, part.name),
       text && WORDS[part.what],
-      isCut && `(Cut, because it is long. Read the rest with read_chat and the name ${part.name}.)`,
+      isCut && (part.isAsked ? '(Cut, because it is long. Ask for the rest with message_chat.)' : `(Cut, because it is long. Read the rest with read_chat and the name ${part.name}.)`),
     ].filter(Boolean).join(' ')
-    return { says: line, words: [titleOf(part), text && cut(text, room[i]!)].filter(Boolean).join('\n') || null }
+    return { ...(part.isAsked && { isAsked: true as const }), says: line, words: [titleOf(part), text && cut(text, room[i]!)].filter(Boolean).join('\n') || null }
   })
 }
 
-export const wakeMessage = (parts: readonly { what: What; hasFound: boolean }[], isMoreComing: boolean): string => {
+export const wakeMessage = (parts: readonly { what: What; hasFound: boolean; isAsked?: boolean }[], isMoreComing: boolean): string => {
+  const asked = parts.filter(({ isAsked }) => isAsked)
+  if (asked.length && asked.length === parts.length) return asked.every(({ what }) => what === 'done')
+    ? `${asked.length > 1 ? 'The chats that you asked have' : 'The chat that you asked has'} answered. Go on with the person’s last request.`
+    : 'Something happened with a chat that you asked. Look at it, and go on with the person’s last request.'
+  if (asked.length) return 'There is news from your sub-agents and from a chat that you asked. Look at it, and go on with the person’s last request.'
   if (parts.some(({ what }) => what !== 'done' && what !== 'stopped')) return 'Something happened with your sub-agents. Look at it, and go on with the person’s last request.'
   if (isMoreComing) return 'Some of your sub-agents are done, and others still work. Go on with the person’s last request, with what is there now.'
   if (parts.every(({ what }) => what === 'stopped')) return 'Your sub-agents were stopped before they were done. Go on with the person’s last request without them, or start the work again.'

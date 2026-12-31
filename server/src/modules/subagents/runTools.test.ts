@@ -221,7 +221,7 @@ test('a message goes to a sub-agent that has ended, once, and not to one that wo
   assert.notEqual((await subs(s, main.id))[0]?.run, now?.run)
   const { rows: [count] } = await s.platform.db.query<{ n: number }>('select count(*)::int as n from subagents_starts')
   assert.equal(count?.n, 3)
-  assert.match(await refuses('message_chat', { chat: 'chat-7f3k2a9b', message: 'Hello' }), /only to sub-agents of this chat/)
+  assert.equal(await says('message_chat', { chat: '@Chat-7f3k2a9b', message: 'Hello' }), 'asked chat-7f3k2a9b')
 })
 
 test('two different messages at once: one is sent, and the other is refused', async () => {
