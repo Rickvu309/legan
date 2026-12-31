@@ -63,10 +63,12 @@ export const grantOf = (row: GrantRow): Grant => ({
   repositories: row.repositories ?? 'all',
 })
 
-export async function lockGrant(tx: Tx, id: string): Promise<GrantRow | null> {
-  const { rows } = await tx.query<GrantRow>(`select ${GRANT} from grants_grants g where g.id = $1 for no key update`, [id])
+export async function readGrant(tx: Tx, id: string, lock: '' | 'for no key update' = ''): Promise<GrantRow | null> {
+  const { rows } = await tx.query<GrantRow>(`select ${GRANT} from grants_grants g where g.id = $1 ${lock}`, [id])
   return rows[0] ?? null
 }
+
+export const lockGrant = (tx: Tx, id: string): Promise<GrantRow | null> => readGrant(tx, id, 'for no key update')
 
 export async function endGrant(tx: Tx, id: string, now: Date): Promise<void> {
   await tx.query('update grants_grants set ended_at = $2 where id = $1 and ended_at is null', [id, now])
@@ -94,7 +96,7 @@ export type Store = {
   sweep(): Promise<void>
 }
 
-export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, identity: Pick<IdentityHandle, 'workspaceToStore' | 'membershipIn'>): Store {
+export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, identity: Pick<IdentityHandle, 'workspaceToStore' | 'isReaderIn'>): Store {
   return {
     async ask({ clientId, agent, redirectUri, resource, level, state }, challenge) {
       if (!CHALLENGE.test(challenge)) throw new HttpError(400, 'invalid_request', 'The code challenge must be 43 letters, digits, - or _.')
@@ -129,8 +131,7 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         if (ask.answered_at) return 'answered'
         if (choice) {
           for (const account of new Set([workspace, person])) if ((await identity.workspaceToStore(tx, account)) === 'erased') return null
-          const membership = await identity.membershipIn(tx, { workspace, person }, { forUpload: true })
-          if (!membership || membership.role === 'Guest') return 'not_member'
+          if (!(await identity.isReaderIn(tx, { workspace, person }, { held: true }))) return 'not_member'
         }
         await tx.query('update grants_asks set answered_at = $2 where ask_hash = $1', [sha256(id), now])
         const back = { redirectUri: ask.redirect_uri, state: ask.state }
