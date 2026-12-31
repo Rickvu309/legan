@@ -44,9 +44,11 @@ class Barred extends Error {
   }
 }
 
+const NOT_ALLOWED = 'connection_not_allowed'
+
 const hasEnded = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: 'connection_ended', text: `${name} is no longer connected, so this was not built. To build it, press Build again.` })
 
-const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: 'connection_not_allowed', text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
+const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: NOT_ALLOWED, text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
 
 export type Connections = { act: ActAs | null }
 
@@ -67,9 +69,9 @@ async function savepoint<T>(tx: Tx, run: () => Promise<T>): Promise<T | HttpErro
     await tx.query('release savepoint factory_press')
     return result
   } catch (error) {
-    if (!(error instanceof HttpError)) throw error
+    if (!(error instanceof HttpError || error instanceof ToolRefused)) throw error
     await tx.query('rollback to savepoint factory_press')
-    return error
+    return error instanceof HttpError ? error : new HttpError(403, NOT_ALLOWED, error.message)
   }
 }
 
@@ -297,15 +299,17 @@ export function createLine(factory: WithActions & { connections: Connections }):
     const asked = askedRun && { askedBy: askedRun }
     if (!agent) return takeFor({ workspace: accountId, person: who, ...asked }, open, waiting)
     if (!connections.act) return
+    let isKnown = false
     try {
       await connections.act({ workspace: accountId, person: who, agent }, waiting.order, async by => {
         if (!by) throw hasEnded(agent)
+        isKnown = true
         await takeFor({ ...heldTo(by), ...asked }, open, waiting)
       })
     } catch (error) {
-      if (error instanceof ToolRefused) return leave(accountId, open.id, waiting.order, mayNot(agent).why)
-      if (!(error instanceof Barred)) throw error
-      await leave(accountId, open.id, waiting.order, error.why)
+      if (!(error instanceof Barred || isRefusal(error))) throw error
+      const { why } = error instanceof Barred ? error : (isKnown ? mayNot : hasEnded)(agent)
+      await leave(accountId, open.id, waiting.order, why)
     }
   }
 

@@ -30,7 +30,7 @@ export type Builder = (AgentBuilder | (Exclude<Actor, AgentActor> & { mayBuild?:
 
 export type ActAs = <T>(who: Caller, order: string, work: (by: AgentBuilder | null) => Promise<T>) => Promise<T>
 
-export const isRefusal = (error: unknown): boolean => error instanceof HttpError || error instanceof ToolRefused
+export const isRefusal = (error: unknown): boolean => error instanceof ToolRefused || (error instanceof HttpError && error.status < 500)
 
 export async function allowedOf<T>({ mayBuild }: Pick<Builder, 'mayBuild'>, tx: Tx, all: readonly T[], placeOf: (one: T) => { order: string; project: string; repository: string | null | undefined }): Promise<T[]> {
   if (!mayBuild) return [...all]
