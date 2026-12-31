@@ -81,8 +81,8 @@ export const Teammates: Story = {
     await expect(await rows(canvasElement, 'Teammates')).toEqual(['AnOn an-macbook. Last used 2 hours ago.Set limitRemove', 'MinhOn minh-desktop. Not used yet.Set limitRemove'])
     await userEvent.click(c.getByRole('button', { name: 'Invite teammate' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Invite a teammate' }))
-    await expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
-    await expect(dialog.getByText('~/.legan/bin/legan hub join')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub join')).toBeVisible())
   },
 }
 
