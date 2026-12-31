@@ -60,6 +60,7 @@ const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSI
   }))
 }
 
+const PROBE_LINE = { press: 'prs-1', at: ago(9), why: { kind: 'refused' as const, reason: 'connection_ended', text: 'Claude Code is no longer connected, so this was not built. To build it, press Build again.' }, left: true as const }
 const at = (options: Case) => page('/work-order/WO-1', { setup: setup(options) })
 const section = (canvas: HTMLElement) => within(canvas).findByRole('region', { name: 'Pull request' })
 
@@ -517,3 +518,36 @@ const narrow = (id: string, name: string): Story => ({
 export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')
 export const DeliveredAt320 = narrow('delivered', 'Delivered at 320 px')
 export const ClosedPullAt320 = narrow('closed-pull', 'Closed without a merge at 320 px')
+
+const probe = (left: boolean, seen: string): Story => ({
+  ...page('/work-order/WO-1', { setup: () => {
+    setup({ stage: 'delivery_failed', delivery: { state: 'failed', reason: 'push_refused', error: 'GitHub refused the push.', endedAt: ago(5) } })()
+    if (left) patch('workOrders', 'wor-1', { line: PROBE_LINE })
+  } }),
+  name: `Probe ${seen}`,
+  play: async ({ canvasElement }) => {
+    const next = await within(canvasElement).findByRole('region', { name: 'Next step' })
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    const buttons = within(next).queryAllByRole('button').map(one => one.textContent)
+    await expect(`PROBE ${buttons.join(', ')} / ${next.textContent}`).toContain('Deliver again,')
+  },
+})
+export const ProbeControl = probe(false, 'control')
+export const ProbeLeft = probe(true, 'left')
+const probeReview = (left: boolean): Story => ({
+  ...page('/work-order/WO-1', { setup: () => {
+    setup({ stage: 'failed' })()
+    update(s => {
+      const [one] = s.workAttempts!
+      return { workReviews: [], workAttempts: [{ ...one!, id: 'wor-1:1', n: 1, review: null }, { ...one!, state: 'failed', review: null, evidence: null, summary: null, error: 'It broke.' }], workOrders: [{ ...s.workOrders![0]!, acceptedAttempt: null, ...(left && { line: PROBE_LINE }) }] }
+    })
+  } }),
+  name: `Probe review ${left}`,
+  play: async ({ canvasElement }) => {
+    const next = await within(canvasElement).findByRole('region', { name: 'Next step' })
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    await expect(`PROBE ${next.textContent}`).toContain('Review attempt 1')
+  },
+})
+export const ProbeReviewControl = probeReview(false)
+export const ProbeReviewLeft = probeReview(true)
