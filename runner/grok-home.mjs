@@ -11,6 +11,7 @@ import { copyConversation } from './grok-session.mjs'
 import { allowVersion, refuseOld } from './grok-versions.mjs'
 import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
 import { closedPlaces, folderProblem, grokFile, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv } from './reach.mjs'
+import { SECONDS, START_MS } from './tools.mjs'
 
 const GUARD = join(import.meta.dirname, 'grok-guard.mjs')
 const GUARD_MS = 10000
@@ -44,7 +45,7 @@ const VENDORS = ['claude', 'cursor']
 const CONFIG = [
   '[cli]', 'auto_update = false', '[models]', 'rate_limit_retry_threshold = 1', '[features]', 'telemetry = false', '[marketplace]', 'default_skills_installs_purged = true',
   ...VENDORS.flatMap(vendor => [`[compat.${vendor}]`, ...[...PARTS, 'sessions'].map(part => `${part} = false`)]), '[compat.codex]', 'sessions = false',
-  '[mcp_servers.legan]', 'url = "${LEGAN_TOOLS_URL}"', 'headers = { "Authorization" = "Bearer ${LEGAN_TOOLS_TOKEN}" }', '',
+  '[mcp_servers.legan]', 'url = "${LEGAN_TOOLS_URL}"', 'headers = { "Authorization" = "Bearer ${LEGAN_TOOLS_TOKEN}" }', `startup_timeout_sec = ${START_MS / 1000}`, `tool_timeout_sec = ${SECONDS}`, '',
 ].join('\n')
 
 const SWITCHES = {

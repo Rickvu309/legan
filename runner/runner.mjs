@@ -40,7 +40,7 @@ import { arrangedState, codexProblem, contained, sandboxProblem } from './sandbo
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
-import { WHY_NOT, promptWith } from './tools.mjs'
+import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -789,7 +789,7 @@ export function createRunner({
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: givenTools(run, api.origin), signal: run.work.signal })
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     }

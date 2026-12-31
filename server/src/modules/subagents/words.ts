@@ -21,7 +21,7 @@ export const bringsAny = (made: Made): boolean => hasWords(made) || filesOf(made
 const says = ({ what, run, stoppedBy, asksPerson, hears }: Part): string => {
   switch (what) {
     case 'done': return 'is done.'
-    case 'failed': return endLine(run)
+    case 'failed': return hears === 'other' ? 'failed.' : endLine(run)
     case 'stopped': return stoppedBy === 'with_main' ? 'was stopped together with this chat.' : stoppedBy === 'person' || run.stopAsked ? 'was stopped by the person.' : 'was stopped by its computer before it was done. Nobody asked for that. You can start the work again.'
     case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere.'
     case 'asks':

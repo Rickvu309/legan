@@ -101,17 +101,15 @@ test('a question to a program that does not hear the signal to end is over soon 
   assert.throws(() => process.kill(Number(readFileSync(asks, 'utf8')), 0), { code: 'ESRCH' })
 })
 
-test('work that waited while Legan was closed starts with the version that Codex has now', async t => {
+test('after Legan was closed, work starts with the version that Codex has now, which Legan tells before it knows the sign-in', async t => {
   const { backend, dir, home, says, reported, first, waits, start } = await computer(t)
   await first.runner.close()
   says('codex-cli 0.178.0')
   writeFileSync(waits, '')
-  const { polls } = [...backend.machines.values()][0]
-  const { id } = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-closed', web: false, mode: 'outside' })
   assert.equal(home.readState().agents.find(agent => agent.id === 'codex').version, REPORTED)
   start()
-  await backend.until(() => [...backend.machines.values()][0].polls > polls, 60000, 'the first report')
-  assert.equal(reported(), '0.178.0')
+  await backend.until(() => reported() === '0.178.0', 60000, 'the new version')
+  const { id } = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-closed', web: false, mode: 'outside' })
   rmSync(waits)
   await backend.settled(id, 60000)
   assert.equal(backend.events(id).at(-1).type, 'done')

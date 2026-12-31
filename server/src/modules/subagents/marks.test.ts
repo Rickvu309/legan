@@ -114,7 +114,7 @@ test('words of a sub-agent are not shown when what they rest on is deleted', asy
   assert.match(await s.use(main, 'check_subagents'), /700/)
   deleted.add(sub.id)
   const said = await s.use(main, 'check_subagents')
-  assert.match(said, /^A1 “Part”: works/)
+  assert.match(said, /^A1: works/)
   assert.doesNotMatch(said, /700/)
 })
 
