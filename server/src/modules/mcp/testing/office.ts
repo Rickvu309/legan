@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
-import { AsyncLocalStorage } from 'node:async_hooks'
 import type { TestContext } from 'node:test'
 import type { AccountId, FileId } from '../../../platform/index.ts'
-import { secondIn } from '../../../platform/testing/index.ts'
 import { decks, type DecksHandle } from '../../decks/index.ts'
 import { documents, type DocumentsHandle } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
@@ -124,18 +122,5 @@ export async function office(t: TestContext, { kinds = [], markdown, unjudged, f
     }
     return Math.min(...rounds)
   }
-  const secondOf = async (work: () => Promise<unknown>): Promise<string[]> => {
-    const inside = new AsyncLocalStorage<true>()
-    const nested: string[] = []
-    db.tx = (run, ...rest) => {
-      if (inside.getStore()) nested.push('a transaction')
-      return tx(one => inside.run(true, () => run(one)), ...rest)
-    }
-    try {
-      return [...(await secondIn(b.c, work)), ...nested]
-    } finally {
-      Object.assign(db, { query, tx })
-    }
-  }
-  return { ...b, decks: engine, say, patch, upload, queriesOf, secondOf }
+  return { ...b, decks: engine, say, patch, upload, queriesOf }
 }
