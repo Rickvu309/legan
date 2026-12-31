@@ -17,7 +17,7 @@ function SignIn() {
   const allowed = useStore(canInvite)
   if (!allowed) return null
   return <div className="invitation-signin">
-    <p>No email was sent. Share this link, and ask them to sign in with the exact email you invited.</p>
+    <p>No email was sent. Share this link. They must sign in with the invited email.</p>
     <Button onClick={() => copyWithToast(location.origin, 'Link copied')}>Copy sign-in link</Button>
   </div>
 }
@@ -96,7 +96,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
       {sent && <SignIn />}
       <div className="olabel">Role</div>
       <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
-      <p className="mem-muted">{role === 'Admin' ? 'Admins can also invite people, change roles and remove members.' : 'Members can open projects and issues outside private teams.'}</p>
+      <p className="mem-muted">{role === 'Admin' ? 'Admins can also invite people, change roles and remove members.' : 'Members see work outside private teams.'}</p>
       <p className="mem-muted">{!sent && 'No email is sent. You’ll get a link to share. '}Invitations expire in 14 days.</p>
       {saysWhatTheySee({ people, me, role }) && warning}
     </div>
