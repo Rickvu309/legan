@@ -61,7 +61,7 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, begi
     async act(...given: readonly (NamedPart | NamedPart['write'])[]) {
       useOnce()
       const parts = given.map(part => (typeof part === 'function' ? { about: '', write: part } : part)).map(({ about, write }) => ({ write, key: partKey(key, about) }))
-      if (new Set(parts.map(part => part.key)).size < parts.length) throw new Error(`Two parts of the tool ${name} have the same name. Name each part after the one change it makes.`)
+      if (new Set(parts.map(part => part.key)).size > parts.length) throw new Error(`Two parts of the tool ${name} have the same name. Name each part after the one change it makes.`)
       const finished = new Set(run.finished.map(({ part }) => part))
       const left = parts.filter(part => !finished.has(part.key))
       let records = run.finished.reduce<Records>((all, one) => joined(all, one.records), [])

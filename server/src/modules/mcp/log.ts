@@ -152,7 +152,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
         if (hold.outcome) return { outcome: hold.outcome, isRepeat: false, fault: error }
         const left = await letGo(hold)
         if (left === 'taken') throw error
-        if (!left.outcome) throw left.parts.length ? new PartlyDone(left.parts.map(({ records }) => records).reduce(joined), error) : error
+        if (!left.outcome) throw hold.parts.length ? new PartlyDone(hold.parts.map(({ records }) => records).reduce(joined), error) : error
         return { outcome: left.outcome, isRepeat: true, ...(ToolRefused.wordsFor(error) === null && { fault: error }) }
       }
     },
