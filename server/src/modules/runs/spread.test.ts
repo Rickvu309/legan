@@ -341,3 +341,19 @@ test('after 5 seconds a named computer, a conversation and a chat of the person 
   s.platform.clock.advance(UNTAKEN_MS)
   assert.deepEqual(await s.ask('Lab'), [])
 })
+
+test('the open request of a full computer rests, also when a run has waited longer than 5 seconds', async t => {
+  const s = await world({ Desk: 1, Lab: 1 }, 'Desk')
+  t.after(() => setPollHold(s.platform, 0))
+  await s.sub({ pick: { ...PICK, machine: s.at['Lab']!.machineId } })
+  assert.equal((await s.ask('Lab')).length, 1)
+  await s.sub()
+  s.platform.clock.advance(UNTAKEN_MS + 1000)
+  const { tx } = s.platform.db
+  let looks = 0
+  s.platform.db.tx = <T>(...work: Parameters<typeof tx<T>>) => { looks++; return tx<T>(...work) }
+  t.after(() => { s.platform.db.tx = tx })
+  setPollHold(s.platform, 1000)
+  assert.deepEqual(await s.ask('Lab'), [])
+  assert.ok(looks < 10, `${looks} transactions in one second`)
+})

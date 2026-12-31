@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lineUp, loadOf, type Job } from './line.ts'
+import { firstFor, lineUp, loadOf, UNTAKEN_MS, type Job } from './line.ts'
 
 const job = (id: string, more: Partial<Job> = {}): Job => ({ id, machine: 'laptop', lender: null, counts: true, turn: null, ...more })
 const two = () => 2
@@ -77,4 +77,9 @@ test('a kept place is told: the job behind counts the build as ahead, and the lo
   assert.deepEqual(lineUp(queued, started, one).waits.get('s'), { machine: null, any: true, kept: true, ahead: 1 })
   assert.deepEqual(['laptop', 'desk', 'studio'].map(loadOf(queued, started, one)), [{ taken: 1, waiting: 0 }, { taken: 0, waiting: 0, kept: 1 }, { taken: 1, waiting: 1 }])
   assert.equal(lineUp([any('s')], [job('x'), job('y', { machine: 'desk' })], one).waits.get('s')?.kept, undefined)
+})
+
+test('after 5 seconds a computer that asks comes first, but only one that may take the job', () => {
+  const given = { first: 'laptop', all: ['laptop', 'desk'] }
+  assert.deepEqual([firstFor(given, 'desk', UNTAKEN_MS - 1).first, firstFor(given, 'desk', UNTAKEN_MS).first, firstFor(given, 'studio', UNTAKEN_MS).first], ['laptop', 'desk', 'laptop'])
 })
