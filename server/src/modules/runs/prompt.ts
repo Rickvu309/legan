@@ -43,6 +43,7 @@ export type PromptInput = {
   retry?: boolean
   instructions?: string | null
   context?: string | null
+  brought?: string | null
   limit?: number
   noWeb?: { allowOn: string | null; inNewChat: boolean } | null
 }
@@ -369,6 +370,7 @@ export function buildPrompt(input: PromptInput): string {
     input.unreadWithoutNames && UNREAD,
     input.context && !(followUp && input.held.some(prompt => prompt.includes(input.context ?? ''))) && input.context,
     !input.resuming && earlierPart(input.earlier, input.groundless ?? 0, parts),
+    input.brought,
     parts.block + messagePart(input),
   ]
   return head + PROMPT_BREAK + request.filter(Boolean).join('\n\n')

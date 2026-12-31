@@ -69,10 +69,22 @@ test('check_subagents that shows only names and states passes nothing on', async
   const main = await s.begin('ses-main0000', 'Go')
   const sub = await subagentOf(s, main, 'start_subagent', PART)
   await readBudget(s, sub)
+  assert.match(await s.use(main, 'check_subagents'), /^A1 “Part”: works for [^“]*“[^“]*”\.\n/)
+  await s.end(main, 'Yes.')
+  assert.equal(await webAfterMail(s, main.sessionId), true)
+})
+
+test('the next turn that brings the answer of a sub-agent that has seen other chats passes that on', async () => {
+  const s = await office()
+  const main = await s.begin('ses-main0000', 'Go')
+  const sub = await subagentOf(s, main, 'start_subagent', PART)
+  await readBudget(s, sub)
   await s.end(sub, 'It is 700.')
   assert.match(await s.use(main, 'check_subagents'), /^A1 “Part”: done\./)
   await s.end(main, 'Yes.')
-  assert.equal(await webAfterMail(s, main.sessionId), true)
+  const next = await s.begin(main.sessionId, 'Mail go', { issueId: 'OUT-1', ...MAIL })
+  assert.match(next.prompt, /A1 “Part” is done\. Its answer:\s+<<<[^>]*>>>\s+It is 700\./)
+  assert.deepEqual([next.mode, !!next.web], ['outside', false])
 })
 
 test('text from outside goes with a task and a next message, and its words stay out of a chat that can use the web', async () => {
