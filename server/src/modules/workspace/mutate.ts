@@ -13,7 +13,7 @@ import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
 import { repeatOf } from './replay.ts'
-import { AGENT_WORDS, signed, wroteWords, type Agent } from './agent/signing.ts'
+import { AGENT_WORDS, signatureOf, signed, wroteWords, type Agent } from './agent/signing.ts'
 import { advanceRights, noteRights, type Rights, type Touched } from './rights.ts'
 import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
 
@@ -94,7 +94,8 @@ function keepItemMarks(items: readonly unknown[], remembered: readonly unknown[]
   return kept
 }
 
-function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null, takingOut: boolean, shared?: ReturnType<typeof sharedSettings>, agent?: Agent): { outcome: Outcome } | { data: Data | null } {
+function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null, takingOut: boolean, author: Author, shared?: ReturnType<typeof sharedSettings>): { outcome: Outcome } | { data: Data | null } {
+  const { agent } = author
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
   const current = live ? row.data : null
@@ -143,13 +144,13 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     return { outcome: { status: 'conflict', record: record() } }
   }
   if (browser && !live) for (const field of rules?.stampedFields ?? []) next[field] = now.toISOString()
-  if (browser && rules?.derived) for (const [field, value] of Object.entries(rules.derived(next, remembered))) {
+  if (browser && rules?.derived) for (const [field, value] of Object.entries(rules.derived(next, remembered, author))) {
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
   const written = browser && rules?.signs ? signed(next, remembered, rules.signs, agent) : next
   if (!written) return { outcome: refused('server_owned') }
-  if (browser && agent && rules?.words && wroteWords(rules.words(written), remembered && rules.words(remembered))) Object.assign(written, { outside: true }, written['web'] ? { web: null } : null, serverOwned.includes(AGENT_WORDS) ? { [AGENT_WORDS]: now.toISOString() } : null)
+  if (agent && rules?.words && wroteWords(rules.words(written), remembered && rules.words(remembered))) Object.assign(written, { outside: true }, written['web'] ? { web: null } : null, serverOwned.includes(AGENT_WORDS) ? { [AGENT_WORDS]: now.toISOString() } : null)
   const data = shared ? ownSettings(written, shared) : written
   const roleCopy = origin === 'server:workspace' && m.collection === PEOPLE_COLLECTION && m.op === 'patch' &&
     Object.keys(m.data).length === 1 && (m.data['role'] === 'Admin' || m.data['role'] === 'Member')
@@ -171,6 +172,10 @@ type RememberedRow = {
 }
 
 type By = { keyOf: (mutationId: string) => string; rule: Rule; afterMembers?: Rule; own?: { person: AccountId; idOf: (m: Mutation) => string | null } }
+
+type Author = Parameters<NonNullable<Policy['derived']>>[2]
+
+const authorOf = (workspace: AccountId, by: By | undefined, agent: Agent | undefined): Author => ({ workspace, person: by?.own?.person ?? workspace, ...(agent && { agent: signatureOf(agent) }) })
 
 type PendingMutationRow = {
   mutationId: string
@@ -347,6 +352,7 @@ export async function applyBatch(
   agent?: Agent,
 ): Promise<MutationResult[]> {
   checkBatch(origin, sent, rules, writer)
+  const author = authorOf(accountId, by, agent)
   const own = new Set<Mutation>()
   const invalidOf = new Map<Mutation, RefusalReason | null>()
   const mutations = sent.map(one => {
@@ -511,10 +517,10 @@ export async function applyBatch(
     const turnedAway = 'refused' in settled ? { outcome: refused(settled.refused) } : 'conflict' in settled ? { outcome: currentConflict(m.collection, m.id) } : null
     const asWritten = 'm' in settled ? settled.m : listed.m
     const kept = page ? writtenBy(page, asWritten, current?.deleted ? again.erased : current?.data ?? null) : asWritten
-    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut', personalSettings(m) ? shared() : undefined, agent))
+    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut', author, personalSettings(m) ? shared() : undefined))
     let decision: ReturnType<typeof decide> = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
     if (origin === 'browser' && policy?.refuses && 'data' in decision && decision.data) {
-      const refusal = await policy.refuses(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, m.id, current?.deleted ? null : current?.data ?? null, decision.data, new Set(kept.baseRev === undefined ? madeOverIn(kept).map(([field]) => field) : Object.keys(decision.data)))
+      const refusal = await policy.refuses(tx, author, m.id, current?.deleted ? null : current?.data ?? null, decision.data, new Set(kept.baseRev === undefined ? madeOverIn(kept).map(([field]) => field) : Object.keys(decision.data)))
       if (refusal) decision = { outcome: refused(refusal.reason, refusal.text) }
     }
     if (agent && CLOSED_TO_AGENTS.has(m.collection) && !('outcome' in decision)) decision = { outcome: refused('forbidden') }
@@ -685,7 +691,7 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
   if (gone.issues.size) await onDeleted([...gone.issues].map(([id, { isPrivate }]) => ({ id, isPrivate })))
   if (gone.written) for (const { rule, records } of gone.written.values()) {
     const live = [...records.values()].flatMap(({ id, before, after }) => after === null ? [] : [{ id, before, after }])
-    if (live.length) await rule.written?.(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, live)
+    if (live.length) await rule.written?.(tx, authorOf(accountId, by, agent), live)
     const removed = [...records.values()].flatMap(({ id, after }) => after === null ? [id] : [])
     if (removed.length) await rule.removed?.(tx, accountId, removed)
   }
