@@ -102,7 +102,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
         const attempt = await factIn(records, tx, by.workspace, 'workAttempts', id)
         const starter = attempt && (await runs.buildStarters(tx, by.workspace, [id])).get(id)
         if (!attempt || (starter && starter !== by.person)) throw notFound()
-        return { stopped: (await stopBuilds(factory, tx, by.workspace, [attempt])).length > 0 }
+        return { stopped: (await stopBuilds(factory, tx, by.workspace, [attempt].slice(1))).length > 0 }
       })
       return { ...answer, isNew }
     },
