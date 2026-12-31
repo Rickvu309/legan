@@ -663,6 +663,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'invitations-open': return ask('/invitations')
       case 'silence-over': return ask('/silence-over', {})
       case 'subagents-on': return ask('/subagents')
+      case 'grok-on': return ask('/grok', {})
       case 'woken': {
         let times = null
         await waitFor(async () => (times = await ask('/team-times')).isDone, 'the next turn of the chat with sub-agents', Math.max(timeout, 120_000)).catch(error => { throw new Error(`${error.message}; ${times ? `${times.starts.length} sub-agents started` : 'nothing started'}`, { cause: error }) })

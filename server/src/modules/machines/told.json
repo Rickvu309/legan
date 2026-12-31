@@ -208,7 +208,8 @@
       "window": "the name of each limit",
       "used": "how much of it is used",
       "resetsAt": "when it resets",
-      "agoMs": "when the tool said so"
+      "agoMs": "when the tool said so",
+      "reached": "whether the tool said that the limit is reached"
     }
   },
   "accounts.ts accountSchema": {

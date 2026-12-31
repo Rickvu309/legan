@@ -14,8 +14,12 @@ const MARK = '[redacted]'
 
 export const OWN = 'x-legan-hub'
 export const WAITS = 'waits'
+export const NAMED = 'x-legan-named'
 export const MODEL_PATH = '/legan/model'
 export const NOT_A_PATH = 'The hub doesn’t answer this address.'
+
+const FOR_ONE = '/legan/use/'
+const ONE = /^\/legan\/use\/([\w-]{1,64})(\/.*)$/
 
 const ROUTES = new Map([
   ['POST /v1/messages', 'anthropic'],
@@ -40,6 +44,16 @@ class Left extends Error {}
 export const formOf = headers => headers['anthropic-version'] === undefined ? 'responses' : 'anthropic'
 
 export const searchOf = url => url.includes('?') ? url.slice(url.indexOf('?')) : ''
+
+export const pathFor = account => `${FOR_ONE}${account}`
+
+export function chosenIn(url) {
+  if (!url.startsWith(FOR_ONE)) return { chosen: null, url }
+  const [, chosen = '', rest = ''] = ONE.exec(url) ?? []
+  return { chosen, url: rest === '/model' ? MODEL_PATH : rest.startsWith('/v1/') ? rest : '' }
+}
+
+export const isOlder = ({ statusCode, headers }) => statusCode === 404 && headers[NAMED] === undefined
 
 export function routeOf({ method, url, headers }) {
   const path = url.slice(0, url.length - searchOf(url).length)
@@ -172,8 +186,8 @@ function ask({ req, body, route, search, account, connectMs, guest }) {
   return { far, answered, connected: () => connected }
 }
 
-async function askHub({ host, port, key, signal }, read) {
-  const far = plainRequest({ host, port, path: MODEL_PATH, headers: { 'x-api-key': key }, agent: false, signal })
+async function askHub({ host, port, key, account = null, signal }, read) {
+  const far = plainRequest({ host, port, path: account === null ? MODEL_PATH : `${pathFor(account)}/model`, headers: { 'x-api-key': key }, agent: false, signal })
   const answered = new Promise((ok, no) => far.once('response', ok).on('error', no))
   far.end()
   try {
@@ -187,6 +201,7 @@ export const isWaiting = ({ statusCode, headers }) => statusCode === 503 && head
 
 export const askModel = hub => askHub(hub, answer => {
   if (answer.statusCode === 503) throw Object.assign(new Error('The hub can’t answer now.'), { waits: isWaiting(answer) })
+  if (hub.account && isOlder(answer)) return { old: true }
   return answer.statusCode === 200 ? readBody(answer, MODEL_BYTES).then(JSON.parse).catch(() => null) : null
 })
 

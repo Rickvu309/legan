@@ -1,19 +1,21 @@
-import type { AgentId, SourceComputer, SourcePick, SourcePlace } from '../../../../shared/index.ts'
+import type { AgentId, SourceAnswer, SourceComputer, SourcePick, SourcePlace } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Platform, Queryable, RunId } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
-import type { RunsHandle } from '../runs/index.ts'
+import type { RunsHandle, StartInput } from '../runs/index.ts'
 import { time } from './computersText.ts'
 import { NotStarted, type OtherAi } from './refused.ts'
 import type { Setting } from './setting.ts'
 
 export type AskedAi = { agent?: AgentId; source?: string; model?: string; machine?: string }
-export type ChosenAi = { source: string; model: string | null; agent: AgentId; machine?: string; note?: string }
-type For = { carries: readonly RunId[]; mainSource: string | null; usual: Setting; session: string | null; message: string; person?: AccountId }
+export type ChosenAi = { source: string; account?: string; mark: Mark; model: string | null; agent: AgentId; machine?: string; note?: string }
+type Mark = NonNullable<StartInput['mark']>
+type Main = Pick<NonNullable<Awaited<ReturnType<RunsHandle['chats']['asker']>>>, 'source' | 'account' | 'mark'>
+type For = { carries: readonly RunId[]; main: Main; usual: Setting; session: string | null; message: string; person?: AccountId }
 type Deps = { platform: Pick<Platform, 'clock' | 'db'>; machines: Pick<MachinesHandle, 'list' | 'signIns' | 'sources' | 'costsMoney' | 'hubs' | 'addresses' | 'fullUntil'>; runs: Pick<RunsHandle, 'resolve' | 'chats'> }
 type Place = SourcePlace & { costs: boolean }
-type About = Pick<For, 'mainSource' | 'usual' | 'message'>
-type Known = { places: readonly Place[]; computers: readonly SourceComputer[] }
+type About = Pick<For, 'main' | 'usual' | 'message'>
+type Known = { places: readonly Place[]; named: readonly Place[]; computers: readonly SourceComputer[] }
 
 const OFF: ReadonlySet<SourcePlace['state']> = new Set(['disconnected', 'source_off', 'sources_off'])
 const ASKS_FOR_ANOTHER: ReadonlySet<string> = new Set(['turned_off', 'only_named', 'costs', 'plan_limit', 'not_ready', 'not_held'])
@@ -33,7 +35,9 @@ export function isNamed(own: string, { agent, model }: AskedAi, label: string | 
 }
 
 const isIn = (keys: readonly (string | null | undefined)[], place: SourcePlace): boolean => keys.some(key => !!key && at(place, key))
-const isOnFor = (place: Place, { mainSource, usual }: About): boolean => !isOff(place) && !isIn(usual.not, place) && (!place.costs || isIn([mainSource, usual.source], place))
+const isMain = ({ source, account }: Main, place: SourcePlace): boolean => isIn([source], place) && (account ?? undefined) === place.account
+const isAllowed = ({ main, usual }: About, place: SourcePlace): boolean => isMain(main, place) || isIn([usual.source], place)
+const isOnFor = (place: Place, about: About): boolean => !isOff(place) && !isIn(about.usual.not, place) && (!place.costs || isAllowed(about, place))
 const othersOn = (places: readonly Place[], { agent, source }: Place, about: About): Place[] => places.filter(place => place.agent === agent && place.source !== source && isOnFor(place, about))
 
 const isGeneral = (label: string, agent: AgentId): boolean => [nameOf(agent), listed(agent)?.planSignIn.label ?? ''].some(general => holdsWords(general, label))
@@ -47,9 +51,17 @@ function staysOff(places: readonly Place[], account: Place, about: About, model:
   return !holdsWords(own, label) || isGeneral(label, agent) || others.some(other => holdsWords(other.label, label) && holdsWords(own, other.label))
 }
 
-const pickOf = ({ agent, source, model, machine }: AskedAi): SourcePick | null => {
+const isPickedBy = ({ main: { mark }, usual }: About, source: string, account: string | null): boolean =>
+  (source === usual.source && !account) || (source === mark.picked?.source && (account ?? undefined) === mark.picked.account)
+
+function markFor({ source, hubAccount, pickedAccount, brought }: NonNullable<SourceAnswer['chosen']> & { source: string }, { main }: About): Mark {
+  if (pickedAccount) return { picked: { source, ...(hubAccount && { account: hubAccount }) } }
+  return source === main.source && (hubAccount ?? null) === main.account ? main.mark : brought ? { brought } : {}
+}
+
+const pickOf = ({ agent, source, account, pickedAccount, model, machine }: AskedAi & { account?: string; pickedAccount?: true }): SourcePick | null => {
   const more = { ...(model && { model }), ...(machine && { machine }) }
-  return source ? { source, ...more } : agent ? { agent, ...more } : null
+  return source ? { source, ...(account && { account }), ...(pickedAccount && { pickedAccount }), ...more } : agent ? { agent, ...more } : null
 }
 
 const AWAY = { offline: 'is offline', paused: 'is paused in Legan' } as const
@@ -68,20 +80,21 @@ export function createAi({ platform, machines, runs }: Deps) {
     const computers = await machines.list(accountId, q)
     const signIns = await machines.signIns(q, accountId)
     const own = machines.sources(computers, signIns)
-    const places = [...own.places, ...await machines.hubs.places(q, accountId, computers), ...await machines.addresses.places(q, accountId, computers)]
-    return { computers: own.computers.filter(({ owner }) => owner === accountId), places: places.filter(({ owner }) => owner === accountId).map(place => ({ ...place, costs: machines.costsMoney(place, signIns) })) }
+    const hubs = await machines.hubs.all(q, accountId, computers)
+    const withCosts = (places: readonly SourcePlace[]): Place[] => places.filter(({ owner }) => owner === accountId).map(place => ({ ...place, costs: machines.costsMoney(place, signIns) }))
+    return { computers: own.computers.filter(({ owner }) => owner === accountId), places: withCosts([...own.places, ...hubs.places, ...await machines.addresses.places(q, accountId, computers)]), named: withCosts(hubs.accounts) }
   }
 
-  async function check(q: Queryable, accountId: AccountId, { source, model, machine }: Pick<ChosenAi, 'source' | 'model' | 'machine'>, about: About, facts?: Known): Promise<void> {
-    const { places, computers } = facts ?? await known(q, accountId)
+  async function check(q: Queryable, accountId: AccountId, { source, account, model, machine }: Pick<ChosenAi, 'source' | 'account' | 'model' | 'machine'>, about: About, facts?: Known): Promise<void> {
+    const { places, named, computers } = facts ?? await known(q, accountId)
     checkComputer(computers, machine)
-    const found = places.filter(place => at(place, source) && (!machine || place.machine === machine))
+    const found = (account ? named.filter(place => place.account === account) : places).filter(place => at(place, source) && (!machine || place.machine === machine))
     const [first] = found
     if (!first) throw new NotStarted({ ok: false, reason: 'not_ready', text: 'That AI account isn’t on any of the person’s computers now. Choose another AI.' })
     const name = first.custom || first.guest ? `“${first.label}”` : `The ${nameOf(first.agent)} account of the person`
     if (found.every(isOff)) throw turnedOff(name)
     if (staysOff(places, first, about, model)) throw new NotStarted({ ok: false, reason: 'only_named', text: `${name} is turned off for sub-agents, so one uses it only when the person’s own message names it. The person can turn it on in Settings, or choose another default for sub-agents in Router. Until then, choose another AI.` })
-    const allowed = found.some(place => isIn([about.mainSource, about.usual.source], place))
+    const allowed = found.some(place => isAllowed(about, place))
     if (found.some(place => place.costs) && !allowed) {
       const why = first.guest ? 'belongs to another person' : 'may cost money for each use'
       throw new NotStarted({ ok: false, reason: 'costs', text: `${name} ${why}, so a sub-agent uses it only when it is the default for sub-agents or this chat runs on it. The person can make it the default for sub-agents in Router. Until then, choose another AI.` })
@@ -110,7 +123,8 @@ export function createAi({ platform, machines, runs }: Deps) {
     const machine = asked?.machine
     checkComputer(facts.computers, machine)
     const places = machine ? facts.places.filter(place => place.machine === machine) : facts.places
-    const pick = asked && pickOf(asked)
+    const account = asked?.source && asked.source === about.main.source && asked.source !== about.usual.source ? about.main.account : null
+    const pick = asked && pickOf({ ...asked, ...(account && { account }), ...(asked.source && isPickedBy(about, asked.source, account) && { pickedAccount: true }) })
     const ask = { kind: 'chat' as const, sessionId: about.session, carries: about.carries, pick }
     const { chosen, waiting, refused: no } = await runs.resolve(accountId, ask, { person: about.person ?? accountId })
     const instead = asked && pick?.agent && chosen ? await insteadOf(accountId, { agent: pick.agent, source: chosen.source, model: chosen.model }, asked, about, facts) : null
@@ -125,7 +139,7 @@ export function createAi({ platform, machines, runs }: Deps) {
       const usually = (await runs.resolve(accountId, { ...ask, carries: [] }, { person: about.person ?? accountId })).chosen?.agent
       if (usually && usually !== chosen.agent) throw new NotStarted({ ok: false, reason: 'not_held', text: `The usual AI of the person, ${nameOf(usually)}, can’t take text that came from someone else, and this chat holds such text. Choose another AI.` })
     }
-    const found = { source: chosen.source, model: chosen.model, agent: chosen.agent, ...(machine && { machine }) }
+    const found = { source: chosen.source, ...(chosen.hubAccount && { account: chosen.hubAccount }), mark: markFor({ ...chosen, source: chosen.source }, about), model: chosen.model, agent: chosen.agent, ...(machine && { machine }) }
     await check(platform.db, accountId, found, about, facts)
     return found
   }

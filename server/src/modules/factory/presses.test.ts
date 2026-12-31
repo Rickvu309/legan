@@ -489,6 +489,15 @@ test('a new press takes over an order in line with its own pick, and leaves the 
   assert.deepEqual([(await s.orderOf(taken)).data.attempts, (await s.orderOf(left)).data.attempts], [1, 1])
 })
 
+test('a build of a press that waits keeps whether the person picked its account', async () => {
+  const s = await setupPresses()
+  const [picked, shown] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([picked], { pick: { ...s.pick, pickedAccount: true } })
+  await s.pressAll([shown])
+  const waiting = (await s.pressRows()).flatMap(row => row.waiting as { order: string; pick: { source: string; pickedAccount?: true } }[])
+  assert.deepEqual(waiting.map(one => [one.order, one.pick.pickedAccount]).toSorted(), [[picked, true], [shown, undefined]].toSorted())
+})
+
 test('a press without a pick keeps what the rule chose then, also when another source becomes the first choice', async () => {
   const s = await setupPresses()
   const id = await s.add([s.id])
