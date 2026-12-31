@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { siteStepProblems } from '../remote/site.mjs'
@@ -50,9 +51,9 @@ Person, 09:00, message ent_new:
   [stand-in:bot:shorter] [stand-in:memo] Make the memo shorter`
 
 test('a conversation turn takes the step of the newest message, and only when it holds the conversation’s tools', () => {
-  assert.equal(botStep(PROMPT, 'https://legan.test/api/bot/tools'), 'shorter')
+  assert.equal(botStep(PROMPT, 'mcp__legan__find_records mcp__legan__continue_work'), 'shorter')
   assert.equal(botStep(PROMPT, undefined), null)
-  assert.equal(botStep(PROMPT, 'https://legan.test/api/factory/tools'), null)
+  assert.equal(botStep(PROMPT, 'mcp__legan__suggest_text'), null)
   assert.equal(messageOf(PROMPT), 'ent_new')
   assert.equal(nowOf(PROMPT), 'Done lately\n- ISS-7 Delivery dates: Open the result')
 })
@@ -68,10 +69,13 @@ async function turnOn(step, prompt) {
     res.end(id ? JSON.stringify({ id, result: method === 'tools/list' ? { tools: [] } : { content: [{ text: 'Noted.' }] } }) : '')
   })
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
-  const config = JSON.stringify({ mcpServers: { legan: { url: `http://127.0.0.1:${server.address().port}/api/bot/tools`, headers: {} } } })
+  const folder = mkdtempSync(join(tmpdir(), 'legan-walk-'))
+  const config = join(folder, 'tools.json')
+  writeFileSync(config, JSON.stringify({ mcpServers: { legan: { url: `http://127.0.0.1:${server.address().port}/tools`, headers: {} } } }))
   const said = []
   let code = null
   await doTurn(step, prompt, ['--mcp-config', config, '--allowedTools', 'mcp__legan__continue_work'], { out: message => said.push(message), end: given => { code = given } })
+  rmSync(folder, { recursive: true, force: true })
   server.closeAllConnections()
   await new Promise(ok => server.close(ok))
   return { used, code, answer: said.at(-1).result }

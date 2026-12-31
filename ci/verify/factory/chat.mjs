@@ -17,12 +17,10 @@ export const chatHelp = () => Object.entries(CHAT).map(([name, what]) => `  ${na
 
 export const chatStep = prompt => CHAT_TAG.exec(prompt)?.[1] ?? null
 
-const filled = value => value.replace(/\$\{(\w+)\}/g, (_, name) => process.env[name] ?? '')
-
 function toolsOf(args) {
-  const { url, headers } = JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.legan
+  const { url, headers } = JSON.parse(readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.legan
   const allowed = args[args.indexOf('--allowedTools') + 1].split(' ').map(name => name.replace(/^mcp__legan__/, ''))
-  return toolsAt({ url: filled(url), headers: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, filled(value)])), allowed })
+  return toolsAt({ url, headers, allowed })
 }
 
 const CHATS = {

@@ -43,6 +43,7 @@ import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } f
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
+import { toolsDoor } from './tools-door.mjs'
 import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
@@ -220,7 +221,7 @@ export function createRunner({
       run.settled?.resolve()
       clearInterval(run.beat)
       runs.delete(run.id)
-      if (secrets.includes(run.toolsKey)) secrets.splice(secrets.indexOf(run.toolsKey), 1)
+      for (const key of run.toolsKeys ?? []) if (secrets.includes(key)) secrets.splice(secrets.indexOf(key), 1)
       if (run.gone) polling?.cut.abort()
     }
     if (run.chat && CHAT_OVER.has(run.state)) removeChatFolder(run)
@@ -810,6 +811,7 @@ export function createRunner({
     let usual = null
     let reach
     let kept
+    const door = openDoor(run)
     try {
       const { problem, kept: found } = await run.checked
       kept = found
@@ -818,14 +820,14 @@ export function createRunner({
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: givenTools(run, api.origin), signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, signal: run.work.signal })
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
-    }
+    } finally { if (!reach) door?.close() }
     const { temp } = reach
-    const found = toolsFor(run, api.origin, reach)
+    const found = toolsFor(run, door, reach)
     const tools = found?.off ? null : found
-    if (found?.key) hide([run.toolsKey = found.key])
+    if (tools) door.ask()
     if (found?.off) log(`run ${run.id}: ${name} works without the tools of Legan, because ${WHY_NOT[found.off]}.`)
     let source = null
     let outer = null
@@ -834,6 +836,7 @@ export function createRunner({
     let hearEnded = () => {}
     const drop = () => {
       unwatch()
+      door?.close()
       source?.close()
       outer?.close()
       if (reach.close) return reach.close()
@@ -866,15 +869,17 @@ export function createRunner({
     const since = clock()
     const last = goesOn && !run.chat && !run.ask ? goesOn.lastAsked(reach.env?.GROK_HOME, sessionId) : null
     try {
+      if (tools?.opens) await door.open(tools.opens)
+      if (!going()) return drop()
       const given = args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach })
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-        outer = await wall({ args: given, env, ...reach.place, onSignInEnded() { ended = true; hearEnded() } })
+        outer = await wall({ args: given, env, ...reach.place, ...(tools && { tools: door }), onSignInEnded() { ended = true; hearEnded() } })
         if (!going()) return drop()
       }
       const start = outer?.start ?? { file: commands[run.agent], args: given, cwd: run.cwd, env }
-      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(reach.clears && { clears: reach.clears }), ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
+      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); door?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(reach.clears && { clears: reach.clears }), ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
@@ -1247,7 +1252,21 @@ export function createRunner({
     }
   }
 
+  function openDoor(run) {
+    const given = givenTools(run)
+    if (given?.key) hide([given.key])
+    if (given?.key) run.toolsKeys = [...run.toolsKeys ?? [], given.key]
+    if (!given?.path) return null
+    const door = toolsDoor({ ask: (body, options) => api.tools(given, body, options), folder: home.sources })
+    hide([door.secret])
+    run.toolsKeys.push(door.secret)
+    run.door = door
+    run.work.signal.addEventListener('abort', door.close, { once: true })
+    return door
+  }
+
   function kill(run) {
+    run.door?.close()
     if (run.job) return run.work.abort()
     run.asking?.abort()
     run.stop?.()

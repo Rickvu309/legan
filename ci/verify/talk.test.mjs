@@ -14,6 +14,7 @@ import { openGrokHome } from '../../runner/grok-home.mjs'
 import { createGrokParser } from '../../runner/grok-json.mjs'
 import { createStreamParser } from '../../runner/stream-json.mjs'
 import { claudeTools, codexTools, grokTools } from '../../runner/tools.mjs'
+import { toolsFrom } from '../../runner/test/door-to.mjs'
 import { makeComputer } from './factory/bench.mjs'
 import { askText, talkStep, togetherText, toldText } from './factory/talk.mjs'
 import { everyAgent, roundsOf } from './factory/talk-pairs.mjs'
@@ -56,7 +57,7 @@ async function toolsServer(t) {
     if (method === 'tools/call') calls.push([params.name, params.arguments, req.headers.authorization])
     const goods = /the (tea|rice)/.exec(params?.arguments?.message)?.[1]
     const text = goods ? `chat-7f3k2a9b answered. It is material.\n\nThe ${goods} is in box ${BOXES[goods]}.` : '2 chats, best match first.\n\nchat-0000aaaa · “Ask my chat about the shop corner” · Codex\nOther words\n\nchat-7f3k2a9b · “Shop” · Codex\nMatch in a message by the person: Remember the shop corner: the tea'
-    res.end(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'tools/call' ? { content: [{ type: 'text', text }] } : { tools: [] } }))
+    res.end(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'tools/call' ? { content: [{ type: 'text', text }] } : { protocolVersion: '2025-11-25', tools: [] } }))
   })
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
   t.after(() => server.close())
@@ -65,12 +66,16 @@ async function toolsServer(t) {
 
 const PROGRAMS = {
   claude: (at, t, given) => {
-    const tools = given && claudeTools(given)
-    return async (prompt, { fork, sessionId } = {}) => (await run(at, at.env.LEGAN_CLAUDE, claudeArgs({ tools, sessionId, fork, newSession: COPY }), prompt, tools?.env)).flatMap(createStreamParser({ cwd: at.home }))
+    return async (prompt, { fork, sessionId } = {}) => {
+      const tools = given && await toolsFrom(t, claudeTools, given)
+      return (await run(at, at.env.LEGAN_CLAUDE, claudeArgs({ tools, sessionId, fork, newSession: COPY }), prompt, tools?.env)).flatMap(createStreamParser({ cwd: at.home }))
+    }
   },
   codex: (at, t, given) => {
-    const tools = given && codexTools(given, { servers: [], system: 'linux' })
-    return async (prompt, { fork, sessionId } = {}) => (await run(at, at.env.LEGAN_CODEX, codexArgs({ task: at.home, servers: [], tools, fork, sessionId }), prompt, tools?.env)).flatMap(createCodexParser({ cwd: at.home }))
+    return async (prompt, { fork, sessionId } = {}) => {
+      const tools = given && await toolsFrom(t, one => codexTools(one, { servers: [], system: 'linux' }), given)
+      return (await run(at, at.env.LEGAN_CODEX, codexArgs({ task: at.home, servers: [], tools, fork, sessionId }), prompt, tools?.env)).flatMap(createCodexParser({ cwd: at.home }))
+    }
   },
   grok: (at, t, given) => {
     const cwd = join(at.env.LEGAN_HOME, 'tasks/made-up')
@@ -80,7 +85,7 @@ const PROGRAMS = {
       const conversation = fork ? COPY : sessionId ?? NEW
       const place = await openGrokHome({ command: at.env.LEGAN_GROK, cwd, closed: true, conversation, ...(fork && { copyOf: sessionId }), tools: tools?.allow })
       t.after(place.close)
-      const lines = await run(at, at.env.LEGAN_GROK, grokArgs({ newSession: conversation, sessionId, fork, closed: true, tools }), prompt, { ...place.env, ...tools?.env }, cwd)
+      const lines = await run(at, at.env.LEGAN_GROK, grokArgs({ newSession: conversation, sessionId, fork, closed: true, tools }), prompt, { ...place.env, ...(given && { LEGAN_TOOLS_URL: given.url, LEGAN_TOOLS_TOKEN: given.key }) }, cwd)
       return lines.flatMap(createGrokParser({ cwd, sessionId: conversation }))
     }
   },

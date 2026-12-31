@@ -1,0 +1,163 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { START_MS } from './tools.mjs'
+
+const PATH = '/tools'
+const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26']
+const MOST_ASKED = 2_000_000
+const MOST_AT_ONCE = 32
+const MOST_OPEN = 64
+const READ_MS = 25_000
+const AGAIN_MS = 300
+const BROKEN = new Set([502, 503, 504])
+const QUESTIONS = {
+  initialize: { params: { protocolVersion: VERSIONS[0], capabilities: {}, clientInfo: { name: 'legan-runner', version: '1' } }, isRight: result => typeof result?.protocolVersion === 'string' },
+  'tools/list': { params: {}, isRight: result => Array.isArray(result?.tools) },
+}
+
+const digest = text => createHash('sha256').update(text).digest()
+const parsed = text => { try { return JSON.parse(text) } catch { return null } }
+
+async function bodyOf(req) {
+  if (Number(req.headers['content-length']) > MOST_ASKED) return null
+  const parts = []
+  let size = 0
+  for await (const part of req) {
+    if ((size += part.length) > MOST_ASKED) return null
+    parts.push(part)
+  }
+  return Buffer.concat(parts).toString()
+}
+
+export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS }) {
+  const secret = randomBytes(32).toString('base64url')
+  const wanted = digest(`Bearer ${secret}`)
+  const over = new AbortController()
+  const known = new Map()
+  let reads = new Set()
+  let host = null
+  let folder = null
+  let isOnce = false
+  let atOnce = 0
+
+  async function readOnly(body, { signal, version }) {
+    for (let isAgain = false; ; isAgain = true) {
+      try {
+        const answer = await ask(body, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_MS)]), version, isKept: !isAgain })
+        if (isAgain || !BROKEN.has(answer.status)) return { status: answer.status, type: answer.headers.get('content-type'), text: await answer.text() }
+        await answer.body?.cancel()
+      } catch (error) { if (isAgain || signal.aborted) throw error }
+      await sleep(againMs, null, { signal })
+    }
+  }
+
+  async function question(method) {
+    const { params, isRight } = QUESTIONS[method]
+    const { status, text } = await readOnly(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), { signal: AbortSignal.any([over.signal, AbortSignal.timeout(START_MS)]) })
+    const result = status === 200 ? parsed(text)?.result : null
+    if (!isRight(result)) return null
+    if (method === 'tools/list') reads = new Set(result.tools.filter(tool => tool?.annotations?.readOnlyHint === true).map(({ name }) => name))
+    return result
+  }
+
+  function answerTo(method) {
+    if (!known.has(method)) known.set(method, question(method).catch(() => null).then(result => {
+      if (!result) known.delete(method)
+      return result
+    }))
+    return known.get(method)
+  }
+
+  async function passOn(body, { method, params }, res, version) {
+    const left = new AbortController()
+    res.on('close', () => left.abort())
+    const signal = AbortSignal.any([over.signal, left.signal])
+    if (method === 'tools/call' && reads.has(params?.name)) {
+      const { status, type, text } = await readOnly(body, { signal, version })
+      return res.writeHead(status, { 'content-type': type ?? 'application/json' }).end(text)
+    }
+    const answer = await ask(body, { signal, version })
+    res.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') ?? 'application/json' })
+    if (!answer.body) return res.end()
+    Readable.fromWeb(answer.body).on('error', () => res.destroy()).pipe(res)
+  }
+
+  async function answer(req, res) {
+    const say = (status, value) => res.writeHead(status, value && { 'content-type': 'application/json' }).end(value && JSON.stringify(value))
+    const body = await bodyOf(req)
+    if (body === null) return res.writeHead(413, { connection: 'close' }).end()
+    const asked = parsed(body)
+    if (!asked || typeof asked !== 'object') return say(400)
+    const { id, method, params } = asked
+    if (id === undefined && String(method).startsWith('notifications/')) return say(202)
+    const result = value => say(200, { jsonrpc: '2.0', id, result: value })
+    if (method === 'ping') return result({})
+    if (method === 'server/discover') return say(200, { jsonrpc: '2.0', id, error: { code: -32601, message: `${method} is not available here.` } })
+    if (!Object.hasOwn(QUESTIONS, method)) return passOn(body, asked, res, VERSIONS.find(version => version === req.headers['mcp-protocol-version']))
+    const found = await answerTo(method)
+    if (!found) return say(502)
+    if (method !== 'initialize') return result(found)
+    return result({ ...found, protocolVersion: VERSIONS.find(version => version === params?.protocolVersion) ?? VERSIONS[0] })
+  }
+
+  const isAllowed = ({ url, headers }) => timingSafeEqual(digest(headers.authorization ?? ''), wanted) && url === PATH && headers.host === host && headers.origin === undefined
+
+  const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout: 30_000, keepAliveTimeout: 0 }, async (req, res) => {
+    const refuse = status => res.writeHead(status, { connection: 'close' }).end()
+    if (over.signal.aborted || !isAllowed(req)) return refuse(403)
+    if (isOnce) forget()
+    if (req.method !== 'POST') return refuse(405)
+    if (atOnce >= MOST_AT_ONCE) return refuse(503)
+    atOnce++
+    try {
+      await answer(req, res)
+    } catch {
+      if (res.headersSent) res.destroy()
+      else refuse(502)
+    } finally { atOnce-- }
+  })
+  server.maxConnections = MOST_OPEN
+
+  function forget() {
+    isOnce = false
+    if (folder) rmSync(join(folder, 'tools.json'), { force: true })
+  }
+
+  return {
+    server,
+    secret,
+    ask() { for (const method of Object.keys(QUESTIONS)) void answerTo(method) },
+    answers: async () => !!await answerTo('tools/list'),
+    at(port) {
+      host = `127.0.0.1:${port}`
+      return { url: `http://${host}${PATH}`, secret }
+    },
+    get file() {
+      if (!folder) {
+        mkdirSync(all, { recursive: true, mode: 0o700 })
+        folder = mkdtempSync(join(all, 'run-'))
+      }
+      return join(folder, 'tools.json')
+    },
+    async open({ settings, once: onlyOnce = false }) {
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      if (over.signal.aborted) return server.close()
+      writeFileSync(this.file, JSON.stringify(settings(this.at(server.address().port))), { mode: 0o600, flag: 'wx' })
+      isOnce = onlyOnce
+    },
+    usedBy(pid) { if (folder) try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
+    close() {
+      if (over.signal.aborted) return
+      over.abort()
+      server.close()
+      server.closeAllConnections()
+      if (folder) rmSync(folder, { recursive: true, force: true })
+    },
+  }
+}

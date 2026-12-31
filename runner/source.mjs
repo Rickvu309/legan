@@ -166,19 +166,26 @@ function headerValues(lines) {
 }
 export const signInValues = () => [process.env, envIn(settingsOfPerson())].flatMap(env => [...SIGN_IN_VALUES.map(name => env[name]), ...headerValues(env.ANTHROPIC_CUSTOM_HEADERS)]).flatMap(key => secretsOf({ key }))
 
+const PROXIES = /^(?:https?|all)_proxy$/i
+
+export const hasProxies = files => Object.entries(Object.assign({}, process.env, ...files.map(envIn))).some(([name, value]) => PROXIES.test(name) && value)
+
 function pastProxies(address, files) {
   const host = new URL(address).hostname
-  if (!loopback(host)) return {}
+  return loopback(host) ? aroundProxies([host, host.replace(/^\[|\]$/g, ''), '127.0.0.1'], files) : {}
+}
+
+export function aroundProxies(hosts, files) {
   const set = Object.assign({}, process.env, ...files.map(envIn))
   const except = list => {
     const own = String(list ?? '').trim()
-    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), host, host.replace(/^\[|\]$/g, '')])].join(',')
+    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), ...hosts])].join(',')
   }
   return { NO_PROXY: except(set.NO_PROXY ?? set.no_proxy), no_proxy: except(set.no_proxy ?? set.NO_PROXY) }
 }
 
 const RUN_FOLDER = /^run-[A-Za-z0-9]{6}$/
-const RUN_FILES = ['key', 'settings.json', 'agent', 'auth.json', 'auth.json.lock', 'auth.json.commit.lock']
+const RUN_FILES = ['key', 'settings.json', 'agent', 'auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'tools.json']
 
 const isRunFolder = folder => lstatSync(folder).isDirectory() && readdirSync(folder, { withFileTypes: true }).every(entry => entry.isFile() && RUN_FILES.includes(entry.name))
 

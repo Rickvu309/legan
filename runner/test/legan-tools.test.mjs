@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { AGENTS, worksOn } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
@@ -16,7 +16,8 @@ import { withGrok } from './with-grok.mjs'
 
 const KEY = 'runs_only-this-run'
 const TOOLS = { path: '/api/runs/tools', token: KEY, allow: ['mcp__legan__find_chats'] }
-const GIVEN = { allow: TOOLS.allow, url: 'https://legan.example/api/runs/tools', key: KEY }
+const FILE = '/made-up/run-one/tools.json'
+const GIVEN = { allow: TOOLS.allow, file: FILE }
 const CHAT = 'b5a0c2d4-0000-4000-8000-000000000009'
 const REFUSED = 'Name a chat of your own. Use find_chats first.'
 const HERE = { servers: [], system: process.platform, env: {} }
@@ -27,6 +28,7 @@ function toolServer() {
   const heard = []
   const answersTools = ({ id, method, params }, req, res) => {
     heard.push([method, req.headers.authorization])
+    if (method === 'initialize') return res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { protocolVersion: params.protocolVersion } }))
     const say = result => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id, result })) }
     if (method === 'tools/list') return say({ tools: ['find_chats', 'not_given'].map(name => ({ name })) })
     const refused = params.arguments.words === 'refuse'
@@ -59,7 +61,7 @@ test('every agent says how it takes Legan’s tools, or why it gets none', () =>
   for (const [id, answer] of answers) {
     assert.ok(answer, `${id} has no answer to “can it use Legan’s tools”: give it tools in AGENTS`)
     if (answer.off) assert.ok(WHY_NOT[answer.off], id)
-    else assert.ok(answer.args.length && Object.values(answer.env).includes(KEY), id)
+    else assert.ok(answer.args.length && (!answer.opens || JSON.stringify(answer.args).includes(FILE)), id)
   }
 })
 
@@ -77,12 +79,14 @@ for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
     assert.equal(began.toolsOff, undefined)
   })
 
-  test(`the key of ${id} is in no argument, log line, saved file or answer`, async t => {
+  test(`the key of ${id} is in no argument, variable, log line, saved file or answer`, async t => {
     const { answersTools } = toolServer()
     const { run, dir, home, lines } = await computer(t, id, answersTools)
-    const { events } = await run({ prompt: `Say ${KEY}` })
+    const { events, said } = await run({ prompt: `Say ${KEY}` })
+    assert.deepEqual([said.leaks, said.secret], [false, '[redacted]'], 'the key of the door')
     assert.ok(!readFileSync(join(dir, 'tool-users.calls'), 'utf8').includes(KEY))
     assert.ok(!lines.join('\n').includes(KEY))
+    assert.ok(!readFileSync(join(dir, 'tool-users.env'), 'utf8').includes(KEY))
     assert.ok(!JSON.stringify(events).includes(KEY))
     const files = readdirSync(home.home, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
     assert.ok(files.length > 0)
@@ -104,7 +108,7 @@ for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
     const { run, dir, backend } = await computer(t, id, answersTools)
     const { said: { prompt, offered }, began: { sessionId: made } } = await run()
     const args = () => JSON.parse(readFileSync(join(dir, 'tool-users.calls'), 'utf8').trim().split('\n').at(-1))
-    const about = given => given.filter(arg => /legan_work|LEGAN_TOOLS|mcp_optional|shell_snapshot|MCPTool/.test(arg))
+    const about = given => given.filter(arg => /legan_work|mcp-config|mcp_optional|shell_snapshot|MCPTool/.test(arg)).map(arg => arg.replace(/run-\w{6}/, 'run'))
     const first = about(args())
     assert.ok(first.length > 0)
     const question = { prompt: 'What was it?', ask: 'fork' }
@@ -191,14 +195,31 @@ test('a stop while Legan asks the address of the tools ends the work at once', {
   assert.ok(!existsSync(join(dir, 'tool-users.calls')))
 })
 
+test('after a stop, a call that the agent still makes reaches nothing, and no file of the tools stays', { skip: process.platform === 'win32' && 'Windows ends a program without a word to it' }, async t => {
+  const late = join(mkdtempSync(join(tmpdir(), 'legan-late-')), 'late.txt')
+  t.after(() => rmSync(dirname(late), { recursive: true, force: true }))
+  withEnv(t, { LEGAN_FAKE_LATE: late })
+  const { heard, answersTools } = toolServer()
+  const { backend, home } = await computer(t, 'claude', answersTools)
+  const { id } = backend.queueRun({ agent: 'claude', prompt: 'Find the chat about prices', folder: 'chat-1', mode: 'work', tools: TOOLS })
+  await eventually(() => existsSync(late), 'the agent')
+  assert.equal(readdirSync(home.sources).length, 1)
+  backend.askStop(id)
+  await backend.settled(id, 60000)
+  assert.equal(backend.events(id).at(-1).type, 'stopped')
+  assert.equal(readFileSync(late, 'utf8'), 'ready\nclosed\n')
+  assert.ok(!heard.some(([method]) => method === 'tools/call'))
+  assert.deepEqual(readdirSync(home.sources), [])
+})
+
 test('Claude Code in safe mode by the person’s own choice gets no tools', () => {
   for (const [set, off] of [['1', 'own_safe_mode'], ['true', 'own_safe_mode'], ['0', undefined], [undefined, undefined]]) assert.equal(claudeTools(GIVEN, { env: { CLAUDE_CODE_SAFE_MODE: set } }).off, off)
 })
 
 test('tools with another kind of name, no key or no address are not taken, and the reason is known', () => {
-  assert.deepEqual(givenTools({ tools: TOOLS }, 'https://legan.example'), GIVEN)
-  for (const none of [undefined, null]) assert.equal(givenTools({ tools: none }, 'https://legan.example'), null)
-  for (const other of [{ ...TOOLS, allow: ['Bash'] }, { ...TOOLS, allow: 'mcp__legan__find_chats' }, { ...TOOLS, token: '' }, { ...TOOLS, path: 'https://other.example' }]) assert.equal(givenTools({ tools: other }, 'https://legan.example').off, 'not_understood')
+  assert.deepEqual(givenTools({ tools: TOOLS }), { allow: TOOLS.allow, path: TOOLS.path, key: KEY })
+  for (const none of [undefined, null]) assert.equal(givenTools({ tools: none }), null)
+  for (const other of [{ ...TOOLS, allow: ['Bash'] }, { ...TOOLS, allow: 'mcp__legan__find_chats' }, { ...TOOLS, token: '' }, { ...TOOLS, path: 'https://other.example' }]) assert.equal(givenTools({ tools: other }).off, 'not_understood')
 })
 
 test('tools change nothing else about how Claude Code starts, also when the person turned its safe mode off', () => {
@@ -211,6 +232,19 @@ test('tools change nothing else about how Claude Code starts, also when the pers
   assert.deepEqual(JSON.parse(option(tools, '--settings')), { ...JSON.parse(option(plain, '--settings')), disableAllHooks: true })
   assert.ok(tools.includes('--disable-slash-commands'))
   assert.deepEqual([given.env.CLAUDE_CODE_SAFE_MODE, given.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS], ['0', '1'])
+})
+
+test('a proxy of the person does not stand between Claude Code and its tools, and without one nothing is set', t => {
+  const names = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy']
+  const person = mkdtempSync(join(tmpdir(), 'legan-person-'))
+  t.after(() => rmSync(person, { recursive: true, force: true }))
+  withEnv(t, { ...Object.fromEntries(names.map(name => [name, ''])), CLAUDE_CONFIG_DIR: person })
+  const envWith = tools => { const args = AGENTS.claude.args({ web: true, tools }); return JSON.parse(args[args.indexOf('--settings') + 1]).env }
+  const given = claudeTools(GIVEN, { env: {} })
+  assert.equal(envWith(given), undefined)
+  writeFileSync(join(person, 'settings.json'), JSON.stringify({ env: { HTTPS_PROXY: 'http://proxy.example:3128', NO_PROXY: 'own.example' } }))
+  assert.deepEqual(envWith(given), { NO_PROXY: 'own.example,127.0.0.1', no_proxy: 'own.example,127.0.0.1' })
+  assert.equal(envWith(undefined), undefined)
 })
 
 test('Codex waits up to 15 seconds for the tools, and Claude Code as long as it always does', () => {

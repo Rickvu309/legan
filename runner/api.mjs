@@ -32,6 +32,7 @@ const BEAT_SLACK = 2000
 const SPACE = 0x20
 const QUIET_CUTS = 3
 const TIMEOUT = 30000
+const KEPT_MS = 60000
 const UPLOAD_TIMEOUT = 300000
 
 const signed = res => res.headers.get('x-legan-answer') !== null
@@ -100,6 +101,20 @@ export function createApi({ server, token, log = () => {} }) {
       if (res.status === 503 && signed(res) && (await read(res, signal))?.error?.code === 'database_busy') error.code = 'database_busy'
       throw error
     }
+    return res
+  }
+
+  let kept
+  const keeping = () => {
+    const usual = globalThis[Symbol.for('undici.globalDispatcher.1')]
+    return kept ??= usual && new usual.constructor({ keepAliveTimeout: KEPT_MS })
+  }
+
+  async function tools({ path, key }, body, { signal, version, isKept = false } = {}) {
+    const headers = { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(version && { 'mcp-protocol-version': version }) }
+    const dispatcher = isKept && keeping()
+    const res = await fetch(origin + path, { method: 'POST', headers, body, signal, redirect: 'manual', ...(dispatcher && { dispatcher }) })
+    if (res.status >= 300 && res.status < 400) throw new Unreachable(`${origin} answered ${res.status}, a redirect, and the runner never follows one.`, res.status)
     return res
   }
 
@@ -193,6 +208,7 @@ export function createApi({ server, token, log = () => {} }) {
     me: ({ timeout } = {}) => send('GET', '/api/runner/me', answer => word(answer?.machineId), { timeout }),
     forget: options => send('DELETE', '/api/runner/me', nothing, options),
     poll,
+    tools,
     checked: json => send('POST', '/api/runner/checks', nothing, { json }),
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
     disconnectAccount: agent => send('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`, nothing),
