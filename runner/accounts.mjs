@@ -492,7 +492,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     const read = agents => Promise.all(agents.map(async agent => [agent, await (agent === 'grok' || began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true, grokMs })]))
     const take = found => takeFound(found, began)
     const asked = Object.keys(SIGN_IN).filter(agent => only ? agent === only : open(agent))
-    await Promise.all([read(asked.filter(agent => agent !== 'grok')).then(take), asked.includes('grok') && readGrokNow(read).then(take)])
+    await Promise.all([read(asked.filter(agent => agent !== 'grok')).then(take), asked.includes('grok') && readGrokNow(read).then(async found => { await sleep(4000); take(found) })])
   }
 
   let looking = null
