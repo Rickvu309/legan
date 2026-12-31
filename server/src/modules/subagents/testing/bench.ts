@@ -20,7 +20,7 @@ export const PROGRAMS = AGENT_IDS.map(id => ({ id, name: AGENTS[id].name, versio
 export type Computer = { token: string; machineId: MachineId }
 type Handles = { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle; subagents: SubagentsHandle }
 
-export async function open(options: TestPlatformOptions = {}) {
+export async function open(options: TestPlatformOptions = {}, more: readonly Module[] = []) {
   let handles: Handles | undefined
   const probe: Module = {
     name: 'probe',
@@ -32,7 +32,7 @@ export async function open(options: TestPlatformOptions = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, subagents, probe], { router: true, grokBuild: 'open', subagents: { mode: 'on' }, ...options })
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, subagents, ...more, probe], { router: true, grokBuild: 'open', subagents: { mode: 'on' }, ...options })
   if (!handles) throw new Error('The modules did not start.')
   setPollHold(platform, 0)
   return { app, platform, ...handles }
@@ -40,8 +40,8 @@ export async function open(options: TestPlatformOptions = {}) {
 
 export const turn = (platform: Platform, mode: 'on' | 'off'): void => { platform.config.subagents = { ...platform.config.subagents, mode, on: () => mode === 'on' } }
 
-export async function bench({ accounts = AGENT_IDS.map(id => signIn(id)), on = {} as object | null, codexOutside }: { accounts?: object[]; on?: object | null; codexOutside?: 'open' } = {}) {
-  const s = await open({ ...(codexOutside && { codexOutside }) })
+export async function bench({ accounts = AGENT_IDS.map(id => signIn(id)), on = {} as object | null, codexOutside, modules }: { accounts?: object[]; on?: object | null; codexOutside?: 'open'; modules?: readonly Module[] } = {}) {
+  const s = await open({ ...(codexOutside && { codexOutside }) }, modules)
   after(() => s.platform.close())
   const { app, platform } = s
   const person = await testSignIn(app, platform)

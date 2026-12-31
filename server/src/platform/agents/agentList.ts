@@ -114,7 +114,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
       factoryChat: false,
       botConversation: false,
       addresses: false,
-      readsChats: false,
+      readsChats: true,
       runsSubagents: false,
     },
     oldest: '1.0.121',

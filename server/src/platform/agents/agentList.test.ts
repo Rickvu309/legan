@@ -16,7 +16,7 @@ test('Codex lacks what only Claude Code can do', () => {
 })
 
 test('Grok Build works on documents and in ordinary chats, only for a person who chose it, and builds from the Legan that can', () => {
-  assert.deepEqual((Object.keys(AGENTS.grok.can) as (keyof typeof AGENTS.grok.can)[]).filter(ability => can('grok', ability)), ['documents'])
+  assert.deepEqual((Object.keys(AGENTS.grok.can) as (keyof typeof AGENTS.grok.can)[]).filter(ability => can('grok', ability)), ['documents', 'readsChats'])
   assert.deepEqual([mayPick('grok', 'documents'), AGENTS.grok.oldest, AGENTS.grok.oldestOnMac], [false, '1.0.121', '1.0.121'])
 })
 
