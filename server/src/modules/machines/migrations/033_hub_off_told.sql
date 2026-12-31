@@ -1,3 +1,5 @@
+lock table machines_computers in exclusive mode;
+
 alter table machines_on_times
   add column told_at timestamptz,
   add column told_nights boolean not null default false,
