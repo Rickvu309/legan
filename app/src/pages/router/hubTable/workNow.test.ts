@@ -136,3 +136,19 @@ test('a reached limit is named with its window and the time it ends, and nothing
   assert.equal(news(rests('Claude', full('five_hour', 160)), rests('ChatGPT', full('five_hour', 40))), 'Claude and ChatGPT have reached their limits. The first can work again at 2:00 PM. Until then no account on this hub can do Legan’s work.')
   assert.equal(news(rests('Claude', full('five_hour', -5)), KEY), undefined)
 })
+
+test('a reached limit says where new work goes when the order of accounts names a next one', () => {
+  const rests = held('Claude', { state: 'limit', windows: [{ name: 'five_hour', leftPercent: 0, resetsAt: ago(-160), reportedAt: ago(5) }] })
+  const asked: (string | null)[] = []
+  let waits: string | null = null
+  const news = (...accounts: HeldAccount[]) => limitNews(table(accounts), accounts, NOW, source => { asked.push(source); return { work: 'new work for Claude Code', name: 'DeepSeek', waits } })?.text
+  assert.equal(news(rests, KEY), 'Claude’s five-hour limit is used up. New work for Claude Code goes to DeepSeek until 4:00 PM.')
+  assert.equal(news(rests), 'Claude’s five-hour limit is used up. New work for Claude Code goes to DeepSeek until 4:00 PM.')
+  assert.deepEqual(asked, ['Claude/mark', 'Claude/mark'])
+  waits = 'The computer of DeepSeek is offline, so work waits there until it’s on again.'
+  assert.equal(news(rests, KEY), `Claude’s five-hour limit is used up. New work for Claude Code goes to DeepSeek until 4:00 PM. ${waits}`)
+  const both = news(rests, held('ChatGPT', { state: 'limit', windows: rests.windows }), KEY)
+  assert.equal(both, 'Claude and ChatGPT have reached their limits. The first can work again at 4:00 PM.')
+  assert.equal(asked.length, 3)
+  assert.equal(news(CLAUDE, KEY), undefined)
+})

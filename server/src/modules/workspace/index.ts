@@ -54,7 +54,7 @@ export type WorkspaceRecord<C extends string = string> = {
   deleted: boolean
 }
 
-export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out' | 'forbidden' | 'identifier_taken' | 'agent_not_open'
+export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out' | 'forbidden' | 'identifier_taken' | 'agent_not_open' | 'order_refused'
 
 export type Outcome =
   | { status: 'applied'; seq: number; record: WorkspaceRecord }
@@ -86,7 +86,7 @@ type Written = (txForOwnerTablesOnly: Tx, writer: Reader, records: readonly Writ
 
 type Marks = Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>
 
-type Refuses = (tx: Tx, writer: Reader, id: string, before: Readonly<Record<string, unknown>> | null, next: Readonly<Record<string, unknown>>) => Promise<{ reason: RefusalReason; text: string } | null>
+type Refuses = (tx: Tx, writer: Reader, id: string, before: Readonly<Record<string, unknown>> | null, next: Readonly<Record<string, unknown>>, guarded: ReadonlySet<string>) => Promise<{ reason: RefusalReason; text: string } | null>
 
 export type Policy = { owner: string; reads: Reads; refuses?: Refuses; whenRead?: WhenRead; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken>; written?: Written; removed?: (txForOwnerTablesOnly: Tx, accountId: AccountId, ids: readonly string[]) => Promise<void> }
 

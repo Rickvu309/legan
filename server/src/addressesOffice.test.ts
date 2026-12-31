@@ -124,6 +124,7 @@ const WAYS = [
   way('GET /api/files/:id/text', at => ({ path: `/files/${at('file')}/text` })),
   way('POST /api/files', at => ({ path: '/files', body: notes('Another text'), headers: { 'idempotency-key': at('upload') } })),
   way('GET /api/runs/tokens', () => ({ path: '/runs/tokens?from=2026-12-10&days=7&zone=UTC' })),
+  way('GET /api/runs/order/accounts', () => ({ path: '/runs/order/accounts' })),
   way('GET /api/runs/:id', at => ({ path: `/runs/${at('run')}` })),
   way('GET /api/runs/:id/events', at => ({ path: `/runs/${at('run')}/events` })),
   way('POST /api/runs/:id/answer', at => ({ path: `/runs/${at('waits')}/answer`, body: { requestId: fresh(), text: 'Yes.' } })),

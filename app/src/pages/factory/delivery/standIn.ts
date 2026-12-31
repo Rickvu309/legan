@@ -28,6 +28,7 @@ function textOf(attempt: WorkAttempt): string {
 }
 
 function finish(delivery: WorkDelivery, attempt: WorkAttempt): void {
+  if (!getState().workDeliveries?.some(one => one.id === delivery.id)) return
   const at = nowISO()
   const pullRequest: PullRequest = { url: `https://${delivery.repository}/pull/128`, number: 128, title: titleOf(attempt), branch: delivery.branch, head: delivery.head, state: 'open', seenAt: at }
   patch('workDeliveries', delivery.id, { state: 'delivered', pullRequest, endedAt: at })

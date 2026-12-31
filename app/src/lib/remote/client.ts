@@ -213,6 +213,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const conflictHandlers = new Map<string, (conflict: Conflict) => void>()
   const unresolved: Conflict[] = []
   const statusListeners = new Set<(status: SyncStatus) => void>()
+  const recordListeners = new Map<string, Set<() => void>>()
   const idleWaiters = new Set<() => void>()
   const revWaiters = new Set<RevWaiter>()
   const unsaved = new Map<string, { collection: string; id: string }>()
@@ -368,6 +369,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       index(key, k)
     }
     learn(k, record)
+    for (const fn of recordListeners.get(k) ?? []) fn()
     return true
   }
 
@@ -1876,6 +1878,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     current(collection: string, id: string): { data: Data | null; rev: number } {
       const k = rk(collection, id)
       return { data: view(k), rev: revOf(collection, id) }
+    },
+    onRecord(collection: string, id: string, fn: () => void) {
+      const k = rk(collection, id)
+      recordListeners.set(k, new Set([...recordListeners.get(k) ?? [], fn]))
+      return () => void recordListeners.get(k)?.delete(fn)
     },
     release,
     onHeld(fn: (collection: string, id: string, edited: boolean) => void) {

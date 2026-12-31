@@ -234,9 +234,9 @@ export function hubStore(home, log = () => {}) {
     folder,
     settings() {
       const saved = read(path('hub.json'), null)
-      return { on: saved?.on === true, port: Number.isInteger(saved?.port) && saved.port > 0 && saved.port < 65536 ? saved.port : null, owner: isText(saved?.owner) ? saved.owner : null }
+      return { on: saved?.on === true, port: Number.isInteger(saved?.port) && saved.port > 0 && saved.port < 65536 ? saved.port : null, owner: isText(saved?.owner) ? saved.owner : null, turn: Number.isInteger(saved?.turn) && saved.turn > 0 ? saved.turn : 0 }
     },
-    saveSettings: ({ on, port, owner = null }) => write('hub.json', { on, port, ...(owner && { owner }) }),
+    saveSettings: ({ on, port, owner = null, turn = 0 }) => write('hub.json', { on, port, ...(owner && { owner }), ...(turn && { turn }) }),
     accounts: () => readList(path('accounts.json'), 'accounts'),
     saveAccounts: accounts => write('accounts.json', { accounts }),
     callers,
@@ -301,6 +301,7 @@ export function hubStore(home, log = () => {}) {
           ...joined().filter(({ id }) => !forgotten().includes(id)),
           ...(marks.isSound() ? guests() : []).map(guest => ({ ...guest, guest: true })),
         ],
+        allowed,
         joined,
         forgotten,
         limits: lastGood(path('limits.json'), 'limits', allOf(isLimited), log, ', and no teammate gets an answer until it can'),

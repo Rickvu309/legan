@@ -33,7 +33,7 @@ const GET_GOING: Record<Exclude<QueuedCause, 'computer_full'>, string> = {
 }
 
 export const waitsForComputer = (run: Latest | undefined): (Fact & { id: string }) | null =>
-  run?.state === 'queued' && run.queuedCause && run.queuedCause !== 'computer_full' ? { id: `waiting:${run.id}:computer`, reason: 'waiting', step: GET_GOING[run.queuedCause], since: run.createdAt } : null
+  run?.state === 'queued' && run.queuedCause && run.queuedCause !== 'computer_full' ? { id: `waiting:${run.id}:computer`, reason: 'waiting', step: run.queuedCause === 'plan_limit' && !run.order ? 'Wait until an account is back, or choose another one' : GET_GOING[run.queuedCause], since: run.createdAt } : null
 
 function factOf(run: Latest): Fact {
   const ended = run.endedAt ?? run.lostAt ?? run.createdAt

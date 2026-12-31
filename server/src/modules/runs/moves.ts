@@ -1,6 +1,8 @@
 import type { AgentId, SourcePick } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
+import type { Mark } from './accountOrder.ts'
 import type { Choice } from './choose.ts'
+import { accountOf, markOf, type Marked } from './marks.ts'
 import { lastPart } from './question.ts'
 import type { RunState } from './states.ts'
 
@@ -20,7 +22,7 @@ export type Moving = {
   text?: string
 }
 
-export type MovingRow = {
+export type MovingRow = Marked & {
   id: RunId
   state: RunState
   lost_while: 'running' | 'stopping' | null
@@ -45,8 +47,19 @@ export const isMovingIn = (column: string): string => `coalesce(${column}->>'sta
 export const shownMove = (moving: Moving | null) =>
   moving && { state: moving.state, machine: moving.machine, computer: moving.computer, agent: moving.agent, ...(moving.next && { next: moving.next }), ...(moving.text && { text: moving.text }) }
 
+const accountIn = (pick: SourcePick): string | undefined => (pick.source ? pick.account : undefined)
+
 export const samePlace = (a: SourcePick, b: SourcePick): boolean =>
-  (['source', 'agent', 'machine', 'model'] as const).every(name => (a[name] ?? null) === (b[name] ?? null))
+  accountIn(a) === accountIn(b) && (['source', 'agent', 'machine', 'model'] as const).every(name => (a[name] ?? null) === (b[name] ?? null))
+
+export function withAccount(row: Marked & Pick<MovingRow, 'source'>, pick: SourcePick): SourcePick {
+  if (!pick.source) return pick
+  const { account } = accountOf(row)
+  if (pick.source !== row.source || (pick.account !== undefined && pick.account !== account)) return { ...pick, pickedAccount: true }
+  return { ...pick, ...(account !== undefined && { account }) }
+}
+
+export const markIn = (row: Marked, pick: SourcePick): { mark?: Mark } => (pick.source && !pick.pickedAccount ? { mark: markOf(row) } : {})
 
 export const shownState = (row: { state: RunState; moving: { state: Moving['state'] } | null }): RunState => row.moving?.state === 'starting' ? 'stopping' : row.state
 export const stateIn = (row: string): string => `case when ${isMovingIn(`${row}.moving`)} then 'stopping' else ${row}.state end`
@@ -64,7 +77,7 @@ export function beginMove(row: MovingRow, pick: SourcePick, person: AccountId, {
   if (row.state === 'stopping' || row.stop_requested_at) throw refused('already_stopped', 'This is being stopped, so it can’t move.')
   if (waiting && waiting.cause !== 'computer_full') throw refused(waiting.cause, waiting.text)
   if (!machine || !agent || !computer) throw refused('cannot_move', 'None of your other computers can take this now.')
-  if (machine === row.claimed_by && (!pick.source || pick.source === row.source) && (pick.model === undefined || pick.model === row.model)) throw refused('works_there', `This already works on ${computer}.`)
+  if (machine === row.claimed_by && (!pick.source || (pick.source === row.source && pick.account === accountOf(row).account)) && (pick.model === undefined || pick.model === row.model)) throw refused('works_there', `This already works on ${computer}.`)
   row.moving = { state: 'stopping', pick: { ...pick, machine }, person, machine, computer, agent, at: now.toISOString() }
   row.stop_requested_at = now
   if (row.state === 'lost') endMoved(row, now)
@@ -108,13 +121,14 @@ type Deps<R extends Row> = {
   settle(tx: Tx, row: R): Promise<void>
   show(tx: Tx, row: R): Promise<void>
 }
-export type StartMoved = (move: { accountId: AccountId; runId: RunId; pick: SourcePick; person: AccountId; begun: string | null; started(tx: Tx, next: RunId): Promise<void> }) => Promise<unknown>
+export type StartMoved = (move: { accountId: AccountId; runId: RunId; pick: SourcePick; mark?: Mark; person: AccountId; begun: string | null; started(tx: Tx, next: RunId): Promise<void> }) => Promise<unknown>
 
 export const createMoved = <R extends Row>({ inTx, hold, settle, show }: Deps<R>) => async ({ accountId, runId }: MoveAsked, start: StartMoved): Promise<void> => {
-  const move = await inTx(async tx => (await hold(tx, accountId, runId))?.moving)
-  if (move?.state !== 'starting') return
+  const asked = await inTx(tx => hold(tx, accountId, runId))
+  if (asked?.moving?.state !== 'starting') return
+  const move = asked.moving
   await start({
-    accountId, runId, pick: move.pick, person: move.person, begun: move.wrote ?? null,
+    accountId, runId, pick: move.pick, ...markIn(asked, move.pick), person: move.person, begun: move.wrote ?? null,
     async started(tx, next) {
       const row = await hold(tx, accountId, runId)
       if (row?.moving?.state !== 'starting') throw new MoveOver()

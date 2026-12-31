@@ -6,8 +6,8 @@ import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
-import { cut, HttpError, newId, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
-import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
+import { cut, HttpError, newId, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type Queryable, type RunId, whole, type Tx } from '../../platform/index.ts'
+import type { OrderAccounts, SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
@@ -20,8 +20,10 @@ import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
 import { whoMay, type HeldText, type WhoMay } from './reach.ts'
 import { readPick } from './choose.ts'
+import { accountsToOrder, withCosts, type Mark } from './accountOrder.ts'
 import { closedChoice } from './closedChoice.ts'
 import { holdsFor } from '../../platform/holders/holders.ts'
+import { eachOf, orderChoice } from './orderChoice.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
@@ -89,6 +91,7 @@ import {
 import { createOtherChats, type OtherChats } from './otherChats.ts'
 import { chatName, createSearch, type Search } from './search.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
+import { limitEnds } from './limitEnds.ts'
 import { jobHours, tokenWeek } from './tokens.ts'
 import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
@@ -108,7 +111,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
 export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
-export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; also: Also } }
+export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; still?: Still; also?: Also }): Promise<RunView>
@@ -342,8 +345,17 @@ export const runs: Module<RunsHandle> = {
     const records = use(workspace)
     const stored = use(files)
     stored.heldBy(runsHolding)
-    records.policy('settings', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next) })
-    records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: closedChoice(accounts, next => next['value']) })
+    const accountsOf = async (q: Queryable, accountId: AccountId) => {
+      const all = await computers.list(accountId, q)
+      const signIns = await computers.signIns(q, accountId)
+      return {
+        places: withCosts(computers, [...computers.sources(all, signIns).places, ...await computers.addresses.places(q, accountId, all)], signIns),
+        named: withCosts(computers, (await computers.hubs.all(q, accountId, all)).accounts, signIns),
+      }
+    }
+    const chosenIn = (settingsOf: Parameters<typeof closedChoice>[1], field: string) => eachOf(closedChoice(accounts, settingsOf), orderChoice(accountsOf, settingsOf, field))
+    records.policy('settings', { owner: 'runs', reads: 'owner', refuses: chosenIn(next => next, 'order') })
+    records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: chosenIn(next => next['value'], 'value') })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
     const search = createSearch(platform, records, accounts)
@@ -372,6 +384,7 @@ export const runs: Module<RunsHandle> = {
       return rows[0]?.source
     })
     computers.jobHours((accountId, ask) => jobHours(platform.db, accountId, ask))
+    computers.limitEnds(limitEnds)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
     computers.onJoining((tx, joining) => store.computersJoin(tx, joining))
@@ -460,6 +473,7 @@ export const runs: Module<RunsHandle> = {
         pick: input.pick ?? null,
         agent: input.agent ?? null,
         model: input.model ?? null,
+        ...(input.mark && { mark: input.mark }),
         whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
@@ -592,8 +606,8 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    platform.outbox.on<MoveAsked>(MOVE_TOPIC, ({ payload }) => store.startMoved(payload, ({ accountId, runId, begun, started, ...asked }) =>
-      rerun(accountId, runId, { requestId: `move:${runId}`, pick: asked.pick, startedBy: asked.person, moved: { begun, also: (tx, next) => started(tx, next.id) } })))
+    platform.outbox.on<MoveAsked>(MOVE_TOPIC, ({ payload }) => store.startMoved(payload, ({ accountId, runId, begun, mark, started, ...asked }) =>
+      rerun(accountId, runId, { requestId: `move:${runId}`, pick: asked.pick, startedBy: asked.person, moved: { begun, ...(mark && { mark }), also: (tx, next) => started(tx, next.id) } })))
 
     const session = async (accountId: AccountId, sessionId: string, options: { tx?: Tx } = {}): Promise<SessionView | null> => {
       const record = await records.get(accountId, SESSIONS_COLLECTION, sessionId, options)
@@ -831,6 +845,12 @@ export const runs: Module<RunsHandle> = {
           return c.json(answerForPage(await store.resolve(accountId, { ...ask, inputs, chosen: 'by the person in the app' }, { person }), pageAgents(c)))
         })
         app.get('/runs/tokens', async c => c.json(weekForPage(await tokenWeek(platform.db, await accounts.requireReader(c), c.req.query()), pageAgents(c))))
+        app.get('/runs/order/accounts', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const page = pageAgents(c)
+          const [found, rests] = await Promise.all([accountsOf(platform.db, accountId), computers.rests(platform.db, accountId, person)])
+          return c.json({ accounts: accountsToOrder({ ...found, starter: person }, rests).filter(one => page.knows(one.agent)) } satisfies OrderAccounts)
+        })
         app.get('/runs/:id', async c => {
           const reader = await accounts.requireReader(c)
           const run = await store.find(reader.workspace, runParam(c))

@@ -3,6 +3,7 @@ import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, anyAgent, can, firstAble, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
+import { costLine } from '../../../lib/order/orderWords.ts'
 import { NOT_YET, notYet } from '../../../lib/notYet/notYet.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -51,7 +52,7 @@ export type Facts = { computers: readonly Computer[]; accounts: readonly AgentAc
 
 export type ComputerOption = { computer: Computer; blocked: Blocked | null; warning: string | null }
 
-export type AccountOption = { account: AgentAccount; computer: Computer | null; blocked: Blocked | null; warning: string | null; address?: { name: string; pays: string | null; model: string | null }; through?: HubPlace }
+export type AccountOption = { account: AgentAccount; computer: Computer | null; blocked: Blocked | null; warning: string | null; address?: { name: string; pays: string | null; model: string | null }; through?: HubPlace; costs?: boolean }
 
 export type TargetState = {
   computer: ComputerOption | null
@@ -223,7 +224,7 @@ export function accountOptions(facts: Facts, machine: string | null, saved: stri
     const names = { accountComputer: computer.name, ...(builder && { computer: builder.name, update: builder }), agent: one.agent, os: computer.os, accountUpdate: computer, seen: computer.lastSeenAt }
     const home = answer?.computers.find(c => c.id === computer.id)
     const stranded = !builder && !found?.block && !!home?.block && !computer.proxy
-    return [{ account: one, computer, blocked: cantBuild(one.agent) ?? (stranded ? explain('proxy_off', names) : found?.block ? explainBlock(found.block, names) : null), warning: found?.warning ?? null }]
+    return [{ account: one, computer, blocked: cantBuild(one.agent) ?? (stranded ? explain('proxy_off', names) : found?.block ? explainBlock(found.block, names) : null), warning: found?.warning ?? null, costs: costsMoney(one) }]
   })
   return usableFirst(toldApart(options).sort((a, b) => Number(b.account.machine === machine) - Number(a.account.machine === machine)))
 }
@@ -237,12 +238,14 @@ export function addressOptions({ computers, addresses = [], answer }: Facts, mac
     if (!shown || (answer && !found) || (!knowsAgent(agent) && id !== saved)) return []
     const blocked = cantBuild(agent) ?? (found?.block ? explain('address_blocked', { detail: found.block.text }) : null)
     const account: AgentAccount = { id, machine: home, agent, source, label, method: 'address', plan: null, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
-    return [{ account, computer: shown.computer, blocked, warning: found?.warning ?? null, address: { name: shown.name, pays: shown.cost, model } }]
+    return [{ account, computer: shown.computer, blocked, warning: found?.warning ?? null, address: { name: shown.name, pays: shown.cost, model }, costs: shown.paid }]
   }))
 }
 
-function priceOf({ account, through }: AccountOption, computer: Computer, { hubBecause: because }: Choice): string | null {
-  if (!through) return null
+const costsMoney = ({ agent, method, address }: AgentAccount): boolean => !!address || (method !== 'oauth_token' && method !== AGENTS[agent].planSignIn?.method)
+
+function priceOf({ account, through, address, costs }: AccountOption, computer: Computer, { hubBecause: because }: Choice): string | null {
+  if (!through) return costs ? costLine(address?.name ?? `${AGENTS[account.agent].label}, ${account.label}`) : null
   return because ? hubStandsIn({ because, agent: account.agent, computer: computer.name }, through) : through.cost && through.price
 }
 

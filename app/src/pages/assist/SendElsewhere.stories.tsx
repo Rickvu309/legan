@@ -144,7 +144,7 @@ export const SendStoppedElsewherePicked: Story = {
   play: async ({ canvasElement }) => {
     const { t, menu } = await open(canvasElement)
     await userEvent.click(within(menu).getByRole('menuitem', { name: /o…e@kestrel/ }))
-    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' } }]))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two', pickedAccount: true } }]))
     await waitFor(() => expect(t.queryByRole('button', { name: ACTION })).toBeNull())
     await waitFor(() => expect(canvasElement.querySelector('.ses-thread')!.ownerDocument.activeElement).toHaveRole('textbox'))
   },
@@ -172,7 +172,7 @@ export const SendWaitingElsewhereStopped: Story = {
     const { t, menu } = await open(canvasElement)
     await userEvent.click(within(menu).getByRole('menuitem', { name: /o…e@kestrel/ }))
     await waitFor(() => expect(t.getByRole('alert')).toHaveTextContent(STOPPED_FIRST))
-    await expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' }, ifWaiting: true }])
+    await expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two', pickedAccount: true }, ifWaiting: true }])
     await expect(t.getByRole('button', { name: ACTION })).toBeVisible()
   },
 }
@@ -214,7 +214,7 @@ export const SendHubJobElsewhere: Story = {
     const menu = await screen.findByRole('menu')
     await expect(within(menu).queryByRole('menuitem', { name: /the hub on Studio Mac/ })).toBeNull()
     await userEvent.click(within(menu).getByRole('menuitem', { name: /the hub on Rack/ }))
-    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: `claude/hub/${RACK.id}` } }]))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: `claude/hub/${RACK.id}`, pickedAccount: true } }]))
   },
 }
 
@@ -242,7 +242,7 @@ export const SendToAnotherPersonsHub: Story = {
     await expect(t.getByRole('button', { name: ACTION })).toBeVisible()
     await sendOn(canvasElement, /Mira’s hub/)
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Use Mira’s hub?' })).getByRole('button', { name: 'Use this hub' }))
-    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/hub/guest_1' } }]))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/hub/guest_1', pickedAccount: true } }]))
   },
 }
 
@@ -290,7 +290,7 @@ export const WaitsWhileAgentChecked: Story = {
     await expect(within(canvasElement).getByRole('button', { name: 'Stop responding' })).toBeVisible()
     await userEvent.click(await t.findByRole('button', { name: ACTION }))
     await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /o…e@kestrel/ }))
-    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' }, ifWaiting: true }]))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two', pickedAccount: true }, ifWaiting: true }]))
   },
 }
 
@@ -314,7 +314,7 @@ export const WaitsForAHubThatIsGone: Story = {
     const menu = within(await screen.findByRole('menu'))
     await expect(menu.queryByRole('menuitem', { name: /hub/ })).toBeNull()
     await userEvent.click(menu.getByRole('menuitem', { name: /o…e@kestrel/ }))
-    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' }, ifWaiting: true }]))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two', pickedAccount: true }, ifWaiting: true }]))
   },
 }
 
@@ -395,7 +395,7 @@ async function sendOn(canvasElement: HTMLElement, name: RegExp) {
 }
 
 const went = ({ message, agent, machineId, pick }: Input) => [message, agent, machineId, pick]
-const TO_SECOND = [ASK, 'claude', OFFICE.id, { source: SECOND, model: 'opus' }]
+const TO_SECOND = [ASK, 'claude', OFFICE.id, { source: SECOND, pickedAccount: true, model: 'opus' }]
 
 const had = () => Promise.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { code: 'start_arrived', status: 409 }))
 const arrived = (state: 'queued' | 'running' | 'done', later: AgentSession['runs'] = []) => update(s => ({
@@ -445,7 +445,7 @@ export const SendUnsentElsewhereWaits = unsent('Send to another account, a start
   await waitFor(() => expect(starts).toHaveLength(2))
   await t.findByText('Legan couldn’t start')
   arrived('queued')
-  await waitFor(() => expect(sent).toEqual([{ id: 'run-send-unsent', pick: { source: SECOND }, ifWaiting: true }]))
+  await waitFor(() => expect(sent).toEqual([{ id: 'run-send-unsent', pick: { source: SECOND, pickedAccount: true }, ifWaiting: true }]))
   await expect(starts).toHaveLength(2)
 })
 
@@ -600,7 +600,7 @@ export const SendOutsideWorkGuest: Story = {
     const dialog = await screen.findByRole('dialog', { name: 'Use Mira’s hub?' })
     await expect(sent).toEqual([])
     await userEvent.click(within(dialog).getByRole('button', { name: 'Use this hub' }))
-    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/hub/guest_1' } }]))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/hub/guest_1', pickedAccount: true } }]))
   },
 }
 
@@ -620,7 +620,7 @@ export const SendOutsideWorkAfterLimit: Story = {
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
     await userEvent.click(await thread.findByRole('button', { name: outsideLabel() }))
-    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' } }]))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two', pickedAccount: true } }]))
   },
 }
 
@@ -640,7 +640,7 @@ export const SendOutsideWorkPicked: Story = {
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
     await userEvent.click(await thread.findByRole('button', { name: outsideLabel() }))
-    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' } }]))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two', pickedAccount: true } }]))
   },
 }
 
