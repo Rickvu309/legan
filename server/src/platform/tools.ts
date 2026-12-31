@@ -19,14 +19,15 @@ export const tool = <S extends z.ZodType>(name: string, about: string, { reads, 
 
 const call = z.object({ id: z.unknown().optional().transform(id => id ?? null), method: z.string(), params: z.record(z.string(), z.unknown()).catch({}) })
 
-type Shape = { properties?: Record<string, Shape>; items?: Shape }
+type Shape = { type?: string; properties?: Record<string, Shape>; required?: string[]; items?: Shape }
 
-function fieldsAt(input: z.ZodType, path: readonly PropertyKey[]): string[] {
-  const at = path.reduce<Shape | undefined>((shape, step) => (typeof step === 'number' ? shape?.items : shape?.properties?.[String(step)]), z.toJSONSchema(input, { io: 'input' }) as Shape)
-  return Object.keys(at?.properties ?? {})
-}
+const shapeAt = (input: z.ZodType, path: readonly PropertyKey[]): Shape | undefined =>
+  path.reduce<Shape | undefined>((shape, step) => (typeof step === 'number' ? shape?.items : shape?.properties?.[String(step)]), z.toJSONSchema(input, { io: 'input' }) as Shape)
+
+const fieldsAt = (input: z.ZodType, path: readonly PropertyKey[]): string[] => Object.keys(shapeAt(input, path)?.properties ?? {})
 
 const named = (keys: readonly PropertyKey[]) => keys.slice(0, 5).map(key => `“${cut(String(key), 40)}”`)
+const inWords = (names: readonly string[]): string => names.join(', ').replace(/, (?=[^,]*$)/, ' and ')
 
 function wrongIn(issue: z.core.$ZodIssue, input: z.ZodType): string {
   if (issue.code !== 'unrecognized_keys') return issue.message
@@ -41,10 +42,45 @@ const isMissing = ({ code, path }: z.core.$ZodIssue, given: unknown): boolean =>
 
 const place = (path: readonly PropertyKey[]) => path.join('.') || 'input'
 
+const PLACEHOLDERS: Partial<Record<string, string>> = { array: '["…"]', object: '{…}', boolean: 'true', number: '1', integer: '1' }
+const isEmpty = (value: unknown): boolean => value === '' || value === null || value === '[]' || (Array.isArray(value) && !value.length)
+
+type Misplaced = { list: string; keys: string[]; text: string }
+
+function belongInList(input: z.ZodType, path: readonly PropertyKey[], missing: readonly string[], extra: readonly string[], given: unknown): Misplaced | null {
+  const shape = shapeAt(input, path)
+  const sent = path.reduce(inside, given)
+  for (const list of missing) {
+    const { properties = {}, required = [] } = shape?.properties?.[list]?.items ?? {}
+    const keys = extra.filter(key => Object.hasOwn(properties, key))
+    const moved = keys.filter(key => required.includes(key) || !isEmpty(inside(sent, key)))
+    if (!moved.length) continue
+    const form = Object.keys(properties).filter(key => required.includes(key) || moved.includes(key)).map(key => `${JSON.stringify(key)}:${PLACEHOLDERS[properties[key]?.type ?? ''] ?? '"…"'}`)
+    return { list, keys, text: `“${list}” is a list, and ${inWords(moved.map(key => `“${key}”`))} ${moved.length === 1 ? 'belongs' : 'belong'} inside it. Send it in this form: {${JSON.stringify(list)}:[{${form.join(',')}}]}` }
+  }
+  return null
+}
+
 function wrongFields(issues: readonly z.core.$ZodIssue[], input: z.ZodType, given: unknown): string {
   const missing = Map.groupBy(issues.filter(issue => isMissing(issue, given)), ({ path }) => place(path.slice(0, -1)))
-  const add = [...missing].map(([at, fields]) => `${at}: Add ${named(fields.map(({ path }) => path.at(-1)!)).join(', ').replace(/, (?=[^,]*$)/, ' and ')}.`)
-  return [...add, ...issues.filter(issue => !isMissing(issue, given)).map(issue => `${place(issue.path)}: ${wrongIn(issue, input)}`)].slice(0, 5).join('\n')
+  const misplaced = new Map<string, Misplaced>()
+  for (const issue of issues) {
+    if (issue.code !== 'unrecognized_keys') continue
+    const at = place(issue.path)
+    const found = belongInList(input, issue.path, (missing.get(at) ?? []).map(({ path }) => String(path.at(-1))), issue.keys, given)
+    if (found) misplaced.set(at, found)
+  }
+  const add = [...missing].flatMap(([at, fields]) => {
+    const names = fields.map(({ path }) => path.at(-1)!).filter(name => name !== misplaced.get(at)?.list)
+    return names.length ? [`${at}: Add ${inWords(named(names))}.`] : []
+  })
+  const wrong = issues.filter(issue => !isMissing(issue, given)).flatMap(issue => {
+    const at = place(issue.path)
+    if (issue.code !== 'unrecognized_keys') return [`${at}: ${wrongIn(issue, input)}`]
+    const keys = issue.keys.filter(key => !misplaced.get(at)?.keys.includes(key))
+    return keys.length ? [`${at}: ${wrongIn({ ...issue, keys }, input)}`] : []
+  })
+  return [...[...misplaced].map(([at, { text }]) => `${at}: ${text}`), ...add, ...wrong].slice(0, 5).join('\n')
 }
 
 function readable(error: unknown, input: z.ZodType, given: unknown): string {

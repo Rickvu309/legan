@@ -7,6 +7,7 @@ import { dirname } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createApi } from '../api.mjs'
+import { placesFor } from '../tools-door.mjs'
 import { doorTo } from './door-to.mjs'
 import { eventually } from './harness.mjs'
 
@@ -109,6 +110,18 @@ test('nothing in a request changes where it goes', async t => {
   assert.equal(server.heard.length, 0)
   assert.equal(await send('/tools'), 200)
   assert.deepEqual(server.heard.map(one => one.url), ['/api/runs/tools'])
+})
+
+test('a call that ends in the moment it gets its place takes nobody else out of the line', async () => {
+  const places = placesFor(1)
+  const [first, second, third] = Array.from({ length: 3 }, () => new AbortController())
+  await places.take(first.signal)
+  const got = [second, third].map(({ signal }, at) => places.take(signal).then(() => at))
+  places.give()
+  second.abort()
+  assert.equal(await got[0], 0)
+  places.give()
+  assert.equal(await Promise.race([got[1], sleep(1000, 'still waits')]), 1)
 })
 
 test('32 calls at once go to Legan, the next 32 wait in line, and only what comes above them is refused', async t => {

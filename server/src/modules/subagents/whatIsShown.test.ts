@@ -207,7 +207,7 @@ test('nothing is given when the work ended while the text was read', async () =>
   await s.chat('ses-aaaaaaaa', [['Zebra', 'First.']])
   const spec = await s.begin('ses-cccccccc', 'Read it')
   const holding = { runId: spec.id as never, workspace: s.me, person: s.me, session: spec.sessionId, outside: false, web: true, starts: false }
-  const tools = toolsOf({ ...s.runs.search, saw: async () => false }, s.platform.db, async () => null, () => holding, async () => 'none')
+  const tools = toolsOf({ ...s.runs.search, saw: async () => false }, s.platform.db, async () => null, () => holding, async () => 'none', async () => null)
   for (const [name, input] of [['find_chats', { words: 'zebra' }], ['read_chat', { chat: 'chat-aaaaaaaa' }], ['read_chat', { chat: 'chat-neverwas' }]] as const) {
     const { use } = tools.find(one => one.listed.name === name)!
     await assert.rejects(async () => use(input as never), { status: 401 }, name)

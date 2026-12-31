@@ -39,12 +39,26 @@ export const Named: Story = {
   play: async ({ canvasElement }) => { await expect(await choice(canvasElement, 'Only chats I name')).toBeVisible() },
 }
 
+export const AskFirst: Story = {
+  ...page(SETTINGS, set(undefined)),
+  name: 'Ask me first says what needs a question and what doesn’t',
+  play: async ({ canvasElement }) => {
+    await choose(canvasElement, 'Any of my chats', 'Ask me first')
+    await expect(getState().computer.otherChats).toBe('ask')
+    await expect(within(canvasElement).getByText(/^Legan asks you before an agent reads another chat/)).toBeVisible()
+  },
+}
+
+export const AskFirstStill: Story = { ...page(SETTINGS, set('ask')), name: 'Ask me first, still' }
+
+export const AskFirstDark: Story = { ...page(SETTINGS, set('ask')), name: 'Ask me first, dark', globals: { theme: 'dark' } }
+
 export const OfALaterLegan: Story = {
-  ...page(SETTINGS, set('ask')),
+  ...page(SETTINGS, set('later')),
   name: 'A value that this Legan does not know shows as only named chats, and stays',
   play: async ({ canvasElement }) => {
     await expect(await choice(canvasElement, 'Only chats I name')).toBeVisible()
-    await expect(getState().computer.otherChats).toBe('ask')
+    await expect(getState().computer.otherChats).toBe('later')
   },
 }
 

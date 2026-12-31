@@ -7,6 +7,7 @@ import { turnsIn } from '../runs/testing/turns.ts'
 import { callIn } from './calls.ts'
 import { askRun, asker, asksOf, office, oldChat } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
+import { agreeing, SAYS } from './testing/consent.ts'
 import { beside, settle, type Other } from './testing/sideBySide.ts'
 import { calm, PRICES, TASK, TO, turnsOf, workplace } from './testing/work.ts'
 
@@ -242,4 +243,57 @@ test('without an id everything goes as before', async () => {
   await calm(s)
   await ends.failed(s)
   assert.match(await call(s, main, 'message_chat', WORK, null), /has the work/)
+})
+
+const kept = async (s: Bench) => JSON.stringify((await s.platform.db.query('select calls from subagents_runs')).rows)
+const both = ['ask', 'work'] as const
+const asks = (kind: 'ask' | 'work') => ({ messages: [{ chat: PRICES, message: SAYS[kind], kind }] })
+
+for (const kind of both) test(`${kind} that needs a yes: the same id asks the person once, and after the yes it gives the first answer again and sends nothing more`, async () => {
+  const t = await agreeing()
+  const first = await call(t.s, t.main, 'message_chat', asks(kind))
+  assert.match(first, /^The person has to agree first/)
+  assert.equal(await call(t.s, t.main, 'message_chat', asks(kind)), first)
+  assert.deepEqual([await t.states(), (await t.open()).length], [[`${kind} open`], 1])
+  const answers = await kept(t.s)
+  assert.match(answers, /agree first/)
+  assert.ok(!answers.includes(SAYS[kind]) && !answers.includes('How much is it'))
+  assert.deepEqual(await t.press('yes'), { state: 'sent' })
+  const sentOnce = async () => (kind === 'ask' ? t.copies() : (await t.there()).filter(message => message === SAYS.work).length)
+  assert.equal(await sentOnce(), 1)
+  assert.equal(await call(t.s, t.main, 'message_chat', asks(kind)), first)
+  if (kind === 'work') await ends.failed(t.s)
+  assert.equal(await call(t.s, t.main, 'message_chat', asks(kind)), first)
+  assert.deepEqual([await sentOnce(), await t.states()], [1, [`${kind} sent`]])
+})
+
+test('a message that needs a yes, with the same id at one moment on two servers, opens one request with one answer', async ({ after }) => {
+  const t = await agreeing()
+  const other = await beside(t.s)
+  after(() => other.platform.close())
+  const [one, two] = await Promise.all([call(t.s, t.main, 'message_chat', asks('work')), call(other, t.main, 'message_chat', asks('work'))])
+  assert.match(one, /^The person has to agree first/)
+  assert.equal(two, one)
+  assert.deepEqual(await t.states(), ['work open'])
+})
+
+test('a request taken back: the same id says so again, and leaves a request that was opened later', async () => {
+  const t = await agreeing()
+  await call(t.s, t.main, 'message_chat', asks('work'))
+  const back = await call(t.s, t.main, 'stop_subagent', { chat: PRICES }, NEW)
+  assert.match(back, /is taken back/)
+  assert.match(await call(t.s, t.main, 'message_chat', asks('work'), 'c3'.repeat(16)), /has to agree first/)
+  assert.equal(await call(t.s, t.main, 'stop_subagent', { chat: PRICES }, NEW), back)
+  assert.deepEqual(await t.states(), ['work gone', 'work open'])
+})
+
+test('what needs no yes any more is sent under its own id, and that id then sends nothing twice', async () => {
+  const t = await agreeing()
+  await call(t.s, t.main, 'message_chat', asks('work'))
+  await t.press('yes')
+  const more = { messages: [{ chat: PRICES, message: 'And the next one', kind: 'work' }] }
+  const first = await call(t.s, t.main, 'message_chat', more)
+  assert.match(first, /has the work|waits|line/)
+  assert.equal(await call(t.s, t.main, 'message_chat', more), first)
+  assert.deepEqual(await t.states(), ['work sent'])
 })
