@@ -20,7 +20,7 @@ import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
 import { useReplaced } from './useReplaced.ts'
 import { useSplitPaste } from './useSplitPaste.ts'
-import { asked, finishForm, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
+import { createdLine, finishForm, inTeam, issueOf, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { Doc, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
 import { followed } from '../../lib/rights/rights.ts'
@@ -134,22 +134,17 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     const ready = d.tool ? office.uploads.ready : localFiles ? [] : uploads.ready
     const attached = localFiles && !d.tool ? files : ready.map(f => f.name)
     const id = nextIssueId(d.team)
-    const f = dueFields(d.due)
     const meId = me()
-    insert('issues', {
-      id, team: d.team, title: d.title.trim(), description: asked(d), status: d.status, priority: d.priority,
-      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, ...followed(), links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
-      ...(ready.length > 0 && { files: ready }),
-    } satisfies NewIssueInput, true)
+    insert('issues', issueOf(d, { id, creator: meId, files: ready }), true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
       const subId = nextIssueId(d.team)
       insert('issues', {
         id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
         assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, ...followed(), ...(d.importedPrivate && { importedPrivate: true }),
       } satisfies NewIssueInput, true)
-      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), issue: subId, kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
+      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), ...createdLine(subId, meId), ...stamp() } satisfies NewActivityItem] } }))
     }
-    const feed: NewActivityItem[] = [{ id: uid('act'), issue: id, kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
+    const feed: NewActivityItem[] = [{ id: uid('act'), ...createdLine(id, meId), ...stamp() }]
     attached.forEach(n => feed.push({ id: uid('act'), issue: id, kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     if (work) {
@@ -333,7 +328,7 @@ function IssueMenus({ f }: { f: Form }) {
       {pop?.kind === 'team' && (
         <Menu anchor={pop.el} onClose={shut} width={200}
           items={teamList.map(t => ({ id: t.id, label: <span className="ni-team"><span className="ni-team-name">{t.name}</span> <span className="ni-team-key">{t.key}</span></span>, searchText: t.name, icon: t.icon || 'isCTeam', radio: true, checked: t.id === d.team,
-            onSelect: () => setD(o => ({ ...o, team: t.id, project: projects.find(p => p.id === o.project)?.team === t.id ? o.project : null })) }))} />
+            onSelect: () => setD(o => inTeam(o, t.id, projects)) }))} />
       )}
       {pop?.kind === 'status' && <StatusMenu anchor={pop.el} onClose={shut} value={d.status} onPick={v => set('status', v)} />}
       {pop?.kind === 'priority' && <PriorityMenu anchor={pop.el} onClose={shut} value={d.priority} onPick={v => set('priority', v)} />}

@@ -1,4 +1,6 @@
-import type { IssueFile, IssueTemplate } from '../../../../shared/index.ts'
+import type { IssueFile, IssueTemplate, NewActivityItem, NewIssueInput, Project } from '../../../../shared/index.ts'
+import { dueFields } from '../../lib/issueFields.ts'
+import { followed } from '../../lib/rights/rights.ts'
 import { update, type AppState } from '../../lib/store.ts'
 import { hasInputs, isWords, pastedInto, readTool, stopped, toolOf, valueOf, type ToolDraft } from './office.ts'
 
@@ -67,6 +69,17 @@ export function asked({ tool, description, outside }: Draft): string {
   const text = description.trim()
   return !outside && tool && input && valueOf(tool, input).includes(text) ? '' : text
 }
+
+export const inTeam = (form: Draft, team: string, projects: readonly Pick<Project, 'id' | 'team'>[]): Draft =>
+  ({ ...form, team, project: projects.find(p => p.id === form.project)?.team === team ? form.project : null })
+
+export const issueOf = (form: Draft, { id, creator, files }: { id: string; creator: string; files: IssueFile[] }): NewIssueInput => ({
+  id, team: form.team, title: form.title.trim(), description: asked(form), status: form.status, priority: form.priority,
+  assignee: form.assignee, creator, labels: form.labels, project: form.project, ...dueFields(form.due), parent: form.parent, ...followed(), links: form.links,
+  ...(form.outside && { outside: true }), ...(form.importedPrivate && { importedPrivate: true }), ...(files.length > 0 && { files }),
+})
+
+export const createdLine = (issue: string, who: string): Pick<NewActivityItem, 'issue' | 'kind' | 'who' | 'text'> => ({ issue, kind: 'event', who, text: 'created the issue' })
 
 export function finishForm(slot: string, uploads: { clear: (sent: readonly IssueFile[]) => void }, ready: readonly IssueFile[]): void {
   update(s => ({ issueDrafts: keptForm(s.issueDrafts, slot, null).drafts }))
