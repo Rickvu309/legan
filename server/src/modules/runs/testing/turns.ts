@@ -52,6 +52,7 @@ export async function markStopped(db: Db, run: RunId, state: 'stopped' | 'done')
 const CHANGES = {
   'asked by Legan': "agreed = 'asked'",
   'far away': "project_id = 'far'",
+  'from outside with the web': "mode = 'outside', web = true",
   'outside': "mode = 'outside', web = false",
   'withdrawn': "state = 'stopped', reason = 'withdrawn', ended_at = created_at",
 }
