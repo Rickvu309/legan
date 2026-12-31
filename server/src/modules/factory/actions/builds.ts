@@ -70,7 +70,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       }
       const { answer: attempt, isNew } = await together(by, key, () => begin().catch((error: unknown) => {
         if (error instanceof HttpError && error.code === CHANGED) return begin()
-        throw error
+        throw new HttpError(409, 'refused', 'No.')
       }))
       return { attempt, isNew }
     },
