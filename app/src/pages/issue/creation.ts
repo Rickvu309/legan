@@ -1,7 +1,7 @@
 import { slugText } from '../../lib/address.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import type { AppState } from '../../lib/store.ts'
-import type { SavedIssueView, SavedView } from '../../../../shared/index.ts'
+import type { Issue, SavedIssueView, SavedView } from '../../../../shared/index.ts'
 
 type Where = { path: string; query: Record<string, string> }
 
@@ -29,6 +29,8 @@ export function issueDefaults<O extends Options>(state: AppState, { path, query 
     team: teams.find(t => t.id === preferred)?.id || teams.find(t => t.joined)?.id || teams[0]?.id,
   }
 }
+
+export const subIssueDefaults = ({ id, team, project }: Pick<Issue, 'id' | 'team' | 'project'>) => ({ parent: id, team, project })
 
 const freshId = (name: string, taken: readonly { id: string }[], word: string): string => {
   const base = slugText(name).slice(0, 100).replace(/-$/, '') || word
