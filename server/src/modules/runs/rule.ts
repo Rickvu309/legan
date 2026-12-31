@@ -2,7 +2,7 @@ import type { AgentAbility, AgentId, ByOrder, ComputerReason, HubBecause, Source
 import { can, isAgent } from '../../platform/agents/agentList.ts'
 import { isHubKey } from '../machines/index.ts'
 import type { Gap } from '../../platform/holders/holders.ts'
-import { follow, holds, mayWorkAt, type OrderFacts } from './accountOrder.ts'
+import { follow, holds, mayWorkAt, type Mark, type OrderFacts } from './accountOrder.ts'
 
 export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; code?: string; hubBecause?: HubBecause; account?: string; brought?: true; usual?: true }
 
@@ -19,6 +19,7 @@ export type RuleAsk = {
   machine?: string | null
   byHand?: boolean
   free?: boolean
+  mark?: Mark
 }
 
 export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared' | 'rests' | 'not_in_order'; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; gap?: Gap; until?: string }
@@ -117,7 +118,7 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const found = bound.source === null ? sourceFor(bound, facts) : null
   if (found?.choose) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'choose', computer: null } }
   const byChoice = found?.source === null && offered(facts.places.filter(place => place.agent === bound.agent && place.on && (bound.only === null || place.machine === bound.only)))
-  if (byChoice) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'only_by_choice', computer: byChoice.machineName, name: byChoice.label, costs: byChoice.custom?.kind === 'key', ...(byChoice.hub && byChoice.guest && { hub: byChoice.hub, guest: true }) } }
+  if (byChoice) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'only_by_choice', computer: byChoice.machineName, name: byChoice.label, costs: byChoice.costs === true, ...(byChoice.hub && byChoice.guest && { hub: byChoice.hub, guest: true }) } }
   const known = found ? found.source : facts.places.find(place => holds(place, bound.source ?? ''))?.source ?? bound.source
   const held = bound.account === undefined ? facts.places.filter(place => place.source === known) : (facts.named ?? []).filter(place => place.source === known && place.account === bound.account)
   if (bound.lent && known !== null) return lentPlace(bound, facts, known, held)
@@ -142,16 +143,20 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   return { source: known, label, machine: chosen.machine, lender: null, because, waits: null, ...why }
 }
 
-const withinOrder = (placed: Placed, { agent, source, only }: Bound, facts: RuleFacts): Placed =>
-  source !== null || only !== null || mayWorkAt(agent, { source: placed.source, usual: true }, facts) ? placed
-    : { source: null, label: null, machine: null, lender: null, because: null, waits: { state: 'not_in_order', computer: null } }
+function withinOrder(placed: Placed, { agent, source, account, only, brought, usual }: Bound, facts: RuleFacts): Placed {
+  const mark: Mark = source === null ? { usual: true } : { brought, usual }
+  if (mayWorkAt(agent, { source: placed.source, account, ...mark }, facts)) return placed
+  const stays = source === null ? { source, label: null } : { source: placed.source, label: placed.label }
+  const computer = source === null ? facts.computers.find(({ id }) => id === only)?.name ?? null : null
+  return { ...stays, machine: only, lender: null, because: null, waits: { state: 'not_in_order', computer, ...(stays.label !== null && { name: stays.label }) } }
+}
 
 export const placeInOrder = (kind: WorkKind, bound: Bound, facts: RuleFacts): Placed => {
   const placed = resting(placeFor(bound, facts), bound)
   return OWN_ACCOUNT_ONLY.has(kind) ? placed : withinOrder(placed, bound, facts)
 }
 
-export const usually = ({ source, only }: Bound, placed: Placed): { usual?: true } => (source === null && only === null && placed.source !== null ? { usual: true } : {})
+export const usually = ({ source }: Bound, placed: Placed): { usual?: true } => (source === null && placed.source !== null ? { usual: true } : {})
 
 const resting = (placed: Placed, { byOrder, only }: Bound): Placed =>
   byOrder?.until === undefined ? placed : { ...placed, machine: only, lender: null, because: null, waits: { state: 'rests', computer: null, until: byOrder.until } }
@@ -181,13 +186,13 @@ function inOrder(kind: WorkKind, before: Bound, model: string | null, facts: Rul
   }
 }
 
-function fromTheStart({ agent, only, repository }: Bound, set: SourceSetting, facts: RuleFacts): { bound: Bound; model: string | null } {
+function fromTheStart({ agent, only, repository, code }: Bound, set: SourceSetting, facts: RuleFacts): { bound: Bound; model: string | null } {
   const { source, machine } = only === null && set.agent === agent ? set : { source: null, machine: null }
   const prefer = source === null ? null : machine ?? null
   const custom = facts.places.find(place => source !== null && holds(place, source))?.custom
   const model = custom?.model ?? set.model
   const where = { source, prefer, ...(prefer !== null && { set: true as const }) }
-  return { bound: { agent, only, repository, lent: false, free: true, ...where, byOrder: { skipped: [], was: { ...where, model, again: true } } }, model }
+  return { bound: { agent, only, repository, lent: false, free: true, ...(code !== undefined && { code }), ...where, byOrder: { skipped: [], was: { ...where, model, again: true } } }, model }
 }
 
 export function accountNow(kind: WorkKind, before: Bound, model: string | null, facts: RuleFacts, { moves, anew }: { moves: boolean; anew: (agent: AgentId) => SourceSetting }): { bound: Bound; model: string | null; again?: true } | null {
@@ -239,7 +244,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     const chosen = facts.places.find(p => source !== null && p.source === source)
     const lent = !there && source !== null && !chosen?.custom && !isHubKey(source) && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
     if (!there && !lent) return { refused: 'machine_unknown', waits: null }
-    bound = { agent, source, only: pick.machine ?? null, ...nearest(ask, source), repository, lent, ...(account !== undefined && { account }), ...(brought && { brought }), ...(usual && { usual }) }
+    bound = { agent, source, only: pick.machine ?? null, ...nearest(ask, source), repository, lent, ...(account !== undefined && { account }), ...(brought && { brought }), ...(usual && { usual }), ...ask.mark }
     model = chosen?.custom && !pick.source ? chosen.custom.model : pick.model ?? chosen?.custom?.model ?? null
     reason = ask.byHand ? 'sent_by_hand' : 'picked'
     moves &&= !pick.source && !pick.machine && (earlier?.agent !== agent || !!ask.free)
@@ -257,12 +262,12 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
   if (earlier?.code) bound = { ...bound, code: earlier.code }
   if (!isAgent(bound.agent)) return { refused: 'agent_unknown', waits: null }
   if (kind === 'build' && !can(bound.agent, 'builds')) return { refused: 'agent_not_for_builds', waits: null, agent: bound.agent }
-  const barred = !!ask.machine && !OWN_ACCOUNT_ONLY.has(kind) && !mayWorkAt(bound.agent, bound, facts)
+  const stays = !!ask.mark || (!!ask.machine && !OWN_ACCOUNT_ONLY.has(kind))
   const anew = (agent: AgentId): SourceSetting => {
     const set = facts.anew?.(agent) ?? (setting.agent === agent ? setting : { agent, source: null, model: null })
     return pick?.model ? { ...set, model: pick.model } : set
   }
-  const now = barred ? null : accountNow(kind, bound, model, facts, { moves, anew })
+  const now = stays ? null : accountNow(kind, bound, model, facts, { moves, anew })
   if (now) ({ bound, model } = now)
   if (now?.again && !pick) reason = anew(bound.agent).source === null ? 'default_agent' : 'your_setting'
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
@@ -270,8 +275,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
   if (kind === 'build' && bound.lent && !can(bound.agent, 'lending')) return { refused: 'account_not_lent', waits: null, agent: bound.agent }
   if (needs && !can(bound.agent, needs)) return { refused: 'needs_claude', waits: null }
-  const at = placeInOrder(kind, bound, facts)
-  const placed: Placed = barred ? { ...at, machine: bound.only, lender: null, because: null, waits: { state: 'not_in_order', computer: null, ...(at.label !== null && { name: at.label }) } } : at
+  const placed = placeInOrder(kind, bound, facts)
   if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || placed.waits?.state === 'only_by_choice' || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }
   if (placed.waits && NEVER_WAITS.has(kind) && !(reason === 'continues' && ask.machine)) return { refused: 'cannot_start', waits: placed.waits, source: placed.source }
   return { ...placed, agent: bound.agent, model, reason, bound: { ...bound, source: placed.source, ...usually(bound, placed), ...(placed.hubBecause && { hubBecause: placed.hubBecause }) } }

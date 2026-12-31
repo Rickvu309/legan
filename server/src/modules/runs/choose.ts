@@ -16,7 +16,7 @@ export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
 export type Known = SourceFacts & Awaited<ReturnType<MachinesHandle['hubs']['others']>>['state'] & OrderFacts & { orderOf?: string; settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; holds: Holds; gaps: ReadonlyMap<string, Gap>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string>; held: (machine: string | null, work: WorkSpec | null) => TooOld | null }
 
-export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean; free?: boolean }
+export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean; free?: boolean; mark?: Mark }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
@@ -226,7 +226,7 @@ export function answerFor(asked: Asked, given: Known): SourceAnswer {
   if ('refused' in decision) return { chosen: null, waiting: null, refused: refusal(asked, decision, known) }
   const { agent, source, label, model, machine, reason, because, lender, bound, hubBecause } = decision
   return {
-    chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine), ...(hubBecause && { hubBecause }), ...(bound?.account !== undefined && { hubAccount: bound.account }), ...orderIn(bound) },
+    chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine), ...(hubBecause && { hubBecause }), ...(bound?.account !== undefined && { hubAccount: bound.account }), ...(bound?.brought && { brought: true as const }), ...orderIn(bound) },
     waiting: bound && says(asked.kind, bound, decision, known, { outside: asked.outside, unsent: true }),
     refused: null,
   }

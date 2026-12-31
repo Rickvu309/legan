@@ -47,7 +47,7 @@ export type Mark = { brought?: true | undefined; usual?: true | undefined }
 
 export function mayWorkAt(agent: AgentId, { source, account, brought, usual }: Start & Mark, facts: Accounts & OrderFacts): boolean {
   if (brought) return mayStay(agent, { source, account }, facts)
-  const isFree = () => !facts.places.some(place => place.agent === agent && source !== null && holds(place, source) && costs(place))
+  const isFree = () => !(account === undefined ? facts.places : facts.named ?? []).some(place => place.agent === agent && source !== null && sameAccount(place, source, account) && costs(place))
   return !usual || source === null || !facts.order?.[agent]?.length || isFree() || mayStay(agent, { source, account }, facts)
 }
 

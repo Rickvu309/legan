@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OrderEntry, WorkSpec } from '../../../../shared/index.ts'
-import type { MachineId } from '../../platform/index.ts'
+import type { MachineId, RunId } from '../../platform/index.ts'
 import { DEEPSEEK, HOME, orderBench, PAID, WORK, type OrderBench } from './testing/order.ts'
 import { isHeld } from '../machines/testing/locks.ts'
 import { REPO } from './testing/router.ts'
@@ -229,7 +229,7 @@ test('an order that changes while a job is being claimed counts at the claim', a
   const tx = db.tx.bind(db)
   let changed = 0
   db.tx = work => tx(client => work({ ...client, query: async (text, values) => {
-    if (!changed && /given, quote from runs_runs where id = any/.test(text)) {
+    if (!changed && /given, kinds, quote from runs_runs where id = any/.test(text)) {
       changed++
       db.tx = tx
       assert.equal(await LOST['taken out of the order'](s), 'applied')
@@ -419,14 +419,21 @@ test('a message of the person’s own conversation ends at a hub with older code
   assert.deepEqual([rows[0]?.state, ended], ['failed', 1])
 })
 
-test('a computer that was picked by hand is used with its hub, also when the order has no valid yes', async () => {
+test('a picked computer is no picked account: its default that costs money waits for the yes, and the person can pick the account', async () => {
   const { s, key } = await onlyHub()
-  const first = await s.start({ sessionId: 'talk' })
+  const pick = { agent: 'claude', machine: s.laptop.machineId } as const
+  const before = await s.start({ sessionId: 'talk', pick })
   const [job] = await s.beat(s.laptop)
-  await s.finish(s.laptop, first.id, job!.leaseToken)
+  assert.deepEqual([job?.id, (await s.run(before.id)).choice?.source], [before.id, s.HUB])
+  await s.finish(s.laptop, before.id, job!.leaseToken)
   await s.orderIs(key)
   await editKey(s)
-  const { id } = await s.start({ sessionId: 'talk', pick: { agent: 'claude', machine: s.laptop.machineId } })
-  assert.deepEqual((await s.beat(s.laptop)).map(one => one.id), [id])
-  assert.equal((await s.run(id)).choice?.source, s.HUB)
+  const waits = 'The account for Claude Code on “Laptop” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or send this to an account that you choose.'
+  const again = await s.start({ sessionId: 'talk', pick })
+  const other = await s.start({ sessionId: 'other', pick })
+  assert.deepEqual(await s.beat(s.laptop), [])
+  await s.settled()
+  for (const { id } of [again, other]) assert.partialDeepStrictEqual(await s.run(id), { state: 'queued', queuedReason: waits, choice: { source: null } })
+  await s.runs.rerun(s.person.accountId, other.id as RunId, { startedBy: s.person.accountId, pick: { source: s.HUB } })
+  assert.deepEqual((await s.beat(s.laptop)).map(one => one.id), [other.id])
 })
