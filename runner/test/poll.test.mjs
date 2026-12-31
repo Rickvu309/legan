@@ -154,3 +154,29 @@ test('a job tells Legan at once that it goes on when the computer has slept', as
   jump = 90_000
   await eventually(() => beats() > before, 'the sign of life after the wake', 10_000)
 })
+
+const reportsOf = backend => backend.log.filter(({ route }) => route === 'POST /api/runner/runs/:/events').map(({ line }) => line)
+
+for (const [name, beatMs] of [['in one piece', 0], ['after signs of life', 100]]) test(`the first report of a run goes over the connection that brought the run, when the poll is answered ${name}`, async t => {
+  const { backend, start } = await setup(t, { backend: { beatMs, holdMs: 600000, joins: false } })
+  start({ heartbeatMs: 60000 })
+  await eventually(() => backend.pollTimes.length > 0, 'a poll')
+  await sleep(300)
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'line-1' })
+  await eventually(() => reportsOf(backend).length > 0, 'the first report')
+  assert.equal(reportsOf(backend)[0], run.broughtOver)
+  await backend.settled(run.id)
+})
+
+test('a run whose connection ends right behind the poll starts within a second', async t => {
+  const { backend, start } = await setup(t, { backend: { holdMs: 600000, joins: false } })
+  backend.pollModes.push(...Array(20).fill('closes'))
+  start({ retryMs: [250, 500, 1000] })
+  await eventually(() => backend.pollTimes.length > 0, 'a poll')
+  await sleep(300)
+  const began = Date.now()
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'line-2' })
+  await eventually(() => run.posts > 0, 'the first report')
+  assert.ok(Date.now() - began < 1000, `the first report came after ${Date.now() - began} ms`)
+  await backend.settled(run.id)
+})
