@@ -1,5 +1,5 @@
 const SPACE = /[ \t]*/y
-const BREAKS = /(?:[ \t\n]|\r\n|#[^\n]*)*/y
+const BREAKS = /[ \t\r\n]*(?:#[^\n]*\n[ \t\r\n]*)*/y
 const LINE_END = /[ \t]*(?:#[^\n]*)?(?:\r?\n|$)/y
 const BARE = /[A-Za-z0-9_-]+/y
 const QUOTED = /"((?:[^"\\\p{Cc}]|\t|\\\P{Cc})*)"/uy
