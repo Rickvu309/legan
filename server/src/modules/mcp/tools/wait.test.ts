@@ -173,12 +173,12 @@ test('an id outside the scope answers at once like one that does not exist, for 
 })
 
 test('a change outside the scope and progress inside a run end no wait', async t => {
-  const { chat, runs, place, save, poke, near, waiting } = await setup(t)
+  const { chat, runs, place, records, poke, near, waiting } = await setup(t)
   const [run, far] = [await chat('ses-one', { issueId: 'A-1' }), await chat('ses-two', { issueId: 'A-2' })]
   const { sent, isOver } = await waiting(run, near.use)
   await runs.stop(place, far)
   await poke()
-  await save('patch', 'agentSessions', 'ses-one', { title: 'Lanterns' })
+  await records.mutate<string>(place, 'browser', [{ mutationId: 'named', collection: 'agentSessions', id: 'ses-one', op: 'patch', data: { title: 'Lanterns' } }])
   await pause(1_500)
   assert.equal(isOver(), false)
   await runs.stop(place, run)
@@ -248,7 +248,7 @@ test('a cursor of another connection, of another tool or a made up one is refuse
   const run = await chat('ses-one', { issueId: 'A-1' })
   const { cursor } = await from(run)
   assert.ok(String(cursor).length < 100)
-  for (const [use, given] of [[near.use, cursor], [full.use, 'made-up'], [full.use, `${String(cursor)}A`]] as const) assert.match(textOf(await use('wait', { id: run, cursor: given })), /Ask again without a cursor/)
+  for (const [use, given] of [[near.use, cursor], [full.use, 'made-up'], [full.use, `${String(cursor)}AAAA`]] as const) assert.match(textOf(await use('wait', { id: run, cursor: given })), /Ask again without a cursor/)
   assert.equal(records.listenerCount(), 0)
 })
 
