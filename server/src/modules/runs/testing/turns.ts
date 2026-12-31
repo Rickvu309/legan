@@ -101,3 +101,7 @@ export async function waitsStill(q: Queryable, message: string): Promise<void> {
 export async function endRun(db: Db, run: RunId, end: { state: 'queued' | 'done' | 'waiting_input'; text?: string; question?: string; work?: object }): Promise<void> {
   await db.query('update runs_runs set state = $2, result_text = $3, question = $4, work = coalesce($5::jsonb, work), ended_at = created_at where id = $1', [run, end.state, end.text ?? null, end.question ?? null, end.work ? JSON.stringify(end.work) : null])
 }
+
+export async function probeRun(db: Db, run: RunId, state: string, moving: object | null): Promise<void> {
+  await db.query('update runs_runs set state = $2, moving = $3 where id = $1', [run, state, moving && JSON.stringify(moving)])
+}
