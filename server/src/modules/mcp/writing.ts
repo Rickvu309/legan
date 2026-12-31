@@ -44,7 +44,6 @@ export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'acto
             marking.add(tx)
             const outcome = { records: joined(records, touched ?? []), facts: {} }
             if (at === parts.length - 1) await run.done(tx, outcome)
-            else run.check(outcome)
             tx.afterCommit(() => {
               isMarked = true
               records = outcome.records
