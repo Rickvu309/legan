@@ -35,11 +35,13 @@ const ASKS = everyAsk()
 
 test('no computer, account or line of text covers another, at any width and any number of each', () => {
   for (const [at, ask] of ASKS) {
-    const { hub, computers, drop, label, height, small, tight, tiles, tileLabel, slab, caption } = tableLayout(ask)
+    const { hub, computers, drop, label, hubDrop, hubLabel, height, small, tight, tiles, tileLabel, slab, caption } = tableLayout(ask)
     const under = (i: number) => i >= ask.joined && ask.reasons ? 70 : 46
+    assert.ok(hubLabel >= 110, `${at}: ${hubLabel} px is too little for the name of the hub`)
     assert.ok(label >= 80, `${at}: ${label} px is too little for a name`)
     apart([
       picture('the hub', ask.hub, { ...hub, k: hub.k }),
+      words('the hub', hub, hubDrop, hubLabel, small ? 24 : 40),
       ...computers.flatMap((spot, i) => [picture(`computer ${i}`, SHAPES[i]!, spot), words(`computer ${i}`, spot, drop, label, under(i))]),
       ...tiles.map((spot, i): Box => small
         ? { name: `account ${i}`, left: spot.x - tileLabel / 2, right: spot.x + tileLabel / 2, top: spot.y - 66, bottom: spot.y + 16 }
