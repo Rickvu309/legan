@@ -1022,7 +1022,7 @@ export function createRunner({
       }
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
-    const said = promptOf(promptWith(again ? goesOn.prompt : run.prompt + copyNote(run.seen) + (reach.skillsNote ?? ''), found, run.tools?.search))
+    const said = promptOf(promptWith(again ? goesOn.prompt : reach.request ?? run.prompt + copyNote(run.seen), found, run.tools?.search))
     const hand = () => { if (!differs && !cut && run.state === 'running') child.stdin.end(said) }
     if (account.doubts()) void account.certain().then(hand)
     else child.stdin.end(said)

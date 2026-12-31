@@ -86,11 +86,10 @@ async function codexHolds(command, { home, work, prompt, temp, model, signal, an
     if (error instanceof LookTookTooLong) throw unsafe('A folder with personal Codex skills on the computer with the account didn’t answer in time, so nothing was run there. It may be on a network drive. The runner’s log on that computer names it. Build again when it answers, or use a Claude Code account.', { cause: error })
     throw unsafe('The folders with personal Codex skills on the computer with the account can’t be read in full, so nothing was run there. The runner’s log on that computer names the folder and what is wrong with it. Repair that, or use a Claude Code account.', { cause: error })
   }
-  const skills = withoutSkills(files)
-  if (Buffer.byteLength(skills) > MOST_BYTES) throw unsafe('The computer with the account has too many personal Codex skills to switch them off for a build, so nothing was run there. Use a Claude Code account.')
-  const { settings: [whole], missed } = await skillsOff(work, prompt, { signal, lookMs })
+  if (Buffer.byteLength(withoutSkills(files)) > MOST_BYTES) throw unsafe('The computer with the account has too many personal Codex skills to switch them off for a build, so nothing was run there. Use a Claude Code account.')
+  const { settings: [skills], prompt: request, missed } = await skillsOff(work, prompt, { signal, lookMs })
   if (missed) throw unsafe('The folders with Codex skills on the computer with the account couldn’t be read in full, so nothing was run there. Build again, or use a Claude Code account.', { cause: new Error(missed) })
-  return whole
+  return { skills, request }
 }
 
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
@@ -98,7 +97,7 @@ const HOLDS = { claude: claudeHolds, codex: codexHolds }
 export async function startAgent({ agent, model, prompt, work, temp = null, home, commands, signIn, signal, stallMs, graceMs, answerMs, lookMs, onKept }) {
   const wide = agentFolderProblem(agent, commands[agent])
   if (wide) throw new ProxyFailure('account_folder', `On the computer with the account: ${wide.error}`)
-  const skills = await HOLDS[agent](commands[agent], { home, work, prompt, temp, signIn, model, signal, answerMs, lookMs })
+  const { skills, request = prompt } = await HOLDS[agent](commands[agent], { home, work, prompt, temp, signIn, model, signal, answerMs, lookMs }) ?? {}
   const folder = await realpath(work)
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)
@@ -106,7 +105,7 @@ export async function startAgent({ agent, model, prompt, work, temp = null, home
   if (!found) throw missing()
   const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder, skills, temp, command: commands[agent] })], cwd: work, env: { ...buildEnv(agent), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
   const { child, stop } = kept
-  child.stdin.end(prompt)
+  child.stdin.end(request)
   const exited = kept.ended.then(({ code, signal, left, error }) => {
     if (error) throw missing()
     return { code, signal, left }

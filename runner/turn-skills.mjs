@@ -5,6 +5,8 @@ import { MOST_BYTES, personalSkills } from './skills.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const NAME = /\$([\w:-]+)/g
+const SIGN = /\$(?=[\w:-])/g
+const APART = '\n\n[Legan wrote a space after each $ in this request that stood before a word. The space is not part of the text.]'
 const ONE_NAME = /^[\w:-]{1,200}$/
 const LINK = /\[\$[\w:-]+\]\s*\(/g
 const LONGEST_PATH = 4096
@@ -55,7 +57,7 @@ export function skillsLeftOut({ noSkills, ask, mode }) {
   return ask || (mode !== undefined && mode !== 'work') ? [] : null
 }
 
-export async function skillsOff(work, prompt, { named = [], signal, lookMs = LOOK_MS, ...look } = {}) {
+export async function skillsOff(work, given, { named = [], signal, lookMs = LOOK_MS, ...look } = {}) {
   const files = new Set()
   let missed = null
   const miss = error => { missed ??= error.message }
@@ -65,6 +67,7 @@ export async function skillsOff(work, prompt, { named = [], signal, lookMs = LOO
     signal?.throwIfAborted()
     miss(error)
   }
+  const prompt = String(given)
   const names = namesIn(prompt)
   const links = linksIn(prompt)
   const linked = links.filter(isPlain).flatMap(path => IS_SKILL.test(path) ? [path] : [path, join(path, 'SKILL.md')])
@@ -75,7 +78,8 @@ export async function skillsOff(work, prompt, { named = [], signal, lookMs = LOO
     miss(new Error('too many skills for one list'))
     setting = listOf(linked, names)
   }
-  if (Buffer.byteLength(setting) > MOST_IN_ARGS) throw new Error('The request names too many skills to leave them out. Write a shorter request, or choose another agent.')
-  if (missed && !links.every(isPlain)) throw new Error('The request links to a skill, and the folders with Codex skills on this computer can’t be read in full, so Legan can’t leave that skill out. Take the link out of the request, or choose another agent.')
-  return { settings: [setting], note: leftOut(missed ? named : await haveOf([...files], named)), missed }
+  const tooLong = Buffer.byteLength(setting) > MOST_IN_ARGS
+  if (tooLong) setting = listOf([], [])
+  const apart = tooLong || (missed && !links.every(isPlain))
+  return { settings: [setting], prompt: apart ? prompt.replace(SIGN, '$ ') + APART : prompt, note: leftOut(missed ? named : await haveOf([...files], named)), missed }
 }

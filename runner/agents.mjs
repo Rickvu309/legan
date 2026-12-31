@@ -92,7 +92,7 @@ async function codexReach({ command, cwd, signal, prompt, noSkills = null }) {
   const task = await realpath(cwd)
   const without = noSkills && await skillsOff(task, prompt, { named: noSkills, signal })
   const { failed, stdout } = await quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000, signal)
-  return { task, ...(without && { skills: [...CODEX_NO_SKILLS, ...without.settings], skillsNote: without.note, missedSkills: without.missed }), reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tempForRuns(), 'legan-run-'))) }
+  return { task, ...(without && { skills: [...CODEX_NO_SKILLS, ...without.settings], request: without.prompt + without.note, missedSkills: without.missed }), reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tempForRuns(), 'legan-run-'))) }
 }
 
 const claudeEnv = () => ({
@@ -171,7 +171,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -346,7 +346,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     signal.throwIfAborted()
     const found = resolveCommand(commands[agent])
     if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const { settings: skills = [], missed } = agent === 'codex' ? await skillsOff(folder, prompt, { signal }) : {}
+    const { settings: skills = [], prompt: request = prompt, missed } = await AGENTS[agent].leaveSkills?.(folder, prompt, { signal }) ?? {}
     if (missed) onStderr(`Not every folder with Codex skills could be read: ${missed}\n`)
     const args = buildArgs({ agent, model, skills, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder, temp })
     const kept = keep({ file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
@@ -364,7 +364,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
       stderr = hiding(kept.child, secrets).tail(chunk, 2000)
       onStderr(String(chunk))
     })
-    kept.child.stdin.end(prompt)
+    kept.child.stdin.end(request)
     const { code, signal: killedBy, error, left } = await drained(kept)
     signal.removeEventListener('abort', kept.stop)
     if (refused) throw Object.assign(new Error(refused.error), { reason: refused.reason })

@@ -54,7 +54,7 @@ async function main() {
   let turns = 0
   async function turn(prompt, { noSkills = null, hide = false, ...more } = {}) {
     const key = `turn-${++turns}`
-    const { skills, skillsNote = '', ...reach } = await AGENTS.codex.reachOf({ command: program, cwd: task, signal: AbortSignal.timeout(60_000), prompt, noSkills })
+    const { skills, request = prompt, ...reach } = await AGENTS.codex.reachOf({ command: program, cwd: task, signal: AbortSignal.timeout(60_000), prompt, noSkills })
     const provider = { name: 'stand', base_url: `http://127.0.0.1:${server.address().port}/${key}/v1`, wire_api: 'responses', env_key: 'STAND_KEY' }
     const added = ['model_provider="stand"', ...Object.entries(provider).map(([name, value]) => `model_providers.stand.${name}=${JSON.stringify(value)}`)].flatMap(one => ['-c', one])
     const given = skills && hide ? skills.map(one => one.replace(/\{path=.*?enabled=false\},?/g, '')) : skills
@@ -66,7 +66,7 @@ async function main() {
     child.stdout.on('data', bytes => { out += bytes })
     child.stderr.on('data', bytes => { wrong += bytes })
     child.stdin.on('error', () => {})
-    child.stdin.end(promptWith(prompt + skillsNote, null))
+    child.stdin.end(promptWith(request, null))
     const [code] = await once(child, 'close')
     const body = heard.get(key) ?? ''
     const id = out.split('\n').map(parsed).find(one => one?.type === 'thread.started')?.thread_id
@@ -96,20 +96,20 @@ async function main() {
     check(`control: ${source} with the name starts the skill`, async () => { const one = await turn(prompt); return [one.ran && one.starts, one.wrong] })
     check(`${source} with the name starts nothing with skills off`, async () => { const one = await turn(prompt, { noSkills: [] }); return [one.ran && !one.starts, one.wrong] })
   }
-  for (const [way, more] of [['a turn that goes on', { sessionId: first.id }], ['a copy', { sessionId: first.id, fork: true }]]) {
+  for (const [way, more] of [['a turn that goes on', {}], ['a copy', { fork: true }]]) {
     if (way === 'a copy' && !process.env.LEGAN_CODEX_COPIES) continue
     jobs.push(async () => {
-      const control = await turn(`$${SKILL} go on`, more)
+      const [one, two] = await Promise.all([turn('Hello'), turn('Hello')])
+      const control = await turn(`$${SKILL} go on`, { ...more, sessionId: one.id })
       row(`control: ${way} starts the skill`, control.ran && control.starts, control.wrong)
-      const from = way === 'a copy' ? first.id : (await turn('Hello')).id
-      const one = await turn(`$${SKILL} go on`, { ...more, sessionId: from, noSkills: [SKILL] })
-      row(`${way} starts nothing with skills off`, one.ran && !one.starts, one.wrong)
-      row(`${way} says that the person’s skill was left out`, one.body.includes(`The person named a skill in this request: $${SKILL}.`))
+      const off = await turn(`$${SKILL} go on`, { ...more, sessionId: two.id, noSkills: [SKILL] })
+      row(`${way} starts nothing with skills off`, off.ran && !off.starts, off.wrong)
+      row(`${way} says that the person’s skill was left out`, off.body.includes(`The person named a skill in this request: $${SKILL}.`))
     })
   }
   check('a typed command of Codex stays text in a turn', async () => { const one = await turn(`/${TYPED}\n/prompts:${TYPED}\n$${TYPED}`); return [one.ran && !one.typed, one.wrong] })
   for (const name of bundled.slice(0, 1)) {
-    const words = readFileSync(join(codexHome, 'skills/.system', name, 'SKILL.md'), 'utf8').split('\n').findLast(line => line.length > 30 && !/["\\]/.test(line))
+    const words = readFileSync(join(codexHome, 'skills/.system', name, 'SKILL.md'), 'utf8').split(/\r?\n/).findLast(line => line.length > 30 && !/["\\]/.test(line))
     check(`control: $${name} starts what comes with Codex`, async () => { const one = await turn(`$${name} go on`); return [one.ran && one.body.includes(words), one.wrong] })
     check(`$${name} starts nothing with skills off`, async () => { const one = await turn(`$${name} go on`, { noSkills: [] }); return [one.ran && !one.body.includes(words), one.wrong] })
   }

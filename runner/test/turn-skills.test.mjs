@@ -32,7 +32,8 @@ const nameOff = name => `{name=${JSON.stringify(name)},enabled=false}`
 test('every skill of the computer and every name of the request is off, also what comes with Codex', async t => {
   const { work, skill, look } = computer(t)
   const files = ['home/.codex/skills/a', 'home/.codex/skills/.system/creator', 'home/.agents/skills/deep/b', 'home/.legan/tasks/one/.agents/skills/c'].map(path => skill(path, 'x'))
-  const { settings: [setting], note, missed } = await skillsOff(work, 'Read $later and $creator', look)
+  const { settings: [setting], prompt, note, missed } = await skillsOff(work, 'Read $later and $creator', look)
+  assert.equal(prompt, 'Read $later and $creator')
   for (const file of files) assert.ok(setting.includes(pathOff(file)), file)
   for (const name of ['later', 'creator']) assert.ok(setting.includes(nameOff(name)), name)
   assert.deepEqual([note, missed], ['', null])
@@ -56,7 +57,8 @@ test('a folder that can’t be read leaves the rest of the list and the names of
   for (const one of [pathOff(open), pathOff(shut), nameOff('b'), nameOff('c')]) assert.ok(setting.includes(one), one)
   assert.match(missed, /EACCES/)
   assert.match(note, /The person named a skill in this request: \$b\./)
-  await assert.rejects(skillsOff(work, 'Use [$c](skill://somewhere)', look), /Take the link out of the request/)
+  const unclear = await skillsOff(work, 'Use [$c](skill://somewhere) for $5', look)
+  assert.match(unclear.prompt, /^Use \[\$ c\]\(skill:\/\/somewhere\) for \$ 5\n\n\[Legan wrote a space after each \$ /)
 })
 
 test('too many skills for one list leave the names and links of the request', async t => {
@@ -66,7 +68,8 @@ test('too many skills for one list leave the names and links of the request', as
   const { settings: [setting], missed } = await skillsOff(work, `Use $s1 and [$x](${files[2]})`, look)
   assert.match(missed, /too many skills/)
   assert.deepEqual(setting, `skills.config=[${pathOff(files[2])},${nameOff('s1')},${nameOff('x')}]`)
-  await assert.rejects(skillsOff(work, Array.from({ length: 20_000 }, (_, i) => `$name${i}`).join(' '), look), /names too many skills/)
+  const many = await skillsOff(work, Array.from({ length: 20_000 }, (_, i) => `$name${i}`).join(' '), look)
+  assert.deepEqual([many.settings, many.prompt.startsWith('$ name0 $ name1 '), /\$[\w:-]/.test(many.prompt)], [['skills.config=[]'], true, false])
 })
 
 test('no text of a request can break the list', async t => {
