@@ -114,6 +114,19 @@ const MIXED = [wish('wish-1', { kind: 'work', text: LONG }), wish('wish-2', { ki
 const WORK = 'Claude Code wants to give work to “Compare the hotel offers”'
 const READ = 'Codex wants to read “Compare the hotel offers”'
 
+const REVIEW = 'Claude Code wants a review from “Compare the hotel offers”'
+
+export const Review: Story = {
+  ...open([wish('wish-1', { review: true, text: 'Please check this contract until you agree.' })]),
+  name: 'An agent wants a review from another chat',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, REVIEW)
+    await expect(c.getByText(/^The two chats go on until they agree, for up to 5 rounds\./)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: `Send: ${REVIEW}` }))
+    await waitFor(() => expect(asked).toEqual([[MAIN, 'wish-1', 'yes']]))
+  },
+}
+
 export const EachKind: Story = {
   ...open(MIXED),
   name: 'Work with a long text, reading, and a text that is private now',

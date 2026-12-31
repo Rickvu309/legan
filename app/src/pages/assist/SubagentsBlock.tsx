@@ -14,7 +14,7 @@ import { runMachineNames, computerList, withConfirmation } from './waiting.ts'
 import { sessionName } from './workList.ts'
 import './subagents.css'
 
-function StopButton({ label, name, of, isStopping = false, stop }: { label: string; name: string; of: string | number | undefined; isStopping?: boolean; stop: () => Promise<boolean> }) {
+export function StopButton({ label, name, of, isStopping = false, stop }: { label: string; name: string; of: string | number | undefined; isStopping?: boolean; stop: () => Promise<boolean> }) {
   const [asked, setAsked] = useState<typeof of>()
   const place = useRef<HTMLSpanElement>(null)
   useKeepFocus(place)

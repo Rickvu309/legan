@@ -8,6 +8,7 @@ import { getState, useStore } from '../../lib/store.ts'
 import { sourceOf } from '../../lib/triage.ts'
 import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
+import { seesSubagents } from './seesSubagents.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { isStoppable, stopsWhenBack } from '../../lib/stopping/stopping.ts'
@@ -69,6 +70,7 @@ import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
 import { usedAloud, usedHere } from './messagesUsed.ts'
 import { useSubagentsRead } from './subagentsRead.ts'
+import { talksAloud } from './talks.ts'
 import { firstAsked } from './writer.ts'
 import { toolSteps, unsavedLines } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
@@ -210,10 +212,11 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const savingStatus = useSavingStatus(last, made, result(last))
   const brought = useSubagentsRead(session.id)
   const asks = useStore(() => asksFirst(session))
+  const sees = useStore(() => seesSubagents(session))
   const usedUp = useStore(() => usedHere(session, brought))
   const line = useLine(session)
   const isOwn = useStore(s => isOwnChat(session, s))
-  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : [], ...usedUp ? usedAloud(usedUp) : [], ...isOwn ? lineAloud(session, line) : []], [session.activities, session.wishes, session.runs, asks, usedUp, isOwn, line]) // eslint-disable-line react-hooks/exhaustive-deps
+  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : [], ...usedUp ? usedAloud(usedUp) : [], ...isOwn ? lineAloud(session, line) : [], ...sees ? talksAloud(session, brought) : []], [session.activities, session.wishes, session.runs, asks, usedUp, isOwn, line, sees, brought]) // eslint-disable-line react-hooks/exhaustive-deps
   const inFactory = useContext(RecordLinks) !== null
   const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
   const first = skipFirstPrompt && firstAsked(session.activities)
