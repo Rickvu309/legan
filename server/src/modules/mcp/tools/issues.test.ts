@@ -135,7 +135,10 @@ test('a title over 500 characters, an empty one, one of two lines and an empty c
   const { use } = await connect(owner, { level: 'act' })
   const before = await issues()
   assert.equal(said(await use('save_issue', { title: 'x'.repeat(501) })), 'title: This title is too long. The most is 500 characters.')
-  assert.match(said(await use('save_issue', { title: ' ' })), /Give the issue a title/)
+  for (const blank of ['', ' ', '\u200b\u200b', '\u2060 \u3164', '\u2800']) {
+    assert.equal(said(await use('save_issue', { title: blank })), 'title: Give the issue a title.')
+    assert.equal(said(await use('comment', { issue: 'OPS-1', text: blank })), 'text: Write something in the comment.')
+  }
   assert.match(said(await use('save_issue', { title: 'One\ntwo' })), /on one line/)
   assert.match(said(await use('comment', { issue: 'OPS-1', text: ' \n' })), /Write something/)
   assert.deepEqual([await issues(), await comments()], [before, []])
