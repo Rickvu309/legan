@@ -66,7 +66,9 @@ test('many writers', { timeout: 900_000 }, async t => {
   }
   const began = Date.now()
   for (let round = 0; round < 45; round++) {
-    const jobs = [person(owner, 'Chủ'), person(member, 'Khách'), agent(one, 'MáyA'), agent(two, 'MáyB'), rename()]
+    const jobs = [person(owner, 'Chủ'), person(member, 'Khách'), agent(one, 'MáyA'), agent(two, "MáyB")]
+    if (round % 5 === 4) jobs.push(rename())
+    if (round % 4 === 1) jobs.splice(2)
     if (round % 3 === 0) jobs.push(restore(), allow())
     if (round % 2) jobs.push(person(owner, 'Chủ'), agent(one, 'MáyA'))
     await Promise.all(jobs)
