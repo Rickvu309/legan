@@ -1,4 +1,4 @@
-import type { AccountId, Module, RunId } from '../../platform/index.ts'
+import type { AccountId, Module, RunId, Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
@@ -6,6 +6,7 @@ import { workspace } from '../workspace/index.ts'
 import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
+import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
@@ -17,9 +18,9 @@ import { createWishes, WishRefused } from './wishes.ts'
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
 
 export type SubagentsHandle = {
-  start(accountId: AccountId, ask: StartAsk): Promise<StartAnswer>
+  start(accountId: AccountId, ask: StartAsk, done?: (tx: Tx, note: string | undefined) => Promise<void>): Promise<StartAnswer>
   list(accountId: AccountId, run: RunId): Promise<ListedSubagent[]>
-  stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent'): Promise<boolean>
+  stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent', held?: Holding): Promise<boolean>
   stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number>
   wakeId(requestRun: string, name: string): string
   waits(accountId: AccountId, person: AccountId, mainSession: string): Promise<Waits | null>

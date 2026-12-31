@@ -4,6 +4,7 @@ import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
 import { checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { keepTold, partOf, toldBefore } from './calls.ts'
 import { whatItIs, type Choices } from './computersText.ts'
 import type { ListedSubagent, SubagentsHandle } from './index.ts'
 import type { Holding } from './keys.ts'
@@ -75,6 +76,7 @@ function waitsOf({ state, queuedCause }: RunView): string | null {
 }
 
 const saidOf = ({ state, reason, error }: RunView): string | null => (state === 'failed' && !isKnownEnd({ reason }) ? error : null)
+const notesOf = (...notes: (string | false | null | undefined)[]): string => notes.filter(Boolean).join(' ')
 const whoOf = (one: ListedSubagent) => ({ name: shortName(one), title: one.clean ? one.title : null })
 
 export function runTools({ work, subagents, db, clock, questionFor, given: everGiven, toChat }: Deps, holder: () => Holding): readonly Tool[] {
@@ -110,12 +112,16 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     if ('refused' in ai) return refusal(ai.refused)
     const given = isKnown ? { files: [] } : filesNamed(part.files ?? [], files)
     if ('refused' in given) return refusal(given.refused)
+    const one = partOf(held, 'start', key)
     const answer = await subagents.start(held.workspace, {
       run: held.runId, key, title, task, files: given.files, each,
       ...(Object.keys(ai.pick).length > 0 && { pick: ai.pick }),
       ...(documents && !isKnown && { documents }),
-    })
-    if (answer.ok) return { session: answer.subagent.session, isNew: answer.isNew, note: [answer.isNew && ai.note, answer.note].filter(Boolean).join(' ') || null }
+    }, (tx, note) => keepTold(tx, one, notesOf(ai.note, note)))
+    if (answer.ok) {
+      const before = answer.isNew ? null : await toldBefore(db, one)
+      return { session: answer.subagent.session, isNew: answer.isNew || before !== null, note: notesOf(answer.isNew ? ai.note : before, answer.note) || null }
+    }
     if (answer.reason === 'stopped') throw closed()
     const all = choices.flatMap(({ agents }) => agents)
     const others = (answer.choices ?? []).map(other => {
@@ -131,16 +137,19 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     return turn?.writerRun === held.runId && turn.message === message
   }
 
-  async function sendOne(held: Holding, { chat, message, kind }: ToSend, asksInCall: number): Promise<string> {
+  async function sendOne(holding: Holding, { chat, message, kind }: ToSend, asksInCall: number): Promise<string> {
+    const held = partOf(holding, 'message', chat, message, kind ?? '')
+    const before = await toldBefore(db, held)
     const other = otherChat(chat)
     if (other && !kind) throw new ToolRefused(`Say what you want from ${other} with kind: “ask” for a question that a copy of the chat answers without doing any work, or “work” for a task that the chat itself does as its next turn. This message was not sent.`)
-    if (other) return kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message, asksInCall)
+    if (other) return before ?? (kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message, asksInCall))
     const found = await named(held, chat)
     const who = whoOf(found)
+    if (before !== null) return messagedText(who, before || null)
     if (found.state === 'waiting_input' && await questionFor(held, found.session) !== 'main') throw new ToolRefused(forThePerson(who))
-    const key = `message:${found.run}:${createHash('sha256').update(message).digest('hex').slice(0, 24)}`
-    const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message })
-    if (answer.ok) return messagedText(who, answer.note ?? null)
+    const key = held.call ? `message:${held.call}` : `message:${found.run}:${createHash('sha256').update(message).digest('hex').slice(0, 24)}`
+    const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message }, (tx, note) => keepTold(tx, held, note ?? ''))
+    if (answer.ok) return messagedText(who, (answer.isNew ? answer.note : await toldBefore(db, held) || answer.note) ?? null)
     if (answer.reason === 'stopped') throw closed()
     if (answer.reason === 'busy' && await hasIt(held, found.session, message)) return messagedAgainText(who)
     throw new ToolRefused(answer.reason === 'busy' ? stillWorks(who) : answer.text)
@@ -149,6 +158,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
   return [
     tool('start_subagent', `Start one or more sub-agents, up to ${AT_ONCE} at once. Each is a new chat of this person that sees only its task, not this chat, so write down everything it needs. Name an agent, model or computer only if it matters; otherwise the person’s default and a free computer are used. You don’t have to call list_computers first. This tool answers at once, before the work is done. Then end your turn: Legan starts your next turn with their answers.`, {
       reads: false,
+      repeats: true,
       input: z.strictObject({
         subagents: z.array(partSchema).min(1).max(AT_ONCE, `A chat can have only ${AT_ONCE} sub-agents at work at once, so one call takes at most ${AT_ONCE}, and this call started nothing. Send the first ${AT_ONCE} now, and the rest when one has ended.`).describe(`1 to ${AT_ONCE} parts of the work.`),
         each: z.boolean().optional().describe('True starts your next turn each time one of these is done. Use it only when each answer is of use before the others are there. Without it, you get all answers together.'),
@@ -214,18 +224,20 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     }),
     tool('stop_subagent', 'Stop one sub-agent of this chat, by its short name. What it has done so far stays in its chat. With the short name of another chat, such as chat-7f3k2a9b, take back the work that you gave it and that still waits there.', {
       reads: false,
+      repeats: true,
       input: z.strictObject({ chat: chatField.describe('Its short name in this chat, such as A1, or chat-… to take back work that waits.') }),
       async use({ chat }) {
-        const held = holder()
+        const held = partOf(holder(), 'stop', chat)
         await working(held)
         const other = otherChat(chat)
-        if (other) return toChat.takeBack(held, other)
+        if (other) return await toldBefore(db, held) ?? toChat.takeBack(held, other)
         const found = await named(held, chat)
-        return stoppedText(whoOf(found), await subagents.stop(held.workspace, held.person, held.session, found.session, 'main_agent'))
+        return stoppedText(whoOf(found), await subagents.stop(held.workspace, held.person, held.session, found.session, 'main_agent', held))
       },
     }),
     tool('message_chat', 'Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question, when it has ended or asks something. With the short name of any other chat, such as chat-7f3k2a9b, say what you want with kind. “ask” is a question: a copy of that chat answers from what it knows and may read its files, but it does no work and changes nothing; its answer mostly comes back from this call. “work” is a task: that chat itself does it as its next turn, in its own folder and with its own AI, and the person sees it there. If it is busy, the work waits until its turn is done. After a task, end your turn when you have nothing else to do: Legan starts your next turn when it is done. Ask only what you can’t find with read_chat.', {
       reads: false,
+      repeats: true,
       input: z.strictObject({ messages: z.array(messageSchema).min(1).max(MESSAGES_AT_ONCE, `One call takes at most ${MESSAGES_AT_ONCE} messages, and this call sent nothing. Send the first ${MESSAGES_AT_ONCE} now, and the rest with the next call.`).describe(`1 to ${MESSAGES_AT_ONCE} messages, each to another chat. When one is refused, the others are still sent.`) }),
       async use({ messages }) {
         const held = holder()
