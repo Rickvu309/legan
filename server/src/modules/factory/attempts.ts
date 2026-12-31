@@ -21,7 +21,7 @@ import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedba
 import { unmergedOf, waitsText } from './line.ts'
 import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
-import { isOnTheMove } from './moving.ts'
+import { isOnTheMove, staysOfChat } from './moving.ts'
 import { goesOnFrom, unfinishedFor } from './unfinished.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -96,7 +96,7 @@ export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway' | 'moves'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; by?: Builder | undefined }): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string; by?: Builder | undefined; moved?: string }): Promise<WorkAttempt>
 }
 
 export const CHANGED = 'work_order_changed'
@@ -188,7 +188,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return { pick, target: answer.target, model }
   }
 
-  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press, by } = {}) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press, by, moved } = {}) => {
     await store.askFor(tx, by, id)
     const inputs = await orders.startAttempt(tx, accountId, id, { moves: asked.moves })
     await requireOn(buildGate, tx, accountId)
@@ -232,6 +232,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
     await tx.query('insert into factory_attempts (account_id, id, body, press, asked_run, asked_chat) values ($1, $2, $3, $4, $5, $6)', [accountId, attempt.id, JSON.stringify(body), press ?? null, chat?.run, chat?.session])
+    if (moved) await staysOfChat(tx, accountId, moved, attempt.id)
     await orders.record(tx, accountId, { attempt })
     return attempt
   }

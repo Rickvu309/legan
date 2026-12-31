@@ -75,14 +75,15 @@ export const inLineText = (key: string, waits: string | null, note: string | nul
 
 export const knownText = (key: string): string => `This chat asked for ${key} before, and that still goes on, so nothing new started. ${END}`
 
-type Checked = { key: string; title: string; state: Progress['state']; waits: string | null; minutes: number }
+type Checked = { key: string; title: string; state: Progress['state']; waits: string | null; minutes: number; computer: string | null; movesTo: string | null }
 
 const NOW: Record<Progress['state'], string> = {
   queued: 'waits to start.', running: 'is being built', stopping: 'is stopping.', waiting_input: 'asks something. The person sees the question on the work order, and only the person can answer it.', done: `is built. ${FOR_THE_PERSON}`, failed: 'failed.', stopped: 'was stopped.', lost: 'has lost contact with its computer. It may go on when the computer is back.',
 }
 
-function checkedLine({ key, title, state, waits, minutes }: Checked): string {
-  const now = state === 'running' ? `${NOW.running} ${minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`}.` : state === 'queued' || state === 'failed' ? waits ?? NOW[state] : NOW[state]
+function checkedLine({ key, title, state, waits, minutes, computer, movesTo }: Checked): string {
+  const at = computer ? ` on “${plain(computer, 80)}”` : ''
+  const now = movesTo ? `is moving to “${plain(movesTo, 80)}”, because the person asked for that. It goes on there by itself.` : state === 'running' ? `${NOW.running}${at} ${minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`}.` : state === 'queued' || state === 'failed' ? waits ?? NOW[state] : NOW[state]
   return `${key}${title ? ` “${plain(title, 80)}”` : ''}: ${now}`
 }
 

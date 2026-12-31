@@ -17,14 +17,14 @@ import type { StoppedBy, Store } from './store.ts'
 import { closed } from './tools.ts'
 import { synthetic } from './work.ts'
 
-export type BuildChat = { workspace: AccountId; session: string; run: RunId; project: string }
+export type BuildChat = { workspace: AccountId; session: string; run: RunId; project: string; call?: string | undefined }
 type Builds = FactoryHandle['builds']
 type OfChat = Awaited<ReturnType<Builds['ofChat']>>
 type Attempt = OfChat['builds'][number]
 type Line = OfChat['waiting'][number]
 type By = Parameters<Builds['startMany']>[0]
-export type NamedOrder = NonNullable<Awaited<ReturnType<Builds['order']>>>
-export type BuildItem = { progress: Progress; order: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; isLive: boolean; dueAt?: Date | null; stoppedBy: StoppedBy | null; press: string }
+export type NamedOrder = Pick<NonNullable<Awaited<ReturnType<FactoryHandle['read']['workOrder']>>>['order'], 'id' | 'key' | 'title' | 'repository' | 'project'>
+export type BuildItem = { progress: Progress; order: string; key: string; title: string; attempt: string | null; run: RunId | null; isNewest: boolean; isLive: boolean; computer: string | null; movesTo: string | null; dueAt?: Date | null; stoppedBy: StoppedBy | null; press: string }
 
 type Deps = {
   platform: Pick<Platform, 'db' | 'clock'>
@@ -49,7 +49,7 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
   if (!named) return null
   const { order, key, title } = named
   const base = { id: '', session: `${BUILD}${order}`, person: row.startedBy, sentAt: row.at }
-  const item = { order, key, title, isNewest, stoppedBy: row.stoppedBy, press: row.press }
+  const item = { order, key, title, isNewest, stoppedBy: row.stoppedBy, press: row.press, computer: attempt?.computer ?? null, movesTo: attempt?.movesTo ?? null }
   if (attempt) {
     const its = runsNow.get(attempt.run)
     const { state } = attempt
@@ -57,7 +57,7 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
       state, goesOn: LIVE.has(state), isClean: false, cause: its?.cause ?? null, waits: state === 'failed' ? failedText({ reason: its?.reason ?? null, resetsAt: its?.resetsAt ?? null }) : its?.waits ?? null,
       createdAt: its?.createdAt ?? row.at, endedAt: LIVE.has(state) ? null : its?.endedAt ?? row.at, lostAt: its?.lostAt ?? null,
     })
-    return { ...item, progress, attempt: attempt.attempt, run: attempt.run, isLive: LIVE.has(state) && its?.goesOn !== false }
+    return { ...item, progress, attempt: attempt.attempt, run: attempt.run, isLive: LIVE.has(state) && (its?.goesOn !== false || attempt.movesTo !== null) }
   }
   const { press, why } = line!
   const isRefused = why?.kind === 'refused'
@@ -148,14 +148,17 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
 
     orderNamed: (chat: BuildChat, key: string): Promise<NamedOrder | null> => db.tx(async tx => {
       await allowed(tx, chat)
-      return builds.order(tx, readerOf(chat.workspace), chat.project, key)
+      const reader = readerOf(chat.workspace)
+      const id = await factory.read.idOf(tx, reader, 'work_order', key)
+      const order = id && (await factory.read.workOrder(tx, reader, id, async () => new Set()))?.order
+      return order && order.project === chat.project ? order : null
     }),
 
     async usual(chat: BuildChat) {
       return (await db.tx(tx => allowed(tx, chat))).usual
     },
 
-    async start(chat: BuildChat, order: NamedOrder, asked: AskedAi | null) {
+    async start(chat: BuildChat, order: NamedOrder, asked: AskedAi | null, requestId: string = newId('req')) {
       const { workspace: accountId, session, project } = chat
       const ai = await chosenFor(chat, order, asked)
       const now: { is?: Awaited<ReturnType<typeof allowed>> } = {}
@@ -174,11 +177,11 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
         },
         done: tx => lookLater(tx, accountId, session, new Date(clock.now().getTime() + CANT_START_MS)),
       }
-      const { press } = await builds.startMany(by, { requestId: newId('req'), project, orders: [order.id], ...(ai && { pick: ai.pick }) })
+      const { press } = await builds.startMany(by, { requestId, project, orders: [order.id], ...(ai && { pick: ai.pick }) })
       return { refused: press.refused[0] ?? null, note: ai?.note ?? null }
     },
 
-    async stopOne(chat: BuildChat, order: NamedOrder): Promise<boolean> {
+    async stopOne(chat: BuildChat, order: NamedOrder, requestId: string = newId('req')): Promise<boolean> {
       const { workspace: accountId, session } = chat
       let presses: string[] = []
       const by: By = {
@@ -188,7 +191,7 @@ export function createBuilding({ platform: { db, clock }, store, records, machin
         }),
         done: tx => buildStore.stopped(tx, accountId, presses, 'main_agent'),
       }
-      const { stopped, removed } = await builds.stopChat(by, session, { requestId: newId('req'), orders: [order.id] })
+      const { stopped, removed } = await builds.stopChat(by, session, { requestId, orders: [order.id] })
       return stopped.length + removed.length > 0
     },
 

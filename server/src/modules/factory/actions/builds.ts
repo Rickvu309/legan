@@ -5,7 +5,7 @@ import type { Reader } from '../../workspace/index.ts'
 import { keyOf, type About, type ActAs, type Builder } from '../actor.ts'
 import { CHANGED, startInput } from '../attempts.ts'
 import { readBuild, type BuildRead } from '../buildRead.ts'
-import { buildsOfChat, orderNamed, stopChatBuilds, type ChatBuilds, type NamedOrder, type Only } from '../chatBuilds.ts'
+import { buildsOfChat, stopChatBuilds, type ChatBuilds, type Only } from '../chatBuilds.ts'
 import { requestId } from '../content.ts'
 import type { Factory } from '../context.ts'
 import { factIn } from '../feedback.ts'
@@ -35,7 +35,6 @@ export type BuildActions = {
   goOn(by: Builder, hold: string, input: z.input<typeof goOnInput>): Said<{ hold: string }>
   read(tx: Tx, reader: Reader, attempt: string): Promise<BuildRead>
   ofChat(tx: Tx, reader: Reader, chat: string): Promise<ChatBuilds>
-  order(tx: Tx, reader: Reader, project: string, key: string): Promise<NamedOrder | null>
   connections(act: ActAs): void
 }
 
@@ -145,7 +144,6 @@ export function createBuildActions(factory: Factory, connections: Connections): 
     ...guarded(store, {
       read: (tx: Tx, reader: Reader, id: string) => readBuild(factory, tx, reader.workspace, idFrom(id)),
       ofChat: (tx: Tx, reader: Reader, chat: string) => buildsOfChat(factory, tx, reader.workspace, idFrom(chat)),
-      order: (tx: Tx, reader: Reader, project: string, key: string) => orderNamed(factory, tx, reader, idFrom(project), key),
     }),
     connections(given) {
       if (connections.act) throw new Error('The connections are registered already.')

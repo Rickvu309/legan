@@ -1,16 +1,15 @@
 import type { AccountId, RunId, Tx } from '../../platform/index.ts'
-import type { LineReason, RunState, WorkOrder } from '../../../../shared/index.ts'
-import type { Reader } from '../workspace/index.ts'
+import type { LineReason, RunState } from '../../../../shared/index.ts'
 import { allowedOf, type Builder } from './actor.ts'
 import type { Factory } from './context.ts'
+import { isOnTheMove } from './moving.ts'
 import { tellLeft } from './buildEnded.ts'
 import { stopBuilds } from './unwanted.ts'
 
 type Named = { order: string; key: string; title: string; press: string | null; askedBy: RunId }
-type ChatBuild = Named & { attempt: string; n: number; run: RunId; session: string; state: RunState }
+type ChatBuild = Named & { attempt: string; n: number; run: RunId; session: string; state: RunState; computer: string; movesTo: string | null }
 type ChatWait = Named & { press: string; why: LineReason | null }
 export type ChatBuilds = { builds: ChatBuild[]; atWork: number; waiting: ChatWait[]; left: ChatWait[] }
-export type NamedOrder = Pick<WorkOrder, 'id' | 'key' | 'title' | 'repository' | 'project'>
 export type Only = { runs?: readonly RunId[]; orders?: readonly string[] }
 
 const AT_WORK: ReadonlySet<RunState> = new Set(['queued', 'running', 'stopping', 'waiting_input'])
@@ -24,13 +23,13 @@ export async function buildsOfChat({ records }: Pick<Factory, 'records'>, tx: Tx
      where account_id = $1 and asked_chat = $2 and (ended_at is null or not exists (select 1 from factory_attempts a where a.account_id = $1 and a.press = p.id and split_part(a.id, ':', 1) = one)) order by created_at, id`,
     [accountId, chat],
   )
-  const attempts = asked.size ? await records.list(accountId, 'workAttempts', { tx, ids: [...asked.keys()], fields: ['order', 'n', 'state', 'startedAt', 'run', 'session'] }) : []
+  const attempts = asked.size ? await records.list(accountId, 'workAttempts', { tx, ids: [...asked.keys()], fields: ['order', 'n', 'state', 'startedAt', 'run', 'session', 'target', 'moving'] }) : []
   const found = attempts.flatMap(({ id, data }) => (data ? [{ ...data, id }] : []))
   const ids = [...new Set([...found, ...pressed].map(({ order }) => order))]
   const orders = new Map((ids.length ? await records.list(accountId, 'workOrders', { tx, ids, fields: ['key', 'title', 'line'] }) : []).flatMap(({ id, data }) => (data ? [[id, data] as const] : [])))
   const named = (order: string) => ({ order, key: orders.get(order)?.key ?? '', title: orders.get(order)?.title ?? '' })
   const builds = found.toSorted((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
-    .map(({ id, order, n, state, run, session }): ChatBuild => ({ ...named(order), attempt: id, n, askedBy: asked.get(id)!.run, press: asked.get(id)!.press, run: run as RunId, session, state }))
+    .map(({ id, order, n, state, run, session, target, moving }): ChatBuild => ({ ...named(order), attempt: id, n, askedBy: asked.get(id)!.run, press: asked.get(id)!.press, run: run as RunId, session, state: isOnTheMove({ moving }) ? 'stopping' : state, computer: target.machineName, movesTo: isOnTheMove({ moving }) ? moving!.computer : null }))
   const built = new Set(builds.map(({ press, order }) => `${press}:${order}`))
   const inLine = pressed.filter(({ press, order }) => !built.has(`${press}:${order}`)).map(({ waits, ...one }) => {
     const line = orders.get(one.order)?.line
@@ -38,12 +37,6 @@ export async function buildsOfChat({ records }: Pick<Factory, 'records'>, tx: Tx
   })
   const those = (which: boolean): ChatWait[] => inLine.flatMap(({ waits, one }) => (waits === which ? [one] : []))
   return { builds, atWork: builds.filter(one => AT_WORK.has(one.state)).length, waiting: those(true), left: those(false) }
-}
-
-export async function orderNamed({ records }: Pick<Factory, 'records'>, tx: Tx, { workspace }: Reader, project: string, key: string): Promise<NamedOrder | null> {
-  const wanted = key.trim().toUpperCase()
-  const found = (await records.list(workspace, 'workOrders', { tx, fields: ['key', 'title', 'repository', 'project'] })).find(({ data }) => data?.project === project && data.key === wanted)
-  return found?.data ? { ...found.data, id: found.id } : null
 }
 
 export async function stopChatBuilds(factory: Factory, tx: Tx, by: Builder, chat: string, { runs, orders: only }: Only = {}): Promise<{ stopped: string[]; removed: string[] }> {

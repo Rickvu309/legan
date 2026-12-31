@@ -74,7 +74,7 @@ export function createMoves(factory: Factory): Lane {
     if ('waits' in next) return next
     const { pick, person, machine, account, picked } = move
     const place = picked ? { pick } : { machine, account }
-    const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, from: next.from, anyway: true, moves: true }, prepared)
+    const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, from: next.from, anyway: true, moves: true }, prepared, { moved: attempt.id })
     const ended = await moves.moved(tx, asked, move, parseId('run', started.run)!)
     if (ended === 'over') throw new MoveOver()
     if (ended === 'changed') throw new MoveChanged()
