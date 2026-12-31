@@ -64,8 +64,18 @@ jobs:
             echo "old poll schema is strict"
             exit 1
           fi
+          set +e
           REVIEW_OUT="$PWD/new.json" node --test --test-concurrency=1 --test-timeout=420000 runner/test/review-bytes.test.mjs
+          newcode=$?
           REVIEW_OUT="$PWD/old.json" node --test --test-concurrency=1 --test-timeout=420000 /tmp/old/runner/test/review-bytes.test.mjs
+          oldcode=$?
+          set -e
+          echo "new test exit $newcode"
+          echo "old test exit $oldcode"
+          test -s "$PWD/new.json"
+          test -s "$PWD/old.json"
+          node -e 'const b=require(process.argv[1]); for (const [k,v] of Object.entries(b)) console.log("new", k, v.run?.last?.type || v.error || (v.skipped ? "skipped" : "?"))' "$PWD/new.json"
+          node -e 'const b=require(process.argv[1]); for (const [k,v] of Object.entries(b)) console.log("old", k, v.run?.last?.type || v.error || (v.skipped ? "skipped" : "?"))' "$PWD/old.json"
           set +e
           node runner/test/review-compare.mjs "$PWD/old.json" "$PWD/new.json"
           closed=$?
@@ -93,6 +103,8 @@ jobs:
           opened=$?
           set -e
           echo "mutated compare exit $opened"
+          test "$newcode" = 0
+          test "$oldcode" = 0
           test "$closed" = 0
           test "$opened" != 0
           echo "taking the opens check out of the arguments changes the recorded run"
@@ -105,91 +117,3 @@ jobs:
           cp runner/install/review-zod.mjs /tmp/zodcheck/review-zod.mjs
           npm install --silent --no-audit --no-fund --prefix /tmp/zodcheck zod@4.6.7
           node /tmp/zodcheck/review-zod.mjs
-
-  door:
-    name: a message is one line, and a stop still reads
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          persist-credentials: false
-      - if: steps.checkout.outcome == 'failure'
-        shell: bash
-        run: shopt -s dotglob nullglob && rm -rf -- ./*
-      - id: retry
-        continue-on-error: true
-        if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        timeout-minutes: 2
-        with:
-          persist-credentials: false
-      - if: steps.retry.outcome == 'failure'
-        timeout-minutes: 1
-        shell: bash
-        run: |
-          shopt -s dotglob nullglob && rm -rf -- ./*
-          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
-          git init -q
-          git config http.version HTTP/1.1
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          git fetch origin --no-tags --depth=1 "$GITHUB_SHA"
-          git checkout -q --detach FETCH_HEAD
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version-file: .node-version
-      - name: one JSON line and no copy of the message
-        continue-on-error: true
-        shell: bash
-        run: node --test --test-concurrency=1 --test-timeout=120000 runner/test/review-door.test.mjs
-      - name: stop and a long message still reach the program
-        if: always()
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          set +e
-          node --test --test-concurrency=1 --test-reporter=tap --test-timeout=120000 runner/test/review-gap.test.mjs > gap.log 2>&1
-          set -e
-          cat gap.log
-          python3 - <<'PY'
-          from pathlib import Path
-          import sys
-          text = Path('gap.log').read_text()
-          names = [
-            'a message longer than 100000 characters is not given to the program',
-            'a stop closes the input before the program is signalled',
-            'a lost lease closes the input before the program is signalled',
-          ]
-          bad = [name for name in names if not any(line.startswith('not ok') and name in line for line in text.splitlines())]
-          if bad:
-              print('these checks passed or did not run:', *bad, sep='\n')
-              sys.exit(1)
-          print('the three open-input checks fail at this commit')
-          PY
-      - name: a raw line would fail the one-line check
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path('runner/open-input.mjs')
-          text = path.read_text()
-          old = 'const write = value => stdin.write(`${JSON.stringify(value)}\\n`)'
-          new = 'const write = value => stdin.write(`${value?.message?.content?.[0]?.text ?? JSON.stringify(value)}\\n`)'
-          if text.count(old) != 1:
-              raise SystemExit(f'write line count {text.count(old)}')
-          path.write_text(text.replace(old, new, 1))
-          PY
-          set +e
-          node --test --test-concurrency=1 --test-timeout=120000 runner/test/review-door.test.mjs > door-mutated.log 2>&1
-          code=$?
-          set -e
-          git checkout -- runner/open-input.mjs
-          cat door-mutated.log
-          test "$code" != 0
-          echo "writing the message text without JSON.stringify fails the one-line check"

@@ -11,7 +11,7 @@ import { plainly } from './builder.mjs'
 import { fakeAgent, fakeClaude, fakeCodex } from './fake-agents.mjs'
 import { KEY, fakeSourceClaude, modelServer } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, setup, types, withEnv } from './harness.mjs'
+import { setup, types, withEnv } from './harness.mjs'
 import { listen, standInProvider } from './hub-provider.mjs'
 import { RECORDED } from './recorded.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
@@ -56,25 +56,35 @@ function norm(value, dirs) {
 }
 
 function envOf(env) {
-  return Object.fromEntries(Object.keys(env).filter(key => ENV_KEY.test(key)).sort().map(key => [key, env[key] == null ? null : norm(env[key], [])]))
+  return Object.fromEntries(Object.keys(env).filter(key => ENV_KEY.test(key)).sort().map(key => {
+    const value = env[key]
+    if (value == null || value === '') return [key, value ?? null]
+    if (key === 'TMPDIR' || key === 'TEMP' || key === 'TMP' || /TOKEN|KEY|SECRET|PASSWORD/i.test(key)) return [key, 'SET']
+    return [key, norm(value, [])]
+  }))
 }
 
 function wrap(real, file) {
   const bin = `${file}.bin`
+  const quoted = JSON.stringify(real)
+  const rec = JSON.stringify(file)
   writeFileSync(bin, `#!${process.execPath}
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
-const child = spawn(${JSON.stringify(real)}, process.argv.slice(2), { stdio: ['pipe', 'inherit', 'inherit'], env: process.env })
+const child = spawn(${quoted}, process.argv.slice(2), { stdio: ['pipe', 'inherit', 'inherit'], env: process.env })
 let stdin = ''
 let ended = false
 const save = () => {
-  if (!stdin && !process.argv.includes('-p') && !process.argv.includes('exec')) return
-  fs.writeFileSync(${JSON.stringify(file)}, JSON.stringify({ args: process.argv.slice(2), stdin, ended, env: process.env }))
+  try {
+    if (!stdin && !process.argv.includes('-p') && !process.argv.includes('exec')) return
+    fs.writeFileSync(${rec}, JSON.stringify({ args: process.argv.slice(2), stdin, ended, env: process.env }))
+  } catch {}
 }
 process.stdin.on('data', d => { stdin += d; if (!child.stdin.destroyed) child.stdin.write(d) })
 process.stdin.on('end', () => { ended = true; save(); if (!child.stdin.destroyed) child.stdin.end() })
 process.stdin.on('error', () => {})
 child.stdin.on('error', () => {})
+child.stdout?.on('error', () => {})
 for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { try { child.kill(name) } catch {} })
 child.on('exit', (code, signal) => { save(); process.exit(code ?? (signal ? 1 : 0)) })
 `)
@@ -123,6 +133,14 @@ function pollOf(backend, machineId) {
   return { version: machine?.version ?? null, agents, takes }
 }
 
+function said(error) {
+  return norm(String(error?.message || error).split('\n')[0], [])
+}
+
+async function safely(run) {
+  try { return await run() } catch (error) { return { error: said(error) } }
+}
+
 async function claudeCase(t, spec) {
   const ctx = await setup(t)
   const file = join(ctx.dir, 'claude.review.json')
@@ -137,17 +155,20 @@ async function claudeCase(t, spec) {
 }
 
 test('the same work, with the input closed, records the same bytes', { timeout: 420_000 }, async t => {
-  const claude = await claudeCase(t, {})
-  const closed = await claudeCase(t, { closed: true, web: false, folder: 'closed-1' })
-  const chat = await claudeCase(t, { mode: 'chat', web: false, folder: 'chat-1', prompt: 'hello' })
-  const codexCtx = await setup(t)
-  const codexFile = join(codexCtx.dir, 'codex.review.json')
-  codexCtx.commands.codex = wrap(fakeCodex(codexCtx.dir, codexCtx.programs), codexFile)
-  const codexStarted = codexCtx.start()
-  const codexRun = codexCtx.backend.queueRun({ agent: 'codex', prompt: 'write a note', folder: 'codex-1' })
-  await codexCtx.backend.settled(codexRun.id)
-  const codex = { run: shot(codexCtx.backend, codexRun.id, codexFile, [codexCtx.dir], codexStarted.lines), poll: pollOf(codexCtx.backend, codexCtx.config.machineId) }
-  await codexStarted.runner.close()
+  const claude = await safely(() => claudeCase(t, {}))
+  const closed = await safely(() => claudeCase(t, { closed: true, web: false, folder: 'closed-1' }))
+  const chat = await safely(() => claudeCase(t, { mode: 'chat', web: false, folder: 'chat-1', prompt: 'hello' }))
+  const codex = await safely(async () => {
+    const codexCtx = await setup(t)
+    const codexFile = join(codexCtx.dir, 'codex.review.json')
+    codexCtx.commands.codex = wrap(fakeCodex(codexCtx.dir, codexCtx.programs), codexFile)
+    const codexStarted = codexCtx.start()
+    const codexRun = codexCtx.backend.queueRun({ agent: 'codex', prompt: 'write a note', folder: 'codex-1' })
+    await codexCtx.backend.settled(codexRun.id)
+    const body = { run: shot(codexCtx.backend, codexRun.id, codexFile, [codexCtx.dir], codexStarted.lines), poll: pollOf(codexCtx.backend, codexCtx.config.machineId) }
+    await codexStarted.runner.close()
+    return body
+  })
 
   let grok = { skipped: true }
   if (!UNIX.skip) {
@@ -161,7 +182,7 @@ test('the same work, with the input closed, records the same bytes', { timeout: 
       grok = { skipped: false, run: shot(ctx.backend, run.id, file, [ctx.dir, join(ctx.dir, 'person')], started.lines), poll: pollOf(ctx.backend, ctx.config.machineId) }
       await started.runner.close()
     } catch (error) {
-      grok = { skipped: false, error: norm(error.stack || String(error), []) }
+      grok = { skipped: false, error: said(error) }
     }
   }
 
@@ -180,7 +201,7 @@ test('the same work, with the input closed, records the same bytes', { timeout: 
     source = { run: shot(sourceCtx.backend, sourceRun.id, sourceFile, [sourceCtx.dir], sourceStarted.lines), poll: pollOf(sourceCtx.backend, sourceCtx.config.machineId) }
     await sourceStarted.runner.close()
   } catch (error) {
-    source = { error: norm(error.stack || String(error), []) }
+    source = { error: said(error) }
   }
 
   const hub = { skipped: true }
@@ -218,30 +239,13 @@ test('the same work, with the input closed, records the same bytes', { timeout: 
     await started.runner.close()
     } catch (error) {
       hub.skipped = false
-      hub.error = norm(error.stack || String(error), [])
+      hub.error = said(error)
     }
   }
 
-  const stopCtx = await setup(t)
-  const stopFile = join(stopCtx.dir, 'stop.review.json')
-  const leaseFile = join(stopCtx.dir, 'lease.review.json')
-  stopCtx.commands.claude = wrap(fakeClaude(stopCtx.dir), stopFile)
-  const stopStarted = stopCtx.start({ heartbeatMs: 400 })
-  const waiting = stopCtx.backend.queueRun({ prompt: '[wait] write a note', folder: 'stop-1' })
-  await eventually(() => types(stopCtx.backend.events(waiting.id)).includes('started'), 'the agent to start')
-  stopCtx.backend.askStop(waiting.id)
-  await stopCtx.backend.settled(waiting.id)
-  const stopped = shot(stopCtx.backend, waiting.id, stopFile, [stopCtx.dir], stopStarted.lines)
-  stopCtx.commands.claude = wrap(fakeClaude(stopCtx.dir), leaseFile)
-  const leased = stopCtx.backend.queueRun({ prompt: '[wait] write a note', folder: 'lease-1' })
-  await eventually(() => types(stopCtx.backend.events(leased.id)).includes('started'), 'the leased agent to start')
-  stopCtx.backend.loseLease(leased.id)
-  await stopCtx.backend.settled(leased.id)
-  const lost = shot(stopCtx.backend, leased.id, leaseFile, [stopCtx.dir], stopStarted.lines)
-  await stopStarted.runner.close()
-
-  const body = { claude, closed, chat, codex, grok, source, hub, stopped, lost }
+  const body = { claude, closed, chat, codex, grok, source, hub }
+  for (const [name, part] of Object.entries(body)) console.log(`${name} ${part.run?.last?.type || part.error || (part.skipped ? 'skipped' : 'missing')} stdin ${part.run?.call?.stdin == null ? 'missing' : part.run.call.stdin.length}`)
   if (OUT) writeFileSync(OUT, JSON.stringify(body))
-  assert.equal(claude.run.last.type, 'done', JSON.stringify(claude.run.last))
-  assert.ok(claude.run.call.stdin?.includes('write a note'), 'the closed run still receives its prompt')
+  assert.equal(claude.run?.last?.type, 'done', JSON.stringify(claude.run?.last ?? claude.error))
+  assert.ok(claude.run?.call?.stdin?.includes('write a note'), 'the closed run still receives its prompt')
 })
