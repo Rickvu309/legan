@@ -94,6 +94,8 @@ const REPORTS: Record<string, (v: string) => object> = {
   'hub.version': v => ({ hub: { rev: null, state: { address: HUB_AT, version: v, accounts: [], callers: [] } } }),
   'hub.accounts': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: 'acc', label: v, kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
   'hub.accounts.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: v, label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
+  'hub.allowed': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], allowed: [{ id: 'c1', name: v }] } } }),
+  'hub.allowed.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], allowed: [{ id: v, name: 'mini' }] } } }),
   'hub.guests': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: GUEST, name: v, computer: v, lastUsedAt: v }] } } }),
   'hub.guests.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: v, name: 'An', computer: 'Laptop', lastUsedAt: null }] } } }),
   'hub.guests.by': v => guestOf({ by: v }),

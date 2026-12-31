@@ -118,7 +118,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return res.end()
     }
 
-    const hubStep = joins && { 'GET /api/runner/hub': 'wanted', 'POST /api/runner/hub/offer': 'offer', 'POST /api/runner/hub/answer': 'answer' }[route]
+    const hubStep = joins && { 'GET /api/runner/hub': 'wanted', 'POST /api/runner/hub/offer': 'offer', 'POST /api/runner/hub/answer': 'answer', 'POST /api/runner/hub/moved': 'moved' }[route]
     if (hubStep) {
       const body = json()
       hub.asked.push({ step: hubStep, machineId, ...body })
@@ -435,19 +435,37 @@ function fakeHub(changed) {
     rows, at, asked: [], faults: {},
     press(caller, hub) {
       for (const [id, row] of rows) if (row.caller === caller) rows.delete(id)
+      return this.prepare(caller, hub, 'current')
+    },
+    prepare(caller, hub, place = 'next') {
       const id = `join_${String(++ids).padStart(26, '0')}`
-      rows.set(id, { id, caller, hub, state: 'asked', hash: null, address: null, refusal: null })
+      rows.set(id, { id, caller, hub, place, go: false, state: 'asked', hash: null, address: null, refusal: null })
       changed()
       return rows.get(id)
     },
+    change(row, next) { Object.assign(row, next); changed() },
+    off: new Map(),
     stop(row) { rows.delete(row.id); changed() },
     move(address) { at.address = address; changed() },
     wanted(machine) {
       const all = [...rows.values()]
       const callers = all.filter(row => row.hub === machine && row.hash).map(row => ({ join: row.id, name: row.caller.name, hash: row.hash, address: row.address, state: row.state }))
-      const own = all.find(row => row.caller === machine)
-      const join = own ? { id: own.id, hub: { name: own.hub.name, address: at.address ?? own.hub.hub?.state?.address ?? '' }, state: own.state, hash: own.hash } : null
-      return { rev: createHash('sha256').update(JSON.stringify([callers, join])).digest('hex').slice(0, 32), callers, join }
+      const of = place => all.filter(row => row.caller === machine && row.place === place)
+      const half = own => own ? { id: own.id, hub: { name: own.hub.name, address: at.address ?? own.hub.hub?.state?.address ?? '' }, state: own.state, hash: own.hash } : null
+      const [next] = of('next')
+      const leaving = of('leaving').map(({ id }) => id)
+      const own = { callers, join: half(of('current')[0]), ...(next && { next: { ...half(next), go: next.go } }), ...(leaving.length && { leaving }) }
+      const off = this.off.get(machine)
+      return { rev: createHash('sha256').update(JSON.stringify(own)).digest('hex').slice(0, 32), ...own, ...(off && { off }) }
+    },
+    moved(machine, { join }) {
+      const row = mine(machine, join)
+      if (row?.place === 'current') return { join, state: row.state }
+      if (!row?.go) return { status: 404, code: 'hub_join_gone' }
+      for (const one of rows.values()) if (one.caller === machine && one.place === 'current') one.place = 'leaving'
+      Object.assign(row, { place: 'current', go: false })
+      changed()
+      return { join, state: row.state }
     },
     offer(machine, { join, hash, address }) {
       const row = mine(machine, join)
