@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import type { AccountOrder } from '../../../../shared/index.ts'
 import { CHANGED, NOT_SAVED, createOrderBook, type SaveAnswer, type Saved } from './orderBook.ts'
 
 const order = (...sources: string[]): AccountOrder => ({ claude: sources.map(source => ({ source })) })
 const add = (source: string) => (list: readonly { source: string }[]) => [...list, { source }]
-const settled = () => new Promise(resolve => setImmediate(resolve))
+const settled = () => setImmediate()
 
 function server(first: AccountOrder = {}) {
   let row: Saved = { order: first, rev: 1 }

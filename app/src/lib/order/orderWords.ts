@@ -1,7 +1,12 @@
 import type { AgentId, ByOrder, OrderAccount, SourceState } from '../../../../shared/index.ts'
 import { AGENT_NAME } from '../agent/agentSession.ts'
-import { atText, untilText } from '../when.ts'
+import { untilText } from '../when.ts'
 import { keyFor, needsYes, restOf, type Named, type OrderRow } from './order.ts'
+
+function atText(value: string, now: Date): string {
+  const text = untilText(value, now)
+  return /^\d/.test(text) ? `at ${text}` : text.replace(/^(?=[A-Z])/, 'on ')
+}
 
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 

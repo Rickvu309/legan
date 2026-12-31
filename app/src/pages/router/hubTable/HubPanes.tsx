@@ -21,6 +21,7 @@ import type { HoldsRead } from '../hubHolds.ts'
 import { HUB_WORDS, figure, requestCount } from '../hubTokens.ts'
 import type { WeekRead } from '../hubUsage.tsx'
 import { useMyComputers, useMyHubs } from '../mine.ts'
+import { AtItsLimit } from '../order/AtItsLimit.tsx'
 import { useTailscale, type OnTailscale } from '../tailscaleAsking.ts'
 import { blocksJoining, waitsForMac } from '../tailscaleSignIn.ts'
 import { ROUTER, computerPath } from '../moved.ts'
@@ -163,6 +164,7 @@ function SignInPane({ account, tile, at }: { account: SignIn; tile: AccountTile;
         </Section>
       )}
       {account.kind === 'subscription' && account.state !== 'missing' && account.state !== 'disconnected' && <Limits account={account} now={now} />}
+      {account.source && <AtItsLimit agent={account.agent} one={{ source: account.source }} name={account.name} />}
       <Section title="Access">
         <Facts rows={[account.who && ['Signed in as', account.who], ['Who can use it', 'Only you'], account.alsoOn.length > 0 && ['Also signed in on', new Intl.ListFormat('en').format(account.alsoOn)]]} />
         {account.alsoOn.length > 0 && <p>It’s one account, and Legan can use it on each computer.</p>}
@@ -184,6 +186,7 @@ function OwnPane({ account, tile, order, at }: { account: HubAccount; tile: Acco
         <Facts rows={[['Works with', servesText(account)], ['Who can use it', hub.guests?.some(({ removed }) => !removed) ? 'Your computers and teammates' : 'Your computers'], order && ['Order on this hub', order]]} />
         <p>{kind === 'key' ? `The key stays on ${name}, and Legan never gets it.` : `Its address stays on ${name}, and Legan never gets it.`}</p>
       </Section>
+      <AtItsLimit agent="claude" one={{ source: `claude/hub/${hub.machine}`, account: id }} name={label} />
       <ThisWeek pane={{ is: 'account', id }} week={week} gone={standing.gone} />
       <Section title={`Change it on ${name}`}>
         <p>In Terminal there, <code>{leganCommand('hub switch')}</code> with the name {label} and <code>{account.on ? 'off' : 'on'}</code> turns it {account.on ? 'off' : 'on'}. <code>{leganCommand('hub remove')}</code> with its name deletes it{kind === 'key' ? ' and its key' : ''} from the hub.</p>

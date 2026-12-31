@@ -63,6 +63,7 @@ export function WhatGoesWhere() {
   const accounts = useAccounts()
   const kinds = WORK_ROWS.filter(row => rows.split(',').includes(row.kind))
   const several = !!arrived && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address' || (one.hub?.guest && one.offered)) || kinds.some(row => routeOf(row, computer.routes)) || !!defaultOf(computer))
+  const { OrderRows } = actions
   const defaults = defaultChoices(computer, list)
   if (!several && !defaults) return null
   return (
@@ -70,6 +71,7 @@ export function WhatGoesWhere() {
       <SettingsCard flush>
         {several && kinds.map(row => <KindRow key={row.kind} row={row} computer={computer} accounts={accounts} />)}
         {several && <SubagentsRow accounts={accounts} />}
+        {OrderRows && <OrderRows />}
         {defaults && <DefaultComputerRow {...defaults} />}
       </SettingsCard>
     </SettingsSection>
