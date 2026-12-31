@@ -2364,7 +2364,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function accessesIn(tx: Tx, reader: Reader, runIds: readonly RunId[], issueOnly = false): Promise<ReadonlyMap<string, Access>> {
     const member = await accounts.membershipIn(tx, reader)
-    if (!member || member.role === 'Guest' || !runIds.length) return new Map()
+    if (!member || !runIds.length) return new Map()
     const { workspace, person } = reader
     const { rows: all } = await tx.query<AccessRow>(
       `select id, account_id, ${STARTER}, issue_id, document_id, turn, work, factory from runs_runs where account_id = $1 and id = any($2)`,
