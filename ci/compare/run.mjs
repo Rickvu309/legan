@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openLegan } from './legan.mjs'
 import { PLACE, startService } from './service.mjs'
-import { output, until } from './shared.mjs'
+import { output, putClaude, until, withoutOwn } from './shared.mjs'
 import { openT3, VERSION } from './t3.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('This starts real programs, so it runs only on a GitHub machine.')
@@ -33,6 +33,13 @@ async function main() {
       console.log(`${name} is not ready: ${error.stack}`)
     }
   }
+  const own = putClaude(join(work, 'alone/bin'), { real, service: service.url, email: 'person@compare.test' })
+  const alone = []
+  for (let i = 0; i < Math.max(3, tries); i++) {
+    const began = Date.now()
+    await output(own, ['-p', `Please remember: the tea of shop a${i} is in box 1. [told a${i}]`, '--output-format', 'stream-json', '--verbose', '--tools', 'Read', '--model', 'sonnet'], { env: { ...withoutOwn(), HOME: join(work, 'alone') }, cwd: join(work, 'alone') })
+    alone.push(service.log.find(({ shop }) => shop === `a${i}`).at - began)
+  }
   const cells = Array.from({ length: tries }, (_, i) => Object.keys(TASKS).flatMap(task => PLACES.map(place => ({ i, task, place })))).flat().map((cell, n) => ({ ...cell, n }))
   const jobs = cells.flatMap(cell => (cell.i % 2 ? ['t3', 'legan'] : ['legan', 't3']).filter(name => products[name]).map((product, m) => ({ ...cell, product, shop: `s${cell.n}x${m}q`, box: 1000 + cell.n * 7 + m })))
   const told = [...jobs]
@@ -57,8 +64,8 @@ async function main() {
       await until(isDone, `${product} to be done`)
     } catch (error) { job.error = error.message }
   }
-  writeFileSync(join(out, 'tries.json'), JSON.stringify({ claude, t3: VERSION, tries, jobs }, null, 2))
-  const lines = [`Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell. Seconds: lowest / middle / highest.`, '', '| Task | Where | Product | Right | Whole time | Until the AI starts | Tool calls | Tool searches | Steps |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- |']
+  writeFileSync(join(out, 'tries.json'), JSON.stringify({ claude, t3: VERSION, tries, alone, jobs }, null, 2))
+  const lines = [`Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell. Seconds: lowest / middle / highest.`, '', `Claude Code alone, from its start to its first request: ${span(alone)}.`, '', '| Task | Where | Product | Right | Whole time | Until the AI starts | Tool calls | Tool searches | Steps |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- |']
   for (const task of Object.keys(TASKS)) for (const place of PLACES) for (const product of ['legan', 't3']) {
     const mine = jobs.filter(job => job.task === task && job.place === place && job.product === product)
     const right = mine.filter(({ isRight }) => isRight)

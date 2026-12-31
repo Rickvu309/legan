@@ -16,7 +16,7 @@ export function output(command, args, options = {}) {
   let [out, wrong] = ['', '']
   child.stdout.on('data', part => { out += part })
   child.stderr.on('data', part => { wrong += part })
-  return new Promise((done, failed) => child.on('error', failed).on('close', code => code === 0 ? done(out) : failed(new Error(`${command} ${args.join(' ')} exited ${code}: ${(wrong + out).slice(-1500)}`))))
+  return new Promise((done, failed) => child.on('error', failed).on('close', code => code === 0 ? done(out) : failed(new Error(`${command} ${args.join(' ')} exited ${code}: ${`${wrong.slice(0, 700)} … ${out.slice(-700)}`}`))))
 }
 
 export function putClaude(bin, { real, service, email }) {
