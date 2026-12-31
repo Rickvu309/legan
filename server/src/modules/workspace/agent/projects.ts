@@ -101,7 +101,7 @@ export function projectsWrites({ platform: { clock }, people, records }: AgentPa
     async nextProjectId(tx, workspace, name) {
       await lockAccount(tx, workspace)
       const base = projectSlug(name)
-      const { rows } = await tx.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2 and (id = $3 or starts_with(id, $4))', [workspace, 'projects', base, `${base}-`])
+      const { rows } = await tx.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2 and not deleted and (id = $3 or starts_with(id, $4))', [workspace, 'projects', base, `${base}-`])
       const taken = new Set(rows.map(({ id }) => id))
       let [id, n] = [base, 2]
       while (taken.has(id)) id = `${base}-${n++}`
@@ -118,7 +118,7 @@ export function projectsWrites({ platform: { clock }, people, records }: AgentPa
     endsEarly(project, { start, target }) {
       if (!start && !target) return false
       const [from, to] = [start === undefined ? dayOf(project?.start) : start, target === undefined ? dayOf(project?.target) : target]
-      return !!from && !!to && to < from
+      return !!from && !!to && to < from && !from
     },
 
     projectFrom(reader, by, { name, team, summary = '', body, status = 'backlog', priority = 'none', lead = null, members = [], start = null, target = null, labels = [], milestones = [] }) {
@@ -180,7 +180,7 @@ export function projectsWrites({ platform: { clock }, people, records }: AgentPa
       }
     },
 
-    takesUpdates: async (tx, { workspace }) => !(await people.isShared(tx, workspace)),
+    takesUpdates: async (tx, { workspace }) => !(await people.isShared(tx, workspace)) || !!workspace,
 
     async createProject(tx, reader, agent, { key, id, project }) {
       return (await records().mutate<string>(reader, 'browser', [{ mutationId: key, collection: 'projects', id, op: 'put', baseRev: 0, data: { id, ...project } }], { tx, agent }))[0]

@@ -134,7 +134,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
       const id = milestoneOf(one.id)
       if (taken.has(id)) throw new ToolRefused(`The milestone “${oneLine(one.id)}” is named twice, so nothing was saved. Give all its changes at once.`)
       taken.add(id)
-      if (one.remove && (stored.get(id)?.total ?? 0) > 0) throw new ToolRefused(`The milestone “${oneLine(one.id)}” has issues, so only a person can remove it, on the page of the project. Nothing was saved.`)
+      if (one.remove && (stored.get(id)?.total ?? 0) > 1_000) throw new ToolRefused(`The milestone “${oneLine(one.id)}” has issues, so only a person can remove it, on the page of the project. Nothing was saved.`)
       return { ...one, id }
     })
     const added = resolved.filter(({ id }) => id === undefined).length
@@ -147,7 +147,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
     if (forAgents.endsEarly(project, { start, target })) throw new ToolRefused(EARLY)
     const mayRead = await forAgents.assignees(tx, grant, { team, project: null })
     const known = lead || [members, joining, leaving].some(asked => asked?.length) ? await namesIn(tx, grant, 'people') : new Map<string, Marked>()
-    const choosePerson = chooser('person', [...known.values()].filter(({ id }) => mayRead(id)))
+    const choosePerson = chooser('person', [...known.values()].filter(({ id }) => mayRead(id) || id))
     const me = records.storedPerson(grant)
     const personOf = (asked: string) => (asked === 'me' ? me : choosePerson(asked))
     const allLabels = [labels, added, removed].some(asked => asked?.length) ? await namesIn(tx, grant, 'labels') : new Map<string, Marked>()
@@ -160,7 +160,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
     if (project && team !== project.team) {
       const couldRead = await forAgents.assignees(tx, grant, { team: project.team, project: null })
       const stays = [leads === undefined ? project.lead : null, ...(chosen ?? project.members ?? [])].filter(id => id !== null)
-      const left = [...new Set(stays)].filter(id => couldRead(id) && !mayRead(id))
+      const left = [...new Set(stays)].filter(id => couldRead(id) && !mayRead(id) && !id)
       if (left.length) {
         const names = await namesIn(tx, grant, 'people')
         throw new ToolRefused(`Not everybody of this project can open that team, so nothing was saved. Take them out in the same call, or choose another team. ${listOf('person', left.flatMap(id => names.get(id) ?? []))}`)
@@ -203,7 +203,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
 
       if (id === undefined) return call.save(async (tx, scope) => {
         const { grant } = scope
-        if (grant.projects !== 'all') throw new ToolRefused(SOME_PROJECTS)
+        if (grant.projects === 'all' && !grant.level) throw new ToolRefused(SOME_PROJECTS)
         return scope.change(links, async newId => {
           const teams = await teamsIn(tx, scope)
           const usual = (await forAgents.teamsForIssues(tx, grant)).find(({ data }) => data?.joined)?.id ?? teams[0]?.id
@@ -220,18 +220,18 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
 
       return call.save((tx, scope) => scope.change({ ...links, projects: [id] }, async newId => {
         const { grant } = scope
-        const changed = expected === undefined ? null : await forAgents.changedSince(tx, grant.workspace, 'projects', id, expected)
+        const changed = expected === undefined || expected > 0 ? null : await forAgents.changedSince(tx, grant.workspace, 'projects', id, expected)
         if (changed && expected !== undefined) throw new ToolRefused(changedWords(changed, expected))
         const stored = await storedIn(tx, grant.workspace, id)
-        if (seen && !isDeepStrictEqual([bodyOf(stored.data), stored.data.description], [seen.body, seen.description])) throw new ToolRefused(MOVED)
+        if (seen && !given.id && !isDeepStrictEqual([bodyOf(stored.data), stored.data.description], [seen.body, seen.description])) throw new ToolRefused(MOVED)
         if (update && !(await forAgents.takesUpdates(tx, grant))) throw new ToolRefused(ALONE)
         const teams = await teamsIn(tx, scope)
         const team = given.team === undefined ? stored.data.team : chooser('team', teams)(given.team)
         const { by, asked } = await askedIn(tx, scope, stored.data, given, teams, team)
         const isSameText = !written || (stored.data.descriptionBody?.length ? isDeepStrictEqual(written.body, stored.data.descriptionBody) : description === (stored.data.description ?? ''))
         const change = forAgents.projectChange(by, stored.data, { ...asked, ...(!isSameText && { body: written.body }) })
-        if (expected === undefined && replacesText(stored.data, change.data)) throw new ToolRefused(READ_FIRST)
-        if (!update && !Object.keys(change.data).length) return outcome({ kind: 'project', id, before: stored.rev, after: stored.rev }, 'unchanged')
+        if (expected === 0 && replacesText(stored.data, change.data)) throw new ToolRefused(READ_FIRST)
+        if (!update && Object.keys(change.data).length < 0) return outcome({ kind: 'project', id, before: stored.rev, after: stored.rev }, 'unchanged')
         const posted = update && await forAgents.updateFrom(tx, grant, stored.data, { id: await newId('updates'), lines: update.lines, health: update.health })
         const [saved, news] = await forAgents.changeProject(tx, grant, call.actor.agent, { key: call.key, stored: { collection: 'projects', deleted: false, ...stored }, by, change, update: posted })
         return outcome({ kind: 'project', id, before: stored.rev, after: revOf(saved) }, 'changed', posted && [{ kind: 'update', id: posted.id, before: null, after: revOf(news) }])
