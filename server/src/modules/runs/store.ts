@@ -47,6 +47,7 @@ import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { isPicked, withCosts, type Mark, type PickedAccount } from './accountOrder.ts'
+import { createHubMoving, renameEnded } from './hubMove.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { agentFor, defaultAgent, movedComputer, movedHub, movedSource, readOrder, savedFor, settingFor } from './setting.ts'
 import { filesBehind, type ClosedFor } from './reader.ts'
@@ -1098,13 +1099,13 @@ async function asideFor(tx: Tx, row: RunRow, name: string | null, files: Map<str
   return rows.length ? name : null
 }
 
-const sessionKey = (account: string, session: string) => `hashtextextended('runs:' || ${account} || ':' || ${session}, 0)`
+export const sessionKey = (account: string, session: string): string => `hashtextextended('runs:' || ${account} || ':' || ${session}, 0)`
 const lockSession = (tx: Tx, accountId: AccountId, sessionId: string) => tx.query(`select pg_advisory_xact_lock(${sessionKey('$1', '$2')})`, [accountId, sessionId])
 const lockSessions = async (tx: Tx, accountId: AccountId, sessionIds: readonly string[]) => {
   const { rows } = await tx.query<{ id: string }>('select distinct id from unnest($1::text[]) id order by id', [sessionIds])
   for (const { id } of rows) await lockSession(tx, accountId, id)
 }
-const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'> & Marked & Partial<Pick<RunRow, 'code_at'>>): Before => ({ source: row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id, ...(row.code_at && { code: row.code_at }), ...(row.bound?.hubBecause && { hubBecause: row.bound.hubBecause }), ...accountOf(row), ...markOf(row) })
+const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'> & Marked & Partial<Pick<RunRow, 'code_at'>>): Before => ({ source: isHubKey(row.source) && isHubKey(row.bound?.source) ? row.bound.source : row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id, ...(row.code_at && { code: row.code_at }), ...(row.bound?.hubBecause && { hubBecause: row.bound.hubBecause }), ...accountOf(row), ...markOf(row) })
 const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock = false) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1${lock ? ' for update' : ''}`, [accountId, sessionId])
 
 const sessionsFree = `select s.id from unnest($2::text[]) s(id) where not exists (select 1 from runs_runs r where r.account_id = $1 and r.session_id = s.id and r.turn is null
@@ -1478,6 +1479,7 @@ export type Store = {
   reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string): Promise<void>
   computerChanged(tx: Tx, machine: MachineRef, change: MachineChange): Promise<void>
   computersJoin(tx: Tx, joining: Joining): Promise<{ busy: boolean }>
+  hubFollowers: Parameters<MachinesHandle['hubFollowers']>[0]
   computerReplaced(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
   hubMoved(move: HubMoved): Promise<void>
   sourceMoved(move: SourceMoved): Promise<void>
@@ -5008,7 +5010,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       return hub || computer ? { ...hub, ...computer } : null
     })
     await renameSources(accountId, from, to, AGENT_IDS.map(agent => `${agent}/hub/${from}`))
+    for (;;) if (!await db.tx(tx => renameEnded(tx, accountId, from, to))) break
   }
+
+  const hubMoving = createHubMoving(records, wake, platform, machines.costsMoney)
 
   async function sourceMoved({ accountId, from, to }: SourceMoved): Promise<void> {
     if ((await platform.outbox.waiting<SourceMoved>([SOURCE_MOVED_TOPIC])).some(earlier => earlier.to === from)) throw hubMoveLater('An earlier move of this account is not done yet.')
@@ -5323,6 +5328,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     computerChanged,
     asks: askRuns,
     computersJoin: (tx, joining) => computersJoin(tx, joining, clock.now()),
+    hubFollowers: hubMoving,
     computerReplaced,
     hubMoved,
     sourceMoved,

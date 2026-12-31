@@ -428,7 +428,7 @@ test('a picked computer is no picked account: its default that costs money waits
   await s.finish(s.laptop, before.id, job!.leaseToken)
   await s.orderIs(key)
   await editKey(s)
-  const waits = 'The account for Claude Code on “Laptop” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or send this to an account that you choose.'
+  const waits = 'Your order of accounts for Claude Code decides which accounts of “the hub on Desktop” may cost money. This work names none of them. To start it, send this to an account that you choose.'
   const again = await s.start({ sessionId: 'talk', pick })
   const other = await s.start({ sessionId: 'other', pick })
   assert.deepEqual(await s.beat(s.laptop), [])

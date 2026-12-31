@@ -3,7 +3,7 @@ import type { AgentAccount, AgentId, HeldAccount, HeldState, HeldWindow, HubAcco
 import { AGENT_IDS, AGENTS, isAgent } from '../../platform/agents/agentList.ts'
 import { parseId, type Env, type MachineId } from '../../platform/index.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
-import { FORM_OF } from './hubPlaces.ts'
+import { FORM_OF } from './hubCosts.ts'
 import { closed, notFound, type Hubs } from './hubs.ts'
 import type { createPlansLeft } from './left.ts'
 import type { Part, PartContext } from './parts.ts'

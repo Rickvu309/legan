@@ -95,7 +95,7 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
 
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
 
-export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   const ownChoice = builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'
@@ -109,11 +109,23 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. ${starting(hub)}’s hub is used only when you choose it. Sign in to ${nameOf(agent)} and the work begins, or send this again with ${hub}’s hub.`,
   }
+  if (state === 'only_by_choice' && asks && builds) return {
+    cause: 'agent_not_ready',
+    text: `No ${nameOf(agent)} account is ready on your computers, and “${name}” can cost money for each use. Choose “${name}” or another account, then ${kind === 'test' ? 'run the agent again' : 'build again'}.${hubOff ? ' That hub doesn’t answer now, so check that its computer is awake and the hub is on.' : ''}`,
+  }
+  if (state === 'only_by_choice' && asks) return {
+    cause: 'agent_not_ready',
+    text: `No ${nameOf(agent)} account is ready on your computers, and “${name}” can cost money for each use. Answer the question about that in ${page}, or connect your own ${nameOf(agent)} account there, and the work begins. You can also send this again with “${name}”.${hubOff ? ' That hub doesn’t answer now, so with it the work also waits until its computer is awake and the hub is on.' : ''}`,
+  }
   if (state === 'only_by_choice') return {
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
   if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
+  if (state === 'not_in_order' && hub) return {
+    cause: 'agent_not_ready',
+    text: `Your order of accounts for ${nameOf(agent)} decides which accounts of “${hub}” may cost money. This work names none of them. To start it, ${kind === 'test' ? 'choose an account, then run the agent again' : ownChoice}.`,
+  }
   if (state === 'not_in_order' && !name && computer) return {
     cause: 'agent_not_ready',
     text: `The account for ${nameOf(agent)} on “${computer}” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order${thenBegins}.`,

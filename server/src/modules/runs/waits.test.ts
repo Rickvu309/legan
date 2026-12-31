@@ -97,6 +97,7 @@ const everyWait = (kind: WorkKind): string[] => [
   saysWaiting({ state: 'offline', computer: 'Desk', hub: 'Studio' }, { ...asked, kind }).text,
   ...(['claude', 'codex'] as const).map(agent => saysWaiting({ state: 'no_place', computer: null }, { ...asked, kind, agent, source: HUB }).text),
   ...(['company_settings', 'only_by_choice'] as const).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway', costs: true }, { ...asked, kind }).text),
+  ...[false, true].map(hubOff => saysWaiting({ state: 'only_by_choice', computer: 'Desk', name: 'the hub on Studio', asks: true, ...(hubOff && { hubOff }) }, { ...asked, kind }).text),
   saysWaiting({ state: 'no_place', computer: null, name: 'My gateway' }, { ...asked, kind, source: `${newId('asrc', 0)}/1` }).text,
   ...[false, true].map(unsent => saysWaiting({ state: 'windows', computer: 'Desk' }, { ...asked, kind, picked: true, unsent }).text),
   ...[false, true].map(unsent => saysWaiting({ state: 'windows', computer: 'Desk', name: 'My gateway' }, { ...asked, kind, source: `${newId('asrc', 0)}/1`, unsent }).text),
@@ -105,7 +106,7 @@ const everyWait = (kind: WorkKind): string[] => [
 test('work of the Task app and the chats is sent to Router, never to Settings, Computers', () => {
   for (const kind of ['chat', 'document', 'message', 'thread'] as const) {
     const texts = everyWait(kind)
-    assert.equal(texts.filter(text => text.includes('Router')).length, 9, kind)
+    assert.equal(texts.filter(text => text.includes('Router')).length, 11, kind)
     assert.doesNotMatch(texts.join('\n'), /Settings/, kind)
   }
 })
@@ -129,6 +130,7 @@ const everyReason = (kind: WorkKind): string[] => {
   const said = (Object.keys(STATES) as WaitsFor['state'][]).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway' }, { ...asked, kind }).text)
   said.push(saysWaiting({ state: 'runner_outdated', computer: 'Desk', needsCommand: true }, { ...asked, kind }).text)
   for (const computer of [null, 'Desk']) said.push(saysWaiting({ state: 'not_in_order', computer }, { ...asked, kind }).text)
+  said.push(saysWaiting({ state: 'not_in_order', computer: 'Desk', hub: 'the hub on Studio' }, { ...asked, kind }).text)
   for (const [computer, name] of NOT_IN_ORDER) said.push(saysWaiting({ state: 'not_in_order', computer, ...(name && { name }) }, { ...asked, kind, refused: true }).text)
   type Computers = Parameters<typeof waitingFor>[0]
   type SignIns = Parameters<typeof waitingFor>[1]
@@ -153,6 +155,16 @@ test('the reasons that the Router page’s test reads are the ones the server wr
   assert.ok(!task.some(text => text.includes(COMPUTERS_PAGES.factory)))
   const written = { factoryAndTask: factory.map((text, i) => [text, task[i]]), builds: everyReason('build').filter(text => !factory.includes(text)) }
   assert.deepEqual(written, reasons, 'write the new reasons into testing/waitingReasons.json')
+})
+
+test('a build or a test that could use only a hub with an open question says what to choose, and never sends anybody to a question or says that it begins', () => {
+  for (const [kind, end] of [['build', 'then build again'], ['test', 'then run the agent again']] as const) for (const refused of [false, true]) {
+    const says = (waits: Parameters<typeof saysWaiting>[0]) => saysWaiting(waits, { ...asked, kind, refused }).text
+    const texts = [says({ state: 'only_by_choice', computer: 'Desk', name: 'the hub on Studio', asks: true }), says({ state: 'not_in_order', computer: 'Desk', hub: 'the hub on Studio' })]
+    assert.match(texts[0]!, new RegExp(`Choose “the hub on Studio” or another account, ${end}\\.$`))
+    assert.match(texts[1]!, new RegExp(`To start it, choose an account, ${end}\\.$`))
+    for (const text of texts) assert.doesNotMatch(text, /[Aa]nswer the question|the work begins/)
+  }
 })
 
 test('a test that an agent can’t start for lack of a yes says to run the agent again: nothing waits, and there is no build to stop', () => {

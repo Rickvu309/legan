@@ -2,15 +2,19 @@ import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import type { HubJoinState, HubReason, HubPlan, HubPlanBefore, HubPlanComputer, HubPlanHub, HubRefusalReason, NetworkFacts } from '../../../../shared/index.ts'
+import type { HubJoinState, HubReason, HubPlan, HubPlanBefore, HubPlanComputer, HubPlanFrom, HubPlanHub, HubPlanPair, HubRefusalReason, HubReport, NetworkFacts } from '../../../../shared/index.ts'
+import { isAgent } from '../../platform/agents/agentList.ts'
 import { HttpError, parseId, type AccountId, type Env, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { isCheckId, newCheckId } from './checkIds.ts'
 import { freshness } from './freshness.ts'
 import { isOpen, requestOf, REPORT_WITHIN_MS, requestRows, type HubRequesting, type RequestRow } from './hub-requests.ts'
-import { closed, hubIsSetOn, NEXT_IN_ORDER, notFound, type Hubs } from './hubs.ts'
-import { HUB_REQUESTS_FROM, isBehind } from './install.ts'
+import { createHubMoves, turnedPairs, type HeldJoins, type Moves } from './hub-move.ts'
+import { answerAsks, lookAgain, openAsks } from './hub-asks.ts'
+import { covers, mayCost } from './hubCosts.ts'
+import { closed, hubIsSetOn, NEXT_IN_ORDER, notFound, type Hubs, type JoinPlace } from './hubs.ts'
+import { HUB_MOVES_FROM, HUB_REQUESTS_FROM, isBehind } from './install.ts'
 import { tailscaleReason } from './network.ts'
-import type { HubPress, HubPressing, MachineRef, Part, PartContext } from './parts.ts'
+import type { HubPress, HubPressing, HubRest, MachineRef, Part, PartContext } from './parts.ts'
 
 const COLLECTION = 'hubPlans'
 export const PLAN_DAYS = 30
@@ -18,22 +22,27 @@ const PLAN_MS = PLAN_DAYS * 24 * 60 * 60_000
 const MOST_TRIES = 3
 const LOST_WITHIN_MS = 5 * 60_000
 const MAX_COMPUTERS = 200
+const MAX_PAIRS = 50
 
 const GOES_ON: ReadonlySet<HubPlanComputer['reason']> = new Set(['paused', 'too_old'])
 
 const WINDOWS = /^windows\b/i
 const START = new Date(0)
 
+const isOld = ({ from_id, ended_at, asked_at }: Pick<PlanRow, 'from_id' | 'ended_at' | 'asked_at'>, now: Date): boolean => (!from_id || ended_at !== null) && now.getTime() - asked_at.getTime() >= PLAN_MS
+
 const STAYED_OFF: ReadonlySet<HubReason | null> = new Set(['no_tailscale', 'tailscale_off', 'not_open', 'legan_unreachable', 'legan_refused', 'no_free_port', 'no_start_time', 'another_legan', 'no_systemd'])
 
-const planBody = z.object({ plan: z.string().optional(), hub: z.string(), computers: z.array(z.string()).max(MAX_COMPUTERS), leftOut: z.array(z.string()).max(MAX_COMPUTERS).default([]) })
+const hubAccount = z.string().regex(/^[\w-]{1,64}$/)
+const costsBody = z.object({ agent: z.string().refine(isAgent), to: hubAccount, also: z.array(hubAccount).max(50).optional(), paid: z.literal(true) })
+const planBody = z.object({ plan: z.string().optional(), hub: z.string(), computers: z.array(z.string()).max(MAX_COMPUTERS), leftOut: z.array(z.string()).max(MAX_COMPUTERS).default([]), from: z.string().optional(), go: z.literal(true).optional(), accounts: z.record(hubAccount, z.object({ to: hubAccount, also: z.array(hubAccount).max(50).optional(), paid: z.literal(true).optional() })).refine(pairs => Object.keys(pairs).length <= MAX_PAIRS).optional() })
 const againBody = z.object({ machine: z.string().optional() })
 const OFF: ReadonlySet<HubReason | null> = new Set(['turned_off', 'is_off', 'no_answer'])
 
-type PlanRow = { id: string; account_id: AccountId; person: AccountId; hub_id: MachineId; asked_at: Date; press: number; on_from: number | null; request: string | null; hub_tried: string | null; tries: number; hub_off: boolean; shown: Omit<HubPlan, 'id'> | null }
-type Entry = { machine_id: MachineId; join_id: string | null; tried: string | null; again: boolean; stays_out: boolean }
+export type PlanRow = { id: string; account_id: AccountId; person: AccountId; hub_id: MachineId; asked_at: Date; press: number; on_from: number | null; request: string | null; hub_tried: string | null; tries: number; hub_off: boolean; shown: Omit<HubPlan, 'id'> | null; from_id: MachineId | null; accounts: Record<string, HubPlanPair>; turns_off: boolean; hurry: boolean; off_request: string | null; followed: boolean; back: boolean; kept: unknown; rest: HubRest | null; goes: boolean; ended_at: Date | null }
+type Entry = { machine_id: MachineId; join_id: string | null; tried: string | null; again: boolean; stays_out: boolean; moved: boolean }
 
-type Computer = {
+export type Computer = {
   id: MachineId
   os: string
   paused: boolean
@@ -51,8 +60,9 @@ type Computer = {
 }
 
 type HubStep = HubPlanHub & { press?: 'first' | 'lost' | 'changed'; over?: true }
-type JoinStep = HubPlanComputer & { join?: true }
+type JoinStep = HubPlanComputer & { join?: true; prepare?: true; go?: string }
 
+const moveOpen = () => new HttpError(409, 'hub_move_open', 'Your computers are still changing over to the other hub. Wait until that has ended, or go back first.')
 const wantOn = (tx: Tx, planId: string) =>
   tx.query(`update machines_hub_plans set on_from = ${NEXT_IN_ORDER}, hub_off = false, request = null, hub_tried = null, tries = 0 where id = $1`, [planId])
 
@@ -121,7 +131,7 @@ function hubStep(hub: Computer, plan: Wish, rows: readonly RequestRow[], heard: 
   return idle && plan.hub_tried === null && STAYED_OFF.has(request.reason) ? is('turning_on', null, { press: 'changed' }) : is('blocked', request.reason)
 }
 
-function joinStep(computer: Computer, hub: Computer, entry: Omit<Entry, 'machine_id'>, now: Date): JoinStep {
+function joinStep(computer: Computer, hub: Computer, entry: Omit<Entry, 'machine_id' | 'moved'>, now: Date): JoinStep {
   const is = (state: HubPlanComputer['state'], reason: HubPlanComputer['reason'] = null, more: Partial<JoinStep> = {}): JoinStep => ({ machine: computer.id, state, reason, ...more })
   const here = computer.join_hub === hub.id
   if (here && !computer.refusal) return is(computer.join_state === 'joined' ? 'joined' : 'joining')
@@ -141,6 +151,22 @@ function joinStep(computer: Computer, hub: Computer, entry: Omit<Entry, 'machine
   return is('joining', null, computer.last_seen_at && known ? { join: true } : {})
 }
 
+function moveStep(computer: Computer, hub: Computer, from: MachineId | null, held: HeldJoins, entry: Omit<Entry, 'machine_id' | 'moved'>, now: Date): JoinStep {
+  const next = held.next?.hub_id === hub.id ? held.next : null
+  if (from === null || (computer.join_hub !== from && (computer.join_hub || !next))) return joinStep(computer, hub, entry, now)
+  const is = (state: HubPlanComputer['state'], reason: HubPlanComputer['reason'] = null, more: Partial<JoinStep> = {}): JoinStep => ({ machine: computer.id, state, reason, ...more })
+  if (entry.stays_out) return is('left_out', 'other_hub')
+  if (computer.paused) return is('blocked', 'paused')
+  if (computer.last_seen_at && isBehind(computer.runner_version, HUB_MOVES_FROM)) return is('blocked', 'too_old')
+  if (next?.refusal && !entry.again && (entry.tried !== null || next.refusal === 'removed_on_hub')) return is('blocked', next.refusal)
+  if (next && !next.refusal) return is('joining', null, next.state === 'joined' && !next.go && !held.leaving ? { go: next.id } : {})
+  const network = tailscaleOf(computer, now)
+  if (network) return is(network.state, network.reason)
+  const [mine, theirs] = [computer.facts?.mark, hub.facts?.mark]
+  if (mine && theirs && mine !== theirs) return is('blocked', 'two_networks')
+  return is('joining', null, computer.last_seen_at ? { prepare: true } : {})
+}
+
 const planWith = async (tx: Tx, machineId: MachineId): Promise<PlanRow | null> =>
   (await tx.query<PlanRow>('select p.* from machines_hub_plans p join machines_computers c on c.account_id = p.account_id and coalesce(c.owner_id, c.account_id) = p.person where c.id = $1 for update of p', [machineId])).rows[0] ?? null
 
@@ -148,7 +174,7 @@ const planOf = async (tx: Tx, accountId: AccountId, person: AccountId): Promise<
   (await tx.query<PlanRow>('select * from machines_hub_plans where account_id = $1 and person = $2 for update', [accountId, person])).rows[0] ?? null
 
 const entriesOf = async (tx: Tx, planId: string): Promise<Entry[]> =>
-  (await tx.query<Entry>('select machine_id, join_id, tried, again, stays_out from machines_hub_plan_computers where plan_id = $1 order by machine_id', [planId])).rows
+  (await tx.query<Entry>('select machine_id, join_id, tried, again, stays_out, moved from machines_hub_plan_computers where plan_id = $1 order by machine_id', [planId])).rows
 
 async function computersOf(q: Queryable, accountId: AccountId, person: AccountId): Promise<Map<MachineId, Computer>> {
   const { rows } = await q.query<Computer>(
@@ -157,7 +183,7 @@ async function computersOf(q: Queryable, accountId: AccountId, person: AccountId
        exists (select 1 from machines_hub_uses u where u.machine_id = c.id) as uses,
        array(select t.hub_id from machines_hub_taken_out t where t.machine_id = c.id) as taken_out
      from machines_computers c left join machines_networks n on n.machine_id = c.id left join machines_hubs h on h.machine_id = c.id
-     left join machines_hub_joins j on j.caller_id = c.id left join machines_hubs at on at.machine_id = j.hub_id
+     left join machines_hub_joins j on j.caller_id = c.id and j.place = 'current' left join machines_hubs at on at.machine_id = j.hub_id
      where c.account_id = $1 and coalesce(c.owner_id, c.account_id) = $2 and c.revoked_at is null order by c.created_at, c.id`,
     [accountId, person],
   )
@@ -192,8 +218,10 @@ const forgetTakenOut = (q: Queryable, accounts: readonly AccountId[]) => q.query
 
 export type HubPlans = { part: Part; lock(tx: Tx, machineId: MachineId): Promise<void>; pressing: HubPressing; sweep(): Promise<number> }
 
-export function createHubPlans({ platform, records, requireReader }: PartContext, hubs: Pick<Hubs, 'open' | 'choose' | 'endJoin' | 'lock' | 'reconcile'>, { press }: Pick<HubRequesting, 'press'>): HubPlans {
+export function createHubPlans({ platform, records, requireReader }: PartContext, hubs: Pick<Hubs, 'open' | 'choose' | 'endJoins' | 'lock' | 'prepare' | 'letGo' | 'goBack' | 'reconcile'>, requests: Pick<HubRequesting, 'press' | 'keepOff' | 'dropKept'>, reads: Pick<Moves, 'signIns' | 'followers'>): HubPlans {
   const { db, clock, log } = platform
+  const { press } = requests
+  const moves = createHubMoves({ hubs, requests, clock, ...reads })
 
   async function mirror(tx: Tx, { id, account_id, person }: PlanRow, next: PlanRow['shown']) {
     const target = { mutationId: `machines:hub-plan:${id}:${randomUUID()}`, collection: COLLECTION, id } as const
@@ -216,7 +244,7 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
   }
 
   const lockHubsOf = async (tx: Tx, plan: PlanRow | null, more: readonly MachineId[] = []) =>
-    hubs.lock(tx, [...new Set([...more, ...(plan ? [plan.hub_id, ...(await entriesOf(tx, plan.id)).map(({ machine_id }) => machine_id)] : [])])])
+    hubs.lock(tx, [...new Set([...more, ...(plan ? [plan.hub_id, ...(plan.from_id ? [plan.from_id] : []), ...(await entriesOf(tx, plan.id)).map(({ machine_id }) => machine_id)] : [])])])
 
   async function holdWith(tx: Tx, plan: PlanRow | null, own: readonly MachineId[]): Promise<Held> {
     const computers = new Set([...own, ...(plan ? await lockComputers(tx, plan.account_id, plan.person, 'skip locked') : [])])
@@ -251,9 +279,16 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
     else if (now.action === 'hub_off') await tx.query('update machines_hub_plans set on_from = null, hub_off = true where id = $1', [plan.id])
   }
 
+  async function wantsHub(tx: Tx, hubId: MachineId) {
+    if (!await requests.dropKept(tx, hubId)) return
+    const { rows: [hub] } = await tx.query<{ name: string }>('select name from machines_computers where id = $1', [hubId])
+    throw new HttpError(409, 'hub_turning_off', `${hub?.name ?? 'The computer'} is turning its hub off now. Wait a moment, then try again.`)
+  }
+
   const pressing: HubPressing = async (tx, accountId, person, computers, run) => {
     const held = await hold(tx, accountId, person, computers)
     const { result, press: pressedNow } = await run()
+    if (pressedNow && 'computer' in pressedNow && pressedNow.hub) await wantsHub(tx, pressedNow.hub)
     if (!pressedNow || !held.plan) return result
     await tell(tx, held.plan, pressedNow)
     const plan = await planOf(tx, accountId, person)
@@ -277,20 +312,46 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
   }
 
   async function takeBack(tx: Tx, entries: readonly Entry[], also: MachineId | null = null) {
-    const { rows } = await tx.query<{ caller_id: MachineId }>(
-      `select caller_id from machines_hub_joins where id = any($1) and (state <> 'joined' or caller_id = $2) order by id`,
+    const { rows } = await tx.query<{ caller_id: MachineId; place: JoinPlace }>(
+      `select caller_id, place from machines_hub_joins where id = any($1) and (state <> 'joined' or place = 'next' or caller_id = $2) order by id`,
       [entries.flatMap(({ join_id }) => join_id ?? []), also],
     )
-    for (const { caller_id } of rows) await hubs.endJoin(tx, caller_id)
+    for (const { caller_id, place } of rows) await hubs.endJoins(tx, caller_id, [place])
+  }
+
+  async function settle(tx: Tx, entries: readonly Pick<Entry, 'machine_id'>[]) {
+    for (const { machine_id } of entries) {
+      await hubs.endJoins(tx, machine_id, ['next'])
+      await hubs.goBack(tx, machine_id)
+      await hubs.endJoins(tx, machine_id, ['leaving'])
+    }
+  }
+
+  async function turnAround(tx: Tx, plan: PlanRow, to: MachineId, now: Date) {
+    const { rows } = await tx.query<Entry>('delete from machines_hub_plan_computers where plan_id = $1 and not moved returning machine_id', [plan.id])
+    await settleNexts(tx, [...rows, ...await entriesOf(tx, plan.id)])
+    await requests.dropKept(tx, to)
+    await tx.query('update machines_hub_plan_computers set join_id = null, tried = null, again = false, seen_join = null where plan_id = $1', [plan.id])
+    await tx.query(
+      `update machines_hub_plans set hub_id = from_id, from_id = hub_id, accounts = $2, turns_off = false, hurry = true, hub_off = false, off_request = null, followed = false, back = not back, asked_at = $3, press = ${NEXT_IN_ORDER}, on_from = ${NEXT_IN_ORDER}, request = null, hub_tried = null, tries = 0 where id = $1`,
+      [plan.id, JSON.stringify(turnedPairs(plan.accounts)), now],
+    )
+  }
+
+  async function settleNexts(tx: Tx, entries: readonly Pick<Entry, 'machine_id'>[]) {
+    for (const { machine_id } of entries) await hubs.endJoins(tx, machine_id, ['next'])
   }
 
   async function end(tx: Tx, plan: PlanRow, back: boolean) {
+    const entries = plan.ended_at ? [] : await entriesOf(tx, plan.id)
     if (back) {
-      await takeBack(tx, await entriesOf(tx, plan.id))
+      await takeBack(tx, entries)
       await withdraw(tx, plan)
     }
+    if (plan.from_id) await settle(tx, entries)
     if (!hubs.open(plan.account_id)) await forgetTakenOut(tx, [plan.account_id])
     await tx.query('delete from machines_hub_plans where id = $1', [plan.id])
+    if (plan.from_id) await hubs.reconcile(tx, plan.from_id)
     if (plan.shown) await mirror(tx, plan, null)
   }
 
@@ -304,12 +365,26 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
     }
   }
 
+  async function afterEnd(tx: Tx, plan: PlanRow & { from_id: MachineId }, shown: HubPlanFrom, computers: ReadonlyMap<MachineId, Computer>, now: Date): Promise<HubPlanFrom> {
+    const from = await moves.late(tx, plan, shown, computers.get(plan.hub_id) ?? null, [...computers.values()], now)
+    return moves.later(tx, plan, from, computers.get(plan.from_id) ?? null, now)
+  }
+
   async function step(tx: Tx, plan: PlanRow, held: ReadonlySet<MachineId>, heard: Heard | null): Promise<HubPlan | null> {
     const { account_id: accountId, person } = plan
     const now = clock.now()
-    if (!hubs.open(accountId) || now.getTime() - plan.asked_at.getTime() >= PLAN_MS) return end(tx, plan, true).then(() => null)
+    if (!hubs.open(accountId) || isOld(plan, now)) return end(tx, plan, true).then(() => null)
     const computers = await computersOf(tx, accountId, person)
     const hub = computers.get(plan.hub_id)
+    if (plan.ended_at) return show(tx, plan, plan.shown && { ...plan.shown, press: plan.press, ...(plan.shown.from && plan.from_id && { from: await afterEnd(tx, { ...plan, from_id: plan.from_id }, plan.shown.from, computers, now) }) })
+    if (!hub && plan.from_id && plan.turns_off && computers.has(plan.from_id)) {
+      await moves.giveBack(tx, plan)
+      await settle(tx, await entriesOf(tx, plan.id))
+      await tx.query('update machines_hub_plan_computers set seen_join = null where plan_id = $1', [plan.id])
+      await tx.query("update machines_hub_plans set hub_id = from_id, from_id = null, accounts = '{}', hurry = false, hub_off = false, off_request = null, followed = false, back = false, kept = null, rest = null, goes = false, on_from = null, request = null, hub_tried = null, tries = 0 where id = $1", [plan.id])
+      const next = await planOf(tx, accountId, person)
+      return next && step(tx, next, held, heard)
+    }
     if (!hub) return end(tx, plan, true).then(() => null)
 
     const hubFacts = markOf(factsOf(hub))
@@ -330,7 +405,8 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
       if (asked) await tx.query('update machines_hub_plans set request = $2, hub_tried = $3, tries = $4 where id = $1', [plan.id, asked.id, hubFacts, wants === 'lost' ? plan.tries + 1 : wants === 'changed' ? 0 : plan.tries])
     }
 
-    const next: HubPlanComputer[] = []
+    const joins = await moves.held(tx, plan)
+    const next: { computer: Computer; shown: HubPlanComputer; go: string | null; leaving: string | null }[] = []
     const order = [...computers.keys()]
     for (const entry of (await entriesOf(tx, plan.id)).toSorted((a, b) => order.indexOf(a.machine_id) - order.indexOf(b.machine_id))) {
       const computer = computers.get(entry.machine_id)
@@ -339,19 +415,31 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
         continue
       }
       const facts = markOf([...factsOf(computer), ...factsOf(hub)])
-      if (entry.tried !== null && entry.tried !== facts && computer.refusal) {
+      const halves = joins.get(computer.id) ?? { next: null, leaving: null }
+      if (entry.tried !== null && entry.tried !== facts && (computer.refusal || (halves.next?.refusal && halves.next.refusal !== 'removed_on_hub'))) {
         entry.tried = null
         await tx.query('update machines_hub_plan_computers set tried = null where plan_id = $1 and machine_id = $2', [plan.id, computer.id])
       }
-      const { join, ...computerNow } = joinStep(computer, hub, entry, now)
-      next.push(computerNow)
-      if (!join || hubNow.state !== 'on' || !held.has(hub.id) || !held.has(computer.id) || !online(computer, now)) continue
-      const joining = await trying('hub_join', () => hubs.choose(tx, accountId, person, computer.id, hub.id))
-      if (joining) await tx.query('update machines_hub_plan_computers set join_id = $3, tried = $4, again = false where plan_id = $1 and machine_id = $2', [plan.id, computer.id, joining.id, facts])
+      const { join, prepare, go, ...computerNow } = moveStep(computer, hub, plan.from_id, halves, entry, now)
+      next.push({ computer, shown: computerNow, go: go ?? null, leaving: halves.leaving?.id ?? null })
+      if (halves.next && (computerNow.state === 'left_out' || computer.join_hub === hub.id)) await hubs.endJoins(tx, computer.id, ['next'])
+      if (!(join || prepare) || hubNow.state !== 'on' || !held.has(hub.id) || !held.has(computer.id) || !online(computer, now)) continue
+      const joining = await trying('hub_join', () => (prepare ? hubs.prepare : hubs.choose)(tx, accountId, person, computer.id, hub.id))
+      if (joining) await tx.query('update machines_hub_plan_computers set join_id = $3, tried = $4, again = false, moved = moved or $5 where plan_id = $1 and machine_id = $2', [plan.id, computer.id, joining.id, facts, prepare === true])
     }
 
-    if (hubNow.state === 'on' && next.every(({ state, reason }) => state === 'joined' || (state === 'left_out' && !GOES_ON.has(reason)))) return end(tx, plan, false).then(() => null)
-    const shown = { hub: hubNow, computers: next, press: plan.press, askedAt: plan.asked_at.toISOString(), endsAt: new Date(plan.asked_at.getTime() + PLAN_MS).toISOString() }
+    const moving = plan.from_id ? await moves.onward(tx, { ...plan, from_id: plan.from_id }, { all: order, hub, isOn: hubNow.state === 'on', from: computers.get(plan.from_id) ?? null, computers: next, others: [...computers.values()].filter(one => one.join_hub === plan.from_id && !next.some(({ computer }) => computer === one)).map(({ id }) => id), now }) : null
+
+    const shownNow = next.map(({ shown }) => shown)
+    const askedAt = moving?.over ? now : plan.asked_at
+    if (moving?.over) await tx.query('update machines_hub_plans set ended_at = $2, asked_at = $3 where id = $1', [plan.id, now, askedAt])
+    if (!moving && hubNow.state === 'on' && shownNow.every(({ state, reason }) => state === 'joined' || (state === 'left_out' && !GOES_ON.has(reason)))) return end(tx, plan, false).then(() => null)
+    const shown = { hub: hubNow, computers: shownNow, ...(moving && { from: moving.from }), press: plan.press, askedAt: askedAt.toISOString(), endsAt: plan.from_id && !moving?.over ? null : new Date(askedAt.getTime() + PLAN_MS).toISOString() }
+    return show(tx, plan, shown)
+  }
+
+  async function show(tx: Tx, plan: PlanRow, shown: PlanRow['shown']): Promise<HubPlan | null> {
+    if (!shown) return null
     if (!isDeepStrictEqual(plan.shown, shown)) {
       await tx.query('update machines_hub_plans set shown = $2 where id = $1', [plan.id, JSON.stringify(shown)])
       await mirror(tx, plan, shown)
@@ -374,30 +462,49 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
   }
 
   const start = (accountId: AccountId, person: AccountId, asked: z.output<typeof planBody>) =>
-    pressed(accountId, person, async (tx, held, earlierPlan) => {
-      if (asked.plan !== undefined && earlierPlan?.id !== asked.plan) throw planGone()
+    pressed(accountId, person, async (tx, held, lastPlan) => {
+      if (asked.plan !== undefined && lastPlan?.id === asked.plan && lastPlan.ended_at && asked.accounts && !asked.go && lastPlan.hub_id === asked.hub && lastPlan.from_id === asked.from) {
+        const accounts = await moves.paired(tx, lastPlan.hub_id, asked.accounts, lastPlan.accounts, clock.now())
+        await tx.query(`update machines_hub_plans set accounts = $2, press = ${NEXT_IN_ORDER} where id = $1`, [lastPlan.id, JSON.stringify(accounts)])
+        const next = await planOf(tx, accountId, person)
+        return next && step(tx, next, held, null)
+      }
+      if (asked.plan !== undefined && (lastPlan?.id !== asked.plan || lastPlan.ended_at)) throw planGone()
+      if (lastPlan?.ended_at) await end(tx, lastPlan, false)
+      const earlierPlan = lastPlan?.ended_at ? null : lastPlan
       const hubId = ownOf(held, asked.hub)
-      const named = [...new Set(asked.computers.map(one => ownOf(held, one)))].filter(id => id !== hubId)
+      const same = earlierPlan?.hub_id === hubId
+      const from = asked.from === undefined ? (same ? earlierPlan.from_id : null) : ownOf(held, asked.from)
+      if (from === hubId) throw new HttpError(409, 'same_hub', 'This computer is already the hub. Choose another one.')
+      const earlier = earlierPlan ? await entriesOf(tx, earlierPlan.id) : []
+      const joins = earlierPlan ? await moves.held(tx, earlierPlan) : new Map<MachineId, HeldJoins>()
+      const changed = earlierPlan?.from_id ? await moves.changed(tx, earlierPlan) : false
+      if (changed && (!same || from !== earlierPlan?.from_id)) throw moveOpen()
+      const own = from && (await tx.query('select 1 from machines_hub_joins where caller_id = $1 and hub_id = $2', [hubId, from])).rowCount ? [hubId] : []
+      const asks = new Set(asked.computers.map(one => ownOf(held, one)))
+      const named = [...new Set([...[...asks].filter(id => id !== hubId), ...own, ...earlier.filter(one => joins.get(one.machine_id)?.leaving || (from && one.moved && one.machine_id === hubId)).map(one => one.machine_id)])]
       const leftOut = [...new Set(asked.leftOut.map(one => ownOf(held, one)))].filter(id => id !== hubId && !named.includes(id))
       const { rows: [hub] } = await tx.query<{ name: string; os: string }>('select name, os from machines_computers where id = $1', [hubId])
       if (hub && WINDOWS.test(hub.os)) throw new HttpError(409, 'windows_hub', `${hub.name} runs Windows. It can use a hub, but it can’t be one.`)
       const now = clock.now()
-      const same = earlierPlan?.hub_id === hubId
-      const earlier = earlierPlan ? await entriesOf(tx, earlierPlan.id) : []
+      const accounts = from && asked.accounts ? await moves.paired(tx, hubId, asked.accounts, (same && earlierPlan?.accounts) || {}, now) : null
       const left = earlier.filter(({ machine_id }) => !named.includes(machine_id))
       await takeBack(tx, left, hubId)
-      const { rows: open } = await tx.query<{ caller_id: MachineId }>("select caller_id from machines_hub_joins where caller_id = any($1) and hub_id = $2 and state <> 'joined' order by id", [leftOut, hubId])
-      for (const { caller_id } of open) await hubs.endJoin(tx, caller_id)
+      const { rows: open } = await tx.query<{ caller_id: MachineId; place: JoinPlace }>("select caller_id, place from machines_hub_joins where caller_id = any($1) and hub_id = $2 and state <> 'joined' order by id", [leftOut, hubId])
+      for (const { caller_id, place } of open) await hubs.endJoins(tx, caller_id, [place])
       if (earlierPlan && !same) {
         await takeTurnOnBack(tx, earlierPlan)
         await end(tx, earlierPlan, false)
       }
+      await wantsHub(tx, hubId)
       const id = same && earlierPlan ? earlierPlan.id : newCheckId('hpl')
       if (same) await tx.query(`update machines_hub_plans set asked_at = $2, press = ${NEXT_IN_ORDER} where id = $1`, [id, now])
       else {
         const goesOff = (await requestRows(tx, hubId, START)).some(row => row.action === 'hub_off' && isOpen(requestOf(row, now)))
         await tx.query(`insert into machines_hub_plans (id, account_id, person, hub_id, asked_at, on_from) values ($1, $2, $3, $4, $5, ${goesOff ? 'null' : NEXT_IN_ORDER})`, [id, accountId, person, hubId, now])
       }
+      if (from) await tx.query('update machines_hub_plans set from_id = $2, accounts = coalesce($3, accounts), turns_off = turns_off or $4, hurry = hurry and not turns_off and not $4, goes = goes or $4 where id = $1', [id, from, accounts && JSON.stringify(accounts), asked.go === true])
+      if (from) await hubs.reconcile(tx, from)
       await tx.query('delete from machines_hub_plan_computers where plan_id = $1 and machine_id <> all($2)', [id, named])
       await tx.query(
         `insert into machines_hub_plan_computers (plan_id, machine_id, account_id, join_id)
@@ -418,11 +525,13 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
 
   const again = (accountId: AccountId, person: AccountId, planId: string, machine: string | undefined) =>
     pressed(accountId, person, async (tx, held, plan) => {
-      if (plan?.id !== planId) throw planGone()
+      if (plan?.id !== planId || plan.ended_at) throw planGone()
       const one = machine === undefined ? null : ownOf(held, machine)
       const isHub = one === plan.hub_id
-      if (one && !isHub && !(await entriesOf(tx, plan.id)).some(({ machine_id }) => machine_id === one)) throw notFound()
-      const isBack = plan.shown?.computers.some(({ machine: id, reason }) => id === one && reason === 'removed') ?? false
+      const isFrom = one !== null && one === plan.from_id
+      if (isFrom) await tx.query('update machines_hub_plans set off_request = null where id = $1', [plan.id])
+      if (one && !isHub && !isFrom && !(await entriesOf(tx, plan.id)).some(({ machine_id }) => machine_id === one)) throw notFound()
+      const isBack = plan.shown?.computers.some(({ machine: id, reason }) => id === one && (reason === 'removed' || reason === 'removed_on_hub')) ?? false
       await tx.query(`update machines_hub_plans set asked_at = $2, press = ${NEXT_IN_ORDER} where id = $1`, [plan.id, clock.now()])
       if (isHub || (!one && plan.shown?.hub.state === 'blocked')) await wantOn(tx, plan.id)
       if (!one) await tx.query('update machines_hub_plan_computers set tried = null where plan_id = $1', [plan.id])
@@ -438,30 +547,67 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
     return reader
   }
 
-  const cancel = (accountId: AccountId, person: AccountId, id: string) =>
-    pressed(accountId, person, async (tx, _held, plan) => {
-      if (plan?.id !== id) return
-      await takeTurnOnBack(tx, plan)
-      await end(tx, plan, true)
+  const answer = (accountId: AccountId, person: AccountId, asked: string, { agent, to, also }: z.output<typeof costsBody>) =>
+    pressed(accountId, person, async (tx, held, plan) => {
+      const id = ownOf(held, asked)
+      await hubs.lock(tx, [id])
+      if (!(await openAsks(tx, id)).includes(agent)) return
+      const { rows: [hub] } = await tx.query<{ report: HubReport | null }>('select report from machines_hubs where machine_id = $1', [id])
+      if (!covers({ to, also }, mayCost(hub?.report?.accounts ?? [], agent, reads.followers().costs))) throw new HttpError(409, 'hub_cost_changed', 'This hub has other accounts that cost money for this work now. Read the question again, then answer it.')
+      await answerAsks(tx, id, [agent])
+      await hubs.reconcile(tx, id)
+      if (plan?.hub_id !== id || !plan.from_id) return
+      const accounts = { ...plan.accounts, [agent]: { to, ...(also && { also }), paid: { at: clock.now().toISOString() } } }
+      const askedAtNow = new Date(plan.asked_at.getTime() + 1)
+      await tx.query('update machines_hub_plans set accounts = $2, asked_at = $3 where id = $1', [plan.id, JSON.stringify(accounts), askedAtNow])
+      await step(tx, { ...plan, accounts, asked_at: askedAtNow }, held, null)
     })
 
-  async function before(accountId: AccountId, person: AccountId, asked: string): Promise<HubPlanBefore> {
+  const cancel = (accountId: AccountId, person: AccountId, id: string) =>
+    pressed(accountId, person, async (tx, held, plan) => {
+      if (plan?.id !== id) return
+      if (plan.ended_at) return end(tx, plan, false)
+      if (plan.from_id && !plan.turns_off) return
+      if (!plan.from_id || !(await moves.changed(tx, plan))) {
+        if (plan.from_id && plan.off_request) await requests.dropKept(tx, plan.from_id)
+        await takeTurnOnBack(tx, plan)
+        return end(tx, plan, true)
+      }
+      await turnAround(tx, plan, plan.from_id, clock.now())
+      const next = await planOf(tx, accountId, person)
+      if (next) await step(tx, next, held, null)
+    })
+
+  const hurry = (accountId: AccountId, person: AccountId, id: string) =>
+    pressed(accountId, person, async (tx, held, plan) => {
+      if (plan?.id !== id || plan.ended_at || !plan.from_id || !plan.turns_off) throw planGone()
+      if (!plan.goes) throw new HttpError(409, 'hub_move_not_begun', 'The move has not begun yet. Start it first, then turn the other hub off.')
+      await tx.query(`update machines_hub_plans set hurry = true, asked_at = $2, press = ${NEXT_IN_ORDER} where id = $1`, [plan.id, clock.now()])
+      const next = await planOf(tx, accountId, person)
+      return next && step(tx, next, held, null)
+    })
+
+  async function before(accountId: AccountId, person: AccountId, asked: string, askedFrom: string | undefined): Promise<HubPlanBefore> {
     const computers = await computersOf(db, accountId, person)
     const id = parseId('mach', asked)
     const hub = id && computers.get(id)
-    if (!hub) throw notFound()
+    const from = askedFrom === undefined ? null : parseId('mach', askedFrom)
+    if (!hub || (askedFrom !== undefined && (!from || !computers.has(from)))) throw notFound()
     const now = clock.now()
     const { rows } = await db.query<Pick<Entry, 'machine_id' | 'join_id' | 'stays_out'>>('select c.machine_id, c.join_id, c.stays_out and p.hub_id = $3 as stays_out from machines_hub_plan_computers c join machines_hub_plans p on p.id = c.plan_id where p.account_id = $1 and p.person = $2', [accountId, person, hub.id])
     const known = new Map(rows.map(row => [row.machine_id, row]))
     const { press: _press, over: _over, ...hubNow } = WINDOWS.test(hub.os)
       ? { machine: hub.id, state: 'blocked' as const, reason: 'windows' as const }
       : hubStep(hub, { on_from: Number.MAX_SAFE_INTEGER, request: null, hub_tried: null, tries: 0, hub_off: false }, await requestRows(db, hub.id, START), null, now)
+    const steps = [...computers.values()].filter(one => one !== hub || (from && one.join_hub === from)).map(one => {
+      const { join: _join, prepare: _prepare, go: _go, ...computerNow } = moveStep(one, hub, from, { next: null, leaving: null }, { join_id: null, stays_out: false, ...known.get(one.id), tried: null, again: false }, now)
+      return { computer: one, shown: computerNow }
+    })
+    const old = from && computers.get(from)
     return {
       hub: hubNow,
-      computers: [...computers.values()].filter(one => one !== hub).map(one => {
-        const { join: _join, ...computerNow } = joinStep(one, hub, { join_id: null, stays_out: false, ...known.get(one.id), tried: null, again: false }, now)
-        return computerNow
-      }),
+      computers: steps.map(({ shown }) => shown),
+      ...(old && { from: await db.tx(tx => moves.before(tx, accountId, hub, old, steps.map(({ computer }) => computer), steps.filter(({ shown }) => shown.state !== 'left_out').map(({ computer }) => computer.id), [...computers.keys()])) }),
     }
   }
 
@@ -473,14 +619,16 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
       for (const hub of await moved(tx, from, to)) await hubs.reconcile(tx, hub)
       const { rows: [plan] } = await tx.query<PlanRow>(
         `select p.* from machines_hub_plans p join machines_computers c on c.id = $2 and c.account_id = p.account_id and coalesce(c.owner_id, c.account_id) = p.person
-         where p.hub_id = $1 or exists (select 1 from machines_hub_plan_computers e where e.plan_id = p.id and e.machine_id = $1) for update of p`,
+         where p.hub_id = $1 or p.from_id = $1 or exists (select 1 from machines_hub_plan_computers e where e.plan_id = p.id and e.machine_id = $1) for update of p`,
         [from.machineId, to.machineId],
       )
       if (!plan) return
       await tx.query('delete from machines_hub_plan_computers where plan_id = $1 and machine_id = $2', [plan.id, to.machineId])
       await tx.query('update machines_hub_plans set hub_id = $3, hub_off = false where id = $1 and hub_id = $2', [plan.id, from.machineId, to.machineId])
+      await tx.query('update machines_hub_plans set from_id = $3 where id = $1 and from_id = $2', [plan.id, from.machineId, to.machineId])
+      await tx.query('update machines_hub_plans set kept = replace(kept::text, $2, $3)::jsonb, rest = replace(rest::text, $2, $3)::jsonb where id = $1', [plan.id, from.machineId, to.machineId])
       await tx.query('update machines_hub_plan_computers set machine_id = $3, join_id = null, tried = null where plan_id = $1 and machine_id = $2', [plan.id, from.machineId, to.machineId])
-      await tx.query('delete from machines_hub_plan_computers e using machines_hub_plans p where p.id = $1 and e.plan_id = p.id and e.machine_id = p.hub_id', [plan.id])
+      await tx.query('delete from machines_hub_plan_computers e using machines_hub_plans p where p.id = $1 and e.plan_id = p.id and e.machine_id = p.hub_id and p.from_id is null', [plan.id])
       await tx.query('update machines_hub_plan_computers set seen_join = null where plan_id = $1', [plan.id])
     },
     async returned(tx, from, to) {
@@ -493,7 +641,7 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
     routes(app) {
       app.get('/machines/:id/hub/plan', async c => {
         const { workspace: accountId, person } = await opened(c)
-        return c.json(await before(accountId, person, c.req.param('id')), 200, { 'cache-control': 'no-store' })
+        return c.json(await before(accountId, person, c.req.param('id'), c.req.query('from')), 200, { 'cache-control': 'no-store' })
       })
       app.put('/hub-plan', async c => {
         const { workspace: accountId, person } = await opened(c)
@@ -502,6 +650,15 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
       app.post('/hub-plan/:id/again', async c => {
         const { workspace: accountId, person } = await opened(c)
         return c.json({ plan: await again(accountId, person, c.req.param('id'), againBody.parse(await c.req.json()).machine) })
+      })
+      app.post('/hub-plan/:id/now', async c => {
+        const { workspace: accountId, person } = await opened(c)
+        return c.json({ plan: await hurry(accountId, person, c.req.param('id')) })
+      })
+      app.put('/machines/:id/hub/costs', async c => {
+        const { workspace: accountId, person } = await opened(c)
+        await answer(accountId, person, c.req.param('id'), costsBody.parse(await c.req.json()))
+        return c.body(null, 204)
       })
       app.delete('/hub-plan/:id', async c => {
         const { workspace: accountId, person } = await requireReader(c)
@@ -519,13 +676,16 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
       const { rows: taken } = await db.query<{ account_id: AccountId }>('select distinct account_id from machines_hub_taken_out')
       const closedNow = taken.flatMap(({ account_id }) => (hubs.open(account_id) ? [] : [account_id]))
       if (closedNow.length) await forgetTakenOut(db, closedNow)
-      const { rows } = await db.query<Pick<PlanRow, 'id' | 'account_id' | 'asked_at'>>('select id, account_id, asked_at from machines_hub_plans')
-      const old = new Date(clock.now().getTime() - PLAN_MS)
+      await lookAgain(db, hubs, { signIns: reads.signIns, newWork: (...of) => reads.followers().newWork(...of) })
+      const { rows } = await db.query<Pick<PlanRow, 'id' | 'account_id' | 'asked_at' | 'from_id' | 'ended_at'>>('select id, account_id, asked_at, from_id, ended_at from machines_hub_plans')
+      const now = clock.now()
+      const old = new Date(now.getTime() - PLAN_MS)
       let ended = 0
-      for (const { id, account_id, asked_at } of rows) {
-        if (asked_at > old && hubs.open(account_id)) continue
+      for (const row of rows) {
+        const { id, account_id } = row
+        if (!isOld(row, now) && hubs.open(account_id)) continue
         ended += await db.tx(async tx => {
-          const { rows: [plan] } = await tx.query<PlanRow>('select * from machines_hub_plans where id = $1 and (asked_at <= $2 or $3) for update', [id, old, !hubs.open(account_id)])
+          const { rows: [plan] } = await tx.query<PlanRow>('select * from machines_hub_plans where id = $1 and ((from_id is null or ended_at is not null) and asked_at <= $2 or $3) for update', [id, old, !hubs.open(account_id)])
           if (!plan) return 0
           await lockHubsOf(tx, plan)
           await end(tx, plan, true)

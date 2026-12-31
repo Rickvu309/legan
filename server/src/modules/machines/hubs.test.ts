@@ -803,7 +803,7 @@ test('a removal that waits is carried out when the removed computer of the hub i
   const ctx = await removedMeanwhile(t)
   const { desktop, owner, kept, lists } = ctx
   assert.deepEqual(await ctx.shown(), [])
-  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, account_id: owner.accountId, answering: false, report: null, shown: null, turned_at: null, turned: null, removed: [ANNA.id], limits: [], ended: {}, let_in: [] }])
+  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, account_id: owner.accountId, answering: false, report: null, shown: null, turned_at: null, turned: null, turn: null, removed: [ANNA.id], limits: [], ended: {}, let_in: [] }])
 
   const next = await ctx.again()
   assert.equal(next.sameAccount, true)
@@ -1240,7 +1240,7 @@ test('the answer to a hub’s report carries the newest revision of its list, al
   const hubs = createHubs({
     platform, records: workspaceHandle, mayBuild: neverOn, computer: async () => null,
     requireReader: async () => ({ workspace: accountId, person: accountId }), confirmedLately: async () => true, requireMachine: async () => ({ accountId, machineId }),
-  }, async (_tx, _account, _person, _computers, run) => (await run()).result)
+  }, async (_tx, _account, _person, _computers, run) => (await run()).result, () => () => true)
   assert.equal((await ctx.send('DELETE', `/machines/${machineId}/hub/guests/${ANNA.id}`, owner.headers)).status, 204)
   const again = { ...ANNA, id: 'guest_again', before: [ANNA.id] }
   const hub = sentBy(report({ guests: [again, BEN] }))
@@ -1584,8 +1584,10 @@ for (const [who, places] of [['by another account', (own: AccountId, other: Acco
     const ctx = await waitingFor(t, 'a removal and a limit')
     const other = await testSignIn(ctx.app, ctx.platform)
     const [account, person] = places(ctx.owner.accountId, other.accountId)
+    await ctx.platform.db.query("insert into machines_hub_asks (hub_id, agent, account_id, since, work) values ($1, 'claude', $2, now(), '{}')", [ctx.desktop.machineId, ctx.owner.accountId])
     const again = await ctx.pairedAgain(account, person)
     assert.equal(again.sameAccount, false)
+    assert.deepEqual((await ctx.platform.db.query('select hub_id from machines_hub_asks')).rows, [{ hub_id: ctx.desktop.machineId }])
     assert.deepEqual(await ctx.waitsOn(again), { removed: undefined, limits: undefined })
     assert.equal(await ctx.guestsOn(again), undefined)
     for (const guests of [undefined, [ANNA, BEN]]) {
