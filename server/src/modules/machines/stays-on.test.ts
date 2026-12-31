@@ -54,7 +54,7 @@ test('a sleep that happened wins over the settings, and only a new enough Legan 
   assert.deepEqual([brief(slept(YES).sleep), slept(YES).sleptAt], ['no', sleptAt.toISOString()])
   assert.equal(brief(slept(FACTS.sleep).sleep), 'no idle keep_awake')
   assert.equal(brief(slept({ state: 'yes', why: 'kept_by_hub', fix: null }).sleep), 'no kept_by_hub')
-  assert.deepEqual([LATEST_RUNNER_VERSION, '0.2.216', null].map(version => staysOn({ ...KNOWN, version }, NOW).changes), [true, false, false])
+  assert.deepEqual(['0.2.238', '0.2.237', null].map(version => staysOn({ ...KNOWN, version }, NOW).changes), [true, false, false])
 })
 
 test('a report that can’t be read is never a yes, and one odd line costs only itself', () => {

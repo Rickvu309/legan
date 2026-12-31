@@ -41,9 +41,9 @@ test('a change that keeps the computer on is not a press on the hub', () => {
   assert.deepEqual(power([request('start_after_restart', 'working')], true, 'keep_awake'), { going: null, failed: null, problem: null, offers: ['hub_restart', 'hub_off'] })
 })
 
-test('a Mac’s owner reads before turning on that the hub keeps it awake', () => {
-  assert.deepEqual([aboutTurningOn('macOS 16.2').length, aboutTurningOn('Ubuntu 24.04').length], [2, 1])
-  assert.match(aboutTurningOn('macOS 16.2')[1]!, /^While it’s on, Legan asks the Mac to stay awake on mains power\.$/)
+test('a Mac’s owner reads before turning on that the hub keeps it awake, once Legan there does that', () => {
+  assert.deepEqual([aboutTurningOn('macOS 16.2', true).length, aboutTurningOn('macOS 16.2', false).length, aboutTurningOn('Ubuntu 24.04', true).length], [2, 1, 1])
+  assert.match(aboutTurningOn('macOS 16.2', true)[1]!, /^While it’s on, Legan asks the Mac to stay awake on mains power\.$/)
 })
 
 test('a reason goes away once the hub is as the person asked, except for codes that still work', () => {
