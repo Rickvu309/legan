@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { availableParallelism, freemem, loadavg, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
+import { asks } from './asks.mjs'
 import { openLegan } from './legan.mjs'
 import { openPrograms } from './open.mjs'
 import { PLACE, startService, toldText } from './service.mjs'
@@ -12,7 +13,8 @@ if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('This starts real pro
 const TASKS = { find: 'Find it.', read: 'Read that chat and tell me.', ask: 'Ask the AI of that chat and tell me what it says.' }
 const PLACES = ['here', 'there']
 const WAITS = { legan: { here: [0, 40, 100], there: [0, 40, 100] }, t3: { here: [0], there: [1, 40, 100] } }
-const tries = Number(process.argv[2] ?? 2)
+const [row = 'network', times = 1] = (process.argv[2] ?? '').trim().split(' ')
+const tries = Number(times)
 const out = resolve('compare-out')
 mkdirSync(out, { recursive: true })
 const work = mkdtempSync(join(tmpdir(), 'compare-'))
@@ -35,6 +37,7 @@ async function main() {
       console.log(`${name} is not ready: ${error.stack}`)
     }
   }
+  if (row === 'asks') return asks({ products, service, tries, out, head: `Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell.` })
   const own = putClaude(join(work, 'alone/bin'), { real, service: service.url, email: 'person@compare.test' })
   const alone = []
   for (let i = 0; i < Math.max(3, tries); i++) {

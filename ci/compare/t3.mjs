@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { PLACE } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
@@ -78,16 +79,17 @@ export async function openT3({ work, real, service, stops, out }) {
     writeFileSync(join(project, 'README.md'), '# Shop\n')
     for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=Person', '-c', 'user.email=person@compare.test', 'commit', '-qm', 'Start']]) await output('git', args, { cwd: project, env })
     const log = openSync(join(out, `t3-${place}.txt`), 'a')
-    const child = spawn(program, ['serve', '--host', '127.0.0.1', '--port', String(port), '--base-dir', base], { env, cwd: project, stdio: ['ignore', log, log] })
+    const child = spawn(program, ['serve', '--host', '127.0.0.1', '--port', String(port), '--base-dir', base], { env, cwd: project, stdio: ['ignore', log, log], detached: true })
     stops.push(() => child.kill('SIGTERM'))
     await until(() => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) }).then(res => res.status < 500, () => false), `T3 on ${port}`)
     await t3('environment', 'name', place === 'here' ? 'First computer' : PLACE, '--base-dir', base)
     console.log((await t3('project', 'add', project, '--base-dir', base)).trim())
-    side[place] = { base, t3, port }
+    side[place] = { base, t3, port, child }
   }
-  const wire = await openWire({ name: 'link', to: PORTS.there, opening: 1, stops })
+  const host = Object.values(networkInterfaces()).flat().find(({ family, internal }) => family === 'IPv4' && !internal).address
+  const wire = await openWire({ name: 'link', to: PORTS.there, opening: 1, stops, host })
   const pairing = JSON.parse(await side.there.t3('auth', 'pairing', 'create', '--json', '--base-dir', side.there.base))
-  console.log((await side.here.t3('environment', 'link', `http://127.0.0.1:${wire.port}`, '--pairing-code', pairing.credential, '--access', 'full-access', '--base-dir', side.here.base)).trim())
+  console.log((await side.here.t3('environment', 'link', `http://${host}:${wire.port}`, '--pairing-code', pairing.credential, '--access', 'full-access', '--base-dir', side.here.base)).trim())
   for (const one of Object.values(side)) {
     const origin = `http://127.0.0.1:${one.port}`
     const ask = async (path, body, form = false) => {
@@ -124,6 +126,14 @@ export async function openT3({ work, real, service, stops, out }) {
   }
   return {
     wires: [wire],
+    turnOff() {
+      wire.isDead = true
+      process.kill(-side.there.child.pid, 'SIGKILL')
+    },
+    async isOff() {
+      const { links } = await side.here.use('t3_environment_links', {})
+      return links.every(({ status }) => status !== 'reachable')
+    },
     async start(message, place, words = null) {
       const { use, page, projectId } = side[place]
       const began = Date.now()
@@ -133,6 +143,7 @@ export async function openT3({ work, real, service, stops, out }) {
       return {
         began,
         shown,
+        more: text => use('t3_thread_send', { threadId, message: text }),
         async isDone() {
           const { status, timedOut } = await use('t3_thread_wait', { threadId, timeoutMs: 20_000 })
           if (['failed', 'cancelled', 'interrupted'].includes(status)) throw new Error(`T3: ${status}`)

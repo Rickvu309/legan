@@ -36,15 +36,17 @@ export async function openLegan({ work, real, service, stops }) {
   const code = await until(() => mail.to(email).map(({ body }) => /\b(\d{6})\b/.exec(body.text ?? '')?.[1]).findLast(Boolean), 'the sign-in mail')
   const { workspace } = await call('POST', '/auth/verify', { email, code })
   if (!workspace?.slug) await call('POST', '/auth/workspace', { name: 'Compare' })
+  const runners = {}
   for (const [i, [place, name]] of Object.entries(NAMES).entries()) {
     const computer = makeComputer(join(work, `computer-${i}`), { remotes: join(work, 'remotes') })
     mkdirSync(computer.env.LEGAN_HOME, { recursive: true })
     const env = { ...withoutOwn(), HOME: computer.home, ...computer.env, LEGAN_CLAUDE: putClaude(join(computer.home, 'own'), { real, service, email }) }
-    const legan = args => spawn(process.execPath, ['runner/cli.mjs', ...args], { env, stdio: ['ignore', 'ignore', 'inherit'] })
+    const legan = args => spawn(process.execPath, ['runner/cli.mjs', ...args], { env, stdio: ['ignore', 'ignore', 'inherit'], detached: true })
     const { code: pairing } = await call('POST', '/machines/pairing', {})
     const [exit] = await once(legan(['pair', pairing, '--server', `http://localhost:${wires[place].port}`, '--name', name]), 'exit')
     if (exit !== 0) throw new Error(`Pairing ${name} exited ${exit}.`)
     const child = legan(['start'])
+    runners[place] = child
     stops.push(() => child.kill('SIGTERM'))
   }
   const machines = await until(async () => {
@@ -69,13 +71,23 @@ export async function openLegan({ work, real, service, stops }) {
   }
   return {
     wires: Object.values(wires),
+    turnOff() {
+      wires.there.isDead = true
+      process.kill(-runners.there.pid, 'SIGKILL')
+    },
+    async isOff() {
+      const { computers } = await call('GET', '/machines')
+      return computers.find(({ id: one }) => one === at.there).status === 'offline'
+    },
     async start(message, place, words = null) {
       if (words) await pageAsk('GET', '/auth/session')
       const began = Date.now()
-      const { run } = await (words ? pageAsk : call)('POST', '/runs', { requestId: id(), sessionId: id(), message, pick: { agent: 'claude', machine: at[place], chosen: true } })
+      const sessionId = id()
+      const send = (ask, text) => ask('POST', '/runs', { requestId: id(), sessionId, message: text, pick: { agent: 'claude', machine: at[place], chosen: true } })
+      const { run } = await send(words ? pageAsk : call, message)
       const shown = words && answerOf(run.id, words)
       shown?.catch(() => {})
-      return { began, shown, async isDone() {
+      return { began, shown, more: text => send(call, text), async isDone() {
         const { run: now } = await call('GET', `/runs/${run.id}`)
         if (['failed', 'stopped', 'lost', 'waiting_input'].includes(now.state)) throw new Error(`Legan: ${now.state} ${now.error}`)
         return now.state === 'done'
