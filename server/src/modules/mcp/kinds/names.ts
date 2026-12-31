@@ -23,7 +23,7 @@ export function createNames(records: Parts['records']) {
     return new Map(rows.map(({ id, data }) => [id, { id, name: oneLine(String(data?.['name'] ?? id)), outside: collection === 'people' || isOutside(data ?? {}) }]))
   }
 
-  async function openProjects(tx: Tx, scope: Scope): Promise<Names> {
+  async function openProjects(tx: Tx, scope: Pick<Scope, 'grant' | 'keep'>): Promise<Names> {
     const rows = await rowsIn<{ name: string }>(tx, scope.grant.workspace, 'projects', { fields: ['name', ...OUTSIDE_FIELDS] })
     return new Map((await scope.keep(rows, ({ id }) => ({ projects: [id] }))).map(({ id, data }) => [id, { id, name: oneLine(data.name), outside: isOutside(data) }]))
   }
