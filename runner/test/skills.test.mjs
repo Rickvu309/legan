@@ -187,7 +187,11 @@ require('node:fs').writeFileSync(${JSON.stringify(ran)}, JSON.stringify({ args: 
   await dropLeftChecks(legan(join(dir, 'home/.legan')))
   assert.deepEqual(checks(), [])
   assert.equal(prompt, 'Use $invoices, it costs $5')
-  for (const setting of [withoutSkills([join(dir, 'home/.codex/skills/a/SKILL.md')]), 'agents.enabled=false', 'features.multi_agent=false']) assert.equal(args[args.indexOf(setting) - 1], '-c', setting)
+  for (const setting of [`skills.config=[{path=${JSON.stringify(join(dir, 'home/.codex/skills/a/SKILL.md'))},enabled=false},{name="invoices",enabled=false},{name="5",enabled=false}]`, 'agents.enabled=false', 'features.multi_agent=false']) assert.equal(args[args.indexOf(setting) - 1], '-c', setting)
+  const full = await start(program(), { prompt: Buffer.from(`${Array.from({ length: 20_000 }, (_, i) => `$name${i}`).join(' ')} $invoices`) })
+  assert.ok(full.args.includes(`skills.config=[{path=${JSON.stringify(join(dir, 'home/.codex/skills/a/SKILL.md'))},enabled=false}]`))
+  assert.match(full.prompt, /^\$ name0 \$ name1 /)
+  assert.doesNotMatch(full.prompt, /\$[\w:-]/)
   for (const options of [{ deaf: true }, { helpers: true }, { status: 1 }, { mute: true }]) await refused(program(options), /doesn’t keep to the limits of a lent build.*Update Codex on that computer/)
   await refused(fakeAgent(dir, 'codex-silent', `if (process.argv[2] === 'sandbox') { if (!process.argv.at(-1).includes('.legan-check-')) process.exit(1); process.stdout.write('shown') }`), /doesn’t keep to the limits of a lent build/)
 
