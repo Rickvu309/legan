@@ -135,7 +135,7 @@ test('each message is known by its id before it goes into the program', () => {
 })
 
 test('the file of the chat decides what was read, and without it nothing counts as unread', async t => {
-  const settings = join((await setup(t)).dir, 'claude')
+  const settings = join((await setup(t)).dir, 'kept-by-claude')
   withEnv(t, { CLAUDE_CONFIG_DIR: settings })
   mkdirSync(join(settings, 'projects/folder'), { recursive: true })
   const put = lines => writeFileSync(join(settings, 'projects/folder/talk.jsonl'), lines.map(line => typeof line === 'string' ? line : JSON.stringify(line)).join('\n'))
