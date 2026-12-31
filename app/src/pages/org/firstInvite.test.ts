@@ -46,5 +46,5 @@ test('an Owner alone again confirms their name in a previously shared workspace'
 
 test('the first invitation says which chats and documents they can and cannot see', () => {
   assert.match(invitationWarning, /past work and your Legan chats about it/)
-  assert.match(invitationWarning, /can’t see your private documents or chats without work attached/)
+  assert.match(invitationWarning, /Your private documents and other chats stay private/)
 })

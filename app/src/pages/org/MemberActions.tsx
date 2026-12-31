@@ -61,7 +61,7 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
     <ConfirmDialog width={460} tone="danger" title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'}
       confirm={leave ? 'Leave workspace' : 'Remove'} confirmDisabled={!allowed} onConfirm={confirm} onClose={() => close()}>
       <div className="member-departure">
-        <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} right away.{leave && ' To come back, you need a new invitation.'}</p>
+        <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} {leave ? 'until you’re invited again' : 'right away'}.</p>
         <p>{leave ? 'Your unfinished jobs stop and your computers disconnect from this workspace.' : 'Their unfinished jobs stop and their computers disconnect from this workspace.'}</p>
         <p>Issues, projects and documents stay. {leave ? 'Documents only you could open stay closed unless you rejoin.' : 'Documents only they could open stay closed unless they rejoin.'}</p>
         {person.role === 'Admin' && <p>{leave ? 'Open invitations you sent stop working.' : 'Open invitations they sent stop working.'}</p>}
