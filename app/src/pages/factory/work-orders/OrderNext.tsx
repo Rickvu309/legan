@@ -4,6 +4,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { LeaveLine } from '../press/LeaveButton.tsx'
+import { isInLine } from '../press/line.ts'
 import { openPress } from '../press/PressDialog.tsx'
 import { sentence } from '../press/words.ts'
 import type { Edits } from '../kit/useEdits.ts'
@@ -32,6 +33,7 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const review = slots.useReview(order, attempts, edits.saved)
   const delivery = slots.useDelivery(order, attempts, edits.saved)
   const both = order.stage === 'failed' && review && build ? { primary: <>{build.primary}{review.primary}</>, note: <><p>{review.note}</p>{build.note}</> } : null
+  if (build && saved.line && !isInLine(saved)) return { step: ownStep(order, action, edits.edit) ?? { ...build, note: <><p>{row.why}</p>{build.note}</> }, buildAgain: build.buildAgain }
   const line = saved.line && row.why ? { primary: <><Button kind="primary" onClick={() => openPress({ project: saved.project, orders: [saved.id], now: true })}>Build anyway…</Button><LeaveLine order={saved} /></>, note: lineNote(row) } : null
   return { step: ownStep(order, action, edits.edit) ?? line ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
 }
