@@ -69,8 +69,8 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     const { request_id: _sent, ...given } = args as Record<string, unknown>
     const { outcome, isRepeat } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
       const scopeIn = async (tx: Tx) => {
-        const now = await allowed(tx, 'hold')
         await run.still(tx)
+        const now = await allowed(tx, 'hold')
         return writeScope(parts, tx, now)
       }
       return tool.write(asked, writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn }))
@@ -78,7 +78,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {
-      if ((isRepeat && known(error) !== null) || isStop(error, signal)) throw error
+      if (isRepeat || isStop(error, signal)) throw error
       return sentOf({ text: `The change was made, but there is no more to tell about it. The number of this request is ${noted(grant, tool, error)}.`, data: {} }).sent
     }
   }

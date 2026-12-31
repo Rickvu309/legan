@@ -3,7 +3,7 @@ import type { FactKind, Outcome } from './types.ts'
 
 const KINDS = ['issue', 'project', 'document', 'comment', 'run', 'requirement', 'blueprint', 'work_order', 'test_case', 'test_run', 'feedback', 'theme'] as const
 
-const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
+const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,500}$/)
 const revision = z.int().nonnegative().nullable()
 const records = z.array(z.strictObject({ kind: z.enum(KINDS), id, before: revision, after: revision }))
 
