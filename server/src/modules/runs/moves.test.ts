@@ -146,12 +146,12 @@ test('a stop of work that moved away is judged for the work that went on, and te
   const { id } = await next()
   const account = s.person.accountId
   const looks: unknown[] = []
-  const still = async (_tx: unknown, runs: readonly RunId[] = []) => {
-    looks.push(runs)
-    if (runs.includes(id)) throw new HttpError(404, 'not_found', 'Nothing is here.')
+  const still = async (_tx: unknown, about: Readonly<Record<string, readonly string[]>> = {}) => {
+    looks.push(about)
+    if (about['runs']?.includes(id)) throw new HttpError(404, 'not_found', 'Nothing is here.')
   }
   await assert.rejects(s.runs.stop(account, run.id, { still }), { code: 'not_found' })
-  assert.deepEqual([looks, (await next()).state], [[[run.id], [id]], 'queued'])
+  assert.deepEqual([looks, (await next()).state], [[{ runs: [run.id] }, { runs: [id] }], 'queued'])
   const told: unknown[] = []
   const answer = await s.runs.stop(account, run.id, { done: async (_tx, touched) => void told.push(...touched.map(one => [one.id, one.before !== null && one.after > one.before])) })
   assert.deepEqual([answer?.id, told, (await next()).state], [run.id, [[id, true]], 'stopped'])

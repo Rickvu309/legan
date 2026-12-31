@@ -48,7 +48,7 @@ export type Outcome = {
 
 export type FactKind = 'id' | 'number' | 'boolean' | readonly string[]
 
-export type JudgedActor = Actor & { still(tx: Tx, runs?: readonly string[]): Promise<void>; done(tx: Tx, touched: Outcome['records'] | null): Promise<void> }
+export type JudgedActor = Actor & { still: NonNullable<NonNullable<Parameters<RunsHandle['stop']>[2]>['still']>; done(tx: Tx, touched: Outcome['records'] | null): Promise<void> }
 
 export type WritePart = { actorFor(before: Named): JudgedActor; key: string }
 

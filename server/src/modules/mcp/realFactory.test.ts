@@ -25,8 +25,8 @@ test('a real planning action of a connection and the page at the same moment bot
           const { still, done, ...who } = call.actorFor({ projects: [project] })
           await plan.createRequirement({
             ...who,
-            async still(tx: Tx) {
-              await still(tx)
+            async still(tx: Tx, about?: Readonly<Record<string, readonly string[]>>) {
+              await still(tx, about)
               const now = during
               during = null
               await now?.()

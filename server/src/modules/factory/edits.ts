@@ -23,7 +23,7 @@ export const workOrderEdit = z.strictObject({
 
 export const archiveInput = z.strictObject(asked)
 
-const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders' } as const
+export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders' } as const
 
 export const archivedKind = z.enum(['requirement', 'blueprint', 'workOrder'])
 export type ArchivedKind = z.infer<typeof archivedKind>

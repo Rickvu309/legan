@@ -508,7 +508,7 @@ export const runs: Module<RunsHandle> = {
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still, done }: Judged = {}): Promise<RunView> => {
       const person = input.startedBy
-      if (still) await platform.db.tx(tx => still(tx, [runId]))
+      if (still) await platform.db.tx(tx => still(tx, { runs: [runId] }))
       const { run, starter } = await store.forAction(accountId, runId, person)
       requireStarter(starter, person, 'answer')
       mustKnow(input.knows, run.agent)

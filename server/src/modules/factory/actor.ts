@@ -1,16 +1,21 @@
 import { createHash } from 'node:crypto'
 import type { RunId, Tx } from '../../platform/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
 
 type Agent = { id: string; name: string }
 
 export type Touched = { kind: string; id: string; before: number | null; after: number | null }
 
+type Still = NonNullable<NonNullable<Parameters<RunsHandle['stop']>[2]>['still']>
+
+export type About = NonNullable<Parameters<Still>[1]>
+
 export type Caller = Reader & { agent: Agent }
 
 export type Actor = Reader & (
   | { agent?: never; still?: never; done?: never }
-  | { agent: Agent; still: (tx: Tx) => Promise<void>; done?: (tx: Tx, touched: readonly Touched[] | null) => Promise<void> }
+  | { agent: Agent; still: Still; done?: (tx: Tx, touched: readonly Touched[] | null) => Promise<void> }
 )
 
 type AgentActor = Extract<Actor, { agent: Agent }>

@@ -45,6 +45,7 @@ const NOT_ALLOWED = 'This change is not allowed here, so nothing was changed.'
 const LEVELS: Record<Level, number> = { read: 0, suggest: 1, act: 2, full: 3 }
 const COLLECTIONS: readonly Collection[] = ['issues', 'documents', 'projects']
 const PLACED: readonly Kind[] = [...COLLECTIONS, 'runs']
+const KINDS: ReadonlySet<string> = new Set<Kind>([...PLACED, 'files', ...FACTORY_KINDS])
 const HOLDERS = { issue: 'issues', project: 'projects', document: 'documents', feedback: 'feedback', testResult: 'testResults' } as const satisfies Record<string, Kind>
 const ALONGSIDE = new Set(['agentRuns', 'agentSessions', 'documentVersions', 'inbox'])
 const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz'
@@ -54,6 +55,14 @@ export const isOffered = (tool: AgentTool, grant: Grant): boolean => LEVELS[gran
 const isCollection = (name: string): name is Collection => COLLECTIONS.some(one => one === name)
 const keyOf = (collection: string, id: unknown) => `${collection}\0${String(id)}`
 export const namesNothing = (names: Named) => Object.values(names).every(ids => !ids.length)
+
+export function namedWith(before: Named, about: Readonly<Record<string, readonly string[]>>): Named {
+  const unknown = Object.keys(about).find(kind => !KINDS.has(kind))
+  if (unknown !== undefined) throw new Error(`An action asked about ${unknown}, about which a connection can’t be asked.`)
+  const kinds = new Set([...Object.keys(before), ...Object.keys(about)] as Kind[])
+  return Object.fromEntries([...kinds].map(kind => [kind, [...before[kind] ?? [], ...about[kind] ?? []]]))
+}
+
 const markOf = ({ collection, id, rev }: Written) => `${keyOf(collection, id)}\0${rev}`
 
 const keysOf = (names: Named) => Object.entries(names).flatMap(([kind, ids]) => ids.map(id => keyOf(kind, id)))

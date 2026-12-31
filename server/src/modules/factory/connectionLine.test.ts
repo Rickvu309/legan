@@ -57,6 +57,20 @@ test('after a disconnect the builds on a computer go on, and the orders in line 
   assert.deepEqual([(await s.orderOf(s.orders[0])).data.line, await s.events()], [null, []])
 })
 
+test('the line asks a connection about the order it takes, at each look, and one it may not have leaves the line', async t => {
+  const s = await waiting(t, { registered: false })
+  const asked: unknown[] = []
+  s.register({
+    still: async (_tx, about) => {
+      asked.push(about)
+      if (about?.['workOrders']?.includes(s.orders[0])) throw new HttpError(404, 'not_found', 'Nothing is here.')
+    },
+  })
+  await s.merge()
+  assert.deepEqual(asked, [s.orders[0], s.orders[1], s.orders[1], s.orders[1]].map(id => ({ workOrders: [id] })))
+  assert.deepEqual([await s.stage(s.orders[0]), await s.why(s.orders[0]), await s.stage(s.orders[1])], ['ready', NOT_ALLOWED, 'queued'])
+})
+
 test('a disconnect at the moment a waiting order is about to start wins, and nothing is built', async t => {
   const s = await waiting(t)
   let merging: Promise<void> | undefined
