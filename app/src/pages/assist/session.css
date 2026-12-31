@@ -27,6 +27,7 @@
 .ses-prompt-row { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); line-height: 20px; }
 .ses-prompt-row:empty { display: none; }
 .ses-prompt-note { flex-wrap: wrap; text-align: end; color: var(--error-text); }
+.ses-prompt-note.is-waiting { color: var(--muted); }
 .ses-sent { gap: var(--space-1); margin-top: var(--space-1); }
 .ses-sent .btn { min-width: 0; padding-inline: var(--space-1-5); color: var(--muted); text-decoration-line: none; }
 .ses-sent .btn.ses-sent-doc { flex-shrink: 100; min-width: var(--control-sm); }

@@ -29,6 +29,10 @@ export async function loseMemory(db: Db): Promise<void> {
   await db.query('update runs_runs set agent_session_id = null, resume_session_id = null')
 }
 
+export async function forgetComputer(db: Db, run: RunId): Promise<void> {
+  await db.query('update runs_runs set claimed_by = null where id = $1', [run])
+}
+
 export async function markStopped(db: Db, run: RunId, state: 'stopped' | 'done'): Promise<void> {
   await db.query('update runs_runs set state = $2, stop_requested_at = coalesce(ended_at, created_at), ended_at = coalesce(ended_at, created_at) where id = $1', [run, state])
 }
@@ -45,4 +49,8 @@ export async function change(db: Db, run: RunId, to: keyof typeof CHANGES): Prom
 
 export async function changeError(db: Db, run: RunId, error: string): Promise<void> {
   await db.query('update runs_runs set error = $2 where id = $1', [run, error])
+}
+
+export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
+  await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
 }

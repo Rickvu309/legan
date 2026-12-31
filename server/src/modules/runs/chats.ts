@@ -10,6 +10,7 @@ import type { Mark } from './accountOrder.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
 import { isMovingIn, stateIn } from './moves.ts'
 import type { RunState } from './states.ts'
+import { usedBy } from './tokens.ts'
 
 export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
 export const CHAT_REMOVED_TOPIC = 'runs.removed.subagents'
@@ -38,6 +39,7 @@ export type Chats = {
   withdrawnAfter: typeof withdrawnAfter
   outsideNow: OutsideNow
   closedFor: ClosedFor
+  used: typeof usedBy
 }
 
 export const chats: Omit<Chats, 'outsideNow' | 'closedFor'> = {
@@ -100,4 +102,5 @@ export const chats: Omit<Chats, 'outsideNow' | 'closedFor'> = {
   progress,
   endsOf,
   withdrawnAfter,
+  used: usedBy,
 }

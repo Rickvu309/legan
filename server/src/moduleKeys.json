@@ -166,6 +166,9 @@
   "mcp/call.ts": {
     "`mcp:${grant.id}:${request_id}`": ["request_id"]
   },
+  "runs/hubMove.ts": {
+    "`runs:hub-move:${to}:${settings.rev}`": []
+  },
   "runs/index.ts": {
     "`move:${runId}`": ["runId"],
     "`runs:document:${key}`": ["key"]

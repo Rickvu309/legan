@@ -18,6 +18,7 @@ const OPEN = [
   'GET /runner/hub',
   'POST /runner/hub/offer',
   'POST /runner/hub/answer',
+  'POST /runner/hub/moved',
   'POST /runner/hub/usage',
   'POST /runner/hub/used',
   'POST /runner/hub/requests/start',

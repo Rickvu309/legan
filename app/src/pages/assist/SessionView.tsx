@@ -61,6 +61,10 @@ import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
 import { WrittenBy } from './WrittenBy.tsx'
+import { isOwnChat } from '../../lib/rights/rights.ts'
+import { goesOnByItself } from './waitingReplies.ts'
+import { countOf, stoppedLine, stopsAlso, subagentsOf, waitsFor, waitsLabel } from './subagents.ts'
+import { useSubagentsRead } from './subagentsRead.ts'
 import { firstAsked } from './writer.ts'
 import { toolSteps, unsavedLines } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
@@ -108,8 +112,9 @@ export function SessionBadge({ session: stored }: { session: Session }) {
   const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
   const session = withConfirmation(withRerun(stored, rerun), useStore(runFacts))
   const waiting = useWaiting(session)
-  return waiting
-    ? <Badge tone="pending" className="ses-badge">{STATE_LABEL.waiting}</Badge>
+  const waits = useStore(s => { const now = waitsFor(session, subagentsOf(s.agentSessions, session.id)); return now && waitsLabel(now) })
+  return waiting || waits
+    ? <Badge tone="pending" className="ses-badge">{waits ?? STATE_LABEL.waiting}</Badge>
     : <Badge tone={TONE[sessionState(session)]} className="ses-badge">{STATE_LABEL[sessionState(session)]}</Badge>
 }
 
@@ -118,10 +123,11 @@ export function sessionMenuItems(session: Session, inWork = true) {
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
   const model = modelRan(run, getState().agentRuns?.find(r => r.id === run?.id))
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
+  const also = isOwnChat(session) ? stopsAlso(subagentsOf(getState().agentSessions, session.id), getState()) : 0
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
-      ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
+      ? { id: 'stop', label: also ? `Stop, also ${countOf(also)}` : 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
     inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/work/' + session.id) },
     { separator: true },
@@ -227,7 +233,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
       return
     }
     const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
-    if (busy) return void toast('Legan is still working. Send this once it’s done.')
+    if (busy && !goesOnByItself(current.current)) return void toast('Legan is still working. Send this once it’s done.')
     if (retryReply(stored.id, requestId)) return
     followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
   }, [stored.id, replyBox])
@@ -235,6 +241,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     const undo = discardReply(stored.id, requestId)
     if (undo) toast('Message discarded', { action: 'Undo', onAction: undo })
   }, [stored.id])
+  const brought = useSubagentsRead(session.id)
+  const webEnded = brought && 'main' in brought ? brought.main.webEnded : null
   const refusal = useStore(s => s.refusedRuns?.[session.id])
   const refused = refusal && refusal.run === last?.id ? refusal.text : null
   const computers = useStore(computerList)
@@ -300,6 +308,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             <ReadChats ids={run?.chats} />
             {mine && run?.toolsOff && <p className="ses-rerun">{run.toolsOff}</p>}
+            {run && run.id === webEnded && <p className="ses-rerun">A sub-agent’s answer holds text from someone else, so Legan works without the web in this chat from here on.</p>}
             {whyOpen && <RunWhy run={run} />}
             {run && <GoesOn run={run.id} />}
             {read && <p className="ses-rerun">{read}</p>}
@@ -497,12 +506,23 @@ function useStopLost(run: Run) {
   return { stoppable, line }
 }
 
+function useStoppedLine(session: string, run: Run, isLast: boolean) {
+  const read = useSubagentsRead(session)
+  const together = useStore(s => {
+    if (!isLast || !read || !('main' in read)) return 0
+    const ended = new Set(read.main.subagents.filter(one => one.stoppedBy === 'with_main').map(one => one.session))
+    return subagentsOf(s.agentSessions, session).filter(one => ended.has(one.id) && sessionState(one) === 'stopped').length
+  })
+  return stoppedLine(run, isLast ? read : null, together)
+}
+
 function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; stops: boolean; className?: string }) {
   const { stoppable, line } = useStopLost(run)
   const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
   const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
   const next = onAgain && (a?.reason ?? run.reason) === 'plan_limit' ? places.next : null
   const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
+  const stopped = useStoppedLine(session, run, stops)
   return (
     <div className={'ses-end ' + className} data-end={kind}>
       {kind === 'lost' ? (
@@ -514,7 +534,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
       ) : kind === 'failed' ? (
         <Activity sentRun={run} a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
       ) : (
-        <p className="ses-note">{run.moving?.state === 'refused' ? `This stopped to move to ${run.moving.computer}, but it couldn’t start there. ${run.moving.text ?? ''}` : kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
+        <p className="ses-note">{run.moving?.state === 'refused' ? `This stopped to move to ${run.moving.computer}, but it couldn’t start there. ${run.moving.text ?? ''}` : stopped}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
       {(onAgain || kind === 'lost') && (
@@ -719,11 +739,17 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
       <WrittenBy session={sentSession} a={a}>{sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}</WrittenBy>
     ) : (
       <div className={'ses-prompt ' + className}>
-        <PromptBubble text={a.body!} files={a.files} connection={a.connection} mark={a.reply === 'failed' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
+        <PromptBubble text={a.body!} files={a.files} connection={a.connection} mark={a.reply === 'failed' && a.reason !== 'waits' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
         {sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}
         {a.reply && (
-          <div className="ses-prompt-row ses-prompt-note" aria-live="polite">
-            {a.reply === 'failed' && (
+          <div className={'ses-prompt-row ses-prompt-note' + (a.reason === 'waits' ? ' is-waiting' : '')} aria-live="polite">
+            {a.reply === 'failed' && a.reason === 'waits' && (
+              <>
+                <span>Waits until Legan is done. Keep this page open.</span>
+                <Button size="sm" variant="ghost" onClick={() => onDiscard?.(a.id!)}>Discard</Button>
+              </>
+            )}
+            {a.reply === 'failed' && a.reason !== 'waits' && (
               <>
                 <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
                 <Button size="sm" variant="ghost" onClick={() => onRetry?.(a.id!)}>{retryLabel}</Button>
@@ -930,7 +956,7 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
       {(uploads?.files.length || chips) ? <WorkFiles files={uploads?.files ?? []} onRemove={key => uploads?.remove(key)}>{chips}</WorkFiles> : null}
       <Composer variant="reply" className="ses-reply" inputRef={field} assist={mention} value={text} onChange={setText} onSubmit={send} submitLabel="Reply" submitting={sending || !!reason} submitReason={text.trim() ? reason ?? undefined : undefined}
         leading={<Avatar id={me} size={18} />}
-        placeholder={placeholder} disabled={live}
+        placeholder={placeholder} disabled={live && !goesOnByItself(session)}
         footerRight={(live || sending) && <Button size="sm" icon="stop" onClick={() => stopWork(session.id)}>Stop</Button>} />
       {!live && <AccountLine uses={uses} />}
     </div>

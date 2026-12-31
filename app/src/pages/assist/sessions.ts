@@ -28,7 +28,8 @@ import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { markSent, sentAgain, unmarkSent } from './sentAgain.ts'
 import { isPersons } from './writer.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
-import { arrived, forgetReply, addStop, dropStop, haltReply, keptReplies, keptStops, replyDraftKey, replyInFlight, scriptedRuns, sendReply, unhaltReply } from './replies.ts'
+import { arrived, forgetReply, addStop, dropStop, haltReply, keepReply, keptReplies, keptStops, olderKey, replyDraftKey, replyInFlight, scriptedRuns, sendReply, sentAgainWith, settleReply, unhaltReply, unsentReply } from './replies.ts'
+import { forgetWaiting, goesOnByItself, nextFor } from './waitingReplies.ts'
 import { goingOn, heldStart, sameWork } from './issueWork.ts'
 import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
@@ -639,6 +640,24 @@ globalThis.addEventListener?.('online', () => {
   asked.clear()
   tendStops()
 })
+const isUpToDate = ({ remote }: AppState): boolean => !remote || remote.status === 'live'
+const isKept = (id: string, requestId: string): boolean => {
+  try {
+    return !!storedDraft(olderKey(id, requestId))
+  } catch {
+    return false
+  }
+}
+function tendWaiting(session: AgentSession, reply: ReturnType<typeof keptReplies>[number][1]): void {
+  const { id } = session
+  const { requestId } = reply
+  const next = nextFor(session, requestId, { isSending: replyInFlight(session, getState().pendingReplies?.[id]), isStored: () => isKept(id, requestId) })
+  if (next === 'waits') return
+  if (next === 'send') followUp(id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
+  if (next === 'send' && unsentReply(id, requestId)?.reason !== 'waits') return
+  forgetWaiting(requestId)
+  settleReply(id, requestId, next === 'stopped' ? 'stopped' : null)
+}
 function tendReplies(): void {
   const state = getState() as AppState | undefined
   if (!state) return
@@ -647,6 +666,9 @@ function tendReplies(): void {
     if (session && arrived(session, reply)) {
       forgetReply(id, reply.requestId)
       toolTaken({ issueId: session.issue, requestId: reply.requestId, tool: reply.with?.tool })
+    }
+    else if (reply.reason === 'waits') {
+      if (session && isUpToDate(state)) tendWaiting(session, reply)
     }
     else if (!watched.has(reply.requestId) && state.pendingReplies?.[id]?.requestId !== reply.requestId && !state.olderReplies?.[reply.requestId]) watchKept(reply.requestId)
   }
@@ -767,10 +789,16 @@ function keepInBox(id: string, { sources = [], addedByHand, files }: Picks & { s
 
 function followUpRemote(session: AgentSession, text: string, documentId: string | null = session.document ?? null, quote: Quote = null, added: Added = {}): boolean {
   const run = latestRun(session)
-  if (isBusy(session)) return false
+  const own = goesOnByItself(session)
+  if (replyInFlight(session, getState().pendingReplies?.[session.id]) || (isLive(run) && !own)) return false
+  if (own === 'working' && !text) return false
   const runs = hostedRuns()!
   const files = (added.files ?? []) as SentFile[]
   const brought = { sources: added.sources, ...picked(added.sources, added.addedByHand), files: files.map(({ fileId, name }) => ({ fileId, ...(name && { name }) })) }
+  if (own === 'working') {
+    keepReply(session.id, { requestId: added.requestId ?? newRequestId(), text, quote, with: { documentId, quoted: added.quoted, past: run!.id, ...(added.tool && { tool: added.tool }), ...(added.touched && { touched: added.touched }), ...brought } }, added.instead)
+    return true
+  }
   const nameFiles = async (error: Failure) => { throw await namingFiles(error, files, sendAgain) }
   if (run?.state === 'waiting_input' && run.id !== added.past && text && !added.tool) {
     const requestId = added.requestId ?? newRequestId()

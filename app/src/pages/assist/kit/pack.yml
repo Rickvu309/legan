@@ -6,4 +6,4 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/subagents
-max_public_names: 18
+max_public_names: 19

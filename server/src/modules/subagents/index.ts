@@ -1,7 +1,9 @@
 import type { AccountId, Module, RunId } from '../../platform/index.ts'
+import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
@@ -58,9 +60,14 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
+    const tools = findAndRead({ platform, records, work, store, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, stops: { stop, stopAll } })
     return {
       ...handle,
-      ...findAndRead({ platform, records, work, store, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) }),
+      routes(app) {
+        tools.routes?.(app)
+        chatRoutes(app)
+      },
       erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' } } },
     }
   },

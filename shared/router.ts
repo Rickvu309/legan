@@ -55,6 +55,7 @@ export type SourcePlace = {
   account?: string
   rev?: number
   costs?: boolean
+  asks?: true
 }
 
 export type SourceComputer = { id: string; name: string; owner: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[]; checking?: readonly AgentId[]; signedOut?: readonly AgentId[] }

@@ -7,6 +7,12 @@ const WHOLE = /^chat-(?=.*\d).{8}$/
 
 export const splitChats = (text: string): string[] => text.split(NAMED)
 
+export const withTitles = (text: string, chats: readonly { id: string; title: string }[]): string =>
+  splitChats(text).map((part, i) => {
+    const chat = i % 2 ? chatNamed(chats, part) : null
+    return i % 2 === 0 ? part : chat === 'another' ? 'another chat' : chat?.title ?? `@${part}`
+  }).join('')
+
 export function chatNamed(chats: readonly { id: string; title: string }[], written: string): NamedChat | null {
   const name = written.toLowerCase()
   const [chat, second] = chats.filter(one => chatName(one.id) === name)

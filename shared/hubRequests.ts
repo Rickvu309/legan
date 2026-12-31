@@ -12,7 +12,7 @@ export type HubRunnerReason =
 
 export type HubReason = HubRunnerReason | 'no_answer'
 
-export type HubRequest = { id: string; machineId: string; action: HubAction; state: 'asked' | 'working' | 'done' | 'failed'; reason: HubReason | null; askedAt: string }
+export type HubRequest = { id: string; machineId: string; action: HubAction; state: 'asked' | 'working' | 'done' | 'failed'; reason: HubReason | null; askedAt: string; kept?: true }
 
 export type HubNotAsked = 'not_open' | 'windows' | 'offline' | 'too_old'
 
