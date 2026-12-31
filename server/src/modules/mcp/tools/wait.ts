@@ -190,6 +190,8 @@ export function waitTools(parts: WaitParts): readonly ReadTool[] {
       const timer = setTimeout(() => late.abort(), WAIT_MS)
       let changed = new AbortController()
       try {
+        const early = await lookAt(id, call)
+        let isFirst = true
         const free = await parts.records.subscribe(call.actor.workspace, () => changed.abort())
         try {
           for (;;) {
@@ -197,7 +199,8 @@ export function waitTools(parts: WaitParts): readonly ReadTool[] {
             changed = new AbortController()
             const rested = sleep(REST_MS)
             const isLast = late.signal.aborted
-            const seen = await lookAt(id, call)
+            const seen = isFirst ? early : await lookAt(id, call)
+            isFirst = false
             if (isLast || digest(seen.mark) !== given) return answerOf(seen)
             const woken = AbortSignal.any([signal, late.signal, changed.signal])
             if (!woken.aborted) await once(woken, 'abort')
