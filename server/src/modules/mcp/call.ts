@@ -54,7 +54,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
   const { platform: { config, db, log: notes }, identity, grants, factory, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
-  const [pages, cursors] = [createPages(config.edgeSecret?.reveal()), createCursors(config.edgeSecret?.reveal())]
+  const [pages, cursors] = [createPages(config.edgeSecret?.reveal()), createCursors(undefined)]
   const list: Calls['list'] = grant => tools.filter(tool => isOffered(tool, grant))
 
   async function stillOffered(tx: Tx, tool: AgentTool, now: Grant | null): Promise<Grant> {

@@ -158,7 +158,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
       if (Array.isArray(parsedBody)) return broken(c, -32600, 'Send one message at a time. This address takes no batches.')
     }
     let fault: Error | undefined
-    const handler = createMcpHandler(serverFor(grant), { responseMode: 'sse', maxSubscriptions: 0, onerror: error => { fault = error } })
+    const handler = createMcpHandler(serverFor(grant), { responseMode: 'sse', maxSubscriptions: 0, keepAliveMs: 0, onerror: error => { fault = error } })
     const answer = await handler.fetch(new Request(raw.url, { method: 'POST', headers }), { parsedBody })
     if (answer.status >= 500 && fault) c.get('log').error('mcp.broken', { connection: grant.id, kind: kindOf(fault), at: placeOf(fault) })
     const res = new Response(answer.body, answer)
