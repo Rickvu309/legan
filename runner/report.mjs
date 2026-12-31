@@ -84,6 +84,7 @@ export const pollReport = record({}, {
   proxy: orNull(record({ address: exact(PLACE) }, { name: orNull(text(253)) })),
   hub: record({}, {
     rev: orNull(exact(LINE)),
+    on: orNull(flag),
     state: orNull(record({ address: exact(PLACE) }, {
       version: orNull(exact(VERSION)), accounts: list(record({ id: exact(ID), label: text(80), kind: exact(WORD), form: exact(WORD), on: flag })),
       callers: list(record({ join: exact(ID) }, { lastUsedAt: orNull(exact(DATE)), refused: orNull(exact(WORD)) })),

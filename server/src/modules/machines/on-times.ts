@@ -1,7 +1,7 @@
 import type { OnStretch, OnTimes, Silence } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Tx } from '../../platform/index.ts'
 import { OFFLINE_AFTER_MS } from './freshness.ts'
-import { notFound } from './hubs.ts'
+import { hubIsSetOn, notFound } from './hubs.ts'
 import type { Part, PartContext } from './parts.ts'
 import type { Report } from './poll.ts'
 import { ownComputer } from './store.ts'
@@ -13,7 +13,7 @@ const ALL_BACK_MS = 90_000
 
 type Kind = 'computer' | 'hub'
 type Row = { kind: Kind; started_at: Date; ended_at: Date | null; ended: Silence | null }
-type Now = { own: boolean; computer: boolean; hub: boolean; answering: boolean }
+type Now = { own: boolean; computer: boolean; hub: boolean; answering: boolean; was_hub: boolean; set_on: boolean | null }
 
 const HEARD_EARLIER = '(select max(earlier.last_seen_at) from machines_computers earlier where earlier.replaced_by = machine_id)'
 const LAST_HEARD = `coalesce((select last_seen_at from machines_computers where id = machine_id), ${HEARD_EARLIER})`
@@ -36,13 +36,13 @@ async function move(tx: Tx, before: MachineId, after: MachineId) {
   await tx.query('update machines_on_times set machine_id = $2 where machine_id = $1', [before, after])
 }
 
-async function start(tx: Tx, accountId: AccountId, machineId: MachineId, kind: Kind, now: Date) {
+async function start(tx: Tx, accountId: AccountId, machineId: MachineId, kind: Kind, now: Date, on: boolean | null = null) {
   const { rowCount } = await tx.query(
     `update machines_on_times set ended_at = null, ended = null
      where machine_id = $1 and kind = $2 and ended_at > $3 and started_at = (select max(started_at) from machines_on_times where machine_id = $1 and kind = $2)`,
     [machineId, kind, new Date(now.getTime() - OFFLINE_AFTER_MS)],
   )
-  if (!rowCount) await tx.query('insert into machines_on_times (machine_id, account_id, kind, started_at) values ($1, $2, $3, $4) on conflict do nothing', [machineId, accountId, kind, now])
+  if (!rowCount) await tx.query('insert into machines_on_times (machine_id, account_id, kind, started_at, set_on) values ($1, $2, $3, $4, $5) on conflict do nothing', [machineId, accountId, kind, now, on])
 }
 
 const explain = (tx: Tx, machineId: MachineId, { why, agoMs }: NonNullable<Report['silence']>, now: Date) =>
@@ -60,6 +60,17 @@ const explain = (tx: Tx, machineId: MachineId, { why, agoMs }: NonNullable<Repor
      where silent.machine_id = $1 and silent.kind in ('computer', 'hub') and silent.started_at >= (select at from first)
        and silent.ended = 'not_heard' and gap.ended = 'not_heard' and silent.ended_at = gap.ended_at and gap.back_at >= $3`,
     [machineId, why, new Date(now.getTime() - Math.min(agoMs, KEPT_MS))],
+  )
+
+function hubEnding(on: boolean | null, before: boolean | null): Silence {
+  if (on === null) return 'not_running'
+  return on && before !== false ? 'stopped' : 'turned_off'
+}
+
+const keepSetting = (tx: Tx, machineId: MachineId, on: boolean | null) =>
+  tx.query(
+    "update machines_on_times set set_on = $2 where machine_id = $1 and kind = 'hub' and started_at = (select max(started_at) from machines_on_times where machine_id = $1 and kind = 'hub')",
+    [machineId, on],
   )
 
 export function createOnTimes({ platform, requireReader }: PartContext): Part {
@@ -102,7 +113,7 @@ export function createOnTimes({ platform, requireReader }: PartContext): Part {
   }
 
   return {
-    async reported(tx, { machineId, accountId }, { silence }, seenBefore) {
+    async reported(tx, { machineId, accountId }, { silence, hub }, seenBefore) {
       const at = clock.now()
       const last = seenBefore ?? (await heard(tx, machineId, HEARD_EARLIER))
       const serverAway = await serverWasAway(tx, machineId, last)
@@ -110,7 +121,9 @@ export function createOnTimes({ platform, requireReader }: PartContext): Part {
       const { rows: [now] } = await tx.query<Now>(
         `select (select coalesce(owner_id, account_id) = account_id from machines_computers where id = $1) as own,
            coalesce(bool_or(kind = 'computer'), false) as computer, coalesce(bool_or(kind = 'hub'), false) as hub,
-           coalesce((select answering from machines_hubs where machine_id = $1), false) as answering
+           coalesce((select answering from machines_hubs where machine_id = $1), false) as answering,
+           exists (select 1 from machines_on_times where machine_id = $1 and kind = 'hub') as was_hub,
+           (select set_on from machines_on_times where machine_id = $1 and kind = 'hub' order by started_at desc limit 1) as set_on
          from machines_on_times where machine_id = $1 and ended_at is null`,
         [machineId],
       )
@@ -118,8 +131,11 @@ export function createOnTimes({ platform, requireReader }: PartContext): Part {
       if (wasOff) await tx.query("update machines_on_times set ended_at = greatest(started_at, $2), ended = 'not_heard' where machine_id = $1 and ended_at is null", [machineId, last])
       const running = wasOff ? { computer: false, hub: false } : now
       if (!running.computer) await start(tx, accountId, machineId, 'computer', at)
-      if (now.answering && !running.hub) await start(tx, accountId, machineId, 'hub', at)
-      if (!now.answering && running.hub) await tx.query("update machines_on_times set ended_at = greatest(started_at, $2), ended = 'not_running' where machine_id = $1 and kind = 'hub' and ended_at is null", [machineId, isQuiet(last) ? last : at])
+      const on = hubIsSetOn(hub)
+      if (now.answering && !running.hub) await start(tx, accountId, machineId, 'hub', at, on)
+      if (!now.answering && running.hub) await tx.query("update machines_on_times set ended_at = greatest(started_at, $2), ended = $3 where machine_id = $1 and kind = 'hub' and ended_at is null", [machineId, isQuiet(last) ? last : at, hubEnding(on, now.set_on)])
+      const setOn = now.answering || now.set_on !== false ? on : false
+      if (now.was_hub && setOn !== now.set_on) await keepSetting(tx, machineId, setOn)
       if (silence) await explain(tx, machineId, silence, at)
     },
     replaced: (tx, before, after) => move(tx, before.machineId, after.machineId),

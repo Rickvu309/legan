@@ -11,6 +11,7 @@ import { addHubAccount } from './HubAccountDialog.tsx'
 import { works } from './hubHeld.ts'
 import { useSignIns } from './hubSignIns.tsx'
 import { Guests } from './hubGuests.tsx'
+import { HubMessage } from './hubMessage.tsx'
 import { HubPower, useHubRequests, type Asking } from './hubPower.tsx'
 import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { GROUPINGS, HUB_WORDS, thisWeek, weekLine } from './hubTokens.ts'
@@ -233,6 +234,7 @@ function HubDetail({ hub, view, asking, computer }: { hub: Hub; view: HubView; a
       <Callers hub={hub} name={name} />
       <Guests hub={hub} view={view} unnamed={() => setUnnamed(n => n + 1)} />
       <Accounts hub={hub} name={name} online={state === 'online'} />
+      <HubMessage />
       <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={now} newest={newest} description="This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
     </SettingsPage>
   )
