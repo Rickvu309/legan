@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { AGENT_IDS, can } from '../../platform/agents/agentList.ts'
+import { newId, type RunId } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { bench, turn, type Bench } from './testing/bench.ts'
+
+const READING = ['find_chats', 'read_chat']
+const STARTING = ['start_subagent', 'check_subagents', 'stop_subagent', 'message_chat', 'list_computers']
+const PATH = '/api/subagents/tools'
+
+const send = (s: Bench, spec: RunSpec, method: string, params: object = {}, headers: Record<string, string> = {}) => {
+  assert.ok(spec.tools, 'this run got no tools')
+  return s.app.request(spec.tools.path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${spec.tools.token}`, ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
+}
+const use = async (s: Bench, spec: RunSpec, name: string, args: object = {}) => {
+  const res = await send(s, spec, 'tools/call', { name, arguments: args })
+  assert.equal(res.status, 200, await res.clone().text())
+  const { result } = await res.json() as { result: { content: { text: string }[]; isError?: boolean } }
+  return { text: result.content[0]!.text, isError: !!result.isError }
+}
+const part = (more: object = {}) => ({ subagents: [{ key: 'one', title: 'Part', task: 'Read it', ...more }] })
+const codeOf = async (res: Response) => [res.status, (await res.json() as { error?: { code?: string } }).error?.code]
+
+test('a chat of the person gets all its tools at one address with one key, and the rules for sub-agents', async () => {
+  const s = await bench()
+  const main = await s.main()
+  assert.equal(main.tools?.path, PATH)
+  assert.deepEqual(main.tools?.allow, [...READING, ...STARTING].map(name => `mcp__legan__${name}`))
+  const { result } = await (await send(s, main, 'tools/list')).json() as { result: { tools: { name: string }[] } }
+  assert.deepEqual(result.tools.map(({ name }) => name), [...READING, ...STARTING])
+  const hello = await (await send(s, main, 'initialize')).json() as { result: { instructions: string } }
+  assert.match(hello.result.instructions, /You can start sub-agents.*end your turn/s)
+})
+
+test('a sub-agent is started, seen, written to and stopped through the address, and half a character breaks nothing', async () => {
+  const s = await bench()
+  const main = await s.main()
+  assert.match((await use(s, main, 'start_subagent', part({ key: 'k\ud83d', title: 'Title \ud83d', task: 'Read \ud83d it' }))).text, /^Started 1 of 1/)
+  const sub = async () => (await s.subagents.list(s.me, main.id as RunId))[0]!
+  await s.done(await s.works((await sub()).run))
+  assert.match((await use(s, main, 'check_subagents')).text, /^A1 .*: done\./)
+  assert.deepEqual((await use(s, main, 'message_chat', { chat: 'A1', message: 'And \udc00 this' })).isError, false)
+  assert.ok((await s.run((await sub()).run)).message.isWellFormed())
+  assert.match((await use(s, main, 'stop_subagent', { chat: 'A1' })).text, /is stopped/)
+  assert.match((await use(s, main, 'list_computers')).text, /“Desk”: online/)
+})
+
+const givenTo = (spec: RunSpec) => (spec.tools?.allow ?? []).map(name => name.replace('mcp__legan__', ''))
+
+test('no tool to start sub-agents is given with the switch or the setting off, to a sub-agent, to work that no person started here, or to an agent that can’t', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const sub = await s.started(main.id)
+  assert.deepEqual(givenTo(await s.works(sub.run)), READING)
+  await s.done(await s.works(sub.run))
+  const given = async (more: Parameters<Bench['main']>[0]) => { const run = await s.main(more); await s.done(run); return givenTo(run).includes('start_subagent') }
+  assert.equal(await given({ kind: 'message' }), false)
+  for (const agent of AGENT_IDS) assert.equal(await given({ pick: { agent, chosen: true } }), can(agent, 'runsSubagents'), agent)
+})
+
+for (const off of ['switch', 'setting'] as const) test(`with the ${off} off a chat gets no tool to start sub-agents, and a key given before starts nothing`, async () => {
+  const s = await bench()
+  const main = await s.main()
+  if (off === 'switch') turn(s.platform, 'off')
+  else await s.write('settings', 'computer', { agent: 'claude', models: {} })
+  const next = await s.main()
+  assert.deepEqual(givenTo(next), off === 'switch' ? [] : READING)
+  if (off === 'setting') {
+    const { result } = await (await send(s, next, 'tools/list')).json() as { result: { tools: { name: string }[] } }
+    assert.deepEqual(result.tools.map(({ name }) => name), READING)
+    assert.doesNotMatch(await (await send(s, next, 'initialize')).text(), /sub-agents/)
+    assert.match((await use(s, next, 'check_subagents')).text, /no such tool/)
+  }
+  if (off === 'switch') assert.deepEqual(await codeOf(await send(s, main, 'tools/call', { name: 'start_subagent', arguments: part() })), [401, 'tools_closed'])
+  else assert.match((await use(s, main, 'start_subagent', part())).text, /turned off/)
+  assert.equal((await s.subagents.list(s.me, main.id as RunId)).length, 0)
+})
+
+test('a chat of another person in the workspace gets no tool', async () => {
+  const s = await bench()
+  const [person, sent] = [newId('acct'), { sessionId: 'theirs', requestId: 'theirs', message: 'Compare them' }]
+  const theirs = await s.pair('Theirs', person)
+  await s.poll(theirs)
+  await s.runs.start(s.me, { ...sent, startedBy: person, pick: { agent: 'claude', chosen: true } })
+  const [spec] = await s.poll(theirs)
+  assert.ok(spec)
+  assert.equal(spec.tools, undefined)
+})
+
+test('the key opens nothing from a browser, with a cookie, when it is wrong, or after its run', async () => {
+  const s = await bench()
+  const main = await s.main()
+  for (const headers of [{ origin: 'https://legan.example' }, { cookie: 'a=b' }, { authorization: 'Bearer subs_wrong' }, { authorization: '' }] satisfies Record<string, string>[] as Record<string, string>[]) {
+    assert.deepEqual(await codeOf(await send(s, main, 'tools/list', {}, headers)), [401, 'tools_closed'], JSON.stringify(headers))
+  }
+  await s.done(main)
+  for (const method of ['initialize', 'tools/list', 'tools/call']) assert.deepEqual(await codeOf(await send(s, main, method, { name: 'check_subagents' })), [401, 'tools_closed'])
+  const { rows } = await s.platform.db.query<{ token_hash: string }>('select token_hash from subagents_runs')
+  assert.ok(rows.length && !JSON.stringify(rows).includes(main.tools!.token))
+})

@@ -99,6 +99,13 @@ export function namedText({ last, earlier }: Pick<Glance, 'last' | 'earlier'>, n
   return { text, isCut }
 }
 
+const FILES = 10
+
+const madeText = (files: readonly string[]): string => {
+  const names = files.slice(0, FILES).map(name => `“${short(oneLine(name), 120)}”`).join(', ')
+  return names && `Files it made: ${names}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`
+}
+
 const SHOWN_OF_TURN = 12_000
 const BEFORE_WORDS = 1000
 const FOOT = 300
@@ -107,7 +114,7 @@ const safe = (text: string, at: number): number => (at > 0 ? cut(text, at).lengt
 
 export function readText({ turns, total, isBack }: Pick<Reading, 'turns' | 'total' | 'isBack'>, { words, from, room }: { words?: string | undefined; from?: number | undefined; room: number }, nameOf: Names, wordsIn: WordsIn): { text: string; foot: string; texts: RunId[] } {
   const whole = ({ agent, state, message, answer, ...said }: Turn) =>
-    [message && `Message ${by(said)}: ${message}`, answer ? `${nameOf(agent)}: ${answer}` : noAnswer({ agent, state }, nameOf)].filter(Boolean).join('\n\n')
+    [message && `Message ${by(said)}: ${message}`, answer ? `${nameOf(agent)}: ${answer}` : noAnswer({ agent, state }, nameOf), madeText(said.files)].filter(Boolean).join('\n\n')
   const start = (text: string) => (from !== undefined ? safe(text, from) : words && text.length > SHOWN_OF_TURN ? safe(text, startAt(text, hitsIn(text, words, wordsIn), SHOWN_OF_TURN / 2) - BEFORE_WORDS) : 0)
   const shown = turns.map((turn, i) => {
     const { number, at, leftOut } = turn

@@ -27,7 +27,7 @@ export type Glance = {
 
 export type Told = Said & Pick<Row, 'state' | 'agent'> & { runId: RunId }
 
-export type Turn = Told & { number: number; at: string; leftOut: boolean }
+export type Turn = Told & { number: number; at: string; leftOut: boolean; files: string[] }
 
 export type Reading = Omit<Glance, 'hit' | 'last' | 'earlier'> & { turns: Turn[]; total: number; isBack: boolean; hasWords: boolean }
 
@@ -42,7 +42,7 @@ export type OtherChats = {
   saw(tx: Tx, accountId: AccountId, runId: RunId, saw: { shown: boolean; texts: readonly RunId[]; chats: readonly string[] }): Promise<boolean>
 }
 
-type Row = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'state' | 'agent' | 'mode' | 'started_by' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_session_id' | 'resume_session_id'> & { at: Date }
+type Row = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'state' | 'agent' | 'mode' | 'started_by' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_session_id' | 'resume_session_id' | 'result_files'> & { at: Date }
 
 type Guards = Pick<Store, 'closedRuns' | 'givenTo' | 'openRuns' | 'sawChats'>
 type Rules = {
@@ -84,7 +84,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
     if (!mine.length) return { rows: new Map<string, Row[]>(), titles: new Map<string, string>(), clean: new Set<string>() }
     const titles = new Map((await records.list(reader.workspace, CHATS, { tx, ids: mine, fields: ['title'] })).flatMap(chat => (chat.data && !chat.deleted ? [[chat.id, titleIn(chat.data)] as const] : [])))
     const { rows } = await tx.query<Row>(
-      `select id, session_id, created_at, state, agent, mode, coalesce(started_by, account_id) as started_by, repeats, agreed, agreed_from, agent_session_id, resume_session_id, coalesce(ended_at, created_at) as at
+      `select id, session_id, created_at, state, agent, mode, coalesce(started_by, account_id) as started_by, repeats, agreed, agreed_from, agent_session_id, resume_session_id, result_files, coalesce(ended_at, created_at) as at
        from runs_runs r where account_id = $1 and session_id = any($2) and ${IN_A_CHAT} order by n`,
       [reader.workspace, [...titles.keys()]],
     )
@@ -170,7 +170,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
           const own = texts.get(run.id)
           left -= AROUND_TURN + (own ? own.message.length + own.answer.length : 0)
           if (left < 0 && picked.length) break
-          picked.push({ ...(own ?? NOTHING), runId: run.id, number: (isBack ? at - i : at + i) + 1, at: run.at.toISOString(), agent: run.agent, state: run.state, leftOut: !own })
+          picked.push({ ...(own ?? NOTHING), runId: run.id, number: (isBack ? at - i : at + i) + 1, at: run.at.toISOString(), agent: run.agent, state: run.state, leftOut: !own, files: own ? run.result_files.flatMap(file => (file.aside || file.document ? [] : [file.path])) : [] })
         }
         at += isBack ? -batch.length : batch.length
       }
