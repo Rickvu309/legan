@@ -75,3 +75,4 @@ test('B2 5,000 work orders', { timeout: 600_000 }, async t => {
   await timed('read by key', () => s.full.use('read', { ids: ['WO-4321'] }))
   await timed('read ten', () => s.full.use('read', { ids: Array.from({ length: 10 }, (_, n) => `WO-${n + 500}`) }))
 })
+test('tells', () => assert.fail('to show the numbers'))
