@@ -1,0 +1,9 @@
+metadata:
+  purpose: A person's order of accounts, which says where new work goes when an account has reached its limit, with how it is read, changed and said by every page.
+layer: platform
+public: [order.ts, orderWords.ts, useOrder.ts]
+dependencies:
+  - app/src/lib
+  - app/src/lib/remote
+  - app/src/lib/timePassed
+max_public_names: 34
