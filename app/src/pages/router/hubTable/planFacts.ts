@@ -132,8 +132,8 @@ export function moversOf(before: HubPlanBefore, computers: readonly Known[], use
   return joinersOf({ ...before, computers: before.computers.filter(({ machine }) => machine !== before.hub.machine && users.has(machine)) }, computers, [], NOBODY).map(joiner => {
     const { id, left, blocked, says } = joiner
     const joins = !changed.has(id)
-    const online = computers.find(one => one.id === id)?.status === 'online'
-    return { ...joiner, left: null, may: true, joins, says: !joins ? UNTICKED : left || blocked || says.startsWith('Needs') ? says : online ? 'Changes over by itself' : 'Changes over when it’s back' }
+    const computer = computers.find(one => one.id === id)
+    return { ...joiner, left: null, may: true, joins, says: !joins ? UNTICKED : left || blocked || says.startsWith('Needs') ? says : computer?.status === 'online' ? 'Changes over by itself' : 'Changes over when it’s back' }
   })
 }
 
