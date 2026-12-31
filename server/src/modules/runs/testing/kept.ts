@@ -27,3 +27,7 @@ export const setStarter = async (db: Queryable, account: AccountId, person: Acco
 export const loseRun = async (db: Queryable, run: RunId): Promise<void> => {
   await db.query("update runs_runs set state = 'lost', lost_while = 'running', lease_hash = 'x', stop_requested_at = null where id = $1", [run])
 }
+
+export const setHeld = async (db: Queryable, run: RunId, { outside, web }: { outside: boolean; web: boolean }): Promise<void> => {
+  await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', web])
+}

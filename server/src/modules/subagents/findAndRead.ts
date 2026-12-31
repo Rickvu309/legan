@@ -5,7 +5,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
 import { createKeys, type Holding } from './keys.ts'
-import { isShut, reachIn } from './rights.ts'
+import { reachIn, whyNoTools } from './rights.ts'
 import { START_RULES } from './runTools.ts'
 import { settingOf } from './setting.ts'
 import { subagentNamed } from './shortNames.ts'
@@ -21,7 +21,7 @@ const hashOf = (token: string): string => createHash('sha256').update(token).dig
 const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
-type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'> }
+type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'> }
 
 export function findAndRead({ platform, records, work, store, subagents }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
@@ -39,13 +39,13 @@ export function findAndRead({ platform, records, work, store, subagents }: Deps)
   async function subagentAt(tx: Tx, { workspace, person, session }: Holding, name: string): Promise<string> {
     const rows = (await store.latest(tx, workspace, session)).filter(row => row.startedBy === person)
     const outside = await work.chats.holdOutside(tx, workspace, rows.map(row => row.session))
-    const found = subagentNamed(rows.map(row => ({ ...row, clean: !outside.has(row.session) })), name)
+    const found = subagentNamed(rows.map(row => ({ ...row, clean: !outside.has(row.session) })), name, await store.given(tx, workspace, session))
     if ('refused' in found) throw new ToolRefused(found.refused)
     return found.found.session
   }
 
   const readTools = (holder: () => Holding) => toolsOf(work.search, db, allowed, holder, subagentAt)
-  const subagentTools = (holder: () => Holding) => startTools({ work, subagents, records, db, clock }, holder)
+  const subagentTools = (holder: () => Holding) => startTools({ work, subagents, records, given: store.given, db, clock }, holder)
   const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none))]
 
   async function mayStart(tx: Tx, { workspace, session, runId }: Pick<Holding, 'workspace' | 'session' | 'runId'>, agent: string): Promise<boolean> {
@@ -57,10 +57,11 @@ export function findAndRead({ platform, records, work, store, subagents }: Deps)
     if (!isOpen(run.accountId, run.startedBy) || run.startedFrom !== null) return null
     const place = { runId: run.runId, workspace: run.accountId, person: run.startedBy, session: run.sessionId }
     const holder = { outside: run.mode === 'outside', web: run.web }
-    const holding: Holding = { ...place, ...holder, starts: await mayStart(tx, place, run.agent) }
     const names = namesIn(run.message).length ? (await work.chats.ownWords(tx, run.accountId, run.startedBy, { run: run.runId })).flatMap(namesIn) : []
-    const canRead = !isShut(holder) && can(run.agent, 'readsChats')
-    if (names.length) run.tell(await chatsNamedIn(tx, work.search, holding, holder, names, canRead))
+    const isOpenFor = !whyNoTools(holder)
+    const canRead = isOpenFor && can(run.agent, 'readsChats')
+    if (names.length) run.tell(await chatsNamedIn(tx, work.search, place, holder, names, canRead))
+    const holding: Holding = { ...place, ...holder, starts: isOpenFor && await mayStart(tx, place, run.agent) }
     if (!canRead && !holding.starts) return null
     const token = `subs_${randomBytes(32).toString('base64url')}`
     await keys.keep(tx, holding, hashOf(token))
@@ -76,10 +77,9 @@ export function findAndRead({ platform, records, work, store, subagents }: Deps)
         const run = key && isOpen(key.workspace, key.person) ? await work.get(key.workspace, key.runId) : null
         if (!key || run?.state !== 'running') throw closed()
         if (c.req.method !== 'POST') return c.body(null, 405)
-        const holding: Holding = { ...key, web: run.web }
-        const canRead = !isShut(holding) && can(run.agent, 'readsChats')
-        const tools = [...(canRead ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding) : [])]
-        const reply = await answerTools(await c.req.text(), tools, key.starts ? START_RULES : undefined)
+        const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web }
+        const tools = whyNoTools(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding) : [])]
+        const reply = await answerTools(await c.req.text(), tools, tools.some(({ name }) => name === 'start_subagent') ? START_RULES : undefined)
         c.header('cache-control', 'no-store')
         return reply ? c.json(reply) : c.body(null, 202)
       })

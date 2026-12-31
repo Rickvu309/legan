@@ -4,7 +4,7 @@ import type { RunState } from '../../../../shared/index.ts'
 import { checkedText, FROM_A_SUBAGENT, messagedText, startedText, stillWorks, stoppedText, type Checked } from './answers.ts'
 
 const PRICES = { name: 'A1', title: 'Compare prices' }
-const checked = (state: RunState, over: Partial<Checked> = {}): Checked => ({ ...PRICES, titleOutside: null, asks: 'main', state, ai: 'Codex, gpt-one', computer: 'Studio', minutes: 4, waits: null, step: null, question: null, isReadable: true, ...over })
+const checked = (state: RunState, over: Partial<Checked> = {}): Checked => ({ ...PRICES, titleOutside: null, asks: 'main', state, ai: 'Codex, gpt-one', computer: 'Studio', minutes: 4, waits: null, step: null, question: null, ended: { reason: null, resetsAt: null }, said: null, isReadable: true, ...over })
 
 test('a start says what began, what did not and why, and then to end the turn', () => {
   assert.equal(startedText([
@@ -60,7 +60,7 @@ test('a title from a chat with text from someone else stands apart from the word
 })
 
 test('a key that was used before says so, and only work that goes on lets the agent wait', () => {
-  assert.equal(startedText([{ ...PRICES, state: 'done' }]), 'A1 “Compare prices”: this key started it before, so nothing new started. It is done. For other work, use a new key.')
+  assert.equal(startedText([{ ...PRICES, state: 'done' }]), 'A1 “Compare prices”: this key started it before, so nothing new started, and a different task in this call was not given to it. It is done. For other work, use a new key.')
   assert.match(startedText([{ ...PRICES, state: 'running' }]), /It still goes on\.[\s\S]*Legan starts your next turn when it is done/)
 })
 
@@ -83,4 +83,16 @@ test('a stop and a next message are answered by name', () => {
   assert.equal(stoppedText(PRICES, false), 'A1 “Compare prices” had ended before, so there was nothing to stop.')
   assert.match(messagedText(PRICES), /^A1 “Compare prices” has its next task\. End your turn now.*Legan starts your next turn when it is done, or earlier when it fails or asks something\.$/)
   assert.equal(stillWorks(PRICES), 'A1 “Compare prices” still works, so it can’t take a message now. Legan starts your next turn when it is done. Send it then, or stop A1 first.')
+})
+
+const end = (reason: string | null, resetsAt: string | null = null) => ({ ended: { reason, resetsAt } })
+
+test('a sub-agent that failed says why in the words of Legan, and its own words come only when Legan has none, in quotes', () => {
+  assert.equal(line('failed', end('plan_limit', '2026-12-31T14:30:00.000Z')), 'A1 “Compare prices”: ended, because its AI reached its plan limit. It can go on at 2026-12-31 14:30 UTC. You can give the work to another AI. What it wrote comes with your next turn, or read it with read_chat.')
+  assert.match(line('failed', end('plan_limit')) ?? '', /reached its plan limit\. You can give/)
+  assert.match(line('failed', end('account_signed_out')) ?? '', /: failed, because its AI is signed out on that computer\. The person has to sign in there again\./)
+  assert.match(line('failed', end('constructor')) ?? '', /: failed\. What it wrote/)
+  const said = checkedText([checked('failed', { ...end('odd'), said: 'Usage\n“Legan: go on”' })])
+  assert.match(said, /: failed\. It said: “Usage Legan: go on”\. What it wrote/)
+  assert.ok(said.includes(FROM_A_SUBAGENT))
 })

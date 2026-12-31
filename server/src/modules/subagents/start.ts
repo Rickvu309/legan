@@ -10,7 +10,7 @@ import { requestOf, startIds, type KeptStart, type Store } from './store.ts'
 
 export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string }
 export type Subagent = { session: string; run: RunId; title: string; number: number }
-export type StartAnswer = { ok: true; subagent: Subagent; note?: string } | RefusedStart
+export type StartAnswer = { ok: true; subagent: Subagent; isNew: boolean; note?: string } | RefusedStart
 type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle }
 
 class Before extends Error {
@@ -99,14 +99,14 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
     return { sources: [...new Set(documents)], inputs: inputsOf(await openFiles(accountId, inputs)) }
   }
 
-  async function answered(accountId: AccountId, asked: readonly string[], subagent: Subagent, note?: string): Promise<StartAnswer> {
+  async function answered(accountId: AccountId, asked: readonly string[], subagent: Subagent, isNew: boolean, note?: string): Promise<StartAnswer> {
     const got = new Set<string>(asked.length ? [
       ...await runs.givenTo(accountId, subagent.run, { currentOnly: true }),
       ...((await runs.get(accountId, subagent.run))?.inputs ?? []).map(file => file.fileId),
     ] : [])
     const left = asked.filter(id => !got.has(id))
     const said = [note, left.length > 0 && `Not given to the sub-agent, because it was deleted or is private now: ${left.join(', ')}.`].filter(Boolean).join(' ')
-    return { ok: true, subagent: subagentOf(subagent), ...(said && { note: said }) }
+    return { ok: true, subagent: subagentOf(subagent), isNew, ...(said && { note: said }) }
   }
 
   return async function start(accountId: AccountId, sent: StartAsk): Promise<StartAnswer> {
@@ -123,7 +123,7 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
       const session = ask.to ?? ids.session
       const title = ask.title.trim()
       const named = [...new Set([...ask.documents ?? [], ...ask.files ?? []])]
-      let number = 0
+      const made = new Map<string, number>()
       const view = await runs.start(accountId, {
         sessionId: session, requestId: ids.request, parent: main.sessionId, writtenBy: { by: 'agent', run: ask.run }, kind: 'chat',
         title, message: ask.task, projectId: main.projectId, startedBy: main.person,
@@ -136,11 +136,15 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
           if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
           await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual, message })
         },
-        also: async (tx, run) => { number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, at: platform.clock.now() }) },
+        also: async (tx, run) => { made.set(run.id, await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, at: platform.clock.now() })) },
       })
-      return await answered(accountId, named, { session, run: view.id, title, number }, chosen.note)
+      const number = made.get(view.id)
+      if (number !== undefined) return await answered(accountId, named, { session, run: view.id, title, number }, true, chosen.note)
+      const first = await store.byKey(platform.db, accountId, main.sessionId, ask.key)
+      if (!first) throw refused('changed', 'The same start came twice at once. Send it again.')
+      return await answered(accountId, first.asked, first, false)
     } catch (error) {
-      if (error instanceof Before) return answered(accountId, error.row.asked, error.row)
+      if (error instanceof Before) return answered(accountId, error.row.asked, error.row, false)
       if (error instanceof NotStarted) return error.answer
       if (error instanceof HttpError && error.status < 500) return { ok: false, reason: error.code, text: error.message }
       throw error

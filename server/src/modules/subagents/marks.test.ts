@@ -136,18 +136,6 @@ test('an account that the person turned off for sub-agents is refused with other
   assert.match(await s.use(named, 'start_subagent', { subagents: [{ ...PART.subagents[0], agent: 'Codex' }] }), /^Started 1 of 1\.[^]*A1 “Part”: Codex/)
 })
 
-test('a chat that holds text from outside and can use the web starts sub-agents but reads no other chat', async () => {
-  const s = await office()
-  const main = await s.begin('ses-main0000', 'Mail go', { issueId: 'OUT-1', ...MAIL })
-  assert.deepEqual([main.mode, main.web], ['outside', true])
-  assert.deepEqual(main.tools?.allow, ['start_subagent', 'check_subagents', 'stop_subagent', 'message_chat', 'list_computers'].map(name => `mcp__legan__${name}`))
-  assert.match(await s.use(main, 'read_chat', { chat: 'chat-budget00' }), /no such tool/)
-  const said = await s.use(main, 'message_chat', { chat: 'chat-budget00', message: 'Go on' })
-  assert.match(said, /only to sub-agents of this chat for now\.$/)
-  const sub = await subagentOf(s, main, 'start_subagent', PART)
-  assert.equal(sub.mode, 'outside')
-})
-
 test('a sub-agent that someone else started in this chat is not one of the person', async () => {
   const s = await office()
   const main = await s.begin('ses-main0000', 'Go')

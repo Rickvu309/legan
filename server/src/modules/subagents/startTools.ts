@@ -6,8 +6,9 @@ import type { Holding } from './keys.ts'
 import { listComputers } from './listComputers.ts'
 import { runTools, type QuestionFor } from './runTools.ts'
 import { settingOf } from './setting.ts'
+import type { Store } from './store.ts'
 
-type Deps = { work: RunsHandle; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; records: Pick<WorkspaceHandle, 'get'>; db: Db; clock: Clock; questionFor?: QuestionFor }
+type Deps = { work: RunsHandle; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; records: Pick<WorkspaceHandle, 'get'>; given: Store['given']; db: Db; clock: Clock; questionFor?: QuestionFor }
 
 const alwaysThePerson: QuestionFor = async () => 'person'
 

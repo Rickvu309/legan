@@ -25,7 +25,7 @@ export type Glance = {
   earlier: Told | null
 }
 
-export type Told = Said & Pick<Row, 'state' | 'agent'> & { runId: RunId }
+export type Told = Said & Pick<Row, 'state' | 'agent' | 'reason'> & { runId: RunId; resetsAt: string | null }
 
 export type Turn = Told & { number: number; at: string; leftOut: boolean; files: string[] }
 
@@ -42,7 +42,7 @@ export type OtherChats = {
   saw(tx: Tx, accountId: AccountId, runId: RunId, saw: { shown: boolean; texts: readonly RunId[]; chats: readonly string[] }): Promise<boolean>
 }
 
-type Row = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'state' | 'agent' | 'mode' | 'started_by' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_session_id' | 'resume_session_id' | 'result_files'> & { at: Date }
+type Row = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'state' | 'agent' | 'mode' | 'started_by' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_session_id' | 'resume_session_id' | 'result_files' | 'reason' | 'plan_limit'> & { at: Date }
 
 type Guards = Pick<Store, 'closedRuns' | 'givenTo' | 'openRuns' | 'sawChats'>
 type Rules = {
@@ -57,6 +57,7 @@ const HAS_ANSWER: ReadonlySet<RunState> = new Set(['done', 'waiting_input'])
 const NAMED = `select name, array_agg(session_id order by session_id) as chats from unnest($3::text[], $4::text[]) as asked(name, words) cross join lateral (
   select session_id from runs_search s where s.words @@ asked.words::tsquery and account_id = $1 and person_id = $2 and kind = 'title' order by session_id limit 2
 ) theirs group by name`
+const endOf = ({ state, agent, reason, plan_limit: limit }: Row) => ({ state, agent, reason, resetsAt: limit?.resetsAt ?? null })
 const NOTHING: Said = { message: '', answer: '', writer: null, quotes: false }
 
 async function said(tx: Tx, reader: Reader, rows: readonly Row[]): Promise<Map<string, Said>> {
@@ -84,7 +85,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
     if (!mine.length) return { rows: new Map<string, Row[]>(), titles: new Map<string, string>(), clean: new Set<string>() }
     const titles = new Map((await records.list(reader.workspace, CHATS, { tx, ids: mine, fields: ['title'] })).flatMap(chat => (chat.data && !chat.deleted ? [[chat.id, titleIn(chat.data)] as const] : [])))
     const { rows } = await tx.query<Row>(
-      `select id, session_id, created_at, state, agent, mode, coalesce(started_by, account_id) as started_by, repeats, agreed, agreed_from, agent_session_id, resume_session_id, result_files, coalesce(ended_at, created_at) as at
+      `select id, session_id, created_at, state, agent, mode, coalesce(started_by, account_id) as started_by, repeats, agreed, agreed_from, agent_session_id, resume_session_id, result_files, reason, plan_limit, coalesce(ended_at, created_at) as at
        from runs_runs r where account_id = $1 and session_id = any($2) and ${IN_A_CHAT} order by n`,
       [reader.workspace, [...titles.keys()]],
     )
@@ -141,7 +142,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
       const words = (run: Row | undefined): Told | null => {
         const own = run && told.get(run.id)
         const asked = run?.repeats ? told.get(run.repeats) : undefined
-        return own ? { ...own, ...(asked && { message: asked.message, writer: asked.writer, quotes: asked.quotes }), runId: run.id, state: run.state, agent: run.agent } : null
+        return own ? { ...own, ...(asked && { message: asked.message, writer: asked.writer, quotes: asked.quotes }), runId: run.id, ...endOf(run) } : null
       }
       return picked.map(({ sessionId, title, runs, ...chat }) => {
         const [hit, last] = [words(chat.hit), words(chat.last)]
@@ -170,7 +171,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
           const own = texts.get(run.id)
           left -= AROUND_TURN + (own ? own.message.length + own.answer.length : 0)
           if (left < 0 && picked.length) break
-          picked.push({ ...(own ?? NOTHING), runId: run.id, number: (isBack ? at - i : at + i) + 1, at: run.at.toISOString(), agent: run.agent, state: run.state, leftOut: !own, files: own ? shownFiles(run).map(file => file.path) : [] })
+          picked.push({ ...(own ?? NOTHING), runId: run.id, number: (isBack ? at - i : at + i) + 1, at: run.at.toISOString(), ...endOf(run), leftOut: !own, files: own ? shownFiles(run).map(file => file.path) : [] })
         }
         at += isBack ? -batch.length : batch.length
       }

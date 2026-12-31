@@ -118,7 +118,7 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
 
 export const namesIn = (message: string): string[] => [...new Set([...message.matchAll(IN_MESSAGE)].map(found => found[1]!.toLowerCase()))]
 
-export async function chatsNamedIn(tx: Tx, chats: Chats, { workspace, person, session, runId }: Holding, holder: Holder, names: readonly string[], canRead: boolean): Promise<string> {
+export async function chatsNamedIn(tx: Tx, chats: Chats, { workspace, person, session, runId }: Pick<Holding, 'workspace' | 'person' | 'session' | 'runId'>, holder: Holder, names: readonly string[], canRead: boolean): Promise<string> {
   const reader = { workspace, person }
   const known = await chats.named(tx, reader, names.slice(0, NAMED))
   const ids = [...known.values()].flatMap(found => (found.length === 1 && found[0] !== session ? found : []))

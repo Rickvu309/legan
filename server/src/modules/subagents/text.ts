@@ -1,5 +1,6 @@
 import { cut, type RunId } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import { whyEnded } from './whyEnded.ts'
 
 type Chats = RunsHandle['search']
 type WordsIn = Chats['wordsIn']
@@ -64,7 +65,7 @@ const writerName = ({ writer }: Written): string =>
 
 const by = (said: Written): string => `by ${writerName(said)}${said.quotes ? ', with text from someone else in it' : ''}`
 
-const noAnswer = ({ state, agent }: Pick<Told, 'state' | 'agent'>, nameOf: Names): string => `(${state === 'running' ? `${nameOf(agent)} is working on it, no answer yet` : state === 'queued' ? 'waits to start, no answer yet' : `${STATES[state]}, no answer`})`
+const noAnswer = ({ state, agent, reason, resetsAt }: Pick<Told, 'state' | 'agent' | 'reason' | 'resetsAt'>, nameOf: Names): string => state === 'failed' ? `(no answer, it ${whyEnded({ reason, resetsAt })})` : `(${state === 'running' ? `${nameOf(agent)} is working on it, no answer yet` : state === 'queued' ? 'waits to start, no answer yet' : `${STATES[state]}, no answer`})`
 
 export function foundText({ hit, last, earlier }: Pick<Glance, 'hit' | 'last' | 'earlier'>, words: string, wordsIn: WordsIn, nameOf: Names): string {
   const [message, answer] = [oneLine(hit?.message ?? ''), oneLine(hit?.answer ?? '')]
@@ -113,8 +114,8 @@ const FOOT = 300
 const safe = (text: string, at: number): number => (at > 0 ? cut(text, at).length : 0)
 
 export function readText({ turns, total, isBack }: Pick<Reading, 'turns' | 'total' | 'isBack'>, { words, from, room }: { words?: string | undefined; from?: number | undefined; room: number }, nameOf: Names, wordsIn: WordsIn): { text: string; foot: string; texts: RunId[] } {
-  const whole = ({ agent, state, message, answer, ...said }: Turn) =>
-    [message && `Message ${by(said)}: ${message}`, answer ? `${nameOf(agent)}: ${answer}` : noAnswer({ agent, state }, nameOf), madeText(said.files)].filter(Boolean).join('\n\n')
+  const whole = ({ agent, state, reason, resetsAt, message, answer, ...said }: Turn) =>
+    [message && `Message ${by(said)}: ${message}`, answer ? `${nameOf(agent)}: ${answer}` : noAnswer({ agent, state, reason, resetsAt }, nameOf), madeText(said.files)].filter(Boolean).join('\n\n')
   const start = (text: string) => (from !== undefined ? safe(text, from) : words && text.length > SHOWN_OF_TURN ? safe(text, startAt(text, hitsIn(text, words, wordsIn), SHOWN_OF_TURN / 2) - BEFORE_WORDS) : 0)
   const shown = turns.map((turn, i) => {
     const { number, at, leftOut } = turn

@@ -5,7 +5,7 @@ import { agentNamed, sameName, uniqueNames } from './names.ts'
 
 export type WantedAi = { agent?: string | undefined; model?: string | undefined; computer?: string | undefined }
 export type Pick = { agent?: AgentId; source?: string; model?: string; machine?: string }
-export type Found = { pick: Pick } | { refused: string }
+export type Found = { pick: Pick; note: string | null } | { refused: string }
 
 type Computer = Choices[number]
 type Choice = Computer['agents'][number]
@@ -49,7 +49,7 @@ function computerFor(all: Choices, names: ReadonlyMap<string, string>, asked: st
 }
 
 export function findAi(all: Choices, { agent: askedAgent, model: askedModel, computer: askedComputer }: WantedAi): Found {
-  if (askedAgent === undefined && askedModel === undefined && askedComputer === undefined) return { pick: {} }
+  if (askedAgent === undefined && askedModel === undefined && askedComputer === undefined) return { pick: {}, note: null }
   if (!all.length) return { refused: 'The person has no computer connected to Legan. They can connect one in Router.' }
   const names = uniqueNames(all)
   const computer = askedComputer === undefined ? null : computerFor(all, names, askedComputer)
@@ -93,7 +93,7 @@ export function findAi(all: Choices, { agent: askedAgent, model: askedModel, com
     if (ways.length > 1) return { refused: `${said(askedModel)} is a model of ${inWords(ways)}. Say which one you mean, as agent: ${ways.map(way => said(way.replace(/[“”]/g, ''))).join(' or ')}.` }
   }
 
-  if (askedAgent === undefined && askedModel === undefined) return { pick: machine }
+  if (askedAgent === undefined && askedModel === undefined) return { pick: machine, note: null }
   if (!places.length && program) return { refused: `${nameOf(program)} is on none of the person’s computers. Choose another agent.` }
   const here = computer ? places.filter(place => place.computer.id === computer.id) : places
   const name = places[0] ? wayOf(places[0].choice) : ''
@@ -111,5 +111,8 @@ export function findAi(all: Choices, { agent: askedAgent, model: askedModel, com
   const own = isOwn(choice)
   if (own && new Set(good.map(place => place.choice.source)).size > 1) return { refused: `${name} is on ${some(once(good.map(({ at }) => at)))}. Name the computer too.` }
   const model = askedModel === undefined ? null : modelOf(choice, askedModel) ?? askedModel
-  return { pick: { ...(own && choice.source ? { source: choice.source } : { agent: choice.agent }), ...(model && !(isAddress(choice)) && { model }), ...machine } }
+  const at = once(good.map(place => place.at))
+  const isUntold = model !== null && !isAddress(choice) && modelOf(choice, model) === null
+  const note = isUntold ? `${inWords(at)} didn’t tell Legan ${at.length === 1 ? 'its' : 'their'} models, so ${nameOf(choice.agent)} decides whether it has “${model.replace(/[“”"\s]+/g, ' ')}”.` : null
+  return { pick: { ...(own && choice.source ? { source: choice.source } : { agent: choice.agent }), ...(model && !(isAddress(choice)) && { model }), ...machine }, note }
 }

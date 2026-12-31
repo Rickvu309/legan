@@ -93,10 +93,12 @@ test('a computer that is off, paused or unknown, and an agent that is not ready 
 
 test('sub-agents have short names in the order of their start, and an unknown one gives those there are', () => {
   const all = ['Compare prices', 'Read the “contract”'].map((title, i) => ({ session: `sub-${i}`, title, clean: true, number: i + 1 }))
-  assert.deepEqual([subagentNamed(all, 'a2'), subagentNamed(all, ' A1 ')], [{ found: all[1] }, { found: all[0] }])
-  for (const asked of ['A3', 'A0', 'A01', 'sub-0', '']) assert.deepEqual(subagentNamed(all, asked), { refused: `This chat has no sub-agent named ${JSON.stringify(asked)}. It has A1 “Compare prices” and A2 “Read the contract”. If the person deleted its chat and the work is still needed, start a new sub-agent with a new key.` })
-  assert.deepEqual(subagentNamed(all.map(one => ({ ...one, clean: false })), 'A3'), { refused: 'This chat has no sub-agent named "A3". It has A1 and A2. If the person deleted its chat and the work is still needed, start a new sub-agent with a new key.' })
-  assert.deepEqual(subagentNamed([], 'A1'), { refused: 'This chat has no sub-agent. If the person deleted its chat and the work is still needed, start a new sub-agent with a new key.' })
-  assert.match(JSON.stringify(subagentNamed([{ ...all[1]!, number: 2 }], 'A1')), /no sub-agent named.*It has A2/)
+  assert.deepEqual([subagentNamed(all, 'a2', 3), subagentNamed(all, ' A1 ', 3)], [{ found: all[1] }, { found: all[0] }])
+  for (const asked of ['A3', 'A0', 'A01', 'sub-0', '']) assert.deepEqual(subagentNamed(all, asked, 3), { refused: `This chat has no sub-agent named ${JSON.stringify(asked)}. It has A1 “Compare prices” and A2 “Read the contract”. If the person deleted its chat and the work is still needed, start a new sub-agent with a new key.` })
+  assert.deepEqual(subagentNamed(all.map(one => ({ ...one, clean: false })), 'A3', 3), { refused: 'This chat has no sub-agent named "A3". It has A1 and A2. If the person deleted its chat and the work is still needed, start a new sub-agent with a new key.' })
+  assert.deepEqual(subagentNamed([], 'A1', 3), { refused: 'This chat has no sub-agent. If the person deleted its chat and the work is still needed, start a new sub-agent with a new key.' })
+  assert.match(JSON.stringify(subagentNamed([{ ...all[1]!, number: 2 }], 'A1', 3)), /no sub-agent named.*It has A2/)
+  assert.deepEqual(subagentNamed([], 'A1', 0), { refused: 'This chat has no sub-agent.' })
+  for (const asked of ['A3', 'chat', 'A0']) assert.deepEqual(subagentNamed(all, asked, 2), { refused: `This chat has no sub-agent named "${asked}". It has A1 “Compare prices” and A2 “Read the contract”.` })
   assert.equal(shortTitle('t'.repeat(200)).length, 82)
 })

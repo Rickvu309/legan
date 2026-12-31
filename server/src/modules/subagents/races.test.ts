@@ -60,7 +60,9 @@ test('two starts with one key at one moment on two servers are one sub-agent', a
   for (let round = 0; round < ROUNDS; round++) {
     const answers = await Promise.all(two.start.map(start => start(main.id, { key: `same-${round}` })))
     if (round < PER_REQUEST) assert.ok(answers.every(answer => answer.ok))
-    assert.deepEqual(answers[0], answers[1])
+    if (round < PER_REQUEST) assert.deepEqual(answers.map(answer => answer.ok && answer.isNew).toSorted(), [false, true])
+    const [one, other] = answers.map(answer => (answer.ok ? { ...answer, isNew: null } : answer))
+    assert.deepEqual(one, other)
     await clear(s)
   }
 })

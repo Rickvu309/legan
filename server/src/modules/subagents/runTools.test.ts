@@ -40,12 +40,12 @@ test('the same key never starts a second sub-agent, in one call, in the next one
   const { begin, says } = await toolsOf(s, main.id)
   assert.match(await begin({ key: 'one', title: 'First' }, { key: 'one', title: 'Second' }), /Not started, “Second”: Another part of this call has the same key\./)
   const [first] = await subs(s, main.id)
-  assert.match(await says('start_subagent', part({ computer: 'Gone' })), /^A1 “First”: this key started it before, so nothing new started\. It still goes on\./)
+  assert.match(await says('start_subagent', part({ computer: 'Gone' })), /^A1 “First”: this key started it before, so nothing new started, and a different task in this call was not given to it\. It still goes on\./)
   await s.done(await s.works(first!.run))
   await s.done(main)
   const later = await s.main({ sessionId: 'talk' })
   const again = await (await toolsOf(s, later.id)).says('start_subagent', part())
-  assert.equal(again, 'A1 “First”: this key started it before, so nothing new started. It is done. For other work, use a new key.')
+  assert.equal(again, 'A1 “First”: this key started it before, so nothing new started, and a different task in this call was not given to it. It is done. For other work, use a new key.')
   assert.deepEqual((await subs(s, later.id)).map(({ session }) => session), [first!.session])
 })
 
@@ -182,7 +182,7 @@ test('a sub-agent of another chat is not seen, stopped or written to', async () 
   const { says, refuses } = await toolsOf(s, main.id)
   assert.equal(await says('check_subagents'), 'This chat has no sub-agent.')
   const [theirs] = await subs(s, other.id)
-  for (const chat of ['A1', theirs!.session]) for (const [name, more] of [['stop_subagent', {}], ['message_chat', { message: 'Go on' }]] as const) assert.match(await refuses(name, { chat, ...more }), /^This chat has no sub-agent\./)
+  for (const chat of ['A1', theirs!.session]) for (const [name, more] of [['stop_subagent', {}], ['message_chat', { message: 'Go on' }]] as const) assert.equal(await refuses(name, { chat, ...more }), 'This chat has no sub-agent.')
   assert.equal((await subs(s, other.id))[0]?.goesOn, true)
 })
 
@@ -284,17 +284,6 @@ test('a sub-agent that turned out to hold text from someone else after the list 
   assert.doesNotMatch(await says('check_subagents'), /Hidden/)
 })
 
-test('a chat that holds text from someone else and may use the web gets no words of its sub-agents', async () => {
-  const s = await bench()
-  await s.write('issues', 'MAIL', { title: 'From a mail', description: 'Read this', project: null, outside: true })
-  await s.records.allowWeb(s.me, 'MAIL', { requestId: 'yes', allowed: true })
-  const main = await s.main({ issueId: 'MAIL' })
-  const { begin, says } = await toolsOf(s, main.id)
-  await begin({ title: 'Hidden title' })
-  await s.report(await s.works((await subs(s, main.id))[0]!.run), [{ type: 'step', id: 'a', tool: 'Read', label: 'Hidden step', detail: '' }])
-  assert.doesNotMatch(await says('check_subagents'), /Hidden/)
-})
-
 test('a chat with text from someone else and no web sees the words of its sub-agents, as theirs', async () => {
   const s = await bench()
   await s.write('issues', 'MAIL', { title: 'From a mail', description: 'Read this', project: null, outside: true })
@@ -346,7 +335,7 @@ test('one call takes at most three parts, and nothing that it does not know', as
   const s = await bench()
   const main = await s.main()
   const { refuses, ask } = await toolsOf(s, main.id)
-  await refuses('start_subagent', { subagents: Array.from({ length: AT_ONCE + 1 }, (_, i) => ({ key: `${i}`, title: 'Part', task: 'Read' })) })
+  assert.match(await refuses('start_subagent', { subagents: Array.from({ length: AT_ONCE + 1 }, (_, i) => ({ key: `${i}`, title: 'Part', task: 'Read' })) }), /A chat can have only 3 sub-agents at work at once, so one call takes at most 3, and this call started nothing\. Send the first 3 now, and the rest when one has ended\./)
   await refuses('start_subagent', part({ person: 'acct_other' }))
   assert.equal((await subs(s, main.id)).length, 0)
   const { result } = await ask('tools/list', {})
@@ -358,4 +347,51 @@ test('a paid sign-in is named as such and refused, and the names of the others c
   const main = await s.main({ pick: { source: sourceOf('codex'), chosen: true } })
   const { refuses } = await toolsOf(s, main.id)
   assert.match(await refuses('start_subagent', part({ agent: 'claude' })), /may cost money for each use.*You can use: Codex\.$/s)
+})
+
+for (const when of ['before it is looked at', 'while it is written'] as const) test(`two starts with one key, the other one done ${when}: one sub-agent, and only its own call says it started`, async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { use } = await toolsOf(s, main.id)
+  const rival = () => s.subagents.start(s.me, { run: main.id as RunId, key: 'one', title: 'First', task: 'The first task' })
+  const [{ start }, { start: write }] = [s.subagents, s.runs]
+  let first: Awaited<ReturnType<typeof rival>> | undefined
+  if (when === 'while it is written') s.runs.start = async (...given) => { s.runs.start = write; first = await rival(); return write(...given) }
+  else s.subagents.start = async (...given) => { s.subagents.start = start; first = await rival(); return start(...given) }
+  const { text, isError } = await use('start_subagent', part({ title: 'Second', task: 'The second task' }))
+  assert.ok(first?.ok && first.isNew)
+  assert.ok(!isError, text)
+  assert.match(text, /^A1 “First”: this key started it before, so nothing new started, and a different task in this call was not given to it\./)
+  const all = await subs(s, main.id)
+  assert.deepEqual([all.length, (await s.run(all[0]!.run)).message], [1, 'The first task'])
+})
+
+test('a failed sub-agent and a failed chat say why, with the time of a plan limit', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { begin, says } = await toolsOf(s, main.id)
+  await begin({ title: 'Limit' }, { title: 'Signed out' }, { title: 'Odd' })
+  const all = await subs(s, main.id)
+  const ends = [
+    { error: 'Raw usage words', reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: '2027-01-01T14:30:00.000Z' } },
+    { error: 'Raw login words', reason: 'account_signed_out' }, { error: 'Raw odd words' },
+  ]
+  for (const [i, end] of ends.entries()) await s.report(await s.works(all[i]!.run), [{ type: 'failed', ...end }])
+  const said = await says('check_subagents')
+  assert.match(said, /A1 “Limit”: ended, because its AI reached its plan limit\. It can go on at 2027-01-01 14:30 UTC\. You can give the work to another AI\./)
+  assert.match(said, /A2 “Signed out”: failed, because its AI is signed out on that computer\./)
+  assert.match(said, /A3 “Odd”: failed\. It said: “Raw odd words”\.[^]*Words in quotes after/)
+  assert.doesNotMatch(said, /Raw usage|Raw login/)
+  const reads = await s.call(main.tools!.path, main.tools!.token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_chat', arguments: { chat: 'A1' } } })
+  const read = await reads.text()
+  assert.match(read, /\(no answer, it ended, because its AI reached its plan limit\. It can go on at 2027-01-01 14:30 UTC\)/)
+  assert.doesNotMatch(read, /Raw/)
+})
+
+test('a model that a computer never named starts, and the answer says who decides', async () => {
+  const s = await bench()
+  const main = await s.main({ message: 'Ask Codex' })
+  const { begin } = await toolsOf(s, main.id)
+  assert.match(await begin({ agent: 'Codex', model: 'gpt-nope' }), /^Started 1 of 1\.[^]*“Desk” didn’t tell Legan its models, so Codex decides whether it has “gpt-nope”\./)
+  assert.equal((await s.run((await subs(s, main.id))[0]!.run)).requestedModel, 'gpt-nope')
 })

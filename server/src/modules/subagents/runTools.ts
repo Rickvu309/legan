@@ -3,23 +3,26 @@ import { z } from 'zod'
 import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
-import { checkedText, forThePerson, messagedText, notASubagent, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { checkedText, forThePerson, messagedText, NOT_A_SUBAGENT, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { whatItIs, type Choices } from './computersText.ts'
 import type { ListedSubagent, SubagentsHandle } from './index.ts'
 import type { Holding } from './keys.ts'
 import { AT_ONCE, KEY_LIMIT, TITLE_LIMIT } from './limits.ts'
 import { uniqueNames } from './names.ts'
-import { givesText, isShut } from './rights.ts'
+import { givesText } from './rights.ts'
 import { shortName, subagentNamed } from './shortNames.ts'
-import { startIds } from './store.ts'
+import { startIds, type Store } from './store.ts'
 import { closed } from './tools.ts'
 import { findAi } from './wantedAi.ts'
+import { isKnownEnd } from './whyEnded.ts'
 
 export const START_RULES = `You can start sub-agents: other chats of this person that do a part of the work for you, also with another AI and on another computer. Use them when parts can be done side by side, when the person asks for another AI, or for a second look at your work. Do small things yourself.
 After you start sub-agents, finish what you can do without them, say in one or two sentences what you started, and end your turn. Do not wait, sleep or check again and again. Legan starts your next turn when they are done, or earlier when one fails or asks something, and gives you their answers.`
 
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
-type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor }
+type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given'] }
+
+type Begun = { session: string; isNew: boolean; note: string | null }
 
 const SHOWN = 10
 const STEPS_BACK = 50
@@ -63,17 +66,18 @@ function waitsOf({ state, queuedCause }: RunView): string | null {
   return queuedCause === 'computer_full' ? 'It waits for a free place on a computer.' : 'It can’t start yet, because its computer or its AI isn’t ready. The person can see why in Router.'
 }
 
+const saidOf = ({ state, reason, error }: RunView): string | null => (state === 'failed' && !isKnownEnd({ reason }) ? error : null)
 const whoOf = (one: ListedSubagent) => ({ name: shortName(one), title: one.clean ? one.title : null })
 
-export function runTools({ work, subagents, db, clock, questionFor }: Deps, holder: () => Holding): readonly Tool[] {
+export function runTools({ work, subagents, db, clock, questionFor, given: everGiven }: Deps, holder: () => Holding): readonly Tool[] {
   async function working({ workspace, runId }: Holding): Promise<void> {
     if ((await work.get(workspace, runId))?.state !== 'running') throw closed()
   }
   const listed = ({ workspace, runId }: Holding) => subagents.list(workspace, runId)
 
   async function named(held: Holding, asked: string) {
-    if (/^@?chat-/i.test(asked)) throw new ToolRefused(notASubagent(!isShut(held)))
-    const found = subagentNamed(await listed(held), asked)
+    if (/^@?chat-/i.test(asked)) throw new ToolRefused(NOT_A_SUBAGENT)
+    const found = subagentNamed(await listed(held), asked, await everGiven(db, held.workspace, held.session))
     if ('refused' in found) throw new ToolRefused(found.refused)
     return found.found
   }
@@ -92,10 +96,10 @@ export function runTools({ work, subagents, db, clock, questionFor }: Deps, hold
     return new Set(texts)
   })
 
-  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean): Promise<RefusedPart | { session: string; note: string | null }> {
+  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean): Promise<RefusedPart | Begun> {
     const { key, title, task, documents } = part
     const refusal = (refused: string): RefusedPart => ({ title, refused })
-    const ai = isKnown ? { pick: {} } : findAi(choices, part)
+    const ai = isKnown ? { pick: {}, note: null } : findAi(choices, part)
     if ('refused' in ai) return refusal(ai.refused)
     const given = isKnown ? { files: [] } : filesNamed(part.files ?? [], files)
     if ('refused' in given) return refusal(given.refused)
@@ -104,7 +108,7 @@ export function runTools({ work, subagents, db, clock, questionFor }: Deps, hold
       ...(Object.keys(ai.pick).length > 0 && { pick: ai.pick }),
       ...(documents && !isKnown && { documents }),
     })
-    if (answer.ok) return { session: answer.subagent.session, note: answer.note ?? null }
+    if (answer.ok) return { session: answer.subagent.session, isNew: answer.isNew, note: [answer.isNew && ai.note, answer.note].filter(Boolean).join(' ') || null }
     if (answer.reason === 'stopped') throw closed()
     const all = choices.flatMap(({ agents }) => agents)
     const others = (answer.choices ?? []).map(other => {
@@ -117,7 +121,7 @@ export function runTools({ work, subagents, db, clock, questionFor }: Deps, hold
   return [
     tool('start_subagent', `Start one or more sub-agents, up to ${AT_ONCE} at once. Each is a new chat of this person that sees only its task, not this chat, so write down everything it needs. Name an agent, model or computer only if it matters; otherwise the person’s default and a free computer are used. You don’t have to call list_computers first. This tool answers at once, before the work is done. Then end your turn: Legan starts your next turn with their answers.`, {
       reads: false,
-      input: z.strictObject({ subagents: z.array(partSchema).min(1).max(AT_ONCE).describe(`1 to ${AT_ONCE} parts of the work.`) }),
+      input: z.strictObject({ subagents: z.array(partSchema).min(1).max(AT_ONCE, `A chat can have only ${AT_ONCE} sub-agents at work at once, so one call takes at most ${AT_ONCE}, and this call started nothing. Send the first ${AT_ONCE} now, and the rest when one has ended.`).describe(`1 to ${AT_ONCE} parts of the work.`) }),
       async use({ subagents: parts }) {
         const held = holder()
         await working(held)
@@ -128,7 +132,7 @@ export function runTools({ work, subagents, db, clock, questionFor }: Deps, hold
         ])
         const known = new Set(before.map(({ session }) => session))
         const keys = new Set<string>()
-        const done: (RefusedPart | { session: string; note: string | null })[] = []
+        const done: (RefusedPart | Begun)[] = []
         for (const part of parts) {
           if (keys.has(part.key)) done.push({ title: part.title, refused: 'Another part of this call has the same key. Give each part its own key.' })
           else done.push(await startPart(held, part, choices, files, known.has(startIds(held.session, part.key).session)))
@@ -140,7 +144,7 @@ export function runTools({ work, subagents, db, clock, questionFor }: Deps, hold
           const its = now.find(({ session }) => session === one.session)
           const run = its && await work.get(held.workspace, its.run)
           if (!its || !run) return { title: parts[i]!.title, refused: 'The person deleted the chat of this sub-agent. If this work is still needed, start a new one with a new key.' }
-          return known.has(one.session) ? { ...whoOf(its), state: run.state } : { name: shortName(its), title: its.title, ...placeOf(run, choices), waits: waitsOf(run), note: one.note }
+          return !one.isNew ? { ...whoOf(its), state: run.state } : { name: shortName(its), title: its.title, ...placeOf(run, choices), waits: waitsOf(run), note: one.note }
         }))
         const text = startedText(lines)
         if (lines.every(line => 'refused' in line)) throw new ToolRefused(text)
@@ -165,13 +169,13 @@ export function runTools({ work, subagents, db, clock, questionFor }: Deps, hold
           const its = { ...one, clean: one.clean && run.mode === 'work' && run.web }
           return { its, run, ...text, readable: givesText(held, { outside: !its.clean }) }
         })
-        const open = await opened(held, seen.flatMap(({ its, run, step, asks, readable }) => (readable && (step || (asks === 'main' && run.question)) ? [{ sessionId: its.session, runId: run.id }] : [])))
+        const open = await opened(held, seen.flatMap(({ its, run, step, asks, readable }) => (readable && (step || (asks === 'main' && run.question) || saidOf(run)) ? [{ sessionId: its.session, runId: run.id }] : [])))
         const checked = seen.map(({ its, run, step, asks, readable }): Checked => {
           const isOpen = readable && open.has(run.id)
           return {
             ...whoOf(its), titleOutside: !its.clean && readable ? its.title : null, state: run.state, ...placeOf(run, choices), waits: waitsOf(run),
             minutes: Math.max(0, Math.floor((clock.now().getTime() - Date.parse(run.claimedAt ?? run.createdAt)) / 60_000)),
-            step: isOpen ? step : null, asks, question: isOpen ? run.question : null, isReadable: readable,
+            step: isOpen ? step : null, asks, question: isOpen ? run.question : null, ended: { reason: run.reason, resetsAt: run.limit?.resetsAt ?? null }, said: isOpen ? saidOf(run) : null, isReadable: readable,
           }
         })
         return checkedText(checked, all.length - checked.length)
