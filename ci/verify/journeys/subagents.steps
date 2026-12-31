@@ -1,0 +1,57 @@
+sign-in
+subagents-on
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+in dialog Add computer: find listitem Claude Code: Ready
+click button Done
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-second-computer
+in dialog Add computer: find listitem Claude Code: Ready
+in dialog Add computer: find listitem Codex: Ready
+click button Done
+go /settings/agents
+drawn
+click switch Let agents start sub-agents
+find switch ~Codex,
+note one call starts three sub-agents on two computers, and the chat goes on by itself with their words
+go /work
+click textbox Message Legan
+type {stand-in:team:all} Count what is left in the shop
+press Enter
+url /work/
+see I asked three sub-agents to count
+woken
+see-after Together: = Tuesday
+see-after Together: = Nine sacks
+see-after Together: = Forty are chipped
+note Stop on the chat ends its sub-agents on both computers
+go /work
+click textbox Message Legan
+type {stand-in:team:held} Count it all again
+press Enter
+url /work/
+agents-working 2 here, 2 there
+click button Stop responding
+agents-working 0 here, 0 there
+note a computer is lost in the middle, and the chat still finishes with what the others found
+go /work
+click textbox Message Legan
+type {stand-in:team:lost} Count it once more
+press Enter
+url /work/
+see I asked three sub-agents to count
+jobs-started 7 here, 6 there
+agents-working 0 here, 1 there
+second-computer lose
+silence-over
+woken
+see-after Together: = has lost contact with its computer
+see-after Together: = Tuesday
+see-after Together: = Forty are chipped
+agents-working 0 here, 0 there

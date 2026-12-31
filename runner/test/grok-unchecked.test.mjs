@@ -127,10 +127,11 @@ const wordOf = machine => id => machine()?.agents?.find(agent => agent.id === id
 
 test('the computer reports Grok Build as not checked while its account doesn’t answer, and work that runs goes on', UNIX, async t => {
   const { dir, backend, start, signedInAt, machine } = await withGrok(t)
-  start({ wakeCheckMs: 100, probeEveryMs: 500, grokMs: { ...QUICK, lookMs: 100, laterMs: 100, giveUpMs: MINUTE } })
+  start({ wakeCheckMs: 100, probeEveryMs: 500, grokMs: { ...QUICK, limitMs: 15_000, waitMs: 10_000, lookMs: 100, laterMs: 100, giveUpMs: MINUTE } })
   const word = wordOf(machine)
   const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: '[hangs]', folder: 'one', streams: ['textDelta'] })
-  await backend.until(() => types(backend.events(run.id)).includes('textDelta'), 15000, 'the first words')
+  await backend.until(() => types(backend.events(run.id)).some(type => ['textDelta', 'failed'].includes(type)), MINUTE, 'the first words')
+  assert.ok(types(backend.events(run.id)).includes('textDelta'), JSON.stringify(backend.events(run.id)))
   assert.equal(word('grok'), undefined)
   account(join(dir, 'account'), { greeting: null })
   writeFileSync(signedInAt, '{"renewed":true}')

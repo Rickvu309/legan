@@ -2,6 +2,7 @@ import type { AgentRun, WorkAttempt, WorkAttemptContent, WorkOrder } from '../..
 import { promptActivity } from '../../../lib/agent/agentSession.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getState, insert, patch, uid, update } from '../../../lib/store.ts'
+import { goesOnFrom } from './unfinished.ts'
 import { byId } from '../kit/byId.ts'
 import { unmergedOf } from '../kit/change.ts'
 import { nowISO } from '../kit/clock.ts'
@@ -48,7 +49,7 @@ function playBuild({ id, order, run, repository, checks, n }: WorkAttempt): void
   }, STARTS_AFTER_MS + BUILDS_FOR_MS)
 }
 
-export function startAttempt(order: WorkOrder, { machine, account, model }: Target, unsent?: string, anyway?: true): WorkAttempt {
+export function startAttempt(order: WorkOrder, { machine, account, model }: Target, unsent?: string, anyway?: true, from?: 'unfinished' | 'default_branch'): WorkAttempt {
   const { computers, accounts: agentAccounts, demo } = fleet()
   const { workReviews = [], workAttempts = [], workOrders = [], workDeliveries = [] } = getState()
   const builder = computers.find(one => one.id === machine)
@@ -62,12 +63,14 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
   const earlier = workAttempts.filter(one => one.order === order.id)
   const reviews = workReviews.filter(one => one.order === order.id && one.decision === 'changes_requested')
   const last = earlier.findLast(one => one.review)
+  const goesOn = from === 'unfinished' ? goesOnFrom(order, earlier, computers) : null
+  if (from === 'unfinished' && !goesOn) throw refused('unfinished_gone', `The unfinished code of ${order.key} is no longer there. Start fresh.`)
   const target = { machine, machineName: builder.name, account, accountLabel: signedIn.label, accountMachine: home.id, accountMachineName: home.name, agent: signedIn.agent, model }
   const listed = { checks: builder.repos?.find(one => one.key === order.repository)?.checks ?? [] }
   const run = { ...queuedRun({ action: 'build', order: order.id, key: order.key, attempt: n }, `wo-${order.id}`, target), ...(demo && { queuedReason: null }) }
   const attempt: WorkAttempt = {
     id: `${order.id}:${n}`, order: order.id, project: order.project, n, run: run.id, session: run.session, state: 'queued', title: order.title, outOfScope: order.outOfScope, criteria: order.criteria, pins: order.pins, target,
-    repository: order.repository, builtOn: last ? { attempt: last.n, how: last.evidence?.head && last.target.machine === machine ? 'commit' : 'summary' } : null,
+    repository: order.repository, builtOn: goesOn ? { attempt: goesOn.n, how: 'commit', unfinished: true } : last ? { attempt: last.n, how: from !== 'default_branch' && last.evidence?.head && last.target.machine === machine ? 'commit' : 'summary' } : null,
     feedback: reviews.map(review => ({ attempt: earlier.find(one => one.id === review.attempt)?.n ?? 0, note: review.note, unmet: review.criteria.flatMap(({ id, verdict }) => verdict === 'unmet' ? [order.criteria.find(one => one.id === id)?.text ?? id] : []) })),
     ...(unsent && { answers: [{ attempt: order.attempts, question: getState().agentRuns?.find(one => one.id === earlier.at(-1)?.run)?.question ?? '', answer: unsent, withNextBuild: true as const }] }),
     ...(unmerged.length && { startedBefore: unmerged }), ...listed, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: run.createdAt, endedAt: null,
@@ -97,7 +100,7 @@ export function stopRun(id: string): void {
   const endedAt = nowISO()
   patch('agentRuns', id, { state: 'stopped', stopRequested: true, queuedReason: null, endedAt })
   patch('agentSessions', attempt.session, session => ({ runs: session.runs.map(run => run.id === id ? { ...run, state: 'stopped', endedAt } : run) }))
-  patch('workAttempts', attempt.id, { state: 'stopped', endedAt })
+  patch('workAttempts', attempt.id, { state: 'stopped', endedAt, ...(attempt.state === 'running' && { unfinished: { commit: 'd41c7e2b90a', files: 1, until: new Date(Date.parse(endedAt) + 7 * 86_400_000).toISOString() } }) })
   patch('workOrders', attempt.order, { stage: 'failed' })
 }
 

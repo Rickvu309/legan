@@ -36,13 +36,15 @@ import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
-import { arrangedState, codexProblem, contained, sandboxProblem } from './sandbox.mjs'
+import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
-import { WHY_NOT, promptWith } from './tools.mjs'
+import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
-import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
+import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
+import { createLeftovers } from './leftovers.mjs'
+import { DAY_MS, tidyUnfinished } from './unfinished.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -91,7 +93,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, quickAnswerMs = 1000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sweepLeftMs = 30_000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -134,6 +136,9 @@ export function createRunner({
   const unnamedAgents = { times: 0, until: -Infinity, atOnce: 0 }
   let wellSince = null
   const { promise: done, resolve: finished, reject: failed } = Promise.withResolvers()
+  const closing = Promise.withResolvers()
+  lifetime.signal.addEventListener('abort', closing.resolve, { once: true })
+  const leftovers = createLeftovers({ home, api, openPlace, signal: lifetime.signal, log })
 
   let saveTimer = null
 
@@ -205,6 +210,7 @@ export function createRunner({
     if (run.state === 'lost' && exited(run.child)) saving.add(run)
     if (run.copying && !saving.has(run) && !READS_COPY.has(run.state)) removeCopy(run)
     if (run.state === 'ended' || run.state === 'lost') {
+      run.settled?.resolve()
       clearInterval(run.beat)
       runs.delete(run.id)
       if (secrets.includes(run.toolsKey)) secrets.splice(secrets.indexOf(run.toolsKey), 1)
@@ -618,10 +624,19 @@ export function createRunner({
     const does = job.action === 'test' ? testAttempt : build
     return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
-      onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
+      onAgent(facts) {
+        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, base: facts.base, start: facts.start, branch: facts.branch })
+        dispatch(run, { type: 'spawned' })
+      },
+      onEnded(over) {
+        run.settled = Promise.withResolvers()
+        if (!runs.has(run.id)) run.settled.resolve()
+        void leftovers.take({ id: run.id, ended: Promise.race([run.settled.promise, closing.promise]), contextOf: leftContext, ...over })
+      },
+      onDone: () => dispatch(run, { type: 'finished' }),
       onSpent: event => { run.spent = spentAt(event) },
       saved: event => delivered(run, event),
-      onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
+      onBuilt: built => { run.built = redactAll(built, secrets); leftovers.saved(run.id, built.head); save(run) },
     }).finally(() => source?.close())
   }
 
@@ -650,13 +665,21 @@ export function createRunner({
     return checkAgain(run.built, { ...buildContext(run), left })
   }
 
+  async function leftContext({ repository }) {
+    const repo = home.readRepos().find(({ key }) => key === repository)
+    return { repo, contain: await sandbox.problem() ? uncontained : sandbox.contained, secrets, identity: repo && await identity(repo) }
+  }
+
+  const sweepLeft = () => leftovers.sweep({ active: id => runs.has(id), contextOf: leftContext })
+
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
-    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(host.doing())
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(leftovers.doing().filter(([id]) => !runs.has(id)).map(([id, does]) => `${id} (${does})`), host.doing())
   }
 
   function jobEnded(run, event) {
     if (lifetime.signal.aborted) return
+    if (event.type === 'done') leftovers.forget(run.id)
     if (run.state === 'stopping') return dispatch(run, { type: 'closed' })
     if (JOB_ENDS[run.state]) dispatch(run, { type: JOB_ENDS[run.state], event, error: event.error, reason: event.reason })
   }
@@ -788,7 +811,7 @@ export function createRunner({
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: givenTools(run, api.origin), signal: run.work.signal })
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     }
@@ -1391,6 +1414,10 @@ export function createRunner({
     await forgetOld(home.work, [...runs.keys()], { olderThanMs: keepWorkMs, log })
   }
 
+  async function tidyLeft() {
+    for (const { path } of home.readRepos()) await tidyUnfinished(path).catch(error => log(`couldn’t tidy the unfinished code in ${path}: ${error.message}`))
+  }
+
   let toldOfTalks = false
   async function tidyTalks() {
     if (lifetime.signal.aborted) return
@@ -1611,6 +1638,9 @@ export function createRunner({
       const tidy = () => tidyWork().catch(error => log(`Couldn't tidy the build folders: ${error.message}`))
       void tidy()
       setInterval(() => void tidy(), probeEveryMs).unref()
+      const tidyCode = () => tidyLeft().catch(error => log(`Couldn't tidy the unfinished code: ${error.message}`))
+      void tidyCode()
+      setInterval(() => void tidyCode(), DAY_MS).unref()
       try { repos = savedRepos(home) } catch (error) { log(`Couldn't read the repositories on this computer: ${error.message}`) }
       const saved = agents
       const learnVersions = async () => {
@@ -1627,6 +1657,8 @@ export function createRunner({
       firstLook().catch(() => {})
       await Promise.race([Promise.all([learned, learnVersions(), hub.start()]), pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
       await recover()
+      void sweepLeft()
+      setInterval(() => void sweepLeft(), sweepLeftMs).unref()
       void tidyTalks()
       setInterval(() => void tidyTalks(), probeEveryMs).unref()
       await forgetSources(home.sources, endAgent, log).catch(error => log(`Couldn't look for folders of ended runs (${error.code ?? error.name}).`))
@@ -1641,7 +1673,7 @@ export function createRunner({
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run); if (run.state === 'preparing') run.work.abort() }
       if (saveTimer) saveAll()
       await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
-      await Promise.all(copies.values())
+      await Promise.all([...copies.values(), ...leftovers.working()])
       if (saveTimer) saveAll()
       journals.closeAll()
       clearOwnRuns()

@@ -73,6 +73,7 @@ test('a computer that moves while something else holds both workspaces is paired
   const waiting = s.poll(s.old.token).then(status => void ends.push(status))
   let stop: (() => number) | undefined
   await s.platform.db.tx(async tx => {
+    await tx.query("set local deadlock_timeout = '20s'")
     await lockWorkspace(tx, s.to)
     stop = attempts(s.platform.db)
     s.send(given, s.old.token).then(pairing.resolve, pairing.reject)

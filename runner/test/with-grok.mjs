@@ -19,14 +19,14 @@ export function installGrok(t, person, program, name = 'grok') {
   return { file, link }
 }
 
-export async function withGrok(t, { knownAgents = ['claude', 'codex', 'grok'], ...backend } = {}) {
+export async function withGrok(t, { knownAgents = ['claude', 'codex', 'grok'], program: made = fakeGrok, ...backend } = {}) {
   const ctx = await setup(t, { backend: { knownAgents, ...backend } })
   const signedInAt = join(ctx.dir, 'grok-sign-in', 'auth.json')
   mkdirSync(dirname(signedInAt))
   writeFileSync(signedInAt, '{}')
   withEnv(t, { GROK_AUTH_PATH: signedInAt })
   ctx.commands.grok = `grok-${basename(ctx.dir)}`
-  const program = installGrok(t, join(ctx.dir, 'person'), fakeGrok(ctx.dir), ctx.commands.grok)
+  const program = installGrok(t, join(ctx.dir, 'person'), made(ctx.dir), ctx.commands.grok)
   const signIn = await signedInNow('grok', { command: ctx.commands.grok, home: ctx.home, own: true })
   rmSync(join(ctx.dir, 'grok.starts'), { force: true })
   const queue = ctx.backend.queueRun

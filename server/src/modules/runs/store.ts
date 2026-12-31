@@ -6,7 +6,7 @@ import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.t
 import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { SourceKind } from './latest.ts'
 import type { Mutation, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkCodeStart, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkCodeStart, WorkUnfinished, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
@@ -16,6 +16,7 @@ import { chats as chatStore, RUN_STOPPED_TOPIC, type RunStopped } from './chats.
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
 import { compactEvents } from './compact.ts'
+import { keptCodeOf, type Told } from './unfinished.ts'
 import { countedCode, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
@@ -47,7 +48,7 @@ import { filesBehind, type ClosedFor } from './reader.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnChoice, type TurnKeeper, type TurnRefusal, type TurnText, type TurnWait } from './turn.ts'
-import { afterSearch, buildsSlides, CHAT_TOOLS_PATH, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
+import { afterSearch, buildsSlides, chatsRule, CHAT_TOOLS_PATH, findsChats, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, endsUnnamed, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsOnWindows, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -108,6 +109,7 @@ export type RunView = {
   work: WorkSpec | null
   evidence: WorkEvidence | null
   codeStart: WorkCodeStart | null
+  unfinished: WorkUnfinished | null
   said: SaidByNumber | null
   pullRequest: PullRequest | null
   checked: CheckedCommit | null
@@ -265,6 +267,8 @@ export type RunRow = {
   written_by: Writer | null
   other_prompt: string | null
   code_start: WorkCodeStart | null
+  build_lease: string | null
+  unfinished: WorkUnfinished | null
   code_at?: string | null
 }
 
@@ -658,6 +662,7 @@ function view(row: RunRow): RunView {
     work: row.work,
     evidence: row.evidence,
     codeStart: row.code_start,
+    unfinished: row.unfinished,
     said: row.said,
     pullRequest: row.pull_request,
     checked: row.checked,
@@ -791,14 +796,14 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, chosen, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web, given_again, chats, read_runs, other_prompt, code_start, jsonb_path_query_first(quote, '$[*].wrote') as written_by`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web, given_again, chats, read_runs, other_prompt, code_start, build_lease, unfinished, jsonb_path_query_first(quote, '$[*].wrote') as written_by`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web', 'given_again', 'code_start',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web', 'given_again', 'code_start', 'build_lease', 'unfinished',
 ] as const
 
-const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'bound', 'plan_limit', 'read', 'tokens', 'tests', 'late', 'code_start'])
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'bound', 'plan_limit', 'read', 'tokens', 'tests', 'late', 'code_start', 'unfinished'])
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
   return { seq: row.seq, type: row.type, at: row.created_at.toISOString(), data: row.data }
@@ -848,6 +853,7 @@ const newSession = (row: RunRow, { title, parent }: NewAsk, live: boolean): Muta
 })
 
 async function save(tx: Tx, row: RunRow) {
+  if (row.work?.action === 'build') row.build_lease = row.lease_hash ?? row.build_lease
   const values = MUTABLE.map(column => {
     const value = row[column]
     return JSON_COLUMNS.has(column) && value !== null ? JSON.stringify(value) : value
@@ -919,7 +925,8 @@ export function searchOf(row: Pick<RunRow, 'agent' | 'prompt' | 'read'>, tools: 
   }
   if (!row.prompt.includes(PROMPT_BREAK)) return null
   if (suggestsInFactory(tools)) return namedToolsRule(agent, 'read_record')
-  return agent.can.slideTools && buildsSlides(tools) ? searchRule(agent) : null
+  if (agent.can.slideTools && buildsSlides(tools)) return searchRule(agent)
+  return findsChats(tools) ? chatsRule(agent) : null
 }
 
 export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 'slides_check' | 'read' | 'tool'>, version: string | null, tools: RunTools | null): string {
@@ -936,8 +943,8 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
     ? keepsDrafts(version) ? [row.check_rules, tools && row.slides_check] : []
     : agent?.can.documents && row.check_rules ? [reportCheckRules(row.tool ? 'list' : 'reply')] : []
   const forSlides = given ? [searchRule(slides), picturesRule(slides.picturesAtOnce)] : []
-  const forFactory = suggestsInFactory(tools) ? searchOf(row, tools) : null
-  const rules = [...checks, forFactory, row.read && readRules(row.read, row.agent), ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
+  const forNamed = suggestsInFactory(tools) || !given ? searchOf(row, tools) : null
+  const rules = [...checks, forNamed, row.read && readRules(row.read, row.agent), ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
   const written = row.prompt.slice(0, end)
   const own = slides ? toolsNamedFor(given && slides.searchesTools ? afterSearch(written) : written, slides.toolPrefix) : written
   return own + rules.join('') + row.prompt.slice(end)
@@ -962,7 +969,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     ...(row.factory && { closed: true as const }),
     ...(own && { source: own }),
     ...(row.read && reads(row.read) && { read: { repository: row.read.repository } }),
-    ...(row.work && { work: hasAgent(row.work) ? { ...withCode(row.work, row.other_prompt), proxy } : row.work }),
+    ...(row.work && { work: hasAgent(row.work) ? { ...withCode(row.work, row.other_prompt, version), proxy } : row.work }),
     ...(hub && { hub: { ...hub, kind: kindOf(row) } }),
   }
 }
@@ -1203,6 +1210,7 @@ export const neverOpen: BuildGate = async () => ({ reason: 'build_not_open', err
 export type WorkGrants = {
   issue(tx: Tx, grant: { run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string; source: string | null }): Promise<{ proxy: WorkProxy } | { reason: string; error: string }>
   code?(tx: Tx, ask: CodeAsk): Promise<{ grant: string } | { reason: string; error: string }>
+  keeps?(tx: Tx, who: { owner: AccountId; person: AccountId; machine: MachineId }): Promise<{ reason: string; error: string } | null>
   end(tx: Tx, run: RunId): Promise<void>
 }
 
@@ -1406,6 +1414,7 @@ export type Store = {
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
   inputFile(machine: Machine, runId: RunId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable }>
   codeFor(machine: Machine, runId: RunId, leaseToken: string): Promise<{ grant: string }>
+  keepsCode(machine: Machine, runId: RunId, leaseToken: string, told: Told): Promise<{ keep: true }>
   namesFor(machine: Machine, runId: RunId, leaseToken: string): Promise<{ path: string; isNew: boolean }[]>
   artifact(machine: Machine, runId: RunId, leaseToken: string, path: string, body: Readable, hint: string | null, draft: boolean): Promise<{ fileId: FileId; sha256: string }>
   eventPage(accountId: AccountId, runId: RunId, after: number, wait?: AbortSignal, reader?: Reader): Promise<EventPage | null>
@@ -4290,6 +4299,25 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return answer
   }
 
+  async function keepsCode(machine: Machine, runId: RunId, leaseToken: string, told: Told): Promise<{ keep: true }> {
+    return db.tx(async tx => {
+      const row = await one(tx, `select ${COLUMNS} from runs_runs where id = $1 and account_id = $2 and claimed_by = $3 for update`, [runId, machine.accountId, machine.machineId])
+      if (!row) throw notFound()
+      if (!sameHash(row.build_lease, leaseToken)) throw leaseLost()
+      const found = keptCodeOf(row, told, clock.now())
+      const closed = await rules.grants?.keeps?.(tx, { owner: row.account_id, person: row.started_by, machine: machine.machineId })
+      if (closed) throw new HttpError(403, closed.reason, closed.error)
+      const order = row.work?.action === 'build' ? await records.get(row.account_id, 'workOrders', row.work.order, { tx }) : null
+      if (!order?.data || order.deleted) throw notFound()
+      if (found && !row.unfinished) {
+        row.unfinished = found
+        await show(tx, row, true)
+        logFor(row).info('runs.unfinished_code', 'commit' in found ? { kept: true, files: found.files ?? 0 } : { kept: false, reason: found.why })
+      }
+      return { keep: true }
+    })
+  }
+
   async function artifact(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, leaseToken: string, path: string, body: Readable, hint: string | null, draft: boolean): Promise<{ fileId: FileId; sha256: string }> {
     const row = await claimedRun(machine, runId)
     if (!row) throw notFound()
@@ -5129,6 +5157,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     report,
     namesFor,
     codeFor,
+    keepsCode,
     inputFile,
     artifact,
     eventPage,

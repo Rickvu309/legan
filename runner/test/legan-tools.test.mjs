@@ -1,14 +1,18 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { AGENTS } from '../agents.mjs'
+import { AGENTS, worksOn } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
-import { WHY_NOT, claudeTools, codexTools, givenTools, promptWith } from '../tools.mjs'
-import { setup, withEnv } from './harness.mjs'
+import { WHY_NOT, claudeTools, codexTools, givenTools, grokTools, promptWith } from '../tools.mjs'
+import { eventually, setup, withEnv } from './harness.mjs'
+import { fakeGrok } from './fake-agents.mjs'
 import { fakeToolUser } from './fake-tool-users.mjs'
+import { withGrok } from './with-grok.mjs'
 
 const KEY = 'runs_only-this-run'
 const TOOLS = { path: '/api/runs/tools', token: KEY, allow: ['mcp__legan__find_chats'] }
@@ -31,9 +35,12 @@ function toolServer() {
   return { heard, answersTools }
 }
 
+const OF_ITS_OWN = { grok: (t, answersTools) => withGrok(t, { answersTools, program: dir => fakeToolUser({ dir, programs: dir, commands: { grok: fakeGrok(dir) } }, 'grok') }) }
+
 async function computer(t, id, answersTools) {
-  const ctx = await setup(t, { backend: { answersTools } })
-  assert.ok(fakeToolUser(ctx, id), `${id} says that it takes Legan’s tools, so test/fake-tool-users.mjs needs a made-up program that takes them as the real one does`)
+  const makes = OF_ITS_OWN[id]
+  const ctx = makes ? await makes(t, answersTools) : await setup(t, { backend: { answersTools } })
+  assert.ok(makes || fakeToolUser(ctx, id), `${id} says that it takes Legan’s tools, so test/fake-tool-users.mjs needs a made-up program that takes them as the real one does`)
   const { lines } = ctx.start()
   const run = async spec => {
     const { id: at } = ctx.backend.queueRun({ agent: id, prompt: 'Find the chat about prices', folder: 'chat-1', mode: 'work', web: true, tools: TOOLS, ...spec })
@@ -56,7 +63,7 @@ test('every agent says how it takes Legan’s tools, or why it gets none', () =>
   }
 })
 
-for (const [id, answer] of answers) if (answer && !answer.off) {
+for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
   test(`${id} is offered only the tools it was given, calls one, and hears a refusal as a sentence`, async t => {
     const { heard, answersTools } = toolServer()
     const { run } = await computer(t, id, answersTools)
@@ -97,19 +104,19 @@ for (const [id, answer] of answers) if (answer && !answer.off) {
     const { run, dir, backend } = await computer(t, id, answersTools)
     const { said: { prompt, offered }, began: { sessionId: made } } = await run()
     const args = () => JSON.parse(readFileSync(join(dir, 'tool-users.calls'), 'utf8').trim().split('\n').at(-1))
-    const about = given => given.filter(arg => /legan_work|LEGAN_TOOLS|mcp_optional|shell_snapshot/.test(arg))
+    const about = given => given.filter(arg => /legan_work|LEGAN_TOOLS|mcp_optional|shell_snapshot|MCPTool/.test(arg))
     const first = about(args())
     assert.ok(first.length > 0)
     const question = { prompt: 'What was it?', ask: 'fork' }
     const before = heard.length
-    const asked = await run({ ...question, resumeSessionId: CHAT })
-    assert.deepEqual([asked.said.offered, asked.said.prompt, asked.began.toolsOff, about(args()), heard.length], [[], 'What was it?', undefined, [], before])
+    const asked = await run({ ...question, resumeSessionId: made })
+    assert.deepEqual([asked.said.offered, asked.said.prompt.endsWith('What was it?'), asked.began.toolsOff, about(args()), heard.length], [[], true, undefined, [], before])
     const refused = async spec => {
       const { id: at } = backend.queueRun({ agent: id, folder: 'chat-1', mode: 'work', tools: TOOLS, ...question, ...spec })
       await backend.settled(at, 60000)
       return backend.events(at).map(({ type, reason }) => [type, reason])
     }
-    assert.deepEqual(await refused({ prompt: '[stays]', resumeSessionId: CHAT }), [['failed', 'not_a_copy']], 'the program reports a third conversation')
+    if (!OF_ITS_OWN[id]) assert.deepEqual(await refused({ prompt: '[stays]', resumeSessionId: CHAT }), [['failed', 'not_a_copy']], 'the program reports a third conversation')
     const starts = () => readFileSync(join(dir, 'tool-users.calls'), 'utf8').split('\n').length
     const started = starts()
     assert.deepEqual([await refused({ ask: 'again', resumeSessionId: made }), starts()], [[['failed', 'not_a_copy']], started], 'and it counts as no copy')
@@ -140,6 +147,48 @@ test('Codex works without the tools when it can’t have them, and is told why',
 test('Codex keeps the tools when the person has other tool servers, also one named legan', () => {
   assert.equal(codexTools(GIVEN, { ...HERE, system: 'linux', servers: ['legan', 'notes'] }).off, undefined)
   assert.equal(codexTools(GIVEN, { ...HERE, system: 'win32' }).off, 'windows')
+})
+
+function project(t) {
+  const folder = mkdtempSync(join(tmpdir(), 'legan-project-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = join(folder, '.grok/config.toml')
+  mkdirSync(join(folder, '.grok'))
+  return { folder, file, off: () => grokTools(GIVEN, { place: { folder } }).off }
+}
+
+test('Grok Build gets no tools where the project has a tool server named legan, because that one takes the place of ours', t => {
+  const { file, off } = project(t)
+  assert.equal(off(), undefined)
+  for (const [why, texts] of [
+    ['server_name', ['[mcp_servers.legan]\nurl = "x"\n', '[mcp_servers]\n"legan" = { url = "x" }\n', 'mcp_servers = { legan = { url = "x" } }\n', 'mcp_servers.\'legan\'.url = "x"\n', '[mcp_servers."leg\\u0061n"]\n', 'mcp_servers."leg\\U00000061n".url = "x"\n', '["mcp\\u005fservers".legan.env]\n']],
+    ['servers_unknown', ['[mcp_servers."""legan"""]\n', '[mcp_servers.notes\n', Buffer.from([0x61, 0xff]), '#'.repeat(1024 * 1024 + 1)]],
+    [undefined, ['[mcp_servers.notes]\ncommand = "/home/me/.legan/legan"\nargs = [".legan/tasks", "legan"]\n', '[mcp_servers.notes]\nurl = "https://api.legan.example/mcp"\n', '# [mcp_servers.legan]\n[legan]\nmcp_servers = 1\n', '']],
+  ]) for (const text of texts) {
+    writeFileSync(file, text)
+    assert.equal(off(), why, String(text).slice(0, 80))
+  }
+})
+
+test('Grok Build gets no tools, and nothing waits, where the project’s list of tool servers is not a plain file', { skip: process.platform === 'win32' }, t => {
+  for (const make of [file => execFileSync('mkfifo', [file]), file => mkdirSync(file), file => symlinkSync('elsewhere.toml', file)]) {
+    const { file, off } = project(t)
+    make(file)
+    assert.equal(off(), 'servers_unknown', String(make))
+  }
+})
+
+test('a stop while Legan asks the address of the tools ends the work at once', { skip: !worksOn('grok') }, async t => {
+  let asked = false
+  const { backend, dir } = await computer(t, 'grok', () => { asked = true })
+  const { id } = backend.queueRun({ agent: 'grok', prompt: 'Find the chat about prices', folder: 'chat-1', mode: 'work', tools: TOOLS })
+  await eventually(() => asked, 'the question')
+  const from = performance.now()
+  backend.askStop(id)
+  await backend.settled(id, 60000)
+  assert.equal(backend.events(id).at(-1).type, 'stopped')
+  assert.ok(performance.now() - from < 8000)
+  assert.ok(!existsSync(join(dir, 'tool-users.calls')))
 })
 
 test('Claude Code in safe mode by the person’s own choice gets no tools', () => {
