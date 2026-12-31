@@ -5,7 +5,10 @@ import type { Touched } from './actor.ts'
 import { setupConnection } from './testing/connection.ts'
 
 const outcome = (work: Promise<unknown>) => work.then(answer => ['ok', answer], (error: { status?: number; code?: string; message: string }) => ['refused', error.constructor.name, error.status, error.code, error.message])
-const say = (...parts: unknown[]) => process.stdout.write(`PROBE ${parts.map(part => typeof part === 'string' ? part : JSON.stringify(part)).join(' | ')}\n`)
+const heard: string[] = []
+const say = (...parts: unknown[]) => void heard.push(parts.map(part => typeof part === 'string' ? part : JSON.stringify(part)).join(' | '))
+after(() => void process.stdout.write(heard.map(line => `PROBE ${line}
+`).join('')))
 
 test('A one barred order with a refusal meant for an agent', async t => {
   const s = await setupConnection(t)
@@ -63,6 +66,8 @@ test('D the handler runs late and twice, after a new build of the same order', a
   await s.builds.start(s.agent, other, { requestId: 'o1', pick: s.pick })
   await s.handle.plan.moveWorkOrder(s.agent, other, 'cancel', { requestId: 'c' })
   await s.handle.plan.moveWorkOrder(s.agent, other, 'reopen', { requestId: 'r' })
+  say('D start before the handlers ran', await outcome(s.builds.start(s.agent, other, { requestId: 'o2-early', pick: s.pick })))
+  await s.platform.outbox.drain()
   await s.builds.start(s.agent, other, { requestId: 'o2', pick: s.pick })
   await s.platform.outbox.drain(); await again(); await s.platform.outbox.drain()
   say('D after cancel, reopen, new build', (await s.orderOf(other)).data.stage, (await s.runOf(other, 1))?.state, (await s.runOf(other, 2))?.state)
@@ -98,11 +103,11 @@ test('F two ends at once, both orders, against a claim', async t => {
     await s.platform.db.query('update connection set open = true')
     await s.turn(s.person, true)
     const [id, waits] = [await s.add(), await s.add([s.id])]
-    await s.builds.startMany(s.agent, { requestId: `go-${a}-${b}`, project: 'portal', orders: [id, waits], pick: s.pick })
+    const pressed = await s.builds.startMany(s.agent, { requestId: `go-${a}-${b}`, project: 'portal', orders: [id, waits], pick: s.pick })
     const results = await Promise.allSettled([one(id, `${a}-${b}-1`), s.desk.claim(), two(id, `${a}-${b}-2`)])
     await s.platform.outbox.drain()
     for (let i = 0; i < 2; i++) { s.platform.clock.advance(61_000); await s.look() }
-    say('F', `${a} + ${b}`, results.map(result => result.status === 'fulfilled' ? 'ok' : (result.reason as Error & { code?: string }).code ?? String(result.reason)), await s.stage(id), (await s.runOf(id))?.state, 'waits', (await s.orderOf(waits)).data.line)
+    say('F', `${a} + ${b}`, results.map(result => result.status === 'fulfilled' ? 'ok' : (result.reason as Error & { code?: string }).code ?? String(result.reason)), await s.stage(id), (await s.orderOf(id)).data.attempts ? (await s.runOf(id))?.state : pressed, 'waits', (await s.orderOf(waits)).data.line)
     await s.call(s.person, 'POST', '/factory/projects/portal/stop-all', { requestId: `end-${a}-${b}` })
     await s.platform.outbox.drain()
   }
