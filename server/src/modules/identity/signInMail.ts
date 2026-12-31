@@ -12,13 +12,11 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`)
 }
 
-export function signInMail(to: string, code: string, link: string): MailMessage {
-  const subject = 'Sign in to Legan'
+type CodeMail = { to: string; subject: string; lead?: string; code: string; link?: { action: string; url: string }; notes: string[] }
+
+function codeMail({ to, subject, lead, code, link, notes }: CodeMail): MailMessage {
   const title = 'Your Legan code'
-  const action = 'Sign in with a link'
-  const expiry = 'Use the code or link once within 10 minutes.'
-  const safety = 'Keep it private. Didn’t request this? Ignore this email.'
-  const text = [title, '', code, '', action, link, '', expiry, safety].join('\n')
+  const text = [title, '', ...(lead ? [lead, ''] : []), code, '', ...(link ? [link.action, link.url, ''] : []), ...notes].join('\n')
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -38,19 +36,29 @@ export function signInMail(to: string, code: string, link: string): MailMessage 
 <img src="cid:${envelope.contentId}" width="138" height="105" alt="" style="display:block;border:0">
 </td></tr>
 <tr><td align="center">
-<h1 style="margin:0 0 11px;font-size:18px;line-height:25px;font-weight:500;letter-spacing:-0.5px">${title}</h1>
+<h1 style="margin:0 0 11px;font-size:18px;line-height:25px;font-weight:500;letter-spacing:-0.5px">${title}</h1>${lead ? `\n<p style="margin:0 0 11px;font-size:15px;line-height:22px">${escapeHtml(lead)}</p>` : ''}
 <span class="legan-code" dir="ltr" style="display:inline-block;font-size:46px;line-height:56px;font-weight:600;letter-spacing:6px;padding-left:6px;font-variant-numeric:tabular-nums;white-space:nowrap;-webkit-user-select:all;user-select:all">${escapeHtml(code)}</span>
 </td></tr>
-<tr><td align="center" style="padding:28px 0">
+${link ? `<tr><td align="center" style="padding:28px 0">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
 <td align="center" bgcolor="#0e4a2e" style="border-radius:32px">
-<a href="${escapeHtml(link)}" style="display:block;width:196px;border-radius:32px;color:#ffffff;font-size:15px;line-height:48px;font-weight:500;text-decoration:none">${action}</a>
+<a href="${escapeHtml(link.url)}" style="display:block;width:196px;border-radius:32px;color:#ffffff;font-size:15px;line-height:48px;font-weight:500;text-decoration:none">${link.action}</a>
 </td></tr></table>
-</td></tr>
-<tr><td align="center" style="padding-top:22px;border-top:1px solid #e6e9e7;color:#626663;font-size:13px;line-height:21px">${expiry}<br>${safety}</td></tr>
+</td></tr>` : '<tr><td style="height:28px"></td></tr>'}
+<tr><td align="center" style="padding-top:22px;border-top:1px solid #e6e9e7;color:#626663;font-size:13px;line-height:21px">${notes.map(escapeHtml).join('<br>')}</td></tr>
 </table>
 </td></tr>
 </table>
 </body></html>`
   return { to, subject, text, html, attachments: [envelope] }
 }
+
+export const signInMail = (to: string, code: string, link: string): MailMessage => codeMail({
+  to, code, subject: 'Sign in to Legan', link: { action: 'Sign in with a link', url: link },
+  notes: ['Use the code or link once within 10 minutes.', 'Keep it private. Didn’t request this? Ignore this email.'],
+})
+
+export const confirmMail = (to: string, code: string): MailMessage => codeMail({
+  to, code, subject: 'Confirm it’s you in Legan', lead: 'Use this code to approve a computer in Legan.',
+  notes: ['Use it once within 10 minutes, on the page that asked for it.', 'Didn’t ask for this? Someone may be logged in to Legan as you. Don’t share the code, and end the logins you don’t know in Settings, under “Where you’re logged in”.'],
+})

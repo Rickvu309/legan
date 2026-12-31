@@ -90,8 +90,11 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
   let heardAt = null
   let unsaved = null
   let state = null
+  let on = null
   let known = null
   let ended = false
+  let confirmed = null
+  let noticed = null
   let running = null
   let again = false
   let attempt = 0
@@ -275,6 +278,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
 
   async function round() {
     const at = moment()
+    const waiting = store.waiting()
     const wanted = readWanted(await api.hub.wanted())
     going()
     rev = wanted.rev
@@ -295,10 +299,19 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
       hear(at)
     })
     await step(() => setLimits(wanted.limits))
-    await step(() => letNoneBut(wanted.callers))
+    await step(() => {
+      letNoneBut(wanted.callers)
+      if (!problems.length) confirm(waiting)
+    })
     for (const caller of wanted.callers) await step(() => lists.forgotten().includes(caller.join) ? forget(caller.join) : letIn(caller))
     await step(() => useHub(wanted.own))
     if (problems.length) throw problems.find(error => !(error instanceof Silent)) ?? problems[0]
+  }
+
+  function confirm(waiting) {
+    if (!waiting || waiting === confirmed) return
+    store.confirm(waiting)
+    confirmed = waiting
   }
 
   function start() {
@@ -355,15 +368,31 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     }
   }
 
+  function setOn() {
+    try {
+      return store.settings().on
+    } catch {
+      return null
+    }
+  }
+
   async function look() {
     const next = await report().catch(() => state)
     if (ended) return
     keepHeard()
-    if (!isDeepStrictEqual(next, state)) {
+    const wanted = setOn()
+    if (wanted !== on || !isDeepStrictEqual(next, state)) {
       state = next
+      on = wanted
       onChange()
     }
     const forgotten = lists.forgotten()
+    const waiting = store.waiting()
+    if (waiting && waiting !== confirmed && waiting !== noticed) {
+      noticed = waiting
+      attempt = 0
+      return start()
+    }
     if (rev && !running && attempt === 0 && lists.joined().some(({ id }) => forgotten.includes(id))) start()
   }
 
@@ -384,7 +413,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
       }
       await look()
     },
-    facts: () => ({ rev, state }),
+    facts: () => ({ rev, on, state }),
     asking: report => ({ rev: report.hub?.rev ?? null, at: moment() }),
     heard(next, asked = null) {
       if (isText(next) && next !== rev) {

@@ -1,5 +1,5 @@
 sign-in
-go /work
+go /work?home=work
 click button Add computer
 find dialog Add computer
 shot add-computer of dialog Add computer
@@ -8,7 +8,7 @@ in dialog Add computer: find listitem Claude Code: Ready
 shot connected of dialog Add computer
 click button Done
 server computers has Verify computer
-go /work
+go /work?home=work
 click textbox Message Legan
 type [stand-in:report] Write a short report on weekly stock counts
 press Enter

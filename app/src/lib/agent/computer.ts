@@ -157,7 +157,7 @@ export const recordAgents = (record: Pick<ComputerEntry, 'agents'> | null | unde
   return [id, a ? { version: a.version, state: a.problem === 'ready' ? 'unknown' : a.problem ?? 'ready', model: a.model ?? null, ...(a.models && { models: a.models }) } : { version: null, state: 'missing' }]
 }))
 
-type WillRun = { agent?: AgentId | null; model?: string | null; machine?: string | null; address?: boolean; hubPicks?: AgentId | null }
+type WillRun = { agent?: AgentId | null; model?: string | null; machine?: string | null; address?: boolean; hubPicks?: readonly AgentId[] }
 
 const withAnswer = (computer: ThisComputer, { agent, model, machine }: WillRun): ThisComputer => ({
   ...computer,
@@ -170,8 +170,8 @@ const atAddress = (agents: ThisComputer['agents'], { agent, model = null, addres
   return address && check ? { ...agents, [agent]: { ...check, only: model, state: check.state === 'signed_out' ? 'ready' : check.state } } : agents
 }
 
-const pickedByHub = (computer: ComputerView, { hubPicks }: WillRun): ComputerView => (hubPicks
-  ? { ...computer, models: Object.fromEntries(Object.entries(computer.models ?? {}).filter(([id]) => id !== hubPicks)), agents: { ...computer.agents, [hubPicks]: { ...agentOf(computer, hubPicks), model: null } } }
+const pickedByHub = (computer: ComputerView, { hubPicks = [] }: WillRun): ComputerView => (hubPicks.length
+  ? { ...computer, models: Object.fromEntries(Object.entries(computer.models ?? {}).filter(([id]) => !hubPicks.some(picks => picks === id))), agents: { ...computer.agents, ...Object.fromEntries(hubPicks.map(id => [id, { ...agentOf(computer, id), model: null }])) } }
   : computer)
 
 export function workTarget(setting: ThisComputer, listed: Computer[] | undefined, answer: WillRun = {}): { synced: boolean; list: ComputerEntry[]; chosen: ComputerEntry | null; target: ComputerView; agentIds: AgentId[] } {

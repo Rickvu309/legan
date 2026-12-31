@@ -219,6 +219,11 @@ export function createApi({ server, token, log = () => {} }) {
       answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
       usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
       used: json => send('POST', '/api/runner/hub/used', fine, { json }),
+      requests: {
+        start: json => send('POST', '/api/runner/hub/requests/start', answer => word(answer?.action), { json }),
+        answer: json => send('POST', '/api/runner/hub/requests/answer', nothing, { json }),
+        signIn: json => send('POST', '/api/runner/hub/tailscale', nothing, { json }),
+      },
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
     codeFor: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/code`, answer => word(answer?.grant), { json: { leaseToken }, signal }),

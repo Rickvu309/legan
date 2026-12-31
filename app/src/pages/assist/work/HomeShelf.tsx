@@ -56,3 +56,9 @@ export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
     </section>
   )
 }
+
+export const OFFICE_CARDS = [
+  { icon: 'projects', title: 'Create a new project', text: 'Turn an idea into a\nwell\u2011scoped project', prompt: 'Create a new project. Turn this idea into a well-scoped project: ' },
+  { icon: 'search', title: 'Research a topic', text: 'Research a topic across\nthe issue backlog', prompt: 'Research this topic across the issue backlog: ' },
+  { icon: 'people', title: 'Set up new team', text: 'Create a team that matches\nhow your organization works', prompt: 'Set up a new team that matches how the organization works. The team is ' },
+]

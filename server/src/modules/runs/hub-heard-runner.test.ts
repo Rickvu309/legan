@@ -22,6 +22,7 @@ const CLI = RUNNER.pathname
 const PROVIDER_KEY = 'made-up-provider-key'
 const TOKENS = 12
 const LOOK_EVERY_MS = 50
+const STEP_S = 20
 const MINUTE_S = 60
 const PEOPLE = { '127.0.0.1': 8, '127.0.0.2': 7 }
 
@@ -43,8 +44,10 @@ process.stdin.resume().on('end', async () => {
 const at = (one: { address(): AddressInfo | string | null }) => `http://127.0.0.1:${(one.address() as AddressInfo).port}`
 
 const clockOf = (file: string) => `--import=data:text/javascript,${encodeURIComponent(`import { readFileSync } from 'node:fs'
-const { now } = Date
-Date.now = () => { try { return now() + (Number(readFileSync(${JSON.stringify(file)}, 'utf8')) || 0) * 1000 } catch { return now() } }`)}`
+const later = () => { try { return (Number(readFileSync(${JSON.stringify(file)}, 'utf8')) || 0) * 1000 } catch { return 0 } }
+const [now, passed] = [Date.now, performance.now.bind(performance)]
+Date.now = () => now() + later()
+performance.now = () => passed() + later()`)}`
 
 const JOIN = `import { PassThrough, Readable } from 'node:stream'
 import { legan } from ${JSON.stringify(new URL('home.mjs', RUNNER).href)}
@@ -189,10 +192,22 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
 
   silentFor = `Bearer ${desktop.token}`
   await until(async () => turnedAway > 0, 'the hub’s computer to get no answer')
-  desktop.later(50)
+  const unheard = () => readFileSync(join(desktop.home, 'hub.log'), 'utf8').split('Legan wasn’t heard for').length
+  const wakesUnheard = async (minutes: number) => {
+    const before = unheard()
+    let more = 0
+    await until(async () => {
+      if (unheard() > before) return true
+      desktop.later(minutes + more / MINUTE_S)
+      more += STEP_S
+      await new Promise(ok => setTimeout(ok, 1500))
+      return false
+    }, 'the hub to go on without Legan')
+  }
+  await wakesUnheard(50)
   await served(await start(), 2)
 
-  desktop.later(61)
+  await wakesUnheard(61)
   const cut = await ended(await start())
   assert.deepEqual([cut.state, cut.reason, asked.length], ['failed', 'hub_off', 2], cut.error ?? '')
   const waiting = await start()

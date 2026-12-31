@@ -245,7 +245,7 @@ for (const kind of KINDS) {
     }
     const gone = await c.ask(kind, { hub: { join: 'join-2', name: 'Studio' } })
     assert.deepEqual([gone.reason, gone.error], ['hub_left', 'This computer no longer uses the hub on Studio.'])
-    assert.equal((await c.ask(kind, { agent: 'codex' })).reason, 'source_unsupported')
+    assert.equal((await c.ask(kind, { agent: 'grok' })).reason, kind === 'build' ? undefined : 'source_unsupported')
     assert.deepEqual([c.calls().length, hub.saw], [0, []])
     await c.shut()
   })
@@ -450,16 +450,6 @@ for (const kind of KINDS) test(`a ${kind} that company settings keep from a hub 
   assert.equal((await c.ask(kind)).reason, 'source_managed')
   await sleep(50)
   assert.deepEqual([(await openPorts()).ports, c.calls()], [ports, []])
-})
-
-for (const kind of KINDS) test(`a ${kind} through a hub with Codex starts nothing`, UNIX, async t => {
-  const hub = await standInHub(t)
-  const c = await computer(t, { ...hub, sandbox: plainly })
-  const started = join(c.dir, 'codex-started')
-  c.commands.codex = fakeAgent(c.dir, 'codex-of-this-computer', `if (process.argv.includes('--version')) console.log('codex-cli 0.150.0'); else if (process.argv.includes('exec')) require('node:fs').writeFileSync(${JSON.stringify(started)}, '')`)
-  const end = await c.ask(kind, { agent: 'codex' })
-  assert.deepEqual([end.type, end.reason, hub.saw, existsSync(started)], ['failed', 'source_unsupported', [], false], end.error)
-  await c.shut()
 })
 
 test('a program that can’t be started leaves no door open', UNIX, async t => {

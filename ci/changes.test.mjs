@@ -158,7 +158,7 @@ test('the workspace address rule the Worker shares with identity also runs the s
 
 test('a change to any file that holds a time the Privacy page states runs the site lane', () => {
   for (const file of TIME_FILES) assert.ok(changes([file]).lanes.includes('site'), file)
-  for (const name of ['grants', 'hub-usage']) assertSelects([`server/src/modules/machines/${name}.ts`], { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null })
+  for (const name of ['grants', 'hub-usage', 'on-times', 'tailscale-sign-in']) assertSelects([`server/src/modules/machines/${name}.ts`], { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null })
 })
 
 test('the docs picture the home page shows also runs the site lane, and no other docs file does', () => {
@@ -179,7 +179,7 @@ test('the lists of fields a run’s prompt reads also run the static lane, where
 })
 
 test('both sides of a runner’s report also run the static lane, where they are compared', () => {
-  for (const file of ['accounts', 'hubs', 'left', 'network', 'own-sources', 'poll', 'sources']) {
+  for (const file of ['accounts', 'hubs', 'left', 'network', 'own-sources', 'poll', 'sources', 'stays-on']) {
     assertSelects([`server/src/modules/machines/${file}.ts`], { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null })
   }
   for (const path of ['runner/report.mjs', 'runner/test/whole-report.mjs']) {

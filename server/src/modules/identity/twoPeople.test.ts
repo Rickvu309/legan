@@ -25,30 +25,24 @@ async function workspaceOfOne(t: TestContext) {
   assert.equal(made.status, 201)
   const join = () => platform.db.query("insert into identity_members (account_id, person_id, role) values ($1, $2, 'Member')", [owner.accountId, person.accountId])
   const members = async () => (await platform.db.query<{ person: AccountId; role: string }>('select person_id as person, role from identity_members where account_id = $1 order by role', [owner.accountId])).rows
-  const oneOnly = { code: '23505', constraint: 'identity_members_one_per_workspace' }
-  const allowMore = () => platform.db.query('alter table identity_members drop constraint identity_members_one_per_workspace')
-  return { app, db: platform.db, handle, owner, person, join, members, oneOnly, allowMore }
+  return { app, db: platform.db, handle, owner, person, join, members }
 }
 
-test('A1 the database keeps one member for each workspace, and only a test’s own database takes a second', async t => {
-  const [own, other] = [await workspaceOfOne(t), await workspaceOfOne(t)]
-  for (const { join, oneOnly } of [own, other]) await assert.rejects(join(), oneOnly)
-  await own.allowMore()
-  await own.join()
-  assert.deepEqual(await own.members(), [{ person: own.person.accountId, role: 'Member' }, { person: own.owner.accountId, role: 'Owner' }])
-  await assert.rejects(other.join(), other.oneOnly)
-  assert.deepEqual(await other.members(), [{ person: other.owner.accountId, role: 'Owner' }])
+test('A1 a workspace can have several people, each with one membership', async t => {
+  const { join, members, person, owner } = await workspaceOfOne(t)
+  await join()
+  await assert.rejects(join(), { code: '23505', constraint: 'identity_members_pkey' })
+  assert.deepEqual(await members(), [{ person: person.accountId, role: 'Member' }, { person: owner.accountId, role: 'Owner' }])
 })
 
 test('A2 a role is the one the membership has now, and a request cannot name another', async t => {
-  const { app, db, handle, owner, person, join, allowMore } = await workspaceOfOne(t)
+  const { app, db, handle, owner, person, join } = await workspaceOfOne(t)
   const reader = { workspace: owner.accountId, person: person.accountId }
   const now = async () => {
     const member = await db.tx(tx => handle.membershipIn(tx, reader))
     return member && { role: member.role, sole: member.sole }
   }
   assert.equal(await now(), null)
-  await allowMore()
   await join()
   assert.deepEqual(await now(), { role: 'Member', sole: false })
   for (const role of ['Admin', 'Guest'] as const) {

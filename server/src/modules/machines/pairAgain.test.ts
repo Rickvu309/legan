@@ -153,7 +153,7 @@ test('an entry whose record is deleted leaves the old key pairing as before', as
 })
 
 for (const { ahead, pauseAfter, waits } of [
-  { ahead: 'the first report', pauseAfter: 'update machines_computers set last_seen_at', waits: 'order by revoked_at is null, id for update' },
+  { ahead: 'the first report', pauseAfter: 'update machines_computers set last_seen_at', waits: 'order by revoked_at is null, id for no key update' },
   { ahead: 'the pairing', pauseAfter: 'last_seen_at is null', waits: 'update machines_computers set last_seen_at' },
 ]) {
   test(`a first report and a pairing at the same moment end one way: ${ahead} comes first`, async t => {
@@ -230,7 +230,7 @@ for (const ahead of ['earlier', 'newer'] as const) {
     const gate = Promise.withResolvers<void>()
     let isHeld = false
     const restore = whileQueries(s.platform, async sql => {
-      if (isHeld || !sql.includes('where token_hash = $1 for update')) return
+      if (isHeld || !sql.includes('where token_hash = $1 for no key update')) return
       isHeld = true
       await gate.promise
     })
@@ -262,7 +262,7 @@ test('a pairing holds every entry of its computer before it adds one, however ma
   const free: string[][] = []
   const restore = whileQueries(s.platform, async sql => {
     if (sql.startsWith('insert into machines_computers')) free.push((await s.platform.db.query<{ id: string }>('select id from machines_computers where account_id = $1 for update skip locked', [s.accountId])).rows.map(({ id }) => id))
-    if (isHeld || !sql.includes('where token_hash = $1 for update')) return
+    if (isHeld || !sql.includes('where token_hash = $1 for no key update')) return
     isHeld = true
     await gate.promise
   })
@@ -424,7 +424,7 @@ test('a removal that waits for a pairing of the same computer says that it was n
   const gate = Promise.withResolvers<void>()
   let isHeld = false
   const restore = whileQueries(s.platform, async sql => {
-    if (isHeld || !sql.includes('where token_hash = $1 for update')) return
+    if (isHeld || !sql.includes('where token_hash = $1 for no key update')) return
     isHeld = true
     await gate.promise
   })
@@ -499,7 +499,7 @@ for (const withHub of [false, true]) {
     let held = false
     let paired: Promise<Paired> | undefined
     const restore = whileQueries(s.platform, async sql => {
-      if (held || !paired || !sql.includes(withHub ? 'update machines_pairing_codes' : 'order by revoked_at is null, id for update')) return
+      if (held || !paired || !sql.includes(withHub ? 'update machines_pairing_codes' : 'order by revoked_at is null, id for no key update')) return
       held = true
       await gate.promise
     })
@@ -545,7 +545,7 @@ for (const another of [false, true]) {
     let held = false
     const restore = whileQueries(s.own, async sql => {
       if (held || !sql.includes('with erasing') || !sql.includes('from machines_computers where account_id')) return
-      if (!sql.includes('order by id for update') && !sql.includes('delete from machines_computers')) return
+      if (!sql.includes('order by id for no key update') && !sql.includes('delete from machines_computers')) return
       held = true
       await gate.promise
     })

@@ -5,7 +5,8 @@ import { Refused, Revoked } from './api.mjs'
 import { firstPart } from './cut.mjs'
 import { writePrivate } from './home.mjs'
 import { hubStore } from './hub-store.mjs'
-import { readTotals } from './hub-usage.mjs'
+import { readHours } from './hub-hours.mjs'
+import { firstOf, readTotals } from './hub-usage.mjs'
 import { plain } from './proxy-wire.mjs'
 import { redact } from './redact.mjs'
 import { hubCount, unnamed } from './report.mjs'
@@ -17,6 +18,7 @@ const KEPT_DAYS = 398
 const RECENT_DAYS = 8
 const MAX_DAYS = 31
 const MAX_TOTALS = 2000
+const MAX_QUARTERS = 200
 const MAX_NAME = 100
 const COUNTS = ['fresh', 'cached', 'written', 'output', 'requests', 'notCounted']
 const NO_DAY = '9999-12-31'
@@ -56,7 +58,7 @@ export function summed(totals) {
   return [...all.values()]
 }
 
-export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, againMs = AGAIN_MS, read = readTotals }) {
+export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, againMs = AGAIN_MS, read = readTotals, hoursOf = readHours }) {
   const store = hubStore(home)
   const file = join(store.folder, 'usage-sent.json')
   const { callers, accounts } = store.lists(log)
@@ -80,14 +82,14 @@ export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, again
     return Object.fromEntries(known.filter(([id]) => used.has(id)).map(([id, name]) => [id, nameOf(name, secrets)]).filter(([, name]) => name))
   }
 
-  async function send(ledger, days, done) {
+  async function send(ledger, days, done, hours = []) {
     try {
-      const count = hubCount({ ledger, names: namesOf(days), days }, home.secrets(), unnamed(log))
+      const count = hubCount({ ledger, names: namesOf(days), days, ...(hours.length && { hours }) }, home.secrets(), unnamed(log))
       await api.hub.usage({ ...count, days: count.days.map(({ day, totals }) => ({ day, totals: summed(totals) })) })
     } catch (error) {
       if (!(error instanceof Refused) || ![400, 413].includes(error.status)) throw error
       if (days.length > 1) {
-        for (const day of days) await send(ledger, [day], done)
+        for (const [at, day] of days.entries()) await send(ledger, [day], done, at ? [] : hours)
         return
       }
       const [{ day }] = days
@@ -96,7 +98,7 @@ export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, again
       told.add(day)
       return
     }
-    done(days)
+    done(days, hours)
   }
 
   async function round() {
@@ -120,16 +122,21 @@ export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, again
     }
     for (const day of again) refused.delete(day)
     const sent = known ?? { machine, ledger: totals.ledger, days: {} }
-    const changed = Object.entries(totals.days).filter(([day, all]) => all.length && !waits(day) && sent.days[day] !== markOf(all)).map(([day, all]) => ({ day, totals: all }))
+    const ready = Object.entries(totals.days).filter(([day, all]) => all.length && !waits(day)).map(([day, all]) => ({ day, totals: all }))
       .toSorted((a, b) => b.day.localeCompare(a.day))
+    const hours = (await hoursOf(home, [firstOf(2, new Date()), firstOf(1, new Date())])).slice(-MAX_QUARTERS)
+    const newHours = hours.length && sent.hours !== markOf(hours) ? hours : []
+    const changed = ready.filter(({ day, totals: all }) => sent.days[day] !== markOf(all))
+    if (newHours.length && !changed.length) changed.push(...ready.slice(0, 1))
     everything = true
-    for (const days of inCalls(changed)) {
+    for (const [at, days] of inCalls(changed).entries()) {
       if (signal.aborted) return
-      await send(totals.ledger, days, taken => {
+      await send(totals.ledger, days, (taken, takenHours) => {
+        if (takenHours.length) sent.hours = markOf(takenHours)
         for (const { day, totals: all } of taken) sent.days[day] = markOf(all)
         for (const day of Object.keys(sent.days)) if (day < daysAgo(KEPT_DAYS)) delete sent.days[day]
         if (existsSync(store.folder)) writePrivate(file, sent)
-      })
+      }, at ? [] : newHours)
     }
     everything = false
   }

@@ -59,7 +59,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
       documents: true,
       slideTools: false,
       outsideText: true,
-      hub: false,
+      hub: true,
       lending: true,
       builds: true,
       buildsWithoutCommands: false,

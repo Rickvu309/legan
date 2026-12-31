@@ -185,6 +185,7 @@ test('work bound to a source that is gone waits with its name, never runs on the
   assert.deepEqual([(await s.run(run.id)).state, (await s.run(run.id)).queuedReason], ['queued', '“My gateway” was removed from “Desk”. Add it there again, and the work begins.'])
   assert.deepEqual(await s.jobs(desk, []), [])
   assert.deepEqual((await s.jobs(desk, [KEY])).map(job => [job.id, job.source]), [[run.id, 'src-one']])
+  assert.deepEqual((await s.platform.db.query('select on_plan from runs_runs where id = $1', [run.id])).rows, [{ on_plan: false }])
 })
 
 test('a job on a source is not held to the account that is signed in on the computer, and a job on that account is, also when they are handed out again', async () => {

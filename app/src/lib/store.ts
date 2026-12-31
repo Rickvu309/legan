@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { CreatedIssue, Issue, ProjectHistory, Synced } from '../../../shared/index.ts'
+import type { CreatedIssue, HubPlan, Issue, ProjectHistory, Synced } from '../../../shared/index.ts'
 import { fresh, seed } from '../data/seed.ts'
 import { withDemoTimes } from './demoTimes.ts'
 import { remoteMode } from './mode.ts'
@@ -133,6 +133,7 @@ type LaterState = {
   conversation?: boolean
   workspaceInvites?: boolean
   subagentsHere?: boolean
+  hubPlanNews?: { plan: HubPlan | null; ended: readonly string[]; elsewhere: boolean }
 }
 
 export type AppState = Synced & AreaState & LaterState & { workspace: { isShared?: boolean; role?: 'Owner' | 'Admin' | 'Member' } }
