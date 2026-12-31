@@ -126,3 +126,14 @@ test('an agent whose person has sub-agents off asks for the chat with @ instead'
   }
   assert.deepEqual([await t.states(), await t.there()], [[], ['How much is it?']])
 })
+
+test('one call to several chats sends what needs no yes, and asks the person once for each of the others', async () => {
+  const t = await agreeing(`Use @${PRICES}`)
+  for (const name of ['other000', 'third000']) await oldChat(t.s, `ses-${name}`, [['And here?', 'Eleven.']])
+  const messages = [{ chat: PRICES, message: SAYS.work, kind: 'work' }, { chat: 'chat-other000', message: SAYS.ask, kind: 'ask' }, { chat: 'chat-third000', message: 'Why eleven?', kind: 'ask' }]
+  const { text, isError } = await t.tell(t.main, 'message_chat', { messages })
+  assert.ok(!isError, text)
+  assert.equal(text.match(/has to agree first/g)?.length, 2)
+  assert.deepEqual((await t.open()).map(({ chat, text: shown }) => [chat, shown]).toSorted(), [['ses-other000', SAYS.ask], ['ses-third000', 'Why eleven?']])
+  assert.deepEqual([await t.there(), await t.copies()], [['How much is it?', SAYS.work], 1])
+})
