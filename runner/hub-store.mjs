@@ -89,7 +89,7 @@ function lastGood(file, key, known, log, more = '') {
 
 const DAY = String.raw`\d{4}-\d{2}-\d{2}`
 const OWN_FILES = [
-  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|asked|seen|usage-sent)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
+  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|asked|seen|usage-sent|wait|heard)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
   ['usage', /^(?:ledger\.json(?:\.\d+\.tmp)?|stopped)$/],
   ['usage/days', new RegExp(`^${DAY}\\.json(?:\\.\\d+\\.tmp)?$`)],
   ['usage/records', new RegExp(`^${DAY}\\.jsonl$`)],
@@ -114,6 +114,10 @@ export function hubStore(home, log = () => {}) {
     }
   }
   const live = () => running('live.json')
+  const markIn = name => {
+    const mark = running(name)?.mark
+    return isText(mark) ? mark : null
+  }
   const loop = () => running('background.json')
   const seen = () => {
     try {
@@ -328,6 +332,11 @@ export function hubStore(home, log = () => {}) {
     },
     saveAsked: ({ request, action, at, hub }) => write('asked.json', { request, action, at, hub: hub && { pid: hub.pid, started: hub.started, start: hub.start } }),
     clearAsked: () => rmSync(path('asked.json'), { force: true }),
+    waiting: () => markIn('wait.json'),
+    saveWait: mark => write('wait.json', { mark }),
+    clearWait: () => rmSync(path('wait.json'), { force: true }),
+    confirmed: () => markIn('heard.json'),
+    confirm: mark => write('heard.json', { mark }),
     seen,
     keepSeen({ callers, everyMs = SEEN_MS, log }) {
       const changed = new Map()
