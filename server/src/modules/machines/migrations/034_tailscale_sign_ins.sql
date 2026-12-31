@@ -1,3 +1,5 @@
+lock table machines_computers in exclusive mode;
+
 create table machines_tailscale_sign_ins (
   machine_id text primary key references machines_computers (id) on delete cascade,
   account_id text not null,
