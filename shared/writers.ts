@@ -63,6 +63,7 @@ export type Writers = Complete<{
   hubs: Each<'server', Nobody>
   aiSources: Each<'server', Nobody>
   hubUses: Each<'server', Nobody>
+  hubPlans: Each<'server', Nobody>
   documentVersions: Each<'server', Nobody>
   factoryRevisions: Each<'server', Nobody>
   workAttempts: Each<'server', Nobody>

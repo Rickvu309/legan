@@ -145,6 +145,19 @@ test('a hub that is turned off on the computer right after it was turned on can 
   assert.notEqual((await s.asked()).id, id)
 })
 
+test('a second press isn’t done by what the hub did after the first one', async t => {
+  const s = await setup(t)
+  const first = await s.asked()
+  await s.start(first.id)
+  await s.answer({ request: first.id, done: true })
+  await s.poll(s.desk, LATEST_RUNNER_VERSION, { hub: HUB })
+  assert.deepEqual(await s.state(), [['hub_on', 'done', null]])
+  s.platform.clock.advance(1000)
+  await s.asked()
+  s.platform.clock.advance(70_000)
+  assert.deepEqual(await s.state(), [['hub_on', 'failed', 'no_answer']])
+})
+
 test('two presses at the same moment make one request, and another action waits for it', async t => {
   const s = await setup(t)
   const all = await Promise.all(Array.from({ length: 6 }, () => s.asked()))

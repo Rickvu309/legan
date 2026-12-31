@@ -5,7 +5,7 @@ import { standInComputer } from './testing/standInComputer.ts'
 import { invitedWorkspace } from './testing/invited.ts'
 import { eachFinds, recordsOf, whoFinds } from './testing/twoPeople.ts'
 
-type Names = 'desk' | 'attic' | 'old' | 'again' | 'source' | 'account' | 'guest' | 'former'
+type Names = 'desk' | 'attic' | 'old' | 'again' | 'source' | 'account' | 'guest' | 'former' | 'plan'
 type Ids = Readonly<Record<Names, string>>
 type Try = readonly [route: string, of: Names, ask: (id: string, ids: Ids, mine: string) => Ask, control?: 'left out']
 
@@ -44,7 +44,8 @@ async function sample(who: Person, name: string, n: number): Promise<Ids> {
   await who.ok('PUT', `/machines/${desk.machineId}/hub`, { hub: attic.machineId })
   await attic.tell('/runner/hub/usage', { ledger: `${name}-ledger`, names: { [now]: `Visitor of ${name}`, [former]: `Earlier of ${name}` }, days: [{ day: DAY, totals: [now, former].map(caller => ({ caller, account: `${name}-acc-1`, model: 'claude-haiku', ...COUNTS })) }] })
   await desk.tell('/runner/hub/used', { mark: uses.mark, name: uses.name, ledger: `${name}-used-ledger`, days: [{ day: DAY, totals: [{ model: 'claude-haiku', ...COUNTS }] }] })
-  return { desk: desk.machineId, attic: attic.machineId, old: old.machineId, again: again.machineId, source: source.id, account, guest: now, former }
+  const { plan } = await who.ok<{ plan: { id: string } }>('PUT', '/hub-plan', { hub: again.machineId, computers: [desk.machineId] })
+  return { desk: desk.machineId, attic: attic.machineId, old: old.machineId, again: again.machineId, source: source.id, account, guest: now, former, plan: plan.id }
 }
 
 test('F8 the addresses, hubs and hub uses of the owner are in the records of the owner alone', async () => {
@@ -81,6 +82,8 @@ const TRIES: readonly Try[] = [
   ['POST /api/machines/:id/tailscale/sign-in', 'attic', id => ({ path: `/machines/${id}/tailscale/sign-in` })],
   ['POST /api/machines/:id/tailscale/link', 'attic', id => ({ path: `/machines/${id}/tailscale/link` })],
   ['GET /api/machines/:id/stays-on', 'desk', id => ({ path: `/machines/${id}/stays-on` })],
+  ['GET /api/machines/:id/hub/plan', 'attic', id => ({ path: `/machines/${id}/hub/plan` })],
+  ['POST /api/hub-plan/:id/again', 'plan', id => ({ path: `/hub-plan/${id}/again`, body: {} })],
   ['POST /api/machines/:id/look', 'desk', id => ({ path: `/machines/${id}/look` })],
   ['PUT /api/machines/:id/at-once', 'desk', id => ({ path: `/machines/${id}/at-once`, body: { atOnce: 3 } })],
   ['POST /api/machines/:id/sources/:sourceId/check', 'desk', (id, { source }) => ({ path: `/machines/${id}/sources/${source}/check` })],
@@ -95,6 +98,7 @@ const TRIES: readonly Try[] = [
   ['POST /api/machines/:id/accounts', 'attic', id => ({ path: `/machines/${id}/accounts`, body: { agent: 'claude', method: 'claude.ai', label: 'Another', person: null } })],
   ['DELETE /api/machines/:id/hub/former/:guest/name', 'attic', (id, { former }) => ({ path: `/machines/${id}/hub/former/${former}/name` })],
   ['DELETE /api/machines/:id/hub/guests/:guest', 'attic', (id, ids) => ({ path: `/machines/${id}/hub/guests/${ids.guest}` })],
+  ['DELETE /api/hub-plan/:id', 'plan', id => ({ path: `/hub-plan/${id}` }), 'left out'],
   ['DELETE /api/machines/:id/hub', 'desk', id => ({ path: `/machines/${id}/hub` })],
   ['DELETE /api/machines/:id/accounts/:accountId', 'account', (id, _ids, mine) => ({ path: `/machines/${mine}/accounts/${id}` }), 'left out'],
   ['DELETE /api/machines/:id/accounts/:accountId', 'desk', (id, { account }) => ({ path: `/machines/${id}/accounts/${account}` })],
@@ -104,7 +108,7 @@ const TRIES: readonly Try[] = [
   ['DELETE /api/machines/:id', 'attic', id => ({ path: `/machines/${id}` })],
 ]
 
-const KEPT = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses']
+const KEPT = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses', 'hubPlans']
 
 async function reached(who: Person, n: number): Promise<string[]> {
   const ids = await sample(owner, who.name, n)
@@ -117,7 +121,7 @@ async function reached(who: Person, n: number): Promise<string[]> {
   }
   const kept = async () => {
     const answers: string[] = []
-    for (const collection of KEPT) answers.push(JSON.stringify((await owner.all(collection)).filter(({ data }) => JSON.stringify(data).includes(`of ${who.name}`))))
+    for (const collection of KEPT) answers.push(JSON.stringify((await owner.all(collection)).filter(({ data }) => collection === 'hubPlans' || JSON.stringify(data).includes(`of ${who.name}`))))
     return answers
   }
   const before = await kept()

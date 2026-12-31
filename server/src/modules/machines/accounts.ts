@@ -203,7 +203,7 @@ const stopsOnlyBuilds = (state: AgentAccountState | 'unnamed', detected: Pick<De
 const missing = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
 async function lockMachine(tx: Tx, accountId: AccountId, machineId: MachineId) {
-  const { rows } = await tx.query<{ last_seen_at: Date | null }>('select last_seen_at from machines_computers where account_id = $1 and id = $2 and revoked_at is null for update', [accountId, machineId])
+  const { rows } = await tx.query<{ last_seen_at: Date | null }>('select last_seen_at from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, machineId])
   return rows[0] ?? null
 }
 
