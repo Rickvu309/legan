@@ -26,7 +26,8 @@ function setup({ asked = {}, answers = [], ...more } = {}) {
     },
   }
   const act = name => async () => { did.push(name); return done }
-  const requests = createHubRequests({ api, log: line => logged.push(line), platform: 'linux', retryMs: [1], actions: () => ({ on: act('on'), off: act('off'), restart: act('restart') }), ...more })
+  const change = async action => { did.push(action); return done }
+  const requests = createHubRequests({ change, api, log: line => logged.push(line), platform: 'linux', retryMs: [1], actions: () => ({ on: act('on'), off: act('off'), restart: act('restart') }), ...more })
   return { requests, said, did, logged }
 }
 
@@ -36,6 +37,12 @@ test('each word from the list does its own action once, and the answer says how 
   assert.deepEqual(did, ['on', 'off', 'restart'])
   assert.deepEqual(said, ['a', 'b', 'c'].map(request => ({ request, done: true })))
   assert.deepEqual(requests.working(), [])
+})
+
+test('a change that keeps the computer on goes to the settings, never to the hub', async () => {
+  const { requests, said, did } = setup({ asked: { a: 'keep_awake', b: 'start_after_restart' }, actions: () => assert.fail('the hub') })
+  for (const request of ['a', 'b']) await requests.take({ request })
+  assert.deepEqual([did, said], [['keep_awake', 'start_after_restart'], [{ request: 'a', done: true }, { request: 'b', done: true }]])
 })
 
 test('a word that isn’t on the list does nothing and says so, also one that looks like a command or a name in every object', async () => {

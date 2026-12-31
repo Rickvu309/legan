@@ -7,7 +7,7 @@ import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import type { HubAsk } from './hub-requests.ts'
-import { HUB_REQUESTS_FROM, isBehind } from './install.ts'
+import { HUB_REQUESTS_FROM, isBehind, STAYS_ON_CHANGES_FROM } from './install.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand } from './index.ts'
 
 const OLD = '0.2.57'
@@ -59,7 +59,7 @@ async function setup(t: TestContext, options: TestPlatformOptions = { hub: { mod
 }
 
 test('no computer needs a newer Legan for a request than the newest there is', () => {
-  assert.equal(isBehind(LATEST_RUNNER_VERSION, HUB_REQUESTS_FROM), false)
+  for (const from of [HUB_REQUESTS_FROM, STAYS_ON_CHANGES_FROM]) assert.equal(isBehind(LATEST_RUNNER_VERSION, from), false)
 })
 
 test('a press becomes one request, the computer gets its id, claims the word once and answers once', async t => {
@@ -97,6 +97,31 @@ test('done counts once the computer reports it, and after ten seconds the page g
   await s.answer({ request: id, done: true })
   s.platform.clock.advance(10_000)
   assert.deepEqual((await s.state())[0], ['hub_on', 'done', null])
+})
+
+test('a change that keeps the computer on is done once the computer reports it, and an earlier Legan is never asked', async t => {
+  const s = await setup(t)
+  const [yes, no] = [{ state: 'yes', why: null, fix: null }, { state: 'no', why: 'idle', fix: 'keep_awake' }]
+  const facts = { sleep: no, restart: { state: 'no', why: 'at_sign_in', fix: 'start_after_restart' }, power: yes, battery: false }
+  await s.poll(s.desk, LATEST_RUNNER_VERSION, { staysOn: facts })
+  for (const [action, change] of [['keep_awake', { sleep: yes }], ['start_after_restart', { sleep: yes, restart: yes }]] as const) {
+    const { id } = await s.asked(action)
+    assert.deepEqual(await s.poll(s.desk), [{ type: 'hub_request', request: id }])
+    assert.equal(await s.start(id), action)
+    await s.answer({ request: id, done: true })
+    assert.deepEqual((await s.state())[0], [action, 'working', null])
+    await s.poll(s.desk, LATEST_RUNNER_VERSION, { staysOn: { ...facts, ...change } })
+    assert.deepEqual((await s.state())[0], [action, 'done', null])
+    s.platform.clock.advance(1000)
+  }
+  const { id } = await s.asked('start_after_restart')
+  await s.start(id)
+  await s.answer({ request: id, failed: 'needs_password' })
+  assert.deepEqual((await s.state())[0], ['start_after_restart', 'failed', 'needs_password'])
+  await s.poll(s.desk, HUB_REQUESTS_FROM)
+  const { status, code } = await refused(await s.press('keep_awake'))
+  assert.deepEqual([status, code, (await s.page()).not], [409, 'computer_too_old', null])
+  assert.equal((await s.asked('hub_on')).state, 'asked')
 })
 
 test('another action can be pressed as soon as the computer has answered', async t => {

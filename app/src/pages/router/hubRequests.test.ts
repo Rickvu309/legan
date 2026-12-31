@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { HubAction, HubReason, HubRequest } from '../../../../shared/index.ts'
-import { REASON_TEXT, powerOf, turnOffLines } from './hubRequests.ts'
+import { REASON_TEXT, aboutTurningOn, powerOf, turnOffLines } from './hubRequests.ts'
 
 const runner = (file: string) => readFileSync(new URL(`../../../../runner/${file}`, import.meta.url), 'utf8')
 const request = (action: HubAction, state: HubRequest['state'], reason: HubReason | null = null): HubRequest => ({ id: 'r', machineId: 'desktop', action, state, reason, askedAt: '2026-12-30T10:00:00.000Z' })
@@ -12,8 +12,10 @@ test('every reason a runner can give has a sentence on the page, and the page ha
   const list = /export const HUB_REASONS = \[([^\]]+)\]/.exec(runner('hub-actions.mjs'))?.[1] ?? ''
   const terminal = Array.from(list.matchAll(/'(\w+)'/g), match => match[1]!)
   const asked = Array.from(runner('hub-requests.mjs').matchAll(/failed: '(\w+)'/g), match => match[1]!)
+  const changes = Array.from(runner('stays-on.mjs').matchAll(/(?:refused|reason): (?:failed \? refused : )?'(\w+)'/g), match => match[1]!)
+  assert.ok(changes.length > 2)
   assert.ok(terminal.length > 20 && asked.length > 3)
-  assert.deepEqual(Object.keys(REASON_TEXT).toSorted(), [...new Set([...terminal, ...asked, 'no_answer'])].toSorted())
+  assert.deepEqual(Object.keys(REASON_TEXT).toSorted(), [...new Set([...terminal, ...asked, ...changes, 'no_answer'])].toSorted())
 })
 
 test('each sentence says something of its own and never shows the word of the runner', () => {
@@ -32,6 +34,16 @@ test('the buttons follow what the computer reports, not what was asked', () => {
   assert.equal(power([request('hub_on', 'working')], false).going, 'hub_on')
   assert.equal(power([request('hub_on', 'failed', 'stuck')], false, 'hub_on').problem, null)
   assert.equal(power([request('hub_on', 'done'), request('hub_off', 'working')], true).going, null)
+})
+
+test('a change that keeps the computer on is not a press on the hub', () => {
+  assert.deepEqual(power([request('keep_awake', 'failed', 'not_changed'), request('hub_on', 'failed', 'stuck')], false).failed, 'hub_on')
+  assert.deepEqual(power([request('start_after_restart', 'working')], true, 'keep_awake'), { going: null, failed: null, problem: null, offers: ['hub_restart', 'hub_off'] })
+})
+
+test('a Mac’s owner reads before turning on that the hub keeps it awake', () => {
+  assert.deepEqual([aboutTurningOn('macOS 16.2').length, aboutTurningOn('Ubuntu 24.04').length], [2, 1])
+  assert.match(aboutTurningOn('macOS 16.2')[1]!, /^While it’s on, Legan asks the Mac to stay awake on mains power\.$/)
 })
 
 test('a reason goes away once the hub is as the person asked, except for codes that still work', () => {
