@@ -140,13 +140,13 @@ async function copyCommits(objects, own, commits, signal) {
   writeFileSync(join(own, 'shallow'), `${only.toSorted().join('\n')}\n`)
 }
 
-export async function checkout(repo, dir, { base, start }, branch, { signal, contain, reads: tools }) {
+export async function checkout(repo, dir, { base, start, earlier }, branch, { signal, contain, reads: tools }) {
   const ask = (...args) => must(['rev-parse', '--path-format=absolute', ...args], { cwd: repo.path, signal }, 'Couldn’t read the repository')
   const [objects, format] = await Promise.all([ask('--git-path', 'objects'), ask('--show-object-format')])
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
   for (const folder of [code, temp, ownHome, join(dir, 'out')]) mkdirSync(folder)
   await must(['init', '-q', '--bare', '--template=', `--object-format=${format}`, own], { env: PRIVATE, signal }, 'Couldn’t prepare the build folder')
-  await copyCommits(objects, own, [base, start], signal)
+  await copyCommits(objects, own, [base, start, ...(earlier ? [earlier] : [])], signal)
   const reads = [join(own, 'objects'), ...tools]
   mkdirSync(join(own, 'info'), { recursive: true })
   writeFileSync(join(own, 'info/attributes'), '* !diff\n')
@@ -270,7 +270,7 @@ function changesFrom(raw) {
   return { statuses: statuses.map(part => `${part}\0`).join(''), texts }
 }
 
-async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
+async function evidenceOf({ mine, env, own, dir }, base, head, secrets, name = 'changes') {
   const range = ['diff-tree', '-r', '-M', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none']
   const [raw, counts] = await Promise.all([mine([...range, '-z', '--raw', '--no-abbrev', base, head]), mine([...range, '-z', '--numstat', base, head])])
   const { statuses, texts } = changesFrom(raw)
@@ -280,9 +280,15 @@ async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
   if (!ok && !tooLong) throw new Error(`Couldn’t show the changes: ${redact(gitSaid(stderr)) || 'Git gave no reason'}`)
   const shown = redact(stdout, secrets)
   const patchTruncated = tooLong || shown.length > MAX_PATCH
-  const patch = join(dir, 'out/changes.patch')
+  const patch = join(dir, `out/${name}.patch`)
   writeFileSync(patch, tooLong || shown.length > MAX_PATCH ? shown.slice(0, shown.lastIndexOf('\n', MAX_PATCH) + 1) : shown, { mode: 0o600 })
   return { files, textsOf, patch, patchTruncated, redacted: shown !== stdout }
+}
+
+async function sinceOf({ earlier, head }, place, { send, secrets = [] }) {
+  if (!earlier) return null
+  const { files, patch, patchTruncated } = await evidenceOf(place, earlier, head, secrets, 'since')
+  return { patch: (await send(basename(patch), patch)).fileId, files: files.length, ...(patchTruncated && { cut: true }) }
 }
 
 const SCRIPTS = /\b(?:npm|npx|pnpm|pnpx|yarn|bun|bunx)\b/
@@ -534,7 +540,7 @@ export async function build(asked, context) {
     if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${firstPart(redact(report, secrets), 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
-    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, text: report, ...(said && { said }), ...cost }
+    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, ...(start !== base && !saved.unchanged && { earlier: start }), text: report, ...(said && { said }), ...cost }
     onBuilt(built)
     return await checked(built, place, packages, context)
   } finally {
@@ -546,12 +552,13 @@ export async function checkAgain(built, context) {
   const { repo, blocked, signal, contained, log } = context
   await mayBuild(built.job, context)
   if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, spentOf(built))
+  const earlier = HASH.test(built.earlier) && await builtHere(repo.path, built.earlier) ? built.earlier : undefined
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
-    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
+    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head, earlier }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
     stillRuns(context.left, place, context)
-    return await checked(built, place, kept && keptFor(kept, dir, { commit: built.base }) ? kept : null, context)
+    return await checked({ ...built, earlier }, place, kept && keptFor(kept, dir, { commit: built.base }) ? kept : null, context)
   } finally {
     await release(true)
   }
@@ -796,17 +803,18 @@ async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, com
   return { branch, commit, ...(unknown ? { answer: 'unknown', why: unknown } : fits ? { answer: 'yes' } : { answer: 'no', files, ...(more && { more }) }) }
 }
 
-async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, restarts = 0, ...saved }, place, packages, context) {
+async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, restarts = 0, earlier, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
   const { files, textsOf, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
+  const since = await sinceOf({ earlier, head: saved.head }, place, context)
   doubt(checks, files)
   const { touched, without } = await factsOf(files, textsOf, checks, saved, place, packages, { ...context, restarts })
   const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparedWithBase(saved.head, place, { ...context, repo: { ...repo, defaultBranch: defaultBranch ?? repo.defaultBranch }, secrets }), ({ answer }) => answer !== 'unknown')
   const changed = repo.install ? packageLists(files) : []
   const unread = touched.flatMap(item => item.unread ? [item.path] : [])
-  const evidence = listsWithin({ repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched: touched.filter(item => !item.unread), fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }), ...(unread.length && { unread: { files: unread.slice(0, MAX_UNREAD), ...(unread.length > MAX_UNREAD && { more: unread.length - MAX_UNREAD }) } }) })
+  const evidence = listsWithin({ repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, ...(since && { since }), checks: await withLogs(checks, secrets, send), touched: touched.filter(item => !item.unread), fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }), ...(unread.length && { unread: { files: unread.slice(0, MAX_UNREAD), ...(unread.length > MAX_UNREAD && { more: unread.length - MAX_UNREAD }) } }) })
   const list = said && await placed(said, files, place, saved, context)
   return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
 }
