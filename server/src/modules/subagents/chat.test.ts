@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AgentSession, SubagentsChat, SubagentsOfChat } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
-import { markOutside, markWaiting } from '../runs/testing/turns.ts'
+import { forgetComputer, markOutside, markWaiting } from '../runs/testing/turns.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 import { family } from './testing/turns.ts'
 
@@ -19,6 +19,19 @@ const press = async (s: Bench, path: string, headers = s.person.headers) => {
   const res = await s.app.request(`/api/subagents/chats/${path}`, { method: 'POST', headers })
   return res.status === 200 ? (await res.json() as { stopped: number }).stopped : res.status
 }
+
+async function shared(s: Bench) {
+  const other = await testSignIn(s.app, s.platform)
+  const studio = await s.app.request('/api/auth/workspace', { method: 'POST', headers: { ...s.person.headers, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Studio', slug: 'studio' }) })
+  assert.equal(studio.status, 201)
+  const members = membersFor(s.platform.db, s.me)
+  await members.allowSeveral()
+  await members.join(other.accountId, 'Admin')
+  const inside = (headers: Record<string, string>) => ({ ...headers, 'x-legan-workspace': s.me })
+  const put = (visibility: 'Workspace' | 'Restricted') => s.write('documents', 'THEIRS', { title: 'Prices', blocks: [], owner: other.accountId, visibility, draft: false, access: [] })
+  return { owner: inside(s.person.headers), member: inside(other.headers), put }
+}
+
 const spent = (fresh: number, cached: number) => ({ tokens: { total: { model: { fresh, cached, written: 0, output: 10 } } } })
 
 test('the page reads what each sub-agent does and what the main chat waits for', async () => {
@@ -92,19 +105,11 @@ test('a chat without sub-agents, another person and nobody read and stop nothing
 
 test('in a shared workspace only the person who started them reads and stops them, and a chat they may no longer open is not here', async () => {
   const s = await bench()
-  const other = await testSignIn(s.app, s.platform)
-  const studio = await s.app.request('/api/auth/workspace', { method: 'POST', headers: { ...s.person.headers, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Studio', slug: 'studio' }) })
-  assert.equal(studio.status, 201)
-  const members = membersFor(s.platform.db, s.me)
-  await members.allowSeveral()
-  await members.join(other.accountId, 'Admin')
-  const inside = (headers: Record<string, string>) => ({ ...headers, 'x-legan-workspace': s.me })
-  const put = (visibility: 'Workspace' | 'Restricted') => s.write('documents', 'THEIRS', { title: 'Prices', blocks: [], owner: other.accountId, visibility, draft: false, access: [] })
+  const { owner, member, put } = await shared(s)
   await put('Workspace')
   const { main, session, subs, specs } = await family(s, 2)
   await s.done(main)
   const [one, two] = [subs[0]!.session, subs[1]!.session]
-  const [owner, member] = [inside(s.person.headers), inside(other.headers)]
   for (const chat of [session, one]) assert.deepEqual([(await read(s, chat, owner)).status, (await read(s, chat, member)).status], [200, 404])
   assert.deepEqual([await press(s, `${one}/stop`, member), await press(s, `${session}/stop-all`, member)], [404, 404])
   assert.equal((await s.run(subs[0]!.run)).state, 'running')
@@ -114,6 +119,41 @@ test('in a shared workspace only the person who started them reads and stops the
   assert.equal((await read(s, two, owner)).status, 200)
   await put('Restricted')
   assert.equal((await read(s, two, owner)).status, 404)
+  assert.equal(await press(s, `${two}/stop`, owner), 404)
+  assert.equal(await press(s, `${session}/stop-all`, owner), 2, 'the main chat is still open')
+})
+
+test('the sub-agents of a chat that its person may no longer open are not stopped from there', async () => {
+  const s = await bench()
+  const { owner, put } = await shared(s)
+  await put('Workspace')
+  const { main, session } = await family(s, 1, { sources: ['THEIRS'] })
+  await s.done(main)
+  assert.equal((await read(s, session, owner)).status, 200)
+  await put('Restricted')
+  assert.deepEqual([(await read(s, session, owner)).status, await press(s, `${session}/stop-all`, owner)], [404, 404])
+})
+
+test('a sub-agent that lost contact is still waited for, and can be stopped', async () => {
+  const s = await bench()
+  const { main, session, subs, specs } = await family(s, 1)
+  await s.done(main)
+  await s.report(specs[0]!, [{ type: 'text', text: 'Still here.' }])
+  for (let i = 0; i < 40 && (await s.run(specs[0]!.id)).state !== 'lost'; i++) {
+    s.platform.clock.advance(5000)
+    await s.runs.sweep()
+  }
+  const seen = await mainOf(s, session)
+  assert.deepEqual([seen.subagents[0]?.state, seen.goesOn], ['lost', 'when_done'])
+  assert.equal(await press(s, `${subs[0]!.session}/stop`), 1)
+})
+
+test('a turn that ended still counts when it has no computer any more', async () => {
+  const s = await bench()
+  const { main, session } = await family(s, 1)
+  await s.done(main, spent(100, 1000))
+  await forgetComputer(s.platform.db, main.id)
+  assert.deepEqual((await mainOf(s, session)).used, { all: 1110, cached: 1000, notCounted: 0 })
 })
 
 test('with sub-agents off for the workspace the page reads nothing, and what still works can be stopped', async () => {

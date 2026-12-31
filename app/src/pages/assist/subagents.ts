@@ -1,8 +1,11 @@
 import type { AgentSession, SessionRun, SubagentState, SubagentWaiting, SubagentsOfChat } from '../../../../shared/index.ts'
 import { STATE_LABEL, firstLine, isLive, latestRun, sessionState } from '../../lib/agent/agentSession.ts'
+import { isStoppable } from '../../lib/stopping/stopping.ts'
 import { startedByChat } from './writer.ts'
 
 type Chat = Pick<AgentSession, 'id' | 'runs' | 'activities'>
+
+type Stops = Parameters<typeof isStoppable>[1]
 
 export type Waits = { count: number; asks: boolean; ids: readonly string[] }
 
@@ -34,11 +37,26 @@ function isAsked({ runs, activities }: Chat): boolean {
   return false
 }
 
-export const goesOn = (chat: Chat): boolean => isLive(latestRun(chat)) || sessionState(chat) === 'awaitingInput'
+export function goesOn(chat: Chat, stops: Stops): boolean {
+  const run = latestRun(chat)
+  return isLive(run) || sessionState(chat) === 'awaitingInput' || (run?.state === 'lost' && isStoppable(run, stops))
+}
 
-export function waitsFor(main: Chat, subagents: readonly Chat[]): Waits | null {
+const MAY_COME_BACK_MS = 60_000
+
+const comesBackBy = (chat: Chat): number => {
+  const run = latestRun(chat)
+  return run?.state === 'lost' && run.lostAt ? Date.parse(run.lostAt) + MAY_COME_BACK_MS : 0
+}
+
+export function nextLost(subagents: readonly Chat[], now: number): number | null {
+  const ends = subagents.map(comesBackBy).filter(end => end > now)
+  return ends.length ? Math.min(...ends) - now : null
+}
+
+export function waitsFor(main: Chat, subagents: readonly Chat[], now = Date.now()): Waits | null {
   if (!subagents.length || isLive(latestRun(main)) || sessionState(main) !== 'complete') return null
-  const going = subagents.filter(one => goesOn(one) && isAsked(one))
+  const going = subagents.filter(one => (isLive(latestRun(one)) || sessionState(one) === 'awaitingInput' || comesBackBy(one) > now) && isAsked(one))
   return going.length ? { count: going.length, asks: going.some(one => sessionState(one) === 'awaitingInput'), ids: going.map(({ id }) => id) } : null
 }
 
@@ -46,7 +64,7 @@ export const countOf = (n: number): string => `${n} ${n === 1 ? 'sub-agent' : 's
 
 export const waitsLabel = ({ count, asks }: Pick<Waits, 'count' | 'asks'>): string => (asks ? 'A sub-agent needs your answer' : `Waiting for ${countOf(count)}`)
 
-export const stopsAlso = (subagents: readonly Chat[]): number => subagents.filter(one => goesOn(one) && latestRun(one)?.state !== 'stopping').length
+export const stopsAlso = (subagents: readonly Chat[], stops: Stops): number => subagents.filter(one => goesOn(one, stops) && latestRun(one)?.state !== 'stopping').length
 
 const ASKS: Partial<Record<SubagentState, string>> = { asks_main: 'Asks the main chat', asks_you: 'Needs your answer' }
 
@@ -100,7 +118,7 @@ function restLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | nu
 const figure = (n: number): string => n.toLocaleString('en-US')
 
 export function usedLine({ all, cached, notCounted }: SubagentsOfChat['used'], isOver: boolean): string {
-  if (!all) return ''
+  if (!all) return notCounted ? 'The tokens of this request are not counted.' : ''
   const some = `${figure(all)} ${all === 1 ? 'token' : 'tokens'}${isOver ? '' : ' so far'}${cached ? `, ${figure(cached)} of them from the cache` : ''}`
   return `This request used ${some}.${notCounted ? ' Not all are counted.' : ''}`
 }

@@ -55,7 +55,7 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
   const documentId = 'document' in record ? record.document : undefined
   const projects = s.projects.filter(p => canAssign(s, p.team))
   const names = projectNames(projects, s.teams)
-  const also = own ? stopsAlso(subagentsOf(s.agentSessions, item.id)) : 0
+  const also = own ? stopsAlso(subagentsOf(s.agentSessions, item.id), s) : 0
   const link = pageLink('/work/' + item.id)
   if (archived) {
     return [

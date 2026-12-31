@@ -138,7 +138,7 @@ function sessionItem(s: AgentSession, subagents: readonly AgentSession[], issueF
     unread: isOwnChat(s) && (!!s.markedUnread || (isUnread(s) && (!isSubagent || state === 'awaitingInput'))), icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,
-    project: s.project ?? null, parent: s.parent ?? null, children: [], ...(isSubagent && { isSubagent, goesOn: goesOn(s) }),
+    project: s.project ?? null, parent: s.parent ?? null, children: [], ...(isSubagent && { isSubagent, goesOn: goesOn(s, { agentRuns, computers }) }),
   }
 }
 

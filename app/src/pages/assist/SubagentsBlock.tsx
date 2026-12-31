@@ -30,6 +30,7 @@ function Row({ session: stored, read, canStop }: { session: AgentSession; read: 
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const model = useStore(s => modelRan(run, s.agentRuns?.find(r => r.id === run?.id)))
   const computer = useStore(s => run && runMachineNames(facts, computerList(s)).get(run.id))
+  const isGoing = useStore(s => goesOn(session, s))
   const waiting = waitingOf(run, facts)
   const state = sessionState(session)
   const name = sessionName(session, issue)
@@ -43,7 +44,7 @@ function Row({ session: stored, read, canStop }: { session: AgentSession; read: 
         <a className="ses-sub-name" href={hrefTo('/work/' + session.id)}>{name}</a>
         <span className="ses-sub-facts">{[agent, computer, stateWords(session, waiting, read)].map((fact, i) => fact && <Fragment key={i}><span>{fact}</span> </Fragment>)}</span>
       </span>
-      {canStop && goesOn(session) && <Button key={run?.id} size="sm" aria-label={`Stop “${name}”`} {...stop}>Stop</Button>}
+      {canStop && isGoing && <Button key={run?.id} size="sm" aria-label={`Stop “${name}”`} {...stop}>Stop</Button>}
     </li>
   )
 }
@@ -56,15 +57,16 @@ export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' |
   const read = answer && 'main' in answer ? answer.main : null
   const waits = waitsFor(session, subagents)
   const isWorking = isLive(latestRun(session))
-  const going = stopsAlso(subagents)
+  const going = useStore(s => stopsAlso(subagents, s))
+  const isGoing = useStore(s => subagents.some(one => goesOn(one, s)))
   const stop = useStopping(false, () => stopSubagents(session.id, 'stopAll'))
   if (!subagents.length) return null
   const order = new Map(read?.subagents.map((one, i) => [one.session, { one, i }]))
   const rows = subagents.toSorted((a, b) => (order.get(a.id)?.i ?? Infinity) - (order.get(b.id)?.i ?? Infinity) || 0)
   const asking = subagents.filter(one => sessionState(one) === 'awaitingInput' && (read ? order.get(one.id)?.one.state === 'asks_you' : waits?.ids.includes(one.id))).map(one => ({ id: one.id, name: sessionName(one, issues.find(i => i.id === one.issue)) }))
   const line = isWorking ? (asking.length ? goesOnLine(null, null, asking) : null) : goesOnLine(read, waits, asking)
-  const isOver = !isWorking && !subagents.some(goesOn) && read?.goesOn !== 'when_done'
-  const said = asking.length ? line?.lead : waits ? `${waitsLabel(waits)}.` : subagents.some(goesOn) ? '' : 'All sub-agents have ended.'
+  const isOver = !isWorking && !isGoing && read?.goesOn !== 'when_done'
+  const said = asking.length ? line?.lead : waits ? `${waitsLabel(waits)}.` : isGoing ? '' : 'All sub-agents have ended.'
   const used = read ? usedLine(read.used, isOver) : ''
   return (
     <section className="ses-subs" aria-label="Sub-agents">

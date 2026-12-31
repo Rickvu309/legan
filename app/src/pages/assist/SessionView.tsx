@@ -116,7 +116,7 @@ export function sessionMenuItems(session: Session, inWork = true) {
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
   const model = modelRan(run, getState().agentRuns?.find(r => r.id === run?.id))
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
-  const also = isOwnChat(session) ? stopsAlso(subagentsOf(getState().agentSessions, session.id)) : 0
+  const also = isOwnChat(session) ? stopsAlso(subagentsOf(getState().agentSessions, session.id), getState()) : 0
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)

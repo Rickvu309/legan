@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { AgentSession, MessageWriter, RunState, SessionActivity, SubagentWaiting, SubagentsOfChat } from '../../../../shared/index.ts'
-import { goesOnLine, stateWords, stoppedLine, stopsAlso, subagentsOf, usedLine, waitsFor, waitsLabel } from './subagents.ts'
+import type { AgentRun, AgentSession, Computer, MessageWriter, RunState, SessionActivity, SubagentWaiting, SubagentsOfChat } from '../../../../shared/index.ts'
+import { goesOn, goesOnLine, nextLost, stateWords, stoppedLine, stopsAlso, subagentsOf, usedLine, waitsFor, waitsLabel } from './subagents.ts'
 import { foldOf, workList } from './workList.ts'
 
 type Turn = { state: RunState; by?: MessageWriter | null }
@@ -42,7 +42,26 @@ test('what a chat waits for, from the chats alone', () => {
     const waits = waitsFor(chatOf, subagents)
     assert.equal(waits && waitsLabel(waits), expected, name)
   }
-  assert.equal(stopsAlso([sub('a', 'running'), sub('b', 'stopping'), sub('c', 'waiting_input'), sub('d', 'done')]), 2)
+  assert.equal(stopsAlso([sub('a', 'running'), sub('b', 'stopping'), sub('c', 'waiting_input'), sub('d', 'done')], {}), 2)
+})
+
+const LOST = Date.UTC(2026, 11, 18, 10)
+const lostSub = () => { const one = sub('a', 'lost'); return { ...one, runs: one.runs.map(run => ({ ...run, lostAt: new Date(LOST).toISOString() })) } }
+const stops = (stopRequested = false) => ({ agentRuns: [{ id: 'a-0', machine: 'studio', stopRequested }] as AgentRun[], computers: [{ id: 'studio' }] as Computer[] })
+
+test('a sub-agent that lost contact can be stopped until it was asked to, as in its own chat', () => {
+  assert.deepEqual([goesOn(lostSub(), stops()), stopsAlso([lostSub(), sub('b', 'running')], stops())], [true, 2])
+  assert.deepEqual([goesOn(lostSub(), stops(true)), stopsAlso([lostSub()], stops(true))], [false, 0])
+  assert.equal(goesOn(lostSub(), {}), false, 'its computer is gone')
+  const fold = (asked: boolean) => foldOf(workList({ sessions: [main(), lostSub()], ...stops(asked) }).loose[0]!.children)?.startsFolded
+  assert.deepEqual([fold(false), fold(true)], [false, true])
+})
+
+test('a chat waits one minute for a sub-agent that lost contact, as the server does', () => {
+  const [early, over] = [LOST + 59_999, LOST + 60_000]
+  assert.deepEqual([waitsFor(main(), [lostSub()], early)?.count, waitsFor(main(), [lostSub()], over)], [1, null])
+  assert.equal(waitsFor(main(), [lostSub(), sub('b', 'running')], over)?.count, 1)
+  assert.deepEqual([nextLost([sub('b', 'running'), lostSub()], early), nextLost([lostSub()], over), nextLost([sub('b', 'done')], early)], [1, null, null])
 })
 
 test('the sub-agents of a chat stay its own after they were taken out from under it', () => {
@@ -101,7 +120,8 @@ test('each row says its state in one form of words', () => {
 test('the tokens of a request are said without a price, and that some are missing', () => {
   assert.equal(usedLine({ all: 1_240_000, cached: 900_000, notCounted: 0 }, false), 'This request used 1,240,000 tokens so far, 900,000 of them from the cache.')
   assert.equal(usedLine({ all: 1200, cached: 0, notCounted: 1 }, true), 'This request used 1,200 tokens. Not all are counted.')
-  assert.equal(usedLine({ all: 0, cached: 0, notCounted: 2 }, true), '')
+  assert.equal(usedLine({ all: 0, cached: 0, notCounted: 2 }, true), 'The tokens of this request are not counted.')
+  assert.equal(usedLine({ all: 0, cached: 0, notCounted: 0 }, true), '')
 })
 
 test('a stopped turn says who stopped it, and nobody is named when nobody is known', () => {

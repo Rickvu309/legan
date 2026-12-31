@@ -64,13 +64,13 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
       const reader = await accounts.requireReader(c)
       const session = c.req.param('id')
       const main = await store.mainOf(db, reader.workspace, session)
-      if (!main || !(await startsOf(reader, main)).some(start => start.session === session)) throw notHere()
+      if (!main || !await isOpen(reader, session) || !(await startsOf(reader, main)).some(start => start.session === session)) throw notHere()
       return c.json({ stopped: await stops.stop(reader.workspace, reader.person, main, session, 'person') ? 1 : 0 })
     })
     app.post('/subagents/chats/:id/stop-all', async c => {
       const reader = await accounts.requireReader(c)
       const session = c.req.param('id')
-      if (!(await startsOf(reader, session)).length) throw notHere()
+      if (!await isOpen(reader, session) || !(await startsOf(reader, session)).length) throw notHere()
       return c.json({ stopped: await stops.stopAll(reader.workspace, reader.person, session) })
     })
   }

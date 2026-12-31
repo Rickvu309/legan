@@ -133,6 +133,22 @@ export const EachState: Story = {
   },
 }
 
+const LOST = sub('sub-lost', 'Collect the receipts', 'lost', 'lost', { says: 'Legan stopped hearing from this computer. It may have done part of the work.' })
+const JUST_LOST: Made = { ...LOST, session: { ...LOST.session, runs: LOST.session.runs.map(run => ({ ...run, lostAt: new Date(Date.now() + 3_600_000).toISOString() })) } }
+
+export const LostContact: Story = {
+  ...open([main(), JUST_LOST], { goesOn: 'when_done', used: { all: 0, cached: 0, notCounted: 1 } }),
+  name: 'A sub-agent that lost contact is waited for, and can be stopped',
+  play: async ({ canvasElement }) => {
+    const c = await block(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Stop “Collect the receipts”' })).toBeVisible()
+    await expect(await c.findByText('Waiting for 1 sub-agent.', { selector: 'strong' })).toBeVisible()
+    await expect(c.getByText('Legan goes on when it is done.')).toBeVisible()
+    await expect(c.getByText('The tokens of this request are not counted.')).toBeVisible()
+    await expect(c.getByRole('status')).toHaveTextContent('Waiting for 1 sub-agent.')
+  },
+}
+
 export const ResultsReady: Story = {
   ...open([main('failed'), HOTELS, sub('sub-visa', 'Read the visa rules', 'done', 'ended')], { goesOn: 'with_your_message', ready: 2 }),
   name: 'Results wait for the next message',

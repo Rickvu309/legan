@@ -3,9 +3,9 @@ import type { AgentSession, SubagentsChat } from '../../../../shared/index.ts'
 import { toast } from '../../design-system/index.ts'
 import { api } from '../../lib/remote/index.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
-import { useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
-import { subagentsOf } from './subagents.ts'
+import { nextLost, subagentsOf } from './subagents.ts'
 import { startedByChat } from './writer.ts'
 
 const reads = new Map<string, SubagentsChat>()
@@ -36,12 +36,21 @@ export function useReadSubagents(session: Pick<AgentSession, 'id' | 'runs' | 'ac
   useEffect(() => {
     if (!key) return
     let isCurrent = true
-    subagentCalls.read(id).then(read => {
-      if (!isCurrent) return
-      reads.set(id, read)
-      tell()
-    }, () => {})
-    return () => { isCurrent = false }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = () => {
+      const lost = nextLost(subagentsOf(getState().agentSessions, id), Date.now())
+      if (lost !== null) timer = setTimeout(read, lost + 1000)
+      subagentCalls.read(id).then(answer => {
+        if (!isCurrent) return
+        reads.set(id, answer)
+        tell()
+      }, () => {})
+    }
+    read()
+    return () => {
+      isCurrent = false
+      clearTimeout(timer)
+    }
   }, [id, key])
 }
 

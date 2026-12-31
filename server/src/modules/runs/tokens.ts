@@ -103,7 +103,7 @@ export async function usedBy(q: Queryable, accountId: AccountId, runIds: readonl
      from runs_runs r left join lateral (
        select sum((o.counts->>'fresh')::float8) as fresh, sum((o.counts->>'cached')::float8) as cached, sum((o.counts->>'written')::float8) as written, sum((o.counts->>'output')::float8) as output
        from jsonb_each(case when jsonb_typeof(r.tokens->'own') = 'object' then r.tokens->'own' end) as o(model, counts)) t on true
-     where r.account_id = $1 and r.id = any($2) and r.ended_at is not null and r.claimed_by is not null and (r.agent_session_id is not null or r.tokens is not null)`,
+     where r.account_id = $1 and r.id = any($2) and r.ended_at is not null and r.claimed_at is not null and (r.agent_session_id is not null or r.tokens is not null)`,
     [accountId, runIds],
   )
   return sum ?? { all: 0, cached: 0, notCounted: 0 }

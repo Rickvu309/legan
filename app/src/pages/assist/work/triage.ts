@@ -40,7 +40,8 @@ export function patchItem(id: string, changes: Changes | ((item: Item) => Change
 export const markDone = (id: string, done = true): void => patchItem(id, done ? { doneAt: now(), snooze: null } : { doneAt: null })
 
 const stillWorking = (id: string): string => {
-  const n = subagentsOf(getState().agentSessions, id).filter(goesOn).length
+  const state = getState()
+  const n = subagentsOf(state.agentSessions, id).filter(one => goesOn(one, state)).length
   return n ? `. ${countOf(n)} still ${n === 1 ? 'works' : 'work'}.` : ''
 }
 
@@ -70,7 +71,7 @@ export function archive(id: string): void {
   const state = getState()
   const doneAt = itemOf(state, id)?.doneAt ?? null
   const subagents = subagentsOf(state.agentSessions, id).filter(one => one.parent === id && !one.archivedAt)
-  const going = subagents.filter(goesOn).length
+  const going = subagents.filter(one => goesOn(one, state)).length
   const at = now()
   for (const one of [id, ...subagents.map(({ id: sub }) => sub)]) patchItem(one, { archivedAt: at })
   toast(subagents.length ? `Archived with ${countOf(subagents.length)}.${going ? ` ${going} still ${going === 1 ? 'works' : 'work'}.` : ''}` : 'Archived', {
