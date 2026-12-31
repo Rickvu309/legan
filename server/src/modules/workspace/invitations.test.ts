@@ -24,7 +24,6 @@ async function setup(t: TestContext, { limitToOne = false } = {}) {
   const service = people.mock.calls[0]!.result!
   const ws = records.mock.calls[0]!.result!
   const { db, clock } = platform
-  if (limitToOne) await db.query('alter table identity_members add constraint identity_members_one_per_workspace unique (account_id)')
   assert.throws(() => connectInvitations(service, ws, clock, new Map()), /already connected/)
   const owner = await testSignIn(app, platform, 'owner@example.test')
   const address = 'alex@example.test'
@@ -40,6 +39,7 @@ async function setup(t: TestContext, { limitToOne = false } = {}) {
   const create = (who: TestSignIn, name: string) => call(who, '/auth/workspace', { name })
   assert.equal((await create(owner, 'Studio')).status, 201)
   const members = membersFor(db, id)
+  if (limitToOne) await members.limitToOne()
   platform.config.invitesOpenFor = new Set([id])
   const inbox = '/auth/invitations'
   const list = async () => (await (await call(colleague, inbox)).json() as { invitations: { id: string; inviter: string | null }[] }).invitations

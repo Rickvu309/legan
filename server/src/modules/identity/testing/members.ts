@@ -19,6 +19,7 @@ export function membersFor(db: Queryable, workspace: AccountId): TestMembers {
     onDelete: () => db.query('create trigger check_departure after delete on identity_members for each row execute function after_member_delete()'),
     clearInvitations: () => db.query('delete from identity_invitations where account_id = $1', [workspace]),
     hasInvitation: async tx => (await tx.query('select 1 from identity_invitations where account_id = $1', [workspace])).rowCount > 0,
+    limitToOne: () => db.query('alter table identity_members add constraint identity_members_one_per_workspace unique (account_id)'),
     allowSeveral: () => db.query('alter table identity_members drop constraint if exists identity_members_one_per_workspace'),
     join: (person, role, q = db) => q.query('insert into identity_members (account_id, person_id, role) values ($1,$2,$3)', [workspace, person, role]),
     leave: person => db.query('delete from identity_members where account_id = $1 and person_id = $2', [workspace, person]),
