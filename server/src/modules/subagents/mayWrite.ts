@@ -1,4 +1,4 @@
-import type { AccountId, RunId, Tx } from '../../platform/index.ts'
+import type { AccountId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { namedOnly } from './namedOnly.ts'
@@ -25,11 +25,11 @@ export async function whyNot(tx: Tx, { records, runs, store }: Deps, { accountId
 
 export type First = { run: RunId; chats: ReadonlySet<string>; isWhole: boolean }
 
-export async function firstRequest(tx: Tx, chats: Pick<RunsHandle['chats'], 'asker'>, accountId: AccountId, run: RunId): Promise<First> {
+export async function firstRequest(q: Queryable, chats: Pick<RunsHandle['chats'], 'asker'>, accountId: AccountId, run: RunId): Promise<First> {
   const seen = new Set<string>()
   let request = run
   for (let i = 0; i < LONGEST; i++) {
-    const { run: first, last, isWhole } = await originOf(tx, chats, accountId, request)
+    const { run: first, last, isWhole } = await originOf(q, chats, accountId, request)
     request = first
     if (!last) break
     seen.add(last.sessionId)

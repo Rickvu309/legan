@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
+import { setTimeout as wait } from 'node:timers/promises'
 import { firstPart } from './cut.mjs'
 import { builtHere, isBuildBranch } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
@@ -14,6 +15,18 @@ const GIVE_UP_MS = 5000
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
 const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository'
+const FACTS = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isDraft mergeable reviewDecision statusCheckRollup{state contexts(first:100){checkRunCountsByState{state count}statusContextCountsByState{state count}nodes{__typename ... on CheckRun{name conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}'
+const NAME_MAX = 200
+const URL_MAX = 500
+const MOST_FAILING = 10
+const MERGE_AGAIN_MS = 3000
+const CHECK_FAILED = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'CANCELLED', 'ACTION_REQUIRED'])
+const CHECK_WAITING = new Set(['PENDING', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'STALE'])
+const STATUS_FAILED = new Set(['FAILURE', 'ERROR'])
+const STATUS_WAITING = new Set(['PENDING', 'EXPECTED'])
+const MERGE = { MERGEABLE: 'clean', CONFLICTING: 'conflicts', UNKNOWN: 'unknown' }
+const REVIEW = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes_requested', REVIEW_REQUIRED: 'required' }
+const ROLLUP = { SUCCESS: 'passed', FAILURE: 'failed', ERROR: 'failed', PENDING: 'waiting', EXPECTED: 'waiting' }
 const INHERITED = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST'])
 const QUIETLY = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
 
@@ -117,6 +130,92 @@ function pullRequestOf(raw, name) {
   return { url, number, title: String(raw.title), branch: String(raw.headRefName), head: raw.headRefOid, state, seenAt: new Date().toISOString() }
 }
 
+const erred = (errors, field) => Array.isArray(errors) && errors.some(error => Array.isArray(error?.path) && error.path.includes(field))
+const earlier = (a, b) => a < b ? -1 : a > b ? 1 : 0
+
+function countOf(rows, failed, waiting) {
+  const totals = { passed: 0, failed: 0, waiting: 0 }
+  if (!Array.isArray(rows)) return totals
+  for (const row of rows) {
+    const n = Number(row?.count)
+    if (!Number.isSafeInteger(n) || n < 0) continue
+    const state = String(row?.state)
+    if (state === 'SUCCESS') totals.passed += n
+    else if (failed.has(state)) totals.failed += n
+    else if (waiting.has(state)) totals.waiting += n
+  }
+  return totals
+}
+
+function checkName(text, secrets) {
+  return firstPart(redact(String(text ?? ''), secrets).replace(/[\p{Cc}\p{Cf}]+/gu, '').trim(), NAME_MAX)
+}
+
+function checkUrl(text, secrets) {
+  const raw = String(text ?? '')
+  if (!raw.startsWith('https://') || raw.length > URL_MAX || /[\s\p{Cc}\p{Cf}]/u.test(raw)) return undefined
+  return redact(raw, secrets) === raw ? raw : undefined
+}
+
+function failingOf(nodes, secrets) {
+  if (!Array.isArray(nodes)) return []
+  const names = []
+  for (const node of nodes) {
+    if (!node || typeof node !== 'object') continue
+    const kind = node['__typename']
+    const run = kind === 'CheckRun'
+    const status = kind === 'StatusContext'
+    if (!(run ? CHECK_FAILED.has(String(node.conclusion)) : status && STATUS_FAILED.has(String(node.state)))) continue
+    const name = checkName(run ? node.name : node.context, secrets)
+    if (!name) continue
+    const url = checkUrl(run ? node.detailsUrl : node.targetUrl, secrets)
+    names.push(url ? { name, url } : { name })
+  }
+  names.sort((a, b) => earlier(a.name, b.name) || earlier(a.url ?? '', b.url ?? ''))
+  return names.slice(0, MOST_FAILING)
+}
+
+function checksOf(pull, errors, secrets) {
+  const blocked = erred(errors, 'statusCheckRollup')
+  if (!pull || typeof pull !== 'object' || !Object.hasOwn(pull, 'statusCheckRollup')) return blocked ? { state: 'unreadable' } : null
+  const rollup = pull.statusCheckRollup
+  if (rollup == null) return { state: blocked ? 'unreadable' : 'none' }
+  if (typeof rollup !== 'object') return { state: 'unreadable' }
+  const state = ROLLUP[String(rollup.state)]
+  if (!state) return { state: 'unreadable' }
+  const contexts = rollup.contexts && typeof rollup.contexts === 'object' ? rollup.contexts : {}
+  const runs = countOf(contexts.checkRunCountsByState, CHECK_FAILED, CHECK_WAITING)
+  const statuses = countOf(contexts.statusContextCountsByState, STATUS_FAILED, STATUS_WAITING)
+  return {
+    state,
+    passed: runs.passed + statuses.passed,
+    failed: runs.failed + statuses.failed,
+    waiting: runs.waiting + statuses.waiting,
+    failing: state === 'failed' ? failingOf(contexts.nodes, secrets) : [],
+  }
+}
+
+function factsOf(body, secrets) {
+  let parsed
+  try { parsed = JSON.parse(body) } catch { return null }
+  const pull = parsed?.data?.repository?.pullRequest
+  if (!pull || typeof pull !== 'object') return null
+  const errors = parsed.errors
+  const extra = {}
+  if (!erred(errors, 'isDraft') && pull.isDraft === true) extra.draft = true
+  if (!erred(errors, 'mergeable') && Object.hasOwn(pull, 'mergeable')) {
+    const merge = MERGE[String(pull.mergeable)]
+    if (merge) extra.merge = merge
+  }
+  if (!erred(errors, 'reviewDecision') && Object.hasOwn(pull, 'reviewDecision')) {
+    const review = pull.reviewDecision == null ? 'none' : REVIEW[String(pull.reviewDecision)]
+    if (review) extra.review = review
+  }
+  const checks = checksOf(pull, errors, secrets)
+  if (checks) extra.checks = checks
+  return extra
+}
+
 function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
   const git = commands.git ?? 'git'
   const gh = commands.gh ?? 'gh'
@@ -218,6 +317,24 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   if (!repo?.path || repo.key.toLowerCase() !== work.repository.toLowerCase()) throw new Failed('repo_missing', `${name} isn't added on this computer.`)
   const github = connect({ repo, name, commands, signal, timeoutMs, log, secrets })
 
+  async function withFacts(pullRequest) {
+    if (pullRequest.state !== 'open') return pullRequest
+    const [owner, repoName] = name.split('/')
+    const read = async () => {
+      const result = await askingGh(commands, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${FACTS}`, '-f', `owner=${owner}`, '-f', `name=${repoName}`, '-F', `number=${pullRequest.number}`], { signal, timeoutMs, log, secrets })
+      return factsOf(result.stdout, secrets)
+    }
+    try {
+      const first = await read()
+      if (first?.merge !== 'unknown') return { ...pullRequest, ...first }
+      await wait(MERGE_AGAIN_MS, null, { signal }).catch(() => {})
+      return { ...pullRequest, ...(await read() ?? first) }
+    } catch (error) {
+      if (error instanceof Stopped) throw error
+      return pullRequest
+    }
+  }
+
   if (work.pullRequest) {
     onStep('Reading the pull request')
     const pullRequest = await github.pullRequest(work.pullRequest)
@@ -225,7 +342,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
       if (error instanceof Stopped) throw error
       return false
     })
-    return done({ ...pullRequest, ...(lost && { lost }) })
+    return done(await withFacts({ ...pullRequest, ...(lost && { lost }) }))
   }
 
   if (!COMMIT.test(work.head) || !isBuildBranch(work.branch)) throw new Failed('commit_missing', 'The accepted attempt has no commit to deliver. Build the work order again.')
@@ -248,7 +365,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   }
 
   const plan = await look()
-  if (plan.step === 'link') return done(plan.pullRequest)
+  if (plan.step === 'link') return done(await withFacts(plan.pullRequest))
   if (plan.step === 'push') {
     onStep(`Pushing ${work.branch}`)
     await github.push(work.head, work.branch)
@@ -257,7 +374,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
   const refused = await github.open({ ...work, base }).then(() => null, error => error)
   if (refused instanceof Stopped) throw refused
   const after = await look().catch(error => { throw refused ?? error })
-  if (after.step === 'link') return done(after.pullRequest)
+  if (after.step === 'link') return done(await withFacts(after.pullRequest))
   throw refused ?? new Failed('pull_request_refused', "GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it.")
 }
 

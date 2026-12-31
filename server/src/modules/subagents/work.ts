@@ -5,6 +5,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi } from './ai.ts'
 import type { Asking } from './ask.ts'
+import { once } from './calls.ts'
 import { CANT_START_MS, LOST_MS } from './decide.ts'
 import type { HeldBy, Progress, WaitingMessage } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
@@ -175,7 +176,10 @@ export function createWorking({ platform: { db, clock }, store, records, machine
   return {
     async send(held, asked, message) {
       fits(message)
-      return db.tx(tx => given(tx, held, asked, message)).catch(saidWhy(asked))
+      return db.tx(async tx => {
+        await store.hold(tx, held.workspace, held.session)
+        return once(tx, held, () => given(tx, held, asked, message))
+      }).catch(saidWhy(asked))
     },
 
     async check(held, asked, message) {
@@ -194,15 +198,18 @@ export function createWorking({ platform: { db, clock }, store, records, machine
       })
     },
 
-    async takeBack({ workspace: accountId, person, session: main, runId }, asked) {
+    async takeBack(held, asked) {
+      const { workspace: accountId, person, session: main, runId } = held
       return db.tx(async tx => {
         await store.hold(tx, accountId, main)
         const own = await chats.asker(tx, accountId, runId)
         if (!own?.works || own.person !== person || own.sessionId !== main) throw closed()
-        const rows = (await store.works(tx, accountId, main)).filter(row => row.asked === asked)
-        const taken = await line.stop(tx, accountId, rows.map(({ run }) => run), 'taken_back')
-        if (!taken.length) throw no(noneWaitsText(search.nameOf(asked)))
-        return takenBackText(search.nameOf(asked), taken.length)
+        return once(tx, held, async () => {
+          const rows = (await store.works(tx, accountId, main)).filter(row => row.asked === asked)
+          const taken = await line.stop(tx, accountId, rows.map(({ run }) => run), 'taken_back')
+          if (!taken.length) throw no(noneWaitsText(search.nameOf(asked)))
+          return takenBackText(search.nameOf(asked), taken.length)
+        })
       })
     },
 

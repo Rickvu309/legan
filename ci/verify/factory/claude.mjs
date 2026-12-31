@@ -101,7 +101,7 @@ else {
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
   const prompt = Buffer.concat(chunks).toString('utf8')
-  const turn = botStep(prompt, process.env.LEGAN_TOOLS_URL)
+  const turn = botStep(prompt, valueOf('--allowedTools'))
   const talks = !turn && talkStep(prompt)
   const found = !turn && !talks && workStep(prompt, valueOf('--resume'), readCalls(calls))
   const team = !turn && !talks && !found && teamStep(prompt)

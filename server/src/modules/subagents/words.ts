@@ -5,7 +5,7 @@ import { ASK_FOR_PART, SHORTENED } from './askText.ts'
 import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
 import { endLine, isKnownEnd } from './whyEnded.ts'
-import { workSays } from './workText.ts'
+import { isRefused, refusedBecause, workSays } from './workText.ts'
 
 export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
@@ -17,12 +17,13 @@ const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
 
 const WITH_FILES: ReadonlySet<What> = new Set(['done', 'failed', 'stopped'])
 type Made = { what: What; run: Pick<Progress, 'files' | 'reason'> }
-const hasWords = ({ what, run }: Made): boolean => WITH_WORDS.has(what) && !(what === 'failed' && isKnownEnd(run))
+const hasWords = ({ what, run }: Made): boolean => WITH_WORDS.has(what) && !(what === 'failed' && (isKnownEnd(run) || isRefused(run.reason)))
 const filesOf = ({ what, run }: Made): Progress['files'] => (WITH_FILES.has(what) ? run.files : [])
 export const bringsAny = (made: Made): boolean => hasWords(made) || filesOf(made).length > 0
 
 const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: boolean): string => {
   if (what === 'done') return isReview ? 'has sent its review.' : 'has answered your question.'
+  if (what === 'failed' && isRefused(run.reason)) return `didn’t get your question, because ${refusedBecause(run.reason)}. Don’t send it again.`
   if (what === 'failed') return isKnownEnd(run) ? `couldn’t answer. It ${endLine(run)}` : 'couldn’t answer.'
   if (what === 'stopped') return isByPerson ? 'was stopped by the person before it answered. Don’t write to it again now. A new message of the person opens the way again.' : 'was stopped before it answered.'
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'

@@ -1,10 +1,12 @@
 import type { Hono } from 'hono'
-import type { SubagentsChat } from '../../../../shared/index.ts'
+import type { MessagesUsed, SubagentsChat } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Env, type Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
 import type { createStop } from './stop.ts'
+import { MESSAGES_PER_REQUEST } from './limits.ts'
+import { firstRequest } from './mayWrite.ts'
 import { requestIn } from './request.ts'
 import type { Store } from './store.ts'
 import type { Waits } from './wake.ts'
@@ -36,6 +38,13 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
   }
 
+  async function messagesUsed(workspace: AccountId, session: string): Promise<MessagesUsed | null> {
+    const last = (await runs.chats.newest(db, workspace, [session])).get(session)
+    if (!last) return null
+    const { run: request } = await firstRequest(db, runs.chats, workspace, last.runId)
+    return await store.ofRequest(db, workspace, request, true) >= MESSAGES_PER_REQUEST ? { run: last.runId, messages: MESSAGES_PER_REQUEST } : null
+  }
+
   const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).starts.filter(start => start.startedBy === person)
 
   async function isOpen({ workspace, person }: Reader, session: string): Promise<boolean> {
@@ -53,7 +62,9 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     }
     const seen = await waits(workspace, person, session)
     const open = await wishes.shown(reader, session)
-    const wanted = open.length ? { wishes: open } : null
+    const used = seen?.goesOn && seen.goesOn !== 'with_your_message' ? null : await messagesUsed(workspace, session)
+    const alone = used && { messagesUsed: used }
+    const wanted = open.length ? { wishes: open, ...alone } : alone
     if (!seen || (seen.asked && !seen.subagents.length)) return wanted
     const { ready, goesOn, until } = seen
     const subagents = seen.subagents.map(({ session: id, state, stoppedBy }) => ({ session: id, state, ...(stoppedBy && { stoppedBy }) }))

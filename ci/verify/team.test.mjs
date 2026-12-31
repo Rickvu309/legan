@@ -14,6 +14,7 @@ import { createGrokParser } from '../../runner/grok-json.mjs'
 import { grokNamed } from '../../runner/grok-mark.mjs'
 import { createStreamParser } from '../../runner/stream-json.mjs'
 import { claudeTools } from '../../runner/tools.mjs'
+import { toolsFrom } from '../../runner/test/door-to.mjs'
 import { readCalls } from './core/call-log.mjs'
 import { makeComputer } from './factory/bench.mjs'
 import { grokCalls } from './factory/grok.mjs'
@@ -44,7 +45,7 @@ async function toolsServer(t) {
     const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     asked.push({ method, params, key: req.headers.authorization })
     if (id === undefined) return res.writeHead(202).end()
-    const result = method === 'tools/list' ? { tools: [{ name: 'start_subagent' }] } : method === 'tools/call' ? { content: [{ type: 'text', text: 'Started 3 of 3.\n\nA1' }] } : {}
+    const result = method === 'tools/list' ? { tools: [{ name: 'start_subagent' }] } : method === 'tools/call' ? { content: [{ type: 'text', text: 'Started 3 of 3.\n\nA1' }] } : { protocolVersion: '2025-11-25' }
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result }))
   })
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
@@ -70,7 +71,7 @@ Your sub-agents are done.`
 
 test('the chat of the stand-in starts three sub-agents with one call, through the address and the key it was given', async t => {
   const [at, tools] = [computer(t), await toolsServer(t)]
-  const given = claudeTools({ allow: ['mcp__legan__start_subagent'], url: tools.url, key: 'made-up-key' })
+  const given = await toolsFrom(t, claudeTools, { ...tools, allow: ['mcp__legan__start_subagent'] })
   const lines = await run(at, at.env.LEGAN_CLAUDE, claudeArgs({ tools: given }), 'Please. [stand-in:team:lost] Count', given.env)
   const calls = tools.asked.filter(({ method }) => method === 'tools/call')
   assert.equal(calls.length, 1)
@@ -91,7 +92,7 @@ test('a woken chat says what Legan brought and nothing of its own', async t => {
   assert.deepEqual(heard(WOKEN), ['A1 “Count the milk” is done. Its answer: Two\nlines', 'A2 “Count the beans” has lost contact with its computer. It has not failed.'])
   const at = computer(t)
   const tools = await toolsServer(t)
-  const given = claudeTools({ allow: ['mcp__legan__start_subagent'], url: tools.url, key: 'made-up-key' })
+  const given = await toolsFrom(t, claudeTools, { ...tools, allow: ['mcp__legan__start_subagent'] })
   const end = (await run(at, at.env.LEGAN_CLAUDE, claudeArgs({ tools: given, sessionId: 'made-up' }), WOKEN, given.env)).flatMap(createStreamParser({ cwd: at.home })).at(-1)
   assert.match(end.text, /^Together: A1 .*Two\nlines A2 .*lost contact/)
   assert.ok(Object.values(FOUND).every(words => !end.text.includes(words)))
