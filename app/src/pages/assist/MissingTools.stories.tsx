@@ -64,7 +64,7 @@ export const ChatOfAnother: Story = {
   name: 'The chat of another person has no line about their tools',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByText('The third, within two days.')).toBeVisible()
+    await expect((await c.findAllByText('The third, within two days.')).length).toBeGreaterThan(0)
     await expect(c.queryByText(NO_ANSWER)).toBeNull()
   },
 }

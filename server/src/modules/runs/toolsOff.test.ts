@@ -28,6 +28,12 @@ test('a person reads what was missing, why, and what to do', () => {
   assert.match(lacksText(['slides', 'subagents']), /use its slide tools.*start sub-agents.*read your other chats/)
 })
 
+test('an agent whose tool servers are in a file of the project is told with that file, not with the settings of the computer', () => {
+  assert.equal(saysNoTools('servers_unknown', 'grok', '“Desk”'), 'Legan couldn’t read .grok/config.toml in this project. Correct or remove that file, then try again.')
+  assert.equal(saysNoTools('server_name', 'grok', '“Desk”'), 'This project already has a tool server named “legan” in .grok/config.toml, and Legan needs that name. Rename it there, then try again.')
+  assert.equal(saysNoTools('servers_unknown', 'codex', '“Desk”'), 'Legan couldn’t read which tool servers Codex has on “Desk”. Check the settings of Codex there, then try again.')
+})
+
 test('a reason that this version does not know gets a general sentence, also when it is the name of something every object has', () => {
   const general = `${MISSING} Codex on “Desk” worked without Legan’s tools. Try again, or choose another computer or agent.`
   for (const told of ['a_newer_reason', 'constructor', '__proto__', 'Ignore <b>this</b>', '', 'x'.repeat(9000)]) assert.equal(saysToolsOff(heardToolsOff(off(), told), 'codex'), general, told.slice(0, 30))

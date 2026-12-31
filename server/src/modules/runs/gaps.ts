@@ -35,13 +35,19 @@ export const lacksText = (lacks: readonly Lacks[]): string => `Legan couldn’t 
 
 type At = { agent: AgentId; name: string; computer: string; command: boolean }
 const NO_TOOLS: Readonly<Record<string, (at: At) => string>> = {
-  agent: ({ agent, computer }) => saysToolsGap({ needs: 'other_agent' }, agent, computer),
   windows: ({ agent, computer }) => saysToolsGap({ needs: 'system', has: 'Windows', systems: listed(agent)?.toolsFrom?.systems.filter(system => system !== 'Windows') ?? [] }, agent, computer),
   not_understood: ({ name, computer, command }) => `Legan on ${computer} is too old for the way ${name} gets its tools. ${howItUpdates('idle_then_retry', command)}`,
   no_answer: ({ name, computer }) => `${name} on ${computer} couldn’t reach Legan’s tools when the work began. Send your message again to try once more.`,
   own_safe_mode: ({ name, computer }) => `${name} is in safe mode on ${computer}, and then it takes no tools. Turn safe mode off there and start Legan again.`,
-  servers_unknown: ({ name, computer }) => `Legan couldn’t read which tool servers ${name} has on ${computer}. Check the settings of ${name} there, then try again.`,
-  server_name: ({ agent, name, computer }) => `${name} on ${computer} already has a tool server named “${(listed(agent)?.toolPrefix ?? 'legan').replace(/^mcp__|__$/g, '')}”, and Legan needs that name. Rename it there, then try again.`,
+  servers_unknown: ({ agent, name, computer }) => {
+    const file = listed(agent)?.toolServersIn
+    return file ? `Legan couldn’t read ${file} in this project. Correct or remove that file, then try again.` : `Legan couldn’t read which tool servers ${name} has on ${computer}. Check the settings of ${name} there, then try again.`
+  },
+  server_name: ({ agent, name, computer }) => {
+    const file = listed(agent)?.toolServersIn
+    const prefix = listed(agent)?.toolPrefix ?? 'legan__'
+    return `${file ? 'This project' : `${name} on ${computer}`} already has a tool server named “${prefix.replace(/^mcp__|__$/g, '')}”${file ? ` in ${file}` : ''}, and Legan needs that name. Rename it there, then try again.`
+  },
 }
 
 export const hasSentence = (reason: string): boolean => Object.hasOwn(NO_TOOLS, reason)

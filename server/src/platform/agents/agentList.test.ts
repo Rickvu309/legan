@@ -64,6 +64,10 @@ test('each agent has its own start for the names of Legan’s tools, and only Gr
   assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], ['mcp__legan_work__', null], ['legan__', 5]])
 })
 
+test('only Grok Build has its own tool servers in a file of the project', () => {
+  assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].toolServersIn), [null, null, '.grok/config.toml'])
+})
+
 test('Codex and Grok Build find the tools they are given through a search of their own', () => {
   assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].searchesTools), [false, true, true])
   assert.equal(listed('third')?.searchesTools ?? false, false)
