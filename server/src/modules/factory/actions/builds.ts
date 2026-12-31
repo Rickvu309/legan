@@ -44,7 +44,6 @@ export function createBuildActions(factory: Factory, connections: Connections): 
   const joined = createJoined()
 
   const together = async <T>(by: Builder, key: string, ask: () => Promise<{ answer: T; isNew: boolean }>): Promise<{ answer: T; isNew: boolean }> => {
-    if (by.still || by.mayBuild) return ask()
     let isFirst = false
     const { answer, isNew } = await joined(by.workspace, keyOf(by, key), () => {
       isFirst = true
