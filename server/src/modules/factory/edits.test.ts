@@ -23,7 +23,7 @@ const MISSING = { status: 404, code: 'not_found' }
 
 type Kind = 'requirement' | 'blueprint' | 'workOrder'
 type Fields = Record<string, unknown>
-type Row = { name: string; kind: Kind; from: string; do?: 'archive' | 'restore'; fields?: Fields; marked?: boolean; textBy?: 'agent' | 'edited'; stage?: string }
+type Row = { name: string; kind: Kind; from: string; do?: 'archive' | 'restore'; fields?: Fields; refused?: string; marked?: boolean; textBy?: 'agent' | 'edited'; stage?: string }
 type Stored = Record<string, unknown> & { id: string; key: string }
 
 const KINDS: readonly Kind[] = ['requirement', 'blueprint', 'workOrder']
@@ -90,6 +90,7 @@ async function started(s: Editing, { kind, from }: Row, { first, pinned }: Await
   const { id } = await s.order(pinned)
   await s.plan.moveWorkOrder(s.page, id, 'ready', { requestId: s.next() })
   if (from === 'in line') await s.setOrder(id, { line: { press: 'prs_1', at: s.platform.clock.now().toISOString(), why: { kind: 'merge', orders: ['wor_1'] } } })
+  if (from.startsWith('at ')) await s.setOrder(id, { attempts: 1, stage: from.slice(3) as WorkOrder['stage'] })
   if (from === 'built') await s.setOrder(id, { attempts: 1, stage: 'failed' })
   if (from === 'lost criteria') await s.typed(kind, id, { criteria: [] })
   if (from === 'archived') await s.typed(kind, id, { archivedAt: s.platform.clock.now().toISOString() })
@@ -105,6 +106,12 @@ for (const kind of KINDS) {
     for (const row of rows) {
       const fields = JSON.parse(JSON.stringify(row.fields ?? {}).replaceAll('@first', links.first).replaceAll('@second', links.second)) as Fields
       const [page, code, agent] = [await started(s, row, links), await started(s, row, links), await started(s, row, links)]
+      if (row.refused) {
+        const kept = await s.kept(kind, agent)
+        for (const actor of [s.page, s.agent]) await assert.rejects(row.do ? s.setArchived(actor, row.do, kind, agent) : s.change(actor, kind, agent, fields), { status: 409, code: row.refused }, `${row.name}, ${row.from}`)
+        assert.deepEqual(await s.kept(kind, agent), kept, row.name)
+        continue
+      }
       const before = (await s.kept(kind, agent)).rev
       s.platform.clock.advance(60_000)
       const at = s.platform.clock.now().toISOString()

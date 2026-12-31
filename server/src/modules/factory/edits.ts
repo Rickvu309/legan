@@ -6,6 +6,7 @@ import type { Actor } from './actor.ts'
 import { blueprintInput, linked } from './blueprints.ts'
 import { requestId } from './content.ts'
 import type { Factory } from './context.ts'
+import { mayArchiveOrder, mayChangeTarget } from './orderLocks.ts'
 import { requirementInput } from './requirements.ts'
 import { ORIGIN, type Draft } from './store.ts'
 import { workOrderInput } from './workOrders.ts'
@@ -112,11 +113,14 @@ export async function changeBlueprintIn(factory: Parts, tx: Tx, actor: Actor, id
 
 export async function changeWorkOrderIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, criteria, ...fields }: Edit<typeof workOrderEdit>): Promise<WorkOrder> {
   const draft = await open(factory, tx, actor, 'workOrders', id, version)
+  const { key, stage, target } = draft.data
+  if (fields.target !== undefined && !mayChangeTarget(stage) && !isDeepStrictEqual(fields.target, target ?? null)) throw new HttpError(409, 'target_fixed', `The computer and account of ${key} can’t change at this stage.`)
   return save(factory, tx, actor, 'workOrders', draft, { ...fields, ...criteriaOf(factory, draft.data.criteria, criteria) } as Partial<WorkOrder>)
 }
 
 export async function archiveIn(factory: Parts, tx: Tx, actor: Actor, kind: ArchivedKind, id: string, version: number, isArchived: boolean): Promise<Requirement | Blueprint | WorkOrder> {
   const draft = await read<Collection>(factory, tx, actor, COLLECTION[kind], id, version)
   if (!!draft.data.archivedAt === isArchived) return draft.data as Kept[Collection]
+  if (isArchived && 'stage' in draft.data && !mayArchiveOrder(draft.data.stage)) throw new HttpError(409, 'work_order_busy', `${draft.data.key} is being built or delivered. Archive it when that has ended.`)
   return save<Collection>(factory, tx, actor, COLLECTION[kind], draft, { archivedAt: isArchived ? factory.platform.clock.now().toISOString() : null })
 }

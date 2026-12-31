@@ -4,7 +4,7 @@ import { Avatar, Icon, type Menu, PRIORITIES, PriorityIcon } from '../../../desi
 import { byText } from '../kit/byText.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
 import { recordMenu } from '../kit/recordMenu.ts'
-import { stageIs } from '../kit/stages.ts'
+import { mayArchiveOrder } from '../orderLocks.ts'
 import { addPhase, phaseState, spanText } from '../phases/phases.ts'
 import { stageChanges, changeStage } from './changes.ts'
 import { leaveLine } from '../press/leaveLine.ts'
@@ -77,5 +77,5 @@ export const lineItems = ({ id, key, order }: Pick<OrderRow, 'id' | 'key' | 'ord
 ] : []
 
 export const orderMenu = (order: WorkOrder, own: MenuItem[], open = false): MenuItem[] => recordMenu({
-  kind: 'workOrder', record: order, own, open, archive: stageIs(order.stage, 'keepsPlace') || order.archivedAt ? null : () => archiveRecord('workOrder', order),
+  kind: 'workOrder', record: order, own, open, archive: !mayArchiveOrder(order.stage) || order.archivedAt ? null : () => archiveRecord('workOrder', order),
 })
