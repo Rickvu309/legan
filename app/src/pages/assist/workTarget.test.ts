@@ -69,10 +69,12 @@ test('the rule is asked again when a hub goes off, its accounts change, or a com
   assert.notEqual(asks([]), before)
 })
 
-test('one sign-in and one hub are several only for Claude Code, and only when a computer has joined the hub', () => {
+test('one sign-in and one hub are several only for the agent that the hub has an account for, and only when a computer has joined the hub', () => {
   const codex = { ...account, id: 'agac_2', agent: 'codex', source: 'codex/mark/one' } as AgentAccount
   const several = (agent: 'claude' | 'codex', ...hubs: Hub[]) => severalOf({ agentAccounts: [account, codex], hubs }, agent)
   assert.deepEqual([several('claude'), several('claude', hub), several('codex', hub)], [false, true, false])
+  const openai = { ...hub, accounts: [{ ...hub.accounts[0]!, form: 'responses' as const }] }
+  assert.deepEqual([several('claude', openai), several('codex', openai)], [false, true])
   for (const callers of [[], [{ ...joined, state: 'offered' as const }]]) assert.equal(several('claude', { ...hub, callers }), false)
 })
 
@@ -123,6 +125,8 @@ test('work that goes through a hub names no model unless one was chosen, whateve
   }
   assert.deepEqual(model({ source: 'claude/hub/desk', model: null }), [null, 'Claude Code default'])
   assert.deepEqual(model({ source: 'claude/hub/guest_1', model: null }), [null, 'Claude Code default'])
+  const codex = workTarget(settings({ agent: 'codex', enabled: { claude: true, codex: true }, models: { codex: 'gpt-5.5' } }), [claudeOnly], toAnswer({ agent: 'codex', machine: 'mach_1', source: 'codex/hub/desk', model: null }))
+  assert.equal(modelOf(codex.target, 'codex').label, 'Codex default')
   assert.deepEqual(model({ source: 'claude/hub/desk', model: 'haiku' }), ['haiku', 'Claude Haiku'])
   assert.deepEqual(model({ source: 'claude/mark/one', model: null }), ['sonnet', 'Claude Sonnet'])
 })
