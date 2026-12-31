@@ -38,7 +38,7 @@ function listed(hits: readonly Found[], words: string, last: string | null) {
 const lineOf = ({ kind, id, title, status, project, rev, changedAt, outside }: Omit<Found, 'change'>): string =>
   [kind, id, status, project && `project ${project}`, `changed ${changedAt}`, rev !== null && `revision ${rev}`, outside && 'outside', fenced(oneLine(title, LONGEST_TITLE), outside, ' ')].filter(Boolean).join(' | ')
 
-const filter = () => z.string().trim().min(1).max(200)
+const filter = () => z.string().trim().max(200)
 
 function finder(db: Db, kinds: readonly Required<RecordKind>[]) {
   const [first, ...others] = kinds.map(({ kind }) => kind)
@@ -81,7 +81,7 @@ export function findTools({ platform: { db }, kinds }: Pick<ToolParts, 'platform
     name: 'read', title: 'Read', app: 'office', level: 'read', writes: false, input,
     words: `Read up to ${MOST_IDS} records by id: ${kinds.map(({ kind }) => kind).join(', ')}. Each comes with its revision, which a later change asks for. ${OUTSIDE}`,
     async use({ ids, from }, call) {
-      const every = [...new Set(ids)]
+      const every = ids
       if (from !== undefined && every.length > 1) throw new ToolRefused('Give from with one id only.')
       const offered = offeredOf(kinds, call.actor)
       const served = new Map<string, ReadAnswer['served']>()

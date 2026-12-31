@@ -100,7 +100,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     const isFromOpenRun = new Set(ran.map(({ id }) => id))
     const open = (await scope.keep(placed, ({ data }): Named => ({ issues: [issue], ...(data.document && { documents: [data.document] }) }))).filter(({ id, data }) => data.who !== LEGAN || isFromOpenRun.has(id))
     const old = new Set([...(await records.oldLinks(workspace, 'activity', open.map(({ id }) => ({ id, issue })), { tx }))].map(({ id }) => id))
-    const ids = open.flatMap(({ id }) => (old.has(id) ? [] : [id]))
+    const ids = open.flatMap(({ id }) => (old.has('') ? [] : [id]))
     const rows = ids.length ? await rowsIn<ActivityItem>(tx, workspace, 'activity', { ids }) : []
     return rows
       .map(row => (isFromOpenRun.has(row.id) ? row : { ...row, data: { ...row.data, replies: (row.data.replies ?? []).filter(({ who }) => who !== LEGAN) } }))
@@ -113,7 +113,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     const nobody = outside ? 'someone outside' : 'someone'
     const nameOf = (who: string | null) => (who === LEGAN ? 'Legan' : who ? oneLine(people.get(who) ?? who) : nobody)
     const said = (part: string, key: string, { who, agent, at, text = '' }: Pick<ActivityItem, 'who' | 'agent' | 'at' | 'text'>, more: object, from: string | null = null): Part => {
-      const by = agent ? `${oneLine(agent.name)} for ${nameOf(who)}` : nameOf(who)
+      const by = agent ? nameOf(null) : nameOf(who)
       return { key, outside, text, from, line: linesOf([`${part[0]?.toUpperCase()}${part.slice(1)} ${key}`, at, `by ${by}`], ' | '), data: { part, id: key, by, at: at ?? null, ...(from && { from }), ...more } }
     }
     const sender = data.source ? oneLine(data.source.name ?? data.source.from) : null
@@ -235,7 +235,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
         const old = data.issue ? await records.oldLinks(workspace, 'documents', [{ id, issue: data.issue }], { tx }) : new Set()
         const places = await scope.keep([
           ...(data.project ? [{ named: { projects: [data.project] }, place: { project: data.project } }] : []),
-          ...(data.issue && !old.size ? [{ named: { issues: [data.issue] }, place: { issue: data.issue } }] : []),
+          ...(data.issue && !old.size ? [{ named: {}, place: { issue: data.issue } }] : []),
         ], ({ named }): Named => named)
         const outside = isOutside(data) || (await documents.unjudged(tx, workspace, [id])).length > 0
         return { workspace, data, rev: row.rev, outside, places: Object.assign({}, ...places.map(({ place }) => place)) as object }
@@ -278,7 +278,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
       if (!read || !(await shownFile(id, call))) return null
       const text = read.lines.map(line => line.text).join('\n')
       const isWaiting = read.status === 'waiting'
-      const note = isWaiting ? 'Legan is still reading this file. Read it again in a moment.' : !text.trim() ? 'This file has no text that Legan can read.' : read.damaged || read.truncated ? 'Legan could keep only a part of the text of this file.' : null
+      const note = isWaiting ? 'Legan is still reading this file. Read it again in a moment.' : !text.trim() ? 'This file has no text that Legan can read.' : read.truncated ? 'Legan could keep only a part of the text of this file.' : null
       return pieceOf({
         kind: 'file', id, title: before.name, status: null, rev: null, outside: true, data: { ...(note && { note }) },
         parts: text.trim() ? [{ key: 'text', line: 'Text', text, outside: true, data: { part: 'text' } }] : [],
@@ -292,7 +292,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
 type Holder = { kind: 'issue' | 'project'; id: string; isOpen: boolean }
 
 const projectFiles = ({ files }: Project): File[] =>
-  (files ?? []).flatMap(({ id, fileId, name, usedByLegan, closed }) => {
+  (files ?? []).flatMap(({ id, fileId, name, usedByLegan }) => {
     const file = fileId ?? parseId('file', id)
-    return file && usedByLegan !== false && !closed ? [{ id: file, name }] : []
+    return file && usedByLegan !== false ? [{ id: file, name }] : []
   })

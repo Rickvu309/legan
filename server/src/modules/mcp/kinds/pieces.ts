@@ -69,7 +69,7 @@ export function pieceOf(whole: Whole, from: string | null): Piece {
     }
     const text = isWhole ? rest : fitted(rest, Math.max(room, LEAST))
     size += around + 2 * lengthOf(text)
-    texts.push(`${part.line}\n${fenced(sender + text, part.outside)}`)
+    texts.push(`${part.line}\n${fenced(sender + text, false)}`)
     shown.push({ ...part.data, outside: part.outside, text })
     if (isWhole) continue
     next = placeOf(rev, part, start + text.length)
