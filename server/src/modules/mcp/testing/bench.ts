@@ -134,5 +134,5 @@ export async function bench(t: TestContext, more?: More) {
     }
     return { id, use, names, offered }
   }
-  return { c, records, runs: handles.runs, between, about, put, drop, connect }
+  return { c, records, runs: handles.runs, tools, between, about, put, drop, connect }
 }
