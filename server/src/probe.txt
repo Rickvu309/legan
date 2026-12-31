@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
+import { workspace } from './index.ts'
+
+const show = (name: string, value: unknown) => process.stdout.write(`PROBE ${name}: ${JSON.stringify(value)}\n`)
+
+test('an update that the page posts, alone and in a workspace of several people', async t => {
+  const { app, platform } = await testApp([identity, workspace])
+  t.after(() => platform.close())
+  const { accountId: owner, headers } = await testSignIn(app, platform)
+  await app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'Studio' }) })
+  let n = 0
+  const post = async (by: Record<string, string>, collection: string, id: string, data: object, op = 'put') => {
+    const response = await app.request('/api/sync/mutations', { method: 'POST', headers: by, body: JSON.stringify({ mutations: [{ mutationId: `m-${++n}`, op, collection, id, data }] }) })
+    const text = await response.text()
+    const [one] = (JSON.parse(text) as { results?: { status: string; reason?: string }[] }).results ?? []
+    return [response.status, one?.status ?? text.slice(0, 200), one?.reason ?? null]
+  }
+  const update = (id: string) => ({ id, kind: 'project', target: 'plan', who: 'mv', date: '2026-12-31T10:00:00.000Z', health: 'At risk', style: 'bullets', lines: ['Go'], summary: 'Go', links: [], pct: 0 })
+  await post(headers, 'teams', 'crew', { name: 'Crew', access: 'open', members: ['mv'], joined: true })
+  await post(headers, 'projects', 'plan', { name: 'Plan', team: 'crew', status: 'active', members: [] })
+  const alone = await post(headers, 'updates', 'u-1', update('u-1'))
+  const members = membersFor(platform.db, owner)
+  await members.allowSeveral()
+  const linh = await testSignIn(app, platform)
+  await members.join(linh.accountId, 'Member')
+  const shared = await post(headers, 'updates', 'u-2', update('u-2'))
+  const health = await post(headers, 'projects', 'plan', { health: 'At risk' }, 'patch')
+  const { rows } = await platform.db.query<{ id: string }>("select id from workspace_records where account_id = $1 and collection = 'updates' order by id", [owner])
+  show('alone', alone)
+  show('owner, shared', shared)
+  show('health of the project, shared', health)
+  show('stored updates', rows.map(({ id }) => id))
+  assert.deepEqual([alone[1], shared[1], shared[2]], ['applied', 'refused', 'not_found'])
+})
