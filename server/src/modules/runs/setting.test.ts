@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readPick } from './choose.ts'
 import { holdsByList } from '../../platform/holders/holders.ts'
-import { defaultComputer, settingFor } from './setting.ts'
+import { defaultComputer, movedComputer, settingFor } from './setting.ts'
 
 const SOURCE = 'codex/mark/one'
 
@@ -54,4 +54,21 @@ test('a setting and a pick take the same model names, also with a slash, and nev
 test('the default computer is read from the same record', () => {
   assert.equal(defaultComputer({ machine: 'mach_1' }), 'mach_1')
   for (const settings of [null, {}, { machine: 7 }]) assert.equal(defaultComputer(settings), null)
+})
+
+test('a kind of work keeps the computer it names, and a name that is not text is left out without spoiling the account', () => {
+  const set = { agent: 'codex', source: SOURCE, model: null }
+  assert.equal(settingFor('chat', { routes: { chat: { ...set, machine: 'mach_1' } } }).machine, 'mach_1')
+  for (const machine of [7, null, {}]) {
+    const found = settingFor('chat', { routes: { chat: { ...set, machine } } })
+    assert.deepEqual([found.source, found.machine], [SOURCE, undefined])
+  }
+})
+
+test('a computer that got a new entry is renamed in the default and in each kind of work that names it', () => {
+  const set = { agent: 'codex', source: SOURCE, model: null }
+  const routes = { chat: { ...set, machine: 'mach_1' }, document: { ...set, machine: 'mach_3' }, message: set }
+  assert.deepEqual(movedComputer({ machine: 'mach_1', routes }, 'mach_1', 'mach_2'), { machine: 'mach_2', routes: { ...routes, chat: { ...set, machine: 'mach_2' } } })
+  assert.deepEqual(movedComputer({ machine: 'mach_1' }, 'mach_1', 'mach_2'), { machine: 'mach_2' })
+  assert.equal(movedComputer({ machine: 'mach_4', routes }, 'mach_5', 'mach_2'), null)
 })

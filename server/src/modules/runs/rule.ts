@@ -21,7 +21,7 @@ export type RuleAsk = {
 
 export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; gap?: Gap }
 
-export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; code?: string; hubBecause?: HubBecause }
+export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; code?: string; set?: true | undefined; hubBecause?: HubBecause }
 
 export type Placed = { source: string | null; label: string | null; machine: string | null; lender: string | null; because: ComputerReason | null; waits: WaitsFor | null; hubBecause?: HubBecause }
 
@@ -132,7 +132,7 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
     return { source: known, label, machine: bound.only, lender: null, because: null, waits, ...why }
   }
   const because = chosen.machine === bound.only ? 'picked'
-    : chosen.machine === bound.prefer ? 'holds_conversation'
+    : chosen.machine === bound.prefer ? bound.set ? 'picked' : 'holds_conversation'
     : chosen.machine === facts.home ? 'your_default'
     : bound.repository !== null ? 'has_repository'
     : 'same_source'
@@ -150,6 +150,9 @@ function picked({ earlier, setting }: RuleAsk, pick: SourcePick, { places }: Rul
   const place = places.find(p => usual !== null && holds(p, usual) && (!pick.machine || p.machine === pick.machine))
   return { source: place?.source ?? (pick.machine ? null : usual), agent: pick.agent ?? null }
 }
+
+const nearest = ({ earlier, setting }: RuleAsk, source: string | null): Pick<Bound, 'prefer' | 'set'> =>
+  earlier?.machine ? { prefer: earlier.machine } : setting.machine && source !== null && source === setting.source ? { prefer: setting.machine, set: true } : { prefer: null }
 
 export function decide(ask: RuleAsk, given: RuleFacts): Decision {
   const all = visibleFor(ask.kind, given.starter, given)
@@ -174,16 +177,16 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     const chosen = facts.places.find(p => source !== null && p.source === source)
     const lent = !there && source !== null && !chosen?.custom && !isHubKey(source) && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
     if (!there && !lent) return { refused: 'machine_unknown', waits: null }
-    bound = { agent, source, only: pick.machine ?? null, prefer: earlier?.machine ?? null, repository, lent }
+    bound = { agent, source, only: pick.machine ?? null, ...nearest(ask, source), repository, lent }
     model = chosen?.custom && !pick.source ? chosen.custom.model : pick.model ?? chosen?.custom?.model ?? null
     reason = ask.byHand ? 'sent_by_hand' : 'picked'
   } else if (earlier && (!needs || can(earlier.agent, needs))) {
     const only = ask.machine ?? null
-    bound = { agent: earlier.agent, source: earlier.source, only, prefer: earlier.machine, repository, lent: only !== null && earlier.source !== null && !isHubKey(earlier.source) && !facts.places.some(p => (p.custom || p.machine === only) && holds(p, earlier.source ?? '')), ...(earlier.hubBecause && isHubKey(earlier.source) && { hubBecause: earlier.hubBecause }) }
+    bound = { agent: earlier.agent, source: earlier.source, only, ...nearest(ask, earlier.source), repository, lent: only !== null && earlier.source !== null && !isHubKey(earlier.source) && !facts.places.some(p => (p.custom || p.machine === only) && holds(p, earlier.source ?? '')), ...(earlier.hubBecause && isHubKey(earlier.source) && { hubBecause: earlier.hubBecause }) }
     model = earlier.model
     reason = 'continues'
   } else {
-    bound = { agent: setting.agent, source: setting.source, only: OWN_ACCOUNT_ONLY.has(kind) ? ask.machine ?? null : null, prefer: null, repository, lent: false }
+    bound = { agent: setting.agent, source: setting.source, only: OWN_ACCOUNT_ONLY.has(kind) ? ask.machine ?? null : null, ...nearest({ ...ask, earlier: null }, setting.source), repository, lent: false }
     model = setting.model ?? facts.places.find(p => holds(p, setting.source ?? ''))?.custom?.model ?? null
     reason = bound.source === null ? 'default_agent' : 'your_setting'
   }
