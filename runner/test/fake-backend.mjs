@@ -39,6 +39,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   let forgetting = null
   const stranger = { now: null, sent: [] }
   const grants = { asked: [], refuse: {}, answer: () => ({}) }
+  const unfinished = { asked: [], refuse: null, lose: () => false }
   const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
   const busy = async (kind, work) => {
     const count = transfers[kind]
@@ -263,6 +264,22 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return codeAnswer(res, { step: 'code', machineId, runId: run.id })
     }
 
+    if (route === 'POST /api/runner/runs/:/unfinished') {
+      const { leaseToken, ...told } = json()
+      unfinished.asked.push({ run: run.id, at: Date.now(), ...told })
+      const answered = () => {
+        if (leaseToken !== run.leaseToken) return [409, error('lease_lost', 'This run’s lease is gone.')]
+        if (unfinished.refuse) return [403, error(unfinished.refuse, 'Refused.')]
+        if (['running', 'stopping'].includes(run.status)) return [409, error('run_going_on', 'It goes on.')]
+        if (run.status === 'done' || (run.unfinished?.commit && told.commit && run.unfinished.commit !== told.commit)) return [409, error('unfinished_refused', 'No.')]
+        if (told.commit || told.why) run.unfinished ??= told
+        return [200, { keep: true }]
+      }
+      const answer = answered()
+      changed()
+      return unfinished.lose(told) ? req.socket.destroy() : send(res, ...answer)
+    }
+
     if (route === 'POST /api/runner/runs/:/names') {
       if (json().leaseToken !== run.leaseToken) return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       if (!run.spec.names) return send(res, 404, error('not_found', 'Nothing here.'))
@@ -326,7 +343,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   }
 
   return {
-    url, log, hub, answers, stranger, grants, machines, runs, files, transfers,
+    url, log, hub, answers, stranger, grants, unfinished, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })

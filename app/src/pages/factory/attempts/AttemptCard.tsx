@@ -14,6 +14,7 @@ import { Answer, UnsentAnswer } from './Answer.tsx'
 import { builtOnLine } from './builtOn.ts'
 import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
+import { unfinishedLine } from './unfinished.ts'
 import { changedSince } from './changed.ts'
 import { GoOn } from './GoOn.tsx'
 import { HELD, heldWords, holdOf, saidOf } from './held.ts'
@@ -42,6 +43,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
   const failure = failureOf(attempt, computers)
   const run = runs.at(-1)
   const stopped = stoppedLine(attempt, { began: !runs.length || runs.some(one => one.claimedAt), byYou: !run?.interrupted })
+  const kept = unfinishedLine(attempt)
   const feedback = attempt.feedback.at(-1)
   const finished = state === 'done' || !!attempt.evidence
   const { ReviewSlot } = slots
@@ -52,7 +54,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
         {failure && (latest ? <LatestFailed order={order} failure={failure} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
-        {stopped && <p className="fac-at-quiet">{stopped}</p>}
+        {(stopped || kept) && <p className="fac-at-quiet">{[stopped, kept].filter(Boolean).join(' ')}</p>}
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
         {latest && <UnsentAnswer attempt={attempt} />}

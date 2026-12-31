@@ -26,6 +26,7 @@ import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
+import { unfinishedBody } from './unfinished.ts'
 import {
   alreadyStarted,
   requireStarter,
@@ -898,6 +899,11 @@ export const runs: Module<RunsHandle> = {
           const machine = await computers.requireMachine(c)
           const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json(await store.codeFor(machine, runParam(c), leaseToken))
+        })
+        app.post('/runner/runs/:id/unfinished', async c => {
+          const machine = await computers.requireMachine(c)
+          const { leaseToken, ...told } = unfinishedBody.parse(whole(await c.req.json()))
+          return c.json(await store.keepsCode(machine, runParam(c), leaseToken, told))
         })
         app.post('/runner/runs/:id/events', takesUpTo(MAX_EVENTS_BODY, 'Send fewer events at once.', 'events_too_large'), async c => {
           const machine = await computers.requireMachine(c)

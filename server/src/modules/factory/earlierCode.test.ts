@@ -83,6 +83,16 @@ test('the attempt says how its build really started, and a report that can’t b
   assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'commit' })
 })
 
+test('a fresh start leaves the earlier code out and starts from the default branch with the report', async () => {
+  const s = await rejected()
+  assert.deepEqual((await s.press('two', { from: 'default_branch' })).body.attempt.builtOn, { attempt: 1, how: 'summary' })
+  const spec = only(await s.desk.claim())
+  const { from, code, acceptUnchanged } = buildOf(spec)
+  assert.deepEqual([from, code, acceptUnchanged], [null, undefined, undefined])
+  assert.match(spec.prompt, /<earlier-attempt attempt="1">/)
+  assert.match(spec.prompt, /Send only one\./)
+})
+
 test('a computer with an older Legan starts from the summary, and the attempt says that at once', async () => {
   const s = await rejected()
   await s.there('two')

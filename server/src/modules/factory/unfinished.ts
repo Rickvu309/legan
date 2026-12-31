@@ -1,0 +1,30 @@
+import type { WorkAttempt, WorkBuiltOn, WorkOrder } from '../../../../shared/index.ts'
+import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
+import type { Factory } from './context.ts'
+import { factIn } from './feedback.ts'
+
+type Kept = Extract<NonNullable<WorkAttempt['unfinished']>, { commit: string }>
+export type Unfinished = { attempt: WorkAttempt; kept: Kept; here: boolean; machine: string; computer: string }
+
+export const keptOf = ({ unfinished }: Pick<WorkAttempt, 'unfinished'>, now: Date): Kept | null =>
+  unfinished && 'commit' in unfinished && new Date(unfinished.until) > now ? unfinished : null
+
+async function newestKept({ records, platform }: Pick<Factory, 'records' | 'platform'>, tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; kept: Kept } | null> {
+  for (let n = order.attempts; n > 0; n--) {
+    const attempt = await factIn(records, tx, accountId, 'workAttempts', `${order.id}:${n}`)
+    if (!attempt || attempt.evidence) return null
+    const kept = keptOf(attempt, platform.clock.now())
+    if (kept) return { attempt, kept }
+  }
+  return null
+}
+
+export async function unfinishedFor(factory: Pick<Factory, 'records' | 'platform' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: string): Promise<Unfinished> {
+  const found = await newestKept(factory, tx, accountId, order)
+  const machine = found && (await factory.machines.followed(tx, accountId, person, found.attempt.target)).machine
+  if (!found || !machine || !await factory.machines.ownComputer(tx, accountId, person, machine)) throw new HttpError(409, 'unfinished_gone', `The unfinished code of ${order.key} is no longer there. Start fresh.`)
+  return { ...found, here: machine === target, machine: found.attempt.target.machine, computer: found.attempt.target.machineName }
+}
+
+export const goesOnFrom = ({ attempt: { n: attempt }, here, computer }: Unfinished): WorkBuiltOn =>
+  here ? { attempt, how: 'commit', unfinished: true } : { attempt, how: 'summary', computer, coming: true, unfinished: true }
