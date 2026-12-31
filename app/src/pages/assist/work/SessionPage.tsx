@@ -7,6 +7,7 @@ import { productOf } from '../../../lib/places/places.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { ReplyPill, stampOf } from '../chat.tsx'
 import { goesOnByItself } from '../waitingReplies.ts'
+import { takesLine } from '../waitingLine.ts'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
@@ -214,6 +215,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   const foot = useRef<HTMLDivElement>(null)
   const [text, setText] = useDraft(replyDraftKey(session.id))
   const sending = useReplySending(session)
+  const lines = useStore(s => takesLine(session, s))
   const attach = useReplySources(session)
   const { quote, quoted } = useKeptExtras(replyDraftKey(session.id))
   const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
@@ -312,7 +314,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
           onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
           <LatestPill follow={follow} />
           <QuoteChip quote={quote} onRemove={() => { setQuote(null); reply.current?.focus({ preventScroll: true }) }} />
-          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live} keeps={!!goesOnByItself(session)} sending={sending} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
+          <ReplyPill value={text} onChange={setText} onSend={send} onStop={() => stopRun(session.id)} busy={live || (lines && sending)} keeps={lines || !!goesOnByItself(session)} sending={sending && !lines} stopping={run?.state === 'stopping'} stopLabel={also ? `Stop, also ${countOf(also)}` : undefined} model={model} inputRef={reply} mentions={mentions} {...attach.pill} />
           {!live && <AccountLine uses={uses} className="as-sess-uses" />}
         </div>
       </Panel>

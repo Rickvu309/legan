@@ -8,6 +8,7 @@ import { comesToNothing } from './fix.ts'
 import { markOf, revisionId } from './revisions.ts'
 import { inOrder, notUndone, standingOf } from './standing.ts'
 import { factoryOn } from './switch.ts'
+import { isOnTheMove } from './moving.ts'
 
 export type Known = {
   latest: Awaited<ReturnType<RunsHandle['latest']>>
@@ -148,7 +149,7 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
 function buildingStep(stage: WorkOrderStage, attempt: WorkAttempt | undefined, run: Run | undefined): string {
   if (stage === 'delivering') return 'Opening the pull request'
   if (stage === 'queued') return run?.queuedCause === 'plan_limit' ? 'Waiting for the AI account' : 'Waiting for a computer'
-  if (attempt?.state === 'stopping') return 'Stopping'
+  if (attempt?.state === 'stopping') return attempt.moving && isOnTheMove(attempt) ? `${attempt.moving.waits ? 'Waiting to move' : 'Moving'} to ${attempt.moving.computer}` : 'Stopping'
   return attempt?.target.machineName ? `Building on ${attempt.target.machineName}` : 'Building'
 }
 

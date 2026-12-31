@@ -31,6 +31,8 @@ test('the line says where the code is and until when, or why it isn’t kept', (
   for (const why of ['__proto__', 'constructor', 'toString']) assert.match(unfinishedLine(attempt(1, { unfinished: { why } })) ?? '', /^Legan couldn’t keep its unfinished code/)
   assert.equal(unfinishedLine(attempt(1, { unfinished: kept(), evidence })), null)
   assert.equal(unfinishedLine(attempt(1)), null)
+  const apart = { machine: 'studio', machineName: 'Studio Mac', accountMachine: 'desk', accountMachineName: 'Workstation' } as WorkAttempt['target']
+  assert.equal(unfinishedLine(attempt(1, { unfinished: { why: 'nothing' }, target: apart })), 'The agent worked on Workstation. Its files come back only when it finishes, so none were kept.')
 })
 
 test('an install command that failed on earlier code offers a fresh start and says when that helps', () => {

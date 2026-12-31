@@ -56,3 +56,7 @@
   .fac-at-check-words { grid-column: 2; max-width: none; }
 }
 .fac-at-said { display: flex; flex-direction: column; gap: var(--space-3); margin-block: var(--space-2) var(--space-6); }
+.fac-at-move .dialog-body { display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
+.fac-at-move p, .fac-at-move dl, .fac-at-move dd { margin: 0; }
+.fac-at-move dt { font-weight: var(--weight-medium); color: var(--heading); }
+.fac-at-move dd + dt { margin-top: var(--space-2); }
