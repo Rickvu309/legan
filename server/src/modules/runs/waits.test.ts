@@ -123,10 +123,13 @@ const STATES = {
   hub_off: true, hub_limit: true, source_removed: true, sources_off: true, source_off: true, key_refused: true, company_settings: true, no_repository: true, not_shared: true, choose: true, only_by_choice: true, no_place: true, rests: true, not_in_order: true,
 } satisfies Record<WaitsFor['state'], true>
 
+const NOT_IN_ORDER = [['Desk', 'My gateway'], ['Desk', undefined], [null, undefined]] as const
+
 const everyReason = (kind: WorkKind): string[] => {
   const said = (Object.keys(STATES) as WaitsFor['state'][]).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway' }, { ...asked, kind }).text)
   said.push(saysWaiting({ state: 'runner_outdated', computer: 'Desk', needsCommand: true }, { ...asked, kind }).text)
   for (const computer of [null, 'Desk']) said.push(saysWaiting({ state: 'not_in_order', computer }, { ...asked, kind }).text)
+  for (const [computer, name] of NOT_IN_ORDER) said.push(saysWaiting({ state: 'not_in_order', computer, ...(name && { name }) }, { ...asked, kind, refused: true }).text)
   type Computers = Parameters<typeof waitingFor>[0]
   type SignIns = Parameters<typeof waitingFor>[1]
   const desk = { id: 'desk', name: 'Desk', status: 'online', pausedAt: null, agents: [{ id: 'codex' }] }
@@ -153,10 +156,19 @@ test('the reasons that the Router page’s test reads are the ones the server wr
 })
 
 test('a test that an agent can’t start for lack of a yes says to run the agent again: nothing waits, and there is no build to stop', () => {
-  for (const [computer, name] of [['Desk', 'My gateway'], ['Desk', undefined], [null, undefined]] as const) {
+  for (const [computer, name] of NOT_IN_ORDER) {
     const { text } = saysWaiting({ state: 'not_in_order', computer, ...(name && { name }) }, { ...asked, kind: 'test' })
     assert.match(text, /, then run the agent again\.$/)
     assert.doesNotMatch(text, /build|the work begins/)
+  }
+})
+
+test('a build that is refused for lack of a yes says to build again, and only one that waits says that it begins or can be stopped', () => {
+  for (const [computer, name] of NOT_IN_ORDER) {
+    const said = (refused: boolean) => saysWaiting({ state: 'not_in_order', computer, ...(name && { name }) }, { ...asked, kind: 'build', refused }).text
+    assert.match(said(true), / or choose an account, then build again\.$/)
+    assert.doesNotMatch(said(true), /stop this build|the work begins/)
+    assert.match(said(false), /, and the work begins, or /)
   }
 })
 

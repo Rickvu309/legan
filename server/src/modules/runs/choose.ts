@@ -146,7 +146,7 @@ function refusal(asked: Asked, { refused, waits, source = null, agent: named }: 
   const agent = pickedAgent ?? settingFor(asked.kind, known.settings, asked.outside ? known.holds : null, known.ended).agent
   const usable = picked.length ? picked : known.places.filter(p => p.agent === agent && p.machine === near && !p.custom && !p.guest)
   const account = accountAt(usable.find(p => p.machine === near) ?? usable[0])
-  const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? source, computers: own, left: leftAt(known, asked.pick?.source ?? source), toChoose: () => toChoose(asked.kind, asked.outside ?? false, known, own) })
+  const said = waits && saysWaiting(waits, { kind: asked.kind, agent, source: asked.pick?.source ?? source, computers: own, left: leftAt(known, asked.pick?.source ?? source), toChoose: () => toChoose(asked.kind, asked.outside ?? false, known, own), refused: true })
   const text = said?.text ?? `${nameOf(agent)} can’t start this now.`
   const { repository } = asked
   const holder = waits?.state === 'no_repository' && !asked.pick && !asked.earlier && repository && own.find(c => c.state === 'ready' && c.repositories.includes(repository))

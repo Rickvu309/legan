@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SourcePick } from '../../../../shared/index.ts'
 import { HOME, orderBench, PAID, WORK } from './testing/order.ts'
-import { COSTS, lone } from './testing/orderMoney.ts'
+import { COSTS, lone, work } from './testing/orderMoney.ts'
 
 type Lone = Awaited<ReturnType<typeof lone>>
 
@@ -59,4 +59,14 @@ test('waiting work whose first account is gone, and whose key was taken out of t
   await s.settled()
   assert.deepEqual(await mark(), { source: WORK, picked_account: { source: WORK } })
   assert.deepEqual((await s.beat(s.laptop)).map(one => one.id), [id])
+})
+
+test('a build at an account without a yes is refused before it starts, and the words say to build again', async () => {
+  const s = await lone(COSTS)
+  await s.orderIs([])
+  await assert.rejects(work(s, { name: 'refused', n: 1, pick: { source: WORK } }, 'build'), (error: Error) => {
+    assert.match(error.message, /Put it back there or choose an account, then build again\.$/)
+    return true
+  })
+  assert.equal((await s.platform.db.query('select 1 from runs_runs')).rows.length, 0)
 })
