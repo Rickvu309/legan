@@ -177,7 +177,7 @@ export function linkAt(path) {
   return place ? { place: `~/${place}`, isFolder: !SECRET_FILES.has(place) && Boolean(linkOf(join(homedir(), place))) } : null
 }
 
-const OWN_FILES = ['runner.json', 'grok', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]
+const OWN_FILES = ['runner.json', 'grok', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'runner-left', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]
 const LEFT_BEHIND = /\.\d+\.tmp$/
 const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
 

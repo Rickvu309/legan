@@ -45,6 +45,7 @@ const SERVED = [
   ['POST', `/api/runner/runs/${RUN}/events`, 400],
   ['POST', `/api/runner/runs/${RUN}/names`, 400],
   ['POST', `/api/runner/runs/${RUN}/code`, 400],
+  ['POST', `/api/runner/runs/${RUN}/unfinished`, 400],
   ['POST', `/api/runner/runs/${RUN}/artifacts`, 400],
   ['GET', `/api/runner/runs/${RUN}/inputs/${newId('file')}`, 404],
   ['DELETE', '/api/runner/me', 204],

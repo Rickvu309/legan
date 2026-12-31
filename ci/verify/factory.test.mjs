@@ -2,7 +2,7 @@ import '../../runner/test/made-up-homes.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStreamParser } from '../../runner/stream-json.mjs'
@@ -109,6 +109,15 @@ test('stall stays silent until it is stopped', async t => {
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }
+})
+
+test('half finishes the work only where the file of the first half is', t => {
+  const b = bench(t)
+  const { path } = worktree(b)
+  mkdirSync(join(path, 'docs'), { recursive: true })
+  writeFileSync(join(path, 'docs/low-stock.md'), 'An item at its threshold is listed too.\n')
+  assert.equal(agent(b, path, work('half')).status, 0)
+  assert.match(readFileSync(join(path, 'src/stock.mjs'), 'utf8'), /lowStock/)
 })
 
 test('a list of steps takes the next one on each start of the same work order, and another work order starts again', t => {
