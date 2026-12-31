@@ -40,9 +40,11 @@ const inOrder = (_key: string, value: unknown): unknown =>
 const hashOf = ({ grant, tool, given }: Asked): Buffer =>
   createHash('sha256').update(JSON.stringify(['legan.mcp.action', 1, grant.id, tool.name, given], inOrder)).digest()
 
+let clocks: Platform['clock']
+
 async function placeOf(tx: Tx, asked: Asked, by: 'look' | 'hold'): Promise<{ outcome: Outcome } | 'free'> {
   await asked.allowed(tx, by)
-  const { rows: [row] } = await tx.query<Row>('select given_hash, held_until > clock_timestamp() as is_held, outcome from mcp_actions where grant_id = $1 and request_id = $2', [asked.grant.id, asked.requestId])
+  const { rows: [row] } = await tx.query<Row>('select given_hash, held_until > $3 as is_held, outcome from mcp_actions where grant_id = $1 and request_id = $2', [asked.grant.id, asked.requestId, clocks.now()])
   if (!row) return 'free'
   if (!row.given_hash.equals(hashOf(asked))) throw new ToolRefused(OTHER_CALL)
   if (row.outcome) return { outcome: row.outcome }
@@ -50,7 +52,8 @@ async function placeOf(tx: Tx, asked: Asked, by: 'look' | 'hold'): Promise<{ out
   return 'free'
 }
 
-export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' | 'log' | 'every'>): ActionLog {
+export function createActionLog({ db, log: notes, every, clock }: Pick<Platform, 'db' | 'log' | 'every' | 'clock'>): ActionLog {
+  clocks = clock
   const running = new Set<Hold>()
 
   const claim = (asked: Asked) => db.tx(async tx => {
