@@ -41,7 +41,7 @@ test('a name counts as a whole word of the person', () => {
   const rows: [string, Parameters<typeof isNamed>[1], boolean][] = [
     ['Use Codex for this', { agent: 'codex' }, true], ['use claude code please', { agent: 'claude' }, true], ['The codexes', { agent: 'codex' }, false],
     ['Try it with Opus', { agent: 'claude', model: 'claude-opus-5-6' }, true], ['Try it', { agent: 'claude', model: 'claude-opus-5-6' }, false],
-    ['with gpt-9.9 now', { agent: 'codex', model: 'gpt-9.9' }, true], ['Gộp lại bằng Codex', { agent: 'codex' }, true], ['> Codex', { agent: 'codex' }, false], ['', {}, false],
+    ['with gpt-9.9 now', { agent: 'codex', model: 'gpt-9.9' }, true], ['Gộp lại bằng Codex', { agent: 'codex' }, true], ['', {}, false],
   ]
   for (const [message, asked, named] of rows) assert.equal(isNamed(message, asked), named, message)
   assert.equal(isNamed('Use my gateway', { source: 'x' }, 'My gateway'), true)

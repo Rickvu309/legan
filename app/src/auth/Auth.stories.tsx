@@ -781,7 +781,7 @@ export const LogInOwnWorkspace: Story = {
   ...offered('Create your own workspace'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Create your own workspace instead' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Create a workspace' }))
     await expect(c.getByRole('textbox', { name: 'Workspace name' })).toHaveFocus()
     await expect(reply).not.toHaveBeenCalled()
     await userEvent.click(c.getByRole('button', { name: 'Use another email' }))
@@ -867,7 +867,7 @@ export const InvitationDeclineRetry: Story = {
     for (const status of ['failed', 'busy'] as const) {
       reply.mockResolvedValueOnce({ status })
       await userEvent.keyboard('{Enter}')
-      await waitFor(() => expect(c.getByRole('alert')).toHaveTextContent(status === 'busy' ? /workspace is busy/ : /Couldn’t answer/))
+      await waitFor(() => expect(c.getByRole('alert')).toHaveTextContent(status === 'busy' ? /Workspace busy/ : /Couldn’t answer/))
       await heldEnter(decline)
       await expect(reply).toHaveBeenLastCalledWith('studio', { accept: false })
     }
@@ -949,7 +949,7 @@ export const InvitationReplaced: Story = {
     const c = within(canvasElement)
     await heldEnter(c.getByRole('textbox', { name: 'Your name' }))
     await userEvent.keyboard('{Enter}')
-    await expect(await c.findByRole('alert')).toHaveTextContent('Review the new invitation')
+    await expect(await c.findByRole('alert')).toHaveTextContent('Review the new one')
     await expect(c.queryByText(/Ask for a new one/)).toBeNull()
     await expect(c.getByText(/invited you as an Admin/)).toBeVisible()
     await heldEnter(c.getByRole('heading', { name: 'Join Studio' }))
@@ -983,7 +983,7 @@ export const LogInJoinBusy: Story = {
     const c = within(canvasElement)
     const field = await c.findByRole('textbox', { name: 'Your name' })
     await userEvent.type(field, 'Linh{Enter}')
-    await expect(await c.findByRole('alert')).toHaveTextContent(/^This workspace is busy\. Try again\.$/)
+    await expect(await c.findByRole('alert')).toHaveTextContent(/^Workspace busy\. Try again\.$/)
     await expect(field).toHaveValue('Linh')
     await expect(field).toHaveFocus()
     await expect(c.getByRole('button', { name: 'Join' })).toBeEnabled()
@@ -1000,7 +1000,7 @@ export const LogInJoinBusyRetry: Story = {
     const answer = { accept: true, name: 'Linh Tran' }
     await userEvent.type(field, typed)
     await userEvent.click(c.getByRole('button', { name: 'Join' }))
-    await expect(await c.findByRole('alert')).toHaveTextContent(/^This workspace is busy\. Try again\.$/)
+    await expect(await c.findByRole('alert')).toHaveTextContent(/^Workspace busy\. Try again\.$/)
     await expect(c.getByRole('heading', { name: 'Join Studio' })).toBeVisible()
     await expect(field).toHaveValue(typed)
     await expect(field).toHaveFocus()
