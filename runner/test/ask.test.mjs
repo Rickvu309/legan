@@ -192,8 +192,9 @@ const COPY_ENDS = {
   'keeps its mark when the deletion fails': { file: 'sessions', changed: 31, fails: true, deletes: true, marked: true },
   'in which the person went on stays, and is no copy any more': { file: 'sessions', changed: 2, deletes: false, marked: false },
   'without a file is left alone': { deletes: false, marked: true },
+  ...(process.platform !== 'win32' && { 'whose file can’t be read is left alone, and the next one is still looked at': { broken: true, deletes: false, marked: true } }),
 }
-for (const [what, { file, changed, fails, deletes, marked }] of Object.entries(COPY_ENDS)) test(`an old copy with Codex ${what}`, async t => {
+for (const [what, { file, changed, fails, broken, deletes, marked }] of Object.entries(COPY_ENDS)) test(`an old copy with Codex ${what}`, async t => {
   const ctx = await setup(t)
   const day = 24 * 60 * 60 * 1000
   const [asked, own] = [join(ctx.dir, 'deleted.txt'), join(ctx.dir, 'own-codex')]
@@ -206,6 +207,7 @@ for (const [what, { file, changed, fails, deletes, marked }] of Object.entries(C
   }
   if (file) put(file, OLD, changed)
   put('sessions', LAST, 31)
+  if (broken) symlinkSync(join(own, 'nowhere'), join(own, 'sessions', `rollout-${OLD}.jsonl`))
   ctx.commands.codex = fakeAgent(ctx.dir, 'deletes', `if (process.argv.includes('delete')) { require('node:fs').appendFileSync(${JSON.stringify(asked)}, process.argv.slice(2).join(' ') + '\\n'); process.exit(process.argv.includes('${OLD}') && ${!!fails} ? 1 : 0) }
 console.log('codex-cli 0.180.0')`)
   const marks = () => Object.keys(ctx.home.readState().copies)

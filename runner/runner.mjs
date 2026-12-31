@@ -1426,7 +1426,7 @@ export function createRunner({
   let toldOfTalks = false
   async function tidyTalks() {
     if (lifetime.signal.aborted) return
-    void deleteOldCopies()
+    void deleteOldCopies().catch(error => log(`Couldn't delete old copies with Codex (${error.code ?? error.name}). Legan tries again later.`))
     try {
       await clearLeft()
       await removeUnused({ busy: () => [...runs.values(), ...saving].flatMap(run => [run.sessionId, run.resumeSessionId]) })
@@ -1447,7 +1447,12 @@ export function createRunner({
       for (const { id, at } of talkCopies.old()) {
         if (lifetime.signal.aborted) return
         if (triedToDelete.has(id) || [...runs.values(), ...saving].some(run => talksOf(run).includes(id))) continue
-        const due = dueFor({ at, changed: await codexChanged(id), now: clock() })
+        const changed = await codexChanged(id).catch(error => {
+          triedToDelete.add(id)
+          log(`Couldn't look at an old copy with Codex (${error.code ?? error.name}). Legan keeps it.`)
+          return null
+        })
+        const due = dueFor({ at, changed, now: clock() })
         if (due === 'keep') continue
         if (due === 'delete') {
           triedToDelete.add(id)
@@ -1456,8 +1461,6 @@ export function createRunner({
         talkCopies.forget('codex', id)
         snapshot()
       }
-    } catch (error) {
-      log(`Couldn't look for old copies with Codex (${error.code ?? error.name}). Legan tries again later.`)
     } finally {
       deleting = false
     }
