@@ -14,17 +14,21 @@ import { createCalls } from './call.ts'
 import { door } from './door.ts'
 import { factoryKinds } from './kinds/factory.ts'
 import { officeKinds } from './kinds/office.ts'
-import { createActionLog } from './log.ts'
+import { createActionLog, eraseActions } from './log.ts'
 import { pages } from './pages.ts'
 import { agentTools } from './tools/index.ts'
 import type { Parts, ToolParts } from './types.ts'
 import { issueTargets } from './work/issue.ts'
 import { orderTargets } from './work/order.ts'
 
+const SWEEP_EVERY_MS = 60 * 60_000
+
 export const mcp: Module = {
   name: 'mcp',
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
+    const log = createActionLog(platform)
+    platform.every(SWEEP_EVERY_MS, () => log.sweep())
     const parts: Parts = {
       platform,
       identity: use(identity),
@@ -38,7 +42,7 @@ export const mcp: Module = {
       factory: use(factory),
       needs: use(needs),
       bot: use(bot),
-      log: createActionLog(platform),
+      log,
     }
     const toolParts: ToolParts = {
       ...parts,
@@ -49,6 +53,7 @@ export const mcp: Module = {
     return {
       routes: app => pages(app, served),
       direct: app => door(app, served),
+      erase: eraseActions,
     }
   },
 }

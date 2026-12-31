@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { z } from 'zod'
 import { ToolRefused, type AccountId, type Module, type Platform, type Tx, type Use } from '../../../platform/index.ts'
-import { NO_MIGRATIONS } from '../../../platform/testing/index.ts'
 import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { factory, type FactoryHandle } from '../../factory/index.ts'
@@ -38,8 +37,8 @@ export async function bench(t: TestContext, more?: More) {
   let handles: { identity: IdentityHandle; records: WorkspaceHandle; runs: RunsHandle; factory: FactoryHandle } | undefined
   let others: readonly AgentTool[] = []
   const probe: Module = {
-    name: 'probe',
-    migrations: NO_MIGRATIONS,
+    name: 'mcp',
+    migrations: new URL('../migrations/', import.meta.url),
     start(platform, use) {
       handles = { identity: use(identity), records: use(workspace), runs: use(runs), factory: use(factory) }
       others = more?.tools(platform, use) ?? []

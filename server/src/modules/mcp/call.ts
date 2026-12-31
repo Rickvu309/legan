@@ -2,19 +2,30 @@ import { z } from 'zod'
 import { HttpError, newId, ToolRefused, whole, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { createPages, refusal, sentOf, type Sent } from './answers.ts'
-import { createNewIds, isOffered, MISSING, namesNothing, readScope, writeScope } from './scope.ts'
-import type { AgentTool, Call, Outcome, Parts, WriteCall } from './types.ts'
+import { PartlyDone } from './log.ts'
+import { createNewIds, isOffered, MISSING, readScope, writeScope } from './scope.ts'
+import type { AgentTool, Call, Parts } from './types.ts'
+import { keysOf, writingWith, type Told } from './writing.ts'
 
 export type Calls = {
   list(grant: Grant): AgentTool[]
   use(grant: Grant, name: string, given: unknown, signal: AbortSignal): Promise<Sent>
 }
 
-type CallParts = Pick<Parts, 'platform' | 'records' | 'runs' | 'log'> & { identity: Pick<Parts['identity'], 'opensOwn'>; grants: Pick<Parts['grants'], 'look' | 'hold'>; factory: Pick<Parts['factory'], 'lock'> }
+type CallParts = Pick<Parts, 'platform' | 'records' | 'runs'> & { log: Pick<Parts['log'], 'once'>; identity: Pick<Parts['identity'], 'opensOwn'>; grants: Pick<Parts['grants'], 'look' | 'hold'>; factory: Pick<Parts['factory'], 'lock'> }
 
 const NO_TOOL = 'There is no such tool.'
 const NOT_READ = 'The input of this tool could not be read.'
-const requestId = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
+const STOPPED = 'This call was stopped before it ended. Send it again to hear the rest.'
+const ENDED = 'This connection has ended.'
+const NAMED = 10
+const requestId = z
+  .string()
+  .regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
+  .describe('Your own id for this change, such as a random UUID. Choose a new one for every new change. When no answer came, send the same call with the same id: the change is made once. An id is remembered for 90 days.')
+
+const writeInput = (tool: Extract<AgentTool, { writes: true }>) => z.strictObject({ ...tool.input, request_id: requestId })
+export const inputOf = (tool: AgentTool): z.ZodObject => (tool.writes ? writeInput(tool) : z.strictObject(tool.input))
 
 function parsed<S extends z.ZodType>(schema: S, args: unknown): z.output<S> {
   const { data, error } = schema.safeParse(args)
@@ -27,6 +38,14 @@ function known(error: unknown): string | null {
   return error instanceof HttpError && error.status === 404 ? MISSING : ToolRefused.wordsFor(error)
 }
 
+const isStop = (error: unknown, signal: AbortSignal) => signal.aborted && (error === signal.reason || (error instanceof Error && error.name === 'AbortError'))
+
+function partOf({ records }: PartlyDone): string {
+  const names = records.slice(0, NAMED).map(({ kind, id }) => `${kind.replaceAll('_', ' ')} ${id}`)
+  if (records.length > NAMED) names.push(`${records.length - NAMED} more`)
+  return `Part of this work was done and stays${names.length ? `: ${names.join(', ')}` : ''}. The rest was not done. To try the rest again, send the same call with the same request_id: what is done is not done twice.`
+}
+
 export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Calls {
   const { platform: { config, db, log: notes }, identity, grants, factory, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
@@ -34,78 +53,70 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
   const pages = createPages(config.edgeSecret?.reveal())
   const list: Calls['list'] = grant => tools.filter(tool => isOffered(tool, grant))
 
-  async function stillOffered(tx: Tx, tool: AgentTool, now: Grant | null, ended: string): Promise<Grant> {
-    if (!now) throw new ToolRefused(ended)
+  async function stillOffered(tx: Tx, tool: AgentTool, now: Grant | null): Promise<Grant> {
+    if (!now) throw new ToolRefused(ENDED)
     if (!isOffered(tool, now) || (tool.app === 'factory' && !(await identity.opensOwn(tx, now)))) throw new ToolRefused(NO_TOOL)
     return now
   }
 
-  async function answered(grant: Grant, tool: AgentTool, given: unknown, signal: AbortSignal): Promise<Sent> {
+  async function answered(grant: Grant, tool: AgentTool, sent: unknown, signal: AbortSignal): Promise<Sent> {
     const actor = { workspace: grant.workspace, person: grant.person, agent: { id: grant.id, name: grant.agent } }
-    const args = whole(given ?? {})
+    const args = whole(sent ?? {})
     const callFor = (asked: Readonly<Record<string, unknown>>): Call => ({
       actor,
       signal,
       page: pages(grant.id, tool.name, asked),
       async scopeIn(tx) {
         await tx.query('set transaction isolation level repeatable read, read only')
-        return readScope(parts, tx, await stillOffered(tx, tool, await grants.look(tx, grant.id), 'This connection has ended.'))
+        return readScope(parts, tx, await stillOffered(tx, tool, await grants.look(tx, grant.id)))
       },
     })
     if (!tool.writes) {
-      const asked = parsed(z.strictObject(tool.input), args)
+      const asked = parsed(inputOf(tool), args)
       const { served, ...answer } = await tool.use(asked, callFor(asked))
-      const { sent, isWhole } = sentOf(answer)
-      if (isWhole) await served?.()
-      return sent
+      const made = sentOf(answer)
+      if (made.isWhole) await served?.()
+      return made.sent
     }
-    const { request_id, ...asked } = parsed(z.strictObject({ ...tool.input, request_id: requestId }), args)
+    const { request_id, ...asked } = parsed(writeInput(tool), args)
+    const { request_id: _sent, ...given } = args as Record<string, unknown>
     const nextId = createNewIds(grant, request_id)
-    const opened = new WeakMap<Tx, ReturnType<typeof writeScope>>()
-    const told = new WeakMap<Tx, Outcome>()
-    const open = async (tx: Tx) => {
-      const now = await stillOffered(tx, tool, await grants.hold(tx, grant.id), 'This connection has ended, so nothing was changed.')
-      if (tool.app === 'factory') await factory.lock(tx, now.workspace)
-      return writeScope(parts, tx, now, nextId)
-    }
-    const scopeFor = async (tx: Tx) => {
-      const writing = opened.get(tx) ?? open(tx)
-      opened.set(tx, writing)
-      return (await writing).scope
-    }
-    const done: WriteCall['done'] = async (tx, outcome) => {
-      if (!opened.has(tx)) throw new Error(`The tool ${tool.name} told the log about a transaction in which it never asked for its scope.`)
-      if (told.has(tx)) throw new Error(`The tool ${tool.name} told the log twice about one transaction.`)
-      told.set(tx, outcome)
-    }
-    const call: WriteCall = {
-      actor,
-      actorFor(before) {
-        if (tool.app === 'factory' && namesNothing(before)) throw new Error(`The tool ${tool.name} started an action of the Factory without naming the records it is about.`)
-        return {
-          ...actor,
-          async still(tx, about = []) {
-            await (await scopeFor(tx)).require({ ...before, runs: [...before.runs ?? [], ...about] })
-          },
-          done: (tx, touched) => done(tx, { records: touched ?? [], facts: {} }),
-        }
-      },
-      signal,
-      scopeIn: scopeFor,
-      key: `mcp:${grant.id}:${request_id}`,
-      done,
-    }
-    const outcome = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked }, noteDone => db.during(async tx => {
-      const writing = await opened.get(tx)
-      const word = told.get(tx)
-      const hasWritten = writing ? await writing.judgeRest(word?.records.flatMap(({ kind, id }) => (kind === 'run' ? [id] : []))) : await parts.records.hasWritten(tx, grant.workspace)
-      if (hasWritten && !writing) throw new Error(`The tool ${tool.name} wrote something in a transaction in which it never asked for its scope.`)
-      if (hasWritten && !word) throw new Error(`The tool ${tool.name} wrote something without a word to the log in the same transaction.`)
-      if (word) await noteDone(tx, word)
-    }, () => tool.write(asked, call)))
+    const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tx, tool, await grants[by](tx, grant.id))
+    const { outcome, isRepeat, fault } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
+      const opened = new WeakMap<Tx, ReturnType<typeof writeScope>>()
+      const told = new WeakMap<Tx, Told>()
+      const open = async (tx: Tx) => {
+        const now = await allowed(tx, 'hold')
+        await run.still(tx)
+        if (tool.app === 'factory') await factory.lock(tx, now.workspace)
+        return writeScope(parts, tx, now, nextId)
+      }
+      const scopeIn = async (tx: Tx) => {
+        const writing = opened.get(tx) ?? open(tx)
+        opened.set(tx, writing)
+        return (await writing).scope
+      }
+      const tell = async (tx: Tx, word: Told) => {
+        if (!opened.has(tx)) throw new Error(`The tool ${tool.name} told the log about a transaction in which it never asked for its scope.`)
+        if (told.has(tx)) throw new Error(`The tool ${tool.name} told the log twice about one transaction.`)
+        told.set(tx, word)
+      }
+      const judge = async (tx: Tx) => {
+        const writing = await opened.get(tx)
+        const word = told.get(tx)
+        const hasWritten = writing ? await writing.judgeRest(word?.records.flatMap(({ kind, id }) => (kind === 'run' ? [id] : []))) : await parts.records.hasWritten(tx, grant.workspace)
+        if (hasWritten && !writing) throw new Error(`The tool ${tool.name} wrote something in a transaction in which it never asked for its scope.`)
+        if (hasWritten && !word) throw new Error(`The tool ${tool.name} wrote something without a word to the log in the same transaction.`)
+        await word?.mark(tx)
+      }
+      const call = writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn, tell, isFactory: tool.app === 'factory', name: tool.name })
+      return db.during(judge, () => tool.write(asked, call))
+    })
+    if (fault !== undefined && !isStop(fault, signal)) noted(grant, tool, fault)
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {
+      if ((isRepeat && known(error) !== null) || isStop(error, signal)) throw error
       return sentOf({ text: `The change was made, but there is no more to tell about it. The number of this request is ${noted(grant, tool, error)}.`, data: {} }).sent
     }
   }
@@ -123,8 +134,10 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       if (!tool) return refusal(NO_TOOL)
       try {
         return await answered(grant, tool, given, signal)
-      } catch (error) {
-        return refusal(known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`)
+      } catch (thrown) {
+        const error = thrown instanceof PartlyDone ? thrown.cause : thrown
+        const words = isStop(error, signal) ? STOPPED : known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`
+        return refusal(thrown instanceof PartlyDone ? `${partOf(thrown)} ${words}` : words)
       }
     },
   }
