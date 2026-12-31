@@ -8,7 +8,7 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
-import { madeSince, rememberCopies } from './copies.mjs'
+import { codexChanged, dueFor, madeSince, rememberCopies } from './copies.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
@@ -70,6 +70,7 @@ const asksInVietnamese = prompt => {
 }
 const checkWords = run => CHECKS[run.checkMarker][asksInVietnamese(run.prompt) ? 'vi' : 'en']
 const FACTS_MS = 500
+const DELETE_MS = 30 * 1000
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
 export const KNOWN_EVERYWHERE = ['claude', 'codex']
@@ -1022,6 +1023,10 @@ export function createRunner({
     void launched.closed.then(async ({ code, error, left }) => {
       clearTimeout(lingering)
       clearInterval(listening)
+      if (run.ask && !left && talkCopies.has(run.agent, run.sessionId)) {
+        talkCopies.use(run.agent, run.sessionId)
+        snapshot()
+      }
       if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
       if (request === 'unclear') differs = goesOn.unclear
@@ -1427,6 +1432,7 @@ export function createRunner({
   let toldOfTalks = false
   async function tidyTalks() {
     if (lifetime.signal.aborted) return
+    void deleteOldCopies().catch(error => log(`Couldn't delete old copies with Codex (${error.code ?? error.name}). Legan tries again later.`))
     try {
       await clearLeft()
       await removeUnused({ busy: () => [...runs.values(), ...saving].flatMap(run => [run.sessionId, run.resumeSessionId]) })
@@ -1434,6 +1440,35 @@ export function createRunner({
     } catch (error) {
       if (!toldOfTalks) log(`Couldn't remove the unused conversations with Grok Build (${error.code ?? error.name}). Legan tries again later.`)
       toldOfTalks = true
+    }
+  }
+
+  const triedToDelete = new Set()
+  let deleting = false
+
+  async function deleteOldCopies() {
+    if (deleting) return
+    deleting = true
+    try {
+      for (const { id, at } of talkCopies.old()) {
+        if (lifetime.signal.aborted) return
+        if (triedToDelete.has(id) || [...runs.values(), ...saving].some(run => talksOf(run).includes(id))) continue
+        const changed = await codexChanged(id).catch(error => {
+          triedToDelete.add(id)
+          log(`Couldn't look at an old copy with Codex (${error.code ?? error.name}). Legan keeps it.`)
+          return null
+        })
+        const due = dueFor({ at, changed, now: clock() })
+        if (due === 'keep') continue
+        if (due === 'delete') {
+          triedToDelete.add(id)
+          if ((await quiet(commands.codex, ['delete', '--force', id], home.tasks, DELETE_MS, lifetime.signal)).failed) continue
+        }
+        talkCopies.forget('codex', id)
+        snapshot()
+      }
+    } finally {
+      deleting = false
     }
   }
 

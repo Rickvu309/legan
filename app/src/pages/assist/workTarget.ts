@@ -4,6 +4,7 @@ import { isAddress } from '../../lib/accounts/accounts.ts'
 import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hubs/hubs.ts'
 import { AGENT_IDS, NEEDS, agentOf, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
+import { useOrder } from '../../lib/order/useOrder.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
 import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, standsInFor, workPick, type RunRecord } from './runModel.ts'
 
@@ -46,7 +47,8 @@ export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = 
 
 function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], quote, pick = null }: RunsAsk): { answer: SourceAnswer; known: boolean } {
   const about = JSON.stringify({ kind, sessionId, issueId, documentId, projectId, sources: [...sources].toSorted(), files: files.map(({ fileId }) => ({ fileId })), quote, pick })
-  const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources, quote }))
+  const { order } = useOrder(false)
+  const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources, quote })) + JSON.stringify(order)
   const [asked, setAsked] = useState<{ about: string; answer: SourceAnswer } | null>(null)
   const [tries, setTries] = useState(0)
   useEffect(() => {
@@ -159,7 +161,7 @@ export function useWorkTarget(ask: RunsAsk) {
   const hubs = useStore(s => s.hubs)
   const hubUses = useStore(s => s.hubUses)
   const places = useMemo(() => hubPlaces(hubs, hubUses, listed), [hubs, hubUses, listed])
-  const { answer: { chosen, waiting, refused }, known } = useWillRun(ask)
+  const { answer: { chosen, waiting, refused, next }, known } = useWillRun(ask)
   const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
   const { machine = null, agent = null } = ask.pick ?? {}
   const found = useMemo(() => {
@@ -173,7 +175,7 @@ export function useWorkTarget(ask: RunsAsk) {
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const starts = agent ?? chosen?.agent ?? null
   const away = known && (waiting || refused) && starts && knowsAgent(starts) && !found.ready.includes(starts) && !settles(found, starts) ? starts : null
-  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
+  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, next: known ? next ?? null : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
 }
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {

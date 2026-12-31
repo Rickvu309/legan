@@ -27,7 +27,7 @@ const studio = (more: Partial<Computer> = {}): Computer => ({
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }], repos: [repo(PORTAL), repo('github.com/kestrel/handbook', { checks: [] })], ...more,
 })
 const box = (more: Partial<Computer> = {}): Computer => studio({ id: 'mach_box', name: 'Build box', os: 'Ubuntu 24.04', repos: [], proxy: { address: '100.64.0.7:7777', name: 'box' }, ...more })
-const account = (machine: string, more: Partial<AgentAccount> = {}): AgentAccount => ({ id: `acc-${machine}`, machine, agent: 'claude', method: 'oauth', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(9000), checkedAt: null, expiresAt: null, ...more })
+const account = (machine: string, more: Partial<AgentAccount> = {}): AgentAccount => ({ id: `acc-${machine}`, machine, agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(9000), checkedAt: null, expiresAt: null, ...more })
 
 const fleet = (computers = [studio(), box()], agentAccounts = [account('mach_studio')]) => () => {
   smallProject()

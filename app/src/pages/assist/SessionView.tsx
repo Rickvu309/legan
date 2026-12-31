@@ -26,6 +26,7 @@ import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { AccountLine } from './AccountLine.tsx'
+import { ChangeOrder, useHeldAt, useWaitsForYes } from './OrderWays.tsx'
 import { OutsidePlace } from './outsideChoice.tsx'
 import { ElsewhereMenu, SendElsewhere, useElsewhere } from './SendElsewhere.tsx'
 import { useWorkTarget } from './workTarget.ts'
@@ -51,6 +52,9 @@ import { Markdown } from './kit/Markdown.tsx'
 import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding } from '../../lib/hubs/hubs.ts'
+import type { WaitsAt } from '../../lib/order/order.ts'
+import { costLine, goesOnLine, staysLine, waitsLine } from '../../lib/order/orderWords.ts'
+import { useOrder } from '../../lib/order/useOrder.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
@@ -295,6 +299,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             <ReadChats ids={run?.chats} />
             {mine && run?.toolsOff && <p className="ses-rerun">{run.toolsOff}</p>}
             {whyOpen && <RunWhy run={run} />}
+            {run && <GoesOn run={run.id} />}
             {read && <p className="ses-rerun">{read}</p>}
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
@@ -352,14 +357,26 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-function Waiting({ waiting, stated, elsewhere, refused }: { waiting: WaitsFor; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
+function BeforePress({ to }: { to: Pick<WaitsAt, 'label' | 'costs' | 'state'> | null }) {
+  if (!to) return null
+  return <p className="ses-note">{[to.costs && costLine(to.label), staysLine(to.label), waitsLine(to.label, to.state)].filter(Boolean).join(' ')}</p>
+}
+
+function Waiting({ waiting, run, stated, elsewhere, refused }: { waiting: WaitsFor; run: string | undefined; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
+  const time = useTime()
+  const record = useStore(s => s.agentRuns?.find(one => one.id === run))
+  const asks = useWaitsForYes({ cause: waiting.cause, agent: record?.agent, source: record?.choice?.source })
+  const held = useHeldAt(record, !!asks)
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
-      {waiting.reason && <p>{waiting.reason}</p>}
+      {waiting.reason && <p>{time(waiting.reason)}</p>}
       <div className="ses-callout-actions">
         {waiting.cause && <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open Router'}</Button>}
+        <ChangeOrder agent={asks ?? (record?.choice?.order?.until ? record.agent : null)} />
+        {held && <Button size="sm" onClick={event => { keepFocus(event.currentTarget); void runAgain(record!.session, held.source, null, held.account) }}>Use {held.label}</Button>}
         {elsewhere}
       </div>
+      <BeforePress to={held} />
       {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
     </Callout>
   )
@@ -370,13 +387,23 @@ const endKind = (run: Run) => run.state === 'stopped' ? (run.interrupted === tru
 const timeOf = (at: string) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 
 function RunWhy({ run }: { run: Run }) {
+  const { names, at } = useOrder(useStore(s => !!s.agentRuns?.find(r => r.id === run.id)?.choice?.order))
+  const time = useTime()
   const text = useStore(s => {
     const record = s.agentRuns?.find(r => r.id === run.id)
     if (!record?.choice || record.state === 'queued') return ''
-    const { what, why } = whyOf(record, placeOf(record.machine, computersOf(s)))
+    const { what, why } = whyOf(record, placeOf(record.machine, computersOf(s)), names, at)
     return isLive(record) ? what : `${what} ${why}`
   })
-  return text && <p className="ses-why">{text}</p>
+  return text && <p className="ses-why">{time(text)}</p>
+}
+
+function GoesOn({ run }: { run: string }) {
+  const text = useStore(s => {
+    const record = s.agentRuns?.find(one => one.id === run)
+    return record?.choice?.order?.anew && record.choice.label ? goesOnLine(record.agent, record.choice.label) : ''
+  })
+  return text && <p className="ses-rerun">{text}</p>
 }
 
 const ENDED_BADLY: ReadonlySet<string> = new Set(['failed', 'stopped', 'lost'])
@@ -433,6 +460,11 @@ function atLimit(run: Run, a: Shown | null | undefined) {
   return { title: limitTitle(run.limit), resets: resetLine(run.limit, undefined, run.agent) }
 }
 
+function GoOn({ session, next, onSent }: { session: string; next: ReturnType<typeof useElsewhere>['next']; onSent: (button: HTMLElement) => void }) {
+  if (!next) return null
+  return <Button size="sm" kind="primary" onClick={event => { onSent(event.currentTarget); void runAgain(session, next.source, null, next.account) }}>Go on with {next.label}</Button>
+}
+
 const againLabel = (kind: EndKind, run: Run, a: Shown | null | undefined) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]
 
 function StopLost({ session }: { session: string }) {
@@ -459,6 +491,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
   const { stoppable, line } = useStopLost(run)
   const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
   const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
+  const next = onAgain && (a?.reason ?? run.reason) === 'plan_limit' ? places.next : null
   const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
   return (
     <div className={'ses-end ' + className} data-end={kind}>
@@ -476,6 +509,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
+          <GoOn session={session} next={next} onSent={keepFocus} />
           {onAgain && !outside?.help && <Button size="sm" kind={outside ? 'primary' : undefined} onClick={e => {
             const button = e.currentTarget
             if (outside) return outside.choose(({ source }) => { keepFocus(button); void runAgain(session, source) })
@@ -489,6 +523,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
           {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open Router</a>}
         </div>
       )}
+      <BeforePress to={next} />
       {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
     </div>
   )
@@ -596,7 +631,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
           : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
         ...after,
       ]}
-      {live && waiting && <Waiting waiting={waiting} stated={stated} elsewhere={elsewhere} refused={refused} />}
+      {live && waiting && <Waiting waiting={waiting} run={run?.id} stated={stated} elsewhere={elsewhere} refused={refused} />}
       {live && shown && (
         <div ref={exit.status} className="ses-status">
           <Shimmer still={!line!.moving} detail={count ? null : line!.detail} className={run?.state === 'stopping' ? 'is-stopping' : ''}>{line!.text}</Shimmer>
