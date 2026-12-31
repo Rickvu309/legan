@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import type { Computer } from '../../../../../shared/index.ts'
 import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -6,7 +6,10 @@ import { actions } from '../../../shell/actions.ts'
 import { HUB_SETUP, hubPath } from '../moved.ts'
 import { HubChoose, LEAD } from './HubChoose.tsx'
 import { useHubRequests, useKeepsAwake } from '../hubAsking.ts'
-import { HUB_ACTIONS, STAYS_AWAKE, powerOf } from '../hubRequests.ts'
+import { HUB_ACTIONS, STAYS_AWAKE, newestPower, powerOf } from '../hubRequests.ts'
+import { failureText } from './needs.ts'
+import { useTailscale, useTailscaleBook } from '../tailscaleAsking.ts'
+import { blocksJoining } from '../tailscaleSignIn.ts'
 import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
 import type { TableDoes } from './HubTable.tsx'
 import { px } from './HubThings.tsx'
@@ -33,6 +36,7 @@ function StepRow({ step: { ok, name, says, act }, does, bringIn }: { step: Step;
       <span><b>{name}<span className="sr-only">{ok ? ', done' : ', not done'}</span></b><span>{says}</span></span>
       {act?.does === 'add_account' && <Button size="sm" onClick={does.add}>{act.label}</Button>}
       {act?.does === 'add_computer' && <Button size="sm" onClick={() => actions.addComputer?.()}>{act.label}</Button>}
+      {act?.does === 'see' && <Button size="sm" aria-label={`${act.label}: ${name}`} onClick={() => does.see(act.machine!)}>{act.label}</Button>}
       {act?.does === 'use' && <Button size="sm" kind="primary" disabledReason={does.blocked} onClick={() => bringIn(act.machine!)}>{act.label}</Button>}
     </li>
   )
@@ -74,11 +78,18 @@ export function Choosing({ choices, room }: { choices: readonly Choice[]; room: 
 function useWay(computer: Computer): SignInWay | null {
   const { id, name, status, runnerVersion } = computer
   const { answer, unread, pressed, refused, ask } = useHubRequests(id, `${status} ${runnerVersion}`)
-  if (answer === undefined && !unread) return null
-  if (!answer || (answer.not !== null && answer.not !== 'offline')) return { by: 'command', name, computer, old: answer?.not === 'too_old' }
-  const { going, failed, problem } = powerOf(answer, false, name, pressed)
+  const book = useTailscaleBook(undefined, useMemo(() => [computer], [computer]))
+  const on = useTailscale(book, { computer, machine: id, name })
+  const { waits, state, view } = on
+  if (waits || (answer === undefined && !unread)) return null
+  if (view && blocksJoining(state, name)) return { by: 'link', on, computer }
+  const note = view ? [`${view.label}.`, ...view.lines].join(' ') : state?.tailscale === 'running' ? `${shortName(name)} is connected to Tailscale.` : null
+  if (!answer || (answer.not !== null && answer.not !== 'offline')) return { by: 'command', name, computer, old: answer?.not === 'too_old', note }
+  const power = powerOf(answer, false, name, pressed)
+  const { going, failed } = power
+  const problem = failureText(power.problem, newestPower(answer.requests)?.reason, state, shortName(name))
   return {
-    by: 'press', press: () => { void ask('hub_on') }, going: going && HUB_ACTIONS[going].mark, again: !!(refused ?? failed), problem: going ? null : refused ?? problem,
+    by: 'press', note, press: () => { void ask('hub_on') }, going: going && HUB_ACTIONS[going].mark, again: !!(refused ?? failed), problem: going ? null : refused ?? problem,
     wait: answer.not === 'offline' || status !== 'online' ? `${name} is offline.` : undefined,
   }
 }
@@ -91,7 +102,7 @@ export function SigningIn({ computer, room }: { computer: Computer; room: Room }
   const { title, text } = signInLead(name, way)
   return (
     <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
-      <Intro title={title} wide><p>{text}</p>{awake && <p>{STAYS_AWAKE}</p>}</Intro>
+      <Intro title={title} wide><p>{text}</p>{awake && way.by !== 'link' && <p>{STAYS_AWAKE}</p>}</Intro>
       <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} onBack={() => navigate(HUB_SETUP)} />
     </div>
   )

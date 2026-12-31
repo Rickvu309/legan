@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentAccount, HeldAccount, HeldState, Hub, HubCaller, HubRefusalReason } from '../../../../../shared/index.ts'
+import { needOf } from './needs.ts'
 import { SHOWN, accountTile, choicesOf, cutToFit, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, usedByAccount, type Failed, type TableAsk } from './tableFacts.ts'
 
 const NOW = new Date(2026, 11, 24, 13, 20)
@@ -49,6 +50,31 @@ test('joined computers stand first, and each other one says what it needs', () =
   assert.deepEqual(table(one).computers.map(({ id, state, says, act }) => [id, state, says?.text ?? null, act]), [
     ['studio', 'joined', 'Connected', null], ['laptop', 'asks', null, 'Approve'], ['mini', 'waits', 'Joins when it’s back', null],
   ])
+})
+
+test('a joined computer whose Tailscale doesn’t work isn’t connected, isn’t counted, and is the next thing to do', () => {
+  const key = { id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true } as const
+  const state = (tailscale: 'ended' | 'running') => ({ not: null, tailscale, network: tailscale === 'running' ? 'same' as const : null, recent: true, signIn: null })
+  const needs = (id: string, tailscale: 'ended' | 'running') => ({ [id]: needOf(state(tailscale), { name: id === 'desktop' ? 'Desktop' : 'Laptop', hub: 'Desktop', computer: { status: 'online' } }) })
+  const both = hub([caller('laptop'), caller('studio')], { accounts: [key] })
+  const shown = (needed: TableAsk['needs'], one = both, computers = [DESKTOP, LAPTOP, STUDIO]) => tableOf({ hub: one, hubs: [one], computers, held: heldOn(one), needs: needed, now: NOW })
+  const line = 'Sign Laptop in to Tailscale again. Its Tailscale sign-in has ended, so your other computers can’t reach it.'
+  const lost = shown(needs('laptop', 'ended'))
+  assert.deepEqual(lost.computers.map(({ id, state: at, says, act }) => [id, at, says?.tone, says?.text, act]), [['studio', 'joined', 'review', 'Connected', null], ['laptop', 'cut', 'pending', 'Tailscale sign-in ended', null]])
+  assert.equal(readyLine(lost), 'Studio can use Studio key now.')
+  assert.deepEqual(stepsOf(lost)[1], { ok: false, name: 'Bring in your other computers', says: line, act: { does: 'see', machine: 'laptop', label: 'See what to do' } })
+  for (const known of [{}, { laptop: null }, needs('laptop', 'running')]) assert.deepEqual(shown(known), shown(undefined))
+  const asks = shown(needs('laptop', 'ended'), hub([caller('studio')])).computers[1]!
+  assert.deepEqual([asks.state, asks.says?.text, asks.act], ['asks', 'Tailscale sign-in ended', 'Approve'])
+  for (const [why, more, at] of [['joining', { state: 'asked' }, 'joining'], ['refused', { refusal: { by: 'hub', reason: 'tailscale_off' } }, 'refused']] as const) {
+    const one = shown(needs('laptop', 'ended'), hub([caller('laptop', more), caller('studio')], { accounts: [key] }))
+    const tile = one.computers.find(({ id }) => id === 'laptop')!
+    assert.deepEqual([tile.state, tile.says?.text, tile.why, tile.act], [at, 'Tailscale sign-in ended', line, null], why)
+    assert.deepEqual(stepsOf(one)[1]?.act, { does: 'see', machine: 'laptop', label: 'See what to do' }, why)
+  }
+  const own = stepsOf(shown(needs('desktop', 'ended')))[0]!
+  assert.deepEqual([own.ok, own.says, own.act], [false, line.replace('Laptop', 'Desktop'), { does: 'see', machine: 'desktop', label: 'See what to do' }])
+  assert.equal(shown(needs('laptop', 'ended'), both, [DESKTOP, { ...LAPTOP, status: 'offline' as const }, STUDIO]).computers.length, 2)
 })
 
 test('a computer that can’t take part stands with its reason and no button', () => {

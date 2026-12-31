@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import type { Hub } from '../../../../../shared/index.ts'
+import type { Hub, TailscaleOnComputer } from '../../../../../shared/index.ts'
 import type { ApiError } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { failedText, hubCalls } from '../hubCalls.ts'
+import { blocksJoining } from '../tailscaleSignIn.ts'
 import { refusalText } from '../hubFacts.ts'
 import type { Failed } from './tableFacts.ts'
 
@@ -14,17 +15,22 @@ const hubNow = (id: string): Hub | undefined => getState().hubs?.find(hub => hub
 
 const nameNow = (id: string): string => getState().computers?.find(computer => computer.id === id)?.name ?? 'this computer'
 
-export type Joining = { going: ReadonlySet<string>; failed: Failed; bringIn: (machine: string) => Promise<void> }
+export type Joining = { going: ReadonlySet<string>; failed: Failed; bringIn: (machine: string, toSignIn: () => void) => Promise<void> }
 
-export function useJoining(hub: Hub | undefined): Joining {
+export function useJoining(hub: Hub | undefined, read: (machine: string) => Promise<TailscaleOnComputer | null>): Joining {
   const [presses, setPresses] = useState<Readonly<Record<string, Press>>>({})
   const [failed, setFailed] = useState<Failed>({})
   const waits = ([machine, { join, over }]: [string, Press]) => join === null || (over === hub && hub?.callers.find(caller => caller.machine === machine)?.join !== join)
-  const bringIn = async (machine: string) => {
+  const bringIn = async (machine: string, toSignIn: () => void) => {
     if (!hub) return
     const at = hub.machine
     setFailed(all => without(all, machine))
     setPresses(all => ({ ...all, [machine]: { join: null, over: hub } }))
+    const found = await read(machine)
+    if (blocksJoining(found, nameNow(machine))) {
+      setPresses(all => without(all, machine))
+      return toSignIn()
+    }
     try {
       const join = await hubCalls.use(machine, at)
       setPresses(all => ({ ...all, [machine]: { join, over: hubNow(at) } }))
