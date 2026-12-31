@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { RunId } from '../../platform/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { permitsOf } from '../machines/testing/install.ts'
 import { nextOf } from './moves.ts'
 import { evidence, setupBuilds } from './testing/builds.ts'
 
@@ -271,6 +274,74 @@ test('a question, the same place, an ended build and another person are refused,
   await s.platform.outbox.drain()
   assert.equal(codeOf(await s.move('ended')), 'already_ended')
   assert.equal((await s.order()).attempts, 1)
+})
+
+test('when the code doesn’t arrive after all, the next attempt ends before its agent starts, says so, and the code is still there to go on from', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  await s.tell(spec, { commit: LEFT })
+  await s.laptop.report(only(await s.laptop.claim()), [{ seq: 1, type: 'code', how: 'summary', why: 'commit_missing' }])
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['failed', null]])
+  const { reason, builtOn } = await s.attempt(2)
+  assert.deepEqual([reason, builtOn], ['unfinished_not_here', { attempt: 1, how: 'summary', computer: 'Desk', why: 'commit_missing', unfinished: true }])
+  assert.equal((await s.press('go', { from: 'unfinished', machine: s.laptop.machineId, account: s.laptop.account })).status, 200)
+  assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, LEFT)
+})
+
+test('the page hears when the first computer has been told to stop, and a later cancel says that the move goes on', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  assert.equal((await s.attempt(1)).moving?.sent, undefined)
+  await s.desk.claim([spec.id], LENT)
+  await s.platform.outbox.drain()
+  assert.equal((await s.attempt(1)).moving?.sent, true)
+  const late = await s.call(s.person, 'POST', `/runs/${spec.id}/move/cancel`, {})
+  assert.deepEqual([late.status, codeOf(late), (late.body as { error?: { message?: string } }).error?.message], [409, 'too_late', 'It’s too late to cancel. This is already being stopped, and the move to Laptop goes on.'])
+  await s.stops(spec)
+  assert.equal((await s.attempt(1)).moving?.sent, undefined)
+})
+
+test('another person of the workspace can’t move a build, cancel its move or start it fresh', async () => {
+  const s = await bench()
+  const lan = await s.someone('lan@example.com')
+  assert.equal((await s.call(s.person, 'POST', '/auth/workspace', { name: 'Studio' })).status, 201)
+  const members = membersFor(s.platform.db, s.person.accountId)
+  await members.allowSeveral()
+  await members.join(lan.accountId, 'Member')
+  const there = { ...lan, headers: { ...lan.headers, 'x-legan-workspace': s.person.accountId } }
+  const now = async () => {
+    const { state, moving } = await s.attempt(1)
+    return [state, moving?.state ?? null]
+  }
+  const spec = await s.working()
+  const asked = { accountId: s.person.accountId, runId: spec.id as RunId, person: lan.accountId }
+  const starterMoves = { status: 403, code: 'starter_moves' }
+  const place = { machine: s.laptop.machineId, computer: 'Laptop', agent: 'claude' as const, account: s.laptop.account, model: null }
+  assert.equal((await s.move('theirs', 1, {}, there)).status, 404)
+  await assert.rejects(s.inTx(tx => s.runs.buildMoves.begin(tx, { ...asked, pick: null }, place)), starterMoves)
+  assert.deepEqual(await now(), ['running', null])
+  await s.move()
+  const canceled = await s.call(there, 'POST', `/runs/${spec.id}/move/cancel`, {})
+  assert.deepEqual([canceled.status, codeOf(canceled)], [403, 'starter_moves'])
+  assert.deepEqual(await now(), ['stopping', 'stopping'])
+  await s.stops(spec)
+  assert.equal((await s.call(there, 'POST', `/factory/attempts/${s.id}:1/move/fresh`, { requestId: 'theirs' })).status, 404)
+  await assert.rejects(s.inTx(tx => s.runs.buildMoves.fresh(tx, asked)), starterMoves)
+  await s.platform.outbox.drain()
+  assert.deepEqual(await now(), ['stopping', 'starting'])
+})
+
+test('the permission of a build that moves ends when it stops, before the next attempt starts', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  assert.deepEqual(await permitsOf(s.platform.db, spec.id), { all: 1, open: 1 })
+  await s.move()
+  await s.stops(spec)
+  assert.deepEqual(await s.states(), [['stopping', 'starting']])
+  assert.deepEqual(await permitsOf(s.platform.db, spec.id), { all: 1, open: 0 })
 })
 
 test('what comes next follows from what the first computer said', () => {

@@ -20,7 +20,7 @@ import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { lineAfter, stopLine, tellWriters } from './waiting.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
-import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
+import { afterEnd, beginMove, cancelMove, createMoved, endMoved, hearsStop, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
 import { BUILD_MOVE_TOPIC, createBuildMoves, type BuildMoves } from './buildMoves.ts'
 import { countedCode, lacksUnfinished, NOT_HERE, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
@@ -4183,14 +4183,17 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         )
         for (const row of active.rows) await stoppedByAccess(tx, row)
       }
-      const stopping = await tx.query<{ id: RunId }>(
+      const stopping = await tx.query<RunRow>(
         `update runs_runs set stop_sent_at = $4 where id in (
            select id from runs_runs where account_id = $1 and claimed_by = $2 and id = any($3) and not (id = any($6))
              and (state = 'stopping' or (state in ('failed', 'stopped') and lease_hash is null))
-             and (stop_sent_at is null or stop_sent_at <= $5) for update skip locked) returning id`,
+             and (stop_sent_at is null or stop_sent_at <= $5) for update skip locked) returning ${COLUMNS}`,
         [poll.accountId, poll.machineId, poll.running, poll.stopping ? at : now, new Date(poll.stopping ? at.getTime() - 1 : now.getTime() - STOP_RESEND_MS), poll.stopping ?? []],
       )
-      for (const { id } of stopping.rows) commands.push({ type: 'stop', runId: id })
+      for (const row of stopping.rows) {
+        commands.push({ type: 'stop', runId: row.id })
+        if (hearsStop(row)) await show(tx, row, true)
+      }
       const held = await tx.query<RunRow>(
         `select ${COLUMNS} from runs_runs where account_id = $1 and claimed_by = $2 and state = 'queued' and id = any($3)
            and (held_since is null or (held_since <= $4 and queued_cause is distinct from 'still_held')) for update skip locked`,
@@ -4493,6 +4496,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
       if (row.state === 'stopping' && isMoving(row)) row.stop_sent_at ??= now
+      if (!ended && hearsStop(row)) significant = true
       if (ended) await takeSpent(tx, row, heard.at(-1)?.['tokens'])
       if (ended && !row.used_web) row.used_web = usedWebIn(row, heard.at(-1))
       if (ended && row.state === 'done' && rules.hasMoreResults && !row.work && !row.turn && (row.result_files.length || (await rules.hasMoreResults(tx, row.account_id, row.id)))) row.saving_since = now
