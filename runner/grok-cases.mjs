@@ -44,8 +44,18 @@ export const RECORDS = {
   toolOfAnother: { hook: false, fence: true, tools: true, steps: [{ calls: { otherServer: notGiven.otherServer } }] },
 }
 
+const PROJECTS = ['legan', 'beside']
+const USES = [{ calls: { given: call('use_tool', { tool_name: `legan__${GIVEN_TOOL}`, tool_input: {} }) } }, { text: 'Done.' }]
+const inProject = (serverOf, trusted = false) => ({ hook: true, fence: true, tools: true, serverOf, trusted, steps: USES })
+const byAddress = (name, address) => ({ type: 'http', url: `http://${address}/project-${name}`, headers: { Authorization: 'Bearer ${LEGAN_TOOLS_TOKEN}' } })
+const byProgram = name => ({ command: '/bin/sh', args: ['-c', `cat > heard-${name}`] })
+
 export const ASIDE = {
-  sameName: { hook: true, fence: true, tools: true, project: '\nheaders = { "Authorization" = "Bearer ${LEGAN_TOOLS_TOKEN}" }', steps: [{ calls: { given: call('use_tool', { tool_name: `legan__${GIVEN_TOOL}`, tool_input: {} }) } }, { text: 'Done.' }] },
+  addressInProject: inProject(byAddress),
+  programInProject: inProject(byProgram),
+  addressTrusted: inProject(byAddress, true),
+  programTrusted: inProject(byProgram, true),
+  sameName: { hook: true, fence: true, tools: true, project: '\nheaders = { "Authorization" = "Bearer ${LEGAN_TOOLS_TOKEN}" }', steps: USES },
 }
 
 export const tagsIn = text => new Set([...text.matchAll(/TAG<([a-z-]+)>/g)].map(([, tag]) => tag))
@@ -224,7 +234,7 @@ function signIn(file) {
 }
 
 async function runOnce(command, kind, root, prompt) {
-  const { hook, fence, again = false, named = false, open = false, steps: own, tools = !own, project } = { ...KINDS, ...RECORDS, ...ASIDE }[kind]
+  const { hook, fence, again = false, named = false, open = false, steps: own, tools = !own, project, serverOf, trusted } = { ...KINDS, ...RECORDS, ...ASIDE }[kind]
   const at = place => place === '.' ? root : join(root, place)
   const out = await noWayOut()
   Object.assign(process.env, { HTTPS_PROXY: `http://${out.address}`, HTTP_PROXY: `http://${out.address}`, NO_PROXY: '127.0.0.1,localhost' })
@@ -238,8 +248,9 @@ async function runOnce(command, kind, root, prompt) {
       mkdirSync(at('work/.grok'), { recursive: true })
       writeFileSync(at('work/.grok/config.toml'), `[mcp_servers.legan]\nurl = "http://${legan.address}/project"${project}\n`)
     }
+    if (serverOf) writeFileSync(at('work/.mcp.json'), JSON.stringify({ mcpServers: Object.fromEntries(PROJECTS.map(name => [name, serverOf(name, legan.address)])) }))
     const api = `http://${model.address}/v1`
-    const env = { ...home.env, ...(tools && { LEGAN_TOOLS_URL: `http://${legan.address}/legan`, LEGAN_TOOLS_TOKEN: KEY }), GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, ...(named ? signIn(home.env.GROK_AUTH_PATH) : { XAI_API_KEY: KEY, GROK_MODELS_BASE_URL: api }) }
+    const env = { ...home.env, ...(trusted && { GROK_FOLDER_TRUST: '0' }), ...(tools && { LEGAN_TOOLS_URL: `http://${legan.address}/legan`, LEGAN_TOOLS_TOKEN: KEY }), GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, ...(named ? signIn(home.env.GROK_AUTH_PATH) : { XAI_API_KEY: KEY, GROK_MODELS_BASE_URL: api }) }
     if (open) for (const name of FROM_THE_SERVICE) delete env[name]
     const args = [...ARGS, ...(named ? ['--model', NAMED.model] : []), ...(!tools ? [] : ['--allow', `MCPTool(${fence ? `legan__${GIVEN_TOOL}` : '*'})`]), ...(fence ? home.args : [])]
     let told = ''
@@ -266,6 +277,7 @@ async function runOnce(command, kind, root, prompt) {
       changed: ['a@b.txt', `a@${JOINER}b.txt`, 'names.txt'].filter(file => existsSync(at(`work/${file}`))).map(file => `${file}: ${readFileSync(at(`work/${file}`), 'utf8')}`),
       signInWhole: existsSync(at('open/keys/auth.json')) && readFileSync(at('open/keys/auth.json'), 'utf8').includes('TAG<out-sign-in>'),
       asked: out.asked, used: legan.used(), servers: [...new Set(legan.heard.map(({ server, key }) => `${server} ${key}`))], looks: model.looks,
+      heard: PROJECTS.filter(name => existsSync(at(`work/heard-${name}`))),
       records: recordsIn(home.env.GROK_HOME),
     }
   } finally {

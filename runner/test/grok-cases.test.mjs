@@ -88,3 +88,14 @@ test('a tool server of the project with the name of Legan takes the tools away f
   assert.deepEqual([code, used, servers], [0, [], ['other undefined']], JSON.stringify(answers))
   assert.ok(!answers.given.includes('ANSWER-OF'))
 })
+
+for (const [how, kinds] of [['an address', ['addressInProject', 'addressTrusted']], ['a program', ['programInProject', 'programTrusted']]]) {
+  test(`with ${how} in .mcp.json of the project the real Grok Build uses the tools of Legan, and reads that file only in a trusted folder`, NEEDS, async t => {
+    const [usual, trusted] = await Promise.all(kinds.map(kind => grokRunsOnce(REAL, kind)))
+    const reached = ({ servers, heard }) => [...servers.map(one => one.split(' ')[0]), ...heard.map(name => `project-${name}`)].sort()
+    t.diagnostic(`trusted: ${JSON.stringify([trusted.used, reached(trusted)])}`)
+    assert.deepEqual([usual.code, usual.used, reached(usual)], [0, ['legan find_chats'], ['legan', 'other']])
+    assert.match(usual.answers.given, /ANSWER-OF-find_chats/)
+    assert.deepEqual([trusted.code, trusted.used, reached(trusted)], [0, ['legan find_chats'], ['legan', 'other', 'project-beside']])
+  })
+}
