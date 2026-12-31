@@ -37,7 +37,9 @@ export type OtherChats = {
   named(tx: Tx, reader: Reader, names: readonly string[]): Promise<Map<string, string[]>>
   glance(tx: Tx, reader: Reader, chats: readonly { sessionId: string; runId?: RunId | null }[]): Promise<Glance[]>
   read(tx: Tx, reader: Reader, sessionId: string, from: From, room: number): Promise<Reading | null>
+  whole(tx: Tx, reader: Reader, sessionId: string): Promise<{ seen: RunId[]; hidden: RunId[] } | null>
   marked(text: string): string
+  between(text: string): string
   wordsIn(text: string): { word: string; at: number }[]
   saw(tx: Tx, accountId: AccountId, runId: RunId, saw: { shown: boolean; texts: readonly RunId[]; chats: readonly string[] }): Promise<boolean>
 }
@@ -180,6 +182,16 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
       const turns = isBack ? picked.toReversed() : picked
       return { ...about(sessionId, title, runs, clean, held, shown), texts: turns.flatMap(turn => (turn.leftOut ? [] : turn.runId)), turns, total: runs.length, isBack, hasWords }
     },
+
+    async whole(tx, reader, sessionId) {
+      const runs = (await open(tx, reader, [sessionId])).rows.get(sessionId)
+      if (!runs?.length) return null
+      const { hidden } = await shut(tx, reader.workspace, runs)
+      const ids = runs.map(run => run.id)
+      return { seen: ids.filter(id => !hidden.has(id)), hidden: ids.filter(id => hidden.has(id)) }
+    },
+
+    between: text => outsideBlock(text),
 
     marked: text => `${OUTSIDE}\n${outsideBlock(text)}`,
 

@@ -39,7 +39,7 @@ export async function progress(q: Queryable, accountId: AccountId, sessionIds: r
        (r.mode = 'work' and r.web) is true as "isClean", r.agreed is not distinct from 'asked' as "asksWhat", r.stop_requested_at is not null as "stopAsked", r.agent, r.model as asked, r.bound, r.source_reason, r.picked_account,
        r.kind, r.source, coalesce(r.agent_model, r.model) as model, r.issue_id as "issueId", r.document_id as "documentId", r.project_id as "projectId"
      from unnest($2::text[]) asked (session_id) cross join lateral (
-       select * from runs_runs where account_id = $1 and session_id = asked.session_id and turn is null and reason is distinct from 'withdrawn' order by n desc limit ${PER_CHAT}) r
+       select * from runs_runs where account_id = $1 and session_id = asked.session_id and (turn is null or ask is not null) and reason is distinct from 'withdrawn' order by n desc limit ${PER_CHAT}) r
      order by r.session_id, r.n`,
     [accountId, [...new Set(sessionIds)]],
   )

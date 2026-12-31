@@ -4,6 +4,7 @@ import type { AgentSession, SubagentsChat, SubagentsOfChat } from '../../../../s
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { forgetComputer, markOutside, markWaiting } from '../runs/testing/turns.ts'
+import { askRun, FORKS, leaves, oldChat, question } from './testing/asks.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 import { family } from './testing/turns.ts'
 
@@ -45,6 +46,32 @@ test('the page reads what each sub-agent does and what the main chat waits for',
   assert.deepEqual(Object.keys(seen).toSorted(), ['goesOn', 'ready', 'subagents', 'until', 'used', 'webEnded'])
   assert.deepEqual(seen.subagents.map(one => Object.keys(one)), [['session', 'state'], ['session', 'state']])
   assert.deepEqual(await (await read(s, subs[1]!.session)).json(), { subagent: { of: session, stoppedBy: null } })
+})
+
+test('a question to another chat is no sub-agent for the page: alone it shows nothing, and beside a sub-agent only the turn that comes', async () => {
+  const s = await bench()
+  await s.poll(s.desk, { agents: FORKS })
+  await oldChat(s, 'ses-prices00')
+  const alone = await s.main({ sessionId: 'only-asks' })
+  await s.report(alone, [])
+  await leaves(question(s, alone, 'chat-prices00'))
+  const first = await askRun(s)
+  await s.done(alone, spent(100, 0))
+  const waiting = await s.subagents.waits(s.me, s.me, 'only-asks')
+  assert.deepEqual([waiting?.asked?.length, waiting?.goesOn], [1, 'when_done'])
+  assert.deepEqual([(await read(s, 'only-asks')).status, await press(s, 'only-asks/stop-all')], [404, 404])
+  const { main, session, subs, specs } = await family(s, 1)
+  for (const spec of [main, specs[0]!]) await s.report(spec, [])
+  await leaves(question(s, main, 'chat-prices00', 'And in summer?'))
+  const copy = await askRun(s, [first.id])
+  await s.done(main, spent(100, 0))
+  await s.done(specs[0]!, spent(20, 0))
+  await s.drain()
+  const open = await mainOf(s, session)
+  assert.deepEqual(open.subagents, [{ session: subs[0]!.session, state: 'ended' }])
+  assert.deepEqual([open.ready, open.goesOn], [1, 'when_done'])
+  await s.done(copy, { text: 'It costs 900.', ...spent(5, 0) })
+  assert.deepEqual((await mainOf(s, session)).used, { all: 140, cached: 0, notCounted: 0 })
 })
 
 test('the tokens are those of one request: its turn, its sub-agents and the turn that goes on, and it says how many turns are not counted', async () => {
