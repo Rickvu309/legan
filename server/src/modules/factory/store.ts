@@ -1,12 +1,12 @@
 import type { Context } from 'hono'
 import { HttpError, newId, whole, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
-import type { AgentSignature, DataOf } from '../../../../shared/index.ts'
+import type { DataOf } from '../../../../shared/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { keyOf, type Actor, type Touched } from './actor.ts'
 import { editedSince } from './agentSteps.ts'
 import { recordId } from './content.ts'
-import { createSwitch, factoryOff, requireOn } from './switch.ts'
+import { createSwitch, requireOn } from './switch.ts'
 
 export type DraftKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
 export type DraftCollection = 'requirements' | 'blueprints' | 'workOrders' | 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes'
@@ -47,7 +47,6 @@ export type FactoryStore = {
   require<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C>>
   patch<C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: Partial<DataOf<C>>, also?: readonly Put[]): Promise<Draft<C>>
   edit<C extends DraftCollection>(tx: Tx, person: Reader, collection: C, id: string, data: Partial<DataOf<C>>): Promise<Draft<C>>
-  wordsOf<T>(tx: Tx, agent: AgentSignature | undefined, make: () => Promise<T>): Promise<T>
   remove(tx: Tx, accountId: AccountId, collection: DraftCollection, id: string): Promise<void>
   put<C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>): Promise<void>
 }
@@ -75,7 +74,7 @@ const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draf
 const remembered = async <T>(q: Queryable, accountId: AccountId, key: string): Promise<{ response: T; touched: Touched[] | null } | null> =>
   (await q.query<{ response: T; touched: Touched[] | null }>('select response, touched from factory_requests where account_id = $1 and key = $2', [accountId, key])).rows[0] ?? null
 
-type Step = { agent: NonNullable<Actor['agent']>; touched?: Map<string, Touched> | undefined }
+type Step = { agent: NonNullable<Actor['agent']>; touched: Map<string, Touched> }
 
 const steps = new WeakMap<Tx, Step>()
 
@@ -107,7 +106,6 @@ const written = (collection: string, result: MutationResult | undefined): Worksp
   if (result?.status === 'applied') return result.record
   if (result?.status === 'refused' && result.reason === 'too_large') throw new HttpError(413, 'too_large', 'This is too large to save. Split it in two.')
   if (result?.status === 'refused' && (result.reason === 'not_found' || result.reason === 'deleted')) throw notFound()
-  if (result?.status === 'refused' && result.reason === 'switched_off') throw factoryOff()
   throw new Error(`The factory could not write ${collection}: ${result?.status ?? 'no result'}`)
 }
 
@@ -216,18 +214,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       const draft = live(record as WorkspaceRecord<typeof collection>)
       if (!draft) throw notFound()
       return draft
-    },
-
-    async wordsOf(tx, agent, make) {
-      if (!agent) return make()
-      const step = steps.get(tx)
-      steps.set(tx, { agent, touched: step?.touched })
-      try {
-        return await make()
-      } finally {
-        if (step) steps.set(tx, step)
-        else steps.delete(tx)
-      }
     },
 
     async remove(tx, accountId, collection, id) {

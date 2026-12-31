@@ -6,7 +6,6 @@ import type { Actor } from './actor.ts'
 import { blueprintInput, linked } from './blueprints.ts'
 import { requestId } from './content.ts'
 import type { Factory } from './context.ts'
-import { mayArchiveOrder, mayChangeTarget } from './orderLocks.ts'
 import { requirementInput } from './requirements.ts'
 import { ORIGIN, type Draft } from './store.ts'
 import { workOrderInput } from './workOrders.ts'
@@ -97,10 +96,8 @@ function withKeptIds(before: readonly Criterion[], sent: readonly Criterion[], f
   return sent.map(({ id, text }, at) => ({ id: kept[at] ?? take(taken.has(id) ? freshId() : id), text }))
 }
 
-const readable = (criteria: unknown): Criterion[] => (Array.isArray(criteria) ? criteria.filter((one: Partial<Criterion> | null) => typeof one?.id === 'string' && typeof one.text === 'string') : [])
-
-const criteriaOf = ({ platform }: Parts, before: unknown, sent: readonly Criterion[] | undefined) =>
-  sent && { criteria: withKeptIds(readable(before), sent, () => newId('crt', platform.clock.now().getTime())) }
+const criteriaOf = ({ platform }: Parts, before: readonly Criterion[] | undefined, sent: readonly Criterion[] | undefined) =>
+  sent && { criteria: withKeptIds(before ?? [], sent, () => newId('crt', platform.clock.now().getTime())) }
 
 export async function changeRequirementIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, criteria, ...fields }: Edit<typeof requirementEdit>): Promise<Requirement> {
   const draft = await open(factory, tx, actor, 'requirements', id, version)
@@ -109,21 +106,17 @@ export async function changeRequirementIn(factory: Parts, tx: Tx, actor: Actor, 
 
 export async function changeBlueprintIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, ...fields }: Edit<typeof blueprintEdit>): Promise<Blueprint> {
   const draft = await open(factory, tx, actor, 'blueprints', id, version)
-  const before: unknown = draft.data.requirements
-  await linked(factory, tx, actor.workspace, draft.data.project, (fields.requirements ?? []).filter(one => !Array.isArray(before) || !before.includes(one)))
+  await linked(factory, tx, actor.workspace, draft.data.project, (fields.requirements ?? []).filter(one => !draft.data.requirements.includes(one)))
   return save(factory, tx, actor, 'blueprints', draft, fields as Partial<Blueprint>)
 }
 
 export async function changeWorkOrderIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, criteria, ...fields }: Edit<typeof workOrderEdit>): Promise<WorkOrder> {
   const draft = await open(factory, tx, actor, 'workOrders', id, version)
-  const { key, stage, target } = draft.data
-  if (fields.target !== undefined && !mayChangeTarget(stage) && !isDeepStrictEqual(fields.target, target ?? null)) throw new HttpError(409, 'target_fixed', `The computer and account of ${key} can’t change at this stage.`)
   return save(factory, tx, actor, 'workOrders', draft, { ...fields, ...criteriaOf(factory, draft.data.criteria, criteria) } as Partial<WorkOrder>)
 }
 
 export async function archiveIn(factory: Parts, tx: Tx, actor: Actor, kind: ArchivedKind, id: string, version: number, isArchived: boolean): Promise<Requirement | Blueprint | WorkOrder> {
   const draft = await read<Collection>(factory, tx, actor, COLLECTION[kind], id, version)
   if (!!draft.data.archivedAt === isArchived) return draft.data as Kept[Collection]
-  if (isArchived && 'stage' in draft.data && !mayArchiveOrder(draft.data.stage)) throw new HttpError(409, 'work_order_busy', `${draft.data.key} is being built or delivered. Archive it when that has ended.`)
   return save<Collection>(factory, tx, actor, COLLECTION[kind], draft, { archivedAt: isArchived ? factory.platform.clock.now().toISOString() : null })
 }

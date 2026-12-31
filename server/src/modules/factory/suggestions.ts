@@ -330,7 +330,7 @@ export function createSuggestionLane(factory: Factory): Lane {
       const last = kept.accepted.findLast(item => item.id === of)
       const own = last && sameConnection(last.from, from) ? last : undefined
       const isWhole = isSpecKind(kind) && isReplaced((own?.before ?? original).body, after.body)
-      const { data } = await store.wordsOf(tx, from?.agent, () => store.patch(tx, accountId, COLLECTION[kind], of, { ...text, ...(kind === 'blueprint' && suggestion.read && { read: suggestion.read }), ...(isWhole && { textBy: from }), updatedAt: now() }))
+      const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { ...text, ...(kind === 'blueprint' && suggestion.read && { read: suggestion.read }), ...(isWhole && { textBy: from }), updatedAt: now() })
       if (own) Object.assign(own, { after, textBy: textByOf(data), session: suggestion.session ?? null })
       else if (isSpecKind(kind)) {
         kept.accepted.push({
@@ -426,7 +426,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     const waiting = [parent, requirements, blockedBy].find(item => item.waiting)?.waiting
     if (waiting) return answer(id, 'blocked', { message: `Accept ${quoted(waiting.record?.title ?? '')} first.` })
     try {
-      const made = await store.wordsOf(tx, suggestion.from?.agent, () => make(tx, accountId, suggestion, record, { parent: parent.ids[0] ?? null, requirements: requirements.ids, blockedBy: blockedBy.ids }))
+      const made = await make(tx, accountId, suggestion, record, { parent: parent.ids[0] ?? null, requirements: requirements.ids, blockedBy: blockedBy.ids })
       if (kind === 'blueprint' && suggestion.read) await store.patch(tx, accountId, 'blueprints', made.id, { read: suggestion.read })
       await settle('accepted', made.id)
       done.made.push({ kind, id: made.id, rev: (await store.require(accountId, COLLECTION[kind], made.id, tx)).rev })
