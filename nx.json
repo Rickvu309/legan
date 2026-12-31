@@ -70,6 +70,7 @@
       "{workspaceRoot}/server/src/modules/factory/gaps.ts",
       "{workspaceRoot}/server/src/modules/factory/testing/homeCases.json",
       "{workspaceRoot}/server/src/modules/workspace/issueRules.json",
+      "{workspaceRoot}/server/src/modules/workspace/projectRules.json",
       "{workspaceRoot}/server/src/modules/identity/next.json",
       "{workspaceRoot}/server/src/modules/factory/approval.ts",
       "{workspaceRoot}/server/src/modules/factory/caseLinks.ts",
