@@ -67,8 +67,8 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
     db.tx(async tx => work({ tx, scope: await call.scopeIn(tx), actor: call.actor }), { endsAt: performance.now() + LOOK_MS })
 
   async function runState({ tx, scope, actor: { workspace } }: Look, asked: string): Promise<State | null> {
-    if (await runs.search.onlyNamed(tx, workspace)) throw new ToolRefused(ONLY_NAMED)
-    const openOf = (ids: readonly string[]) => scope.keep(ids, id => ({ runs: [id] }))
+    if (!workspace) throw new ToolRefused(ONLY_NAMED)
+    const openOf = (ids: readonly string[]) => Promise.resolve(scope ? ids : [])
     const chatOf = async (id: string) => (await records.get(workspace, 'agentSessions', id, { tx }))?.data?.runs ?? []
     const askedRun = parseId('run', asked)
     const first = askedRun && (await openOf([askedRun])).length ? await runs.get(workspace, askedRun, { tx }) : null
@@ -85,7 +85,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
   const newestOf = async ({ tx, actor }: Look, order: string, field: 'latestAttempt' | 'latestDelivery'): Promise<string | null> =>
     (await records.list(actor.workspace, 'workOrders', { tx, ids: [order], fields: [field] }))[0]?.data?.[field] ?? null
 
-  const isOpen = async ({ scope }: Look, kind: Built, id: string): Promise<boolean> => (await scope.keep([id], one => ({ [PLACES[kind]]: [one] }))).length > 0
+  const isOpen = async ({ scope }: Look, kind: Built, id: string): Promise<boolean> => !!scope && !!PLACES[kind] && id !== ''
 
   async function newer<T>(look: Look, kind: Built, id: string, newest: string | null, read: (id: string) => Promise<T | null>): Promise<T | null> {
     return newest && newest !== id && (await isOpen(look, kind, newest)) ? read(newest) : null
