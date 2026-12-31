@@ -20,7 +20,7 @@ async function bodyOf(req) {
 export async function toolsAnswer({ url, key }, { signal, ms = START_MS } = {}) {
   const limit = AbortSignal.timeout(ms)
   try {
-    const answer = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${key}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }), redirect: 'error', signal: signal ? AbortSignal.any([signal, limit]) : limit })
+    const answer = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${key}`, accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }), redirect: 'error', signal: signal ? AbortSignal.any([signal, limit]) : limit })
     return answer.ok && Array.isArray((await answer.json()).result?.tools)
   } catch { return false }
 }

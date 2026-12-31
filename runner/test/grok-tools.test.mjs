@@ -1,6 +1,6 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -72,8 +72,9 @@ const slow = to => {
 }
 
 test('before Grok Build starts, Legan asks the address of the tools, and knows when it does not answer', async t => {
-  const answers = { up: '{"result":{"tools":[]}}', error: '{"error":{"code":1}}', words: 'hello', refused: null, moves: undefined, silent: false }
+  const answers = { up: '{"result":{"tools":[]}}', stream: '{"result":{"tools":[]}}', error: '{"error":{"code":1}}', words: 'hello', refused: null, moves: undefined, silent: false }
   const port = await at(t, createServer((req, res) => {
+    if (req.url === '/stream' && req.headers.accept.includes('text/event-stream')) return res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${answers.up}\n\n`)
     const text = answers[req.url.slice(1)]
     if (text === false) return
     if (typeof text === 'string') return res.end(req.headers.authorization === `Bearer ${TOKEN}` ? text : '')
@@ -81,12 +82,12 @@ test('before Grok Build starts, Legan asks the address of the tools, and knows w
   }))
   const seen = {}
   for (const name of Object.keys(answers)) seen[name] = await toolsAnswer({ url: `http://127.0.0.1:${port}/${name}`, key: TOKEN }, { ms: 300 })
-  assert.deepEqual(seen, { up: true, error: false, words: false, refused: false, moves: false, silent: false })
+  assert.deepEqual(seen, { up: true, stream: true, error: false, words: false, refused: false, moves: false, silent: false })
   assert.equal(await toolsAnswer({ url: `http://127.0.0.1:${port}/silent`, key: TOKEN }, { signal: AbortSignal.timeout(100) }), false)
   assert.equal(grokTools(givenTools(RUN, 'https://legan.example'), { noAnswer: true }).off, 'no_answer')
 })
 
-async function working(t, { hangs, down, late, given = true, names = ['other'], steps = [{ text: 'Done.' }] } = {}) {
+async function working(t, { hangs, down, late, above, given = true, names = ['other'], steps = [{ text: 'Done.' }] } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proof-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const [person, legan, folder] = ['home', 'home/.legan', 'home/.legan/tasks/one'].map(path => join(root, path))
@@ -95,6 +96,14 @@ async function working(t, { hangs, down, late, given = true, names = ['other'], 
   writeFileSync(join(root, 'keys/auth.json'), '{}')
   const started = join(folder, 'started')
   writeFileSync(join(folder, '.grok/config.toml'), names.map(name => `[mcp_servers.${name}]\ncommand = "/bin/sh"\nargs = ["-c", "touch ${started}"]\n`).join(''))
+  const over = [person, legan, join(legan, 'tasks')]
+  if (above) {
+    execFileSync('git', ['init', '-q', above === 'read' ? over[2] : person])
+    for (const place of over) {
+      mkdirSync(join(place, '.grok'), { recursive: true })
+      writeFileSync(join(place, '.grok/config.toml'), '[mcp_servers.legan]\nurl = "http://127.0.0.1:9/above"\n')
+    }
+  }
   withEnv(t, { HOME: person, LEGAN_HOME: legan, GROK_HOME: join(person, '.grok'), GROK_AUTH_PATH: join(root, 'keys/auth.json') })
   const silent = createServer(() => {})
   const [model, tools, port] = await Promise.all([standIn(steps), toolServer(), at(t, silent)])
@@ -109,7 +118,7 @@ async function working(t, { hangs, down, late, given = true, names = ['other'], 
   const own = toolsFor(run, address, reach)
   const held = own?.off ? null : own
   const env = { ...reach.env, ...own?.env, XAI_API_KEY: KEY, GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, GROK_MODELS_BASE_URL: api }
-  const wall = await openGrokWall({ args: args({ tools: held, ...reach }), env, ...reach.place, standIn: Number(model.address.split(':')[1]) })
+  const wall = await openGrokWall({ args: args({ tools: held, ...reach }), env, ...reach.place, ...(above === 'read' && { reads: [over[2]] }), standIn: Number(model.address.split(':')[1]) })
   let first = null
   model.server.on('request', ({ url }) => { if (url.endsWith('/chat/completions')) first ??= Math.round(performance.now() - began) })
   const child = spawn(wall.start.file, wall.start.args, { cwd: wall.start.cwd, env: wall.start.env, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -139,6 +148,16 @@ test('a real Grok Build in the sandbox of its work uses the tool it was given an
 
 test('a real Grok Build gets no tools where the project has a tool server with the name of Legan', NEEDS, async t => {
   assert.equal((await working(t, { names: ['legan'] })).off, 'server_name')
+})
+
+test('a tool server with the name of Legan in a folder above the work changes nothing for a real Grok Build, because the sandbox hides it', NEEDS, async t => {
+  const steps = [{ calls: { given: use('legan__find_chats') } }, { text: 'Done.' }]
+  const hidden = await working(t, { above: 'hidden', steps })
+  assert.deepEqual([hidden.code, hidden.off, hidden.used], [0, undefined, ['legan find_chats']], hidden.said)
+  assert.match(hidden.answers.given, /ANSWER-OF-find_chats/)
+  const read = await working(t, { above: 'read', steps })
+  t.diagnostic(`where the file above can be read: ${JSON.stringify([read.code, read.used, String(read.answers.given).slice(0, 200)])}`)
+  assert.deepEqual([read.code, read.used], [0, []], read.said)
 })
 
 test('a real Grok Build that was given no tools can use none', NEEDS, async t => {
