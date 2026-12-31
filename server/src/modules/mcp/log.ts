@@ -75,7 +75,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
        returning attempt, parts`,
       [id, requestId, workspace, person, tool.name, hashOf(asked)],
     )
-    const hold: Hold = { grant: id, requestId, attempt: row!.attempt, parts: row!.parts }
+    const hold: Hold = { grant: id, requestId, attempt: row!.attempt, parts: [] }
     return { hold }
   })
 
