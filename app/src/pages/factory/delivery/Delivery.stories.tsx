@@ -517,3 +517,84 @@ const narrow = (id: string, name: string): Story => ({
 export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')
 export const DeliveredAt320 = narrow('delivered', 'Delivered at 320 px')
 export const ClosedPullAt320 = narrow('closed-pull', 'Closed without a merge at 320 px')
+
+const LONG_CHECK = `Typecheck_${'x'.repeat(160)}`
+const failedChecks: PullRequest['checks'] = {
+  state: 'failed', passed: 12, failed: 2, waiting: 0,
+  failing: [
+    { name: 'Lint', url: 'https://github.com/kestrel/client-portal/actions/runs/1' },
+    { name: LONG_CHECK, url: 'https://github.com/kestrel/client-portal/actions/runs/2' },
+  ],
+}
+
+export const ChecksFailed: Story = {
+  ...at(delivered({ draft: true, review: 'changes_requested', checks: failedChecks })),
+  name: 'Checks failed, with changes requested',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('2 of 14 checks failed')).toBeVisible()
+    await expect(within(card).getByText('Changes requested')).toBeVisible()
+    await expect(within(card).getByText('Draft')).toBeVisible()
+    await expect(within(card).getByRole('link', { name: 'Lint' })).toHaveAttribute('href', failedChecks.state === 'failed' ? failedChecks.failing[0]?.url : '')
+    await expect(within(card).getByRole('link', { name: LONG_CHECK })).toHaveAttribute('href', 'https://github.com/kestrel/client-portal/actions/runs/2')
+    await expect(within(card).getByText('2 of 14 checks failed').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+    await expect(within(card).getByText('Changes requested').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+    await expect(within(card).getByText('Draft').closest('.dlv-fact')).not.toHaveAttribute('data-tone')
+  },
+}
+
+export const ChecksPassed: Story = {
+  ...at(delivered({ review: 'approved', checks: { state: 'passed', passed: 14, failed: 0, waiting: 0, failing: [] } })),
+  name: 'All checks passed, and approved',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('All 14 checks passed')).toBeVisible()
+    await expect(within(card).getByText('Approved')).toBeVisible()
+    await expect(within(card).getByText('All 14 checks passed').closest('.dlv-fact')).toHaveAttribute('data-tone', 'good')
+    await expect(within(card).getByText('Approved').closest('.dlv-fact')).toHaveAttribute('data-tone', 'good')
+  },
+}
+
+export const ChecksWaiting: Story = {
+  ...at(delivered({ checks: { state: 'waiting', passed: 3, failed: 0, waiting: 2, failing: [] } })),
+  name: 'Checks still running',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Checks still running')).toBeVisible()
+    await expect(card.querySelector('[data-tone]')).toBeNull()
+  },
+}
+
+export const ChecksUnreadable: Story = {
+  ...at(delivered({ checks: { state: 'unreadable' }, merge: 'unknown' })),
+  name: 'Checks can’t be read with this sign-in',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Legan can’t read checks with this GitHub sign-in')).toBeVisible()
+    await expect(card.querySelector('[data-tone]')).toBeNull()
+    await expect(within(card).queryByText(/unknown|passed|Conflicts/)).toBeNull()
+  },
+}
+
+export const Conflicts: Story = {
+  ...at(delivered({ merge: 'conflicts' })),
+  name: 'Conflicts with the default branch',
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Conflicts with the default branch')).toBeVisible()
+    await expect(within(card).getByText('Conflicts with the default branch').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+  },
+}
+
+export const ChecksFailedAt320: Story = {
+  ...inFrame('pages-factory-delivery--checks-failed', 320, 'Failed checks on a phone'),
+  name: 'Failed checks at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-delivery--checks-failed', found => found.querySelector('.dlv-card'))
+    const card = doc.querySelector('.dlv-card')!
+    await expect(card.scrollWidth, 'nothing in the card is cut').toBeLessThanOrEqual(card.clientWidth)
+    await expect(card.getBoundingClientRect().right, 'the card stays on screen').toBeLessThanOrEqual(320)
+    const name = [...doc.querySelectorAll('a')].find(link => (link.textContent ?? '').startsWith('Typecheck_'))!
+    await expect(name.scrollWidth, 'a long check name stays in the card').toBeLessThanOrEqual(card.clientWidth)
+  },
+}

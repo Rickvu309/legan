@@ -15,7 +15,7 @@ import { loadProblem } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
 import { checkState, ENDED_BADLY } from './askIds.ts'
 import { useAsk, useDelivering, useReader } from './useDelivery.tsx'
-import { buildsYourself, failureWords, holdsKey, isLate, laterOf, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
+import { buildsYourself, failureWords, holdsKey, isLate, laterOf, openedOf, pullFacts, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import type { BuildAgain } from '../work-orders/slots.ts'
 import './delivery.css'
@@ -160,10 +160,32 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
         </div>
         {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">{OPENED[openedOf(tries)]}</span>}
       </div>
+      {pullRequest && <PullFacts pullRequest={pullRequest} />}
       {pullRequest && delivery && !pullRequest.lost && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
       {pullRequest?.state === 'open' && <p className="dlv-more">Last checked {seenText(pullRequest.seenAt, time)} by {attempt.target.machineName}</p>}
       <WhatItSays attempt={attempt.id} />
     </div>
+  )
+}
+
+function PullFacts({ pullRequest }: { pullRequest: PullRequest }) {
+  const facts = pullFacts(pullRequest)
+  if (!facts.length) return null
+  return (
+    <ul className="dlv-facts">
+      {facts.map(fact => (
+        <li key={fact.text} className="dlv-fact" {...(fact.look ? { 'data-tone': fact.look } : {})}>
+          <span>{fact.text}</span>
+          {fact.names && fact.names.length > 0 && (
+            <span className="dlv-names">
+              {fact.names.map(one => one.url?.startsWith('https://')
+                ? <a key={one.url} href={one.url} target="_blank" rel="noreferrer">{one.name}</a>
+                : <span key={one.name}>{one.name}</span>)}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }
 
