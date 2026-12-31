@@ -307,8 +307,8 @@ test('a file goes only from one record of the scope to another, and one outside 
   const { owner, connect, put } = await studio(t, ({ records, tx }) => [
     tool('attach', ({ collection, id, data }, call) => tx(async now => {
       const scope = await call.scopeIn(now)
-      const { file, names, ...rest } = data
-      await scope.change({ ...(collection === 'documents' ? { documents: [id] } : { issues: ['open'] }), ...(names !== false && { files: [String(file)] }) }, async newId => {
+      const { file: asked, names, ...rest } = data
+      await scope.change({ ...(collection === 'documents' ? { documents: [id] } : { issues: ['open'] }), ...(names !== false && { files: [String(asked)] }) }, async newId => {
         const at = collection === 'activity' ? await newId('activity') : id
         return records.mutate<string>(scope.grant.workspace, 'server:mcp', [{ mutationId: `mcp:${call.key}`, collection, id: at, op: collection === 'activity' ? 'put' : 'patch', data: rest }], { tx: now })
       })
