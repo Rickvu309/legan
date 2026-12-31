@@ -4,7 +4,7 @@ import type { HubPlan } from '../../../../shared/index.ts'
 import { getState, startStore, update } from '../../lib/store.ts'
 import { FORGET_MS, hasEndedHere, hideEnd, newestPlan, planAnswered, planEnded, planNow } from './planNow.ts'
 
-const plan = (id: string, minute: number): HubPlan => ({ id, hub: { machine: 'desktop', state: 'turning_on', reason: null }, computers: [], askedAt: new Date(Date.UTC(2026, 11, 30, 10, minute)).toISOString(), endsAt: new Date(Date.UTC(2027, 0, 29)).toISOString() })
+const plan = (id: string, press: number): HubPlan => ({ id, hub: { machine: 'desktop', state: 'turning_on', reason: null }, computers: [], press, askedAt: new Date(Date.UTC(2026, 11, 30, 10, 59 - press)).toISOString(), endsAt: new Date(Date.UTC(2027, 0, 29)).toISOString() })
 const news = (told: HubPlan | null, ...ended: string[]) => ({ plan: told, ended, elsewhere: false })
 
 Object.assign(globalThis, { location: { search: '', pathname: '/', hostname: 'localhost' } })
@@ -13,7 +13,7 @@ const fresh = () => {
   update({ hubPlans: [], hubPlanNews: { plan: null, ended: [], elsewhere: false } })
 }
 
-test('the newer of the answer and the record counts, in whatever order they arrive', () => {
+test('the newer of the answer and the record counts, in whatever order they arrive and whatever the clocks say', () => {
   const [one, two, other] = [plan('a', 1), plan('a', 2), plan('b', 3)]
   const cases: [string, HubPlan | undefined, HubPlan | null, HubPlan | undefined][] = [
     ['no answer', one, null, one], ['the answer first', undefined, one, one], ['an older record', one, two, two], ['the same press', { ...two }, two, two],

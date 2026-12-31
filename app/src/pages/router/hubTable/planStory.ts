@@ -11,7 +11,7 @@ const [ASKED, ENDS] = ['2026-12-30T10:00:00.000Z', '2027-01-29T10:00:00.000Z']
 
 export const entry = (machine: string, state: HubPlanComputer['state'], reason: HubPlanComputer['reason'] = null): HubPlanComputer => ({ machine, state, reason })
 
-export const planOf = (computers: HubPlanComputer[], hub: Partial<HubPlanHub> = {}): HubPlan => ({ id: 'plan-1', hub: { machine: 'desktop', state: 'turning_on', reason: null, ...hub }, computers, askedAt: ASKED, endsAt: ENDS })
+export const planOf = (computers: HubPlanComputer[], hub: Partial<HubPlanHub> = {}): HubPlan => ({ id: 'plan-1', hub: { machine: 'desktop', state: 'turning_on', reason: null, ...hub }, computers, press: 1, askedAt: ASKED, endsAt: ENDS })
 
 let plans = 0
 
@@ -33,7 +33,7 @@ export function planServer(known: readonly HubPlanComputer[] = [], hub: HubState
         asked.push(['plan', machine, [...computers], ...(leftOut.length ? [[...leftOut]] : [])])
         const now = planNow()
         if (changes && (server.over || now?.id !== changes)) return planGone()
-        const plan = { ...planOf(all(machine).filter(one => computers.includes(one.machine)), { machine, ...hub }), id: now?.hub.machine === machine ? now.id : ownPlan(planOf([])).id, askedAt: new Date(Date.parse(ASKED) + asked.length).toISOString() }
+        const plan = { ...planOf(all(machine).filter(one => computers.includes(one.machine)), { machine, ...hub }), id: now?.hub.machine === machine ? now.id : ownPlan(planOf([])).id, press: 1 + asked.length }
         const record = () => update(({ hubs }) => ({
           hubPlans: [plan],
           hubs: hubs!.map(one => {
