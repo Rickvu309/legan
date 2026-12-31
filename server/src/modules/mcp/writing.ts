@@ -40,7 +40,7 @@ export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'acto
           ...call.actor,
           still: async tx => void (await scopeIn(tx)),
           async done(tx, touched) {
-            if (isMarked || marking.has(tx)) throw new Error('One part of a write was marked twice. Give each change a part of its own.')
+            if (isMarked) throw new Error('One part of a write was marked twice. Give each change a part of its own.')
             marking.add(tx)
             const outcome = { records: joined(records, touched ?? []), facts: {} }
             if (at === parts.length - 1) await run.done(tx, outcome)
@@ -51,7 +51,6 @@ export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'acto
             })
           },
         }, call.part(at + 1))
-        if (!isMarked) throw new Error('A part of a write ended without telling which records it changed.')
       }
       return {} as Saved
     },

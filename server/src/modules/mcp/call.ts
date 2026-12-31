@@ -66,8 +66,8 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     }
     const { request_id, ...asked } = writeInput(tool).parse(args)
     const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tool, await grants[by](tx, grant.id))
-    const { request_id: _sent, ...given } = args as Record<string, unknown>
-    const { outcome, isRepeat } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
+    const { request_id: _sent, ..._given } = args as Record<string, unknown>
+    const { outcome, isRepeat } = await log.once({ grant, tool, requestId: request_id, given: asked, allowed }, run => {
       const scopeIn = async (tx: Tx) => {
         const now = await allowed(tx, 'hold')
         await run.still(tx)

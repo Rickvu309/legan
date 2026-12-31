@@ -110,7 +110,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       `update mcp_actions a set held_until = clock_timestamp() + ${HELD} from (
          select k.grant_id, k.request_id from mcp_actions k
          join unnest($1::text[], $2::text[], $3::integer[]) h(grant_id, request_id, attempt) using (grant_id, request_id, attempt)
-         where k.held_until is not null and k.started_at > clock_timestamp() - ${LONGEST} for no key update of k skip locked
+         where k.held_until is not null and k.started_at > clock_timestamp() - ${LONGEST} for no key update of k
        ) held where a.grant_id = held.grant_id and a.request_id = held.request_id`,
       [holds.map(hold => hold.grant), holds.map(hold => hold.requestId), holds.map(hold => hold.attempt)],
     )
