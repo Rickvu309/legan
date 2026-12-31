@@ -87,7 +87,7 @@
 .office-composer .composer-left { align-items: center; gap: 2px; }
 .office-composer .as-computer.btn { min-width: 0; max-width: 220px; height: 28px; padding: 0 4px; gap: 6px; border-radius: var(--r-item); box-shadow: none; color: var(--body); background: none; }
 .office-composer .as-computer.btn:hover { background: var(--hover-control); color: var(--heading); }
-.office-composer .as-computer.btn > .as-computer-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.office-composer .as-computer.btn > :is(.as-computer-name, .as-computer-label) { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .office-composer .as-computer .ico,
 .office-composer .as-computer .as-model-caret { color: var(--muted); }
 .office-dashed { flex: none; width: 14px; height: 14px; border: 1.5px dashed var(--muted); border-radius: 50%; }
