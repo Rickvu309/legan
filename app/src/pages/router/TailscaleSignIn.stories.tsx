@@ -127,7 +127,7 @@ export const Approve: Story = {
     const open = await button(canvasElement, 'Open Tailscale to approve Laptop')
     await waitFor(() => expect(open).not.toHaveAttribute('aria-disabled'))
     await expect(open).toHaveFocus()
-    await expect(document.documentElement.outerHTML.includes(MADE_UP)).toBe(false)
+    await expect(document.documentElement.outerHTML).not.toContain(MADE_UP)
     await userEvent.click(open)
     await expect(seen.opened).toEqual([MADE_UP])
     seen.now = { ...FINE, signIn: signIn('joined') }
