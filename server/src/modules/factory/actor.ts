@@ -18,7 +18,7 @@ export type Actor = Reader & (
   | { agent: Agent; still: Still; done?: (tx: Tx, touched: readonly Touched[] | null) => Promise<void> }
 )
 
-type AgentActor = Extract<Actor, { agent: Agent }>
+export type AgentActor = Extract<Actor, { agent: Agent }>
 
 export type BuildPlace = { order: string | null; project: string | null; repository: string }
 

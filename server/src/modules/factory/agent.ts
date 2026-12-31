@@ -14,7 +14,7 @@ import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
 import { markOf } from './revisions.ts'
 import { blueprintWords, requirementWords, type Texts } from './specWords.ts'
-import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
+import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type ThreadPlace } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
 import { toolNames, toolsFor, type ToolDesk } from './agentTools.ts'
@@ -179,7 +179,7 @@ export function createAgentLane(factory: Factory): Lane {
       [body, rest && cutTo(rest, Math.max(LEAST_RECORD_CHARS / 2, room - body.length - 2), 'rest of this record', more)].filter(Boolean).join('\n\n'))
   }
 
-  const contextOf = async (place: Place, ids: readonly string[]) => {
+  const contextOf = async (place: ThreadPlace, ids: readonly string[]) => {
     const { rows, mine, open } = await db.tx(async tx => {
       const found: OpenRecord[] = []
       for (const id of ids) {
@@ -213,7 +213,7 @@ export function createAgentLane(factory: Factory): Lane {
 
   runs.promptRules(async (accountId, run) => {
     if (!run.factory || !run.projectId) return null
-    const place: Place = { accountId, project: run.projectId, session: run.sessionId, run: run.runId }
+    const place: ThreadPlace = { accountId, project: run.projectId, session: run.sessionId, run: run.runId }
     const ids = [...new Set([run.factory.record, ...run.sources].filter(id => id !== null))]
     return { instructions: rules(), ...await contextOf(place, ids) }
   })
@@ -246,21 +246,21 @@ export function createAgentLane(factory: Factory): Lane {
     },
   })
 
-  const placeOf = async (tokenHash: string): Promise<Place> => {
+  const placeOf = async (tokenHash: string): Promise<ThreadPlace> => {
     const { rows } = await db.query<{ run_id: RunId; account_id: AccountId; session_id: string; project: string }>('select run_id, account_id, session_id, project from factory_agent_runs where token_hash = $1', [tokenHash])
     const row = rows[0]
     if (!row) throw closed()
     return { accountId: row.account_id, project: row.project, session: row.session_id, run: row.run_id }
   }
 
-  const change = <T>(place: Place, make: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
+  const change = <T>(place: ThreadPlace, make: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
     await store.lock(tx, place.accountId)
     if (!(await runs.holdRunning(tx, place.accountId, place.run as RunId))) throw closed()
     await requireOn(off, tx, place.accountId)
     return make(tx)
   })
 
-  const projectRows = (place: Place) => {
+  const projectRows = (place: ThreadPlace) => {
     const reads = new WeakMap<Tx, Promise<Row[]>>()
     return (tx: Tx) => {
       const prior = reads.get(tx)
@@ -271,7 +271,7 @@ export function createAgentLane(factory: Factory): Lane {
     }
   }
 
-  const deskOf = (place: Place, rowsIn = projectRows(place)): ToolDesk => ({
+  const deskOf = (place: ThreadPlace, rowsIn = projectRows(place)): ToolDesk => ({
     change: make => change(place, tx => make(tx, place)),
     suggestions,
     documents: { markdown: async body => (await documents.markdown(place.accountId, [body])).join(''), blocks: (text, previous) => documents.blocks(place.accountId, text, previous) },

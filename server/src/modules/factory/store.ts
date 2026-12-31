@@ -55,7 +55,8 @@ export type FactoryStore = {
   edit<C extends DraftCollection>(tx: Tx, person: Reader, collection: C, id: string, data: Partial<DataOf<C>>): Promise<Draft<C>>
   wordsOf<T>(tx: Tx, agent: AgentSignature | undefined, make: () => Promise<T>): Promise<T>
   remove(tx: Tx, accountId: AccountId, collection: DraftCollection, id: string): Promise<void>
-  put<C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>): Promise<void>
+  put<C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>, told?: 'suggestion'): Promise<void>
+  tellSuggestion(tx: Tx, accountId: AccountId, id: string): Promise<void>
 }
 
 export const ORIGIN = 'server:factory'
@@ -90,9 +91,8 @@ const agentIn = (tx: Tx) => {
   return agent && { agent }
 }
 
-function touch(tx: Tx, { collection, id, rev, deleted }: WorkspaceRecord) {
+function touch(tx: Tx, { collection, id, rev, deleted }: WorkspaceRecord, kind = NAMES.get(collection)) {
   const touched = steps.get(tx)?.touched
-  const kind = NAMES.get(collection)
   if (!touched || !kind) return
   const earlier = touched.get(id)
   touched.set(id, { kind, id, before: earlier ? earlier.before : rev - 1 || null, after: deleted ? null : rev })
@@ -256,8 +256,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       touch(tx, result.record)
     },
 
-    async put(tx, accountId, collection, id, data) {
-      await write(tx, accountId, collection, id, 'put', data)
+    async put(tx, accountId, collection, id, data, told) {
+      const record = await write(tx, accountId, collection, id, 'put', data)
+      if (told) touch(tx, record, told)
+    },
+
+    async tellSuggestion(tx, accountId, id) {
+      const touched = steps.get(tx)?.touched
+      if (!touched || touched.has(id)) return
+      const found = await records.get(accountId, 'factorySuggestions', id, { tx })
+      if (found) touched.set(id, { kind: 'suggestion', id, before: found.rev, after: found.rev })
     },
   }
   return store

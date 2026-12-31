@@ -1,33 +1,148 @@
-import type { z } from 'zod'
-import type { DecideResult } from '../../../../../shared/index.ts'
-import type { Actor } from '../actor.ts'
+import { z } from 'zod'
+import type { DecideResult, FactorySuggestion, SuggestedRecord } from '../../../../../shared/index.ts'
+import { HttpError, type Tx } from '../../../platform/index.ts'
+import type { Actor, AgentActor, Caller } from '../actor.ts'
+import { stepOf } from '../agentSteps.ts'
+import { approvalIn, editedWords, unapprovedWords } from '../blueprints.ts'
+import { copiedIn, wordsOf, type Text } from '../caseWords.ts'
+import { body, criteria, longText, recordId, requestId, title } from '../content.ts'
 import type { Factory } from '../context.ts'
-import { createSuggestionSteps, decideInput, undoInput } from '../suggestions.ts'
+import { markOf } from '../revisions.ts'
+import { idFrom, notFound, within } from '../store.ts'
+import { COLLECTION, createSuggestions, createSuggestionSteps, decideInput, isSuggestionId, NOUN, openRecord, ownRecord, undoInput, withOpen, type Place } from '../suggestions.ts'
+import { createSwitch, requireOn } from '../switch.ts'
+
+const why = z.string().trim().min(1).max(1000)
+const criteriaTexts = z.array(z.string().trim().min(1).max(2000)).max(100)
+const textInput = z.object({ requestId, kind: z.enum(['requirement', 'blueprint']), mark: z.string().min(1).max(64), title: title.optional(), body: body.optional(), criteria: criteriaTexts.optional(), why })
+const newRecord = { requestId, project: recordId, title, body, replaces: recordId.optional(), why }
+const parent = recordId.optional()
+const recordInput = z.discriminatedUnion('kind', [
+  z.object({ ...newRecord, kind: z.literal('requirement'), criteria: criteriaTexts.optional(), section: z.enum(['overview', 'features']).optional(), parent }),
+  z.object({ ...newRecord, kind: z.literal('blueprint'), section: z.enum(['containers', 'components', 'features']).optional(), parent, requirements: z.array(recordId).max(50).optional() }),
+  z.object({ ...newRecord, kind: z.literal('workOrder'), criteria: criteriaTexts.optional(), outOfScope: longText.optional(), blueprint: recordId, blockedBy: z.array(recordId).max(20).optional() }),
+])
+const takeBackInput = z.object({ requestId })
+
+type NewRecord = z.output<typeof recordInput>
 
 export type SuggestActions = {
   accept(actor: Actor, input: z.input<typeof decideInput>): Promise<DecideResult[]>
   reject(actor: Actor, input: z.input<typeof decideInput>): Promise<DecideResult[]>
   undo(actor: Actor, input: z.input<typeof undoInput>): Promise<void>
+  own(tx: Tx, caller: Caller, id: string): Promise<FactorySuggestion | null>
+  text(actor: AgentActor, id: string, input: z.input<typeof textInput>): Promise<{ suggestion: string | null }>
+  record(actor: AgentActor, input: z.input<typeof recordInput>): Promise<{ suggestion: string }>
+  takeBack(actor: AgentActor, id: string, input: z.input<typeof takeBackInput>): Promise<{ suggestion: string }>
 }
+
+const COPIED = 'This repeats a test case of this project word for word, so nothing was suggested. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.'
 
 export function createSuggestActions(factory: Factory): SuggestActions {
   const { records, store } = factory
   const steps = createSuggestionSteps(factory)
+  const suggestions = createSuggestions(factory)
+  const off = createSwitch(records)
+  const inProject = within(store)
 
   const decide = async (actor: Actor, decision: 'accept' | 'reject', input: z.input<typeof decideInput>): Promise<DecideResult[]> => {
-    const { requestId, items } = decideInput.parse(input)
-    return store.once(actor, `suggestions:${records.replayKey(actor, requestId)}`, tx => steps.decide(tx, actor, decision, { requestId, items }), { about: tx => steps.about(tx, actor.workspace, items.map(item => item.suggestion)) })
+    const { requestId: request, items } = decideInput.parse(input)
+    return store.once(actor, `suggestions:${records.replayKey(actor, request)}`, tx => steps.decide(tx, actor, decision, { requestId: request, items }), { about: tx => steps.about(tx, actor.workspace, items.map(item => item.suggestion)) })
+  }
+
+  const placeOf = ({ workspace, person, agent }: Caller, project: string): Place => ({ accountId: workspace, project, from: { by: person, agent: records.signatureOf(agent) } })
+
+  async function refuseCopied(tx: Tx, { accountId, project }: Place, text: Text): Promise<void> {
+    if (await copiedIn(records, tx, accountId, project, [wordsOf(text)])) throw new HttpError(422, 'test_case_copied', COPIED)
+  }
+
+  async function approvedRevision(tx: Tx, { accountId, project }: Place, id: string): Promise<number> {
+    const [blueprint] = await inProject(tx, accountId, 'blueprints', project, [id], 'The blueprint')
+    if (!blueprint) throw notFound()
+    const { data } = blueprint
+    const approval = await approvalIn(factory, tx, accountId, id, data)
+    if (!approval) throw new HttpError(409, 'blueprint_not_approved', unapprovedWords(data.key))
+    if (approval.edited) throw new HttpError(409, 'blueprint_edited', editedWords(data.key, approval.revision, approval.edited))
+    return approval.revision
+  }
+
+  async function recordOf(tx: Tx, place: Place, input: NewRecord): Promise<SuggestedRecord> {
+    const { accountId, project } = place
+    const mine = await suggestions.mine(tx, place)
+    const linked = async (kind: NewRecord['kind'], ids: readonly string[]): Promise<string[]> => {
+      const real = ids.filter(id => !isSuggestionId(id))
+      await inProject(tx, accountId, COLLECTION[kind], project, real, `A ${NOUN[kind]} that this names`)
+      return [...new Set(ids.map(id => {
+        if (!isSuggestionId(id)) return id
+        if (!mine.some(item => item.id === id)) throw notFound()
+        const own = ownRecord(mine, project, id, kind)
+        if (!own) throw new HttpError(409, 'suggestion_closed', `${id} is not an open suggestion of yours for a ${NOUN[kind]} in this project.`)
+        return own
+      }))]
+    }
+    const listed = input.kind === 'blueprint' ? [] : (input.criteria ?? []).map((text, at) => ({ id: `c${at + 1}`, text }))
+    const common = { title: input.title, body: input.body, criteria: criteria.parse(listed) }
+    if (input.kind === 'workOrder') return { ...common, blueprint: input.blueprint, blueprintRevision: await approvedRevision(tx, place, input.blueprint), outOfScope: input.outOfScope ?? '', blockedBy: await linked('workOrder', input.blockedBy ?? []) }
+    const [under = null] = await linked(input.kind, input.parent === undefined ? [] : [input.parent])
+    return { ...common, section: input.section ?? 'features', parent: under, ...(input.kind === 'blueprint' && { requirements: await linked('requirement', input.requirements ?? []) }) }
   }
 
   return {
     accept: (actor, input) => decide(actor, 'accept', input),
     reject: (actor, input) => decide(actor, 'reject', input),
     async undo(actor, input) {
-      const { requestId, decision } = undoInput.parse(input)
-      await store.once(actor, `suggestions-undo:${records.replayKey(actor, requestId)}`, async tx => {
+      const { requestId: request, decision } = undoInput.parse(input)
+      await store.once(actor, `suggestions-undo:${records.replayKey(actor, request)}`, async tx => {
         await steps.undo(tx, actor, decision)
         return {}
       }, { about: tx => steps.aboutDecision(tx, actor.workspace, decision) })
+    },
+
+    async own(tx, caller, id) {
+      await requireOn(off, tx, caller.workspace)
+      return (await suggestions.mine(tx, placeOf(caller, ''))).find(item => item.id === id) ?? null
+    },
+
+    async text(actor, given, input) {
+      const id = idFrom(given)
+      const { requestId: request, kind, mark, why: reason, ...written } = textInput.parse(input)
+      return store.once(actor, `suggest-text:${id}:${records.replayKey(actor, request)}`, async tx => {
+        const { data } = await store.require(actor.workspace, COLLECTION[kind], id, tx)
+        const { key, project } = data
+        if (markOf(data) !== mark) throw new HttpError(409, 'record_changed', `${key} changed since you read it, so nothing was suggested. Read it again, then suggest against the text it has now.`)
+        if (data.archivedAt) throw new HttpError(422, 'record_archived', `${key} is archived, so nothing can be suggested for it.`)
+        if (kind === 'blueprint' && written.criteria) throw new HttpError(422, 'no_criteria', 'A blueprint has no acceptance criteria. They belong to its requirements.')
+        const place = placeOf(actor, project)
+        await refuseCopied(tx, place, { ...written, criteria: written.criteria?.map(text => ({ text })) })
+        const record = { ...openRecord(kind, id, key, { ...data }), kind }
+        const working = withOpen(record, (await suggestions.mine(tx, place)).find(item => item.of === id && item.state === 'open') ?? null)
+        const suggestion = await suggestions.suggestText(tx, place, record, { title: written.title ?? working.title, body: written.body ?? working.body, criteria: written.criteria ?? null }, reason)
+        return { suggestion: suggestion?.id ?? null }
+      }, { about: { [COLLECTION[kind]]: [id] } })
+    },
+
+    async record(actor, input) {
+      const asked = recordInput.parse(input)
+      return store.once(actor, `suggest-record:${records.replayKey(actor, asked.requestId)}`, async tx => {
+        const place = placeOf(actor, asked.project)
+        await store.requireProject(tx, actor.workspace, asked.project)
+        const record = await recordOf(tx, place, asked)
+        await refuseCopied(tx, place, record)
+        const { id: suggestion } = await suggestions.suggestRecord(tx, place, asked.kind, record, asked.why, asked.replaces ?? null)
+        await store.tellSuggestion(tx, actor.workspace, suggestion)
+        return { suggestion }
+      }, { about: { projects: [asked.project] } })
+    },
+
+    async takeBack(actor, given, input) {
+      const id = idFrom(given)
+      const { requestId: request } = takeBackInput.parse(input)
+      return store.once(actor, `suggest-take-back:${id}:${records.replayKey(actor, request)}`, async tx => {
+        const place = placeOf(actor, '')
+        if (!(await suggestions.mine(tx, place)).some(item => item.id === id)) throw notFound()
+        if (!(await suggestions.takeBack(tx, place, id))) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back, so there is nothing to take back.')
+        return { suggestion: id }
+      }, { about: { factorySuggestions: [id] } })
     },
   }
 }
