@@ -218,11 +218,13 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
         })
       })
 
-      return call.save((tx, scope) => scope.change({ ...links, projects: [id] }, async newId => {
+      return call.save(async (tx, scope) => {
         const { grant } = scope
+        await scope.require({ projects: [id] })
+        const stored = await storedIn(tx, grant.workspace, id)
+        return scope.change({ ...links, projects: [id] }, async newId => {
         const changed = expected === undefined ? null : await forAgents.changedSince(tx, grant.workspace, 'projects', id, expected)
         if (changed && expected !== undefined) throw new ToolRefused(changedWords(changed, expected))
-        const stored = await storedIn(tx, grant.workspace, id)
         if (seen && !isDeepStrictEqual([bodyOf(stored.data), stored.data.description], [seen.body, seen.description])) throw new ToolRefused(MOVED)
         if (update && !(await forAgents.takesUpdates(tx, grant))) throw new ToolRefused(ALONE)
         const teams = await teamsIn(tx, scope)
@@ -235,7 +237,8 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
         const posted = update && await forAgents.updateFrom(tx, grant, stored.data, { id: await newId('updates'), lines: update.lines, health: update.health })
         const [saved, news] = await forAgents.changeProject(tx, grant, call.actor.agent, { key: call.key, stored: { collection: 'projects', deleted: false, ...stored }, by, change, update: posted })
         return outcome({ kind: 'project', id, before: stored.rev, after: revOf(saved) }, 'changed', posted && [{ kind: 'update', id: posted.id, before: null, after: revOf(news) }])
-      }))
+      })
+      })
     },
     answer: ({ records: [record], facts: { change, update, ...others } }, call) => db.tx(async tx => {
       const id = String(record?.id)

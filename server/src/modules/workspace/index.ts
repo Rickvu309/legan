@@ -27,7 +27,6 @@ import { noteTried, readHasWritten, readHasWrittenElsewhere, readIsFree, watchWr
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { agentWrites, type AgentWrites } from './agent/index.ts'
-import { milestoneNames } from './agent/projects.ts'
 import { AGENT_WORDS, signatureOf, wordsSaid, type Agent } from './agent/signing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, readsOutside, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
@@ -204,8 +203,8 @@ export const workspace: Module<WorkspaceHandle> = {
       ['people', { owner: 'workspace', reads: readsFor('people') }],
       ['labels', { owner: 'workspace', reads: readsFor('labels'), marks: { outside: ({ outside }) => outside === true }, words: ({ name }) => ({ name }) }],
       ['teams', { owner: 'workspace', reads: readsFor('teams') }],
-      ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', serverOwnedFields: [AGENT_WORDS], undeletedFields: [AGENT_WORDS], marks: { outside: ({ outside }) => outside === true }, listMarks: { files: { outside: file => file['outside'] === true } }, signsIn: { list: 'activity', text: 'text' }, words: ({ name, summary, description, descriptionBody, milestones }) => ({ name, summary, description, descriptionBody, ...milestoneNames(milestones) }) }],
-      ['updates', { owner: 'workspace', reads: readsFor('updates'), marks: { outside: ({ outside }) => outside === true }, words: ({ lines, summary }) => ({ lines, summary }), signs: 'lines' }],
+      ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', serverOwnedFields: [AGENT_WORDS], undeletedFields: [AGENT_WORDS], marks: { outside: ({ outside }) => outside === true }, listMarks: { files: { outside: file => file['outside'] === true } }, words: ({ name, summary, description, descriptionBody }) => ({ name, summary, description, descriptionBody }) }],
+      ['updates', { owner: 'workspace', reads: readsFor('updates'), marks: { outside: ({ outside }) => outside === true } }],
     ])
     let noticeSources: Parameters<typeof gateIn>[3]
     const sourcesFor: typeof activitySources = async (tx, scope, batch) => {
