@@ -113,10 +113,13 @@ export function createHubActions({ home, config, store, service, network, api, c
     }
   }
 
+  const byHand = request => ({ ...store.settings(), ...(!request && { turn: store.settings().turn + 1 }) })
+
   async function on(request) {
     const { runs, why } = await look()
     if (runs) {
       return starting({ request, action: 'hub_on' }, {
+        prepare: () => { if (!request) store.saveSettings(byHand(request)) },
         async begin() {
           if (await serves()) return
           tell('The background service of the hub has stopped or changed. Legan starts it again.')
@@ -142,7 +145,7 @@ export function createHubActions({ home, config, store, service, network, api, c
     const free = store.settings().port ?? await freePort(own)
     return starting({ request, action: 'hub_on' }, {
       prepare() {
-        store.saveSettings({ ...store.settings(), on: true, port: store.settings().port ?? free })
+        store.saveSettings({ ...byHand(request), on: true, port: store.settings().port ?? free })
         if (why) tell(why)
       },
       begin: () => service.start(),

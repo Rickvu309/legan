@@ -127,7 +127,7 @@ export async function openNear({ home, join, kind, chosen = null, session = fals
   const { askMs, body: maxBody, connectMs, idleMs, lingerMs, lostMs, modelMs, signMs, silentMs, tellMs } = { tellMs: TELL_MS, ...LIMITS, ...limits }
   const isHub = createHubCheck(network, { silentMs })
   const use = hubUse(home)
-  const of = use.read()
+  const of = use.of(join)
   const hubName = of?.name ?? 'your other computer'
   const hub = hubNamed({ name: byCode(of) ? of.name : hubName }, byCode(of))
   const left = { reason: 'hub_left', message: `This computer no longer uses ${hub}.` }
@@ -186,7 +186,7 @@ export async function openNear({ home, join, kind, chosen = null, session = fals
     return answerOf(402, fact)
   }
 
-  const joined = () => use.read()?.join === join
+  const joined = () => use.of(join) !== null
   const going = () => !over && !closing
   const reached = async (at, device) => await isHub(at.host, device, going) && await opens(at, connectMs)
 
@@ -209,7 +209,7 @@ export async function openNear({ home, join, kind, chosen = null, session = fals
 
   const askOnce = (stopped, form, said) => within(modelMs, stopped, async over => {
     while (!over.aborted && going() && joined()) {
-      const now = use.read()
+      const now = use.of(join)
       const at = splitAddress(now.address)
       if (!at || !await isHub(at.host, now.device, () => going() && !over.aborted) || over.aborted) return null
       try {
@@ -253,9 +253,9 @@ export async function openNear({ home, join, kind, chosen = null, session = fals
     const prompt = await readPrompt(req, res, maxBody, idleMs)
     if (prompt.status === 499) return
     if (prompt.status) return no(prompt)
-    const now = use.read()
+    const now = use.of(join)
     const at = splitAddress(now?.address)
-    if (over || now?.join !== join || !at) return no(end(facts.left))
+    if (over || !now || !at) return no(end(facts.left))
     const again = () => mayUse(res, at.host, now.device)
     if (!await again()) return (over || session) && no(pause(facts.off))
     const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}${chosen === null ? '' : pathFor(chosen)}`, key: now.key, headers: kind ? { 'x-legan-work': kind } : {} }
@@ -283,7 +283,7 @@ export async function openNear({ home, join, kind, chosen = null, session = fals
     ended,
     asks,
     async answers() {
-      const now = use.read()
+      const now = use.of(join)
       const at = splitAddress(now?.address)
       return !!at && await reached(at, now.device)
     },

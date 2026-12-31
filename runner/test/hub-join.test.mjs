@@ -411,6 +411,19 @@ test('a computer that slept is not one whose Tailscale is silent', LINUX, async 
   await w.state(row, 'joined')
 })
 
+test('Legan learns the name of each device that a command let in, and nothing else about it, until it is forgotten', LINUX, async t => {
+  const w = await world(t)
+  await w.both()
+  assert.deepEqual(w.desk.joins.facts().state.allowed, [])
+  const entry = (id, name) => ({ id, name, hash: 'b'.repeat(64), device: { id: `n${id}`, user: '7' }, addedAt: '2026-12-24T00:00:00.000Z' })
+  w.desk.store.saveCallers([entry('c1', 'studio'), entry('c2', `mini\u0007${'x'.repeat(200)}`)])
+  await eventually(() => w.desk.machine.hub.state.allowed.length === 2, 'the names to be reported')
+  assert.deepEqual(w.desk.machine.hub.state.allowed, [{ id: 'c1', name: 'studio' }, { id: 'c2', name: `mini ${'x'.repeat(75)}` }])
+  assert.equal(await w.desk.command(['forget', 'studio']), 0)
+  await eventually(() => w.desk.machine.hub.state.allowed.length === 1, 'the forgotten one to go')
+  assert.deepEqual(w.desk.machine.hub.state.allowed.map(({ id }) => id), ['c2'])
+})
+
 test('an unchanged state sends no second request, and use within 15 minutes changes no fact', LINUX, async t => {
   const w = await world(t)
   const row = await w.joined()
@@ -425,7 +438,7 @@ test('an unchanged state sends no second request, and use within 15 minutes chan
   assert.equal(w.desk.changes, changes)
   const { state } = w.desk.joins.facts()
   assert.equal(Date.parse(state.callers[0].lastUsedAt) % (15 * 60_000), 0)
-  assert.deepEqual(state, { address: w.address, version: '0.2.40', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: row.id, lastUsedAt: state.callers[0].lastUsedAt, refused: null }], guests: [] })
+  assert.deepEqual(state, { address: w.address, version: '0.2.40', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: row.id, lastUsedAt: state.callers[0].lastUsedAt, refused: null }], allowed: [], guests: [] })
 })
 
 test('forgetting a joined computer on the hub ends its key at once, and Legan hears it when it can', LINUX, async t => {
@@ -567,14 +580,14 @@ test('a computer says whether its hub is set to be on, also while no hub runs, a
   let changes = 0
   const joins = createHubJoin({ home, api: {}, network: tailnet().as(DESK_AT), log: () => {}, lookMs: 10, onChange: () => changes++ })
   t.after(() => joins.close())
-  assert.deepEqual(joins.facts(), { rev: null, on: null, state: null })
+  assert.deepEqual(joins.facts(), { rev: null, on: null, turn: null, state: null })
   await joins.start()
-  assert.deepEqual(joins.facts(), { rev: null, on: false, state: null })
+  assert.deepEqual(joins.facts(), { rev: null, on: false, turn: 0, state: null })
   store.saveSettings({ on: true, port: 4100 })
   const before = changes
   await eventually(() => joins.facts().on === true, 'the hub to be set to on')
   await sleep(50)
-  assert.deepEqual([joins.facts(), changes], [{ rev: null, on: true, state: null }, before + 1])
+  assert.deepEqual([joins.facts(), changes], [{ rev: null, on: true, turn: 0, state: null }, before + 1])
   store.saveSettings({ on: false, port: 4100 })
   await eventually(() => joins.facts().on === false, 'the hub to be set to off')
   writeFileSync(join(store.folder, 'hub.json'), '{')
@@ -595,7 +608,7 @@ test('the runner sends the field with every poll, asks once for what is new, and
   old.start()
   const [before] = old.backend.machines.values()
   await eventually(() => before.polls >= 4, 'four polls', 10_000)
-  assert.deepEqual(before.hub, { rev: null, on: false, state: null, uses: null })
+  assert.deepEqual(before.hub, { rev: null, on: false, turn: 0, state: null, uses: null })
   assert.equal(old.backend.log.filter(({ route }) => route.includes('/hub')).length, 0)
 })
 
