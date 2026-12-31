@@ -4,7 +4,7 @@ import type { AgentSession, RunState, SubagentsWish } from '../../../../shared/i
 
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { startStore, update } = await import('../../lib/store.ts')
-const { alsoLine, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
+const { alsoLine, foldedText, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
 const { workList } = await import('./workList.ts')
 
 const at = '2026-12-18T09:00:00.000Z'
@@ -57,4 +57,6 @@ test('a long text is cut at letters or lines, and never inside a letter', () => 
   assert.equal(startOf('a'.repeat(701)), `${'a'.repeat(700)}…`)
   assert.equal(startOf(`${'a'.repeat(699)}😀😀`), `${'a'.repeat(699)}…`)
   assert.equal(startOf(`One\n${'\n'.repeat(40)}Two`), 'One…')
+  assert.equal(foldedText({ text: 'a'.repeat(701), outside: false }), `${'a'.repeat(700)}…`)
+  assert.equal(foldedText({ text: 'a'.repeat(100_000), outside: true }), null)
 })

@@ -2,8 +2,9 @@ import { useId, useRef, useState } from 'react'
 import type { AgentSession, SubagentsWish } from '../../../../shared/index.ts'
 import { Button, toast } from '../../design-system/index.ts'
 import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
+import { visibleParts } from '../../lib/hiddenCharacters/hiddenCharacters.ts'
 import { hrefTo } from '../../lib/router.ts'
-import { alsoLine, buttonsOf, openWishes, startOf, wantsLine } from './askFirst.ts'
+import { alsoLine, buttonsOf, foldedText, openWishes, wantsLine } from './askFirst.ts'
 import { useKeepFocus } from './keepFocus.ts'
 import { subagentCalls, useSubagentsRead } from './subagentsRead.ts'
 import { useChatName } from './WrittenBy.tsx'
@@ -12,13 +13,12 @@ import './askFirst.css'
 const NOT_ANSWERED = 'Legan couldn’t save your answer. Try again.'
 const MOVED_MS = 500
 
-function WishText({ text }: { text: string }) {
+function WishText({ text, start }: { text: string; start: string | null }) {
   const [isWhole, setWhole] = useState(false)
   const id = useId()
-  const start = startOf(text)
   return (
     <>
-      <p className="ses-wish-text" id={id} dir="auto">{isWhole ? text : start ?? text}</p>
+      <p className="ses-wish-text" id={id} dir="auto">{visibleParts(isWhole ? text : start ?? text, { lines: true }).map((part, i) => (part.hidden ? <span key={i} className="ses-wish-hidden">{part.text}</span> : part.text))}</p>
       {start !== null && <div className="ses-wish-more"><Button size="sm" variant="ghost" aria-expanded={isWhole} aria-controls={id} onClick={() => setWhole(!isWhole)}>{isWhole ? 'Show less' : `Show all ${text.length.toLocaleString('en-US')} characters`}</Button></div>}
     </>
   )
@@ -56,7 +56,7 @@ function Wish({ session, wish, onAnswered, isMoving }: { session: string; wish: 
       <h2 className="ses-wish-title" id={title}>{wantsLine(wish)} {name === null ? chat : <a href={hrefTo('/work/' + wish.chat)}>{chat}</a>}</h2>
       {!!wish.text && <>
         <p className="ses-why">{AGENT_NAME[wish.agent]} wrote this in this chat:</p>
-        <WishText text={wish.text} />
+        <WishText text={wish.text} start={foldedText(wish)} />
       </>}
       {wish.outside && <p className="ses-note"><strong>This chat holds text from someone else.</strong> {wish.kind === 'read' ? 'Allow it only if you want this.' : 'Read the message before you send it.'}</p>}
       <p className="ses-note">{alsoLine(wish)}</p>

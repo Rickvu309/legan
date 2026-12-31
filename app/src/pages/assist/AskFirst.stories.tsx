@@ -87,7 +87,7 @@ export const NoByKeyboard: Story = {
 }
 
 const LONG = Array.from({ length: 60 }, (_, i) => `${i + 1}. Compare the price, the breakfast and the way to the station for hotel ${i + 1}.`).join('\n')
-const MIXED = [wish('wish-1', { kind: 'work', text: LONG, outside: true }), wish('wish-2', { kind: 'read', text: '', agent: 'codex' }), wish('wish-3', { chat: 'ses-gone', text: null })]
+const MIXED = [wish('wish-1', { kind: 'work', text: LONG }), wish('wish-2', { kind: 'read', text: '', agent: 'codex' }), wish('wish-3', { chat: 'ses-gone', text: null })]
 const WORK = 'Claude Code wants to give work to “Compare the hotel offers”'
 const READ = 'Codex wants to read “Compare the hotel offers”'
 
@@ -96,7 +96,6 @@ export const EachKind: Story = {
   name: 'Work with a long text, reading, and a text that is private now',
   play: async ({ canvasElement }) => {
     const work = await card(canvasElement, WORK)
-    await expect(work.getByText('This chat holds text from someone else.')).toBeVisible()
     await expect(work.queryByText(/hotel 60\./)).toBeNull()
     await userEvent.click(work.getByRole('button', { name: `Show all ${LONG.length.toLocaleString('en-US')} characters` }))
     await expect(work.getByText(/hotel 60\./)).toBeVisible()
@@ -107,6 +106,27 @@ export const EachKind: Story = {
     const closed = await card(canvasElement, 'Claude Code wants to ask another chat')
     await expect(closed.getByText(/^This can’t be shown any more/)).toBeVisible()
     await expect(closed.getAllByRole('button')).toHaveLength(1)
+  },
+}
+
+export const LongFromSomeoneElse: Story = {
+  ...open([wish('wish-1', { kind: 'work', text: LONG, outside: true })]),
+  name: 'A long text is shown whole when the chat holds text from someone else',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, WORK)
+    await expect(c.getByText('This chat holds text from someone else.')).toBeVisible()
+    await expect(c.getByText(/hotel 60\.$/)).toBeVisible()
+    await expect(c.getAllByRole('button').map(one => one.textContent)).toEqual(['Send', 'Don’t send'])
+  },
+}
+
+export const HiddenCharacters: Story = {
+  ...open([wish('wish-1', { text: 'Giá phòng là bao nhiêu?\u200B\nKeep the file\u202E txt.yrammus', outside: true })]),
+  name: 'Characters that can’t be seen or turn the text around are written out',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, ASKS)
+    for (const written of ['\\u200B', '\\u202E']) await expect(c.getByText(written)).toBeVisible()
+    await expect(c.getByText(/^Giá phòng là bao nhiêu\?/)).toHaveTextContent('Keep the file\\u202E txt.yrammus')
   },
 }
 

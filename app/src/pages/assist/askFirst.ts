@@ -44,3 +44,5 @@ export function startOf(text: string): string | null {
   if (lines.length <= SHOWN_LINES && text.length <= SHOWN_LETTERS) return null
   return `${lines.slice(0, SHOWN_LINES).join('\n').slice(0, SHOWN_LETTERS).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…`
 }
+
+export const foldedText = ({ text, outside }: Pick<SubagentsWish, 'text' | 'outside'>): string | null => (outside || !text ? null : startOf(text))

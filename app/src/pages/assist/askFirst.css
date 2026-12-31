@@ -5,3 +5,4 @@
 .ses-wish-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ses-wish-refused { font-size: var(--text-sm); line-height: 20px; color: var(--error-text); }
 .ses-wish-refused:empty { position: absolute; }
+.ses-wish-hidden { padding: 0 2px; border-radius: var(--r-xs); color: var(--error-text); background: color-mix(in srgb, var(--error) 14%, transparent); font-weight: var(--weight-semibold); }
