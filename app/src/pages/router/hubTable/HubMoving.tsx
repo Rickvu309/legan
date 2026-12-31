@@ -10,7 +10,7 @@ import { useHubHolds } from '../hubHolds.ts'
 import { useMyComputers, useMyHubs } from '../mine.ts'
 import { ROUTER, computerPath, hubPath } from '../moved.ts'
 import type { CostYes } from './costYes.ts'
-import { HubChoose, type Decides } from './HubChoose.tsx'
+import { HubChoose, Tells, type Decides } from './HubChoose.tsx'
 import { JoinersDialog } from './HubMore.tsx'
 import { AddedDialog, Codes, EndNote, HadPart, KeepsPart, Note, OffersDialog, PressPart, QuestionDialog } from './HubMove.tsx'
 import { Intro } from './HubSetup.tsx'
@@ -43,7 +43,7 @@ function Movers({ hub, from, small }: { hub: Choice; from: Hub; small: boolean }
   return (
     <>
       <div className="hubt-decide-text">
-        <p role="status" data-good={hub.lasting?.good || undefined} data-plain={!hub.lasting || undefined}><Icon name={hub.lasting?.good ? 'checkCircle' : hub.lasting ? 'alert' : 'computer'} size={16} /><span>{hub.tells}</span></p>
+        <Tells hub={hub} />
         <div className="hubt-joiners" {...keeps} aria-busy={(!before && !failed) || undefined}>
           <p role={failed ? 'alert' : 'status'} data-plain><Icon name="connection" size={16} /><span>{failed ?? (movers ? moversLine(movers, old) : 'Checking your other computers…')}</span></p>
           {failed ? <Button size="sm" onClick={again}>Try again</Button> : movers?.length ? <Button size="sm" onClick={() => setOpen(true)}>Choose computers</Button> : null}

@@ -1,12 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, Computer, Hub, HubAccount, HubCaller, HubPlan, HubPlanComputer, HubPlanFrom, HubPlanHub, HubPlanMissing, HubRequest, SourceRoutes } from '../../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, Computer, Hub, HubAccount, HubCaller, HubPlan, HubPlanComputer, HubPlanFrom, HubPlanHub, HubPlanMissing, HubRequest, SourceRoutes, StaysOn } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { entry, fromOf, ownPlan, planMoves, planOf, planServer } from './planStory.ts'
+import { FINE } from './testing/hubDay.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-move', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -50,11 +51,11 @@ const SESSIONS = [{ id: 's-board', title: 'Q3 board deck' }, { id: 's-prices', t
 
 const NOTHING: Partial<typeof hubCalls> = { open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signInEnd: async () => null, usage: async () => null }
 
-type Shows = { path?: string; computers?: Computer[]; from?: Partial<HubPlanFrom> | null; entries?: HubPlanComputer[]; at?: Partial<HubPlanHub>; hubs?: Hub[]; known?: HubPlanComputer[]; runs?: AgentRun[]; signIns?: AgentAccount[]; routes?: SourceRoutes; asked?: HubRequest[] }
+type Shows = { path?: string; computers?: Computer[]; from?: Partial<HubPlanFrom> | null; entries?: HubPlanComputer[]; at?: Partial<HubPlanHub>; hubs?: Hub[]; known?: HubPlanComputer[]; runs?: AgentRun[]; signIns?: AgentAccount[]; routes?: SourceRoutes; asked?: HubRequest[]; stays?: StaysOn }
 let server = planServer()
 const ON_STUDIO = '/router/hub/studio'
 const PICK = '/router/hub/desktop?show=move'
-const moves = ({ path = ON_STUDIO, computers = FOUR, from = {}, entries = [entry('laptop', 'joining'), entry('mini', 'joining')], at = {}, hubs = [OLD, NEW], known, runs = [], signIns = [], routes, asked }: Shows = {}) => page(path, {
+const moves = ({ path = ON_STUDIO, computers = FOUR, from = {}, entries = [entry('laptop', 'joining'), entry('mini', 'joining')], at = {}, hubs = [OLD, NEW], known, runs = [], signIns = [], routes, asked, stays }: Shows = {}) => page(path, {
   setup: () => {
     const plan: HubPlan[] = from ? [ownPlan({ ...planOf(entries, { machine: 'studio', state: 'on', ...at }), from: fromOf(from) })] : []
     update({ computers, hubs, hubPlans: plan, hubUses: [], agentAccounts: signIns, agentRuns: runs, agentSessions: SESSIONS, computer: { ...getState().computer, routes } })
@@ -63,7 +64,7 @@ const moves = ({ path = ON_STUDIO, computers = FOUR, from = {}, entries = [entry
   beforeEach: () => {
     const before = { ...hubCalls }
     server = planServer(known, { state: 'on', reason: null })
-    Object.assign(hubCalls, { ...NOTHING, ...server.calls, ...(asked && { asking: async () => ({ not: 'offline', requests: asked }) }) } satisfies Partial<typeof hubCalls>)
+    Object.assign(hubCalls, { ...NOTHING, ...server.calls, ...(asked && { asking: async () => ({ not: 'offline', requests: asked }) }), ...(stays && { staysOn: async () => stays }) } satisfies Partial<typeof hubCalls>)
     return () => { Object.assign(hubCalls, before) }
   },
 })
@@ -102,6 +103,17 @@ export const Pick: Story = {
   },
 }
 export const PickView: Story = { ...moves({ path: PICK, from: null, hubs: [OLD] }), name: 'Moving the hub: the choice' }
+export const PickSleeps: Story = {
+  ...moves({ path: PICK, from: null, hubs: [OLD], stays: { ...FINE, sleep: { state: 'no', why: 'idle', fix: 'keep_awake' } } }),
+  name: 'Moving the hub: a computer that goes to sleep gets a warning, never a check mark',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('radio', { name: /Studio/ }))
+    const tells = canvasElement.querySelector('.hubt-decide-text > [role="status"]')!
+    await expect(tells).toHaveTextContent(/sleep/)
+    await expect(tells).not.toHaveAttribute('data-good')
+    await expect(tells).not.toHaveAttribute('data-plain')
+  },
+}
 export const PickPhone: Story = inFrame('pages-router-hub-move--pick-view', 390, 'Moving the hub: the choice on a phone')
 export const PickWhileOff: Story = {
   ...moves({ path: PICK, from: null, computers: OLD_AWAY, hubs: [{ ...OLD, on: false }] }),

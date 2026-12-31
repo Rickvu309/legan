@@ -30,6 +30,8 @@ function One({ choice, spot, drop, label, chosen, onChoose }: { choice: Choice; 
   )
 }
 
+export const Tells = ({ hub: { good, tells } }: { hub: Choice }) => <p role="status" data-good={good || undefined} data-plain={good === null || undefined}><Icon name={good ? 'checkCircle' : good === null ? 'info' : 'alert'} size={16} /><span>{tells}</span></p>
+
 const NOBODY: ReadonlySet<string> = new Set()
 
 function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: () => void }) {
@@ -53,7 +55,7 @@ function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: 
   return (
     <>
       <div className="hubt-decide-text">
-        <p role="status" data-good={hub.good || undefined} data-plain={hub.good === null || undefined}><Icon name={hub.good ? 'checkCircle' : hub.good === null ? 'info' : 'alert'} size={16} /><span>{hub.tells}</span></p>
+        <Tells hub={hub} />
         <div className="hubt-joiners" {...keeps} aria-busy={(!before && !failed) || undefined}>
           <p role={failed ? 'alert' : 'status'} data-plain><Icon name="connection" size={16} /><span>{failed ?? says ?? 'Checking your other computers…'}</span></p>
           {failed ? <Button size="sm" onClick={again}>Try again</Button> : joiners?.length ? <Button size="sm" onClick={() => setOpen(true)}>Choose computers</Button> : null}
