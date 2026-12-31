@@ -16,29 +16,27 @@ export function askedText(error: unknown, otherwise: string): string {
   return `${shortName(computers?.find(({ id }) => id === planNow()?.hub.machine)?.name ?? 'Your computer')} is turning on its hub. Wait a moment, then choose again.`
 }
 
-export type Asking = { busy: boolean; failed: string | null; ask: (run: () => Promise<unknown>, otherwise: string) => Promise<boolean> }
+export type Asking = { busy: boolean; failed: string | null; ask: (run: () => Promise<unknown>, otherwise: string) => Promise<boolean>; told: (run: () => Promise<unknown>, otherwise: string) => Promise<void> }
 
 export function useAsking(): Asking {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  return {
-    busy, failed,
-    async ask(run, otherwise) {
-      if (busy) return false
-      setBusy(true)
-      setFailed(null)
-      try {
-        await run()
-        return true
-      } catch (error) {
-        if (isGone(error)) return true
-        setFailed(askedText(error, otherwise))
-        return false
-      } finally {
-        setBusy(false)
-      }
-    },
+  const told: Asking['told'] = async (run, otherwise) => {
+    if (busy) throw new Error(otherwise)
+    setBusy(true)
+    setFailed(null)
+    try {
+      await run()
+    } catch (error) {
+      if (isGone(error)) return
+      const text = askedText(error, otherwise)
+      setFailed(text)
+      throw new Error(text, { cause: error })
+    } finally {
+      setBusy(false)
+    }
   }
+  return { busy, failed, told, ask: (run, otherwise) => told(run, otherwise).then(() => true, () => false) }
 }
 
 async function onPlan<T>(id: string, run: () => Promise<T>): Promise<T> {

@@ -74,7 +74,7 @@ const words = (element: Element) => element.textContent.replace(/\s+/g, ' ').tri
 const mains = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll('.hubt-row .btn.primary')].map(button => button.getAttribute('aria-label') ?? words(button))
 const others = async (canvasElement: HTMLElement) => [...(await within(canvasElement).findByRole('list', { name: 'Your other computers' })).children].map(words)
 const part = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
-const dialog = async (name: string) => within(await screen.findByRole('dialog', { name }))
+const dialog = async (name: string, role = 'dialog') => within(await screen.findByRole(role, { name }))
 
 const BEFORE = { go: false } as const
 const NEW_KEY = 'For a new key, run ~/.legan/bin/legan hub allow with its name in Terminal on Studio.'
@@ -315,7 +315,7 @@ export const TurnOffNow: Story = {
   name: 'Moving the hub: turn the old one off now',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Turn off now' }))
-    const asks = await dialog('Turn off the hub on Desktop now?')
+    const asks = await dialog('Turn off the hub on Desktop now?', 'alertdialog')
     await expect(asks.getByText('These jobs end: “Q3 board deck” and “Pricing page”.')).toBeVisible()
     await expect(asks.getByText('A job of a teammate ends.')).toBeVisible()
     await expect(asks.getByText('Mini has no hub until it’s back. Then it changes to Studio by itself.')).toBeVisible()
@@ -325,12 +325,31 @@ export const TurnOffNow: Story = {
   },
 }
 
+export const TurnOffFails: Story = {
+  ...moves({ from: MOVING, hubs: READY, entries: [entry('laptop', 'joined'), entry('mini', 'joining')] }),
+  name: 'Moving the hub: turning the old one off now does not work the first time',
+  play: async ({ canvasElement }) => {
+    const { planNow } = hubCalls
+    hubCalls.planNow = async () => { throw new Error('no answer') }
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Turn off now' }))
+    const asks = await dialog('Turn off the hub on Desktop now?', 'alertdialog')
+    const yes = asks.getByRole('button', { name: 'Turn off now' })
+    await userEvent.click(yes)
+    await expect(await asks.findByRole('alert')).toHaveTextContent('Legan couldn’t ask for this. Try again.')
+    await waitFor(() => expect(yes).toHaveFocus())
+    hubCalls.planNow = planNow
+    await userEvent.click(yes)
+    await waitFor(() => expect(server.asked).toEqual([['now']]))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  },
+}
+
 export const TurnOffWhoLoses: Story = {
   ...moves({ from: MOVING, hubs: [{ ...OLD, callers: [caller('mini')], guests: TEAM, allowed: [{ id: 'a-tablet', name: 'Tablet' }] }, READY[1]!], entries: [entry('laptop', 'joined'), entry('mini', 'left_out', 'other_hub')] }),
   name: 'Moving the hub: who has no hub after turning it off now',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Turn off now' }))
-    const asks = await dialog('Turn off the hub on Desktop now?')
+    const asks = await dialog('Turn off the hub on Desktop now?', 'alertdialog')
     await expect(asks.getByText('Mini still uses Desktop and will have no hub.')).toBeVisible()
     await expect(asks.getByText('Maya and Tom use Desktop and will have no hub until they have a new code for Studio.')).toBeVisible()
     await expect(asks.getByText(`Tablet will have no hub, because its key works only on Desktop. ${NEW_KEY}`)).toBeVisible()

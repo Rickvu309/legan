@@ -166,7 +166,7 @@ export function MoveParts({ plan, held, own, usable, main, now, bringIn, leave, 
   const questions: Record<Asks, Question> = { now: nowQuestion(facts), without: withoutQuestion(plan, to), stay: stayQuestion(facts) }
   const yes = async () => {
     const isStay = asks === 'stay'
-    if (!await asking.ask(() => isStay ? goBack(plan.id) : hurryMove(plan.id), isStay ? 'Legan couldn’t go back. Try again.' : 'Legan couldn’t ask for this. Try again.')) return
+    await asking.told(() => isStay ? goBack(plan.id) : hurryMove(plan.id), isStay ? 'Legan couldn’t go back. Try again.' : 'Legan couldn’t ask for this. Try again.')
     setAsks(null)
     if (isStay) navigate(hubPath(from.machine))
   }
@@ -192,7 +192,7 @@ export function MoveParts({ plan, held, own, usable, main, now, bringIn, leave, 
   }
   const asksNow = asks === 'stay' ? offers.stay : asks === 'now' ? offers.now || old.away : from.missing.length > 0
   const trying = { busy, failed: asks ? null : asking.failed ?? paying.asking.failed ?? notLeft }
-  const dialog = <>{paying.dialog}{asks && asksNow && <QuestionDialog question={questions[asks]} danger={asks === 'now'} trying={asking} onYes={() => { void yes() }} onClose={() => setAsks(null)} />}</>
+  const dialog = <>{paying.dialog}{asks && asksNow && <QuestionDialog question={questions[asks]} danger={asks === 'now'} onYes={yes} onClose={() => setAsks(null)} />}</>
   const costs = costsOf(from.missing, to, paying.spare, { waits: false, others: paying.others })
   if (step === 'accounts') return (
     <div className="hubt-parts" data-setup data-move {...keeping}>

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Button, CodeBlock, Dialog, Icon, Input } from '../../../design-system/index.ts'
+import { Button, CodeBlock, ConfirmDialog, Dialog, Icon, Input } from '../../../design-system/index.ts'
 import { useKeepsFocus } from './keepsFocus.ts'
 import type { CostYes } from './costYes.ts'
 import { YesButton } from './YesButton.tsx'
@@ -141,11 +141,10 @@ export function KeepsPart({ id: own = 'hubt-keeps', title, keeps, nothing, main,
   )
 }
 
-export function QuestionDialog({ question: { title, lines, button }, danger, trying: { busy, failed } = IDLE, onYes, onClose }: { question: Question; danger: boolean; trying?: Trying; onYes: () => void; onClose: () => void }) {
+export function QuestionDialog({ question: { title, lines, button }, danger, onYes, onClose }: { question: Question; danger: boolean; onYes: () => Promise<void>; onClose: () => void }) {
   return (
-    <Dialog title={title} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind={danger ? 'danger' : 'primary'} loading={busy} onClick={onYes}>{button}</Button></>}>
-      <div className="dialog-body hubt-do">{lines.map(line => <p key={line}>{line}</p>)}<Failed text={failed} /></div>
-    </Dialog>
+    <ConfirmDialog title={title} confirm={button} tone={danger ? 'danger' : 'neutral'} onConfirm={onYes} onClose={onClose}
+      body={<div className="hubt-do">{lines.map(line => <p key={line}>{line}</p>)}</div>} />
   )
 }
 
