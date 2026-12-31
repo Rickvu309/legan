@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
-import { hasSentence, lacksText, saysNoTools } from './gaps.ts'
+import { hasSentence, lacksText, OUTSIDE_AND_WEB, saysNoTools } from './gaps.ts'
 import { heardToolsOff, saysToolsOff, type ToolsOff } from './toolsOff.ts'
 
 const RUNNER_TOOLS = new URL('../../../../runner/tools.mjs', import.meta.url).href
@@ -39,5 +39,6 @@ test('nothing is said while the tools worked, when none should have been there, 
   assert.equal(saysToolsOff(off(), 'claude'), null)
   assert.equal(heardToolsOff(null, 'no_answer'), null)
   assert.equal(saysToolsOff(heardToolsOff(off({ lacks: [], closed: 'before' }), 'no_answer'), 'claude'), null)
+  assert.equal(saysToolsOff(heardToolsOff(off({ lacks: [], closed: 'now' }), 'no_answer'), 'claude'), OUTSIDE_AND_WEB.text)
   for (const told of [undefined, null, 7, {}, ['no_answer']]) assert.deepEqual(heardToolsOff(off(), told), off())
 })
