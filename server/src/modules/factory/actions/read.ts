@@ -1,5 +1,6 @@
 import type { ReviewGap, WorkAttempt, WorkCheck, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { HttpError, type AccountId, type Tx } from '../../../platform/index.ts'
+import type { Reader } from '../../workspace/index.ts'
 import type { Caller } from '../actor.ts'
 import { chatsWithSteps, tellsSteps } from '../caseWords.ts'
 import type { Factory } from '../context.ts'
@@ -41,12 +42,12 @@ type AttemptRead = {
 }
 
 export type ReadActions = {
-  access(tx: Tx, caller: Caller): Promise<Access>
+  access(tx: Tx, caller: Reader): Promise<Access>
   list(tx: Tx, caller: Caller, kind: Kind, ids?: readonly string[]): Promise<Listed[]>
-  idOf(tx: Tx, caller: Caller, kind: Kind, name: string): Promise<string | null>
+  idOf(tx: Tx, caller: Reader, kind: Kind, name: string): Promise<string | null>
   requirement(tx: Tx, caller: Caller, id: string): Promise<Spec<'requirements'> | null>
   blueprint(tx: Tx, caller: Caller, id: string): Promise<Spec<'blueprints'> | null>
-  workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; textMark: string; cannotStart: string | null; hasSteps: boolean; outside: boolean } | null>
+  workOrder(tx: Tx, caller: Reader, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; textMark: string; cannotStart: string | null; hasSteps: boolean; outside: boolean } | null>
   textMark(tx: Tx, caller: Caller, kind: 'requirement' | 'blueprint' | 'work_order', id: string): Promise<string | null>
   attempt(tx: Tx, caller: Caller, id: string): Promise<AttemptRead | null>
   review(tx: Tx, caller: Caller, id: string): Promise<{ review: WorkReview; rev: number; attempt: Pick<WorkAttempt, 'id' | 'n' | 'title' | 'criteria'>; order: string; gaps: AttemptRead['gaps']; hasSteps: boolean; own: ReadonlySet<string> } | null>
@@ -160,7 +161,7 @@ export function createReadActions(factory: Factory): ReadActions {
     return rows.find(({ id, data }) => id === name || (isKeyed && data['key'] === key))?.id ?? null
   }
 
-  const whenOn = <Asked extends unknown[], Told>(read: (tx: Tx, accountId: AccountId, ...asked: Asked) => Promise<Told>) => async (tx: Tx, { workspace }: Caller, ...asked: Asked): Promise<Told> => {
+  const whenOn = <Asked extends unknown[], Told>(read: (tx: Tx, accountId: AccountId, ...asked: Asked) => Promise<Told>) => async (tx: Tx, { workspace }: Reader, ...asked: Asked): Promise<Told> => {
     await requireOn(off, tx, workspace)
     return read(tx, workspace, ...asked)
   }

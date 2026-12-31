@@ -35,6 +35,7 @@ import { createTries } from './tries.ts'
 import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
 export type { Actor, FactoryHandle }
+export { BUILD_ENDED_TOPIC } from './buildEnded.ts'
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
 const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions', 'checkTries'] as const

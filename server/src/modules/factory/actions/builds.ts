@@ -5,7 +5,7 @@ import type { Reader } from '../../workspace/index.ts'
 import { keyOf, type About, type ActAs, type Builder } from '../actor.ts'
 import { CHANGED, startInput } from '../attempts.ts'
 import { readBuild, type BuildRead } from '../buildRead.ts'
-import { buildsOfChat, stopChatBuilds, type ChatBuilds } from '../chatBuilds.ts'
+import { buildsOfChat, orderNamed, stopChatBuilds, type ChatBuilds, type NamedOrder, type Only } from '../chatBuilds.ts'
 import { requestId } from '../content.ts'
 import type { Factory } from '../context.ts'
 import { factIn } from '../feedback.ts'
@@ -30,11 +30,12 @@ export type BuildActions = {
   tryChecks(by: Builder, input: z.input<typeof tryInput>): Said<{ tried: CheckTry }>
   stop(by: Builder, attempt: string, input: Action): Said<{ stopped: boolean }>
   stopAll(by: Builder, project: string, input: Action): Said<{ stopped: string[]; removed: string[] }>
-  stopChat(by: Builder, chat: string, input: Action): Said<{ stopped: string[]; removed: string[] }>
+  stopChat(by: Builder, chat: string, input: Action & Only): Said<{ stopped: string[]; removed: string[] }>
   leaveLine(by: Builder, order: string, input: Action): Said<{ workOrder: WorkOrder }>
   goOn(by: Builder, hold: string, input: z.input<typeof goOnInput>): Said<{ hold: string }>
   read(tx: Tx, reader: Reader, attempt: string): Promise<BuildRead>
   ofChat(tx: Tx, reader: Reader, chat: string): Promise<ChatBuilds>
+  order(tx: Tx, reader: Reader, project: string, key: string): Promise<NamedOrder | null>
   connections(act: ActAs): void
 }
 
@@ -116,8 +117,8 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       const { answer, isNew } = await act(by, 'stop-all', project, input, id => ({ projects: [id] }), (tx, id) => stopAll(tx, by, id))
       return { ...answer, isNew }
     },
-    stopChat: async (by, chat, input) => {
-      const { answer, isNew } = await act(by, 'stop-chat', chat, input, id => ({ chats: [id] }), (tx, id) => stopChatBuilds(factory, tx, by, id))
+    stopChat: async (by, chat, { runs: asked, orders: only, ...input }) => {
+      const { answer, isNew } = await act(by, 'stop-chat', chat, input, id => ({ chats: [id] }), (tx, id) => stopChatBuilds(factory, tx, by, id, { ...(asked && { runs: asked }), ...(only && { orders: only }) }))
       return { ...answer, isNew }
     },
     leaveLine: async (by, order, input) => {
@@ -144,6 +145,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
     ...guarded(store, {
       read: (tx: Tx, reader: Reader, id: string) => readBuild(factory, tx, reader.workspace, idFrom(id)),
       ofChat: (tx: Tx, reader: Reader, chat: string) => buildsOfChat(factory, tx, reader.workspace, idFrom(chat)),
+      order: (tx: Tx, reader: Reader, project: string, key: string) => orderNamed(factory, tx, reader, idFrom(project), key),
     }),
     connections(given) {
       if (connections.act) throw new Error('The connections are registered already.')
