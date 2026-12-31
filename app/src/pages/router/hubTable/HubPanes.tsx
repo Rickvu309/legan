@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { HeldAccount, Hub, HubAccount } from '../../../../../shared/index.ts'
+import type { HeldAccount, Hub, HubAccount, HubPlan } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, ModelLogo, SettingsSection, SidePane } from '../../../design-system/index.ts'
 import { AGENTS, anyAgent } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
@@ -22,14 +22,16 @@ import { HUB_WORDS, figure, requestCount } from '../hubTokens.ts'
 import type { WeekRead } from '../hubUsage.tsx'
 import { useMyComputers, useMyHubs } from '../mine.ts'
 import { useTailscale, type OnTailscale } from '../tailscaleAsking.ts'
-import { blocksJoining } from '../tailscaleSignIn.ts'
+import { blocksJoining, waitsForMac } from '../tailscaleSignIn.ts'
 import { ROUTER, computerPath } from '../moved.ts'
 import { SignInPart } from './HubSignIn.tsx'
 import { Dot, Meter } from './HubThings.tsx'
 import type { TableDoes } from './HubTable.tsx'
+import type { Joining } from './joining.ts'
 import { useKeepsFocus } from './keepsFocus.ts'
 import type { TailscaleBook } from '../tailscaleBook.ts'
 import type { Look } from './looks.ts'
+import { canLeave } from './planFacts.ts'
 import { approvedOn, usedIn, type Pane } from './panes.ts'
 import type { Standing } from './stays.ts'
 import type { AccountTile, Failed, HubTable, Says } from './tableFacts.ts'
@@ -45,12 +47,15 @@ export type HubNow = {
   standing: Standing
   going: ReadonlySet<string>
   failed: Failed
+  leave: Joining['leave']
   startedAt: string | null
   now: Date
   does: TableDoes
   own: OnTailscale
   look: Look
   book: TailscaleBook
+  plan: HubPlan | undefined
+  main: string | null
   part: string | undefined
   allCounts: () => void
   invite: () => void
@@ -206,27 +211,35 @@ function AccountPane({ id, at }: { id: string; at: HubNow }) {
 
 function CallerActs({ id, name, at, act, blocked = false, children }: { id: string; name: string; at: HubNow; act: string | null; blocked?: boolean; children?: ReactNode }) {
   const [failed, setFailed] = useState<string | null>(null)
-  const keeps = useKeepsFocus<HTMLDivElement>()
+  const [left, setLeft] = useState(false)
+  const keeps = useKeepsFocus<HTMLDivElement>(left ? null : 'button')
   const { hub, table, does } = at
   const computers = useMyComputers()
   const hubs = useMyHubs()
   const row = callerRows(hub, hubs, computers, at.now).find(({ machine }) => machine === id)
   const state = table.computers.find(one => one.id === id)?.state
   const going = at.going.has(id) || state === 'joining' || state === 'waits'
-  const cancels = going || row?.actions.includes('cancel')
-  const stops = !going && row?.actions.includes('stop')
-  const uses = !going && !blocked && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? 'Try again' : null
+  const leaves = !at.going.has(id) && canLeave(at.plan, id)
+  const cancels = !leaves && (going || row?.actions.includes('cancel'))
+  const stops = !going && !leaves && row?.actions.includes('stop')
+  const uses = !going && !blocked && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? (at.plan ? null : 'Try again') : null
   const cancel = async () => {
     setFailed(null)
     setFailed(await cancelJoin(id))
+  }
+  const leave = async () => {
+    setFailed(null)
+    setLeft(true)
+    setFailed(await at.leave(id))
   }
   return (
     <div className="hubt-pane-way" role="group" aria-label={name} {...keeps}>
       {children}
       {failed && <p role="alert" className="pc-problem">{failed}</p>}
-      {(uses || cancels || stops) && <div className="hubt-pane-acts">
-        {uses && <Button size="sm" kind="primary" disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act({ id })}>{uses}</Button>}
+      {(uses || cancels || leaves || stops) && <div className="hubt-pane-acts">
+        {uses && <Button size="sm" kind={at.main === id ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => { setLeft(false); does.act({ id }) }}>{uses}</Button>}
         {cancels && <Button size="sm" disabledReason={row?.actions.includes('cancel') ? undefined : 'Joining…'} aria-label={`Cancel: ${name}`} onClick={cancel}>Cancel</Button>}
+        {leaves && <Button size="sm" aria-label={`Leave out: ${name}`} onClick={leave}>Leave out</Button>}
         {stops && <Button size="sm" aria-label={`Stop using the hub: ${name}`} onClick={() => stopUsing(at.hub, at.view, id, name)}>Stop using the hub</Button>}
       </div>}
     </div>
@@ -255,8 +268,9 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
   const on = useTailscale(book, { computer: known, machine: id, name: known?.name ?? '', hub: table.name })
   const { Computers: Reach } = actions
   if (!computer) return null
-  const { name, state, says, why, act } = computer
+  const { name, state, says, why, act, atMac } = computer
   const blocked = !!blocksJoining(on.state, name)
+  const told = blocked || !!atMac && !!on.view && waitsForMac(on.state?.tailscale, known?.os)
   const title = says ? <SaysText says={says} /> : NOT_USED
   const caller = hub.callers.find(({ machine }) => machine === id)
   const joined = caller?.state === 'joined'
@@ -265,8 +279,8 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
     <>
       <Top mark={<Icon name="computer" size={20} />} title={title}>{known?.os && <span>{known.os}</span>}</Top>
       {joined && view.state !== 'online' && <Callout tone="pending" size="sm">{name} can’t use your AI accounts until the hub on {table.name} is back.</Callout>}
-      {known && on.view && <SignInBox id={id} look={look}><SignInPart on={on} computer={known} /></SignInBox>}
-      <CallerActs key={id} id={id} name={name} at={at} act={act} blocked={blocked}>{!blocked && why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}</CallerActs>
+      {known && on.view && <SignInBox id={id} look={look}><SignInPart on={on} computer={known} quiet={at.main !== id} /></SignInBox>}
+      <CallerActs key={id} id={id} name={name} at={at} act={act} blocked={blocked}>{!told && why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}</CallerActs>
       {!joined && state !== 'unable' && <p>{joiningTrusts()}</p>}
       {approved && <Section title="Access"><Facts rows={[['Approved', approved]]} /></Section>}
       {joined && Reach && <Reach at={REACH} id={id} />}
@@ -289,7 +303,7 @@ function HubPane({ at }: { at: HubNow }) {
   return (
     <>
       <Top mark={<Icon name="server" size={20} />} title={<Dot tone={standing.on ? 'review' : 'pending'}>{time(standing.on ? 'On' : standing.since ?? 'Off')}</Dot>}>{holder?.os && <span>{holder.os}</span>}</Top>
-      {holder && own.view && <SignInBox id={hub.machine} look={look}><SignInPart on={own} computer={holder} /></SignInBox>}
+      {holder && own.view && <SignInBox id={hub.machine} look={look}><SignInPart on={own} computer={holder} quiet={at.main !== hub.machine} /></SignInBox>}
       <div className="hubt-pane-way" {...keeps}>
         <p>{time(view.line)}</p>
         {read.failed && <Callout tone="error" size="sm" title="Couldn’t load the signed-in accounts"><span role="alert">{read.failed}</span> <Button size="sm" onClick={read.again}>Try again</Button></Callout>}

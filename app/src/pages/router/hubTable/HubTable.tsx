@@ -5,7 +5,7 @@ import { brief, fitting } from './brief.ts'
 import { useKeepsFocus } from './keepsFocus.ts'
 import { useShown } from './live.ts'
 import { isSame, type Pane } from './panes.ts'
-import { cutToFit, type AccountTile, type HubTable as Table, type OnTable } from './tableFacts.ts'
+import { cutToFit, nextOf, type AccountTile, type HubTable as Table, type OnTable } from './tableFacts.ts'
 import { accountLine, computerLine, reachOf, tableLayout, type Room, type Spot, type TableLayout } from './tableLayout.ts'
 import type { Flow } from './workNow.ts'
 
@@ -20,7 +20,7 @@ type Lights = { picked: Pane | null; open: (pane: Pane) => void; shine: (pane: P
 type Shown = { computers: OnTable[]; moreComputers: number; accounts: AccountTile[]; moreAccounts: number; joined: number }
 
 export function shownOn(table: Table): Shown {
-  const computers = cutToFit(table.computers)
+  const computers = cutToFit(table.computers, nextOf(table.computers)?.id)
   const accounts = cutToFit(table.accounts)
   const joined = computers.shown.filter(({ state }) => state === 'joined' || state === 'cut').length
   const allJoined = computers.rest.length > 0 && computers.rest.every(({ state }) => state === 'joined' || state === 'cut')
@@ -42,16 +42,16 @@ function Opens({ name, pane, lights, size }: { name: string; pane: Pane; lights:
 
 const underHeight = ({ says, act }: Pick<OnTable, 'says' | 'act'>): number => 21 + (says ? 19 : 0) + (act ? 30 : 0)
 
-function ComputerUnder({ computer, does, layout: { drop, label, small } }: { computer: OnTable; does: TableDoes; layout: TableLayout }) {
+function ComputerUnder({ computer, next, does, layout: { drop, label, line, small } }: { computer: OnTable; next: boolean; does: TableDoes; layout: TableLayout }) {
   const { state, says, act, why, name, stuck } = computer
   const told = state === 'refused' || stuck ? why : null
-  const text = says && (small ? brief(says.text) : fitting(says.text, label, !!says.tone))
+  const text = says && (small ? brief(says.text) : fitting(says.text, line, !!says.tone))
   const keeps = useKeepsFocus<HTMLDivElement>()
   return (
-    <div className="hubt-under" {...keeps} style={{ top: px(drop), maxWidth: px(label) }}>
-      <b>{name}</b>
+    <div className="hubt-under" {...keeps} style={{ top: px(drop), maxWidth: px(line) }}>
+      <b style={{ maxWidth: px(label) }}>{name}</b>
       {says && (says.tone ? <Tooltip label={told}><span role="status" data-tells={!!told || undefined}><Dot tone={says.tone}>{text}</Dot></span></Tooltip> : <span className="hubt-says">{text}</span>)}
-      {act && <Button size="sm" kind={act === 'Approve' ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
+      {act && <Button size="sm" kind={next ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
     </div>
   )
 }
@@ -96,13 +96,13 @@ function Pulse({ d, out, late }: { d: string; out: boolean; late: number }) {
   return <g className="hubt-pulse" data-out={out || undefined} style={{ animationDelay: `${-late * 0.9}s` }}><path pathLength={100} d={d} /><path pathLength={100} d={d} /></g>
 }
 
-type TableProps = { table: Table; room: Room; news: boolean; on: boolean; does: TableDoes; flows: readonly Flow[]; lit: Flow | null; onLit: (flow: Flow | null) => void; picked: Pane | null }
+type TableProps = { table: Table; room: Room; news: boolean; on: boolean; main: string | null; does: TableDoes; flows: readonly Flow[]; lit: Flow | null; onLit: (flow: Flow | null) => void; picked: Pane | null }
 
-export function HubTable({ table, room, news, on, does, flows, lit: hovered, onLit, picked }: TableProps) {
+export function HubTable({ table, room, news, on, main, does, flows, lit: hovered, onLit, picked }: TableProps) {
   const time = useTime()
   const shown = useShown()
   const { shown: { computers, moreComputers, accounts, moreAccounts, joined }, layout } = placesFor(table, room, news)
-  const { small, tight, hub, slab, tiles, drop, label, hubDrop, hubLabel, height, caption } = layout
+  const { small, tight, hub, slab, tiles, drop, label, line, hubDrop, hubLabel, height, caption } = layout
   const { width } = room
   const wayOf = (pane: Pane | null): Flow | null => {
     const way = pane && { computer: pane.is === 'computer' ? pane.id : null, account: pane.is === 'account' ? pane.id : null }
@@ -136,8 +136,8 @@ export function HubTable({ table, room, news, on, does, flows, lit: hovered, onL
           return (
             <li key={computer.id} className="hubt-thing" style={at(spot)} data-dim={computer.state === 'unable' || lights.dims({ is: 'computer', id: computer.id }) || undefined}>
               <Sprite shape={computer.shape} k={spot.k} on={computer.lit && computer.state !== 'unable'} />
-              <Opens name={`Open ${computer.name}`} pane={{ is: 'computer', id: computer.id }} lights={lights} size={around(label + 8, reachOf(computer.shape, spot.k) + drop + underHeight(computer) + 10, reachOf(computer.shape, spot.k) + 4)} />
-              <ComputerUnder computer={computer} does={does} layout={layout} />
+              <Opens name={`Open ${computer.name}`} pane={{ is: 'computer', id: computer.id }} lights={lights} size={around(Math.max(label + 8, line + 2), reachOf(computer.shape, spot.k) + drop + underHeight(computer) + 10, reachOf(computer.shape, spot.k) + 4)} />
+              <ComputerUnder computer={computer} next={computer.id === main} does={does} layout={layout} />
             </li>
           )
         })}

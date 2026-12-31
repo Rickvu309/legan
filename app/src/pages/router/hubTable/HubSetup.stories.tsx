@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Computer, HeldAccount, Hub, HubAccount, HubCaller, HubRefusalReason, OnTimes, StaysOn } from '../../../../../shared/index.ts'
+import type { Computer, HeldAccount, Hub, HubAccount, HubCaller, HubPlan, HubRefusalReason, OnTimes, StaysOn } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
@@ -9,6 +9,7 @@ import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { LEAD } from './HubChoose.tsx'
 import { HubTable } from './HubTable.tsx'
+import { entry, ownPlan, planMoves, planOf, planServer } from './planStory.ts'
 import { useRoom } from './room.ts'
 import { tableOf } from './tableFacts.ts'
 import { tableLayout } from './tableLayout.ts'
@@ -47,17 +48,18 @@ const ONE_KEY = [key('deepseek', 'DeepSeek')]
 const SEVEN = [...ONE_KEY, key('claude', 'Claude key'), key('qwen', 'Qwen 3', { kind: 'local' }), key('gpt', 'GPT key', { form: 'responses' }), key('old', 'Old key', { on: false }), key('glm', 'GLM'), key('kimi', 'Kimi')]
 const hubOn = (callers: HubCaller[] = [], accounts: HubAccount[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers, accounts, ...more })
 
-const NOTHING: Partial<Calls> = { open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signInEnd: async () => null, usage: async () => null }
+const NOTHING: Partial<Calls> = { ...planServer().calls, open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signInEnd: async () => null, usage: async () => null }
 const calling = (stubs: Partial<Calls>) => () => {
   const before = { ...hubCalls }
   Object.assign(hubCalls, stubs)
   return () => { Object.assign(hubCalls, before) }
 }
-type Shows = { path?: string; hubs?: Hub[]; calls?: Partial<Calls> }
+type Shows = { path?: string; plan?: HubPlan | null; hubs?: Hub[]; calls?: Partial<Calls> }
 const CHOOSE = '/router/hub'
 const ON_DESKTOP = '/router/hub/desktop'
-const shows = (computers: Computer[], { path = CHOOSE, hubs = [], calls = {} }: Shows = {}) =>
-  page(path, { setup: () => update({ computers, hubs, hubUses: [], agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ ...NOTHING, ...calls }) })
+const shows = (computers: Computer[], { path = CHOOSE, plan = null, hubs = [], calls = {} }: Shows = {}) =>
+  page(path, { setup: () => update({ computers, hubs, hubPlans: plan ? [ownPlan(plan)] : [], hubUses: [], agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ ...NOTHING, ...calls }) })
+const TURNING = { path: ON_DESKTOP, plan: planOf([entry('laptop', 'joining'), entry('studio', 'joining'), entry('mini', 'joining')]) }
 const table = (computers: Computer[], hub: Hub, calls: Partial<Calls> = {}) => shows(computers, { path: ON_DESKTOP, hubs: [hub], calls })
 
 const heading = (canvasElement: HTMLElement, name: string) => within(canvasElement).findByRole('heading', { level: 1, name })
@@ -76,10 +78,11 @@ export const Choose: Story = {
     await userEvent.click(c.getByRole('radio', { name: /Laptop/ }))
     await userEvent.keyboard('{ArrowRight}')
     await expect(c.getByRole('radio', { name: /Studio/ })).toBeChecked()
+    await c.findByText('Desktop, Laptop and Mini will use it.')
     await userEvent.click(c.getByRole('button', { name: 'Make Studio the hub' }))
     await heading(canvasElement, 'Turn on the hub on Studio')
     await expect(getRoute().path).toBe('/router/hub/studio')
-    await userEvent.click(c.getByRole('button', { name: 'Back' }))
+    await userEvent.click(c.getByRole('button', { name: 'Choose another computer' }))
     await heading(canvasElement, LEAD.title)
   },
 }
@@ -120,22 +123,23 @@ export const ChooseLongNames: Story = shows(LONG)
 export const ChoosePhone: Story = inFrame('pages-router-hub-setup--choose-dark', 390, 'Choosing on a phone')
 
 export const SignIn: Story = {
-  ...shows(FOUR, { path: ON_DESKTOP }),
+  ...shows(FOUR, TURNING),
   name: 'Turning the hub on, and the page goes on by itself',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Turn on the hub on Desktop')
     const c = within(canvasElement)
-    await expect(c.getByText('~/.legan/bin/legan hub on')).toBeVisible()
+    await expect(c.getByText('Turning on the hub')).toBeVisible()
+    await expect(c.getByText('Laptop, Studio and Mini join by themselves.')).toBeVisible()
     await expect(c.getByText(/can read every prompt sent through it/)).toBeVisible()
-    await expect(c.getByText(/for work you need a paid one/)).toBeVisible()
     update({ hubs: [hubOn()] })
+    planMoves({ hub: { machine: 'desktop', state: 'on', reason: null } })
     await heading(canvasElement, 'Desktop')
     await expect(c.getByText('1 of 3 done')).toBeVisible()
   },
 }
-export const SignInView: Story = { ...shows(FOUR, { path: ON_DESKTOP }), name: 'Turning the hub on' }
-export const SignInDark: Story = { ...shows(FOUR, { path: ON_DESKTOP }), globals: { theme: 'dark' } }
-export const SignInLongName: Story = shows(LONG, { path: ON_DESKTOP })
+export const SignInView: Story = { ...shows(FOUR, TURNING), name: 'Turning the hub on' }
+export const SignInDark: Story = { ...shows(FOUR, TURNING), globals: { theme: 'dark' } }
+export const SignInLongName: Story = shows(LONG, TURNING)
 export const SignInPhone: Story = inFrame('pages-router-hub-setup--sign-in-view', 390, 'Turning the hub on, on a phone')
 
 const joins: Calls['use'] = async machine => {
@@ -224,11 +228,11 @@ export const NotOpen: Story = {
 const YES = { state: 'yes', why: null, fix: null } as const
 const MAC_STAYS: StaysOn = { sleep: YES, restart: YES, power: YES, battery: true, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }
 export const TurnOnMac: Story = {
-  ...shows(FOUR, { path: '/router/hub/laptop', calls: { asking: async () => ({ not: null, requests: [] }), staysOn: async () => MAC_STAYS } }),
+  ...shows([LAPTOP], { calls: { staysOn: async () => MAC_STAYS } }),
   name: 'Before a Mac becomes the hub, the page says that it stays awake',
   play: async ({ canvasElement }) => {
-    await heading(canvasElement, 'Turn on the hub on Laptop')
-    await expect(await within(canvasElement).findByText('While it’s on, Legan asks the Mac to stay awake on mains power.')).toBeVisible()
+    await heading(canvasElement, LEAD.title)
+    await expect(await within(canvasElement).findByText(/While it’s on, Legan asks the Mac to stay awake on mains power\./)).toBeVisible()
   },
 }
 const joined = (path: string): Story => ({
@@ -290,7 +294,7 @@ function WithAmounts() {
   const small = !!room && tableLayout({ room, hub: 'tower', joined: 2, waiting: 1, tiles: 6, news: false, reasons: false }).small
   return (
     <main ref={ref} className="hubt" style={{ height: '100dvh' }}>
-      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on does={{ act: () => {}, blocked: undefined, more: () => {}, open: () => {}, see: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} picked={null} /></div>}
+      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on main={null} does={{ act: () => {}, blocked: undefined, more: () => {}, open: () => {}, see: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} picked={null} /></div>}
     </main>
   )
 }

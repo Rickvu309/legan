@@ -103,6 +103,10 @@
 .hubt-decide [data-good] .ico { color: var(--accent-text); }
 .hubt-decide [data-plain] .ico { color: var(--muted); }
 .hubt-decide .btn { flex: none; max-width: 100%; }
+.hubt-decide-text { display: grid; gap: var(--space-2); min-width: 0; max-width: 760px; }
+.hubt-joiners { padding-inline-start: 25px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 28px; }
+.hubt-joiners p > .ico { margin-inline-start: -25px; }
+.hubt-decide .hubt-trust { padding-inline-start: 25px; font-size: var(--text-sm); line-height: 19px; color: var(--muted); }
 
 .hubt-signin { position: relative; display: grid; align-content: center; }
 .hubt-signin:not([data-small]) .hubt-stage { position: absolute; inset: 0; }
@@ -202,6 +206,7 @@
 .hubt-top[data-small] .hubt-intro { position: relative; inset: auto; max-width: none; padding: 18px var(--space-4) 0; }
 .hubt-top[data-small] .hubt-intro h1 { font-size: 26px; line-height: 32px; }
 .hubt-top[data-small] .hubt-under b { font-size: var(--text-sm); }
+.hubt-top[data-small] .hubt-under .hubt-dot { gap: 5px; }
 .hubt-decide[data-small] { position: relative; inset: auto; flex-direction: column; align-items: stretch; padding: 0 var(--space-4) var(--space-6); }
 @media (max-width: 719px) {
   .hubt-head > .btn { display: none; }

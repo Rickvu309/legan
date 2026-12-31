@@ -8,7 +8,7 @@ import { actions } from '../../shell/actions.ts'
 import { SIDEBARS } from '../../shell/home.ts'
 import { hubView, usedRows } from './hubFacts.ts'
 import { State } from './hubParts.tsx'
-import { useIsJoined, useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
+import { useIsJoined, useMyComputers, useMyHubUses, useMyHubs, useMySetup } from './mine.ts'
 import { HUB_SETUP, MODELS, ROUTER, computerPath, hubPath, usedHubPath } from './moved.ts'
 import './sidebar.css'
 
@@ -29,8 +29,9 @@ export function RouterSidebar() {
   const computers = useMyComputers()
   const hubs = useMyHubs()
   const joined = useIsJoined()
-  const settingUp = path === HUB_SETUP && !hubs.length && !joined
+  const settingUp = path.startsWith(HUB_SETUP) && !hubs.length && !joined
   const uses = useMyHubUses()
+  const setup = useMySetup()
   const now = useTimePassed(uses.map(use => use.limited?.until))
   const { ComputerState } = actions
   const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string) => (
@@ -46,9 +47,9 @@ export function RouterSidebar() {
           {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
           <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
         </Group>
-        {(hubs.length + uses.length > 0 || settingUp) && (
+        {(hubs.length + uses.length > 0 || setup || settingUp) && (
           <Group title="Hub">
-            {settingUp && link(HUB_SETUP, 'connection', 'Set up a hub')}
+            {setup ? link(hubPath(setup), 'connection', 'Continue setup') : settingUp && link(HUB_SETUP, 'connection', 'Set up a hub')}
             {hubs.map(hub => {
               const { id, name, tone, label } = hubView(hub, computers)
               return link(hubPath(id), 'connection', `Hub on ${name}`, <State tone={tone} label={label} />)

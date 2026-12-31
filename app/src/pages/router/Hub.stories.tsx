@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AiSource, Computer, HeldAccount, Hub, HubAccount, HubAction, HubCaller, HubReason, HubRefusal, HubRequest, HubRequests, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AiSource, Computer, HeldAccount, Hub, HubAccount, HubAction, HubCaller, HubPlan, HubReason, HubRefusal, HubRequest, HubRequests, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -8,6 +8,7 @@ import { getState, update, type AppState } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { cut } from './cutText.ts'
 import { hubCalls } from './hubCalls.ts'
+import { entry, planMoves, planOf, planServer } from './hubTable/planStory.ts'
 import { refusalText } from './hubFacts.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -65,8 +66,8 @@ const calling = (stubs: Partial<Calls>) => () => {
   Object.assign(hubCalls, stubs)
   return () => { Object.assign(hubCalls, before) }
 }
-const shows = (hubs: Hub[], { path = '/router/hub/desktop', computers = FLEET, calls = {} }: { path?: string; computers?: Computer[]; calls?: Partial<Calls> } = {}) =>
-  page(path, { setup: () => update({ computers, hubs, agentAccounts: [SIGNED_IN], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ ...asking(), usage: hubs.some(hub => hub.callers.some(one => one.state === 'joined')) ? usage : neverUsed, ...calls }) })
+const shows = (hubs: Hub[], { path = '/router/hub/desktop', computers = FLEET, plan = null, calls = {} }: { path?: string; computers?: Computer[]; plan?: HubPlan | null; calls?: Partial<Calls> } = {}) =>
+  page(path, { setup: () => update({ computers, hubs, hubPlans: plan ? [plan] : [], agentAccounts: [SIGNED_IN], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ ...asking(), usage: hubs.some(hub => hub.callers.some(one => one.state === 'joined')) ? usage : neverUsed, ...calls }) })
 
 const rows = async (canvasElement: HTMLElement, name: string) => {
   const section = await within(canvasElement).findByRole('region', { name })
@@ -82,7 +83,7 @@ const heading = (canvasElement: HTMLElement, name: string) => within(canvasEleme
 const put = (callers: HubCaller[]) => update(s => ({ hubs: s.hubs!.map(hub => hub.machine === 'desktop' ? { ...hub, callers } : hub) }))
 
 export const NoHub: Story = {
-  ...shows([], { path: '/router', computers: [DESKTOP, LAPTOP], calls: { open: async () => true } }),
+  ...shows([], { path: '/router', computers: [DESKTOP, LAPTOP], calls: { ...planServer().calls, open: async () => true } }),
   play: async ({ canvasElement }) => {
     const hub = within(await within(canvasElement).findByRole('region', { name: 'Hub' }))
     await expect(hub.queryByText(/legan hub on/)).toBeNull()
@@ -889,22 +890,19 @@ export const TurnOn: Story = {
   },
 }
 
+const SETTING_UP = [entry('laptop', 'joining'), entry('studio', 'joining')]
 export const FirstTurnOn: Story = {
-  ...shows([], { calls: { ...answering, open: async () => true } }),
+  ...shows([], { path: '/router/hub', computers: [DESKTOP, LAPTOP, STUDIO], calls: { ...planServer().calls, open: async () => true } }),
   name: 'The first press on a computer without a hub, and the page goes on by itself',
   play: async ({ canvasElement }) => {
-    fresh()
     const c = within(canvasElement)
+    await c.findByText('Laptop and Studio will use it.')
+    await userEvent.click(c.getByRole('button', { name: 'Make Desktop the hub' }))
     await heading(canvasElement, 'Turn on the hub on Desktop')
-    await userEvent.click(await c.findByRole('button', { name: 'Turn on' }))
-    const going = await c.findByRole('button', { name: 'Turning on…' })
-    await expect(going).toHaveFocus()
-    await expect(going).toHaveAttribute('aria-disabled', 'true')
-    road.requests = [asks('hub_on', 'done')]
+    await expect(await c.findByText('Turning on the hub')).toBeVisible()
     update({ hubs: [hubOn('desktop')] })
+    planMoves({ hub: { machine: 'desktop', state: 'on', reason: null } })
     await expect(await c.findByRole('region', { name: 'Finish setting up' })).toBeVisible()
-    await expect(pressed).toEqual(['hub_on'])
-    fresh()
   },
 }
 
@@ -982,7 +980,7 @@ export const NoTailscale: Story = {
 }
 
 export const FirstNoTailscale: Story = {
-  ...shows([], { calls: { ...asking([asks('hub_on', 'failed', 'no_tailscale')]), open: async () => true } }),
+  ...shows([], { plan: planOf(SETTING_UP, { state: 'blocked', reason: 'no_tailscale' }), calls: { open: async () => true } }),
   name: 'The first turn on failed, and the step says why',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -1044,7 +1042,7 @@ export const TooOld: Story = {
 }
 
 export const NeverOnTooOld: Story = {
-  ...shows([], { calls: { ...asking([], 'too_old'), open: async () => true, waitsLongMs: 0 } }),
+  ...shows([], { plan: planOf(SETTING_UP, { state: 'blocked', reason: 'too_old' }), calls: { open: async () => true, waitsLongMs: 0 } }),
   name: 'The first turn on with an older Legan: the command, and what to check when nothing comes',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)

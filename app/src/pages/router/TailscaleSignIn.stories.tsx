@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Computer, Hub, SignInReason, SignInStep, TailscaleFound, TailscaleOnComputer, TailscaleSignIn } from '../../../../shared/index.ts'
+import type { Computer, Hub, HubPlan, SignInReason, SignInStep, TailscaleFound, TailscaleOnComputer, TailscaleSignIn } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
@@ -8,6 +8,7 @@ import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { cut } from './cutText.ts'
 import { hubCalls } from './hubCalls.ts'
+import { planOf, planServer } from './hubTable/planStory.ts'
 import { openTailscale } from './tailscaleLink.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-tailscale', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -59,9 +60,9 @@ const calling = (laptop: TailscaleOnComputer, stubs: Partial<Calls>) => () => {
   }
 }
 
-type Shown = { path?: string; laptop?: Partial<Computer>; hubs?: Hub[]; calls?: Partial<Calls> }
-const shows = (state: TailscaleOnComputer, { path = '/router/hub/desktop?open=computer:laptop', laptop: more = {}, hubs = [HUB], calls = {} }: Shown = {}) =>
-  page(path, { setup: () => update({ computers: [DESKTOP, { ...LAPTOP, ...more }], hubs, agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling(state, calls) })
+type Shown = { path?: string; laptop?: Partial<Computer>; hubs?: Hub[]; plan?: HubPlan | null; calls?: Partial<Calls> }
+const shows = (state: TailscaleOnComputer, { path = '/router/hub/desktop?open=computer:laptop', laptop: more = {}, hubs = [HUB], plan = null, calls = {} }: Shown = {}) =>
+  page(path, { setup: () => update({ computers: [DESKTOP, { ...LAPTOP, ...more }], hubs, hubPlans: plan ? [plan] : [], agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling(state, calls) })
 
 const row = async (canvasElement: HTMLElement, title: string) => within(await waitFor(() => {
   const here = canvasElement.querySelector<HTMLElement>('[data-part="tailscale:laptop"]')
@@ -105,6 +106,7 @@ export const Stopped: Story = {
     await row(canvasElement, 'Starting Tailscale on Laptop')
     await expect(seen.asked).toEqual(['laptop'])
     seen.now = { ...FINE, signIn: signIn('joined') }
+    window.dispatchEvent(new Event('focus'))
     const done = await row(canvasElement, 'Laptop is connected to Tailscale')
     await expect(done.queryByRole('button')).toBeNull()
   },
@@ -123,6 +125,7 @@ export const Approve: Story = {
     await row(canvasElement, 'Getting the link for Laptop')
     await expect(start.getByRole('button', { name: 'Approve Laptop' })).toHaveAttribute('aria-disabled', 'true')
     seen.now = found('signed_out', { signIn: signIn('link') })
+    window.dispatchEvent(new Event('focus'))
     await row(canvasElement, 'Approve Laptop on Tailscale’s page')
     const open = await button(canvasElement, 'Open Tailscale to approve Laptop')
     await waitFor(() => expect(open).not.toHaveAttribute('aria-disabled'))
@@ -131,6 +134,7 @@ export const Approve: Story = {
     await userEvent.click(open)
     await expect(seen.opened).toEqual([MADE_UP])
     seen.now = { ...FINE, signIn: signIn('joined') }
+    window.dispatchEvent(new Event('focus'))
     await row(canvasElement, 'Laptop is connected to Tailscale')
     await expect(await (await laptop(canvasElement)).findByRole('button', { name: JOIN })).toBeEnabled()
   },
@@ -376,16 +380,16 @@ export const TooOld: Story = {
   },
 }
 
-const FIRST: Shown = { path: '/router/hub/laptop', hubs: [], calls: { open: async () => true } }
+const FIRST: Shown = { path: '/router/hub/laptop', hubs: [], plan: planOf([], { machine: 'laptop', state: 'needs_approval' }), calls: { ...planServer().calls, open: async () => true } }
 export const BeforeTheHub: Story = {
   ...shows(found('signed_out'), FIRST),
   name: 'A computer signs in to Tailscale before its hub is on',
   play: async ({ canvasElement }) => {
     await row(canvasElement, 'Sign Laptop in to Tailscale')
-    await expect(within(canvasElement).queryByRole('button', { name: 'Turn on' })).toBeNull()
     seen.now = { ...FINE, signIn: signIn('joined') }
     window.dispatchEvent(new Event('focus'))
-    await expect(await within(canvasElement).findByRole('button', { name: 'Turn on' })).toBeEnabled()
+    const turning = await row(canvasElement, 'Turning on the hub')
+    await expect(turning.getAllByRole('button').map(one => one.textContent)).toEqual(['Choose another computer'])
   },
 }
 

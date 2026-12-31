@@ -3,30 +3,32 @@ import type { Computer } from '../../../../../shared/index.ts'
 import { Button, CodeBlock } from '../../../design-system/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
+import { computerPath } from '../moved.ts'
 import { StillWaiting } from '../hubWaiting.tsx'
 import { ConfirmItsYou } from '../confirmItsYou.tsx'
 import { useConfirming } from '../confirming.ts'
 import type { OnTailscale } from '../tailscaleAsking.ts'
 import { openTailscale, useLink } from '../tailscaleLink.ts'
-import { DOWNLOAD_PAGE, MACHINES_PAGE, PLAN, installOn, type SignInDoes } from '../tailscaleSignIn.ts'
+import { DOWNLOAD_PAGE, MACHINES_PAGE, installOn, type SignInDoes } from '../tailscaleSignIn.ts'
 import { Caption, Dot, Outline, Sprite, at, px } from './HubThings.tsx'
+import { useKeepsFocus } from './keepsFocus.ts'
 import { leadOf } from './needs.ts'
+import type { FirstStep } from './planFacts.ts'
 import { shortName } from './tableFacts.ts'
 import { signInLayout, type Room, type Shape } from './tableLayout.ts'
 
 export type SignInWay =
-  | { by: 'command'; name: string; computer: Computer | undefined; old: boolean; note: string | null }
-  | { by: 'press'; press: () => void; going: string | null; again: boolean; problem: string | null; wait: string | undefined; note: string | null }
   | { by: 'link'; on: OnTailscale; computer: Computer }
+  | { by: 'step'; step: FirstStep; computer: Computer; press: () => void; busy: boolean }
 
 export const signInLead = (name: string, way: SignInWay): { title: string; text: string } => {
   if (way.by === 'link') return leadOf(way.on.state, shortName(name))
   return { title: `Turn on the hub on ${shortName(name)}`, text: 'Your computers meet on your own Tailscale network. It belongs to you, not to Legan.' }
 }
 
-type PartProps = { on: OnTailscale; computer: Pick<Computer, 'id' | 'name' | 'os'>; children?: ReactNode }
+type PartProps = { on: OnTailscale; computer: Pick<Computer, 'id' | 'name' | 'os'>; quiet?: boolean; children?: ReactNode }
 
-export function SignInPart({ on: { state, view, trouble, press, read }, computer: { id, name, os }, children }: PartProps) {
+export function SignInPart({ on: { state, view, trouble, press, read }, computer: { id, name, os }, quiet = false, children }: PartProps) {
   const act = view?.act
   const label = view?.label
   const opens = act?.does === 'open'
@@ -62,7 +64,7 @@ export function SignInPart({ on: { state, view, trouble, press, read }, computer
       {command && <CodeBlock filename="Terminal" code={command} showCopy />}
       {view.command && <span>{view.command.after} <code>{view.command.back}</code></span>}
       {(act || view.mark || children) && <div className="hubt-acts">
-        {act && <Button kind={install ? 'secondary' : 'primary'} icon={leaves ? 'openOut' : undefined} disabledReason={wait} aria-label={install ? undefined : again ? `Try again: ${act.label}` : act.label} onClick={act.confirm ? confirming.ask : does[act.does]}>{install ? 'Download page' : again ? 'Try again' : act.words}</Button>}
+        {act && <Button kind={install || quiet ? 'secondary' : 'primary'} icon={leaves ? 'openOut' : undefined} disabledReason={wait} aria-label={install ? undefined : again ? `Try again: ${act.label}` : act.label} onClick={act.confirm ? confirming.ask : does[act.does]}>{install ? 'Download page' : again ? 'Try again' : act.words}</Button>}
         {view.mark && <Dot tone={view.mark.tone}>{view.mark.label}</Dot>}
         {children}
       </div>}
@@ -71,31 +73,34 @@ export function SignInPart({ on: { state, view, trouble, press, read }, computer
   )
 }
 
-function FirstStep({ name, way, onBack }: { name: string; way: SignInWay; onBack: () => void }): ReactNode {
-  const back = <Button kind="ghost" onClick={onBack}>Back</Button>
-  if (way.by === 'link') return <li data-now data-part={`tailscale:${way.computer.id}`}><SignInPart on={way.on} computer={way.computer}>{back}</SignInPart></li>
-  if (way.by === 'press') return (
-    <li data-now>
-      <b>Turn it on</b>
-      <span>{way.note ?? `Tailscale has to run on ${name}, signed in as you.`} {PLAN}</span>
-      {way.problem && <span className="hubt-failed" role="alert">{way.problem}</span>}
-      <div className="hubt-acts"><Button kind="primary" disabledReason={way.going ?? way.wait} onClick={way.press}>{way.going ?? (way.again ? 'Try again' : 'Turn on')}</Button>{back}</div>
-      {way.wait && <span role="status">{way.wait} Wake it, or start Legan on it again.</span>}
-    </li>
-  )
+function StepPart({ way: { step: { by, title, says, act, problem }, computer, press, busy }, children }: { way: Extract<SignInWay, { by: 'step' }>; children: ReactNode }) {
+  const command = by === 'command'
   return (
-    <li data-now>
-      <b>Run this on {name}</b>
-      {way.old && <span>Legan there is too old to turn it on from here. {howItUpdates('hub_buttons', way.computer)}</span>}
-      <span>{way.note ? `${way.note} Open` : 'Install Tailscale there and sign in as you. Then open'} Terminal on it and run this. {PLAN}</span>
-      <CodeBlock filename="Terminal" code={leganCommand('hub on')} showCopy />
-      <StillWaiting name={way.name} computer={way.computer} />
-      <div className="hubt-acts"><span>This page goes on by itself.</span>{back}</div>
+    <>
+      <b tabIndex={-1} role="status">{title}</b>
+      <span className={problem ? 'hubt-failed' : undefined} role={problem ? 'alert' : undefined}>{says}</span>
+      {command && <span>{howItUpdates('hub_buttons', computer)}</span>}
+      {command && <CodeBlock filename="Terminal" code={leganCommand('hub on')} showCopy />}
+      {command && <StillWaiting name={shortName(computer.name)} computer={computer} />}
+      <div className="hubt-acts">
+        {act && (by === 'open_computer' ? <Button kind="primary" to={computerPath(computer.id)}>{act}</Button> : <Button kind="primary" disabledReason={busy ? 'One moment…' : undefined} onClick={press}>{act}</Button>)}
+        {children}
+      </div>
+    </>
+  )
+}
+
+function FirstRow({ way, failed, children }: { way: SignInWay; failed: string | null; children: ReactNode }) {
+  const keeps = useKeepsFocus<HTMLLIElement>('b[tabindex]')
+  return (
+    <li data-now data-part={`tailscale:${way.computer.id}`} {...keeps}>
+      {way.by === 'link' ? <SignInPart on={way.on} computer={way.computer}>{children}</SignInPart> : <StepPart way={way}>{children}</StepPart>}
+      {failed && <span className="hubt-failed" role="alert">{failed}</span>}
     </li>
   )
 }
 
-export function HubSignIn({ name, shape, room, way, onBack }: { name: string; shape: Shape; room: Room; way: SignInWay; onBack: () => void }) {
+export function HubSignIn({ name, shape, room, way, failed, others, onBack }: { name: string; shape: Shape; room: Room; way: SignInWay; failed: string | null; others: string; onBack: () => void }) {
   const { small, height, hub, drop, slab, caption } = signInLayout(room, shape)
   const short = shortName(name)
   return (
@@ -109,8 +114,8 @@ export function HubSignIn({ name, shape, room, way, onBack }: { name: string; sh
         </div>
       </div>
       <ol className="hubt-steps">
-        <FirstStep name={short} way={way} onBack={onBack} />
-        <li><b>Approve your other computers</b><span>One click for each, with the same Tailscale account.</span></li>
+        <FirstRow way={way} failed={failed}><Button kind="ghost" onClick={onBack}>Choose another computer</Button></FirstRow>
+        <li><b>Your other computers</b><span>{others}</span></li>
         <li><b>Add your AI accounts</b><span>You enter keys on {short}, never in Legan. Whoever controls {short} can read every prompt sent through it.</span></li>
       </ol>
     </div>

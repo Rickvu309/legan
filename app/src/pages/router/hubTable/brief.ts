@@ -1,6 +1,12 @@
 const BRIEF: Readonly<Record<string, string>> = {
   'Joins when it’s back': 'Joins later',
-  'Joins when the hub is on': 'Joins later',
+  'Legan is paused': 'Paused',
+  'Legan updates first': 'Updates first',
+  'Waits for the setup': 'After setup',
+  'Waits for the hub': 'Waits for hub',
+  'Asks again by itself': 'Asks again',
+  'Open Tailscale there': 'Open Tailscale',
+  'Can’t read Tailscale': 'Can’t read it',
   'Uses another hub': 'Other hub',
   'Uses a teammate’s hub': 'Other hub',
   'Tailscale is off': 'Tailscale off',

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import { Button, Dialog, SettingsCard, SettingsRow } from '../../../design-system/index.ts'
+import { Button, Checkbox, Dialog, SettingsCard, SettingsRow } from '../../../design-system/index.ts'
 import { Dot } from './HubThings.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
+import type { Joiner } from './planFacts.ts'
 import type { Choice, HubTable } from './tableFacts.ts'
 import type { TableDoes } from './HubTable.tsx'
 
@@ -13,6 +14,22 @@ export function ChoicesDialog({ choices, chosen, onChoose, onClose }: { choices:
           {choices.map(({ id, name, able, says, tells }) => (
             <SettingsRow key={id} className="pc-row" label={name} description={says}>
               {id === chosen ? <Dot tone="review">Chosen</Dot> : <Button size="sm" disabledReason={able ? undefined : tells} aria-label={`Choose ${name}`} onClick={() => onChoose(id)}>Choose</Button>}
+            </SettingsRow>
+          ))}
+        </SettingsCard>
+      </div>
+    </Dialog>
+  )
+}
+
+export function JoinersDialog({ hub, joiners, onToggle, onClose }: { hub: string; joiners: readonly Joiner[]; onToggle: (id: string) => void; onClose: () => void }) {
+  return (
+    <Dialog title={`Computers that use the hub on ${hub}`} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+      <div className="hubt-all">
+        <SettingsCard flush>
+          {joiners.map(({ id, name, may, joins, says }) => (
+            <SettingsRow key={id} className="pc-row" label={name} description={says}>
+              {may ? <Checkbox checked={joins} label={`${name} uses the hub`} onChange={() => onToggle(id)} /> : <Dot tone={joins ? 'review' : 'neutral'}>{joins ? 'Uses it' : 'Stays out'}</Dot>}
             </SettingsRow>
           ))}
         </SettingsCard>
