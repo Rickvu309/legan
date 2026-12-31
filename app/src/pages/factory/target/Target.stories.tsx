@@ -379,7 +379,7 @@ export const AccountCharged: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await waitFor(() => expect(c.getByText('Claude Code, API key costs money for each use.')).toBeVisible())
-    await expect(c.getByRole('button', { name: 'Build' })).toBeEnabled()
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
   },
 }
 
