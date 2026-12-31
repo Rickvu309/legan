@@ -70,20 +70,23 @@ test('a Mac whose Tailscale was never opened is told what to do, and nothing the
   const of = (os: string) => {
     const mini = computer('mini', 'online', os)
     const setup = plan([entry('mini', 'blocked', 'tailscale_unreadable')])
-    const { says, why } = standingIn(setup.computers[0]!, mini, { name: 'Desktop', on: true })
+    const { says, why, atMac = false } = standingIn(setup.computers[0]!, mini, { name: 'Desktop', on: true })
     const first = firstStepOf({ machine: 'mini', state: 'blocked', reason: 'tailscale_unreadable' }, 'Mini', true, os)
-    return { says, why, before: joinersLine(joinersOf(setup, [DESKTOP, mini], [], new Set())), first: [first.title, first.says, first.act, first.problem] }
+    return { says, why, atMac, screen: hubText(plan([], 'blocked', 'tailscale_unreadable'), 'Mini', true, os).problem, before: joinersLine(joinersOf(setup, [DESKTOP, mini], [], new Set())), first: [first.title, first.says, first.act, first.problem] }
   }
   assert.deepEqual(of('macOS 26.1'), {
-    says: { tone: 'pending', text: 'Open Tailscale there' }, why: 'Open Tailscale on Mini and allow what macOS asks there. It asks this once, and then Mini joins by itself.',
+    says: { tone: 'pending', text: 'Open Tailscale there' }, why: 'Open Tailscale on Mini and allow what macOS asks there. It asks this once. Then this page goes on by itself.', atMac: true,
+    screen: 'Open Tailscale on Mini. Allow what macOS asks there. It asks this once, after Tailscale is installed. Then this page goes on by itself.',
     before: 'No other computer will use it yet. Mini can’t join yet, because Tailscale must be opened there first.',
-    first: ['Open Tailscale on Mini', 'Allow what macOS asks there. It asks this once, after Tailscale is installed. Then the hub turns on by itself.', null, false],
+    first: ['Open Tailscale on Mini', 'Allow what macOS asks there. It asks this once, after Tailscale is installed. Then this page goes on by itself.', null, false],
   })
+  assert.equal(of('Ubuntu 24.04').screen, 'Legan can’t read Tailscale on Mini. Check on Mini that Tailscale is open and asks for nothing.')
+  assert.deepEqual([of('Ubuntu 24.04').atMac, standingIn(entry('mini', 'left_out', 'other_hub'), computer('mini'), { name: 'Desktop', on: true }).atMac], [false, undefined])
   assert.deepEqual([of('Ubuntu 24.04').says!.text, of('Ubuntu 24.04').first[0]], ['Can’t read Tailscale', 'Legan can’t read Tailscale on Mini'])
 })
 
 test('while the hub is off, a computer waits for it and says so', () => {
-  assert.deepEqual(tiles(hub([], false), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Joins when the hub is on', null])
+  assert.deepEqual(tiles(hub([], false), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Waits for the hub', null])
   assert.deepEqual(tiles(hub(), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Waits for the setup', null])
   assert.deepEqual(hubText(plan([], 'off'), 'Desktop'), { problem: null, goesOn: false, text: 'The hub on Desktop was turned off, so nothing goes on by itself. Your other computers join when it’s on again.' })
   const waits = { problem: null, goesOn: true, text: 'Waiting for Desktop. It’s offline. Wake it, or start Legan on it again, and the setup goes on.' }

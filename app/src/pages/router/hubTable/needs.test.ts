@@ -13,6 +13,7 @@ test('a computer that can’t reach the hub says what is missing in few words, a
   assert.deepEqual((['missing', 'stopped', 'signed_out', 'ended', 'needs_approval'] as const).map(one => short(found(one))), [
     ['pending', 'Tailscale isn’t installed'], ['pending', 'Tailscale is off'], ['pending', 'Signed out of Tailscale'], ['pending', 'Tailscale sign-in ended'], ['pending', 'Waits for an admin'],
   ])
+  assert.deepEqual([need(found('missing'))!.act, need(found('stopped'))!.act], ['Install Tailscale', undefined])
   assert.deepEqual(short(found('ended', step('link'))), ['pending', 'Waits for you'])
   assert.deepEqual(short(found('running', { network: 'other' })), ['error', 'Other network'])
   assert.deepEqual([need(found('ended'))!.label, need(found('ended'))!.line], ['Sign Laptop in to Tailscale again', 'Its Tailscale sign-in has ended, so your other computers can’t reach it.'])

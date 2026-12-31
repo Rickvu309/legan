@@ -8,7 +8,7 @@ import { ADD, AGAIN, APPROVE, INSTALL, REFUSED, and, shortName } from './words.t
 
 type Known = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>
 
-type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'waitsFor'>
+type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'waitsFor' | 'atMac'>
 
 const START = 'Start Tailscale'
 
@@ -16,8 +16,8 @@ const NAMED = 3
 
 const LEFT_OUT: Record<HubPlanLeftOut, { says: string; does: string }> = {
   windows: { says: 'Runs Windows', does: 'runs Windows' },
-  paused: { says: 'Joins when you resume it', does: 'is paused' },
-  too_old: { says: 'Joins when Legan there has updated itself', does: 'needs a newer Legan' },
+  paused: { says: 'Legan is paused', does: 'is paused' },
+  too_old: { says: 'Legan updates first', does: 'needs a newer Legan' },
   other_hub: { says: 'Uses another hub', does: 'uses another hub' },
   teammates_hub: { says: 'Uses a teammate’s hub', does: 'uses a teammate’s hub' },
   removed: { says: 'Left out', does: 'is left out' },
@@ -58,7 +58,7 @@ export function standingIn({ state, reason }: HubPlanComputer, computer: Known, 
   switch (state) {
     case 'needs_tailscale': return { state: 'asks', says: null, why: `${name} needs Tailscale first. Install it there, and the page goes on by itself.`, act: INSTALL }
     case 'needs_approval': return { state: 'asks', says: null, why: `${name} joins by itself after you approve it in Tailscale.`, act: APPROVE }
-    case 'joining': return !hub.on ? { state: 'waits', says: { tone: 'neutral', text: 'Joins when the hub is on' }, why: `${name} joins by itself when the hub on ${hub.name} is on.`, act: null }
+    case 'joining': return !hub.on ? { state: 'waits', says: { tone: 'neutral', text: 'Waits for the hub' }, why: `${name} joins by itself when the hub on ${hub.name} is on.`, act: null }
       : computer.status === 'online' ? { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why: 'Checking both computers with Tailscale.', act: null }
         : { state: 'waits', says: { tone: 'neutral', text: 'Joins when it’s back' }, why: `Waiting for ${name} to come back.`, act: null }
     case 'joined': return { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why: `${name} has joined. Waiting for the hub to say so.`, act: null }
@@ -69,7 +69,7 @@ export function standingIn({ state, reason }: HubPlanComputer, computer: Known, 
     }
     case 'blocked': {
       const blocked = reason as HubPlanBlocked
-      if (isMacAsking(blocked, computer.os)) return { state: 'refused', says: { tone: 'pending', text: 'Open Tailscale there' }, why: `Open Tailscale on ${name} and allow what macOS asks there. It asks this once, and then ${name} joins by itself.`, act: AGAIN }
+      if (isMacAsking(blocked, computer.os)) return { state: 'refused', says: { tone: 'pending', text: 'Open Tailscale there' }, why: `Open Tailscale on ${name} and allow what macOS asks there. It asks this once. Then this page goes on by itself.`, act: AGAIN, atMac: true }
       if (isOwn(blocked)) {
         const { says, why, act } = OWN_BLOCKED[blocked]
         return { state: 'refused', says: { tone: 'error', text: says }, why: why(name, hub.name), act }
@@ -163,7 +163,7 @@ const NO_PRESS: ReadonlySet<HubPlan['hub']['reason']> = new Set(['earlier_ending
 
 function whyBlocked(reason: HubPlan['hub']['reason'], name: string, os: string | undefined): FirstStep {
   const says = (title: string, text: string, more: Partial<FirstStep> = {}): FirstStep => ({ by: 'press', title, says: text, act: AGAIN, problem: true, ...more })
-  if (isMacAsking(reason, os)) return says(`Open Tailscale on ${name}`, `${MAC_ASKS} Then ${BY_ITSELF}.`, { by: 'tailscale', act: null, problem: false })
+  if (isMacAsking(reason, os)) return says(`Open Tailscale on ${name}`, `${MAC_ASKS} Then this page goes on by itself.`, { by: 'tailscale', act: null, problem: false })
   switch (reason) {
     case 'paused': return says(`Legan is paused on ${name}`, `Resume it, and ${BY_ITSELF}.`, { by: 'open_computer', act: `Open ${name}`, problem: false })
     case 'too_old': return says(`Run this on ${name}`, 'Legan there is too old to turn on the hub from here.', { by: 'command', act: null, problem: false })
