@@ -16,7 +16,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
 
   const decide = async (actor: Actor, decision: 'accept' | 'reject', input: z.input<typeof decideInput>): Promise<DecideResult[]> => {
     const { requestId, items } = decideInput.parse(input)
-    return store.once(actor, `suggestions:${records.replayKey(actor, requestId)}`, tx => steps.decide(tx, actor, decision, { requestId, items }))
+    return store.once(actor, `suggestions:${records.replayKey(actor, requestId)}`, tx => steps.decide(tx, actor, decision, { requestId, items }), { about: tx => steps.about(tx, actor.workspace, items.map(item => item.suggestion)) })
   }
 
   return {
@@ -27,7 +27,7 @@ export function createSuggestActions(factory: Factory): SuggestActions {
       await store.once(actor, `suggestions-undo:${records.replayKey(actor, requestId)}`, async tx => {
         await steps.undo(tx, actor, decision)
         return {}
-      })
+      }, { about: tx => steps.aboutDecision(tx, actor.workspace, decision) })
     },
   }
 }

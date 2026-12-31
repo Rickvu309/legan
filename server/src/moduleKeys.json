@@ -87,11 +87,11 @@
     "`${act}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"]
   },
   "factory/actions/reviews.ts": {
-    "`review:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`review:${id}:${records.replayKey(by, requestId)}`": ["requestId"],
     "`guidance-${action}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
     "`proposal-accept:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
     "`proposal-dismiss:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
-    "`delivery:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`delivery:${id}:${records.replayKey(by, requestId)}`": ["requestId"],
     "`delivery-refresh:${id}:${request}`": ["request"],
     "`refresh:${id}:${request}`": ["request"]
   },
