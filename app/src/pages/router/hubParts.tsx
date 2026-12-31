@@ -1,6 +1,7 @@
 import { Badge, CodeBlock, Icon, SettingsCard, SettingsRow } from '../../design-system/index.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { hrefTo } from '../../lib/router.ts'
+import { hubSources } from '../../lib/hubs/hubs.ts'
 import { useStore } from '../../lib/store.ts'
 import { kindsUsing, type Mark } from './hubFacts.ts'
 import { ROUTER } from './moved.ts'
@@ -11,8 +12,8 @@ export const Command = ({ name, args }: { name: string; args: string }) => <div 
 
 export const BackToRouter = () => <a className="s-backlink" href={hrefTo(ROUTER)}><Icon name="back" style={{ width: 'var(--space-4)', height: 'var(--space-4)' }} />Router</a>
 
-export function UsedFor({ source, none }: { source: string; none?: string }) {
-  const kinds = useStore(s => kindsUsing(source, s.computer?.routes))
+export function UsedFor({ hub, none }: { hub: string; none?: string }) {
+  const kinds = useStore(s => kindsUsing(hubSources(hub), s.computer?.routes))
   const says = kinds ? `Set to use this hub: ${kinds}.` : none
   return says && (
     <SettingsCard flush>

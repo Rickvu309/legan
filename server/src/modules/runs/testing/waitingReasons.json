@@ -101,8 +101,8 @@
       "The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again."
     ],
     [
-      "Codex can’t use a hub yet. Choose another account for it, then send this again.",
-      "Codex can’t use a hub yet. Choose another account for it, then send this again."
+      "The hub this work was sent to can’t be used for Codex now. Choose where it runs, then send it again.",
+      "The hub this work was sent to can’t be used for Codex now. Choose where it runs, then send it again."
     ],
     [
       "Company settings on “Desk” decide which AI Codex uses there, so “My gateway” can’t be used. Send this again with another account.",

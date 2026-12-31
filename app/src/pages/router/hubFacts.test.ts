@@ -93,7 +93,7 @@ test('the hub is off, offline or online, and counts only computers that can use 
 
 test('an account names its kind and the program its form serves', () => {
   assert.equal(accountLine({ kind: 'key', form: 'anthropic' }), 'API key for Claude Code')
-  assert.equal(accountLine({ kind: 'local', form: 'responses' }), 'Local model for Codex in your own terminal')
+  assert.equal(accountLine({ kind: 'local', form: 'responses' }), 'Local model for Codex')
   assert.equal(accountLine({ kind: 'local', form: 'chat' }), 'Local model for other tools')
 })
 
@@ -112,8 +112,10 @@ test('removing a computer says what ends for its hub', () => {
 
 test('the hub page names every kind of work that is set to it, also the conversation with Legan', () => {
   const to = { agent: 'claude', source: 'claude/hub/desktop', model: null } as const
-  assert.equal(kindsUsing('claude/hub/desktop', { chat: to, message: to, thread: to, build: to }), 'Issues, chats and tools; Mail and Telegram; The conversation with Legan; Builds')
-  assert.equal(kindsUsing('claude/hub/desktop', { thread: { ...to, source: 'claude/hub/studio' } }), '')
+  const both = ['claude/hub/desktop', 'codex/hub/desktop']
+  assert.equal(kindsUsing(both, { chat: to, message: to, thread: to, build: to }), 'Issues, chats and tools; Mail and Telegram; The conversation with Legan; Builds')
+  assert.equal(kindsUsing(both, { chat: { ...to, agent: 'codex', source: 'codex/hub/desktop' }, build: to }), 'Issues, chats and tools; Builds')
+  assert.equal(kindsUsing(both, { thread: { ...to, source: 'claude/hub/studio' } }), '')
 })
 
 const guest = (more: Partial<NonNullable<Hub['guests']>[number]> = {}) => ({ id: 'guest_1', name: 'An', computer: 'an-laptop', lastUsedAt: null, removed: false, by: 'code' as const, limit: null, used: null, reached: false, ...more })
@@ -192,10 +194,11 @@ test('the row of another person’s hub has the name on its page, and names the 
   assert.deepEqual(names(['laptop', null], ['studio', null]), ['Another person’s hub for Laptop', 'Another person’s hub for Studio'])
 })
 
-test('a hub offers a teammate only what Claude Code can use there', () => {
-  const said = (...forms: [Parameters<typeof offersOf>[0][number]['form'], 'key' | 'local'][]) => offersOf(forms.map(([form, kind]) => ({ form, kind })))
-  assert.deepEqual([said(['chat', 'local'], ['anthropic', 'local'], ['anthropic', 'key'], ['anthropic', 'key']), said(['anthropic', 'key'], ['chat', 'local']), said(['anthropic', 'local'])], ['API key and local model', 'API key', 'Local model'])
-  assert.deepEqual([said(['responses', 'key'], ['chat', 'local']), said()], [null, null])
+test('a hub offers a teammate only what an agent that goes through a hub can use there', () => {
+  const said = (...forms: [Parameters<typeof offersOf>[0][number]['form'], 'key' | 'local'][]) => offersOf(forms.map(([form, kind]) => ({ form, kind }))).map(({ name, by }) => `${name}: ${by}`)
+  assert.deepEqual([said(['chat', 'local'], ['anthropic', 'local'], ['anthropic', 'key'], ['anthropic', 'key']), said(['anthropic', 'key'], ['chat', 'local']), said(['anthropic', 'local'])], [['Claude Code: API key and local model'], ['Claude Code: API key'], ['Claude Code: Local model']])
+  assert.deepEqual([said(['responses', 'key'], ['chat', 'local']), said(['responses', 'local'], ['anthropic', 'key'])], [['Codex: API key'], ['Claude Code: API key', 'Codex: Local model']])
+  assert.deepEqual([said(['chat', 'local']), said()], [[], []])
 })
 
 test('removing a computer that uses the hub of another person says who still lists it', () => {

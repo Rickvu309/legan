@@ -71,7 +71,7 @@ function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }:
   return { source: usual?.source ?? null, choose: several && !usual }
 }
 
-export const waitAt = ({ state, machineName, version, unchecked, needsCommand, unnamed, hub, guest, custom, label, gap }: RulePlace): WaitsFor => ({ state, computer: machineName, ...(gap && { gap }), ...(unchecked && state === 'agent_not_ready' && { unchecked }), ...(needsCommand && state === 'runner_outdated' && { needsCommand }), ...(unnamed && state === 'agent_not_ready' && { unnamed }), ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
+export const waitAt = ({ state, machineName, version, unchecked, needsCommand, unnamed, hub, guest, custom, label, gap }: RulePlace): WaitsFor => ({ state, computer: machineName, ...(gap && { gap }), ...(unchecked && state === 'agent_not_ready' && { unchecked }), ...(needsCommand && state === 'runner_outdated' && { needsCommand }), ...(unnamed && state === 'agent_not_ready' && { unnamed }), ...(version && { version }), ...(custom && { name: label }), ...(['hub_off', 'hub_limit', 'runner_outdated'].includes(state) && hub && { hub, ...(guest && { guest }) }) })
 
 const first = <T extends { machine: string }>(list: readonly T[], order: readonly (string | null)[]): T[] => {
   const rank = ({ machine }: T) => { const at = order.indexOf(machine); return at < 0 ? order.length : at }

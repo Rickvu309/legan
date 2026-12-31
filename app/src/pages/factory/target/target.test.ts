@@ -347,6 +347,21 @@ test('a hub that exists moves nobody’s builds, and one that the rule or the pe
   assert.deepEqual(usualChoice(withHub(FINE), REPO, choose('studio', HUB)), choose('studio', HUB))
 })
 
+const [ANTHROPIC, OPENAI] = (['anthropic', 'responses'] as const).map((form): Hub['accounts'][number] => ({ id: form, label: form, kind: 'key', form, on: true }))
+const hubChoices = (accounts: Hub['accounts'], saved: string | null = null) => accountOptions(withHub(null, [], FINE, hub({ accounts })), 'studio', saved).map(one => accountName(one.account))
+
+test('a hub is a choice for each agent that it has an account for, and once for one that has none', () => {
+  assert.deepEqual(hubChoices([OPENAI!]), ['Codex, through the hub on Workstation'])
+  assert.deepEqual(hubChoices([ANTHROPIC!]), ['Claude Code, through the hub on Workstation'])
+  assert.deepEqual(hubChoices([ANTHROPIC!, OPENAI!]), ['Claude Code, through the hub on Workstation', 'Codex, through the hub on Workstation'])
+  assert.deepEqual(hubChoices([]), ['Claude Code, through the hub on Workstation'])
+})
+
+test('a hub that a work order already has stays a choice, also when it no longer has an account for that agent', () => {
+  assert.deepEqual(hubChoices([ANTHROPIC!], 'codex/hub/desk').toSorted(), ['Claude Code, through the hub on Workstation', 'Codex, through the hub on Workstation'])
+  assert.deepEqual(hubChoices([OPENAI!], HUB).toSorted(), ['Claude Code, through the hub on Workstation', 'Codex, through the hub on Workstation'])
+})
+
 test('a model never goes along to a hub or away from one, and a hub builds with the program’s default', () => {
   const model = (before: string, after: string) => picked(withHub(FINE), REPO, { machine: 'studio', account: before, model: 'opus' }, { account: after }).model
   assert.deepEqual([model('a-studio', HUB), model(HUB, 'a-studio')], [null, null])
