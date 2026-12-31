@@ -2,7 +2,7 @@ import type { AgentId, AgentRun } from '../../../../shared/index.ts'
 import { AGENT_NAME, latestRun } from '../agent/agentSession.ts'
 import { useStore } from '../store.ts'
 
-type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason' | 'stopRequested' | 'unconfirmed'>>
+type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason' | 'unconfirmed'>>
 
 type Run = { id: string; state?: string; agent?: AgentId | undefined }
 
@@ -34,8 +34,8 @@ export function waitingOf(run: Run | null | undefined, agentRuns: readonly RunRe
   return { cause: record.queuedCause ?? null, label, reason: record.queuedReason ?? null }
 }
 
-const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason, stopRequested, unconfirmed }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason, ...(stopRequested && { stopRequested }), ...(unconfirmed && { unconfirmed }) })
-const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason && a.stopRequested === b.stopRequested && a.unconfirmed === b.unconfirmed
+const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason, unconfirmed }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason, ...(unconfirmed && { unconfirmed }) })
+const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason && a.unconfirmed === b.unconfirmed
 
 let known: { from: readonly RunRecord[] | undefined; facts: readonly RunRecord[] } = { from: undefined, facts: [] }
 

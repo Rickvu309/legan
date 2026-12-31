@@ -7,7 +7,7 @@ import { useStore } from '../../lib/store.ts'
 import { AGENT_NAME, SESSION_MARK, STATE_LABEL, isLive, latestRun, sessionState } from '../../lib/agent/agentSession.ts'
 import { runFacts, waitingOf } from '../../lib/waiting/waiting.ts'
 import { modelRan } from './runModel.ts'
-import { goesOn, goesOnLine, stateWords, stopsAlso, subagentsOf, usedLine, waitsFor, waitsLabel } from './subagents.ts'
+import { goesOnLine, mayStop, stateWords, stillWorks, stopsAlso, subagentsOf, usedLine, waitsFor, waitsLabel } from './subagents.ts'
 import { stopSubagents, useSubagentsRead } from './subagentsRead.ts'
 import { runMachineNames, computerList, withConfirmation } from './waiting.ts'
 import { sessionName } from './workList.ts'
@@ -30,7 +30,7 @@ function Row({ session: stored, read, canStop }: { session: AgentSession; read: 
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const model = useStore(s => modelRan(run, s.agentRuns?.find(r => r.id === run?.id)))
   const computer = useStore(s => run && runMachineNames(facts, computerList(s)).get(run.id))
-  const isGoing = useStore(s => goesOn(session, s))
+  const isStoppable = useStore(s => mayStop(session, s))
   const waiting = waitingOf(run, facts)
   const state = sessionState(session)
   const name = sessionName(session, issue)
@@ -44,7 +44,7 @@ function Row({ session: stored, read, canStop }: { session: AgentSession; read: 
         <a className="ses-sub-name" href={hrefTo('/work/' + session.id)}>{name}</a>
         <span className="ses-sub-facts">{[agent, computer, stateWords(session, waiting, read)].map((fact, i) => fact && <Fragment key={i}><span>{fact}</span> </Fragment>)}</span>
       </span>
-      {canStop && isGoing && <Button key={run?.id} size="sm" aria-label={`Stop “${name}”`} {...stop}>Stop</Button>}
+      {canStop && isStoppable && <Button key={run?.id} size="sm" aria-label={`Stop “${name}”`} {...stop}>Stop</Button>}
     </li>
   )
 }
@@ -58,7 +58,7 @@ export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' |
   const waits = waitsFor(session, subagents)
   const isWorking = isLive(latestRun(session))
   const going = useStore(s => stopsAlso(subagents, s))
-  const isGoing = useStore(s => subagents.some(one => goesOn(one, s)))
+  const isGoing = subagents.some(one => stillWorks(one))
   const stop = useStopping(false, () => stopSubagents(session.id, 'stopAll'))
   if (!subagents.length) return null
   const order = new Map(read?.subagents.map((one, i) => [one.session, { one, i }]))

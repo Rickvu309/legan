@@ -149,6 +149,24 @@ export const LostContact: Story = {
   },
 }
 
+export const LostSinceYesterday: Story = {
+  ...open([main(), LOST], { used: { all: 84_000, cached: 0, notCounted: 0 } }),
+  name: 'A sub-agent that is lost for long can be stopped, and the chat no longer waits for it',
+  play: async ({ canvasElement }) => {
+    const c = await block(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Stop “Collect the receipts”' })).toBeVisible()
+    await expect(await c.findByText('This request used 84,000 tokens.')).toBeVisible()
+    await expect(c.getByRole('status')).toHaveTextContent('All sub-agents have ended.')
+    await expect(await within(canvasElement).findByRole('button', { name: 'Show 1 sub-agent' })).toBeVisible()
+    for (const [item, said] of [['Mark as done', 'Marked as done'], ['Archive', 'Archived with 1 sub-agent.']] as const) {
+      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Chat options' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: item }))
+      await waitFor(() => expect(screen.getByText(said)).toBeVisible())
+      await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    }
+  },
+}
+
 export const ResultsReady: Story = {
   ...open([main('failed'), HOTELS, sub('sub-visa', 'Read the visa rules', 'done', 'ended')], { goesOn: 'with_your_message', ready: 2 }),
   name: 'Results wait for the next message',

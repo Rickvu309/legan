@@ -37,16 +37,20 @@ function isAsked({ runs, activities }: Chat): boolean {
   return false
 }
 
-export function goesOn(chat: Chat, stops: Stops): boolean {
-  const run = latestRun(chat)
-  return isLive(run) || sessionState(chat) === 'awaitingInput' || (run?.state === 'lost' && isStoppable(run, stops))
-}
-
 const MAY_COME_BACK_MS = 60_000
 
 const comesBackBy = (chat: Chat): number => {
   const run = latestRun(chat)
   return run?.state === 'lost' && run.lostAt ? Date.parse(run.lostAt) + MAY_COME_BACK_MS : 0
+}
+
+const isGoing = (chat: Chat): boolean => isLive(latestRun(chat)) || sessionState(chat) === 'awaitingInput'
+
+export const stillWorks = (chat: Chat, now = Date.now()): boolean => isGoing(chat) || comesBackBy(chat) > now
+
+export function mayStop(chat: Chat, stops: Stops): boolean {
+  const run = latestRun(chat)
+  return isGoing(chat) || (run?.state === 'lost' && isStoppable(run, stops))
 }
 
 export function nextLost(subagents: readonly Chat[], now: number): number | null {
@@ -56,7 +60,7 @@ export function nextLost(subagents: readonly Chat[], now: number): number | null
 
 export function waitsFor(main: Chat, subagents: readonly Chat[], now = Date.now()): Waits | null {
   if (!subagents.length || isLive(latestRun(main)) || sessionState(main) !== 'complete') return null
-  const going = subagents.filter(one => (isLive(latestRun(one)) || sessionState(one) === 'awaitingInput' || comesBackBy(one) > now) && isAsked(one))
+  const going = subagents.filter(one => stillWorks(one, now) && isAsked(one))
   return going.length ? { count: going.length, asks: going.some(one => sessionState(one) === 'awaitingInput'), ids: going.map(({ id }) => id) } : null
 }
 
@@ -64,7 +68,7 @@ export const countOf = (n: number): string => `${n} ${n === 1 ? 'sub-agent' : 's
 
 export const waitsLabel = ({ count, asks }: Pick<Waits, 'count' | 'asks'>): string => (asks ? 'A sub-agent needs your answer' : `Waiting for ${countOf(count)}`)
 
-export const stopsAlso = (subagents: readonly Chat[], stops: Stops): number => subagents.filter(one => goesOn(one, stops) && latestRun(one)?.state !== 'stopping').length
+export const stopsAlso = (subagents: readonly Chat[], stops: Stops): number => subagents.filter(one => mayStop(one, stops) && latestRun(one)?.state !== 'stopping').length
 
 const ASKS: Partial<Record<SubagentState, string>> = { asks_main: 'Asks the main chat', asks_you: 'Needs your answer' }
 

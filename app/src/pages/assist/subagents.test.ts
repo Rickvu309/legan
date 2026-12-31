@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentRun, AgentSession, Computer, MessageWriter, RunState, SessionActivity, SubagentWaiting, SubagentsOfChat } from '../../../../shared/index.ts'
-import { goesOn, goesOnLine, nextLost, stateWords, stoppedLine, stopsAlso, subagentsOf, usedLine, waitsFor, waitsLabel } from './subagents.ts'
+import { goesOnLine, mayStop, nextLost, stateWords, stillWorks, stoppedLine, stopsAlso, subagentsOf, usedLine, waitsFor, waitsLabel } from './subagents.ts'
 import { foldOf, workList } from './workList.ts'
 
 type Turn = { state: RunState; by?: MessageWriter | null }
@@ -46,15 +46,24 @@ test('what a chat waits for, from the chats alone', () => {
 })
 
 const LOST = Date.UTC(2026, 11, 18, 10)
-const lostSub = () => { const one = sub('a', 'lost'); return { ...one, runs: one.runs.map(run => ({ ...run, lostAt: new Date(LOST).toISOString() })) } }
+const lostSub = (at = LOST) => { const one = sub('a', 'lost'); return { ...one, runs: one.runs.map(run => ({ ...run, lostAt: new Date(at).toISOString() })) } }
 const stops = (stopRequested = false) => ({ agentRuns: [{ id: 'a-0', machine: 'studio', stopRequested }] as AgentRun[], computers: [{ id: 'studio' }] as Computer[] })
 
 test('a sub-agent that lost contact can be stopped until it was asked to, as in its own chat', () => {
-  assert.deepEqual([goesOn(lostSub(), stops()), stopsAlso([lostSub(), sub('b', 'running')], stops())], [true, 2])
-  assert.deepEqual([goesOn(lostSub(), stops(true)), stopsAlso([lostSub()], stops(true))], [false, 0])
-  assert.equal(goesOn(lostSub(), {}), false, 'its computer is gone')
-  const fold = (asked: boolean) => foldOf(workList({ sessions: [main(), lostSub()], ...stops(asked) }).loose[0]!.children)?.startsFolded
-  assert.deepEqual([fold(false), fold(true)], [false, true])
+  assert.deepEqual([mayStop(lostSub(), stops()), stopsAlso([lostSub(), sub('b', 'running')], stops())], [true, 2])
+  assert.deepEqual([mayStop(lostSub(), stops(true)), stopsAlso([lostSub()], stops(true))], [false, 0])
+  assert.equal(mayStop(lostSub(), {}), false, 'its computer is gone')
+})
+
+test('a sub-agent that is lost since yesterday can still be stopped, but it no longer works', () => {
+  const now = Date.now()
+  const row = (lostAt: number) => {
+    const one = lostSub(lostAt)
+    const list = workList({ sessions: [main(), one], ...stops() }).loose[0]!
+    return { stops: mayStop(one, stops()), works: stillWorks(one), waits: waitsFor(main(), [one])?.count ?? 0, folded: foldOf(list.children)?.startsFolded, line: list.subtitle }
+  }
+  assert.deepEqual(row(now - 24 * 3600e3), { stops: true, works: false, waits: 0, folded: true, line: 'So it is.' })
+  assert.deepEqual(row(now), { stops: true, works: true, waits: 1, folded: false, line: 'Waiting for 1 sub-agent' })
 })
 
 test('a chat waits one minute for a sub-agent that lost contact, as the server does', () => {
