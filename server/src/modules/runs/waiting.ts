@@ -36,15 +36,16 @@ const WITHDRAWN_MS = 60_000
 
 class NotNow extends Error {}
 
-async function head(q: Queryable, accountId: AccountId, session: string): Promise<WaitingMessage | null> {
-  const { rows } = await q.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and session_id = $2 and state = 'waiting' order by n limit 1`, [accountId, session])
+type Head = WaitingMessage & { startsAfter: RunId | null }
+
+async function head(q: Queryable, accountId: AccountId, session: string): Promise<Head | null> {
+  const { rows } = await q.query<Head>(`select ${FIELDS}, starts_after as "startsAfter" from runs_waiting where account_id = $1 and session_id = $2 and state = 'waiting' order by n limit 1`, [accountId, session])
   return rows[0] ?? null
 }
 
 async function addNext(tx: Tx, { outbox, clock }: Pick<Platform, 'outbox' | 'clock'>, accountId: AccountId, session: string, after: RunId | null): Promise<void> {
-  const first = await head(tx, accountId, session)
-  if (!first) return
-  await tx.query('update runs_waiting set starts_after = $3 where account_id = $1 and id = $2', [accountId, first.id, after])
+  if (!await head(tx, accountId, session)) return
+  await tx.query("update runs_waiting set starts_after = $3 where account_id = $1 and session_id = $2 and state = 'waiting'", [accountId, session, after])
   await outbox.add(tx, NEXT_TOPIC, newId('next', clock.now().getTime()), { order: 'none', owner: accountId, session, after } satisfies StartNext)
 }
 
@@ -55,8 +56,7 @@ async function tell(tx: Tx, { outbox }: Pick<Told, 'outbox'>, accountId: Account
   for (const from of new Set(rows.flatMap(row => row.from ?? []))) await outbox.add(tx, LOOK_TOPIC, `${key}:${from}`, { accountId, sessionId: from } satisfies SubagentsLook)
 }
 
-export async function tellWriters(tx: Tx, platform: Told, { id, rev, state, account_id: accountId, session_id: session }: Ended): Promise<void> {
-  if (state !== 'done') await tx.query("update runs_waiting set starts_after = null where account_id = $1 and session_id = $2 and state = 'waiting' and starts_after = $3", [accountId, session, id])
+export async function tellWriters(tx: Tx, platform: Told, { id, rev, account_id: accountId, session_id: session }: Ended): Promise<void> {
   const { rows } = await tx.query<{ from: string | null }>(
     `select from_session as "from" from runs_waiting where account_id = $1 and session_id = $2 and state = 'waiting'
      union (select from_session from runs_waiting where account_id = $1 and session_id = $2 and state = 'started' order by n desc limit 1)`, [accountId, session])
@@ -66,6 +66,11 @@ export async function tellWriters(tx: Tx, platform: Told, { id, rev, state, acco
 export async function lineAfter(tx: Tx, platform: Told, row: Ended): Promise<void> {
   if (row.state === 'done') await addNext(tx, platform, row.account_id, row.session_id, row.id)
   await tellWriters(tx, platform, row)
+}
+
+async function leaveLine(tx: Tx, platform: Told, accountId: AccountId, session: string): Promise<void> {
+  const { rows } = await tx.query<{ from: string | null }>("update runs_waiting set starts_after = null where account_id = $1 and session_id = $2 and state = 'waiting' returning from_session as \"from\"", [accountId, session])
+  await tell(tx, platform, accountId, newId('left', platform.clock.now().getTime()), rows)
 }
 
 export async function stopLine(tx: Tx, platform: Told, { id, account_id: accountId, session_id: session }: Pick<Ended, 'id' | 'account_id' | 'session_id'>): Promise<void> {
@@ -100,7 +105,8 @@ export function createLine({ platform, lock, holdWorkspace, hasChat, start }: De
   const checks: MayStart[] = []
 
   async function became(tx: Tx, accountId: AccountId, { id, session }: WaitingMessage, run: RunId, after: RunId | null): Promise<void> {
-    if ((await head(tx, accountId, session))?.id !== id) throw new NotNow()
+    const first = await head(tx, accountId, session)
+    if (first?.id !== id || first.startsAfter !== after) throw new NotNow()
     const before = await newest(tx, accountId, session, { not: run })
     if (!mayBegin(before, after)) throw new NotNow()
     const { rowCount } = await tx.query("update runs_waiting set state = 'started', run_id = $3, ended_at = $4 where account_id = $1 and id = $2 and state = 'waiting'", [accountId, id, run, clock.now()])
@@ -176,12 +182,16 @@ export function createLine({ platform, lock, holdWorkspace, hasChat, start }: De
     async begin({ owner: accountId, session, after }) {
       const one = await head(db, accountId, session)
       const last = await newest(db, accountId, session)
-      if (!one || !mayBegin(last, after)) return
-      const unlessChanged = (act: (tx: Tx) => Promise<unknown>) => db.tx(async tx => {
+      if (!one || one.startsAfter !== after || (last?.id ?? null) !== after) return
+      const lookAgain = (act?: (tx: Tx) => Promise<unknown>) => db.tx(async tx => {
         const now = await hold(tx, accountId, session)
-        await act(tx)
-        if ((now?.id ?? null) === after) await goesOn(tx, accountId, session, now)
+        await act?.(tx)
+        if ((now?.id ?? null) !== after) return
+        const first = await head(tx, accountId, session)
+        if (first?.startsAfter === after && mayBegin(now, after)) await addNext(tx, platform, accountId, session, after)
+        else await leaveLine(tx, platform, accountId, session)
       })
+      if (!mayBegin(last, after)) return lookAgain()
       const chosen = last?.chosen.length && one.writtenBy?.by === 'agent' ? await bothMayChange(accountId, one.writtenBy.run, last.chosen) : []
       try {
         await start(accountId, {
@@ -197,14 +207,14 @@ export function createLine({ platform, lock, holdWorkspace, hasChat, start }: De
           },
         })
       } catch (error) {
-        if (error instanceof NotNow) return unlessChanged(async () => {})
+        if (error instanceof NotNow) return lookAgain()
         if (!(error instanceof HttpError) || error.status >= 500) throw error
         if (error.code === 'session_busy') {
           const now = await newest(db, accountId, session)
           if (mayBegin(now, after)) throw error
-          return
+          return lookAgain()
         }
-        await unlessChanged(async tx => {
+        await lookAgain(async tx => {
           const gone = await goneOf(tx, accountId, one)
           if (gone.length) return forgetLine(tx, platform, accountId, gone)
           await tx.query("update runs_waiting set state = 'refused', reason = $3, ended_at = $4 where account_id = $1 and id = $2 and state = 'waiting'", [accountId, one.id, error.code, clock.now()])
