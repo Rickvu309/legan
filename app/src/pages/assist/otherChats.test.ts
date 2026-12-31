@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentSession } from '../../../../shared/index.ts'
-import { beside, chatName, findChats } from './otherChats.ts'
+import { beside, findChats } from './otherChats.ts'
 
 const chat = (id: string, title: string, at: string, rest: Partial<AgentSession> = {}): AgentSession => ({
   id, title, createdAt: at, issue: null, document: null, project: null, agent: 'claude', activities: [], plan: null, sessionId: null, creator: 'me',
@@ -15,11 +15,6 @@ const CHATS = [
   chat('ses_4444eeee', 'Price not sent yet', '2026-12-02T00:00:00Z', { runs: [] }),
 ]
 const titles = (words: string, current: string | null = null) => findChats(CHATS, 'me', current, words).map(one => one.title)
-
-test('a chat has the same short name here as in the tools of an agent', () => {
-  assert.equal(chatName('ses_AAAA-1111bbbb'), 'chat-1111bbbb')
-  assert.equal(chatName('s1'), 'chat-s1')
-})
 
 test('the list has the chats of this person that were sent, the newest first, without the open one', () => {
   assert.deepEqual(titles(''), ['Price of the yearly plan', 'Đặt giá cho gói năm'])

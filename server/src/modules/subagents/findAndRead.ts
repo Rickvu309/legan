@@ -14,6 +14,7 @@ const MAX_REQUEST_BYTES = 100_000
 
 const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex')
 
+type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
 type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'latest' | 'on'> }
 
 export function findAndRead({ platform, records, work, store }: Deps): Pick<ModuleHandle, 'routes'> {
@@ -29,18 +30,23 @@ export function findAndRead({ platform, records, work, store }: Deps): Pick<Modu
     return { names, own: new Set(own), chats: [...new Set([...named, ...own])] }
   }
 
-  work.tools(async (tx, run) => {
+  async function begin(tx: Tx, run: ToolsRun, hasTools: boolean): Promise<Holding | null> {
     if (!isOpen(run.accountId, run.startedBy) || run.startedFrom !== null) return null
     const holding: Holding = { runId: run.runId, workspace: run.accountId, person: run.startedBy, session: run.sessionId, outside: run.mode === 'outside' }
     const holder = { outside: holding.outside, web: run.web }
     const names = namesIn(run.message).length ? (await work.chats.ownWords(tx, run.accountId, run.startedBy, { run: run.runId })).flatMap(namesIn) : []
-    const canRead = !isShut(holder) && can(run.agent, 'readsChats')
+    const canRead = hasTools && !isShut(holder) && can(run.agent, 'readsChats')
     if (names.length) run.tell(await chatsNamedIn(tx, work.search, holding, holder, names, canRead))
-    if (!canRead) return null
+    return canRead ? holding : null
+  }
+
+  work.tools(async (tx, run) => {
+    const holding = await begin(tx, run, true)
+    if (!holding) return null
     const token = `subs_${randomBytes(32).toString('base64url')}`
     await keys.keep(tx, holding, hashOf(token))
     return { path: PATH, token, allow: TOOL_NAMES }
-  }, { path: PATH, tools: toolsOf(work.search, db, allowed, () => { throw closed() }).map(one => one.listed) })
+  }, { path: PATH, tools: toolsOf(work.search, db, allowed, () => { throw closed() }).map(one => one.listed) }, async (tx, run) => void await begin(tx, run, false))
 
   return {
     routes(app) {

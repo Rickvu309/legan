@@ -67,7 +67,7 @@ type State = {
   settings: { theme: string }
   inbox: Row[]
   inboxUnread: number
-  computer: { agent: string; models: Record<string, string>; name?: string; machine?: string; routes?: Data }
+  computer: { agent: string; models: Record<string, string>; name?: string; machine?: string; routes?: Data; otherChats?: string | undefined }
   documentTemplates: Row[]
   documentVersions?: Row[]
   remote: { status: SyncStatus }
@@ -919,6 +919,28 @@ test('a page from before the settings per kind of work keeps them on the server 
   assert.deepEqual(read(), [kept, kept], 'a page that starts late fills nothing in over them')
   late.client.stop()
   fresh.client.stop()
+})
+
+test('a choice that is put back to the start is gone from both copies of the settings, and a value of a later Legan stays', async t => {
+  const server = fakeServer()
+  const first = { agent: 'claude', models: {} }
+  const later = { ...first, otherChats: 'ask' }
+  server.mutate([{ mutationId: 'v-1', op: 'put', collection: 'storeValues', id: 'computer', data: { value: later } }, { mutationId: 's-1', op: 'put', collection: 'settings', id: 'computer', data: later }])
+  const read = () => [server.records.get('settings/computer').data, (server.records.get('storeValues/computer').data as { value: Data }).value]
+  const page = open(server)
+  t.after(() => page.client.stop())
+  const choose = async (changes: { agent?: string; otherChats?: string | undefined }) => {
+    page.store.update(s => ({ computer: { ...s.computer, ...changes } }))
+    await settled(page.client)
+  }
+  await page.client.start()
+  await settled(page.client)
+  await choose({ agent: 'codex' })
+  assert.deepEqual(read(), [{ ...later, agent: 'codex' }, { ...later, agent: 'codex' }])
+  await choose({ otherChats: undefined })
+  assert.deepEqual(read(), [{ ...first, agent: 'codex' }, { ...first, agent: 'codex' }])
+  await choose({ otherChats: 'named' })
+  assert.deepEqual(read(), [{ ...first, agent: 'codex', otherChats: 'named' }, { ...first, agent: 'codex', otherChats: 'named' }])
 })
 
 test('server-owned versions reach the store with no echo, and reached waits until the store shows the record at that rev', async () => {

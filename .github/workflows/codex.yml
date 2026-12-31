@@ -13,6 +13,7 @@ on:
       - runner/codex-*.mjs
       - runner/reach.mjs
       - runner/runner.mjs
+      - runner/tools.mjs
       - runner/install/codex-*.mjs
       - runner/install/copy-check.mjs
 
@@ -81,7 +82,8 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
-      - shell: bash
+      - &program
+        shell: bash
         run: |
           mkdir codex-program && npm install --silent --no-audit --no-fund --prefix codex-program "@openai/codex@$VERSION"
           program=codex-program/node_modules/.bin/codex
@@ -91,9 +93,31 @@ jobs:
       - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
         run: node runner/install/copy-check.mjs
 
+  tools:
+    name: Codex ${{ matrix.version }} uses the tools of Legan (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+        version: ['0.139.0', latest]
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - *program
+      - run: node runner/install/codex-tools-check.mjs
+
   tell:
     name: Tell when the daily run is red
-    needs: stays-inside
+    needs: [stays-inside, tools]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8

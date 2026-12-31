@@ -1078,14 +1078,13 @@ test('a computer whose owner turned on safe mode starts as if no deck tools were
   assert.ok(!call.args.includes('--mcp-config'))
 })
 
-test('Codex, and tools this runner does not know, start as if no tools were given', async t => {
+test('tools this runner does not know start the work as if none were given', async t => {
   const { backend, start, dir } = await setup(t)
   start()
-  const codex = backend.queueRun({ prompt: 'make slides', folder: 'deck-2', agent: 'codex', tools: DECK_TOOLS })
   const strange = backend.queueRun({ prompt: 'make slides', folder: 'deck-3', tools: { ...DECK_TOOLS, allow: ['Bash'] } })
-  await Promise.all([backend.settled(codex.id), backend.settled(strange.id)])
+  await backend.settled(strange.id)
   const [call] = calls(dir)
-  assert.deepEqual([codex.status, strange.status, call.safeMode, call.tools.token], ['done', 'done', '1', null])
+  assert.deepEqual([strange.status, call.safeMode, call.tools.token], ['done', '1', null])
   assert.ok(!call.args.includes('--mcp-config'))
 })
 

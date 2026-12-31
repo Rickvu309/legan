@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, versionsNow, withModels } from './agents.mjs'
+import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { rememberCopies } from './copies.mjs'
@@ -40,6 +40,7 @@ import { arrangedState, codexProblem, contained, sandboxProblem } from './sandbo
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
+import { WHY_NOT, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -206,6 +207,7 @@ export function createRunner({
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
+      if (secrets.includes(run.toolsKey)) secrets.splice(secrets.indexOf(run.toolsKey), 1)
       if (run.gone) polling?.cut.abort()
     }
     if (run.chat && CHAT_OVER.has(run.state)) removeChatFolder(run)
@@ -774,7 +776,6 @@ export function createRunner({
     const sessionId = again ? before.sessionId : run.resumeSessionId
     const fork = run.ask === 'fork'
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
-    const tools = toolsOf(run, api.origin)
     const elsewhere = !!(run.source || run.hub)
     let usual = null
     let reach
@@ -787,11 +788,15 @@ export function createRunner({
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, fork, signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, signal: run.work.signal })
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     }
     const { temp } = reach
+    const found = toolsFor(run, api.origin, reach)
+    const tools = found?.off ? null : found
+    if (found?.key) hide([run.toolsKey = found.key])
+    if (found?.off) log(`run ${run.id}: ${name} works without the tools of Legan, because ${WHY_NOT[found.off]}.`)
     let source = null
     let outer = null
     let unwatch = () => {}
@@ -865,7 +870,7 @@ export function createRunner({
     else dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets, sessionId: fork ? reach.newSession : sessionId ?? reach.newSession, source: !!source, ...(before && { before }) })
     run.rest = parse.rest
-    const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }) } : event
+    const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }), ...(found?.off && { toolsOff: found.off }) } : event
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
     let differs = null
@@ -979,7 +984,7 @@ export function createRunner({
       }
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
-    const said = promptOf(again ? goesOn.prompt : run.prompt + copyNote(run.seen))
+    const said = promptOf(promptWith(again ? goesOn.prompt : run.prompt + copyNote(run.seen), found, run.tools?.search))
     const hand = () => { if (!differs && !cut && run.state === 'running') child.stdin.end(said) }
     if (account.doubts()) void account.certain().then(hand)
     else child.stdin.end(said)

@@ -90,7 +90,7 @@ export const SYNCED: SyncedKinds = {
 export type Mirror<K extends keyof SyncedValues> = { collection: string; id: string; fields: readonly (keyof SyncedValues[K] & string)[] }
 
 export const MIRRORS: { [K in keyof SyncedValues]?: Mirror<K> } = {
-  computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models', 'machine', 'routes', 'subagents'] },
+  computer: { collection: 'settings', id: 'computer', fields: ['agent', 'models', 'machine', 'routes', 'subagents', 'otherChats'] },
 }
 
 export const FOLDS: Partial<Record<keyof SyncedKinds, string>> = {

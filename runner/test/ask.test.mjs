@@ -10,6 +10,7 @@ import { CHECK_FILE } from '../files.mjs'
 import { COPY_FOLDER } from '../copy.mjs'
 import { clearLeft, grokHome, openGrokHome } from '../grok-home.mjs'
 import { copyConversation } from '../grok-session.mjs'
+import { codexTools } from '../tools.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
 import { eventually, setup } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
@@ -136,7 +137,7 @@ test('a copy counts for 30 days after its last question', () => {
   copies.use('claude', OTHER)
   now += 10 * day
   assert.deepEqual([copies.has('claude', FIRST), copies.has('claude', OTHER)], [false, true])
-  assert.deepEqual(rememberCopies(copies.saved(), () => now).saved(), { [`claude/${FIRST}`]: 75 * day, [`claude/${OTHER}`]: 100 * day })
+  assert.deepEqual(rememberCopies(copies.saved(), () => now).saved(), { [`claude/${OTHER}`]: 100 * day }, 'older marks go when the runner starts')
 })
 
 test('the chat takes its next message while a question is answered from a copy of it', async t => {
@@ -210,9 +211,11 @@ test('only the copy of a conversation gets the words for a copy', () => {
   const closed = { closed: true, web: false, sessionId: FIRST, model: 'one' }
   const claude = fork => claudeArgs({ ...closed, grants: { added: [] }, fork })
   assert.deepEqual(claude(true).filter(arg => !claude(false).includes(arg)), ['--fork-session'])
-  const codex = fork => codexArgs({ ...closed, task: '/one', fork })
+  const tools = codexTools({ allow: ['mcp__legan__find_chats'], url: 'https://legan.example/tools', key: 'made-up' }, { servers: [], system: 'linux' })
+  const codex = fork => codexArgs({ ...closed, task: '/one', tools, fork })
   assert.deepEqual([codex(true).slice(0, 2), codex(false).slice(0, 2)], [['exec', 'fork'], ['exec', 'resume']])
   assert.deepEqual(codex(true).slice(2), codex(false).slice(2))
+  for (const setting of ['mcp_servers.legan_work.url="https://legan.example/tools"', 'features.shell_snapshot=false']) assert.ok(codex(true).includes(setting), setting)
   const grok = fork => grokArgs({ ...closed, newSession: OTHER, fork })
   assert.deepEqual([after(grok(true), '-r'), after(grok(true), '-s'), grok(true).includes('--fork-session')], [FIRST, OTHER, true])
   assert.deepEqual([grok(false).includes('-s'), grok(false).includes('--fork-session')], [false, false])
