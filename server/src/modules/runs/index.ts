@@ -422,6 +422,7 @@ export const runs: Module<RunsHandle> = {
       const compacted = fifth ? await store.sweepStreamed() : 0
       if (fifth) await sweepQuiet(platform.db)
       if (fifth) await line.own.tidy()
+      if (fifth) await line.startsLeft()
       return { lost, shown, reasons, saving, compacted }
     }
     let sweeping: Promise<unknown> = Promise.resolve()
@@ -509,11 +510,11 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    const inputOf = async (accountId: AccountId, sent: Omit<Sent, 'costs'>): Promise<Partial<StartInput>> => {
+    const inputOf = async (accountId: AccountId, sent: Omit<Sent, 'costs'>, insteadOf: readonly string[] = []): Promise<Partial<StartInput>> => {
       const { inputs, missing } = await attached(accountId, sent.files)
       if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
       return {
-        insteadOf: sent.insteadOf ?? [],
+        insteadOf,
         issueId: sent.issueId ?? null,
         documentId: sent.documentId ?? null,
         projectId: sent.projectId ?? null,
@@ -932,7 +933,7 @@ export const runs: Module<RunsHandle> = {
             const known = waits ? await answered(await line.own.known(accountId, person, id)) : null
             if (known) return c.json(known)
             try {
-              const run = await start(accountId, { ...await inputOf(accountId, { ...sent, insteadOf }), knows: page.knows, requestId: id, sessionId, title, message: message ?? '', startedBy: person }, { also: line.own.direct(accountId, own, waits) })
+              const run = await start(accountId, { ...await inputOf(accountId, sent, insteadOf), knows: page.knows, requestId: id, sessionId, title, message: message ?? '', startedBy: person }, { also: line.own.direct(accountId, own, waits) })
               return c.json({ run: page.run(run) })
             } catch (error) {
               if (!waits || !(error instanceof HttpError) || error.code !== 'session_busy') throw error

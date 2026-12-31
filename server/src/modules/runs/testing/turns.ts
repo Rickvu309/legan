@@ -86,3 +86,10 @@ export const ownWordsKept = async (q: Queryable): Promise<string> => JSON.string
 export async function waitsStill(q: Queryable, message: string): Promise<void> {
   await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
 }
+
+export const seenByEarlierServer = async (q: Queryable, session: string): Promise<string[]> =>
+  (await q.query<{ id: string }>("select id from runs_waiting where session_id = $1 and state = 'waiting' order by n", [session])).rows.map(({ id }) => id)
+
+export async function endedByEarlierServer(q: Queryable, session: string): Promise<void> {
+  await q.query('update runs_waiting set starts_after = null where session_id = $1', [session])
+}
