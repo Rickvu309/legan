@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RunId } from '../../platform/index.ts'
+import { HttpError, type RunId } from '../../platform/index.ts'
+import { untilWaiting } from '../../platform/testing/holding.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { permitsOf } from '../machines/testing/install.ts'
@@ -36,11 +37,11 @@ async function bench() {
     await s.platform.outbox.drain()
     return pressed
   }
-  const tell = async (spec: RunSpec, facts: Record<string, unknown> = {}) => {
+  const send = async (spec: RunSpec, facts: Record<string, unknown> = {}) => {
     const res = await s.request(`/api/runner/runs/${spec.id}/unfinished`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.desk.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken, ...facts }) })
-    await s.platform.outbox.drain()
     return res.status
   }
+  const tell = (spec: RunSpec, facts?: Record<string, unknown>) => s.settle(send(spec, facts))
   const minute = async () => {
     for (const run of timed) await run()
     await s.platform.outbox.drain()
@@ -60,7 +61,7 @@ async function bench() {
       return [state, moving?.state ?? null]
     }))
   }
-  return { ...s, laptop, move, fresh, tell, minute, working, stops, inbox, states }
+  return { ...s, laptop, move, fresh, send, tell, minute, working, stops, inbox, states }
 }
 
 test('a build that works moves: it stops, its code is kept, and the next attempt starts from that code on the other computer', async () => {
@@ -248,6 +249,104 @@ test('a move that can’t start its next attempt ends, says so once, and leaves 
   assert.deepEqual(await s.states(), [['stopped', 'refused']])
   assert.deepEqual(await s.inbox(), ['This build didn’t move to Laptop'])
   assert.equal((await s.press('two', { from: 'unfinished' })).status, 200)
+})
+
+const OFF = 'The software factory is off. Turn it on in Settings, Software factory, then try again.'
+
+for (const isSaved of [true, false]) test(`a Factory turned off ${isSaved ? 'after' : 'before'} the code is saved ends the move with its reason, and the code is there to go on from later`, async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  if (isSaved) await s.crashAt('insert into runs_runs', () => s.tell(spec, { commit: LEFT })).catch(() => {})
+  assert.deepEqual(await s.states(), [['stopping', 'starting']])
+  await s.turn(s.person, false)
+  await s.minute()
+  assert.deepEqual([await s.states(), (await s.attempt(1)).moving?.text], [[['stopped', 'refused']], OFF])
+  assert.deepEqual(await s.inbox(), ['This build didn’t move to Laptop'])
+  await s.turn(s.person, true)
+  if (!isSaved) assert.equal(await s.tell(spec, { commit: LEFT }), 200)
+  await s.minute()
+  assert.equal((await s.order()).attempts, 1)
+  assert.equal((await s.press('two', { from: 'unfinished' })).status, 200)
+  assert.equal(buildOf(only(await s.desk.claim([], LENT))).code?.commit, LEFT)
+})
+
+test('a Factory turned off while a start waits starts nothing, for a move and for a press', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  const offWhile = async <T>(run: string, start: () => Promise<T>): Promise<T> => {
+    const started = await s.inTx(async tx => {
+      await tx.query('select 1 from runs_runs where id = $1 for update', [run])
+      const waits = start()
+      await untilWaiting(s.platform, 1)
+      await s.turn(s.person, false)
+      return { waits }
+    })
+    return started.waits
+  }
+  await s.move()
+  await s.stops(spec)
+  await s.crashAt('insert into runs_runs', () => s.tell(spec, { commit: LEFT })).catch(() => {})
+  assert.deepEqual(await s.states(), [['stopping', 'starting']])
+  await offWhile(spec.id, s.minute)
+  assert.deepEqual([await s.states(), (await s.attempt(1)).moving?.text], [[['stopped', 'refused']], OFF])
+  await s.turn(s.person, true)
+  const pressed = await offWhile(spec.id, () => s.press('two', { from: 'unfinished' }))
+  assert.deepEqual([pressed.status, codeOf(pressed), (await s.order()).attempts], [403, 'factory_off', 1])
+})
+
+test('code that is saved between the decision to start and the start comes along', async () => {
+  const s = await bench()
+  await s.press('one')
+  const spec = only(await s.desk.claim([], LENT))
+  await s.move()
+  await s.stops(spec)
+  s.platform.clock.advance(4 * MINUTE)
+  await s.desk.claim([], LENT)
+  await s.laptop.claim([], LENT)
+  const { find } = s.runs.buildMoves
+  let reads = 0
+  s.runs.buildMoves.find = async (tx, asked) => {
+    const found = await find(tx, asked)
+    if (++reads === 2) assert.equal(await s.send(spec, { commit: LEFT }), 200)
+    return found
+  }
+  await s.minute()
+  assert.ok(reads > 2)
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, LEFT)
+})
+
+test('a text that can’t be read just now leaves the move waiting with its reason, and it starts when it can be read', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  const { markdown } = s.documents
+  s.documents.markdown = async () => { throw new HttpError(503, 'document_not_ready', 'Legan could not open this document. Try again.') }
+  await s.tell(spec, { commit: LEFT })
+  assert.deepEqual([await s.states(), (await s.attempt(1)).moving?.waits?.why], [[['stopping', 'starting']], 'not_yet'])
+  s.documents.markdown = markdown
+  await s.minute()
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+})
+
+for (const [what, last] of Object.entries({
+  'a failure': { type: 'failed', error: 'disk full' },
+  'a plan limit': { type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: '2027-01-01T00:00:00.000Z' } },
+  'a question': { type: 'question', text: 'Which file?' },
+})) test(`${what} in the same moment as the move doesn’t hold it: the build goes on once, from the saved code`, async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  assert.equal(await s.stops(spec, last), 200)
+  await s.tell(spec, { commit: LEFT })
+  await s.minute()
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  assert.deepEqual([(await s.attempt(1)).reason, await s.inbox()], [null, []])
+  assert.deepEqual(await s.desk.claim([], LENT), [])
+  assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, LEFT)
 })
 
 test('after seven days without the code the move ends and nothing starts', async () => {

@@ -773,6 +773,7 @@ export const Moved: Story = {
   ], steps: { 'run-2': { run: { claimedAt: new Date(nowMs() - 373_000).toISOString() } } } }),
   play: async ({ canvasElement }) => {
     await expect((await card(canvasElement, 2)).getByText('Moved here from Workstation, with the unfinished code of attempt 1.')).toBeVisible()
+    await expect(within(canvasElement).getByText(/^Stopped\. This build moved to Studio Mac\./)).toBeVisible()
   },
 }
 

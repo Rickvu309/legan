@@ -3308,8 +3308,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const removed = () => new HttpError(409, machines.removed.reason, answers ? 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.' : machines.removed.text)
     if (!held || !mayUse(held, input.startedBy) || !computers.some(c => c.id === input.machineId)) throw removed()
     await allowQuiet(tx, accountId, input.work, input.machineId)
-    const off = await looks.refusal(isGated(input.work))
-    if (off) throw new HttpError(403, off.reason, off.error)
+    const requireAllowed = async (look: Looks['refusal']) => {
+      const off = await look(isGated(input.work))
+      if (off) throw new HttpError(403, off.reason, off.error)
+    }
+    await requireAllowed(looks.refusal)
     const shown = await looks.shown(input.machineId)
     const computer = shown && !shown.deleted ? shown.data : null
     if (!computer) throw removed()
@@ -3372,6 +3375,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     )
     if (!inserted) throw new Error('A work run was not written.')
     await showNew(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
+    await requireAllowed(gated => refusal(tx, accountId, gated))
     await notice(tx, inserted, 'inbox-start')
     await wake.notify(tx, accountId)
     logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, work: input.work.action, attempt: input.work.attempt, ...(answers && { previousRunId: answers }) })

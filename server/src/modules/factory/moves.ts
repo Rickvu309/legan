@@ -10,13 +10,14 @@ import type { Factory, Lane } from './context.ts'
 import { factIn } from './feedback.ts'
 import { createJoined } from './joined.ts'
 import { idIn, notFound } from './store.ts'
-import { requireOn } from './switch.ts'
+import { createSwitch, requireOn } from './switch.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 
 const LOOK_EVERY_MS = 60_000
 const NO_WORD_MS = 3 * 60_000
 const LONGEST_MS = 7 * 24 * 60 * 60_000
 const TRIES = 3
+const NOT_YET: Wait = { why: 'not_yet', text: 'The next attempt couldn’t start yet. Legan tries again every minute.' }
 
 const moveBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), withoutCode: z.literal(true).optional() })
 const actionBody = z.object({ requestId })
@@ -29,6 +30,7 @@ type From = StartAsk['from']
 type Next = { from: From } | { waits: Wait | null }
 
 class MoveOver extends Error {}
+class MoveChanged extends Error {}
 
 const sameStart = ({ builtOn }: Pick<WorkAttempt, 'builtOn'>): From => {
   if (builtOn?.unfinished) return 'unfinished'
@@ -54,6 +56,7 @@ export function createMoves(factory: Factory): Lane {
   const { db, clock, log } = platform
   const moves = runs.buildMoves
   const follow = createFollow(factory)
+  const off = createSwitch(records)
   const joined = createJoined()
 
   const attemptIn = (tx: Tx, accountId: Asked['accountId'], id: string) => factIn(records, tx, accountId, 'workAttempts', id)
@@ -65,12 +68,16 @@ export function createMoves(factory: Factory): Lane {
     const attempt = await attemptIn(tx, accountId, attemptId(id, n))
     if (!move || !attempt) return null
     if (order.attempts !== n) throw new HttpError(409, 'newer_attempt', `A newer attempt of ${order.key} has already started.`)
+    await requireOn(off, tx, accountId)
+    await requireOn(buildGate, tx, accountId)
     const next = nextOf(move, attempt, clock.now())
     if ('waits' in next) return next
     const { pick, person, machine, account, picked } = move
     const place = picked ? { pick } : { machine, account }
     const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, from: next.from, anyway: true, moves: true }, prepared)
-    if (!await moves.moved(tx, asked, parseId('run', started.run)!)) throw new MoveOver()
+    const ended = await moves.moved(tx, asked, move, parseId('run', started.run)!)
+    if (ended === 'over') throw new MoveOver()
+    if (ended === 'changed') throw new MoveChanged()
     return next
   })
 
@@ -80,9 +87,9 @@ export function createMoves(factory: Factory): Lane {
     const { accountId } = asked
     const move = await db.tx(tx => moves.find(tx, asked))
     if (!move) return
-    await db.tx(tx => follow(tx, accountId, move.order, move.attempt))
     if (clock.now().getTime() - move.endedAt.getTime() > LONGEST_MS) return refuse(asked, 'The unfinished code didn’t come within seven days, so nothing was started.')
     for (let left = TRIES; left > 0; left--) {
+      await db.tx(tx => follow(tx, accountId, move.order, move.attempt))
       const prepared = await starts.prepare(accountId, move.order, { anyway: true, moves: true })
       try {
         const next = await start(asked, move, prepared)
@@ -90,12 +97,13 @@ export function createMoves(factory: Factory): Lane {
         return
       } catch (error) {
         if (error instanceof MoveOver) return
+        if (error instanceof MoveChanged || (error instanceof HttpError && TRY_AGAIN.has(error.code))) continue
         if (!(error instanceof HttpError) || error.status >= 500) throw error
-        if (TRY_AGAIN.has(error.code)) continue
         if (error.code === 'unfinished_out_of_reach') return db.tx(tx => moves.wait(tx, asked, { why: 'out_of_reach', text: error.message }))
         return refuse(asked, error.message)
       }
     }
+    await db.tx(tx => moves.wait(tx, asked, NOT_YET))
   }
 
   const look = (asked: Asked): Promise<void> => take(asked).catch((error: unknown) => {

@@ -20,6 +20,7 @@ test('the note says what happens now and what starts next', () => {
   assert.match(moveNote(attempt(move('starting'))), /attempt 2 starts on Studio Mac/)
   assert.match(moveNote(attempt(move('starting', { waits: late }))), /^Workstation hasn’t.*when the code can come\.$/)
   assert.match(moveNote(attempt(move('starting', { waits: { why: 'not_kept', text: 'It’s too large.' } }))), /doesn’t start fresh by itself/)
+  assert.equal(moveNote(attempt(move('starting', { waits: { why: 'not_yet', text: 'Legan tries again.' } }))), 'Legan tries again.')
 })
 
 test('the attempt that moved and the one that goes on name each other', () => {

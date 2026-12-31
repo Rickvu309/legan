@@ -18,6 +18,7 @@ export function moveNote({ moving, n, target: { machineName: from } }: Pick<Work
   if (state === 'stopping') return `Moving to ${computer}. ${from} stops first.`
   if (!waits) return `${from} is saving the unfinished code. Then attempt ${n + 1} starts on ${computer}.`
   if (waits.why === 'not_kept') return `${waits.text} ${ONLY_FRESH(computer)}`
+  if (waits.why === 'not_yet') return waits.text
   return `${waits.text} Attempt ${n + 1} starts on ${computer} when the code can come.`
 }
 

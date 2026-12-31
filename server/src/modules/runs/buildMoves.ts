@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { SourcePick, WorkUnfinished, WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import { closed, mayStop, noteMove, refused, samePlace, type MoveWait, type Moving, type MovingRow, type Place } from './moves.ts'
@@ -18,13 +19,14 @@ export type BuildMove = Pick<Moving, 'pick' | 'person' | 'machine' | 'account' |
 }
 
 type Asked = { accountId: AccountId; runId: RunId }
+type Stood = Pick<BuildMove, 'began' | 'cut' | 'unfinished'>
 
 export type BuildMoves<View> = {
   begin(tx: Tx, asked: Asked & { person: AccountId; pick: SourcePick | null }, place: BuildPlace): Promise<View>
   find(tx: Tx, asked: Asked): Promise<BuildMove | null>
   wait(tx: Tx, asked: Asked, waits: MoveWait | null): Promise<void>
   fresh(tx: Tx, asked: Asked & { person: AccountId }): Promise<View>
-  moved(tx: Tx, asked: Asked, next: RunId): Promise<boolean>
+  moved(tx: Tx, asked: Asked, stood: Stood, next: RunId): Promise<'moved' | 'over' | 'changed'>
   refuse(tx: Tx, asked: Asked, text: string): Promise<void>
   remind(tx: Tx, asked: Asked): Promise<void>
   waiting(): Promise<Asked[]>
@@ -44,6 +46,8 @@ type Deps<R extends Row, View> = {
   tell(tx: Tx, row: R, key: string, says: string, detail: string | null): Promise<void>
   view(row: R): View
 }
+
+const stoodOn = ({ agent_session_id, moving, unfinished }: Row): Stood => ({ began: agent_session_id !== null, ...(moving?.cut && { cut: moving.cut }), unfinished })
 
 export function createBuildMoves<R extends Row, View>({ db, now, read, build, mayMove, endQueued, settle, show, wake, ask, tell, view }: Deps<R, View>): BuildMoves<View> {
   const waitingRow = async (tx: Tx, { accountId, runId }: Asked): Promise<(R & { moving: Moving }) | null> => {
@@ -79,10 +83,10 @@ export function createBuildMoves<R extends Row, View>({ db, now, read, build, ma
     async find(tx, { accountId, runId }) {
       const row = await read(tx, accountId, runId)
       if (row?.moving?.state !== 'starting' || row.work?.action !== 'build') return null
-      const { pick, person, machine, account, picked, cut, fresh } = row.moving
+      const { pick, person, machine, account, picked, fresh } = row.moving
       return {
-        order: row.work.order, attempt: row.work.attempt, pick, person, machine, ...(account && { account }), ...(picked && { picked }), ...(cut && { cut }), ...(fresh && { fresh }),
-        taken: row.claimed_by !== null, began: row.agent_session_id !== null, unfinished: row.unfinished, endedAt: row.ended_at ?? now(),
+        order: row.work.order, attempt: row.work.attempt, pick, person, machine, ...(account && { account }), ...(picked && { picked }), ...(fresh && { fresh }),
+        taken: row.claimed_by !== null, ...stoodOn(row), endedAt: row.ended_at ?? now(),
       }
     },
 
@@ -106,12 +110,13 @@ export function createBuildMoves<R extends Row, View>({ db, now, read, build, ma
       return view(row)
     },
 
-    async moved(tx, asked, next) {
+    async moved(tx, asked, { began, cut, unfinished }, next) {
       const row = await waitingRow(tx, asked)
-      if (!row) return false
+      if (!row) return 'over'
+      if (!isDeepStrictEqual(stoodOn(row), { began, ...(cut && { cut }), unfinished })) return 'changed'
       row.moving = closed(row.moving, 'moved', { next })
       await show(tx, row)
-      return true
+      return 'moved'
     },
 
     async refuse(tx, asked, text) {
