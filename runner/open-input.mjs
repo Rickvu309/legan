@@ -27,6 +27,7 @@ export function openInput({ stdin, words, onState = () => {}, onOver = () => {} 
   let begun = null
   let isResting = false
   let isClosed = false
+  let isOver = false
 
   const isGone = () => isClosed || stdin.destroyed || stdin.writableEnded
   const write = value => stdin.write(`${JSON.stringify(value)}\n`)
@@ -48,6 +49,7 @@ export function openInput({ stdin, words, onState = () => {}, onOver = () => {} 
 
   function close() {
     isResting = false
+    isOver = true
     if (isGone()) return
     isClosed = true
     stdin.end()
@@ -85,7 +87,7 @@ export function openInput({ stdin, words, onState = () => {}, onOver = () => {} 
         return
       }
       const id = ids.get(found.uuid)
-      if (messages.get(id)?.state !== 'taken') return
+      if (isOver || messages.get(id)?.state !== 'taken') return
       if (found.state === 'read') isResting = false
       settle(id, found.state)
       if (!isResting || unread()) return
