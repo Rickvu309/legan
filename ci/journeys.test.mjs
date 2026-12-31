@@ -80,7 +80,7 @@ test('the lane gives moves, invitations and sub-agents their own stacks, stops e
     },
   })
   assert.equal(code, 1)
-  assert.deepEqual(ups, [[true, false, false], ...isolated.map(([name]) => name === 'subagents' ? [false, false, false, 'subagents'] : [false, name !== 'invitations', name === 'invitations'])])
+  assert.deepEqual(ups, [[true, false, false], ...isolated.map(([name]) => name === 'subagents' ? [false, false, false, 'subagents', 'grok'] : [false, name !== 'invitations', name === 'invitations'])])
   assert.deepEqual(downs, Object.keys(ran))
   assert.deepEqual(Object.values(ran).slice(1), isolated)
   assert.match(lines.join('\n'), new RegExp(`the main region is blank\\n\\s*FAIL pages-draw in \\d+ s[\\s\\S]*1 of ${LANE.length} journeys failed: pages-draw`))
