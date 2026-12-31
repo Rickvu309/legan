@@ -87,7 +87,7 @@ test('a question for the person comes first, then what Legan still waits for', (
 })
 
 test('each row says its state in one form of words', () => {
-  const row = (state: RunState, its?: SubagentWaiting['state'], waiting: Parameters<typeof stateWords>[1] = null) => stateWords(sub('a', state), waiting, its && { name: 'A1', title: 'a', session: 'a', state: its })
+  const row = (state: RunState, its?: SubagentWaiting['state'], waiting: Parameters<typeof stateWords>[1] = null) => stateWords(sub('a', state), waiting, its && { session: 'a', state: its })
   assert.deepEqual([row('running'), row('queued'), row('stopping'), row('lost'), row('done'), row('failed'), row('stopped')], ['Working', 'Starting', 'Stopping', 'Lost contact', 'Done', 'Failed. So it is.', 'Stopped'])
   const failed = (body: string) => { const one = sub('a', 'failed'); return stateWords({ ...one, activities: one.activities.map(a => ({ ...a, body })) }, null, undefined) }
   assert.equal(failed('The run failed.'), 'Failed', 'a reason that says nothing more is left out')

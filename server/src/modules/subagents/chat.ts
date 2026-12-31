@@ -3,15 +3,16 @@ import type { SubagentsChat } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Env, type Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import type { Reader } from '../workspace/index.ts'
 import type { createStop } from './stop.ts'
 import { requestOf, type Store } from './store.ts'
 import type { Waits } from './wake.ts'
 
 type Deps = {
   platform: Pick<Platform, 'db'>
-  accounts: Pick<IdentityHandle, 'requireAccount'>
+  accounts: Pick<IdentityHandle, 'requireReader'>
   store: Store
-  runs: Pick<RunsHandle, 'chats'>
+  runs: Pick<RunsHandle, 'chats' | 'openToStarter'>
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
   stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'>
 }
@@ -19,8 +20,8 @@ type Deps = {
 const notHere = () => new HttpError(404, 'not_here', 'This chat has no sub-agents.')
 
 export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, stops }: Deps) {
-  async function factsOf(accountId: AccountId, main: string, subagents: readonly string[]) {
-    const all = await runs.chats.progress(db, accountId, [main, ...subagents])
+  async function factsOf(workspace: AccountId, main: string, subagents: readonly string[]) {
+    const all = await runs.chats.progress(db, workspace, [main, ...subagents])
     const turns = all.filter(({ sessionId }) => sessionId === main)
     const outside = all.filter(({ sessionId, isClean }) => sessionId !== main && !isClean)
     const first = turns.findIndex(({ isClean }) => !isClean)
@@ -28,38 +29,48 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     const webEnded = ended && outside.some(({ endedAt }) => endedAt && endedAt <= ended.createdAt) ? ended.runId : null
     const request = requestOf(turns.at(-1)!)
     const own = turns.filter(turn => requestOf(turn) === request).map(({ runId }) => runId)
-    return { webEnded, used: await runs.chats.used(db, accountId, [...own, ...await store.runsOf(db, accountId, request)]) }
+    return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
   }
 
-  async function chatOf(accountId: AccountId, session: string): Promise<SubagentsChat | null> {
-    const main = await store.mainOf(db, accountId, session)
+  const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).filter(start => start.startedBy === person)
+
+  async function isOpen({ workspace, person }: Reader, session: string): Promise<boolean> {
+    const last = (await runs.chats.newest(db, workspace, [session])).get(session)
+    return !!last && runs.openToStarter(workspace, last.runId, person)
+  }
+
+  async function chatOf(reader: Reader, session: string): Promise<SubagentsChat | null> {
+    const { workspace, person } = reader
+    if (!store.on(workspace) || !await isOpen(reader, session)) return null
+    const main = await store.mainOf(db, workspace, session)
     if (main) {
-      const row = (await store.every(db, accountId, main)).findLast(start => start.session === session)
-      return row?.startedBy === accountId ? { subagent: { of: main, stoppedBy: row.stoppedBy } } : null
+      const start = (await startsOf(reader, main)).findLast(one => one.session === session)
+      return start ? { subagent: { of: main, stoppedBy: start.stoppedBy } } : null
     }
-    const seen = await waits(accountId, accountId, session)
-    return seen && { main: { ...seen, ...await factsOf(accountId, session, seen.subagents.map(one => one.session)) } }
+    const seen = await waits(workspace, person, session)
+    if (!seen) return null
+    const subagents = seen.subagents.map(({ session: id, state, stoppedBy }) => ({ session: id, state, ...(stoppedBy && { stoppedBy }) }))
+    return { main: { ...seen, subagents, ...await factsOf(workspace, session, subagents.map(one => one.session)) } }
   }
 
   return (app: Hono<Env>): void => {
     app.get('/subagents/chats/:id', async c => {
-      const accountId = await accounts.requireAccount(c)
-      const chat = store.on(accountId) ? await chatOf(accountId, c.req.param('id')) : null
+      const chat = await chatOf(await accounts.requireReader(c), c.req.param('id'))
       if (!chat) throw notHere()
       return c.json(chat, 200, { 'cache-control': 'no-store' })
     })
     app.post('/subagents/chats/:id/stop', async c => {
-      const accountId = await accounts.requireAccount(c)
+      const reader = await accounts.requireReader(c)
       const session = c.req.param('id')
-      const main = await store.mainOf(db, accountId, session)
-      if (!main) throw notHere()
-      return c.json({ stopped: await stops.stop(accountId, accountId, main, session, 'person') ? 1 : 0 })
+      const main = await store.mainOf(db, reader.workspace, session)
+      if (!main || !(await startsOf(reader, main)).some(start => start.session === session)) throw notHere()
+      return c.json({ stopped: await stops.stop(reader.workspace, reader.person, main, session, 'person') ? 1 : 0 })
     })
     app.post('/subagents/chats/:id/stop-all', async c => {
-      const accountId = await accounts.requireAccount(c)
+      const reader = await accounts.requireReader(c)
       const session = c.req.param('id')
-      if (await store.kinOf(db, accountId, session) !== 'main') throw notHere()
-      return c.json({ stopped: await stops.stopAll(accountId, accountId, session) })
+      if (!(await startsOf(reader, session)).length) throw notHere()
+      return c.json({ stopped: await stops.stopAll(reader.workspace, reader.person, session) })
     })
   }
 }

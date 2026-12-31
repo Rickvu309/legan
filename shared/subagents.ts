@@ -2,7 +2,7 @@ export type SubagentState = 'works' | 'waits_for_place' | 'cant_start' | 'asks_m
 
 export type SubagentStoppedBy = 'person' | 'main_agent' | 'with_main'
 
-export type SubagentWaiting = { name: string; title: string; session: string; state: SubagentState; why?: string; until?: string; stoppedBy?: SubagentStoppedBy }
+export type SubagentWaiting = { session: string; state: SubagentState; stoppedBy?: SubagentStoppedBy }
 
 export type SubagentsUsed = { all: number; cached: number; notCounted: number }
 

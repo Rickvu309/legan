@@ -236,7 +236,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
   useNoticeRead(session.id)
   useReadSubagents(session)
-  const also = useStore(s => stopsAlso(subagentsOf(s.agentSessions, session.id)))
+  const also = useStore(s => (isOwnChat(session, s) ? stopsAlso(subagentsOf(s.agentSessions, session.id)) : 0))
   useToastClearance(foot)
   useEffect(() => { if (session.markedUnread) markUnread(session.id, false) }, [session.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const closePane = () => {

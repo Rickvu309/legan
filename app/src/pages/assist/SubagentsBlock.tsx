@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { AgentSession, SubagentWaiting } from '../../../../shared/index.ts'
 import { Button, WorkSessionMark } from '../../design-system/index.ts'
 import { hrefTo } from '../../lib/router.ts'
+import { isOwnChat } from '../../lib/rights/rights.ts'
 import { useStore } from '../../lib/store.ts'
 import { AGENT_NAME, SESSION_MARK, STATE_LABEL, isLive, latestRun, sessionState } from '../../lib/agent/agentSession.ts'
 import { runFacts, waitingOf } from '../../lib/waiting/waiting.ts'
@@ -22,7 +23,7 @@ function useStopping(isStopping: boolean, stop: () => Promise<boolean>) {
   return { disabledReason: busy ? `${STATE_LABEL.stopping}…` : undefined, onClick: press }
 }
 
-function Row({ session: stored, read }: { session: AgentSession; read: SubagentWaiting | undefined }) {
+function Row({ session: stored, read, canStop }: { session: AgentSession; read: SubagentWaiting | undefined; canStop: boolean }) {
   const facts = useStore(runFacts)
   const session = withConfirmation(stored, facts)
   const run = latestRun(session)
@@ -42,14 +43,15 @@ function Row({ session: stored, read }: { session: AgentSession; read: SubagentW
         <a className="ses-sub-name" href={hrefTo('/work/' + session.id)}>{name}</a>
         <span className="ses-sub-facts">{[agent, computer, stateWords(session, waiting, read)].filter(Boolean).join(' · ')}</span>
       </span>
-      {goesOn(session) && <Button key={run?.id} size="sm" aria-label={`Stop “${name}”`} {...stop}>Stop</Button>}
+      {canStop && goesOn(session) && <Button key={run?.id} size="sm" aria-label={`Stop “${name}”`} {...stop}>Stop</Button>}
     </li>
   )
 }
 
-export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' | 'runs' | 'activities'> }) {
+export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' | 'runs' | 'activities'> & { mine?: unknown } }) {
   const subagents = useStore(s => subagentsOf(s.agentSessions, session.id))
   const issues = useStore(s => s.issues)
+  const canStop = useStore(s => isOwnChat(session, s))
   const answer = useSubagentsRead(session.id)
   const read = answer && 'main' in answer ? answer.main : null
   const waits = waitsFor(session, subagents)
@@ -68,9 +70,9 @@ export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' |
     <section className="ses-subs" aria-label="Sub-agents">
       <div className="ses-subs-head">
         <h2 className="ses-label">Sub-agents</h2>
-        {!isWorking && going > 1 && <Button key={going} size="sm" {...stop} aria-label="Stop all sub-agents">Stop all</Button>}
+        {canStop && !isWorking && going > 1 && <Button key={going} size="sm" {...stop} aria-label="Stop all sub-agents">Stop all</Button>}
       </div>
-      <ul className="ses-subs-list">{rows.map(one => <Row key={one.id} session={one} read={order.get(one.id)?.one} />)}</ul>
+      <ul className="ses-subs-list">{rows.map(one => <Row key={one.id} session={one} read={order.get(one.id)?.one} canStop={canStop} />)}</ul>
       {line && <p className="ses-note">{line.lead && <strong>{line.lead}</strong>}{line.lead && line.text && ' '}{line.text}</p>}
       {used && <p className="ses-why">{used}</p>}
       <p className="sr-only" role="status">{said}</p>

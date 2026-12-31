@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { testSignIn } from './modules/identity/index.ts'
 import type { RunSpec } from './modules/machines/index.ts'
+import type { RunId } from './platform/index.ts'
 import { eachForItsOwn, holdsNone, listening, secretsOf, twoAccounts, way, type Ask, type At, type Person } from './testing/addresses.ts'
 import { standInComputer } from './testing/standInComputer.ts'
 
@@ -37,6 +38,8 @@ async function draws({ tools }: RunSpec, title: string) {
   const deck = /deck\\?":\s*\\?"([^"\\]+)/.exec(await call('airdesign_get_app_state', {}))?.[1]
   await call('airdesign_execute', { deck, script: `update({ target: "s:4", text: ${JSON.stringify(title)} })` })
 }
+
+const startsParts = (isOn: boolean) => { platform.config.subagents = { ...platform.config.subagents, mode: isOn ? 'on' : 'off', on: () => isOn } }
 
 async function sample(who: Person, words: typeof MARKED) {
   const { name, ids, ok, put, all } = who
@@ -78,7 +81,14 @@ async function sample(who: Person, words: typeof MARKED) {
   await computer.report(drawn.spec, { type: 'started' }, { type: 'done', text: 'Drawn.', files: [] })
   const open = await start({ sessionId: `${name}-open`, files: [{ fileId: at('file') }] })
   await computer.report(open.spec, { type: 'started' }, { type: 'text', text: words.chat })
-  Object.assign(ids, { run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
+  startsParts(true)
+  await put('settings', 'computer', { agent: 'claude', models: {}, subagents: { on: true } })
+  const part = await two.subagents.start(who.accountId, { run: open.id as RunId, key: 'part', title: `${words.chat} part`, task: words.chat })
+  assert.ok(part.ok, JSON.stringify(part))
+  const { run: partRun } = part.subagent
+  await computer.report(await computer.next(({ id }) => id === partRun), { type: 'started' }, { type: 'done', text: words.chat, files: [] })
+  startsParts(false)
+  Object.assign(ids, { part: part.subagent.session, main: `${name}-open`, run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
 
   platform.clock.advance(61_000)
   await testSignIn(app, platform, `${name}@kestrel.example`)
@@ -89,6 +99,7 @@ async function sample(who: Person, words: typeof MARKED) {
 
 const { computer: desk } = await sample(first, MARKED)
 const { computer: device, open: lease } = await sample(second, OTHER)
+startsParts(true)
 for (const computer of [desk, device]) await computer.claim()
 
 const run = (more: object) => ({ path: '/runs', body: { requestId: fresh(), sessionId: fresh(), message: 'Hello', agent: 'claude', model: 'haiku', ...more } })
@@ -126,6 +137,10 @@ const WAYS = [
   way('GET /api/runs/:id/events', at => ({ path: `/runs/${at('run')}/events` })),
   way('POST /api/runs/:id/answer', at => ({ path: `/runs/${at('waits')}/answer`, body: { requestId: fresh(), text: 'Yes.' } })),
   way('POST /api/runs/:id/rerun', at => ({ path: `/runs/${at('run')}/rerun`, body: { requestId: fresh() } })),
+  way('GET /api/subagents/chats/:id', at => ({ path: `/subagents/chats/${at('main')}` })),
+  way('GET /api/subagents/chats/:id', at => ({ path: `/subagents/chats/${at('part')}` })),
+  way('POST /api/subagents/chats/:id/stop', at => ({ path: `/subagents/chats/${at('part')}/stop`, body: {} })),
+  way('POST /api/subagents/chats/:id/stop-all', at => ({ path: `/subagents/chats/${at('main')}/stop-all`, body: {} })),
   way('POST /api/runs/:id/stop', at => ({ path: `/runs/${at('open')}/stop`, body: {} })),
   way('POST /api/documents/:id/ask', (at, own) => asking(own, { sessionId: at('second') })),
   way('POST /api/runs', at => run({ files: [{ fileId: at('file') }] })),

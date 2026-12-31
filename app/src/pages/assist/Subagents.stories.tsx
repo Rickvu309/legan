@@ -45,7 +45,7 @@ const main = (state: RunState = 'done', more: readonly Turn[] = []): Made =>
 
 const sub = (id: string, title: string, state: RunState, its: SubagentWaiting['state'], more: Parameters<typeof made>[3] & { says?: string; read?: Partial<SubagentWaiting> } = {}): Made => {
   const { says, read, ...rest } = more
-  return { ...made(id, title, [{ state, ask: 'Read the offers and write a short table.', by: FROM, ...(says && { says }) }], { parent: MAIN, ...rest }), read: { name: 'A1', title, session: id, state: its, ...read } }
+  return { ...made(id, title, [{ state, ask: 'Read the offers and write a short table.', by: FROM, ...(says && { says }) }], { parent: MAIN, ...rest }), read: { session: id, state: its, ...read } }
 }
 
 const HOTELS = sub('sub-hotels', 'Compare the hotel offers', 'done', 'ended')
