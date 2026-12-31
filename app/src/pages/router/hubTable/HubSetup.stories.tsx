@@ -228,11 +228,11 @@ export const NotOpen: Story = {
 const YES = { state: 'yes', why: null, fix: null } as const
 const MAC_STAYS: StaysOn = { sleep: YES, restart: YES, power: YES, battery: true, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }
 export const TurnOnMac: Story = {
-  ...shows(FOUR, { path: '/router/hub/laptop', calls: { asking: async () => ({ not: null, requests: [] }), staysOn: async () => MAC_STAYS } }),
+  ...shows([LAPTOP], { calls: { staysOn: async () => MAC_STAYS } }),
   name: 'Before a Mac becomes the hub, the page says that it stays awake',
   play: async ({ canvasElement }) => {
-    await heading(canvasElement, 'Turn on the hub on Laptop')
-    await expect(await within(canvasElement).findByText('While it’s on, Legan asks the Mac to stay awake on mains power.')).toBeVisible()
+    await heading(canvasElement, LEAD.title)
+    await expect(await within(canvasElement).findByText(/While it’s on, Legan asks the Mac to stay awake on mains power\./)).toBeVisible()
   },
 }
 const joined = (path: string): Story => ({
