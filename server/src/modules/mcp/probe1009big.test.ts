@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { factoryDesk } from './testing/factoryDesk.ts'
-import { idsOf, readsOf } from './testing/office.ts'
+import { idsOf } from './testing/office.ts'
 
 type Any = any
 const [RUNS, SEARCH] = [['runs', 'runs'].join('_'), ['runs', 'search'].join('_')]
