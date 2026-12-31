@@ -106,7 +106,8 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const isIn = await db.tx(async tx => {
         if (!await still(tx)) return true
         await mayStart(tx, about)
-        const run = await asks.start(tx, accountId, plan, { talk, requestId, person, bySession: main, message: question, prompt })
+        const stillHidden = plan.hidden.length ? (await search.whole(tx, reader, asked))?.hidden ?? [] : []
+        const run = await asks.start(tx, accountId, { ...plan, hidden: plan.hidden.filter(id => stillHidden.includes(id)) }, { talk, requestId, person, bySession: main, message: question, prompt })
         if (!run) return false
         await also(tx, run)
         await lookLater(tx, accountId, main, new Date(clock.now().getTime() + CANT_START_MS))
