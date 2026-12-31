@@ -15,11 +15,15 @@ on:
       - runner/own-setup.mjs
       - runner/reach.mjs
       - runner/runner.mjs
+      - runner/*skills.mjs
+      - runner/copies.mjs
+      - runner/fixtures/skill-names.json
       - runner/tools.mjs
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
       - runner/install/copy-check.mjs
       - runner/install/setup-check.mjs
+      - runner/install/skills-check.mjs
       - runner/test/grok-cases.test.mjs
       - runner/test/grok-chat.test.mjs
       - runner/test/grok-proof.test.mjs
@@ -123,6 +127,28 @@ jobs:
       - *program
       - run: node runner/install/codex-tools-check.mjs
 
+  skills:
+    name: Codex ${{ matrix.version }} leaves skills out (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CODEX_COPIES: ${{ matrix.version != '0.139.0' && '1' || '' }}
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        version: ['0.139.0', '0.177.3', latest]
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - *program
+      - run: node runner/install/skills-check.mjs
+
   grok-tools:
     name: Grok Build ${{ matrix.version }} uses the tools of Legan
     runs-on: ubuntu-24.04
@@ -171,7 +197,7 @@ jobs:
 
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools, grok-tools, setup]
+    needs: [stays-inside, tools, skills, grok-tools, setup]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8

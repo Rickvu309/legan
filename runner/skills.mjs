@@ -20,32 +20,37 @@ const named = path => { if (path?.includes(UNREADABLE)) throw new Error('a name 
 
 const above = folder => dirname(folder) === folder ? [folder] : [folder, ...above(dirname(folder))]
 
-const roots = (work, { home, codexHome }) => [
+const roots = (inside, { home, codexHome }) => [
   join(codexHome, 'skills'), join(home, '.agents/skills'), '/etc/codex/skills',
-  ...above(dirname(work)).flatMap(folder => IN_FOLDER.map(name => join(folder, name))),
+  ...above(inside).flatMap(folder => IN_FOLDER.map(name => join(folder, name))),
 ]
 
-async function skillFiles(folders, most, signal) {
-  const files = new Set()
+async function skillFiles(folders, most, signal, { files = new Set(), skip } = {}) {
   const seen = new Set()
   let level = folders
   for (let depth = 0; level.length && depth <= DEEPEST; depth++) {
     const next = []
     for (const path of level) {
       signal.throwIfAborted()
-      at = path
-      const folder = named(await realpath(named(path)).catch(unlessNone))
-      if (!folder || seen.has(folder)) continue
-      const entries = await readdir(folder, { withFileTypes: true }).catch(error => { if (error.code === 'ENOTDIR') return null; throw error })
-      if (!entries) continue
-      if (seen.add(folder).size > most) throw new Error('too many folders')
-      for (const entry of entries) {
-        const inside = join(folder, entry.name)
-        if (entry.name.toLowerCase() === 'skill.md') {
-          at = inside
-          for (const file of [inside, await realpath(inside).catch(unlessNone)]) if (file) files.add(file)
+      try {
+        at = path
+        const folder = named(await realpath(named(path)).catch(unlessNone))
+        if (!folder || seen.has(folder)) continue
+        const entries = await readdir(folder, { withFileTypes: true }).catch(error => { if (error.code === 'ENOTDIR') return null; throw error })
+        if (!entries) continue
+        if (seen.add(folder).size > most) throw new Error('too many folders')
+        for (const entry of entries) {
+          const inside = join(folder, entry.name)
+          if (entry.name.toLowerCase() === 'skill.md') {
+            files.add(at = inside)
+            const real = await realpath(inside).catch(unlessNone)
+            if (real) files.add(real)
+          }
+          if ((entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith('.')) next.push(inside)
         }
-        if ((entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith('.')) next.push(inside)
+      } catch (error) {
+        if (!skip || seen.size > most) throw error
+        skip(error)
       }
     }
     level = next
@@ -58,7 +63,7 @@ const person = () => ({ home: homedir(), codexHome: process.env.CODEX_HOME || jo
 let before = Promise.resolve()
 let at = null
 
-export async function personalSkills(work, { whose = person(), most = MOST_FOLDERS, signal, lookMs = LOOK_MS } = {}) {
+export async function personalSkills(work, { whose = person(), most = MOST_FOLDERS, signal, lookMs = LOOK_MS, inTurn = null } = {}) {
   signal?.throwIfAborted()
   const ending = new AbortController()
   const end = why => ending.abort(why)
@@ -68,7 +73,9 @@ export async function personalSkills(work, { whose = person(), most = MOST_FOLDE
     ending.signal.throwIfAborted()
     at = work
     try {
-      return [...await skillFiles(roots(await realpath(work), whose), most, ending.signal)].toSorted()
+      const folder = await realpath(work)
+      const places = inTurn ? [join(whose.codexHome, 'skills/.system'), ...roots(folder, whose)] : roots(dirname(folder), whose)
+      return [...await skillFiles(places, most, ending.signal, inTurn ?? {})].toSorted()
     } catch (error) {
       throw new Error(`${error.code ?? error.message} at ${JSON.stringify(at)}`, { cause: error })
     }

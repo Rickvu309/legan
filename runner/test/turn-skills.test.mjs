@@ -1,0 +1,118 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import test from 'node:test'
+import { buildArgs } from '../agents.mjs'
+import { skillsLeftOut, skillsOff } from '../turn-skills.mjs'
+import { calls } from './fake-agents.mjs'
+import { setup, withEnv } from './harness.mjs'
+
+const SAMPLES = JSON.parse(readFileSync(new URL('../fixtures/skill-names.json', import.meta.url), 'utf8'))
+const POSIX = { skip: process.platform === 'win32' && 'Folders are closed in another way on Windows' }
+
+function computer(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-skills-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const [home, codexHome, work] = ['home', 'home/.codex', 'home/.legan/tasks/one'].map(name => join(dir, name))
+  for (const folder of [codexHome, work]) mkdirSync(folder, { recursive: true })
+  const skill = (path, name) => {
+    const file = join(dir, path, 'SKILL.md')
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, `---\nname: ${name}\ndescription: d\n---\nText\n`)
+    return file
+  }
+  return { dir, work, skill, look: { whose: { home, codexHome } } }
+}
+
+const pathOff = path => `{path=${JSON.stringify(path)},enabled=false}`
+const nameOff = name => `{name=${JSON.stringify(name)},enabled=false}`
+
+test('every skill of the computer and every name of the request is off, also what comes with Codex', async t => {
+  const { work, skill, look } = computer(t)
+  const files = ['home/.codex/skills/a', 'home/.codex/skills/.system/creator', 'home/.agents/skills/deep/b', 'home/.legan/tasks/one/.agents/skills/c'].map(path => skill(path, 'x'))
+  const { settings: [setting], note, missed } = await skillsOff(work, 'Read $later and $creator', look)
+  for (const file of files) assert.ok(setting.includes(pathOff(file)), file)
+  for (const name of ['later', 'creator']) assert.ok(setting.includes(nameOff(name)), name)
+  assert.deepEqual([note, missed], ['', null])
+})
+
+test('every text that starts a skill in Codex names it in the list, by its name or its place', async t => {
+  const { work, skill, look } = computer(t)
+  const file = skill('home/.codex/skills/invoice', 'invoice')
+  for (const { text, starts } of SAMPLES) {
+    const { settings: [setting] } = await skillsOff(work, text.replaceAll('NAME', 'invoice').replaceAll('PATH', file), { ...look, most: 0 })
+    if (starts) assert.ok(setting.includes(text.includes('$NAME') ? nameOff('invoice') : pathOff(file)), text)
+  }
+})
+
+test('a folder that can’t be read leaves the rest of the list and the names of the request', { skip: POSIX.skip || (process.getuid?.() === 0 && 'Root reads every folder') }, async t => {
+  const { dir, work, skill, look } = computer(t)
+  const [open, shut] = [skill('home/.codex/skills/a', 'a'), skill('home/.agents/skills/shut/b', 'b')]
+  chmodSync(join(dir, 'home/.agents/skills/shut'), 0)
+  t.after(() => chmodSync(join(dir, 'home/.agents/skills/shut'), 0o700))
+  const { settings: [setting], note, missed } = await skillsOff(work, `Use $b and [$c](${shut})`, { ...look, named: ['b'] })
+  for (const one of [pathOff(open), pathOff(shut), nameOff('b'), nameOff('c')]) assert.ok(setting.includes(one), one)
+  assert.match(missed, /EACCES/)
+  assert.match(note, /The person named a skill in this request: \$b\./)
+  await assert.rejects(skillsOff(work, 'Use [$c](skill://somewhere)', look), /Take the link out of the request/)
+})
+
+test('too many skills for one list leave the names and links of the request', async t => {
+  const { work, skill, look } = computer(t)
+  const long = Array.from({ length: 5 }, (_, i) => `${i}${'x'.repeat(180)}`).join('/')
+  const files = Array.from({ length: 130 }, (_, i) => skill(`home/.codex/skills/${long}/${i}`, `s${i}`))
+  const { settings: [setting], missed } = await skillsOff(work, `Use $s1 and [$x](${files[2]})`, look)
+  assert.match(missed, /too many skills/)
+  assert.deepEqual(setting, `skills.config=[${pathOff(files[2])},${nameOff('s1')},${nameOff('x')}]`)
+  await assert.rejects(skillsOff(work, Array.from({ length: 20_000 }, (_, i) => `$name${i}`).join(' '), look), /names too many skills/)
+})
+
+test('no text of a request can break the list', async t => {
+  const { work, look } = computer(t)
+  for (const path of ['relative/SKILL.md', '/a\u007fb/SKILL.md', '/a\nb/SKILL.md', '/a\ud800/SKILL.md', '../SKILL.md', 'skill://', '']) {
+    const { settings } = await skillsOff(work, `[$x](${path})`, look)
+    assert.deepEqual(settings, [`skills.config=[${nameOff('x')}]`], JSON.stringify(path))
+  }
+})
+
+test('only a skill that the person named and has is said to be left out', async t => {
+  const { work, skill, look } = computer(t)
+  skill('home/.codex/skills/folder', 'invoice')
+  skill('home/.codex/skills/prices', 'prices')
+  const noteFor = async named => (await skillsOff(work, 'Use $invoice and $prices for $5', { ...look, named })).note
+  assert.match(await noteFor(['invoice', '5']), /The person named a skill in this request: \$invoice\. Legan left all skills out of this turn/)
+  assert.match(await noteFor(['prices', 'invoice']), /skills in this request: \$prices, \$invoice\./)
+  assert.deepEqual([await noteFor([]), await noteFor(['5'])], ['', ''])
+})
+
+test('the server decides, and without its word the runner takes what it knows', () => {
+  const cases = [
+    [{ mode: 'work' }, null], [{}, null], [{ mode: 'work', noSkills: [] }, []], [{ mode: 'work', noSkills: ['a', 5, 'b c', 'd'.repeat(300), 'plugin:e'] }, ['a', 'plugin:e']],
+    [{ mode: 'outside' }, []], [{ mode: 'chat' }, []], [{ mode: 'work', ask: 'fork' }, []], [{ ask: 'again' }, []], [{ mode: 'work', noSkills: 'all' }, null],
+  ]
+  for (const [spec, expected] of cases) assert.deepEqual(skillsLeftOut(spec), expected, JSON.stringify(spec))
+})
+
+test('a build with Codex carries the list', () => {
+  const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: tmpdir(), skills: ['skills.config=[]'] })
+  assert.equal(args[args.indexOf('skills.config=[]') - 1], '-c')
+})
+
+test('a turn that Legan marks starts without skills, and one it doesn’t mark starts as before', async t => {
+  const { run, dir } = await setup(t)
+  const home = join(dir, 'codex-home')
+  withEnv(t, { CODEX_HOME: home })
+  mkdirSync(join(home, 'skills/invoice'), { recursive: true })
+  writeFileSync(join(home, 'skills/invoice/SKILL.md'), '---\nname: invoice\n---\n')
+  const turn = async spec => {
+    const { events } = await run({ agent: 'codex', prompt: 'Use $invoice', mode: 'work', ...spec })
+    assert.equal(events.at(-1).type, 'done', JSON.stringify(events.at(-1)))
+    return calls(dir, 'codex').at(-1).args.filter(arg => arg.startsWith('skills.'))
+  }
+  assert.deepEqual(await turn({}), [])
+  const [list, config] = await turn({ noSkills: ['invoice'] })
+  assert.equal(list, 'skills.include_instructions=false')
+  for (const one of [pathOff(join(realpathSync(home), 'skills/invoice/SKILL.md')), nameOff('invoice')]) assert.ok(config.includes(one), config)
+})

@@ -10,6 +10,7 @@ import { keep, resolveCommand } from './launch.mjs'
 import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 import { LookTookTooLong, MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
+import { skillsOff } from './turn-skills.mjs'
 
 function lentProfile(command, temp) {
   const { reads, closesHome } = lentPlace(command)
@@ -55,7 +56,7 @@ async function keepsOutOf(folder, look) {
   }
 }
 
-async function codexHolds(command, { home, work, temp, model, signal, answerMs, lookMs }) {
+async function codexHolds(command, { home, work, prompt, temp, model, signal, answerMs, lookMs }) {
   const inCopy = await skillsInCopy(work, { signal })
   if (inCopy === 'many') throw unsafe('The skill folders of this repository (.agents/skills or .codex/skills) hold too many folders to look through, so nothing was run on the computer with the account. Build with an account on the computer that has the code.')
   if (inCopy !== 'inside') throw unsafe('A link in the skill folders of this repository (.agents/skills or .codex/skills) leads out of the repository, so nothing was run on the computer with the account. Take the link out, or build with an account on the computer that has the code.')
@@ -87,7 +88,9 @@ async function codexHolds(command, { home, work, temp, model, signal, answerMs, 
   }
   const skills = withoutSkills(files)
   if (Buffer.byteLength(skills) > MOST_BYTES) throw unsafe('The computer with the account has too many personal Codex skills to switch them off for a build, so nothing was run there. Use a Claude Code account.')
-  return skills
+  const { settings: [whole], missed } = await skillsOff(work, prompt, { signal, lookMs })
+  if (missed) throw unsafe('The folders with Codex skills on the computer with the account couldn’t be read in full, so nothing was run there. Build again, or use a Claude Code account.', { cause: new Error(missed) })
+  return whole
 }
 
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
@@ -95,7 +98,7 @@ const HOLDS = { claude: claudeHolds, codex: codexHolds }
 export async function startAgent({ agent, model, prompt, work, temp = null, home, commands, signIn, signal, stallMs, graceMs, answerMs, lookMs, onKept }) {
   const wide = agentFolderProblem(agent, commands[agent])
   if (wide) throw new ProxyFailure('account_folder', `On the computer with the account: ${wide.error}`)
-  const skills = await HOLDS[agent](commands[agent], { home, work, temp, signIn, model, signal, answerMs, lookMs })
+  const skills = await HOLDS[agent](commands[agent], { home, work, prompt, temp, signIn, model, signal, answerMs, lookMs })
   const folder = await realpath(work)
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)

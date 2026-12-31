@@ -4,7 +4,7 @@ import fs, { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
-import { dueFor, madeSince, rememberCopies } from '../copies.mjs'
+import { dueFor, goneOnIn, madeSince, rememberCopies } from '../copies.mjs'
 import { claudeArgs, codexArgs, forks, grokArgs } from '../agents.mjs'
 import { CHECK_FILE } from '../files.mjs'
 import { COPY_FOLDER } from '../copy.mjs'
@@ -121,6 +121,40 @@ test('a question goes on only in a copy that this runner made with this agent, a
   const { args } = JSON.parse(last(await ask({ ask: 'again', resumeSessionId: copy })).text)
   assert.deepEqual([after(args, '--resume'), args.includes('--fork-session')], [copy, false])
   assert.deepEqual([await refused({ resumeSessionId: FIRST }), await refused({ agent: 'codex', resumeSessionId: copy }), await refused({ agent: 'codex', resumeSessionId: FIRST })], [NOT_A_COPY, NOT_A_COPY, NOT_A_COPY])
+})
+
+test('a copy that someone went on in is not asked again', async t => {
+  const { dir, ask, over, queue, home } = await talking(t)
+  withEnv(t, { CLAUDE_CONFIG_DIR: join(dir, 'claude-home') })
+  await over(queue({ prompt: 'Hello' }))
+  const copy = copyIn(await ask())
+  const file = join(dir, 'claude-home/projects/one', `${copy}.jsonl`)
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, '')
+  const again = async () => last(await ask({ ask: 'again', resumeSessionId: copy }))
+  assert.equal((await again()).type, 'done', 'its own end is not a later change')
+  const later = new Date(Date.now() + 120_000)
+  utimesSync(file, later, later)
+  assert.equal((await again()).reason, 'not_a_copy')
+  assert.equal(home.readState().copies?.[`claude/${copy}`], undefined)
+})
+
+test('a copy with Codex that someone went on in is seen in its own file', async t => {
+  const { dir } = await setup(t)
+  const codexHome = join(dir, 'codex-home')
+  withEnv(t, { CODEX_HOME: codexHome })
+  const at = Date.now()
+  assert.equal(await goneOnIn('codex', OLD, at), false, 'no file')
+  const file = join(codexHome, 'sessions/2026/12/31', `rollout-${OLD}.jsonl`)
+  mkdirSync(join(file, '..'), { recursive: true })
+  writeFileSync(file, '')
+  const found = []
+  for (const more of [0, 50_000, 70_000]) {
+    utimesSync(file, new Date(at + more), new Date(at + more))
+    found.push(await goneOnIn('codex', OLD, at))
+  }
+  assert.deepEqual(found, [false, false, true])
+  assert.equal(await goneOnIn('grok', OLD, at), false)
 })
 
 test('the mark of a copy carries the end of its last question', async t => {
