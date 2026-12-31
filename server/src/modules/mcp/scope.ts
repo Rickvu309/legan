@@ -20,7 +20,7 @@ type Tried = ReturnType<Watch['tried']>[number]
 
 export type Named = Readonly<Partial<Record<Kind, readonly string[]>>>
 
-export type NewId = <C extends string>(collection: C, ...place: C extends 'issues' ? [{ team: string | null }] : []) => Promise<string>
+export type NewId = <C extends string>(collection: C, ...place: C extends 'issues' ? [{ team: string | null }] : C extends 'projects' ? [{ name: string }] : []) => Promise<string>
 
 type Decided = {
   grant: Grant
@@ -255,7 +255,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
     const placeOf = (collection: string, state: Readonly<Record<string, unknown>>): Named => {
       const idIn = (field: string) => (typeof state[field] === 'string' ? [state[field]] : [])
       if (collection === 'activity') return { issues: idIn('issue'), documents: idIn('document'), runs: idIn('run') }
-      const project = state['project'] ?? orders.get(String(state['order']))
+      const project = state['project'] ?? (collection === 'updates' && state['kind'] === 'project' ? state['target'] : undefined) ?? orders.get(String(state['order']))
       if (typeof project !== 'string') throw new Error(`A change of an agent wrote to ${collection}, which has no place that a connection could be asked about.`)
       return { projects: [project] }
     }
@@ -299,8 +299,8 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
       const named = new Set(keysOf(before))
       if (named.size) await require([before])
       const earlier = judged.size
-      const made = await write(async (collection: string, place?: { team: string | null }) => {
-        const id = place ? await numberIn(place.team) : nextId(collection)
+      const made = await write(async (collection: string, place?: { team: string | null } | { name: string }) => {
+        const id = !place ? nextId(collection) : 'team' in place ? await numberIn(place.team) : await records.forAgents.nextProjectId(tx, workspace, place.name)
         if (!place && !(await records.isFree(tx, workspace, collection, id))) throw new ToolRefused(MADE_BEFORE)
         for (const names of [named, allNamed]) names.add(keyOf(collection, id))
         return id
