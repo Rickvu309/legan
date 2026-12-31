@@ -271,6 +271,35 @@ for (const kind of KINDS) {
   })
 }
 
+const OUTSIDE = { mode: 'outside', web: false }
+const settingsIn = args => args.filter(arg => arg !== '-c' && !/^model_providers?[.=]/.test(arg))
+
+test('Codex work with a text from someone else gets the same rights through a hub as without one, and only the key of the hub', UNIX, async t => {
+  const hub = await standInHub(t)
+  const c = await computer(t, { ...hub, env: { OPENAI_API_KEY: `${SIGN_IN}-env`, CODEX_API_KEY: `${SIGN_IN}-env` } })
+  await c.backend.until(() => [...c.backend.machines.values()][0]?.agents?.some(({ id, version }) => id === 'codex' && version), 30000, 'the version of Codex')
+  for (const spec of [OUTSIDE, { ...OUTSIDE, hub: undefined, prompt: DONE }]) assert.equal((await c.ask('document', spec)).type, 'done')
+  const [through, beside] = c.calls().map(({ args }) => args)
+  assert.ok(beside.includes('web_search="disabled"'))
+  assert.deepEqual(settingsIn(through), [...settingsIn(beside).slice(0, -1), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false', '-'])
+  assert.ok(through.some(arg => arg.endsWith('requires_openai_auth=false')))
+  assert.deepEqual(hub.provider.requests.map(({ headers }) => headers.authorization), [`Bearer ${PROVIDER_KEY}`])
+  for (const { headers, body } of hub.provider.requests) assert.ok(!`${JSON.stringify(headers)}${body}`.includes(SIGN_IN))
+  for (const { headers } of hub.saw) assert.ok(!headers.includes(SIGN_IN))
+})
+
+test('Codex work with a text from someone else doesn’t start through a hub with another version than the one Legan was told', UNIX, async t => {
+  const hub = await standInHub(t)
+  const c = await computer(t, hub)
+  const reported = () => [...c.backend.machines.values()][0]?.agents?.find(({ id }) => id === 'codex')?.version
+  await c.backend.until(reported, 30000, 'the version of Codex')
+  const told = reported()
+  c.commands.codex = fakeAgent(c.dir, 'newer-codex', `if (process.argv.includes('--version')) process.stdout.write('codex-cli 0.999.0')\nelse require(${JSON.stringify(c.commands.codex)})`)
+  const { type, error } = await c.ask('document', OUTSIDE)
+  assert.deepEqual([type, error], ['failed', `Codex on this computer is now version 0.999.0, and this work was given to version ${told}. So it didn’t start. Try again.`])
+  assert.deepEqual([c.calls(), hub.asked(), hub.provider.requests], [[], 0, []])
+})
+
 test('a hub that refuses to shorten a long Codex conversation is not told as a provider that wants payment', UNIX, async t => {
   const hub = await standInHub(t, { accounts: [{ on: false }] })
   const c = await computer(t, hub)

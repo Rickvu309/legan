@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { AGENTS as KNOWN } from '../../platform/agents/agentList.ts'
 import type { RunId, Tx } from '../../platform/index.ts'
 import { CHECKS_BUILDS_FROM, HUB_CODEX_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
@@ -8,7 +9,7 @@ import { LATE_OPEN } from './late.ts'
 import { turnWait } from './turn.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
 import { HUB_MOVED_TOPIC, WAITING_TOPICS, type HubMoved, type RunWaiting } from './store.ts'
-import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
+import { account, AGENTS, bench, MARK, NOT_HELD, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 const HASH = 'a'.repeat(64)
@@ -20,8 +21,8 @@ const SIGNED_OUT = { accounts: [] as object[], agents: AGENTS.map(agent => ({ ..
 const SIGNED_IN = { accounts: [account('claude', MARK)] as object[], agents: AGENTS as object[] }
 type Side = typeof SIGNED_OUT
 
-async function hubBench({ router = true, laptop: own = SIGNED_OUT, open = new Set<string>(), report = REPORT, os }: { router?: boolean; laptop?: Side; open?: Set<string>; report?: HubReport; os?: string } = {}) {
-  const s = await bench({ router, hub: { mode: 'list', accounts: open } })
+async function hubBench({ router = true, laptop: own = SIGNED_OUT, open = new Set<string>(), report = REPORT, os, codexOutside }: { router?: boolean; laptop?: Side; open?: Set<string>; report?: HubReport; os?: string; codexOutside?: 'open' } = {}) {
+  const s = await bench({ router, hub: { mode: 'list', accounts: open }, ...(codexOutside && { codexOutside }) })
   open.add(s.person.accountId)
   const now = new Map<string, Side>()
   let state: HubReport | null = report
@@ -315,6 +316,72 @@ for (const router of [true, false]) {
     const [state, cause, text] = await s.why(run.id)
     assert.deepEqual([state, cause], ['queued', 'agent_not_ready'])
     assert.doesNotMatch(String(text), /hub/i)
+  })
+}
+
+const CODEX = KNOWN.codex
+const FROM_OTHERS = { mutationId: 'mail', collection: 'issues', id: 'MAIL', op: 'put', data: { title: 'From a client', outside: true } } as never
+
+async function outsideBench({ router, open = true, laptop = SIGNED_OUT, joins = true }: { router: boolean; open?: boolean; laptop?: Side; joins?: boolean }) {
+  const s = await hubBench({ router, report: BOTH, laptop, ...(open && { codexOutside: 'open' as const }) })
+  const id = joins ? await s.join() : null
+  await s.set({ agent: 'codex' })
+  await s.records.mutate(s.person.accountId, 'browser', [FROM_OTHERS])
+  const claim = (version = HUB_CODEX_FROM, running: string[] = []) => s.beat(s.laptop, { version, running })
+  await claim()
+  const begin = (more: Partial<StartInput> = {}) => s.start({ sessionId: 'ses-mail', issueId: 'MAIL', ...(!router && { agent: 'codex' }), ...more })
+  return { ...s, id, claim, begin, codex: `codex/hub/${s.desktop.machineId}` }
+}
+
+for (const router of [true, false]) {
+  const name = router ? 'router on' : 'ROUTER=off'
+
+  test(`${name}: Codex work with a text from someone else gets the same through a hub as without one, and only the hub’s account`, async () => {
+    const sent = async (s: Awaited<ReturnType<typeof outsideBench>>) => {
+      const run = await s.begin()
+      const [spec, ...more] = await s.claim()
+      assert.deepEqual([spec?.id, spec?.agent, spec?.mode, spec?.web, more], [run.id, 'codex', 'outside', false, []])
+      const { leaseToken, hub, signIn, source, ...rest } = JSON.parse(JSON.stringify(spec).replaceAll(run.id, 'run').replaceAll(/(TEXT_FROM_OUTSIDE id=\\")\w+/g, '$1mark'))
+      assert.ok(leaseToken)
+      return { rest, uses: { hub, signIn, source }, stored: await s.stored(run.id) }
+    }
+    const s = await outsideBench({ router })
+    const through = await sent(s)
+    assert.deepEqual(through.uses, { hub: { join: s.id, name: 'Desktop', kind: 'chat' }, signIn: undefined, source: undefined })
+    assert.deepEqual(through.stored, { sign_in: null, source: s.codex })
+    const beside = await sent(await outsideBench({ router, joins: false, laptop: { accounts: [account('codex', OTHER)], agents: AGENTS } }))
+    assert.equal(beside.uses.hub, undefined)
+    assert.ok(beside.uses.signIn)
+    assert.deepEqual(through.rest, beside.rest)
+  })
+
+  test(`${name}: Codex work with a text from someone else waits for the version of Codex or Legan it needs, also through a hub, and other work goes on`, async t => {
+    const { outsideFrom } = CODEX
+    t.after(() => Object.assign(CODEX, { outsideFrom }))
+    const later = `${HUB_CODEX_FROM.slice(0, HUB_CODEX_FROM.lastIndexOf('.'))}.999`
+    Object.assign(CODEX, { outsideFrom: { ...outsideFrom, agent: '0.180.0' } })
+    const s = await outsideBench({ router })
+    const run = await s.begin()
+    const typed = await s.begin({ sessionId: 'ses-typed', issueId: undefined })
+    assert.deepEqual((await s.claim()).map(spec => [spec.id, spec.mode, spec.hub?.name]), [[typed.id, 'work', 'Desktop']])
+    assert.equal((await s.why(run.id))[2], 'Codex 0.177.3 on “Laptop” is too old for work with a file or text from someone else. It needs Codex 0.180.0 or newer. Run npm install -g @openai/codex@latest there, and the work begins.')
+    Object.assign(CODEX, { outsideFrom: { ...outsideFrom, legan: later } })
+    s.platform.clock.advance(5_000)
+    assert.deepEqual(await s.claim(HUB_CODEX_FROM, [typed.id]), [])
+    assert.equal((await s.why(run.id))[2], `Legan on “Laptop” is too old to give Codex work with a file or text from someone else. It needs Legan ${later} or newer. It updates itself when it is idle, and the work begins.`)
+    assert.deepEqual((await s.claim(later, [typed.id])).map(spec => [spec.id, spec.mode, spec.hub?.name]), [[run.id, 'outside', 'Desktop']])
+  })
+
+  test(`${name}: while Codex may not get a text from someone else, a hub gives it none either`, async () => {
+    const s = await outsideBench({ router, open: false })
+    const typed = await s.begin({ issueId: undefined })
+    await s.platform.db.query("update runs_runs set mode = 'outside', web = false where id = $1", [typed.id])
+    assert.deepEqual(await s.claim(), [])
+    const ended = await s.run(typed.id)
+    assert.deepEqual([ended.state, ended.error], ['failed', NOT_HELD.error])
+    const { body } = await s.post('/api/runs', { sessionId: 'ses-asked', message: 'Do it', issueId: 'MAIL', ...(router ? { pick: { source: s.codex, chosen: true } } : { agent: 'codex' }) })
+    assert.ok(!body.run || body.run.state === 'failed' || body.run.agent === 'claude', JSON.stringify(body))
+    assert.deepEqual((await s.claim()).filter(spec => spec.agent === 'codex'), [])
   })
 }
 
