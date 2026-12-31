@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism, freemem, loadavg, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openLegan } from './legan.mjs'
 import { PLACE, startService, toldText } from './service.mjs'
@@ -53,7 +53,10 @@ async function main() {
       } catch (error) { job.error = error.message }
     }
   }))
-  for (const job of jobs.filter(({ isTold }) => isTold)) {
+  const machine = async when => console.log(`${when}: ${(freemem() / 2 ** 30).toFixed(1)} of ${(totalmem() / 2 ** 30).toFixed(1)} GiB free, load ${loadavg()[0].toFixed(1)} on ${availableParallelism()} cores, ${(await output('ps', ['-eo', 'args'])).split('\n').filter(line => line.includes('claude') && line.includes('stream-json')).length} Claude Code processes`)
+  await machine('Before the tries')
+  for (const [n, job] of jobs.filter(({ isTold }) => isTold).entries()) {
+    if (n && n % 24 === 0) await machine(`After ${n} tries`)
     const { shop, box, task, place, product } = job
     try {
       const { began, isDone } = await products[product].start(`In another chat${place === 'there' ? ` on “${PLACE}”` : ''} I said where the tea of one shop is. ${TASKS[task]} [${task} ${shop} ${place}]`, 'here')
