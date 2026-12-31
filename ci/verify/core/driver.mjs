@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { askEveryPair } from '../factory/talk-pairs.mjs'
+import { askEveryPair, everyAgent } from '../factory/talk-pairs.mjs'
 import { createFilm } from './film.mjs'
 import { createLook } from './look.mjs'
 import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, widthOfFrom, widthsFor } from './annotate.mjs'
@@ -666,7 +666,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'subagents-on': return ask('/subagents')
       case 'grok-on': return ask('/grok', {})
       case 'every-pair-talks': {
-        const pairs = await askEveryPair(client(site, await page.session(site)))
+        const pairs = await askEveryPair(client(site, await page.session(site), { 'x-legan-agents': everyAgent().join(',') }))
         return { picked: `${pairs.length} pairs: ${pairs.join(', ')}` }
       }
       case 'woken': {

@@ -26,7 +26,8 @@ export async function askEveryPair(api, agents = everyAgent()) {
     return places
   }
   const chat = async (agent, machine, message, what) => {
-    const { run } = await call('POST', '/runs', { requestId: id(), sessionId: id(), agent, machineId: machine.id, message })
+    const { run } = await call('POST', '/runs', { requestId: id(), sessionId: id(), pick: { agent, machine: machine.id, chosen: true }, message })
+    if (run.agent !== agent) throw new Error(`${what} runs on ${run.agent}`)
     for (const until = performance.now() + TURN_MS; ; await sleep(LOOK_EVERY_MS)) {
       const { run: now } = await call('GET', `/runs/${run.id}`)
       if (now.state === 'done') return now.text
