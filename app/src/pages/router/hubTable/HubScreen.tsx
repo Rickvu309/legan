@@ -45,6 +45,7 @@ import { standingOf, staysOf } from './stays.ts'
 import { batteriesOf, choicesOf, heldOn, idsOf, readyLine, shortName, tableOf, usedByAccount } from './tableFacts.ts'
 import type { Room } from './tableLayout.ts'
 import { onSince } from '../../../lib/onTimes/onTimes.ts'
+import { useNextAtLimit } from '../order/AtItsLimit.tsx'
 import { flowsOf, isUsed, limitNews, setupNow, withWork, workOn, type Flow } from './workNow.ts'
 import './hubTable.css'
 
@@ -133,7 +134,8 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
   const setup = unfinished || (on && settingUp)
   const ready = setup && unfinished === false ? readyLine(table) ?? `The hub on ${shortName(name)} is ready.` : null
-  const limit = on && !setup && !top && !read.failed ? limitNews(table, held, now) : null
+  const nextAtLimit = useNextAtLimit()
+  const limit = on && !setup && !top && !read.failed ? limitNews(table, held, now, nextAtLimit) : null
   const unreadNews = on && !ready && !top ? read.failed : null
   const news = ended || !!(top ?? ready ?? unreadNews ?? limit)
   const { layout } = placesFor(table, room, news)

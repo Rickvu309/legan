@@ -107,3 +107,9 @@ test('What happened offers Stop job for running and queued chats and keeps the c
 test('a turn that Legan took back before it began is no job', () => {
   assert.deepEqual(shown([run('a', 1), run('b', 2, { state: 'stopped', reason: 'withdrawn' })]).map(one => one.run), ['a'])
 })
+
+test('a job that the order of accounts sent on says which account rested, by the name the person knows', () => {
+  const order = { skipped: [{ source: 'claude/mark/one', until: new Date(2026, 11, 24, 16).toISOString() }] }
+  const more = { names: new Map([['claude/mark/one', 'Claude']]), now: new Date(2026, 11, 24, 17) }
+  assert.equal(shown([run('a', 1, { choice: choice({ label: 'DeepSeek', order }) })], more)[0]!.says, 'Claude Code, DeepSeek on Desk. Claude had reached its limit until 4:00 PM, and DeepSeek was next in your order. The computer was your default.')
+})

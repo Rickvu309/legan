@@ -1,25 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { heardPick, isClicked, sentPick } from './clicks.ts'
+import { clickOn, heardPick, sentPick } from './clicks.ts'
 
-const at = (account: string | null) => ({ machine: 'studio', account, model: null })
+const MINE = 'claude/mark/one'
+const to = { machine: 'studio', model: null }
+const isPicked = (order: string, source: string) => !!sentPick(source, to, clickOn(order)).pickedAccount
 
-test('an account counts as chosen only after a click on it, for that work order', () => {
-  assert.equal(isClicked('one', at('a-mine')), false)
-  heardPick('one', { account: 'a-mine' })
-  assert.deepEqual([isClicked('one', at('a-mine')), isClicked('two', at('a-mine')), isClicked('one', at('a-other')), isClicked('one', at(null))], [true, false, false, false])
+test('an account counts as picked only after a click on it, for that work order', () => {
+  assert.equal(isPicked('one', MINE), false)
+  heardPick('one', MINE)
+  assert.deepEqual([isPicked('one', MINE), isPicked('two', MINE), isPicked('one', 'claude/mark/other')], [true, false, false])
 })
 
-test('another computer or model is no choice of the account beside it, and keeps an earlier one', () => {
-  heardPick('three', { machine: 'desk' })
-  heardPick('three', { model: 'opus' })
-  assert.equal(isClicked('three', at('a-mine')), false)
-  heardPick('three', { account: 'a-mine' })
-  heardPick('three', { model: 'sonnet' })
-  assert.equal(isClicked('three', at('a-mine')), true)
+test('when another sign-in takes the place of the clicked one, the build has no pick of the person', () => {
+  heardPick('three', MINE)
+  assert.deepEqual(sentPick('claude/mark/new', to, clickOn('three')), { source: 'claude/mark/new', ...to })
+  heardPick('three', null)
+  assert.equal(isPicked('three', MINE), true)
 })
 
 test('a build says that the person chose the account, and says nothing for one from a record', () => {
-  assert.deepEqual(sentPick('claude/mark/one', at('a-mine'), true), { source: 'claude/mark/one', machine: 'studio', model: null, chosen: true })
-  assert.deepEqual(sentPick('claude/mark/one', at('a-mine'), false), { source: 'claude/mark/one', machine: 'studio', model: null })
+  assert.deepEqual(sentPick(MINE, to, { source: MINE }), { source: MINE, ...to, chosen: true, pickedAccount: true })
+  assert.deepEqual(sentPick(MINE, to, null), { source: MINE, ...to })
 })

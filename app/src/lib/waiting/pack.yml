@@ -4,4 +4,5 @@ layer: platform
 public: [waiting.ts]
 dependencies:
   - app/src/lib
+  - app/src/lib/order
 max_public_names: 5

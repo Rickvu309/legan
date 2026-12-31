@@ -106,7 +106,7 @@ for (const both of [true, false]) test(`choosing Claude Code for an outside file
   const { agent, source } = outsideWork('not_held', listed)!.account!
   const stored = readWorkPick('chat')
   const selected = chooseAccount({ agent, source, model: null }, stored?.machine, id => workTarget(computer, computers, { machine: id }).agentIds, listed, agentAccounts)
-  assert.deepEqual(startPick(selected), both ? { source, machine } : { source })
+  assert.deepEqual(startPick(selected), { source, pickedAccount: true, ...(both && { machine }) })
 })
 
 test('a computer that left the list is no longer picked for new work, and the agent and model picked by hand stay', () => {
@@ -130,6 +130,6 @@ test('a picked computer stays picked until the list of computers has loaded', ()
 
 test('an account chosen on the open page goes without the computer that left the list', () => {
   const held = { agent: 'claude' as const, source: 'claude/mark/one', model: null, machine }
-  assert.deepEqual(startPick(onListed(held, [{ id: 'left' }])), { source: held.source })
-  for (const listed of [undefined, [{ id: machine }]]) assert.deepEqual(startPick(onListed(held, listed)), { source: held.source, machine })
+  assert.deepEqual(startPick(onListed(held, [{ id: 'left' }])), { source: held.source, pickedAccount: true })
+  for (const listed of [undefined, [{ id: machine }]]) assert.deepEqual(startPick(onListed(held, listed)), { source: held.source, pickedAccount: true, machine })
 })
