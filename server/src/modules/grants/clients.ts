@@ -15,6 +15,7 @@ const ALL_DAY = 1000
 export type Apps = {
   known(clientId: string, redirectUri: string): Promise<{ agent: string } | 'unknown_app' | 'unknown_address' | 'busy'>
   register(app: App, caller: string | undefined): Promise<{ id: string; at: Date } | null>
+  isKnown(clientId: string): Promise<boolean>
   sweep(): Promise<void>
 }
 
@@ -31,6 +32,8 @@ export function createApps({ db, clock }: Pick<Platform, 'db' | 'clock'>, docume
   return {
     async known(clientId, redirectUri) {
       const app = await (clientId.startsWith('https:') ? documents.read(clientId) : registered(clientId))
+    isKnown: async clientId => clientId.startsWith('https:') || (await registered(clientId)) !== null,
+
       if (!app) return 'unknown_app'
       if (app === 'busy') return 'busy'
       return returnsTo(app, redirectUri) ? { agent: app.name ?? new URL(redirectUri).host } : 'unknown_address'

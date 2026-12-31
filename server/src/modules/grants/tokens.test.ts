@@ -11,7 +11,8 @@ import { createStore, type Grant } from './store.ts'
 
 const OWN = 'https://mcp.legan.test/mcp'
 const CALLBACK = 'http://127.0.0.1:8123/callback'
-const APP = 'app-one'
+const APP = newId('app')
+const OTHER = 'https://other.example/client.json'
 const SECOND = 1000
 const MINUTE = 60 * SECOND
 const HOUR = 60 * MINUTE
@@ -36,6 +37,7 @@ async function setup(t: TestContext) {
   const platform = await testPlatform()
   t.after(() => platform.close())
   await migrate(platform.db, [identity, workspace, grants])
+  await platform.db.query('insert into grants_clients (id, redirect_uris, created_at) values ($1, $2, $3)', [APP, [CALLBACK], platform.clock.now()])
   const broken: { error?: Error } = {}
   const asked: string[] = []
   const jobs: { ms: number; job: () => unknown; atOnce: boolean }[] = []
@@ -203,7 +205,7 @@ test('a code lives 60 seconds', async t => {
 test('a code is tied to the app, the return address, the resource and the challenge, and a refused try does not use it up', async t => {
   const c = await setup(t)
   const allowed = await c.allowed()
-  refusedWith(await c.exchange(allowed, { client_id: 'app-two' }), 'invalid_grant')
+  refusedWith(await c.exchange(allowed, { client_id: OTHER }), 'invalid_grant')
   refusedWith(await c.exchange(allowed, { redirect_uri: 'http://127.0.0.1:8123/other' }), 'invalid_grant')
   refusedWith(await c.exchange(allowed, { code_verifier: 'w'.repeat(43) }), 'invalid_grant')
   refusedWith(await c.exchange(allowed, { code: 'unknown' }), 'invalid_grant')
@@ -385,7 +387,7 @@ test('a refresh that waits for the end of its connection gets nothing, and one j
 test('a refresh by another app, with an access token or with an unknown one is refused and ends nothing', async t => {
   const c = await setup(t)
   const { access, refresh } = await c.connect()
-  refusedWith(await c.refresh(refresh, { client_id: 'app-two' }), 'invalid_grant')
+  refusedWith(await c.refresh(refresh, { client_id: OTHER }), 'invalid_grant')
   refusedWith(await c.refresh(access), 'invalid_grant')
   refusedWith(await c.refresh('unknown'), 'invalid_grant')
   assert.equal(await c.store.refresh({ token: refresh, clientId: APP }, 'https://mcp.other.test/mcp'), null)
@@ -460,6 +462,44 @@ test('a database that fails or is busy gives an OAuth error without its words', 
   for (const said of [await c.refresh('some'), await c.revoke('some')]) assert.deepEqual([said.status, said.body, said.headers.get('cache-control')], [500, { error: 'server_error' }, 'no-store'])
   c.broken.error = new DatabaseTimeout('lock', 'ordinary work', 10)
   for (const said of [await c.refresh('some'), await c.revoke('some')]) assert.deepEqual([said.status, said.body], [503, { error: 'temporarily_unavailable' }])
+})
+
+test('an app whose registration is gone hears so, for a code and for a renewal, and one that is known hears that its grant ended', async t => {
+  const c = await setup(t)
+  const { refresh } = await c.connect()
+  const { code, verifier } = await c.allowed()
+  for (const id of [newId('app'), 'app', '\u0000']) {
+    for (const said of [await c.refresh('some', { client_id: id }), await c.exchange({ code: 'some', verifier }, { client_id: id })]) refusedWith(said, 'invalid_client')
+  }
+  for (const id of [APP, OTHER]) refusedWith(await c.refresh('some', { client_id: id }), 'invalid_grant')
+  await c.platform.db.query('delete from grants_clients')
+  pairOf(await c.refresh(refresh))
+  refusedWith(await c.exchange({ code, verifier: 'other' }), 'invalid_client')
+})
+
+test('the sign-ins of one network run four at once and those of all eight, and the others wait three seconds and are told when to come back', { timeout: 30_000 }, async t => {
+  const c = await setup(t)
+  const { refresh } = await c.connect()
+  const [held, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const lock = c.platform.db.tx(async tx => {
+    await tx.query('select 1 from grants_grants for update')
+    held.resolve()
+    await free.promise
+  })
+  await held.promise
+  const from = (network: string, token: string) => c.send('/oauth/token', { grant_type: 'refresh_token', refresh_token: token, client_id: APP }, { 'x-real-ip': network })
+  const waits = Array.from({ length: 5 }, () => from('198.51.100.1', refresh))
+  try {
+    refusedWith(await from('198.51.100.2', 'some'), 'invalid_grant')
+    waits.push(...Array.from({ length: 4 }, () => from('198.51.100.2', refresh)))
+    for (const { status, body, headers } of [await Promise.race(waits), await from('198.51.100.3', 'some')]) {
+      assert.deepEqual([status, body, headers.get('retry-after'), headers.get('cache-control')], [503, { error: 'temporarily_unavailable' }, '5', 'no-store'])
+    }
+  } finally {
+    free.resolve()
+    await lock
+  }
+  assert.deepEqual((await Promise.all(waits)).map(({ status }) => status).toSorted(), [...Array<number>(8).fill(200), 503])
 })
 
 test('no table and no log line holds a secret, only tables hold its SHA-256', async t => {

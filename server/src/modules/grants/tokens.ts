@@ -19,12 +19,13 @@ const formOf = (fields: readonly string[]) => async (c: Context<Env>): Promise<F
 
 export const isOwn = (given: string | undefined, own: string): boolean => given === undefined || URL.parse(given)?.href === own
 
-const answerOf = (issued: Issued | null): Answer =>
-  issued
-    ? { status: 200, body: { access_token: issued.access, token_type: 'Bearer', expires_in: ACCESS_MS / 1000, refresh_token: issued.refresh, scope: `legan:${issued.level}` } }
-    : refused('invalid_grant')
+async function answerOf({ apps }: Parts, clientId: string, issued: Issued | null): Promise<Answer> {
+  if (!issued) return refused((await apps.isKnown(clientId)) ? 'invalid_grant' : 'invalid_client')
+  return { status: 200, body: { access_token: issued.access, token_type: 'Bearer', expires_in: ACCESS_MS / 1000, refresh_token: issued.refresh, scope: `legan:${issued.level}` } }
+}
 
-async function tokenAnswer({ store }: Parts, own: string, form: Form | null): Promise<Answer> {
+async function tokenAnswer(parts: Parts, own: string, form: Form | null): Promise<Answer> {
+  const { store } = parts
   const grantType = form?.get('grant_type')
   if (!form || !grantType) return refused('invalid_request')
   if (grantType !== 'authorization_code' && grantType !== 'refresh_token') return refused('unsupported_grant_type')
@@ -32,10 +33,10 @@ async function tokenAnswer({ store }: Parts, own: string, form: Form | null): Pr
   if (!clientId) return refused('invalid_request')
   if (grantType === 'refresh_token') {
     if (!token) return refused('invalid_request')
-    return isOwn(form.get('resource'), own) ? answerOf(await store.refresh({ token, clientId }, own)) : refused('invalid_target')
+    return isOwn(form.get('resource'), own) ? answerOf(parts, clientId, await store.refresh({ token, clientId }, own)) : refused('invalid_target')
   }
   if (!code || !verifier) return refused('invalid_request')
-  return isOwn(form.get('resource'), own) ? answerOf(await store.exchange({ code, verifier, clientId, redirectUri }, own)) : refused('invalid_target')
+  return isOwn(form.get('resource'), own) ? answerOf(parts, clientId, await store.exchange({ code, verifier, clientId, redirectUri }, own)) : refused('invalid_target')
 }
 
 export const tokens: Lane = (app, parts) => {
