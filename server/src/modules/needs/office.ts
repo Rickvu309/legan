@@ -125,10 +125,8 @@ export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, cloc
   const own = person === accountId
   const all = await runs.latest(accountId, { startedBy: person })
   const asked = all.filter(run => !run.order && !stoppedByPerson(run)).map(run => run.sessionId)
-  const [sessions, settings] = await Promise.all([
-    records.list(accountId, 'agentSessions', { ids: asked, fields: SESSION_FIELDS }),
-    own ? records.get(accountId, 'storeValues', 'settings') : null,
-  ])
+  const sessions = await records.list(accountId, 'agentSessions', { ids: asked, fields: SESSION_FIELDS })
+  const settings = own ? await records.get(accountId, 'storeValues', 'settings') : null
   const calendar = calendarIn(zone ?? zoneOf(zoneIn(settings)), clock.now())
   const issues = own ? await records.issueCandidates(accountId, { ids: all.flatMap(run => run.issueId ?? []), dueBy: calendar.today, closed: CLOSED, fields: ISSUE_FIELDS }) : []
   const recent = await withoutDeletedIssue(records, accountId, all, new Set(issues.map(one => one.id)))
