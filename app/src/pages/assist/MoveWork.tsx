@@ -73,7 +73,7 @@ function MoveDialog({ session, run, activities, close, onMoved }: Asked & { clos
             <dt>Goes along</dt><dd>The messages, the files saved in this chat, and what Legan has written so far.</dd>
             <dt>Stays on {old}</dt><dd>What the agent remembers of its steps, and files that aren’t saved in this chat yet.</dd>
           </dl>
-          {mayHaveActed(activities ?? stored ?? [], run) && <Callout size="sm" tone="review" title="Check what it already did"><p>It ran commands or used connected tools. If it sent or posted something, that stays done. The agent is told to check before it does it again.</p></Callout>}
+          {mayHaveActed(activities ?? stored ?? [], run) && <Callout size="sm" tone="pending" icon="alert" title="Check what it already did"><p>It ran commands or used connected tools. If it sent or posted something, that stays done. The agent is told to check before it does it again.</p></Callout>}
         </> : <p>No other computer can take this now.</p>}
         {error && <p className="ses-end-refused" role="alert">{error}</p>}
       </div>
