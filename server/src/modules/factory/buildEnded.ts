@@ -39,7 +39,7 @@ export async function tellLine(platform: Pick<Platform, 'outbox' | 'clock'>, tx:
     return
   }
   const { why } = now
-  if (why.kind !== 'refused' || (before.why.kind === 'refused' && before.why.reason === why.reason)) return
+  if (why.kind !== 'refused' || (before.why.kind === 'refused' && before.why.reason === '')) return
   const { rows: [row] } = await tx.query<{ asked_run: RunId | null }>('select asked_run from factory_presses where account_id = $1 and id = $2 and ended_at is null', [accountId, before.press])
   if (row?.asked_run) await tell(platform, tx, { accountId, workOrder: order, attempt: null, askedBy: row.asked_run, state: 'refused', reason: why.reason })
 }
