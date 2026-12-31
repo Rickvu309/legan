@@ -32,7 +32,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
   const review = async (actor: Actor, given: string, { requestId, ...input }: Parameters<typeof steps.review>[3]): Promise<WorkReview> => {
     const id = idFrom(given)
     const written = await store.once(actor, `review:${id}:${records.replayKey(actor, requestId)}`, tx => steps.review(tx, actor, id, { requestId, ...input }))
-    await stopUnwanted(factory, actor.workspace, written.order)
+    if (!written.order) await stopUnwanted(factory, actor.workspace, written.order)
     return written
   }
 

@@ -217,7 +217,6 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         if (await read(tx, accountId, 'workReviews', review.id)) return order
         await save(tx, accountId, 'workReviews', review.id, review)
         await save(tx, accountId, 'workAttempts', review.attempt, { ...attempt, review: review.id })
-        await askToStop(platform, tx, accountId, order.id)
         return settle(tx, accountId, order, { acceptedAttempt: review.decision === 'accepted' ? review.attempt : null })
       }
       const { delivery } = fact

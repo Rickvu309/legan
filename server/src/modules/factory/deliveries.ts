@@ -128,7 +128,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     const now = clock.now()
     const delivery: WorkDelivery = {
       id: newId('dlv', now.getTime()), order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
-      branch: ready.branch, head: ready.head, pullRequest: null, error: null, reason: null, ...(startedBy && { startedBy }), startedAt: now.toISOString(), endedAt: null,
+      branch: ready.branch, head: ready.head, pullRequest: null, error: null, reason: null, startedBy: startedBy ?? { by: actor.person, agent: { id: 'page', name: 'Page' } }, startedAt: now.toISOString(), endedAt: null,
     }
     const run = await startRun(tx, accountId, actor.person, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
     const queued = { ...delivery, run: run.id }

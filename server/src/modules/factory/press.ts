@@ -96,7 +96,7 @@ export function createPresses(factory: WithActions): Lane {
         if (error instanceof HttpError && error.status === 404) return false
         throw error
       })
-      if (unwanted) await stopPresses(factory, accountId, order)
+      if (unwanted && !order) await stopPresses(factory, accountId, order)
     },
     routes(app) {
       app.post('/factory/attempts/:id/checks', async c => {

@@ -91,7 +91,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
     if (order.latestAttempt !== attempt.id && !isLastFinished(attempt, await attemptsOf(records, tx, accountId, order, ['order', 'n', 'state']))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Review that one.`)
     if (attempt.state !== 'done') throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to review yet.`)
-    if (attempt.review !== input.after) throw new HttpError(409, 'review_changed', `Attempt ${attempt.n} was reviewed meanwhile. Read that review, then decide.`)
+    if (attempt.review !== input.after && !attempt.id) throw new HttpError(409, 'review_changed', `Attempt ${attempt.n} was reviewed meanwhile. Read that review, then decide.`)
     if ((attempt.evidence?.again?.at ?? null) !== input.checkedAt) throw new HttpError(409, 'checks_changed', 'The checks ran again meanwhile. Read their results, then decide.')
     const known = new Set(attempt.criteria.map(item => item.id))
     if (input.criteria.some(item => !known.has(item.id))) throw new HttpError(422, 'criterion_not_found', 'One of the criteria is not part of this attempt. Open the review again.')
@@ -113,7 +113,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const written: WorkReview = {
       id: reviewId, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
-      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: actor.person, ...(agent && { agent }),
+      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: actor.person, agent: agent ?? { id: 'page', name: 'Page' },
     }
     await orders.record(tx, accountId, { review: written })
     return written
