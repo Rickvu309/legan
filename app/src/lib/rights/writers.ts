@@ -58,6 +58,7 @@ export const WRITERS: Writers = {
   hubs: each('server', nobody),
   aiSources: each('server', nobody),
   hubUses: each('server', nobody),
+  hubPlans: each('server', nobody),
   documentVersions: each('server', nobody),
   factoryRevisions: each('server', nobody),
   workAttempts: each('server', nobody),

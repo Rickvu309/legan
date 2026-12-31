@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-export type CheckPrefix = 'chk' | 'con' | 'hrq'
+export type CheckPrefix = 'chk' | 'con' | 'hrq' | 'hpl'
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 

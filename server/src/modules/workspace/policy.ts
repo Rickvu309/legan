@@ -53,6 +53,7 @@ export const inventory = Object.freeze({
   hubs: person,
   aiSources: person,
   hubUses: person,
+  hubPlans: person,
   factoryPhases: 'sources',
   factoryComments: 'sources',
   factorySuggestions: 'sources',
