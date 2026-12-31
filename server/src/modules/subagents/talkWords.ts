@@ -1,9 +1,10 @@
 import { cut } from '../../platform/index.ts'
 import { because } from './whyEnded.ts'
+import type { Refusal } from './workText.ts'
 
 const WHY_CHARS = 300
 
-const REFUSED: Readonly<Record<string, string>> = {
+const REFUSED: Readonly<Record<Refusal | 'plan_limit', string>> = {
   subagents_off: 'Sub-agents were turned off.',
   only_named: 'Your settings let agents use only the chats that you name with @.',
   not_agreed: 'You have to agree first, and there was no yes to this.',
@@ -17,7 +18,7 @@ const REFUSED: Readonly<Record<string, string>> = {
 const toYou = (text: string): string => text.replace(/\bthe person has to\b/gi, 'you have to').replace(/\bthe person\b/gi, 'you').replace(/(^|[.] )(\p{Ll})/gu, (_, start: string, letter: string) => start + letter.toUpperCase())
 
 export function whyFor(reason: string | null, error: string | null): string | null {
-  if (reason !== null && Object.hasOwn(REFUSED, reason)) return REFUSED[reason]!
+  if (reason !== null && Object.hasOwn(REFUSED, reason)) return REFUSED[reason as keyof typeof REFUSED]
   const known = because(reason)
   if (known) return `${toYou(known)}.`
   return error?.trim() ? cut(error.trim(), WHY_CHARS) : null

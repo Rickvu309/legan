@@ -12,7 +12,7 @@ import { worksIn, type Talks } from './talks.ts'
 import { closedTo } from './titles.ts'
 import type { WorkItem } from './work.ts'
 
-type Deps = { platform: Pick<Platform, 'db'>; store: Pick<Store, 'on' | 'works'>; runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'openToStarter' | 'get'>; talks: Pick<Talks, 'seen' | 'rowOf'> }
+type Deps = { platform: Pick<Platform, 'db'>; store: Pick<Store, 'on' | 'works'>; runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>; talks: Pick<Talks, 'seen' | 'rowOf' | 'ownPairs'> }
 type Known = {
   asks: ReadonlyMap<RunId, AskEnd>; lines: ReadonlyMap<string, WaitingMessage>; works: ReadonlyMap<string, WorkItem>; rounds: ReadonlyMap<RunId, { round: number; verdict: Round['verdict'] }>
   agents: ReadonlyMap<RunId, AgentId>; closed: ReadonlySet<string>; outside: ReadonlySet<string>; answerer: AgentId | null; chats: { main: string | null; asked: string | null }
@@ -51,15 +51,11 @@ function answersOf(row: TalkRow, { asks, works, rounds, agents, closed, outside,
 const sizeOf = (messages: readonly (SubagentsTalkMessage | null)[]): number => messages.reduce((sum, message) => sum + (message?.text?.length ?? 0), 0)
 
 export function createTalkText({ platform: { db }, store, runs, talks }: Deps) {
-  const isOpen = async (accountId: AccountId, person: AccountId, session: string): Promise<boolean> => {
-    const last = (await runs.chats.newest(db, accountId, [session])).get(session)
-    return !!last && runs.openToStarter(accountId, last.runId, person)
-  }
-
-  async function pairOf({ workspace, person }: Reader, id: string): Promise<Pair | null> {
+  async function pairOf(reader: Reader, id: string): Promise<Pair | null> {
+    const { workspace, person } = reader
     if (!store.on(workspace)) return null
-    const { rows: [pair] } = await db.query<Pair>('select main_session as main, asked_session as asked from subagents_asks where account_id = $1 and talk = $2 and started_by = $3 limit 1', [workspace, id, person])
-    return pair ?? null
+    const { rows } = await db.query<Pair>('select main_session as main, asked_session as asked from subagents_asks where account_id = $1 and talk = $2 and started_by = $3 limit 1', [workspace, id, person])
+    return (await talks.ownPairs(reader, rows))[0] ?? null
   }
 
   async function roundsFor(accountId: AccountId, rows: readonly TalkRow[]): Promise<Known['rounds']> {
@@ -89,14 +85,14 @@ export function createTalkText({ platform: { db }, store, runs, talks }: Deps) {
 
   return async (reader: Reader, id: string, before: string | null): Promise<SubagentsTalkText | null> => {
     if (before !== null && !CURSOR.test(before)) throw new HttpError(400, 'invalid_request', 'Invalid input')
-    const { workspace, person } = reader
+    const { workspace } = reader
     const pair = await pairOf(reader, id)
-    if (!pair || !await isOpen(workspace, person, pair.main)) return null
+    if (!pair) return null
     const found = (await talksIn(db, workspace, pair.main, 'asks', null, pair.asked))[0]
     if (!found) return null
     const [seen] = await talks.seen(db, workspace, [found])
     const talk = await talks.rowOf(workspace, seen!, pair.main)
-    if (!talk || (talk.chat && !await isOpen(workspace, person, pair.asked))) return null
+    if (!talk) return null
     const rows = await pageOf(db, workspace, pair, before, ROWS_AT_ONCE + 1)
     const page = rows.slice(-ROWS_AT_ONCE)
     const isUndecided = talk.state === 'undecided' || talk.state === 'left'
@@ -110,7 +106,7 @@ export function createTalkText({ platform: { db }, store, runs, talks }: Deps) {
       messages.unshift(both.filter(message => message !== null))
       from--
     }
-    const last = isUndecided ? found.review.find(({ run }) => run === seen!.standing?.last) : undefined
+    const last = isUndecided ? found.review.find(({ run }) => run === (seen!.standing?.open?.run ?? seen!.standing?.last)) : undefined
     const [answer, reply] = [last && answersOf(last, known), found.review.length ? asksOf(found.review.at(-1)!, known) : null]
     return {
       talk, messages: messages.flat(), before: rows.length > page.length || from > 0 ? page[from]!.n : null,

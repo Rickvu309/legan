@@ -40,7 +40,7 @@ export const subagents: Module<SubagentsHandle> = {
     if (mode !== 'off') work.search.openFor(mode === 'on' ? 'all' : accounts)
     const store = createStore(platform)
     const records = use(workspace)
-    const talks = createTalks({ platform, store, records, runs: work })
+    const talks = createTalks({ platform, store, records, runs: work, stillGoes: (...asked) => stillGoes(...asked) })
     const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: async chat => {
       await asking.again(chat)
       await talks.refresh(chat.accountId, chat.main)
@@ -54,6 +54,7 @@ export const subagents: Module<SubagentsHandle> = {
     work.brings(wakeUp.brings)
     wakeUp.listen()
     talks.listen()
+    records.onRightsMoved(talks.rightsMoved)
     const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
     const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })

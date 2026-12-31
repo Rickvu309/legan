@@ -52,7 +52,7 @@ import { isPicked, withCosts, type Mark, type PickedAccount } from './accountOrd
 import { createHubMoving, renameEnded } from './hubMove.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { agentFor, defaultAgent, movedComputer, movedHub, movedSource, readOrder, savedFor, settingFor } from './setting.ts'
-import { filesBehind, type ClosedFor } from './reader.ts'
+import { filesBehind, type ClosedFor, type OpenChats } from './reader.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { skillsFor } from './skills.ts'
@@ -1455,6 +1455,7 @@ export type Store = {
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   outsideNow: OutsideNow
   closedFor: ClosedFor
+  openChats: OpenChats
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
@@ -4764,9 +4765,22 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const { tx } = options
     const closed = new Set<RunId>()
     if (!ids.length || !(await accounts.isShared(tx, workspace))) return closed
-    const { rows } = await tx.query<Parameters<typeof sourceClosed>[1]>(`select id, account_id, ${STARTER}, document_id, turn, work, factory from runs_runs where account_id = $1 and id = any($2)`, [workspace, ids])
-    for (const row of rows) if (await sourceClosed(tx, { ...row, started_by: person })) closed.add(row.id)
+    const { rows } = await tx.query<{ id: RunId; document_id: string | null }>('select id, document_id from runs_runs where account_id = $1 and id = any($2) and turn is null and work is null and factory is null', [workspace, ids])
+    for (const [documentId, asked] of Map.groupBy(rows, row => row.document_id)) {
+      const { allowed } = await readableRuns(tx, { workspace, person }, new Set(asked.map(({ id }) => id)), [], documentId)
+      for (const { id } of asked) if (!allowed.has(id)) closed.add(id)
+    }
     return closed
+  }
+
+  const openChats: OpenChats = async ({ workspace, person }, sessions, options = {}) => {
+    if (!options.tx) return db.tx(tx => openChats({ workspace, person }, sessions, { tx }))
+    const { tx } = options
+    const member = await accounts.membershipIn(tx, { workspace, person })
+    if (!member || member.role === 'Guest') return new Set()
+    const own = [...(await chatStore.newest(tx, workspace, sessions)).values()].filter(newest => newest.person === person)
+    const closed = await closedFor({ workspace, person }, own.map(({ runId }) => runId), { tx })
+    return new Set(own.flatMap(({ sessionId, runId }) => (closed.has(runId) ? [] : [sessionId])))
   }
 
   async function broughtClosed(tx: Tx, row: WaitingRow): Promise<string[]> {
@@ -5405,6 +5419,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     closedRuns,
     outsideNow,
     closedFor,
+    openChats,
     holdRunning,
     unfinished,
     moveWork,

@@ -10,7 +10,7 @@ const HELD: Record<HeldBy['state'], string> = {
   waiting_input: 'it asks the person something, and that comes first',
   lost: 'the computer of that chat is gone',
 }
-const REFUSED: Readonly<Record<string, string>> = {
+const REFUSED = {
   subagents_off: 'sub-agents were turned off',
   only_named: 'the person lets you use only the chats that they name with @ in this chat',
   not_agreed: 'the person has to agree first now, and has not agreed to this',
@@ -19,9 +19,10 @@ const REFUSED: Readonly<Record<string, string>> = {
   costs: 'its AI may cost money for each use, and the person didn’t name that chat with @ in this request',
   not_for_work: 'that chat takes no work from other chats',
 }
+export type Refusal = keyof typeof REFUSED
 
-export const isRefused = (reason: string | null): boolean => reason !== null && Object.hasOwn(REFUSED, reason)
-export const refusedBecause = (reason: string | null): string => (isRefused(reason) ? REFUSED[reason!]! : because(reason) ?? 'Legan couldn’t start it there')
+export const isRefused = (reason: string | null): reason is Refusal => reason !== null && Object.hasOwn(REFUSED, reason)
+export const refusedBecause = (reason: string | null): string => (isRefused(reason) ? REFUSED[reason] : because(reason) ?? 'Legan couldn’t start it there')
 
 const back = (name: string): string => `take it back with stop_subagent and the name ${name}, and give the work to another chat`
 

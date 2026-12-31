@@ -20,7 +20,7 @@ type Deps = {
   platform: Pick<Platform, 'db'>
   accounts: Pick<IdentityHandle, 'requireReader'>
   store: Store
-  runs: Pick<RunsHandle, 'chats' | 'openToStarter'>
+  runs: Pick<RunsHandle, 'chats'>
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
   wishes: Pick<Wishes, 'yes' | 'no' | 'shown'>
   stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'> & Pick<ReturnType<typeof createTalkStop>, 'stopTalk'>
@@ -54,10 +54,7 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
 
   const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).starts.filter(start => start.startedBy === person)
 
-  async function isOpen({ workspace, person }: Reader, session: string): Promise<boolean> {
-    const last = (await runs.chats.newest(db, workspace, [session])).get(session)
-    return !!last && runs.openToStarter(workspace, last.runId, person)
-  }
+  const isOpen = async (reader: Reader, session: string): Promise<boolean> => (await runs.chats.openChats(reader, [session])).has(session)
 
   async function chatOf(reader: Reader, session: string): Promise<SubagentsChat | null> {
     const { workspace, person } = reader

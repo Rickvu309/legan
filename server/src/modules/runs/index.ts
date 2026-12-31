@@ -672,7 +672,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor, showWishes, showTalks },
+      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor, openChats: store.openChats, showWishes, showTalks },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {

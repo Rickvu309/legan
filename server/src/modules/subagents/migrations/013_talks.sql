@@ -9,6 +9,8 @@ create table subagents_talks (
   goes_on boolean not null,
   needs_you boolean not null,
   changed_at timestamptz not null,
+  closed text not null default '',
+  closed_at timestamptz,
   primary key (account_id, id)
 );
 create index subagents_talks_main on subagents_talks (account_id, main_session);

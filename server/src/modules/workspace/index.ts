@@ -127,6 +127,7 @@ export type WorkspaceHandle = {
   }
   policy(collection: string, rules: Policy): void
   onProjectsDeleted(handler: (tx: Tx, workspace: AccountId, documents: readonly string[]) => Promise<void>): void
+  onRightsMoved(handler: (tx: Tx, accountId: AccountId) => Promise<void>): void
   onIssuesDeleted(handler: (tx: Tx, accountId: AccountId, issues: readonly { id: string; isPrivate: boolean }[]) => Promise<void>): void
   issue(accountId: AccountId, id: string, options?: Options): Promise<Issue | null>
   addActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ entry: ActivityEntry; replaces?: boolean }>, options?: Options): Promise<MutationResult>
@@ -170,7 +171,11 @@ export const workspace: Module<WorkspaceHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     platform.shutdown.addEventListener('abort', historyMemoryFor(platform.db).close, { once: true })
-    const signedIn = use(identity)
+    const movedHandlers: Parameters<WorkspaceHandle['onRightsMoved']>[0][] = []
+    const moved = async (tx: Tx, accountId: AccountId): Promise<void> => {
+      for (const handler of movedHandlers) await handler(tx, accountId)
+    }
+    const signedIn = { ...use(identity), moved }
     const rules = new Map<string, Policy>([
       [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
       [ACTIVITY_COLLECTION, { owner: 'workspace', reads: readsFor(ACTIVITY_COLLECTION), marks: { outside: isOutside } }],
@@ -299,6 +304,7 @@ export const workspace: Module<WorkspaceHandle> = {
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead), options.person, options.visibleSeq),
       async wakeReaders(tx, accountId) {
         await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
+        await moved(tx, accountId)
       },
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
@@ -319,6 +325,7 @@ export const workspace: Module<WorkspaceHandle> = {
       onProjectsDeleted(handler) {
         detachDocuments = handler
       },
+      onRightsMoved: handler => void movedHandlers.push(handler),
       onIssuesDeleted: handler => void deletedHandlers.push(handler),
       async issue(accountId, id, options = {}) {
         const record = await readOne(options.tx ?? platform.db, accountId, ISSUES_COLLECTION, id)

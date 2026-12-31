@@ -8,7 +8,7 @@ import { whyFor } from './talkWords.ts'
 
 const row = (run: string, more: Partial<TalkRow> = {}): TalkRow => ({ n: '1', kind: 'ask', main: 'main', key: run, run: run as RunId, asked: 'asked', talk: 'talk', mainRun: 'run_m' as RunId, requestRun: 'run_m', review: null, startedBy: 'me' as AccountId, tries: 1, stoppedBy: null, at: new Date(0), ...more })
 const end = (state: RowEnd['state'], why: string | null = null): RowEnd => ({ state, why })
-const rest = { goesOn: false, hasRead: true, isSameRequest: true }
+const rest = { goesOn: false, isSameRequest: true }
 const points = (...numbers: number[]) => ({ isAgreed: false, points: numbers.map(number => ({ number, text: 'It' })) })
 
 function shown(rows: readonly TalkRow[], ends: Record<string, RowEnd>, { verdicts = [], isStopped = false, asking = rest }: { verdicts?: readonly (ReturnType<typeof points> | null)[]; isStopped?: boolean; asking?: typeof rest } = {}) {
@@ -26,7 +26,8 @@ test('each state of a review', () => {
   const done = { a: end('done') }
   assert.deepEqual(shown([one], { a: end('waits') }), ['review', 'waits', 1, 0, false, true, null])
   assert.deepEqual(shown([one], done, { verdicts: [points(1, 2)], asking: { ...rest, goesOn: true } }), ['review', 'open', 1, 2, false, true, null])
-  assert.deepEqual(shown([one], done, { verdicts: [points(1)], asking: { ...rest, hasRead: false } }), ['review', 'open', 1, 1, false, true, null], 'its answer still starts the next turn')
+  assert.deepEqual(shown([one], done, { verdicts: [points(1)], asking: { ...rest, goesOn: true } }), ['review', 'open', 1, 1, false, true, null])
+  assert.deepEqual(shown([one, two], { a: end('done'), b: end('done') }, { verdicts: [points(1, 2), points()], asking: { ...rest, goesOn: true } }), ['review', 'open', 2, 2, false, true, null], 'an answer without points keeps the earlier ones open')
   assert.deepEqual(shown([one], done, { verdicts: [points(1)] }), ['review', 'left', 1, 1, false, false, null])
   assert.deepEqual(shown([one], done, { verdicts: [{ isAgreed: true, points: [] }] }), ['review', 'agreed', 1, 0, false, false, null])
   const both = { a: end('done'), b: end('done') }
