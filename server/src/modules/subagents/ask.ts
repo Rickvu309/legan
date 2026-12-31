@@ -85,7 +85,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     const usual = await settingOf(records, accountId)
     if (!usual) throw no('Sub-agents are turned off, so you can’t ask another chat.')
     const own = (await chats.ownWords(db, accountId, person, { run: requestRun })).flatMap(namesIn)
-    await ai.checkAsked(db, accountId, plan.chosen, { mainSource: main.source, usual, isNamed: own.includes(search.nameOf(asked)) })
+    await ai.checkAsked(db, accountId, plan.chosen, { main, usual, isNamed: own.includes(search.nameOf(asked)) })
   }
 
   async function put(about: About, requestId: string, { onlySaved, replaces }: { onlySaved: boolean; replaces: RunId | null }, still: (tx: Tx) => Promise<boolean>, also: (tx: Tx, run: RunId) => Promise<void>): Promise<void> {

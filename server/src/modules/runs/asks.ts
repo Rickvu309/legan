@@ -6,6 +6,7 @@ import type { Computer, RunSpec } from '../machines/index.ts'
 import { carriedBy } from './carried.ts'
 import { choose, type Choice, type Known } from './choose.ts'
 import type { OutsideNow } from './judged.ts'
+import { accountOf, markOf, type Marked } from './marks.ts'
 import type { RunRow } from './store.ts'
 
 export type AskWay = 'fork' | 'again' | 'saved'
@@ -44,9 +45,9 @@ type Deps = {
   stopRun(tx: Tx, accountId: AccountId, run: RunId): Promise<void>
 }
 
-type Turn = { id: RunId; agent: string; source: string | null; model: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; state: RunRow['state']; ask: AskOf | null }
+type Turn = Marked & { id: RunId; agent: string; source: string | null; model: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; state: RunRow['state']; ask: AskOf | null }
 
-const TURN = `id, agent, source, model, claimed_by as machine, folder, case when not coalesce(late ? 'end', false) then agent_session_id end as talk, without, work is not null as "isWork", state, ask`
+const TURN = `id, agent, source, model, claimed_by as machine, folder, case when not coalesce(late ? 'end', false) then agent_session_id end as talk, without, work, work is not null as "isWork", bound, picked_account, state, ask`
 const OVER: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
 const CHANGES: ReadonlySet<RunRow['state']> = new Set(['running', 'stopping', 'lost'])
 const LOOK_AGAIN_MS = 1000
@@ -91,9 +92,9 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
       if (outside && !holds(accountId)(agent)) return refusal('not_held', `${nameOf(agent)} can’t take text from someone else, and your question or that chat holds such text. Read the chat with read_chat.`)
       const list = await computers(accountId)
       const known = await facts(accountId, list)
-      const placed = (pick: NonNullable<Parameters<typeof choose>[0]['pick']>, modes: boolean): Choice | null => {
+      const placed = (pick: NonNullable<Parameters<typeof choose>[0]['pick']>, modes: boolean, turn?: Turn): Choice | null => {
         try {
-          const found = choose({ kind: 'chat', starter: person, pick, modes, outside }, known)
+          const found = choose({ kind: 'chat', starter: person, pick, modes, outside, ...(turn && { mark: markOf(turn) }) }, known)
           return found.waiting || !found.machine || found.agent !== agent ? null : found
         } catch (error) {
           if (error instanceof HttpError) return null
@@ -104,7 +105,7 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
       const copied = (turn: Turn, way: 'fork' | 'again'): AskPlan | null => {
         const { machine, talk, source, model, folder } = turn
         if (!machine || !talk || !list.some(one => one.id === machine && one.agents.some(({ id, forks, problem }) => id === agent && forks && !problem))) return null
-        const chosen = placed({ ...(source ? { source } : { agent }), model, machine }, outside)
+        const chosen = placed({ ...(source ? { source, ...accountOf(turn) } : { agent }), model, machine }, outside, turn)
         return chosen?.machine === machine ? { ...about, way, machine, resume: talk, folder, chosen } : null
       }
       if (!onlySaved) {
@@ -114,7 +115,7 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
         const copy = goesOn ?? (turn ? copied(turn, 'fork') : null)
         if (copy) return copy
       }
-      const chosen = can(agent, 'botConversation') ? (last.source ? placed({ source: last.source, model: last.model }, true) : null) ?? placed({ agent }, true) : null
+      const chosen = can(agent, 'botConversation') ? (last.source ? placed({ source: last.source, ...accountOf(last), model: last.model }, true, last) : null) ?? placed({ agent }, true) : null
       if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen }
       return refusal('not_ready', `${nameOf(agent)}, the AI of that chat, isn’t ready on a computer that can answer now. Read the chat with read_chat.`)
     },
@@ -134,12 +135,12 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
       const ask: AskOf = { way: plan.way, of: plan.of, run: plan.run, by: bySession, at: plan.at }
       await tx.query(
         `insert into runs_runs (id, account_id, session_id, request_id, turn, ask, agent, model, message, prompt, inputs, resume_session_id, folder, machine_id, state, created_at, mode, web, kind,
-           source, source_label, source_reason, computer_reason, bound, started_by, given, used_web, saw_chats, read_runs)
+           source, source_label, source_reason, computer_reason, bound, started_by, given, used_web, saw_chats, read_runs, picked_account)
          values ($1, $2, $3, $4, $3, $5, $6, $7, $8, $9, '[]', $10, $11, $12, 'queued', $13, $14, $15, 'chat', $16, $17, $18, $19, $20, $21, $22, $23, true, array(
            select unnest($24::text[]) union select unnest(r.read_runs) from runs_runs r where r.account_id = $2 and r.id = any($24)
-           union select unnest(e.read_runs) from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n where f.account_id = $2 and f.id = $25))`,
+           union select unnest(e.read_runs) from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n where f.account_id = $2 and f.id = $25), $26)`,
         [id, accountId, talk, requestId, JSON.stringify(ask), plan.agent, chosen.model, message, prompt, plan.resume, plan.folder || folderFor(id), plan.machine, clock.now(), plan.outside ? 'outside' : 'work', !plan.outside,
-          chosen.source, chosen.label, chosen.reason, chosen.because, JSON.stringify(chosen.bound), person, given, plan.usedWeb || now.usedWeb ? true : null, plan.seen, plan.by],
+          chosen.source, chosen.label, chosen.reason, chosen.because, JSON.stringify(chosen.bound), person, given, plan.usedWeb || now.usedWeb ? true : null, plan.seen, plan.by, chosen.picked && JSON.stringify(chosen.picked)],
       )
       await added(tx, accountId)
       return id

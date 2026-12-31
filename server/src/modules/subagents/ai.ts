@@ -36,7 +36,7 @@ export function isNamed(own: string, { agent, model }: AskedAi, label: string | 
 
 const isIn = (keys: readonly (string | null | undefined)[], place: SourcePlace): boolean => keys.some(key => !!key && at(place, key))
 const isMain = ({ source, account }: Main, place: SourcePlace): boolean => isIn([source], place) && (account ?? undefined) === place.account
-const isAllowed = ({ main, usual }: About, place: SourcePlace): boolean => isMain(main, place) || isIn([usual.source], place)
+const isAllowed = ({ main, usual }: Pick<About, 'main' | 'usual'>, place: SourcePlace): boolean => isMain(main, place) || isIn([usual.source], place)
 const isOnFor = (place: Place, about: About): boolean => !isOff(place) && !isIn(about.usual.not, place) && (!place.costs || isAllowed(about, place))
 const othersOn = (places: readonly Place[], { agent, source }: Place, about: About): Place[] => places.filter(place => place.agent === agent && place.source !== source && isOnFor(place, about))
 
@@ -104,11 +104,13 @@ export function createAi({ platform, machines, runs }: Deps) {
     if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `${name} is at its plan limit until ${time(until)}. Choose another AI, or ask again after that time.` })
   }
 
-  async function checkAsked(q: Queryable, accountId: AccountId, { source, model }: { source: string | null; model: string | null }, { mainSource, usual, isNamed: named }: Pick<About, 'mainSource' | 'usual'> & { isNamed: boolean }): Promise<void> {
+  async function checkAsked(q: Queryable, accountId: AccountId, { source, model, bound }: { source: string | null; model: string | null; bound: { account?: string } | null }, { main, usual, isNamed: named }: Pick<About, 'main' | 'usual'> & { isNamed: boolean }): Promise<void> {
     if (!source) return
-    const found = (await known(q, accountId)).places.filter(place => at(place, source))
+    const facts = await known(q, accountId)
+    const account = bound?.account
+    const found = (account ? facts.named.filter(place => place.account === account) : facts.places).filter(place => at(place, source))
     const [first] = found
-    if (first && found.some(place => place.costs) && !named && !found.some(place => isIn([mainSource, usual.source], place))) {
+    if (first && found.some(place => place.costs) && !named && !found.some(place => isAllowed({ main, usual }, place))) {
       const why = first.guest ? 'belongs to another person' : 'may cost money for each use'
       throw new NotStarted({ ok: false, reason: 'costs', text: `That chat runs on “${first.label}”, which ${why}, so you can ask it only when the person names that chat with @ in this request. Read it with read_chat instead.` })
     }
