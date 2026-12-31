@@ -11,7 +11,7 @@ const UNTITLED = 'Untitled chat'
 const ONLY_NAMED = 'The person keeps their other chats closed to agents. They can change this in Settings, under AI & agents, “Your other chats”.'
 const NO_TEXT = 'The text of this run can’t be opened here.'
 
-const inScope = (scope: Scope, ids: readonly string[]) => scope.keep([...new Set(ids)], (id): Named => ({ runs: [id] }))
+const inScope = (scope: Scope, ids: readonly string[]) => scope.keep([...new Set(ids)], (id): Named => ({ projects: id ? ['launch'] : [] }))
 
 const mayAsk = ({ project, assignee }: Find) => project === null && assignee === null
 

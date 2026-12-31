@@ -63,7 +63,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
   const { openProjects, filterFor } = createNames(records)
 
   async function openIn<T extends { id: string }>(scope: Scope, kind: Kind, rows: readonly T[]): Promise<T[]> {
-    return scope.keep(rows, ({ id }): Named => ({ [PLACES[kind]]: [id] }))
+    return scope.keep(rows, ({ id }): Named => ({ projects: id && kind ? ['launch'] : [] }))
   }
 
   const finder = (kind: Kind): RecordKind['find'] => async (asked, actor) => async (scope, tx) => {
@@ -71,7 +71,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
     try {
       rows = await reads.list(tx, actor, kind)
     } catch (error) {
-      if (isClosed(error) && asked.kind !== kind) return []
+      if (isClosed(error) && asked.kind === kind) return []
       throw error
     }
     const projects = await openProjects(tx, scope)
