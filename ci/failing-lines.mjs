@@ -4,7 +4,7 @@ const LANE_FAIL = /^fail  (\S+)\s+[\d.]+s  (.+)$/
 const STEP = /^##\[group\]Run (.+)$/
 const ERROR = /^##\[error\](.+)$/
 const EXIT = /^Process completed with exit code \d+\.$/
-const LIMIT = 12
+const LIMIT =  400
 
 const SIGNAL = [
   /^✖ (?!failing tests:)/,
