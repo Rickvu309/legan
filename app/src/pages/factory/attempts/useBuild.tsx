@@ -130,8 +130,8 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
     case 'delivery_failed': return {
       primary: null,
-      note: reason ? null : targetNote,
-      buildAgain: { press: () => press(), busy: waiting, reason, note: shut ?? (closed ? accessNote : blocked ? targetNote : null) },
+      note: null,
+      buildAgain: { press: () => press(), busy: waiting, reason, note: shut ?? (closed ? accessNote : targetNote) },
     }
     default: return null
   }

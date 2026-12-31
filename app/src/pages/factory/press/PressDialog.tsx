@@ -77,7 +77,8 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const rows = useMemo(() => ids.flatMap(id => all.find(row => row.id === id) ?? []), [ids, all])
   const ready = useMemo(() => whoCanStart(rows).can, [rows])
   const [id] = useState(() => uid('press'))
-  const [chosen, setChosen] = useState<Choice | null>(() => sharedTarget(ready))
+  const [shared] = useState(() => sharedTarget(ready))
+  const [chosen, setChosen] = useState(shared)
   const repository = commonRepository(ready)
   const own = useTarget({ id, key: '', project, repository, target: chosen, latestAttempt: now ? rows[0]?.order.latestAttempt ?? null : null }, true, setChosen)
   const act: Target['act'] = (does, ...where) => {
@@ -106,7 +107,8 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const busy = state !== 'idle'
 
   const done = (pressed: Pick<Pressed, 'started' | 'waiting' | 'refused'>, target: Choice) => {
-    for (const one of pressed.waiting) if (!getState().workOrders?.find(order => order.id === one)?.target) editRecord('workOrders', one, { target })
+    const untold = pressed.waiting.filter(one => !getState().workOrders?.find(order => order.id === one)?.target)
+    for (const one of chosen === shared ? untold : [...pressed.started, ...pressed.waiting]) editRecord('workOrders', one, { target })
     const words = pressedWords(pressed.started.length, pressed.waiting.length)
     if (words) toast(words)
     if (pressed.started.length || pressed.waiting.length) onPressed?.()

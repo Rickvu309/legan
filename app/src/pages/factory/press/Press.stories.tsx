@@ -258,6 +258,35 @@ export const WaitingKeepsChoice: Story = {
   },
 }
 
+export const StartedKeepsChoice: Story = {
+  ...list([['ready'], ['ready', { blockedBy: ['wor-1'] }], ['ready', { target: null }]]),
+  name: 'An account chosen in the dialog is kept in each work order that it builds, also when the build starts at once',
+  play: async context => {
+    await openBuild('Build', 'Build 3 work orders')(context)
+    const dialog = within(screen.getByRole('dialog'))
+    await userEvent.click(dialog.getByRole('button', { name: /^Account/ }))
+    await userEvent.click(within(await screen.findByRole('menu', { name: 'Account' })).getByText(/^Codex/))
+    const build = dialog.getByRole('button', { name: 'Build 3' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText('2 started, 1 in line')).toBeVisible())
+    await waitFor(() => expect(['WO-1', 'WO-2', 'WO-3'].map(key => orderOf(key).target?.account)).toEqual(['this-codex', 'this-codex', 'this-codex']))
+  },
+}
+
+export const StartedWithoutChoice: Story = {
+  ...list([['ready'], ['ready', { target: null }]]),
+  name: 'A build that starts with the account the dialog fills in changes no work order',
+  play: async context => {
+    await openBuild('Build', 'Build 2 work orders')(context)
+    const build = screen.getByRole('button', { name: 'Build 2' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText('2 builds started')).toBeVisible())
+    await expect([orderOf('WO-1').target, orderOf('WO-2').target]).toEqual([DEMO_TARGET, null])
+  },
+}
+
 export const ByKeyboard: Story = {
   ...list(READY),
   name: 'B opens Build while rows are selected, and not while typing',
