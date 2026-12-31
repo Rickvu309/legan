@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { ProxyFailure } from './proxy-wire.mjs'
 
 const LOCK_TRIES = 100
+export const TAKEN_PARTS = 'tmp_legan_'
 const TAKEN = new Set(['EEXIST', 'EPERM'])
 
 export const linesOf = async file => (await readFile(file, 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error })).split('\n').filter(Boolean)
@@ -51,7 +52,7 @@ export async function keepFiles(from, { objects, shallow, start = null, signal }
     await mkdir(into, { recursive: true })
     const names = (await readdir(from)).sort((a, b) => a.endsWith('.idx') - b.endsWith('.idx'))
     for (const name of names.filter(name => !existsSync(join(into, name)))) {
-      const part = join(into, `tmp_legan_${randomUUID()}`)
+      const part = join(into, `${TAKEN_PARTS}${randomUUID()}`)
       const file = await open(part, 'wx', 0o444)
       ready.push([part, join(into, name)])
       await write(file, createReadStream(join(from, name), { signal }))

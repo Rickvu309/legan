@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { WorkAttempt } from '../../../../../shared/index.ts'
+import { nowMs } from '../kit/clock.ts'
+import { choiceNote, goesOnFrom, isStuck, unfinishedLine } from './unfinished.ts'
+
+const day = 86_400_000
+const inDays = (days: number) => new Date(nowMs() + days * day).toISOString()
+const kept = (days = 5): WorkAttempt['unfinished'] => ({ commit: 'a'.repeat(40), until: inDays(days) })
+const attempt = (n: number, more: Partial<WorkAttempt> = {}) => ({ n, order: 'o', evidence: null, target: { machine: 'studio', machineName: 'Studio Mac' }, ...more }) as WorkAttempt
+const HERE = [{ id: 'studio' }]
+const evidence = {} as WorkAttempt['evidence']
+
+test('the newest unfinished code is offered, until an attempt finishes, the days are over or its computer is gone', () => {
+  const from = (attempts: WorkAttempt[], computers = HERE) => goesOnFrom({ id: 'o' }, attempts, computers)?.n ?? null
+  assert.equal(from([attempt(1, { unfinished: kept() })]), 1)
+  assert.equal(from([attempt(1, { unfinished: kept() }), attempt(2, { unfinished: { why: 'nothing' } })]), 1)
+  assert.equal(from([attempt(1, { unfinished: kept() }), attempt(2, { evidence })]), null)
+  assert.equal(from([attempt(1, { unfinished: kept(-1) })]), null)
+  assert.equal(from([attempt(1, { unfinished: kept() })], []), null)
+  assert.equal(from([attempt(1, { unfinished: { why: 'change_holds_key' } })]), null)
+})
+
+test('the line says where the code is and until when, or why it isn’t kept', () => {
+  assert.match(unfinishedLine(attempt(1, { unfinished: kept() })) ?? '', /^Its unfinished code is kept on Studio Mac until \w+ \d+\.$/)
+  assert.match(unfinishedLine(attempt(1, { unfinished: kept(-1) })) ?? '', /can’t go on from it any more\.$/)
+  assert.match(unfinishedLine(attempt(1, { unfinished: { why: 'change_holds_key', left: 2 } })) ?? '', /holds a key.*2 files whose names can hold a secret were left out\.$/)
+  assert.match(unfinishedLine(attempt(1, { unfinished: { why: 'something_new' } })) ?? '', /couldn’t keep/)
+  for (const why of ['__proto__', 'constructor', 'toString']) assert.match(unfinishedLine(attempt(1, { unfinished: { why } })) ?? '', /^Legan couldn’t keep its unfinished code/)
+  assert.equal(unfinishedLine(attempt(1, { unfinished: kept(), evidence })), null)
+  assert.equal(unfinishedLine(attempt(1)), null)
+})
+
+test('an install command that failed on earlier code offers a fresh start and says when that helps', () => {
+  const stuck = attempt(2, { reason: 'install_failed', builtOn: { attempt: 1, how: 'commit' } })
+  assert.deepEqual([isStuck(stuck), isStuck(attempt(2, { reason: 'install_failed', builtOn: { attempt: 1, how: 'summary' } })), isStuck(attempt(1, { reason: 'install_failed', builtOn: null })), isStuck(null)], [true, false, false, false])
+  assert.equal(choiceNote(stuck, null), 'Build again keeps what attempt 1 changed. If the install command needs a newer file from the default branch, start fresh.')
+  assert.equal(choiceNote(stuck, attempt(1)), 'Go on keeps what attempt 1 had written. If the install command needs a newer file from the default branch, start fresh.')
+  assert.equal(choiceNote(attempt(1), attempt(1)), 'Go on keeps what attempt 1 had written. Start fresh leaves it out.')
+  assert.equal(choiceNote(attempt(1), null), null)
+})

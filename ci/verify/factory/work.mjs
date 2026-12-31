@@ -9,6 +9,7 @@ const ASKED = new RegExp(`<feedback\\b[^>]*>(?:(?!</feedback>)[^])*${FEEDBACK}`)
 const CODE = 'src/stock.mjs'
 const TEST = 'test/stock.mjs'
 const CHECK = 'checks/low-stock.mjs'
+const HALF = 'docs/low-stock.md'
 const EARLIER = /\n*export const lowStock = [^\n]*\n/
 const EARLIER_TEST = /\n*test\('lists what to reorder'[^]*?\n\}\)\n/
 const lowStock = sign => `\nexport const lowStock = items => items.filter(item => item.quantity ${sign} item.threshold)\n`
@@ -88,6 +89,15 @@ export const WORK = {
     what: 'writes a file, then goes silent until it is stopped',
     act: agent => {
       agent.edit('NOTES.md', 'Half-written notes.\n')
+      setInterval(() => {}, 1000)
+    },
+  },
+  half: {
+    what: 'writes a file, says so and goes silent until it is stopped; where that file is already there, the right change',
+    act: (agent, prompt) => {
+      if (existsSync(HALF)) return good(agent, prompt)
+      agent.edit(HALF, 'An item at its threshold is listed too.\n')
+      agent.say('Half of the work is written.')
       setInterval(() => {}, 1000)
     },
   },

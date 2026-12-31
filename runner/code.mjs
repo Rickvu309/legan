@@ -89,6 +89,21 @@ async function noKeys(commit, changed, secrets, { timeout: _timeout, ...held }) 
   }
 }
 
+const inOwn = (own, options) => ({ cwd: own, ...holding(options), env: { ...holding(options).env, GIT_DIR: own } })
+
+export async function filesIn(own, commit, base, { limits, secrets, ...options }) {
+  const held = inOwn(own, options)
+  const changed = await changesOf([], base, commit, limits, held)
+  await noKeys(commit, changed, secrets, held)
+  const all = await run(['diff-tree', '-r', '--name-only', '--no-renames', '-z', base, commit], { ...held, maxBuffer: MOST_NAMES })
+  return { files: all.split('\0').length - 1 }
+}
+
+export async function listFor(own, commit, base, { limits, ...options }) {
+  const held = inOwn(own, options)
+  return listOf([], commit, await changesOf([], base, commit, limits, held), held)
+}
+
 export async function packCommit(cwd, commit, { limits = LIMITS, secrets = [], ...options } = {}) {
   const { ok, stdout, stderr } = await git(['rev-parse', '--absolute-git-dir'], { cwd, signal: options.signal })
   options.signal?.throwIfAborted()

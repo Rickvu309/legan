@@ -23,6 +23,9 @@ async function built(w, steps, name = 'build') {
   return { target, order, attempt: await w.ended(order) }
 }
 
+const ending = attempt => ({ ...attempt, unfinished: undefined })
+const keptCode = (w, order, n) => until(async () => (await w.attempt(order, n)).unfinished?.commit, 'its unfinished code to be kept', 60_000)
+
 async function agentStarted(w, name, ms = 20_000) {
   return until(async () => w.agentCalls(name).at(-1), `an agent on the ${name} computer`, ms)
 }
@@ -455,8 +458,8 @@ export const SCENARIOS = {
       await w.press(order, target)
       const third = await w.ended(order, 3)
       assert.equal(third.state, 'done', third.error)
-      assert.deepEqual(await w.attempt(order, 1), attempt)
-      assert.deepEqual(await w.attempt(order, 2), second)
+      assert.deepEqual(ending(await w.attempt(order, 1)), ending(attempt))
+      assert.deepEqual(ending(await w.attempt(order, 2)), ending(second))
       assert.deepEqual(await w.events(attempt.run), kept)
       assert.equal(new Set([attempt.run, second.run, third.run]).size, 3)
       assert.equal(await w.stage(order), 'review')
@@ -506,10 +509,11 @@ export const SCENARIOS = {
       const stopped = await w.ended(order)
       assert.equal(stopped.state, 'stopped')
       await until(() => !alive(call.pid), 'the agent process to end', 10_000)
+      await keptCode(w, order, 1)
       assert.equal(branches(w).length, 1, 'a stopped attempt leaves no branch')
       assert.equal((await w.press(order, target)).status, 200)
       assert.equal((await w.ended(order, 2)).state, 'done')
-      assert.deepEqual(await w.attempt(order, 1), stopped)
+      assert.deepEqual(ending(await w.attempt(order, 1)), ending(stopped))
     },
   },
   'stop-during-check': {
@@ -540,7 +544,9 @@ export const SCENARIOS = {
         const attempt = await w.ended(order)
         assert.ok(['done', 'stopped'].includes(attempt.state), `${wait} ms ${attempt.state} ${attempt.reason}: ${attempt.error}`)
         await sleep(1500)
-        assert.deepEqual(await w.attempt(order), attempt, 'the ending does not change later')
+        const later = await w.attempt(order)
+        assert.deepEqual(ending(later), ending(attempt), 'the ending does not change later')
+        if (attempt.state === 'done') assert.equal(later.unfinished, undefined, 'finished work keeps no unfinished code')
         const ends = (await w.events(run)).filter(event => ['done', 'failed', 'stopped'].includes(event.type))
         assert.equal(ends.length, 1, `endings: ${ends.map(event => event.type).join(', ')}`)
         assert.equal(await w.stage(order), attempt.state === 'done' ? 'review' : 'failed')

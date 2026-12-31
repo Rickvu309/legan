@@ -113,3 +113,43 @@ wait run settled done
 see Started again from the default branch, with attempt 2’s report, because the proxy was off on Verify computer.
 agents-ran 1 here, 2 there
 shot b-started-from-the-report
+note a stopped build keeps what it had written, and the next one goes on from it on the other computer
+go /blueprint/BP-1
+drawn
+click button Blueprint options
+click menuitem New work order
+fill textbox Work order title = Write down what the low stock list shows
+fill textbox Description = {stand-in:work:half} Say in docs/low-stock.md which items are listed, and test it.
+click button ~Repository
+click menuitemradio ~stock-room
+click button Create work order
+find-no dialog New work order
+go /work-order/WO-2
+drawn
+click button Mark ready
+find button Build
+in region Build with: click button ~Computer:
+click menuitemradio ~Second computer
+in region Build with: click button ~Account:
+click menuitemradio ~On Second computer
+click button Build
+see Half of the work is written.
+click button Stop
+wait run settled stopped
+see Its unfinished code is kept on Second computer until
+find button Start fresh
+shot c-unfinished-code-kept
+in region Build with: click button ~Computer:
+click menuitemradio ~Verify computer
+in region Build with: click button ~Account:
+click menuitemradio ~On Verify computer
+click button Go on from the unfinished code
+wait run settled done
+see Went on from the unfinished code of attempt 1.
+agents-ran 2 here, 3 there
+shot d-went-on
+click link Review attempt 2
+url /work-order/WO-2/review
+drawn
+see low-stock.md
+see stock.mjs
