@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ToolRefused, type Tx } from '../../../platform/index.ts'
-import { WORKSPACE_LIMITS } from '../../workspace/index.ts'
+import { WORKSPACE_LIMITS, type MutationResult } from '../../workspace/index.ts'
 import { factLine, fenced, lineOf, shownFact, type Marked } from '../kinds/facts.ts'
 import { createListed } from '../kinds/listed.ts'
 import { namedIn } from '../kinds/matching.ts'
@@ -39,7 +39,7 @@ function chooser(what: keyof typeof MANY, all: readonly Marked[]): (asked: strin
 const madeIn = ({ records: [made] }: Outcome): string => String(made?.id)
 const goneNow = (what: string): string => `${what}, but it is no longer there, or this connection can’t open it now.`
 
-function outcomeOf(kind: 'issue' | 'comment', id: string, result: Awaited<ReturnType<ToolParts['records']['forAgents']['comment']>>, facts: Outcome['facts'] = {}): Outcome {
+function outcomeOf(kind: 'issue' | 'comment', id: string, result: MutationResult | undefined, facts: Outcome['facts'] = {}): Outcome {
   if (result?.status !== 'applied') throw new Error(`A new ${kind} of an agent was not written.`)
   return { records: [{ kind, id, before: null, after: result.record.rev }], facts }
 }
@@ -119,11 +119,12 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     name: 'comment', title: 'Comment', app: 'office', level: 'suggest', writes: true, destructive: false, idempotent: true, input: commentInput, facts: { issue: 'id' },
     words: 'Add a comment to an issue. People see that you wrote it, and its text is marked as outside text. It starts no work of Legan.',
     write: ({ issue, text }, call) => call.save(async (tx, scope) => {
-      const [id, result] = await scope.change({ issues: [issue] }, async newId => {
+      const [id, { added, marked }] = await scope.change({ issues: [issue] }, async newId => {
         const made = await newId('activity')
         return [made, await forAgents.comment(tx, scope.grant, call.actor.agent, { key: call.key, id: made, issue, text })] as const
       })
-      return outcomeOf('comment', id, result, { issue })
+      const outcome = outcomeOf('comment', id, added, { issue })
+      return marked?.status === 'applied' ? { ...outcome, records: [...outcome.records, { kind: 'issue', id: issue, before: marked.record.rev - 1, after: marked.record.rev }] } : outcome
     }),
     answer: (outcome, call) => db.tx(async tx => {
       const id = madeIn(outcome)

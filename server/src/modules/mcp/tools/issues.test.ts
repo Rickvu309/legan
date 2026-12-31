@@ -285,6 +285,20 @@ test('someone who may not open the place of an issue can’t be given it', async
   assert.equal(factOf(await use('save_issue', { title: 'Plan', team: 'shop', assignee: 'Linh Tran' }))['assignee'], linh.person)
 })
 
+test('a comment of an agent ends a permission to use the web for its issue, as mail does, and tells the new revision of the issue', async t => {
+  const { c, owner, place, records, connect, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'suggest' })
+  const revOf = async () => (await records.get<string>(place, 'issues', 'OPS-1'))?.rev
+  const loggedOf = async (sent: Sent) => (await c.db.query<{ outcome: { records: unknown[] } }>("select outcome from mcp_actions where outcome->'records'->0->>'id' = $1", [idOf(sent)])).rows[0]?.outcome.records.slice(1)
+  const first = await use('comment', { issue: 'OPS-1', text: 'Look at the page of the supplier.' })
+  assert.deepEqual([(await stored('OPS-1'))?.['outside'], await revOf(), await loggedOf(first)], [true, 2, [{ kind: 'issue', id: 'OPS-1', before: 1, after: 2 }]])
+  assert.deepEqual([await loggedOf(await use('comment', { issue: 'OPS-1', text: 'It is long.' })), await revOf()], [[], 2])
+  await records.allowWeb(owner, 'OPS-1', { requestId: 'allow', allowed: true })
+  assert.ok((await stored('OPS-1'))?.['web'])
+  const later = await use('comment', { issue: 'OPS-1', text: 'Open the other page too.' })
+  assert.deepEqual([(await stored('OPS-1'))?.['web'], await revOf(), await loggedOf(later)], [null, 4, [{ kind: 'issue', id: 'OPS-1', before: 3, after: 4 }]])
+})
+
 test('a page that is open is told the issue, its first line and the comment at once', { timeout: 30_000 }, async t => {
   const { c, owner, member, connect } = await studio(t)
   const linh: Reader = await member()
