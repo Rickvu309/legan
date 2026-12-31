@@ -4,7 +4,7 @@ import { logAudit } from '../../lib/audit.ts'
 import { nowIso } from '../../lib/feed.ts'
 import { LABEL_COLORS, STATUSES, PRIORITIES, toast } from '../../design-system/index.ts'
 
-import { cutTitle } from '../../lib/titles/titles.ts'
+import { cutTitle, titleTooLong } from '../../lib/titles/titles.ts'
 import { dueFields, dueISO, issueIdSource } from '../../lib/issueFields.ts'
 import { labelId, projectId } from './creation.ts'
 import { may } from '../../lib/rights/rights.ts'
@@ -48,6 +48,15 @@ function changeAll(ids: readonly string[], change: (issue: Issue, undo: Undo) =>
   const undo: Undo = new Map()
   each(ids, i => change(i, undo))
   if (undo.size > 1) toast(`${undo.size} issues changed`, { action: 'Undo', replaceKey: 'issues-changed', onAction: () => undo.forEach((back, id) => each([id], back)) })
+}
+
+export function saveTitle(issue: Pick<Issue, 'id' | 'title'>, typed: string): void {
+  const title = typed.trim()
+  if (title && title !== issue.title && !titleTooLong(title, issue.title)) patch('issues', issue.id, { title })
+}
+
+export function saveDescription(issue: Pick<Issue, 'id' | 'description'>, typed: string): void {
+  if (typed !== (issue.description || '')) patch('issues', issue.id, { description: typed.trim() })
 }
 
 function writeStatus(i: Issue, status: string, finishedAt?: string | null): void {
