@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentStep, Block, Blueprint, FactorySuggestion, Requirement, SpecVersionPage, TextAuthor } from '../../../../shared/index.ts'
+import type { AgentStep, Block, Blueprint, FactorySuggestion, Requirement, SpecVersionContent, SpecVersionPage, TextAuthor } from '../../../../shared/index.ts'
 import { setupAgent } from './testing/agent.ts'
 import { CRITERIA } from './testing/bench.ts'
 
@@ -8,6 +8,8 @@ const step = (id: string, name: string): AgentStep => ({ by: `person-of-${id}`, 
 const FIRST = step('one', 'First')
 const SECOND = step('two', 'Second')
 const OTHER = step('three', 'Third')
+const CLAUDE: AgentStep = { by: 'one-person', agent: { id: 'claude', name: 'Claude Code' } }
+const CODEX: AgentStep = { by: 'one-person', agent: { id: 'codex', name: 'Codex' } }
 const edited = (textBy: TextAuthor): TextAuthor => ({ ...textBy, edited: true })
 const block = (id: string, text: string): Block => ({ id, type: 'p', text })
 const BODY = [block('p1', 'Clients pay late because nobody tells them.'), block('p2', 'Finance writes each email by hand.')]
@@ -141,6 +143,39 @@ test('two connections in one decision each get a version, and the last whole tex
   await t.accept('same', both('same'))
   assert.deepEqual((await t.readRequirement()).textBy, FIRST)
   assert.deepEqual(await newest(), [t.accepted(FIRST, FIRST)])
+  const kept = (await t.call<{ version: SpecVersionContent }>(t.person, 'GET', `/factory/versions/${t.requirementId}/2`)).body.version
+  assert.deepEqual(kept.body.map(one => 'text' in one && one.text), NEW.map(one => 'text' in one && one.text), 'the version holds the text of both')
+
+  await start()
+  await t.suggest('pair-1', CLAUDE, { changes: whole(BODY, NEW) })
+  await t.suggest('pair-2', CODEX, { changes: [entitled('Remind clients', 'Remind every client')] })
+  await t.accept('pair', both('pair'))
+  assert.deepEqual(await newest(), [t.accepted(CODEX, edited(CLAUDE)), t.accepted(CLAUDE, CLAUDE)], 'two agents of one person stay apart')
+})
+
+test('a suggestion through the tool that keeps the words of a person leaves the person as the author', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const long = 'Send each client one email three days before the invoice is due, and stop when the money arrives. Finance writes each email by hand today. That takes two hours each week.'
+  const parts = long.split(/(?<=\.) /)
+  const list = parts.map(one => `- ${one}`).join('\n')
+  const cases: [string, Block[], string, boolean][] = [
+    ['paragraphs made a list', parts.map((one, i) => block(`a${i}`, one)), list, true],
+    ['a paragraph cut into a list', [block('b', long)], list, true],
+    ['a paragraph made a quote', [block('c', long)], `> ${long}`, true],
+    ['one Chinese character', [block('d', '请在发票到期前三天给每位客户发送一封电子邮件')], '请在发票到期前两天给每位客户发送一封电子邮件', true],
+    ['a short text made longer', [block('e', 'Send an email.')], 'Send an email to every client three days before the invoice is due, once.', true],
+    ['a new text', [block('f', long)], 'Call the customer.\n\nWrite down the answer.', false],
+  ]
+  for (const [name, body, text, stays] of cases) {
+    const [seeded] = await t.records.mutate<string>(t.person.accountId, 'server:factory', [{ mutationId: `factory:seed-${body[0]!.id}`, collection: 'requirements', id: t.requirementId, op: 'patch', data: { body, textBy: OTHER } }])
+    assert.equal(seeded?.status, 'applied', name)
+    await t.suggest(spec, { text })
+    const open = (await t.suggestions()).find(one => one.state === 'open')
+    assert.ok(open, name)
+    await t.decide('accept', [{ suggestion: open.id }])
+    assert.deepEqual((await t.readRequirement()).textBy ?? null, stays ? edited(OTHER) : null, name)
+  }
 })
 
 test('undo is refused only while the same connection has a newer suggestion open', async () => {
@@ -149,6 +184,7 @@ test('undo is refused only while the same connection has a newer suggestion open
   await t.suggest('done', FIRST, { changes: [entitled('Remind clients', 'Remind every client')] })
   await t.suggest('of-second', SECOND, { changes: [CRITERION] })
   await t.suggest('other-person', { ...FIRST, by: 'another-person' }, { changes: [CRITERION] })
+  await t.suggest('other-agent', { ...FIRST, agent: CODEX.agent }, { changes: [CRITERION] })
   await t.accept('done', [{ suggestion: 'done' }])
   await t.suggest('newer', FIRST, { changes: [CRITERION] })
   const refused = await t.undo('done')
