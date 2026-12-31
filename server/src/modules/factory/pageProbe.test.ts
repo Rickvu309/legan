@@ -5,7 +5,7 @@ import type { RunSpec } from '../machines/index.ts'
 import type { RunId } from '../../platform/index.ts'
 
 const tidy = (value: unknown) => JSON.stringify(value)?.replaceAll(/\b([a-z]{3,4})_[A-Za-z0-9_-]{8,}/g, '$1#').replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T')
-const say = (...parts: unknown[]) => console.log(`PROBE ${parts.map(part => typeof part === 'string' ? part : tidy(part)).join(' | ')}`)
+const say = (...parts: unknown[]) => process.stdout.write(`PROBE ${parts.map(part => typeof part === 'string' ? part : tidy(part)).join(' | ')}\n`)
 type Bench = Awaited<ReturnType<typeof setupPresses>>
 
 const STATES = ['queued', 'claimed', 'running', 'waiting_input', 'answered', 'lost', 'failed', 'done', 'line', 'canceled'] as const
@@ -118,7 +118,15 @@ test('many at once', async () => {
   for (const id of ids) await ask('cancel', `/factory/work-orders/${id}/cancel`)
   await s.platform.outbox.drain()
   await s.platform.outbox.drain()
-  const { rows } = await s.platform.db.query<{ state: string; n: string }>(`select state, count(*) as n from runs_runs where work->>'action' = 'build' and work->>'order' = any($1) and state in ('queued','running','waiting_input') group by state`, [ids])
+  const rows: string[] = []
+  for (const id of ids) {
+    const { data } = await s.orderOf(id)
+    for (let n = 1; n <= data.attempts; n++) {
+      const attempt = await s.attemptOf(id, n)
+      const run = attempt && await s.runs.get(s.person.accountId, attempt.run as RunId)
+      if (run && ['queued', 'running', 'waiting_input'].includes(run.state)) rows.push(`${data.stage} ${run.state} asked to stop ${run.stopRequested}`)
+    }
+  }
   const faults = s.platform.logs.filter(line => /deadlock|40P01|too long|timeout/i.test(JSON.stringify(line)))
   say('stress', bad, 'left live after a cancel of all', rows, 'lock faults', faults.length, tidy(faults.slice(0, 2)) ?? '')
 })

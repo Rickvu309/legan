@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HttpError, ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, ToolRefused, type Tx } from '../../platform/index.ts'
 import type { Touched } from './actor.ts'
 import { setupConnection } from './testing/connection.ts'
 
 const outcome = (work: Promise<unknown>) => work.then(answer => ['ok', answer], (error: { status?: number; code?: string; message: string }) => ['refused', error.constructor.name, error.status, error.code, error.message])
-const say = (...parts: unknown[]) => console.log(`PROBE ${parts.map(part => typeof part === 'string' ? part : JSON.stringify(part)).join(' | ')}`)
+const say = (...parts: unknown[]) => process.stdout.write(`PROBE ${parts.map(part => typeof part === 'string' ? part : JSON.stringify(part)).join(' | ')}\n`)
 
 test('A one barred order with a refusal meant for an agent', async t => {
   const s = await setupConnection(t)
@@ -47,8 +47,11 @@ const review = (s: Awaited<ReturnType<typeof setupConnection>>, id: string, n: n
 test('D the handler runs late and twice, after a new build of the same order', async t => {
   const s = await setupConnection(t)
   const { db } = s.platform
-  const again = () => db.query(`update platform_outbox set delivered_at = null, next_attempt_at = $1 where topic = 'factory.unwanted'`, [s.platform.clock.now()])
+  let nth = 0
+  const again = () => db.tx(async tx => { for (const workOrder of made) await s.platform.outbox.add(tx, 'factory.unwanted', `again:${nth++}`, { accountId: s.person.accountId, workOrder }) })
+  const made: string[] = []
   const id = await s.add()
+  made.push(id)
   await s.builds.start(s.agent, id, { requestId: 'one', pick: s.pick })
   await s.done((await s.desk.claim())[0]!)
   assert.equal((await review(s, id, 1, 'changes_requested')).status, 200)
@@ -56,6 +59,7 @@ test('D the handler runs late and twice, after a new build of the same order', a
   await again(); await s.platform.outbox.drain(); await again(); await s.platform.outbox.drain()
   say('D after changes requested, new build', (await s.runOf(id, 2))?.state)
   const other = await s.add()
+  made.push(other)
   await s.builds.start(s.agent, other, { requestId: 'o1', pick: s.pick })
   await s.handle.plan.moveWorkOrder(s.agent, other, 'cancel', { requestId: 'c' })
   await s.handle.plan.moveWorkOrder(s.agent, other, 'reopen', { requestId: 'r' })
@@ -77,7 +81,7 @@ test('E cancel of a waiting, answered and lost build by an agent, with the compu
     if (state === 'lost') { await s.desk.report(spec!, [{ seq: 1, type: 'started' }]); await s.lose() }
     if (state === 'answered') await s.call(s.person, 'POST', `/runs/${spec!.id}/answer`, { requestId: 'answer', text: 'One.' })
     await s.handle.plan.moveWorkOrder(s.agent, id, 'cancel', { requestId: 'c' })
-    const now = async () => (await s.platform.db.query<{ state: string }>(`select state, stop_requested_at is not null as asked from runs_runs where work->>'order' = $1 order by n`, [id])).rows
+    const now = async () => { const run = await s.runOf(id); return [run?.state, run?.stopRequested] }
     const atOnce = await now()
     await s.platform.outbox.drain()
     const claimed = (await s.desk.claim(state === 'lost' || state === 'claimed' ? [spec!.id] : [])).length
@@ -98,7 +102,7 @@ test('F two ends at once, both orders, against a claim', async t => {
     const results = await Promise.allSettled([one(id, `${a}-${b}-1`), s.desk.claim(), two(id, `${a}-${b}-2`)])
     await s.platform.outbox.drain()
     for (let i = 0; i < 2; i++) { s.platform.clock.advance(61_000); await s.look() }
-    say('F', `${a} + ${b}`, results.map(one => one.status === 'fulfilled' ? 'ok' : (one.reason as Error & { code?: string }).code ?? String(one.reason)), await s.stage(id), (await s.runOf(id))?.state, 'waits', (await s.orderOf(waits)).data.line)
+    say('F', `${a} + ${b}`, results.map(result => result.status === 'fulfilled' ? 'ok' : (result.reason as Error & { code?: string }).code ?? String(result.reason)), await s.stage(id), (await s.runOf(id))?.state, 'waits', (await s.orderOf(waits)).data.line)
     await s.call(s.person, 'POST', '/factory/projects/portal/stop-all', { requestId: `end-${a}-${b}` })
     await s.platform.outbox.drain()
   }
