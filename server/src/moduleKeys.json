@@ -172,8 +172,12 @@
   },
   "runs/index.ts": {
     "`move:${runId}`": ["runId"],
+    "`runs:${id}:refused:${platform.clock.now().getTime()}`": [],
     "`runs:document:${key}`": ["key"],
     "`runs:wishes:${key}`": []
+  },
+  "runs/ownLine.ts": {
+    "`runs:line:${newId('line', clock.now().getTime())}`": []
   },
   "runs/prompt.ts": {
     "`${parts.slice(0, at).join(line)}\\n${leaveLine(plural)}${NEW_REQUEST}${request}`": []

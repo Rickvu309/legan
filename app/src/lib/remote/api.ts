@@ -1,4 +1,4 @@
-import type { AgentAccount, AiKind, Doc, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, Doc, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick, WaitingAnswer, WaitingText } from '../../../../shared/index.ts'
 
 type QuoteSource = { run?: string; document?: string }
 
@@ -344,7 +344,15 @@ export function createApi({
     },
     runs: {
       resolve: (ask: RunsAsk) => request<SourceAnswer>('POST', '/runs/resolve', { json: ask }),
-      start: async (input: RunMessage) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
+      start: async (input: RunMessage) => {
+        const { run, waiting } = await request<{ run?: Fields; waiting?: WaitingAnswer }>('POST', '/runs', { json: needsRequestId(input) })
+        return run ?? { waiting }
+      },
+      waiting: {
+        read: (id: string) => request<WaitingText>('GET', `/runs/waiting/${segment(id)}`),
+        send: (id: string) => request<WaitingAnswer>('POST', `/runs/waiting/${segment(id)}/send`),
+        remove: (id: string) => request<WaitingText>('POST', `/runs/waiting/${segment(id)}/remove`),
+      },
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,
       events: (runId: string, after = 0, { wait, ...options }: ReadOptions & { wait?: boolean | undefined } = {}) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}${wait ? '&wait=1' : ''}`, options),
       allowWeb: async (chatId: string, allowed: boolean) => {

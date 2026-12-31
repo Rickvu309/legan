@@ -17,6 +17,7 @@ import { chats as chatStore, RUN_STOPPED_TOPIC, type RunStopped } from './chats.
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
+import { forgetPerson, lineIn } from './ownLine.ts'
 import { lineAfter, stopLine, tellWriters } from './waiting.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
@@ -292,7 +293,7 @@ export type RunRow = {
 
 export const RUNS_COLLECTION = 'agentRuns'
 export const SESSIONS_COLLECTION = 'agentSessions'
-export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'wishes', 'outside', 'brought', 'web'] as const
+export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'wishes', 'outside', 'brought', 'web', 'line'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 type Attached = NonNullable<Activity['attach']>
 export type RunExplain = (tx: Tx, accountId: AccountId, runId: RunId, id: string, say: (earlier: Attached) => Promise<{ text: string; attach: Attached }>) => Promise<void>
@@ -1434,6 +1435,7 @@ export type Store = {
   asks: Asks
   noticeSources: Parameters<WorkspaceHandle['onNoticeSources']>[0]
   departure: ReturnType<typeof departure>
+  holdStarter(tx: Tx, workspace: AccountId, person: AccountId): Promise<void>
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
   queueWork(tx: Tx, accountId: AccountId, input: WorkInput, options?: Pick<Judged, 'done'> & { also?: Also | undefined }): Promise<RunView>
   resolve: Resolve
@@ -2282,7 +2284,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row.work) await rules.grants?.end(tx, row.id)
     else for (const topic of SETTLED_TOPICS) await platform.outbox.add(tx, topic, row.id, settledOf(row))
     if (kin) await addLook(tx, row)
-    if (!row.work) await lineAfter(tx, platform, row)
+    if (!row.work) await lineAfter(tx, platform, lineIn(records, platform), row)
     logFor(row).info('runs.settled', { state: row.state, events: row.last_seq, files: row.result_files.length, ...(row.reason && { reason: row.reason }) })
   }
 
@@ -3515,7 +3517,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function endLine(tx: Tx, row: RunRow): Promise<void> {
     await records.mutate(row.account_id, ORIGIN, [], { tx })
-    await stopLine(tx, platform, row)
+    await stopLine(tx, platform, lineIn(records, platform), row)
   }
 
   async function stopAsking(tx: Tx, row: RunRow): Promise<void> {
@@ -5481,7 +5483,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   return {
+    holdStarter,
     departure: departure<RunRow>(machines.departure, lockPlaces, lockSessions, COLUMNS, endLeaving, async (tx, workspace, person) => {
+      await records.mutate(workspace, ORIGIN, [], { tx })
+      await forgetPerson(tx, platform, lineIn(records, platform), workspace, person)
       await tx.query('select pg_notify($1, $2)', [EVENTS_CHANNEL, departureKey(workspace, person)])
     }),
     queue,
