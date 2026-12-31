@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { TestContext } from 'node:test'
 import { z } from 'zod'
 import { ToolRefused, type AccountId, type Module, type Platform, type Tx, type Use } from '../../../platform/index.ts'
-import type { TestPlatform } from '../../../platform/testing/index.ts'
+import { secondIn, type TestPlatform } from '../../../platform/testing/index.ts'
 import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { factory, type FactoryHandle } from '../../factory/index.ts'
@@ -134,5 +135,19 @@ export async function bench(t: TestContext, more?: More) {
     }
     return { id, use, names, offered }
   }
-  return { c, records, runs: handles.runs, tools, between, about, put, drop, connect }
+  const secondOf = async (work: () => Promise<unknown>): Promise<string[]> => {
+    const { query, tx } = { query: db.query.bind(db), tx: db.tx.bind(db) }
+    const inside = new AsyncLocalStorage<true>()
+    const nested: string[] = []
+    db.tx = (run, ...rest) => {
+      if (inside.getStore()) nested.push('a transaction')
+      return tx(one => inside.run(true, () => run(one)), ...rest)
+    }
+    try {
+      return [...(await secondIn(c, work)), ...nested]
+    } finally {
+      Object.assign(db, { query, tx })
+    }
+  }
+  return { c, records, runs: handles.runs, tools, between, about, put, drop, connect, secondOf }
 }
