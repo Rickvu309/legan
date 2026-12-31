@@ -414,6 +414,7 @@ const STATIC = {
     cached('app:typecheck', inApp('typecheck', 'bun run --silent typecheck')),
     cached('app:test-contracts', inApp('test:contracts', 'bun run --silent test:contracts')),
     ...taggedSteps('lane:static'),
+    atRoot('comments', 'node ci/comments.mjs'), atRoot('checks', 'node ci/checks.mjs'),
   ],
   tests: ciSteps('tests'),
   'dev-tests': ciSteps('dev-tests'),
