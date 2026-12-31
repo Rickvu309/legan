@@ -215,13 +215,14 @@ for (const [how, end] of Object.entries({
   'the person stops it': (s, spec) => s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {}),
   'everything in the project is stopped': s => s.call(s.person, 'POST', '/factory/projects/portal/stop-all', { requestId: 'all' }),
   'the work order is canceled': s => s.call(s.person, 'POST', `/factory/work-orders/${s.id}/cancel`, { requestId: 'cancel' }),
-} satisfies Record<string, (s: Awaited<ReturnType<typeof bench>>, spec: RunSpec) => Promise<{ status: number }>>)) test(`a move that waits ends when ${how}, and the code that comes later starts nothing`, async () => {
+} satisfies Record<string, (s: Awaited<ReturnType<typeof bench>>, spec: RunSpec) => Promise<{ status: number }>>)) for (const isStopped of [true, false]) test(`a move ${isStopped ? 'that waits' : 'whose build still stops'} ends when ${how}, and the code that comes later starts nothing`, async () => {
   const s = await bench()
   const spec = await s.working()
   await s.move()
-  await s.stops(spec)
+  if (isStopped) await s.stops(spec)
   assert.equal((await end(s, spec)).status, 200)
   await s.platform.outbox.drain()
+  if (!isStopped) await s.stops(spec)
   await s.tell(spec, { commit: LEFT })
   await s.minute()
   assert.deepEqual(await s.states(), [['stopped', 'canceled']])
