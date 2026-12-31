@@ -214,7 +214,7 @@ export const TurnedAway: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Desktop')
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Approve: Studio' }))
-    await waitFor(async () => expect(await list(canvasElement, 'Your other computers')).toEqual(['LaptopOther Tailscale networkTry again', 'StudioLegan is too old', 'TravelRuns Windows']))
+    await waitFor(async () => expect(await list(canvasElement, 'Your other computers')).toEqual(['LaptopOther networkTry again', 'StudioLegan is too old', 'TravelRuns Windows']))
   },
 }
 export const Asleep: Story = { ...table([{ ...DESKTOP, ...AWAY }, LAPTOP, STUDIO], hubOn([caller('laptop'), caller('studio')], ONE_KEY)), name: 'The hub’s computer is asleep' }

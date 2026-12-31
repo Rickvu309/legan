@@ -31,9 +31,9 @@ test('beside an open pane a line that has no room is said briefly, and one that 
 })
 
 test('a line is as wide as its own letters, so the long form goes just where it would be cut off', () => {
-  const measured = { 'Changes when you move': 144.6, 'Connected': 62.6, '62% left at 1:20 PM': 111.2, 'Changes over when the hub is on': 191.6, 'Open Tailscale': 85, 'Offline': 38.6, '383.5K requests this week': 153.2 }
-  for (const [line, width] of Object.entries(measured)) assert.ok(widthOf(line) >= width && widthOf(line) <= width * 1.04, `${line}: ${widthOf(line)}, measured ${width}`)
-  assert.deepEqual([149, 158, 163].map(room => fitting('Changes when you move', room, true)), ['Not moved yet', 'Not moved yet', 'Changes when you move'])
+  const measured = { 'Changes when you move': 145.2, 'Connected': 62.6, 'Turns off its hub last': 118.3, 'Key expired': 68.7, '62% left at 1:20 PM': 111.2, 'Changes over when the hub is on': 191.6, 'Open Tailscale': 85, 'Offline': 38.6, '383.5K requests this week': 153.2 }
+  for (const [line, width] of Object.entries(measured)) assert.ok(Math.abs(widthOf(line) - width) <= 1, `${line}: ${widthOf(line)}, measured ${width}`)
+  assert.deepEqual([149, 159, 160].map(room => fitting('Changes when you move', room, true)), ['Not moved yet', 'Not moved yet', 'Changes when you move'])
   assert.equal(fitting('Its hub is still on', 113, true), 'Its hub is still on')
   assert.equal(widthOf('1:20\u202fPM'), widthOf('1:20 PM'))
 })

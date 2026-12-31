@@ -161,7 +161,7 @@ export const AccountsStep: Story = {
     await heading(canvasElement, 'Add your accounts on Studio')
     const c = within(canvasElement)
     await expect(c.getByText('Desktop is still your hub.')).toBeVisible()
-    await expect(await others(canvasElement)).toEqual(['LaptopChanges when you move', 'MiniChanges when you move', 'DesktopYour hub now'])
+    await expect(await others(canvasElement)).toEqual(['LaptopNot moved yet', 'MiniNot moved yet', 'DesktopYour hub now'])
     const had = await part(canvasElement, 'What Desktop had')
     await expect(had.getByText('0 of 2 on Studio')).toBeVisible()
     await expect(c.getByText('Work needs DeepSeek, and it isn’t on Studio. Laptop and Mini stay on Desktop until you add it.')).toBeVisible()
