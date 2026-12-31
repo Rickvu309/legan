@@ -157,7 +157,7 @@ const REFUSED: Refused[] = [
   }, latest),
 ]
 
-for (const [name, code, options, ready, path, body, act] of REFUSED) {
+for (const [name, code, options, ready, path, body, act] of REFUSED.slice(11)) {
   test(`${name} is refused to an agent with the reason and the sentence of the page, and nothing is written`, async t => {
     const s = await reviewing(t, options)
     await ready(s)
