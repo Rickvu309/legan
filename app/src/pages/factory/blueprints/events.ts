@@ -1,12 +1,12 @@
 import type { Blueprint, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
-import { approvalOf, stepOf, type StepEvent } from '../kit/steps.ts'
+import { approvalStepOf, stepOf, type StepEvent } from '../kit/steps.ts'
 import { listWords } from './state.ts'
 
 type Facts = { revisions: readonly SpecRevision[]; workOrders: readonly WorkOrder[] }
 
 export function eventsOf({ id, createdAt, createdBy }: Pick<Blueprint, 'id' | 'createdAt' | 'createdBy'>, { revisions, workOrders }: Facts): StepEvent[] {
   const approvals = revisions.filter(r => r.of === id).flatMap(r => {
-    const approval = approvalOf(r)
+    const approval = approvalStepOf(r)
     if (!approval) return []
     const pins = r.requirements.flatMap(pin => {
       const kept = revisions.find(one => one.of === pin.id && one.n === pin.revision)
