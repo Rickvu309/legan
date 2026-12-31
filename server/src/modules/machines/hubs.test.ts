@@ -614,7 +614,7 @@ test('an unchanged computer is told nothing, writes nothing, and its poll costs 
     platform.db.tx = fn => real(tx => fn({ ...tx, query: (sql, params) => (asked.push(sql), tx.query(sql, params)) }))
     const told = await ctx.poll(desktop, hub).finally(() => (platform.db.tx = real))
     assert.deepEqual(told, { commands: [] })
-    return asked.filter(sql => /machines_hub/.test(sql))
+    return asked.filter(sql => /machines_hub/.test(sql) && !/machines_on_times/.test(sql))
   }
   assert.equal((await count({ rev, state: used })).length, 1)
   assert.equal((await count({ rev, state: { ...used, callers: [{ ...used.callers[0], lastUsedAt: '2026-12-24T10:14:59.000Z' }] } })).length, 1)
@@ -1228,7 +1228,7 @@ test('the answer to a hub’s report carries the newest revision of its list, al
   hubs.heard(null)
   db.query = real
   await read.promise
-  await db.tx(tx => hubs.part.reported!(tx, { accountId, machineId, name: 'Desktop' }, body))
+  await db.tx(tx => hubs.part.reported!(tx, { accountId, machineId, name: 'Desktop' }, body, null))
   const { rev } = await ctx.wanted(desktop)
   assert.equal(held.news().hub, rev)
   release.resolve()

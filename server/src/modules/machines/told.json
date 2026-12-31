@@ -16,6 +16,7 @@
       "looked": "when the runner last checked them",
       "running": "which jobs are running",
       "stopping": "which of them it was told to stop",
+      "silence": "Why Legan didn't hear from it",
       "looking": "whether it is checking the computer again right now",
       "version": "The runner's version",
       "notTaken": "a newer version that did not start, did not keep running there or needs a newer Node.js",
@@ -31,6 +32,13 @@
       "sourcesHeld": "Only that there is one",
       "network": "Whether Tailscale works on the computer",
       "checking": "that it is still running"
+    }
+  },
+  "poll.ts silenceSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "why": "the computer was asleep, it was restarted or switched off, the runner wasn't running, or it couldn't reach Legan",
+      "agoMs": "how long ago the runner started or last heard from Legan"
     }
   },
   "network.ts networkSchema": {
