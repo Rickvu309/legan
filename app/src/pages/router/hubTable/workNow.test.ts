@@ -53,6 +53,13 @@ test('with two keys nobody knows which one a job uses, so none is named', () => 
   assert.deepEqual(flowsOf(work([run('key', HUB, { machine: 'laptop' })], [KEY, off])), [{ computer: 'laptop', account: 'DeepSeek' }])
 })
 
+test('a job of Codex goes through the hub like any other, and names the only key for Codex', () => {
+  const gpt = held('GPT', { kind: 'key', agent: 'codex', source: null })
+  const jobs = work([run('one', 'codex/hub/desktop', { machine: 'laptop', agent: 'codex' }), run('two', HUB, { machine: 'studio' }), run('off', 'codex/hub/desktop', { machine: null, requestedMachine: 'mini', agent: 'codex', state: 'queued', queuedCause: 'hub_off' })], [KEY, gpt])
+  assert.deepEqual(jobs.now.map(({ id, account }) => [id, account]), [['one', 'GPT'], ['two', 'DeepSeek']])
+  assert.deepEqual(jobs.waiting.map(({ id, forHub }) => [id, forHub]), [['off', true]])
+})
+
 test('two jobs on the same way are one line', () => {
   assert.deepEqual(flowsOf(work([run('a', HUB, { machine: 'laptop' }), run('b', HUB, { machine: 'laptop' }), run('c', 'Claude/mark')])), [{ computer: 'laptop', account: 'DeepSeek' }, { computer: null, account: 'Claude' }])
 })

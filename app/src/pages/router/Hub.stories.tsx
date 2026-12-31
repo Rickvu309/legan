@@ -123,6 +123,17 @@ export const NotOpen: Story = {
   },
 }
 
+export const JoinedWorkspace: Story = {
+  ...page('/router', { setup: () => update(s => ({ computers: [DESKTOP, LAPTOP], hubs: [FULL], hubUses: [], agentAccounts: [], agentRuns: [], workspace: { ...s.workspace, role: 'Member', isShared: true } })), beforeEach: calling({ open: async () => true }) }),
+  name: 'A workspace of someone else shows no hub',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('region', { name: 'My AI' })
+    await expect(c.queryByRole('region', { name: 'Hub' })).toBeNull()
+    await expect(c.queryByRole('link', { name: /hub/i })).toBeNull()
+  },
+}
+
 export const OnRouter: Story = {
   ...shows([FULL], { path: '/router' }),
   name: 'The hub on Router',
@@ -150,7 +161,7 @@ export const Full: Story = {
     await expect(hub.getByText('3 accounts. 2 computers use it.')).toBeVisible()
     await expect(hub.getByText('Qwen 3')).toBeVisible()
     await waitFor(() => expect(list(canvasElement, COMPUTERS)).toEqual(['LaptopConnected', 'StudioConnected', 'TravelRuns Windows']))
-    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE).slice(0, 3).map(text => /^(Studio key|Qwen 3|Old key).*?(tokens this week|Only for your own tools|Turned off)$/.exec(text)?.slice(1))).toEqual([['Studio key', 'tokens this week'], ['Qwen 3', 'Only for your own tools'], ['Old key', 'Turned off']]))
+    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE).slice(0, 3).map(text => /^(Studio key|Qwen 3|Old key).*?(tokens this week|Turned off)$/.exec(text)?.slice(1))).toEqual([['Studio key', 'tokens this week'], ['Qwen 3', 'tokens this week'], ['Old key', 'Turned off']]))
     await expect(within(canvasElement).queryByText(/Not reported|Disconnect|\$/)).toBeNull()
     for (const [id, name, used] of [['laptop', 'Laptop', 'Last used 2 hours ago.'], ['studio', 'Studio', 'Last used 21 hours ago.']] as const) {
       openPane(`computer:${id}`)
@@ -467,9 +478,9 @@ export const OnlyOpenAI: Story = {
   name: 'A hub with only an OpenAI key',
   play: async ({ canvasElement }) => {
     const hub = await pane(canvasElement, 'Desktop')
-    await expect(await hub.findByText('1 account. No computer uses it yet.')).toBeVisible()
+    await expect(await hub.findByText('1 account. 1 computer uses it.')).toBeVisible()
     await expect(hub.queryByText(/^No account for/)).toBeNull()
-    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE)[0]).toBe('OpenAI keyAPI keyNot used yet'))
+    await waitFor(() => expect(list(canvasElement, ACCOUNTS_THERE)[0]).toBe('OpenAI keyAPI keyReady'))
   },
 }
 

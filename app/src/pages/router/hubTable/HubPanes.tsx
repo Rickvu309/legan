@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { HeldAccount, Hub, HubAccount } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, ModelLogo, SettingsSection, SidePane } from '../../../design-system/index.ts'
-import { AGENTS } from '../../../lib/agent/computer.ts'
+import { AGENTS, anyAgent } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
-import { hubPlaces } from '../../../lib/hubs/hubs.ts'
+import { hubSources } from '../../../lib/hubs/hubs.ts'
 import { windowRows } from '../../../lib/planWindows/planWindows.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -259,8 +259,7 @@ function HubPane({ at }: { at: HubNow }) {
   const time = useTime()
   const os = useMyComputers().find(({ id }) => id === hub.machine)?.os
   const keeps = useKeepsFocus<HTMLDivElement>()
-  const { source } = hubPlaces([hub])[0]!
-  const kinds = useStore(s => kindsUsing(source, s.computer?.routes))
+  const kinds = useStore(s => kindsUsing(hubSources(hub.machine), s.computer?.routes))
   const serves = hub.accounts.some(servesLegan) || held.some(works)
   const local = hub.accounts.filter(({ kind, on }) => on && kind === 'local').map(({ label }) => label)
   const self = hub.callers.find(({ machine }) => machine === hub.machine)
@@ -272,7 +271,7 @@ function HubPane({ at }: { at: HubNow }) {
         <p>{time(view.line)}</p>
         {read.failed && <Callout tone="error" size="sm" title="Couldn’t load the signed-in accounts"><span role="alert">{read.failed}</span> <Button size="sm" onClick={read.again}>Try again</Button></Callout>}
       </div>
-      {held.length > 0 && !serves && read.known && view.state !== 'offline' && <Callout tone="pending" size="sm" title="No account for Claude Code">Legan can’t send work through this hub until you turn one on or add one.</Callout>}
+      {held.length > 0 && !serves && read.known && view.state !== 'offline' && <Callout tone="pending" size="sm" title={`No account for ${anyAgent('hub')}`}>Legan can’t send work through this hub until you turn one on or add one.</Callout>}
       <Section title="What goes through this computer">
         <p>{TRUST}</p>
         <p>{logText(name)}</p>

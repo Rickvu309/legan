@@ -5,8 +5,8 @@ import { navigate } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
 import { HUB_SETUP, hubPath } from '../moved.ts'
 import { HubChoose, LEAD } from './HubChoose.tsx'
-import { useHubRequests } from '../hubAsking.ts'
-import { HUB_ACTIONS, powerOf } from '../hubRequests.ts'
+import { useHubRequests, useKeepsAwake } from '../hubAsking.ts'
+import { HUB_ACTIONS, STAYS_AWAKE, powerOf } from '../hubRequests.ts'
 import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
 import type { TableDoes } from './HubTable.tsx'
 import { px } from './HubThings.tsx'
@@ -86,11 +86,12 @@ function useWay(computer: Computer): SignInWay | null {
 export function SigningIn({ computer, room }: { computer: Computer; room: Room }) {
   const { id, name, os } = computer
   const way = useWay(computer)
+  const awake = useKeepsAwake(computer, false)
   if (!way) return <div aria-busy="true" />
   const { title, text } = signInLead(name, way)
   return (
     <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
-      <Intro title={title} wide><p>{text}</p></Intro>
+      <Intro title={title} wide><p>{text}</p>{awake && <p>{STAYS_AWAKE}</p>}</Intro>
       <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} onBack={() => navigate(HUB_SETUP)} />
     </div>
   )

@@ -95,7 +95,7 @@ export const choiceOf = (account: SignIn, hub: string, chosen: ReadonlySet<AiKin
 })
 
 export const kindsHere = (hub: string, account: HeldAccount, routes: SourceRoutes | undefined): string =>
-  account.source === null ? '' : kindsUsing(account.source, Object.fromEntries(Object.entries(routes ?? {}).filter(([, set]) => goesTo(hub, account, set))))
+  account.source === null ? '' : kindsUsing([account.source], Object.fromEntries(Object.entries(routes ?? {}).filter(([, set]) => goesTo(hub, account, set))))
 
 export const isSet = (hub: string, account: HeldAccount, routes: SourceRoutes | undefined): boolean => WORK_ROWS.some(({ kind }) => goesTo(hub, account, routes?.[kind]))
 
