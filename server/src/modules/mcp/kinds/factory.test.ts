@@ -260,7 +260,7 @@ test('a record with a part that can’t be read says which one, and the others a
   assert.equal(await told('REQ-1'), 'The acceptance criteria of REQ-1 can’t be read. Open it and save it again.')
   await save('patch', 'workOrders', order.id, { blockedBy: 'x' })
   assert.equal(await told('WO-1'), 'The blockers of WO-1 can’t be read. Open it and save it again.')
-  assert.equal(factOf(await full.use('find', {}))['total'], 3)
+  assert.deepEqual(idsOf(await full.use('find', {})).filter(id => /^(?:REQ|BP|WO)-/.test(String(id))).toSorted(), ['BP-1', 'REQ-1', 'WO-1'])
 })
 
 test('a cursor past the end of a text asks to read again from the start', async t => {
