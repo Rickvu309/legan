@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ToolRefused, type Tx } from '../../platform/index.ts'
 import { eraseAccount, rehearseAccount, testPlatform, untilWaiting, waitFor } from '../../platform/testing/index.ts'
+import { factory, type FactoryHandle } from '../factory/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { ADDRESS, connections, EVERYWHERE, type Connections } from '../grants/testing/connections.ts'
 import { membersFor } from '../identity/testing/members.ts'
@@ -845,4 +846,10 @@ test('a row goes after 90 days, and a repeat after that is a new call', async t 
   assert.deepEqual((await s.rows()).map(row => row['request_id']), ['r-2'])
   assert.equal((await ask()).isError, undefined)
   assert.equal(await s.made('issue'), 3)
+})
+
+test('the module itself says who a connection is to the orders in line', async t => {
+  const { first } = await setup(t)
+  const { builds } = first.handles[EVERY_MODULE.indexOf(factory)] as FactoryHandle
+  assert.throws(() => builds.connections(async (_who, _order, work) => work(null)), /registered already/)
 })
