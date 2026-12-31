@@ -167,6 +167,19 @@ test('a second attempt updates the same pull request and the push is a fast-forw
   assert.equal(hub.read().created.length, 1)
 })
 
+test('a follow-up names the commit it pushed while GitHub still lists the one before', only, async t => {
+  const hub = fakeGitHub(t)
+  const first = await send(hub)
+  const branch = 'legan/wo-1-attempt-3'
+  const head = keep(hub, fileCommit(hub, { 'agent.txt': 'new\n' }, 'Second', [hub.base]), branch)
+  hub.git('push', '-q', 'origin', `${first.pullRequest.head}:refs/pull/1/head`)
+  hub.set(() => ({ stale: true }))
+  const event = await send(hub, { attempt: 3, branch, head, onto: { number: 1, head: first.pullRequest.head } })
+  assert.equal(event.type, 'done', JSON.stringify(event))
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), event.pullRequest.pushed)
+  assert.equal(event.pullRequest.head, event.pullRequest.pushed)
+})
+
 test('a teammate commit stays on the pull request, including a merge of the default branch', only, async t => {
   for (const merge of [false, true]) {
     const hub = fakeGitHub(t)

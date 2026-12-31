@@ -415,7 +415,10 @@ async function deliverWork(work, { repo, commands, signal, onStep, timeoutMs, lo
     if (!there) throw grew
     if (ours === there) throw new Failed('no_changes', 'The accepted attempt changes nothing compared with this pull request, so there is nothing to push.')
     const follow = await github.replay(work.head, seen, grew)
-    const finish = async () => done(await withFacts({ ...await github.pullRequest(number), pushed: follow }))
+    const finish = async () => {
+      const now = await github.pullRequest(number)
+      return done(await withFacts({ ...now, head: now.head === seen ? follow : now.head, pushed: follow }))
+    }
     if (await github.ancestor(follow, live)) return finish()
     if (live !== seen) throw grew
     onStep(`Pushing ${pull.branch}`)
