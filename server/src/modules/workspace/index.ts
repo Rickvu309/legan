@@ -23,7 +23,7 @@ import { allowedWeb, withOwnWeb, PLACE_FIELDS } from './recordAccess.ts'
 import { activitySources, fieldsSql, gateIn, openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
 import { openTo } from './openTo.ts'
 import { projectSource, readSourceKinds, rowsNamed, rowsThen, sourceId, type SourceKind } from './sources.ts'
-import { noteTried, readHasWritten, readIsFree, watchWrites } from './watched.ts'
+import { noteTried, readHasWritten, readHasWrittenElsewhere, readIsFree, watchWrites } from './watched.ts'
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { agentWrites, type AgentWrites } from './agent/index.ts'
@@ -131,6 +131,7 @@ export type WorkspaceHandle = {
   wakeReaders(tx: Tx, accountId: AccountId): Promise<void>
   watchWrites: typeof watchWrites
   hasWritten(tx: Tx, accountId: AccountId): Promise<boolean>
+  hasWrittenElsewhere(tx: Tx, accountId: AccountId): Promise<boolean>
   isFree(tx: Tx, accountId: AccountId, collection: string, id: string): Promise<boolean>
   nextIssueId(tx: Tx, accountId: AccountId, team: string | null, besides?: readonly string[]): Promise<string>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
@@ -330,6 +331,7 @@ export const workspace: Module<WorkspaceHandle> = {
       },
       watchWrites,
       hasWritten: readHasWritten,
+      hasWrittenElsewhere: readHasWrittenElsewhere,
       isFree: readIsFree,
       nextIssueId,
       subscribe: subscriptions.subscribe,

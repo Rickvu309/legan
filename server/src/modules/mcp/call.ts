@@ -96,6 +96,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       done,
     }
     const outcome = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked }, noteDone => db.during(async tx => {
+      if (await parts.records.hasWrittenElsewhere(tx, grant.workspace)) throw new Error(`The tool ${tool.name} wrote something outside the workspace of its connection.`)
       const writing = await opened.get(tx)
       const word = told.get(tx)
       const hasWritten = writing ? await writing.judgeRest(word?.records.flatMap(({ kind, id }) => (kind === 'run' ? [id] : []))) : await parts.records.hasWritten(tx, grant.workspace)

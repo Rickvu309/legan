@@ -27,7 +27,7 @@ const plain = createActionLog({} as Parameters<typeof createActionLog>[0])
 const partsOf = (now: Grant | null, notes: LogFields[] = []) => {
   const told = async (_tx: Tx, id: string) => (id === grant.id ? now : null)
   const log = createLog({ write: line => void notes.push(JSON.parse(line) as LogFields) })
-  return { platform: { config: { edgeSecret: null }, db, log } as unknown as Platform, grants: { look: told, hold: told }, records: { hasWritten: async () => false, watchWrites: async () => ({ written: async () => [], tried: () => [] }) } as unknown as Parts['records'], runs: {} as Parts['runs'], identity: { opensOwn: async () => true }, factory: { lock: async () => {} } }
+  return { platform: { config: { edgeSecret: null }, db, log } as unknown as Platform, grants: { look: told, hold: told }, records: { hasWritten: async () => false, hasWrittenElsewhere: async () => false, watchWrites: async () => ({ written: async () => [], tried: () => [] }) } as unknown as Parts['records'], runs: {} as Parts['runs'], identity: { opensOwn: async () => true }, factory: { lock: async () => {} } }
 }
 
 function setup(now: Grant | null, given: Grant = grant) {

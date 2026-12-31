@@ -1,5 +1,6 @@
 import type { AccountId, Queryable, Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Outcome, WorkspaceRecord } from './index.ts'
+import { accountsLocked } from './mutate.ts'
 import { readLatestSeq } from './read.ts'
 
 type Watched = WorkspaceRecord & { before: WorkspaceRecord['data']; isNew: boolean; byPerson: boolean }
@@ -28,6 +29,11 @@ async function readWritten(tx: Queryable, accountId: AccountId, since: number): 
 export async function readHasWritten(tx: Queryable, accountId: AccountId): Promise<boolean> {
   const { rows } = await tx.query<{ own: boolean }>(`select ${IS_OWN} as own from workspace_changes where account_id = $1 order by seq desc limit 1`, [accountId])
   return rows[0]?.own === true
+}
+
+export async function readHasWrittenElsewhere(tx: Tx, accountId: AccountId): Promise<boolean> {
+  for (const other of accountsLocked(tx)) if (other !== accountId && await readHasWritten(tx, other)) return true
+  return false
 }
 
 export function noteTried(tx: Tx, byPerson: boolean, mutations: readonly Pick<Mutation, 'collection' | 'id' | 'data'>[], results: readonly MutationResult[]): void {
