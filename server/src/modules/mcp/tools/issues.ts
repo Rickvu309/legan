@@ -56,7 +56,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     return { teams: scope.grant.projects === 'all' ? teams : teams.filter(({ id }) => projects.some(project => teamOf.get(project.id) === id)), projects, teamOf }
   }
 
-  const named = z.string().trim().min(1).max(LONGEST_NAME)
+  const named = z.string().trim().max(LONGEST_NAME).refine(canBeSeen, 'Give an id or a name.')
   const issueInput = {
     title: z.string().trim().max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.').refine(canBeSeen, 'Give the issue a title.'),
     description: z.string().optional().describe('Markdown. It is kept as you write it.'),

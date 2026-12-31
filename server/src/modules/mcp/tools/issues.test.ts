@@ -164,6 +164,29 @@ test('a name of more than 200 characters is refused before anything is read, and
   await refusedAs('comment', { issue: long, text: 'Here' }, 'issue')
 })
 
+test('a name of signs that are not seen is refused in the words of an empty one', async t => {
+  const { owner, connect, issues, comments } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  const before = await issues()
+  for (const blank of ['', ' ', '\u200b\u200b', '\u2060 \u3164']) {
+    for (const field of ['team', 'project', 'parent', 'assignee']) assert.equal(said(await use('save_issue', { title: 'Plan', [field]: blank })), `${field}: Give an id or a name.`)
+    assert.equal(said(await use('save_issue', { title: 'Plan', labels: ['email', blank] })), 'labels.1: Give an id or a name.')
+    assert.equal(said(await use('comment', { issue: blank, text: 'Here' })), 'issue: Give an id or a name.')
+  }
+  assert.deepEqual([await issues(), await comments()], [before, []])
+})
+
+test('an issue takes 50 labels, and one with 51 is refused', async t => {
+  const { owner, place, put, connect, stored, issues } = await studio(t)
+  const labels = Array.from({ length: 51 }, (_, at) => `l-${at}`)
+  await put(place, labels.map(id => ['labels', id, { name: `Tag ${id}`, color: '#000000' }] as const))
+  const { use } = await connect(owner, { level: 'act' })
+  const before = await issues()
+  assert.match(said(await use('save_issue', { title: 'Plan', labels })), /^labels: .*50/)
+  assert.deepEqual(await issues(), before)
+  assert.deepEqual((await stored(idOf(await use('save_issue', { title: 'Plan', labels: labels.slice(0, 50) }))))?.['labels'], labels.slice(0, 50))
+})
+
 test('issues made at the same moment get numbers of their own', async t => {
   const { owner, connect, member, stored } = await studio(t)
   const [one, other] = [await connect(owner, { level: 'act' }), await connect(await member(), { level: 'suggest' })]
@@ -245,6 +268,15 @@ test('under a parent whose team is closed, a connection to some projects makes t
   assert.deepEqual(await placeOf(await two.use('save_issue', { title: 'Below', parent: 'OLD-2', team: 'shop', project: 'fair' })), ['shop', 'fair', 'OLD-2'])
   const all = await connect(owner, { level: 'act' })
   assert.deepEqual(await placeOf(await all.use('save_issue', { title: 'Below', parent: 'OLD-2' })), ['crew', null, 'OLD-2'])
+})
+
+test('under a parent in an open team that the connection does not reach, the issue lands in the team of its project', async t => {
+  const { owner, place, put, connect, stored } = await studio(t)
+  await put(place, [['issues', 'OPS-2', issue('Stand', { team: 'crew', project: 'fair' })]])
+  const { use } = await connect(owner, { level: 'act', projects: ['fair'] })
+  const sent = await use('save_issue', { title: 'Below', parent: 'OPS-2' })
+  const row = await stored(idOf(sent))
+  assert.deepEqual([factOf(sent)['team'], row?.['team'], row?.['project'], row?.['parent']], ['shop', 'shop', 'fair', 'OPS-2'])
 })
 
 test('a person who loses the team between two calls can no longer write there, and one who left writes nothing', async t => {
