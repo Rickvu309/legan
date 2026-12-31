@@ -136,7 +136,7 @@ const CHOICES: readonly { name: string; data: Record<string, unknown> | null; an
   { name: 'nothing saved', data: null, any: true },
   { name: 'saved without it', data: {}, any: true },
   { name: 'only named chats', data: { otherChats: 'named' }, any: false },
-  { name: 'a value of a later Legan', data: { otherChats: 'ask' }, any: false },
+  { name: 'a value of a later Legan', data: { otherChats: 'later' }, any: false },
   { name: 'an empty value', data: { otherChats: null }, any: false },
 ]
 

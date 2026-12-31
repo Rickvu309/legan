@@ -161,7 +161,7 @@ export type RunsHandle = {
   asks: Asks
   line: Line
   askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
-  reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string): Promise<void>
+  reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string, asks?: boolean): Promise<void>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider, set: ToolSet, without?: ToolsMissing): void
   chatToolsPath: string

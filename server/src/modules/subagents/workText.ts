@@ -13,6 +13,7 @@ const HELD: Record<HeldBy['state'], string> = {
 const REFUSED: Readonly<Record<string, string>> = {
   subagents_off: 'sub-agents were turned off',
   only_named: 'the person lets you use only the chats that they name with @ in this chat',
+  not_agreed: 'the person has to agree first now, and has not agreed to this',
   chat_closed: 'this chat may no longer use that chat',
   chat_deleted: 'that chat was deleted',
   costs: 'its AI may cost money for each use, and the person didn’t name that chat with @ in this request',
