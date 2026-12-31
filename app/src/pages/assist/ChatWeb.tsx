@@ -3,7 +3,7 @@ import { api } from '../../lib/remote/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { WebAccess } from '../web-access/WebAccess.tsx'
 
-type Chat = Pick<AgentSession, 'id' | 'issue'> & Partial<Pick<AgentSession, 'document' | 'documents' | 'project' | 'sources' | 'creator' | 'outside' | 'web'>>
+type Chat = Pick<AgentSession, 'id' | 'issue'> & Partial<Pick<AgentSession, 'document' | 'documents' | 'project' | 'sources' | 'creator' | 'outside' | 'brought' | 'web'>>
 
 export function ChatWeb({ chat }: { chat: Chat }) {
   const me = useStore(s => s.session.me)
@@ -19,7 +19,7 @@ export function ChatWeb({ chat }: { chat: Chat }) {
   const carried = [around, ...documents.filter(doc => ids.has(doc.id)), ...issues.filter(issue => ids.has(issue.id)).map(issue => ({ ...issue, outside: issue.outside ?? !!issue.source }))]
   if (!chat.outside && !carried.some(one => one?.outside)) return null
   const place = projects.find(project => project.id === about?.project)
-  const isOnlyAbout = about && !about.issue && (!chat.project || chat.project === about.project) && (about.outside || place?.outside) && runs.every(run => run.document === about.id)
+  const isOnlyAbout = !chat.brought && about && !about.issue && (!chat.project || chat.project === about.project) && (about.outside || place?.outside) && runs.every(run => run.document === about.id)
   return (
     <WebAccess web={chat.web} carried={carried} orElse={isOnlyAbout ? { web: about.web, carried: [about, place] } : null}
       says="Legan treats text or files here as from someone else, so it works without the web" title="Allow the web in this chat?"

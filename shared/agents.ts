@@ -179,6 +179,7 @@ export type AgentSession = {
   model?: string
   parent?: string | null
   outside?: true
+  brought?: true
   web?: WebAnswer | null
   seenAt?: string
   doneAt?: string | null
