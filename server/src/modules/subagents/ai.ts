@@ -4,15 +4,17 @@ import type { AccountId, Platform, Queryable, RunId } from '../../platform/index
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, StartInput } from '../runs/index.ts'
 import { time } from './computersText.ts'
+import { FOR_SUBAGENTS, type ForWork } from './forWork.ts'
 import { NotStarted, type OtherAi } from './refused.ts'
 import type { Setting } from './setting.ts'
 
+export type Usual = Setting & { machine?: string }
 export type AskedAi = { agent?: AgentId; source?: string; model?: string; machine?: string }
 export type ChosenAi = { source: string; account?: string; mark: Mark; model: string | null; agent: AgentId; machine?: string; note?: string }
 type Mark = NonNullable<StartInput['mark']>
 type Main = Pick<NonNullable<Awaited<ReturnType<RunsHandle['chats']['asker']>>>, 'source' | 'account' | 'mark'>
-type For = { carries: readonly RunId[]; main: Main; usual: Setting; session: string | null; message: string; person?: AccountId }
-type Deps = { platform: Pick<Platform, 'clock' | 'db'>; machines: Pick<MachinesHandle, 'list' | 'signIns' | 'sources' | 'costsMoney' | 'hubs' | 'addresses' | 'fullUntil'>; runs: Pick<RunsHandle, 'resolve' | 'chats'> }
+type For = { carries: readonly RunId[]; main: Main; usual: Usual; session: string | null; message: string; person?: AccountId }
+type Deps = { platform: Pick<Platform, 'clock' | 'db'>; machines: Pick<MachinesHandle, 'list' | 'signIns' | 'sources' | 'costsMoney' | 'hubs' | 'addresses' | 'fullUntil'>; runs: Pick<RunsHandle, 'resolve' | 'chats'>; work?: ForWork }
 type Place = SourcePlace & { costs: boolean }
 type About = Pick<For, 'main' | 'usual' | 'message'>
 type Known = { places: readonly Place[]; named: readonly Place[]; computers: readonly SourceComputer[] }
@@ -71,24 +73,26 @@ function isTheChoice(places: readonly Place[], own: AskedAi, usual: Setting, { s
   return own.agent === agent && !(usual.source && taken.some(place => place.custom))
 }
 
-function leftOut(places: readonly Place[], own: AskedAi, about: About): string {
+function leftOut(places: readonly Place[], own: AskedAi, about: About, many: string): string {
   const wanted = places.filter(place => (own.source ? at(place, own.source) : place.agent === own.agent && !place.custom))
   const isClosed = wanted.length > 0 && wanted.every(place => place.costs && !isAllowed(about, place))
-  return `The person’s default for sub-agents was used, not the AI you chose. To use ${isClosed ? 'the one you chose, the person has to make it the default for sub-agents in Router' : 'another one, the person has to name it in the request'}.`
+  return `The person’s default for ${many} was used, not the AI you chose. To use ${isClosed ? `the one you chose, the person has to make it the default for ${many} in Router` : 'another one, the person has to name it in the request'}.`
 }
 
 const AWAY = { offline: 'is offline', paused: 'is paused in Legan' } as const
 
-function checkComputer(computers: readonly SourceComputer[], machine: string | undefined): void {
+function checkComputer(computers: readonly SourceComputer[], machine: string | undefined, one: string): void {
   if (!machine) return
   const computer = computers.find(({ id }) => id === machine)
   if (!computer) throw new NotStarted({ ok: false, reason: 'unknown_computer', text: 'The person has no computer with that id. Name one of their own computers, or leave the computer out.' })
-  if (computer.state !== 'ready') throw new NotStarted({ ok: false, reason: 'not_ready', text: `“${computer.name}” ${AWAY[computer.state]}, so no sub-agent can start there now. Name another computer, or leave the computer out.` })
+  if (computer.state !== 'ready') throw new NotStarted({ ok: false, reason: 'not_ready', text: `“${computer.name}” ${AWAY[computer.state]}, so no ${one} can start there now. Name another computer, or leave the computer out.` })
 }
 
-const turnedOff = (name: string) => new NotStarted({ ok: false, reason: 'turned_off', text: `${name} is turned off in Legan, so no sub-agent can use it. The person can turn it on in Router. Until then, choose another AI.` })
+const turnedOff = (name: string, one: string) => new NotStarted({ ok: false, reason: 'turned_off', text: `${name} is turned off in Legan, so no ${one} can use it. The person can turn it on in Router. Until then, choose another AI.` })
 
-export function createAi({ platform, machines, runs }: Deps) {
+export function createAi({ platform, machines, runs, work = FOR_SUBAGENTS }: Deps) {
+  const { ask: kind, one, many } = work
+
   async function known(q: Queryable, accountId: AccountId): Promise<Known> {
     const computers = await machines.list(accountId, q)
     const signIns = await machines.signIns(q, accountId)
@@ -100,17 +104,17 @@ export function createAi({ platform, machines, runs }: Deps) {
 
   async function check(q: Queryable, accountId: AccountId, { source, account, model, machine }: Pick<ChosenAi, 'source' | 'account' | 'model' | 'machine'>, about: About, facts?: Known): Promise<void> {
     const { places, named, computers } = facts ?? await known(q, accountId)
-    checkComputer(computers, machine)
+    checkComputer(computers, machine, one)
     const found = (account ? named.filter(place => place.account === account) : places).filter(place => at(place, source) && (!machine || place.machine === machine))
     const [first] = found
     if (!first) throw new NotStarted({ ok: false, reason: 'not_ready', text: 'That AI account isn’t on any of the person’s computers now. Choose another AI.' })
     const name = first.custom || first.guest ? `“${first.label}”` : `The ${nameOf(first.agent)} account of the person`
-    if (found.every(isOff)) throw turnedOff(name)
-    if (staysOff(places, first, about, model)) throw new NotStarted({ ok: false, reason: 'only_named', text: `${name} is turned off for sub-agents, so one uses it only when the person’s own message names it. The person can turn it on in Settings, or choose another default for sub-agents in Router. Until then, choose another AI.` })
+    if (found.every(isOff)) throw turnedOff(name, one)
+    if (staysOff(places, first, about, model)) throw new NotStarted({ ok: false, reason: 'only_named', text: `${name} is turned off for ${many}, so one uses it only when the person’s own message names it. The person can turn it on in Settings, or choose another default for ${many} in Router. Until then, choose another AI.` })
     const allowed = found.some(place => isAllowed(about, place))
     if (found.some(place => place.costs) && !allowed) {
       const why = first.guest ? 'belongs to another person' : 'may cost money for each use'
-      throw new NotStarted({ ok: false, reason: 'costs', text: `${name} ${why}, so a sub-agent uses it only when it is the default for sub-agents or this chat runs on it. The person can make it the default for sub-agents in Router. Until then, choose another AI.` })
+      throw new NotStarted({ ok: false, reason: 'costs', text: `${name} ${why}, so a ${one} uses it only when it is the default for ${many}${kind.kind === 'chat' ? ' or this chat runs on it' : ''}. The person can make it the default for ${many} in Router. Until then, choose another AI.` })
     }
     const now = platform.clock.now()
     const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, now))?.resetsAt
@@ -139,7 +143,7 @@ export function createAi({ platform, machines, runs }: Deps) {
   async function insteadOf(accountId: AccountId, { agent, source, model }: { agent: AgentId; source: string | null; model: string | null }, asked: AskedAi, about: For, facts: Known): Promise<ChosenAi | null> {
     const accounts = facts.places.filter(place => (source ? at(place, source) : place.agent === agent && isIn(about.usual.not, place)))
     const [account] = accounts
-    if (!account || !accounts.every(one => staysOff(facts.places, one, about, model))) return null
+    if (!account || !accounts.every(place => staysOff(facts.places, place, about, model))) return null
     const ready = othersOn(facts.places, account, about).filter(place => place.state === 'ready' && place.on && (!asked.machine || place.machine === asked.machine))
     for (const other of new Set(ready.map(place => place.source))) {
       try {
@@ -153,17 +157,17 @@ export function createAi({ platform, machines, runs }: Deps) {
 
   async function look(accountId: AccountId, asked: AskedAi | null, about: For, facts: Known): Promise<ChosenAi> {
     const machine = asked?.machine
-    checkComputer(facts.computers, machine)
+    checkComputer(facts.computers, machine, one)
     const places = machine ? facts.places.filter(place => place.machine === machine) : facts.places
     const account = asked?.source && asked.source === about.main.source && asked.source !== about.usual.source ? about.main.account : null
     const pick = asked && pickOf({ ...asked, ...(account && { account }), ...(asked.source && isPickedBy(about, asked.source, account) && { pickedAccount: true }) })
-    const ask = { kind: 'chat' as const, sessionId: about.session, carries: about.carries, pick }
+    const ask = { ...kind, sessionId: about.session, carries: about.carries, pick }
     const { chosen, waiting, refused: no } = await runs.resolve(accountId, ask, { person: about.person ?? accountId })
     const instead = asked && pick?.agent && chosen ? await insteadOf(accountId, { agent: pick.agent, source: chosen.source, model: chosen.model }, asked, about, facts) : null
     if (instead) return instead
     const meant = pick ? places.filter(place => (pick.source ? at(place, pick.source) : place.agent === pick.agent)) : places.filter(place => chosen?.source ? at(place, chosen.source) : place.agent === chosen?.agent)
     const name = pick?.agent ? nameOf(pick.agent) : meant[0] ? `“${meant[0].label}”` : 'That AI'
-    if (meant.length && meant.every(isOff)) throw turnedOff(name)
+    if (meant.length && meant.every(isOff)) throw turnedOff(name, one)
     if (no) throw new NotStarted({ ok: false, reason: no.reason, text: no.text })
     if (waiting?.cause === 'hub_limit') throw new NotStarted({ ok: false, reason: 'plan_limit', text: `The limit of ${name} is reached for now. Choose another AI.` })
     if (!chosen?.agent || !chosen.source || waiting) throw new NotStarted({ ok: false, reason: 'not_ready', text: `${chosen?.agent ? nameOf(chosen.agent) : name} isn’t ready on ${machine ? 'that computer' : 'any computer of the person'} now. Choose another AI. The person can see why in Router.` })
@@ -178,7 +182,7 @@ export function createAi({ platform, machines, runs }: Deps) {
 
   async function lookAt(accountId: AccountId, asked: AskedAi | null, about: For, facts: Known): Promise<ChosenAi> {
     if (!asked?.machine || pickOf(asked)) return look(accountId, asked, about, facts)
-    const usually = (await runs.resolve(accountId, { kind: 'chat', sessionId: about.session, carries: [], pick: null }, { person: about.person ?? accountId })).chosen?.agent
+    const usually = (await runs.resolve(accountId, { ...kind, sessionId: about.session, carries: [], pick: null }, { person: about.person ?? accountId })).chosen?.agent
     let first: NotStarted | null = null
     for (const agent of new Set([...(usually ? [usually] : []), ...AGENT_IDS])) {
       try {
@@ -210,10 +214,10 @@ export function createAi({ platform, machines, runs }: Deps) {
     const first = named ? own : own ? usual ?? own : about.session ? null : usual
     try {
       const found = await lookAt(accountId, first, about, facts)
-      return first === usual && own && pickOf(own) && !isTheChoice(facts.places, own, about.usual, found) ? { ...found, note: leftOut(facts.places, own, about) } : found
+      return first === usual && own && pickOf(own) && !isTheChoice(facts.places, own, about.usual, found) ? { ...found, note: leftOut(facts.places, own, about, many) } : found
     } catch (error) {
       if (!(error instanceof NotStarted)) throw error
-      const because = first && first === usual ? `The default for sub-agents can’t work now: ${error.answer.text}` : null
+      const because = first && first === usual ? `The default for ${many} can’t work now: ${error.answer.text}` : null
       if (because && own) {
         const found = await lookAt(accountId, own, about, facts).catch((other: unknown) => {
           if (other instanceof NotStarted) return other

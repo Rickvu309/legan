@@ -1,6 +1,7 @@
 import type { AgentAbility, AgentId, PlanWindow } from '../../../../shared/index.ts'
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import { FOR_SUBAGENTS, type ForWork } from './forWork.ts'
 import { sameName, uniqueNames } from './names.ts'
 
 export type Choices = Awaited<ReturnType<RunsHandle['choices']>>
@@ -10,7 +11,7 @@ type State = AgentChoice['state']
 type OfTheAgent = 'agent_not_open' | 'agent_not_chosen' | 'outside_text'
 
 export type Wanted = { agent: AgentId | null; computer: string | null }
-type Asked = { wanted: Wanted; ownSource: string | null; usual: string | null; not: readonly string[]; now: Date; holds(agent: string): boolean }
+type Asked = { wanted: Wanted; ownSource: string | null; usual: string | null; not: readonly string[]; now: Date; holds(agent: string): boolean; work?: ForWork }
 
 const ROOM = 8_000
 const IN_FULL = 5
@@ -91,13 +92,13 @@ export function whatItIs({ agent, kind, name, costs }: AgentChoice): string {
   return `${program} with ${shown ? `“${shown}”` : 'an address without a name to show'}, ${kind === 'key' ? 'an own key that costs money per use' : 'an own address'}`
 }
 
-function whyNot(choice: AgentChoice, { ownSource, usual, not }: Asked): string | null {
+function whyNot(choice: AgentChoice, { ownSource, usual, not, work: { many } = FOR_SUBAGENTS }: Asked): string | null {
   const { state, source, own, costs, fullUntil } = choice
   const isOne = (key: string | null) => key !== null && (key === source || key === own)
   if (isOfTheAgent(state)) return OF_THE_AGENT[state]
   if (state !== 'ready') return AT_THE_COMPUTER[state]
-  if (not.some(isOne)) return 'the person turned it off for sub-agents, so one uses it only when their own message names it'
-  if (costs && !isOne(ownSource) && !isOne(usual)) return 'the person has not allowed it for sub-agents'
+  if (not.some(isOne)) return `the person turned it off for ${many}, so one uses it only when their own message names it`
+  if (costs && !isOne(ownSource) && !isOne(usual)) return `the person has not allowed it for ${many}`
   return fullUntil ? `its plan limit is reached until ${time(fullUntil)}` : null
 }
 
@@ -120,7 +121,7 @@ const placesOf = ({ places, load: { taken, waiting } }: ComputerChoices): string
 const isFree = ({ places, load }: ComputerChoices): boolean => load.taken < places && !load.waiting
 
 export function computersText(all: Choices, asked: Asked): string {
-  const { wanted, now } = asked
+  const { wanted, now, work = FOR_SUBAGENTS } = asked
   const names = uniqueNames(all)
   const nameAt = ({ id }: ComputerChoices) => names.get(id) ?? ''
   if (!all.length) return 'The person has no computer connected to Legan. They can connect one in Router.'
@@ -164,7 +165,7 @@ export function computersText(all: Choices, asked: Asked): string {
   const parts = [
     `${count} of ${sorted.length} ${sorted.length === 1 ? 'computer' : 'computers'} can take work from this chat now. Legan chooses a free one unless you name one.`,
     never.size > 0 && ['Not for this chat:', ...[...never].map(([agent, state]) => `- ${nameOf(agent)}, because ${OF_THE_AGENT[state]}`)].join('\n'),
-    ways.length > 0 && ['What they work with:', ...ways.map(line => `- ${line}`)].join('\n'),
+    work.ask.kind === 'chat' && ways.length > 0 && ['What they work with:', ...ways.map(line => `- ${line}`)].join('\n'),
     ...blocks,
     rest.length > 0 && `Other computers: ${rest.slice(0, NAMED).join(', ')}${rest.length > NAMED ? ` and ${rest.length - NAMED} more` : ''}. Name one to see its agents.`,
   ].filter(part => part !== false)
