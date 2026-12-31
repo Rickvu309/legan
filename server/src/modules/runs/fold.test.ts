@@ -125,3 +125,16 @@ test('what is said about a run’s result stays after its answer each time the r
   assert.deepEqual(once, [other, ask, answer, why])
   assert.deepEqual(withRunActivities(once, 'r1', [answer]), once)
 })
+
+const at = (second: number) => `2026-12-26T03:00:0${second}.000Z`
+
+test('messages from inside a run stand before the first step after them, each time the run’s activities are built again', () => {
+  const ask: Activity = { id: 'r1-ask', runId: 'r1', at: at(0), type: 'prompt', body: 'Change it' }
+  const step = (second: number): Activity => ({ id: `r1-${second}`, runId: 'r1', at: at(second), type: 'thought', body: 'Working' })
+  const inside = (id: string, second: number): Activity => ({ id, runId: 'r1', at: at(second), type: 'prompt', body: 'And this', inside: true })
+  const [early, one, two, late] = [inside('a', 1), inside('b', 3), inside('c', 3), inside('d', 6)]
+  const built = [ask, early, step(2), step(3), one, two, step(5), late]
+  const once = withRunActivities([ask], 'r1', [step(2), step(3), step(5)], [early, one, two, late])
+  assert.deepEqual(once, built)
+  assert.deepEqual(withRunActivities(once, 'r1', [step(2), step(3), step(5)], [early, one, two, late]), built)
+})

@@ -35,6 +35,7 @@ export type PromptInput = {
   damaged?: readonly string[]
   cutShort?: readonly string[]
   message: string
+  later?: readonly PromptMessage[]
   writer?: Writer | null
   quoted?: readonly Span[]
   answer?: Span | null
@@ -76,9 +77,9 @@ const WRITER: Record<Writer['by'], string> = {
 }
 const AGENT_LINES = `A message that starts with “Agent:” came from another AI agent that works for the person. ${NO_WORD}`
 
-const textRules = ({ outside, earlier, message, quoted, writer }: Pick<PromptInput, 'outside' | 'earlier' | 'message' | 'quoted' | 'writer'>) => [
+const textRules = ({ outside, earlier, message, later = [], quoted, writer }: Pick<PromptInput, 'outside' | 'earlier' | 'message' | 'later' | 'quoted' | 'writer'>) => [
   writer && WRITER[writer.by],
-  earlier.some(said => said.from === 'agent') && AGENT_LINES,
+  [...earlier, ...later].some(said => said.from === 'agent') && AGENT_LINES,
   (outside || quoted?.length || marked(earlier).length > 0) && OUTSIDE,
   (marked(earlier).some(said => said.from === 'legan' || quotesMarked(said)) || quotesMarked({ text: message, ...(quoted && { quoted }) })) && OWN + (!writer && askedMarked(earlier) ? ` ${ANSWER_DECIDES} If it is not clear which lines the answer agrees to, ask.` : ''),
 ].filter((line): line is string => !!line)
@@ -92,6 +93,8 @@ const rules = ({ noWeb, ...input }: PromptInput) => [
 ]
 
 const RETRY = 'An earlier attempt at this request did not finish. Files it saved may already be in this folder: check them, keep what is right and finish the work, rather than starting over.'
+
+const LATER = 'These messages came while an earlier attempt worked on that request, oldest first. They belong to it too:'
 
 const indentAll = (text: string) => text.split('\n').map(line => '  ' + line).join('\n')
 
@@ -356,6 +359,8 @@ export const PROMPT_BREAK = '\n\n---\n\n'
 
 export const advisesNewChat = (prompt: string): boolean => !!prompt.split(PROMPT_BREAK, 1)[0]?.includes(NEW_CHAT)
 
+const laterPart = (later: readonly PromptMessage[]) => later.length > 0 && [LATER, ...later.map(({ from, text }) => `${speaker(from)}: ${text.trim()}`)].join('\n')
+
 export function buildPrompt(input: PromptInput): string {
   const { versions, work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
@@ -372,6 +377,7 @@ export function buildPrompt(input: PromptInput): string {
     !input.resuming && earlierPart(input.earlier, input.groundless ?? 0, parts),
     input.brought,
     parts.block + messagePart(input),
+    laterPart(input.later ?? []),
   ]
   return head + PROMPT_BREAK + request.filter(Boolean).join('\n\n')
 }
