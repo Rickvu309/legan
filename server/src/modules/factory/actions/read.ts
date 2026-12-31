@@ -5,7 +5,7 @@ import { chatsWithSteps, tellsSteps } from '../caseWords.ts'
 import type { Factory } from '../context.ts'
 import { factIn } from '../feedback.ts'
 import { checksOf, gapsOf } from '../gaps.ts'
-import { unmergedOf, waitsText } from '../line.ts'
+import { lineText, unmergedOf, waitsText } from '../line.ts'
 import { contentMark } from '../mark.ts'
 import { ORIGIN_FIELDS, othersWords } from '../origins.ts'
 import { readTogether } from '../pressReads.ts'
@@ -46,7 +46,7 @@ export type ReadActions = {
   idOf(tx: Tx, caller: Caller, kind: Kind, name: string): Promise<string | null>
   requirement(tx: Tx, caller: Caller, id: string): Promise<Spec<'requirements'> | null>
   blueprint(tx: Tx, caller: Caller, id: string): Promise<Spec<'blueprints'> | null>
-  workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; cannotStart: string | null; hasSteps: boolean; outside: boolean } | null>
+  workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; cannotStart: string | null; inLine: string | null; hasSteps: boolean; outside: boolean } | null>
   attempt(tx: Tx, caller: Caller, id: string): Promise<AttemptRead | null>
   review(tx: Tx, caller: Caller, id: string): Promise<{ review: WorkReview; rev: number; attempt: Pick<WorkAttempt, 'id' | 'n' | 'title' | 'criteria'>; order: string; gaps: AttemptRead['gaps']; hasSteps: boolean; own: ReadonlySet<string> } | null>
   delivery(tx: Tx, caller: Caller, id: string): Promise<{ delivery: WorkDelivery; rev: number; order: string } | null>
@@ -181,7 +181,9 @@ export function createReadActions(factory: Factory): ReadActions {
 
     workOrder: whenOn(async (tx, accountId, id: string, openOf: Parameters<ReadActions['workOrder']>[3]) => {
       const found = await readOwn(tx, accountId, 'workOrders', id)
-      return found && { order: { ...found.data, id }, rev: found.rev, mark: found.mark, outside: found.outside, hasSteps: tellsSteps(found.data), cannotStart: await cannotStart(tx, accountId, id, openOf) }
+      if (!found) return null
+      const blocked = await cannotStart(tx, accountId, id, openOf)
+      return { order: { ...found.data, id }, rev: found.rev, mark: found.mark, outside: found.outside, hasSteps: tellsSteps(found.data), cannotStart: blocked, inLine: found.data.line ? lineText(found.data.line.why, blocked) : null }
     }),
 
     attempt: whenOn(async (tx, accountId, id: string) => {

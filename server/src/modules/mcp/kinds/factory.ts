@@ -10,14 +10,14 @@ import { fenced, lineOf, type Fact } from './facts.ts'
 import { createNames, type Names } from './names.ts'
 import { linkPart, pieceOf, textIn, type Part, type Piece, type Whole } from './pieces.ts'
 
-const PLACES = { requirement: 'requirements', blueprint: 'blueprints', work_order: 'workOrders', attempt: 'workAttempts', review: 'workReviews', delivery: 'workDeliveries' } as const
+export const PLACES = { requirement: 'requirements', blueprint: 'blueprints', work_order: 'workOrders', attempt: 'workAttempts', review: 'workReviews', delivery: 'workDeliveries' } as const
 
 type Kind = keyof typeof PLACES
 type Link = { part: string; kind: Kind; id: string; fact?: string }
 type About = { tx: Tx; scope: Scope; actor: Actor; projects: Names }
 type Loaded = { title: string; status: string; rev: number; project: string; outside: boolean; facts: Whole['facts']; body?: Block[]; parts: Part[]; links: Link[]; sent?: Omit<Shown, keyof Span>; patch?: string | null; left?: string | null }
 
-const NAMES: Record<Kind, RegExp> = {
+export const NAMES: Record<Kind, RegExp> = {
   requirement: /^(?:REQ-\d+|rqm_\w+)$/i,
   blueprint: /^(?:BP-\d+|bpr_\w+)$/i,
   work_order: /^(?:WO-\d+|wor_\w+)$/i,

@@ -17,6 +17,8 @@ type Shown = { text: string; data: Readonly<Record<string, unknown>> }
 
 export type Key = readonly (string | number)[]
 
+export type Cursor = { given(): Key | null; next(place: Key): string }
+
 export type Page = <T>(rows: readonly T[], keyOf: (row: T, last: Key | null) => Key, show: (row: T) => Shown | Promise<Shown>, most?: number) => Promise<{ answer: Answer; shown: readonly T[] }>
 
 const MOST = 40_000
@@ -58,7 +60,7 @@ function compare(one: Key, other: Key): number {
   return one.length - other.length
 }
 
-export function createPages(secret: string | undefined) {
+export function createCursors(secret: string | undefined) {
   const key = secret ? createHmac('sha256', secret).update('legan.mcp.cursor.v1').digest() : randomBytes(32)
 
   function seal(place: Key, about: Buffer): string {
@@ -78,10 +80,18 @@ export function createPages(secret: string | undefined) {
     }
   }
 
-  return (connection: string, tool: string, { cursor, ...query }: Readonly<Record<string, unknown>>): Page => {
+  return (connection: string, tool: string, { cursor, ...query }: Readonly<Record<string, unknown>>): Cursor => {
     const about = Buffer.from(JSON.stringify([connection, tool, query]))
+    return { given: () => (typeof cursor === 'string' ? open(cursor, about) : null), next: place => seal(place, about) }
+  }
+}
+
+export function createPages(secret: string | undefined) {
+  const cursors = createCursors(secret)
+  return (...asked: Parameters<typeof cursors>): Page => {
+    const cursor = cursors(...asked)
     return async (rows, keyOf, show, most = Infinity) => {
-      const last = typeof cursor === 'string' ? open(cursor, about) : null
+      const last = cursor.given()
       const ordered = rows.map(row => ({ row, place: keyOf(row, last) })).toSorted((one, other) => compare(one.place, other.place))
       if (ordered.some(({ place }, at) => at && !compare(place, ordered[at - 1]!.place))) throw new Error('Two rows of a list have the same key, so a page could end between them. End each key with the id.')
       const rest = last ? ordered.filter(({ place }) => compare(place, last) > 0) : ordered
@@ -91,11 +101,11 @@ export function createPages(secret: string | undefined) {
       for (const { row, place } of rest) {
         const one = await show(row)
         size += lengthOf(one.text) + lengthOf(one.data) + 1
-        if (items.length === most || (items.length && size + seal(place, about).length > MOST)) break
+        if (items.length === most || (items.length && size + cursor.next(place).length > MOST)) break
         items.push(one)
       }
       const final = rest[items.length - 1]
-      const next = final && items.length < rest.length ? seal(final.place, about) : null
+      const next = final && items.length < rest.length ? cursor.next(final.place) : null
       return { answer: answerOf(items, next), shown: rest.slice(0, items.length).map(({ row }) => row) }
     }
   }
