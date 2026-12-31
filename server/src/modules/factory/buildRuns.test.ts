@@ -7,7 +7,7 @@ import { setupConnection } from './testing/connection.ts'
 import { orderIn } from './testing/presses.ts'
 
 const LEFT = 'd'.repeat(40)
-const signIn = (letter: string) => ({ agent: 'claude', method: 'claude.ai', plan: 'max', label: `${letter}•••@e•••.com`, fingerprint: 'a'.repeat(64), mark: letter.repeat(64), expiresAt: null, address: { host: 'ai.example.net', custom: false } })
+const signIn = (letter: string) => ({ agent: 'claude', method: 'claude.ai', plan: 'max', label: `${letter}•••@e•••.com`, fingerprint: 'a'.repeat(64), mark: letter.repeat(64), expiresAt: null })
 const entry = (letter: string) => ({ source: `claude/mark/${letter.repeat(64)}` })
 
 type Bench = Awaited<ReturnType<typeof setupConnection>>
@@ -95,9 +95,9 @@ test('a build that was answered has a new run, and the read, the stop and the ev
 test('a chat that moved to another computer keeps the builds it asked for before and after the move', async t => {
   const s = await setupConnection(t)
   const laptop = await s.computer(s.person, 'Laptop')
-  const asks = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'chat', requestId: 'asks', message: 'Build it', agent: 'claude', machineId: s.desk.machineId })
+  const { body: { run: asks } } = await s.call<{ run: { id: RunId } }>(s.person, 'POST', '/runs', { requestId: 'asks', sessionId: 'chat', message: 'Build it', agent: 'claude', model: 'haiku', machineId: s.desk.machineId, projectId: 'portal' })
   const [spec] = await s.desk.claim()
-  assert.equal(spec?.id, asks.id)
+  assert.equal(spec?.id, asks.id, (await s.runs.get(s.accountId, asks.id))?.queuedReason ?? 'not queued')
   await s.desk.report(spec!, [{ seq: 1, type: 'started' }])
   const start = async (askedBy: RunId) => {
     const id = await s.add()
