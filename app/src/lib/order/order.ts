@@ -52,7 +52,7 @@ type Waits = { cause: string | null | undefined; agent: AgentId | null | undefin
 
 const NOT_BY_ORDER: ReadonlySet<SourceState> = new Set(['agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'source_off', 'sources_off', 'source_removed'])
 
-export type WaitsAt = Pick<OrderAccount, 'source' | 'label' | 'costs'> & { account?: string }
+export type WaitsAt = Pick<OrderAccount, 'source' | 'label' | 'costs' | 'state'> & { account?: string }
 
 export function heldAt({ agent, source, label }: { agent: AgentId; source: string | null; label: string | null }, order: AccountOrder, accounts: readonly OrderAccount[]): WaitsAt | null {
   const list = listFor(order, agent)
@@ -60,7 +60,7 @@ export function heldAt({ agent, source, label }: { agent: AgentId; source: strin
   if (!found.length) return null
   const named = found.length === 1 ? found : found.filter(one => one.label === label)
   const [one] = named
-  if (named.length !== 1 || !one) return label === null ? null : { source: source!, label, costs: found.some(({ costs }) => costs) }
+  if (named.length !== 1 || !one) return label === null ? null : { source: source!, label, costs: found.some(({ costs }) => costs), state: found.find(({ state }) => state === 'ready')?.state ?? found[0]!.state }
   return accountFor(list, one) && !needsYes(one, accountFor(list, one)) ? null : one
 }
 

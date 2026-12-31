@@ -16,7 +16,11 @@ export const CHANGE_ORDER = 'Change order'
 
 export const NEVER_MOVED = 'Running work, work you sent to an account yourself and builds that wait are never moved.'
 
-export const costLine = (name: string): string => `${name.replace(/^the /, 'The ')} costs money for each use.`
+const atStart = (name: string): string => name.replace(/^the /, 'The ')
+
+export const costLine = (name: string): string => `${atStart(name)} costs money for each use.`
+
+export const staysLine = (name: string): string => `This conversation goes on at ${name}, also with its next messages. Your order doesn’t change.`
 
 export function namesOf(accounts: readonly OrderAccount[]): Map<string, string> {
   return new Map(accounts.map(one => {
@@ -44,7 +48,7 @@ const WAITS: Partial<Record<SourceState, (name: string) => Wait>> = {
   paused: name => [`The computer of ${name} is paused`, 'you resume it'],
   signed_out: signedOut, expired: signedOut, changed: signedOut,
   disconnected: name => [`${name} is disconnected`, 'you connect it again'],
-  hub_off: name => [`The hub of ${name} is off`, 'it’s on again'],
+  hub_off: name => [name.startsWith('the hub ') ? `${name} is off` : `The hub of ${name} is off`, 'it’s on again'],
   source_off: off, sources_off: off,
   key_refused: name => [`The key of ${name} was refused`, 'you change it'],
 }
@@ -84,7 +88,7 @@ export const movedLine = (name: string, at: number, of: number): string => `${na
 
 export function waitsLine(name: string, state: SourceState): string | null {
   const [is, until] = state === 'ready' ? [] : WAITS[state]?.(name) ?? [`${name} isn’t ready`, 'it is']
-  return is ? `${is}, so work waits there until ${until}.` : null
+  return is ? `${atStart(is)}, so work waits there until ${until}.` : null
 }
 
 export function goesInOrder(rows: readonly OrderRow[], names: ReadonlyMap<string, string>): string | null {

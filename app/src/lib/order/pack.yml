@@ -8,4 +8,4 @@ dependencies:
   - app/src/lib
   - app/src/lib/remote
   - app/src/lib/timePassed
-max_public_names: 44
+max_public_names: 45
