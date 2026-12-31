@@ -30,7 +30,7 @@ export const CODE_FROM = '0.2.216'
 export const HUB_REQUESTS_FROM = '0.2.231'
 export const TAILSCALE_SIGN_IN_FROM = '0.2.236'
 export const STAYS_ON_CHANGES_FROM = '0.2.238'
-export const HUB_MOVES_FROM = '0.2.240'
+export const HUB_MOVES_FROM = '0.2.242'
 
 export type InstallCommands = { unix: string; windows: string }
 
