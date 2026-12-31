@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { AgentSignature, Block, Blueprint, SpecRevisionContent, SpecVersionPage, WorkOrder } from '../../../../shared/index.ts'
+import { isDeepStrictEqual } from 'node:util'
+import type { AgentSignature, Block, Blueprint, Criterion, SpecRevisionContent, SpecVersionPage, WorkOrder } from '../../../../shared/index.ts'
 import type { Tx } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
@@ -59,8 +60,12 @@ async function editing(t: TestContext) {
   const approve = async (id: string, actor: Actor = page) => plan.approveBlueprint(actor, id, { requestId: next(), marks: await s.marks(who, id) })
   const order = (pinned: string, actor: Actor = page) => plan.createWorkOrder(actor, { ...spec('Add the reminder job'), blueprint: pinned, criteria: CRITERIA, repository: REPO })
   const setOrder = (id: string, data: Partial<WorkOrder>) => platform.db.tx(tx => store.patch(tx, who.accountId, 'workOrders', id, data))
+  const setRecord = async (kind: Kind, id: string, data: Fields) => {
+    const [written] = await s.records.mutate<string>(who.accountId, 'server:factory', [{ mutationId: next(), collection: COLLECTION[kind], id, op: 'patch', data }])
+    assert.equal(written?.status, 'applied')
+  }
   const versions = async (id: string) => (await s.call<SpecVersionPage>(who, 'GET', `/factory/versions/${id}`)).body.versions
-  return { ...s, who, page, agent, told, plan, next, kept, byPage, typed, change, setArchived, spec, makeRequirement: requirement, makeBlueprint: blueprint, approveIt: approve, order, setOrder, versions }
+  return { ...s, who, page, agent, told, plan, next, kept, byPage, typed, change, setArchived, setRecord, spec, makeRequirement: requirement, makeBlueprint: blueprint, approveIt: approve, order, setOrder, versions }
 }
 
 type Editing = Awaited<ReturnType<typeof editing>>
@@ -329,6 +334,27 @@ test('a criterion whose text stays keeps its id, whatever id comes with it', asy
     for (const [i, id] of expected.entries()) assert.match(listed[i]?.id ?? '', typeof id === 'string' ? new RegExp(`^${id}$`) : id, `${kind}, ${name}`)
     assert.equal(new Set(listed.map(one => one.id)).size, listed.length, name)
   }
+})
+
+test('good values repair a record whose parts can’t be read', async t => {
+  const s = await editing(t)
+  const { first, pinned } = await shared(s)
+  const ids = { requirement: first, blueprint: pinned, workOrder: (await s.order(pinned)).id }
+  const criteria: Criterion[] = [{ id: 'c1', text: 'Nobody gets two.' }]
+  const broken: [Kind, Fields, Fields][] = [
+    ...(['requirement', 'workOrder'] as const).flatMap(kind => ['x', null, 7, [null], [{ id: 'c1' }], [{ text: 'Nobody gets two.' }]].map((value): [Kind, Fields, Fields] => [kind, { criteria: value }, { criteria }])),
+    ...[null, 'x', [null]].map((value): [Kind, Fields, Fields] => ['blueprint', { requirements: value }, { requirements: [first] }]),
+    ...KINDS.flatMap(kind => ['x', null, [null], [{ id: 't1', type: 'table', rows: null }]].map((value): [Kind, Fields, Fields] => [kind, { body: value }, { body: OTHER_BODY }])),
+  ]
+  const left: string[] = []
+  for (const [kind, bad, good] of broken) {
+    const what = `${kind} ${JSON.stringify(bad)}`
+    await s.setRecord(kind, ids[kind], bad)
+    await s.change(s.agent, kind, ids[kind], good).catch((error: unknown) => left.push(`${what}: ${String(error)}`))
+    const { data } = await s.kept(kind, ids[kind])
+    for (const [field, value] of Object.entries(good)) if (!isDeepStrictEqual(data[field], value)) left.push(what)
+  }
+  assert.deepEqual(left, [])
 })
 
 test('an approved blueprint reads as edited after a change, and the approval stays with the revision it was given for', async t => {
