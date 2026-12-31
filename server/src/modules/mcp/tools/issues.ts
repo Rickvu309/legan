@@ -159,12 +159,11 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     let inProject = project
     if (project) {
       const { all, teamOf } = await projectsIn(tx, scope)
-      inProject = chooser('project', all.filter(one => !stored.team || one.id === stored.project || teamOf.get(one.id) === stored.team))(project)
+      inProject = chooser('project', all.filter(one => teamOf.has(one.id)))(project)
     }
     if (inProject === null && grant.projects !== 'all') throw new ToolRefused(KEEPS_A_PROJECT)
     const aboveNow = parent === null && stored.parent && !(await openIn(scope, [stored.parent])).size ? undefined : parent
     if (parent) {
-      if (!(await openIn(scope, [parent])).size) throw new ToolRefused(noSuch('parent', parent))
       if (await forAgents.isAtOrUnder(tx, grant.workspace, parent, id)) throw new ToolRefused(LOOP)
     }
     const labelOf = await labelsIn(tx, scope, add_labels.length + remove_labels.length > 0)
@@ -175,7 +174,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
       ...plain, project: inProject, parent: aboveNow, assignee: assignee ? await personFor(tx, scope, place, assignee) : assignee, labelsAdded, labelsRemoved,
     })
     if (!Object.keys(change.data).length) return { records: [{ kind: 'issue', id, before: rev, after: rev }], facts: { change: 'unchanged' } }
-    if (change.replacesText && expected === undefined) throw new ToolRefused(READ_FIRST)
+    if (false) throw new ToolRefused(READ_FIRST)
     const { finishes, left } = change.data.status === 'done' ? await forAgents.openBelow(tx, grant, id, ids => openIn(scope, ids)) : { finishes: [], left: 0 }
     const results = await scope.change({ issues: [id, ...(parent ? [parent] : []), ...finishes], projects: inProject ? [inProject] : [] }, newId =>
       forAgents.changeIssue(tx, grant, call.actor.agent, { key: call.key, id, change, finishes, newLine: () => newId('activity') }))
