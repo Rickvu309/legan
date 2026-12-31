@@ -1,4 +1,5 @@
 import { cut } from '../../platform/index.ts'
+import { folded } from '../../platform/whole.ts'
 
 const WORD = /[\p{L}\p{N}\p{M}]{1,64}/gu
 const MOST_CHARS = 200_000
@@ -8,8 +9,6 @@ const DONE = /^(.*[aeiouy].*[^e])(?:ed|ing)$/
 const TWICE = /([bdfgmnprt])\1$/
 const SHORT = /^[^aeiouy]?[aeiouy][^aeiouywx]$/
 const LAST_E = /(?<=.{4})(?<=[aeiouy].*[^aeiouy])e$/
-
-const folded = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
 
 function undone(word: string): string {
   const root = DONE.exec(word.replace(/ied$/, 'yed'))?.[1]
