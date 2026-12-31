@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { type AccountId, type Module, type Tx } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp, untilWaiting } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, untilWaiting, waitFor } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -70,7 +70,10 @@ test('a computer that moves while something else holds both workspaces is paired
   const pairing = Promise.withResolvers<Paired>()
   const ends: number[] = []
   setPollHold(s.platform, 20_000)
+  const written = async () => (await s.platform.db.query<{ version: string }>('select xmin::text as version from machines_computers where id = $1', [s.old.machineId])).rows[0]?.version
+  const before = await written()
   const waiting = s.poll(s.old.token).then(status => void ends.push(status))
+  await waitFor('the poll to be written down', async () => await written() !== before)
   let stop: (() => number) | undefined
   await s.platform.db.tx(async tx => {
     await tx.query("set local deadlock_timeout = '20s'")

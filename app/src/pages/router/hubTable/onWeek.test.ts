@@ -18,7 +18,7 @@ test('42 boxes of four hours up to the end of today, with a gap after each midni
 
 test('a computer that was never off', () => {
   const { week: { says }, fit, good, tells } = week([on(at(1))])
-  assert.deepEqual([says, fit, good, tells], ['On all week', true, true, 'Mini was on for the whole week, so the others can count on it.'])
+  assert.deepEqual([says, fit, good, tells], ['On all week', true, true, 'Mini was on for the whole week.'])
 })
 
 test('one break is named by its day and its part of the day', () => {

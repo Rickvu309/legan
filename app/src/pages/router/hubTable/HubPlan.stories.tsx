@@ -44,7 +44,7 @@ const TWO_APPROVALS = [entry('laptop', 'needs_approval'), entry('studio', 'needs
 const caller = (machine: string): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null })
 const HUB: Hub = { id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers: [], accounts: [] }
 
-const NOTHING: Partial<Calls> = { open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signInEnd: async () => null, usage: async () => null }
+const NOTHING: Partial<Calls> = { open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, staysOn: async () => null, usage: async () => null }
 
 type Shows = { path?: string; plan?: HubPlan | null; hubs?: Hub[]; uses?: HubUse[]; known?: HubPlanComputer[]; hub?: Omit<HubPlanHub, 'machine'>; calls?: Partial<Calls>; behaves?: Partial<Pick<PlanServer, 'over' | 'recordMs'>> }
 let server = planServer()

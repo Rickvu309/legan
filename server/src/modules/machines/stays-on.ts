@@ -10,6 +10,7 @@ import { computerOwner, ownComputer } from './store.ts'
 const WHY = ['kept_by_hub', 'without_hub', 'own_desktop', 'idle', 'on_battery', 'login_screen', 'other_desktop', 'at_sign_in', 'hub_off', 'encrypted', 'filevault', 'automatic_login', 'by_hand', 'unreadable'] as const satisfies readonly StaysOnWhy[]
 const FIXES = ['keep_awake', 'mac_never_sleeps', 'stop_sleep', 'start_after_restart'] as const satisfies readonly StaysOnFix[]
 
+const SHORTEST_SLEEP = '10 minutes'
 const SLEPT_WITHIN_MS = 7 * 24 * 60 * 60_000
 
 const YES: StaysOnLine = { state: 'yes', why: null, fix: null }
@@ -48,9 +49,8 @@ export function staysOn({ version, lastSeenAt, facts, network, sleptAt }: Known,
   const isOffline = freshness(lastSeenAt, now).status === 'offline'
   const missing = isBehind(version) ? 'too_old' : isOffline ? 'offline' : 'not_reported'
   const { sleep, restart, power, battery } = facts ?? { sleep: unknown(missing), restart: unknown(missing), power: unknown(missing), battery: null }
-  const asleep = isOffline && sleep.why === 'kept_by_hub' ? unknown('offline') : sleep
   return {
-    sleep: sleptAt ? { ...asleep, state: 'no' } : asleep, sleptAt: sleptAt?.toISOString() ?? null,
+    sleep: isOffline && sleep.why === 'kept_by_hub' ? unknown('offline') : sleep, sleptAt: sleptAt?.toISOString() ?? null,
     restart, power: facts && isOffline ? unknown('offline') : power, battery, ...signInOf(network, missing, now), changes: !isBehind(version, STAYS_ON_CHANGES_FROM),
   }
 }
@@ -80,9 +80,9 @@ export function createStaysOn({ platform, requireReader }: PartContext, open: (a
           `select c.runner_version as version, c.last_seen_at as "lastSeenAt", s.facts, n.facts as network,
              (select max(slept.ended_at) from (
                select ended_at, ended, lead(started_at) over (order by started_at) as back_at from machines_on_times where machine_id = c.id and kind = 'computer'
-             ) slept where slept.ended = 'asleep' and slept.back_at > $2) as "sleptAt"
+             ) slept where slept.ended = 'asleep' and slept.back_at > $2 and slept.back_at >= slept.ended_at + $3::interval) as "sleptAt"
            from machines_computers c left join machines_stays_on s on s.machine_id = c.id left join machines_networks n on n.machine_id = c.id where c.id = $1`,
-          [machineId, new Date(now.getTime() - SLEPT_WITHIN_MS)],
+          [machineId, new Date(now.getTime() - SLEPT_WITHIN_MS), SHORTEST_SLEEP],
         )
         if (!known) throw new HttpError(404, 'computer_not_found', 'This computer is not in your account.')
         return c.json(staysOn(known, now) satisfies StaysOn, 200, { 'cache-control': 'no-store' })

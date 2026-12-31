@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { AgentAccount, HeldAccount, HeldState, Hub, HubCaller, HubRefusalReason } from '../../../../../shared/index.ts'
+import type { AgentAccount, HeldAccount, HeldState, Hub, HubCaller, HubRefusalReason, OnTimes, StaysOn, StaysOnLine } from '../../../../../shared/index.ts'
 import { needOf } from './needs.ts'
 import { SHOWN, accountTile, choicesOf, cutToFit, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, usedByAccount, type Failed, type TableAsk } from './tableFacts.ts'
 
@@ -35,6 +35,25 @@ test('the first choice is the computer that stayed on, then one that is online, 
   assert.deepEqual(known.map(({ id, shape, says }) => [id, shape, says]), [['studio', 'tower', 'On all week'], ['laptop', 'laptop', known[1]!.says]])
   assert.match(known[1]!.tells, /no computer can use your accounts/)
   assert.deepEqual(choicesOf([], {}, {}, NOW), [])
+})
+
+test('the choice says what is known, and never that the others can count on it', () => {
+  const YES: StaysOnLine = { state: 'yes', why: null, fix: null }
+  const fine: StaysOn = { sleep: YES, restart: YES, power: YES, signIn: YES, signInEndsAt: null, battery: false, sleptAt: null, changes: true }
+  const week = { since: at(200), computer: [{ from: at(200), to: null, ended: null }], hub: [] }
+  const nights = { since: at(200), computer: Array.from({ length: 8 }, (_, i) => ({ from: at(24 * (8 - i) + 4), to: i === 7 ? null : at(24 * (8 - i) - 12), ended: i === 7 ? null : 'asleep' as const })), hub: [] }
+  const one = (stays: StaysOn | null, times: OnTimes = week, who = STUDIO) => choicesOf([who], { [who.id]: times }, stays ? { [who.id]: stays } : {}, NOW)[0]!
+  assert.deepEqual([one(fine).good, one(fine).tells], [true, 'Studio was on for the whole week. It’s set to stay awake when nobody uses it.'])
+  assert.deepEqual([one(null).good, one(null).tells], [null, 'Studio was on for the whole week. Legan can’t tell if it sleeps when nobody uses it, or if it runs on mains power.'])
+  assert.equal(one({ ...fine, sleep: { state: 'no', why: 'idle', fix: 'keep_awake' } }).good, false)
+  const short = { ...week, computer: [{ from: at(200), to: at(50), ended: 'asleep' as const }, { from: at(49.9), to: null, ended: null }] }
+  assert.deepEqual([one({ ...fine, sleptAt: at(50) }, short).good, one({ ...fine, sleptAt: at(50) }, short).tells], [true, one(fine).tells])
+  const mac = one({ ...fine, sleep: { state: 'no', why: 'without_hub', fix: null }, restart: { state: 'no', why: 'hub_off', fix: null } }, week, { ...LAPTOP, name: 'Laptop' })
+  assert.deepEqual([mac.good, mac.tells], [null, 'Laptop was on for the whole week. While the hub is on, Legan asks the Mac to stay awake on mains power. After a restart a Mac waits until you sign in there, unless it signs in by itself.'])
+  for (const facts of [fine, null, { ...fine, battery: true }]) assert.doesNotMatch(one(facts).tells, /count on it/)
+  assert.deepEqual([one(fine, nights).good, /set to stay awake|count on it/.test(one(fine, nights).tells)], [false, false])
+  assert.equal(one(fine, week, { ...STUDIO, status: 'offline' }).good, null)
+  assert.deepEqual(choicesOf([LAPTOP, STUDIO], { laptop: week, studio: week }, { laptop: { ...fine, power: { state: 'no', why: 'on_battery', fix: null }, battery: true }, studio: fine }, NOW).map(({ id }) => id), ['studio', 'laptop'])
 })
 
 test('five fit, the rest wait behind one place, and the one that was picked is always shown', () => {

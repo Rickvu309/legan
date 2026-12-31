@@ -7,6 +7,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
+import { FINE } from './testing/hubDay.ts'
 import { LEAD } from './HubChoose.tsx'
 import { HubTable } from './HubTable.tsx'
 import { entry, ownPlan, planMoves, planOf, planServer } from './planStory.ts'
@@ -48,7 +49,7 @@ const ONE_KEY = [key('deepseek', 'DeepSeek')]
 const SEVEN = [...ONE_KEY, key('claude', 'Claude key'), key('qwen', 'Qwen 3', { kind: 'local' }), key('gpt', 'GPT key', { form: 'responses' }), key('old', 'Old key', { on: false }), key('glm', 'GLM'), key('kimi', 'Kimi')]
 const hubOn = (callers: HubCaller[] = [], accounts: HubAccount[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers, accounts, ...more })
 
-const NOTHING: Partial<Calls> = { ...planServer().calls, open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signInEnd: async () => null, usage: async () => null }
+const NOTHING: Partial<Calls> = { ...planServer().calls, open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, staysOn: async () => null, usage: async () => null }
 const calling = (stubs: Partial<Calls>) => () => {
   const before = { ...hubCalls }
   Object.assign(hubCalls, stubs)
@@ -226,13 +227,14 @@ export const NotOpen: Story = {
   play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('Hubs aren’t open for this workspace')).toBeVisible() },
 }
 const YES = { state: 'yes', why: null, fix: null } as const
-const MAC_STAYS: StaysOn = { sleep: YES, restart: YES, power: YES, battery: true, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }
+const MAC_STAYS: StaysOn = { sleep: { state: 'no', why: 'without_hub', fix: null }, restart: YES, power: YES, battery: true, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }
 export const TurnOnMac: Story = {
   ...shows([LAPTOP], { calls: { staysOn: async () => MAC_STAYS } }),
-  name: 'Before a Mac becomes the hub, the page says that it stays awake',
+  name: 'Before a Mac becomes the hub, the page says once that it is asked to stay awake',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, LEAD.title)
-    await expect(await within(canvasElement).findByText(/While it’s on, Legan asks the Mac to stay awake on mains power\./)).toBeVisible()
+    await expect(await within(canvasElement).findByText(/While the hub is on, Legan asks the Mac to stay awake on mains power\./)).toBeVisible()
+    await expect(canvasElement.textContent?.match(/asks the Mac to stay awake/g)).toHaveLength(1)
   },
 }
 const joined = (path: string): Story => ({
@@ -276,16 +278,22 @@ const AMOUNTS: HeldAccount[] = [
   { id: 'low', kind: 'subscription', agent: 'codex', name: 'Second ChatGPT', plan: 'plus', who: null, alsoOn: [], renews: 'sign_in', source: 'low', state: 'ready', windows: [{ name: 'Week', leftPercent: 9, resetsAt: ago(-900), reportedAt: ago(90) }] },
 ]
 
+const byFacts: Calls['staysOn'] = async id => id === 'desktop' ? FINE : id === 'laptop' ? { ...FINE, sleep: { state: 'no', why: 'without_hub', fix: null }, battery: true } : null
+
 export const ChooseWithWeeks: Story = {
-  ...shows([LAPTOP, STUDIO, DESKTOP, TRAVEL], { calls: { onTimes: byWeek } }),
+  ...shows([LAPTOP, STUDIO, DESKTOP, TRAVEL], { calls: { onTimes: byWeek, staysOn: byFacts } }),
   name: 'Choosing by the last week',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('radio', { name: /Desktop\s*On all week/ })).toBeChecked()
-    await expect(c.getByText('Desktop was on for the whole week, so the others can count on it.')).toBeVisible()
+    await expect(c.getByText('Desktop was on for the whole week. It’s set to stay awake when nobody uses it.')).toBeVisible()
+    await userEvent.click(c.getByRole('radio', { name: /^Laptop/ }))
+    await expect(await c.findByText(/While the hub is on, Legan asks the Mac to stay awake on mains power\. Keep the lid open/)).toBeVisible()
+    await userEvent.click(c.getByRole('radio', { name: /^Studio/ }))
+    await expect(await c.findByText(/Legan can’t tell if it sleeps when nobody uses it, or if it runs on mains power\.$/)).toBeVisible()
   },
 }
-export const ChooseWithWeeksDark: Story = { ...shows([LAPTOP, STUDIO, DESKTOP, TRAVEL], { calls: { onTimes: byWeek } }), globals: { theme: 'dark' } }
+export const ChooseWithWeeksDark: Story = { ...shows([LAPTOP, STUDIO, DESKTOP, TRAVEL], { calls: { onTimes: byWeek, staysOn: byFacts } }), globals: { theme: 'dark' } }
 
 function WithAmounts() {
   const [ref, room] = useRoom()
