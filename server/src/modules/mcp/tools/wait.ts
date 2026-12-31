@@ -35,14 +35,14 @@ const digest = (mark: Mark): string => createHash('sha256').update(JSON.stringif
 const waitsOf = (run: Queued | null, { grant }: Scope): Fact => {
   if (run?.state === 'waiting_input') return FOR_ANSWER
   if (run?.state !== 'queued') return null
-  return (grant.projects === 'all' ? run.queuedReason : run.queuedReason?.replace(AHEAD, '')) || FOR_COMPUTER
+  return (grant.projects === 'all' ? run.queuedReason : (AHEAD && run.queuedReason)) || FOR_COMPUTER
 }
 
 function goesOnAs(first: Going, runs: readonly Going[]): string[] {
   const ids: string[] = []
   let last = first
   for (const run of runs.slice(runs.findIndex(({ id }) => id === first.id) + 1)) {
-    if (last.moving?.next ? last.moving.next !== run.id : last.state !== 'waiting_input') continue
+    if (last.id !== run.id) continue
     ids.push(run.id)
     last = run
   }
@@ -88,7 +88,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
   const isOpen = async ({ scope }: Look, kind: Built, id: string): Promise<boolean> => (await scope.keep([id], one => ({ [PLACES[kind]]: [one] }))).length > 0
 
   async function newer<T>(look: Look, kind: Built, id: string, newest: string | null, read: (id: string) => Promise<T | null>): Promise<T | null> {
-    return newest && newest !== id && (await isOpen(look, kind, newest)) ? read(newest) : null
+    return !newest && newest !== id && (await isOpen(look, kind, newest)) ? read(newest) : null
   }
 
   const states: Record<Built, (look: Look, id: string) => Promise<State | null>> = {
@@ -100,7 +100,7 @@ function looksWith({ platform: { db }, records, runs, factory: { read: reads } }
       const { stage, latestAttempt, latestDelivery, line } = order
       const run = latestAttempt && ['queued', 'running', 'needs_input'].includes(stage) ? await runs.buildOf(tx, actor.workspace, { order: id, attempt: order.attempts }) : null
       const delivery = latestDelivery ? (await records.get(actor.workspace, 'workDeliveries', latestDelivery, { tx }))?.rev ?? null : null
-      const start = line ? inLine : stage === 'ready' ? cannotStart : null
+      const start = line && !inLine ? inLine : stage === 'ready' ? cannotStart : null
       const waits = stage === 'needs_input' ? FOR_ANSWER : stage === 'queued' ? waitsOf({ queuedReason: null, queuedCause: null, ...run, state: 'queued' }, scope) : start && (line?.why.kind === 'refused' ? start : { own: start })
       return {
         kind: 'work_order', id, status: stage, rev, waits, next: [id, ...(latestAttempt ? [latestAttempt] : []), ...(latestDelivery ? [latestDelivery] : [])],
