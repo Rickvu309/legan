@@ -34,6 +34,10 @@ test('an app finds the address, the sign-in and the levels in two documents, and
   assert.deepEqual(await ask('/.well-known/oauth-protected-resource'), [200, RESOURCE])
   assert.deepEqual(await ask('/.well-known/oauth-protected-resource/mcp'), [200, RESOURCE])
   assert.deepEqual(await ask('/.well-known/oauth-authorization-server'), [200, SERVER])
+  for (const path of ['oauth-protected-resource', 'oauth-protected-resource/mcp', 'oauth-authorization-server']) {
+    const res = await app.request(`/.well-known/${path}`, { method: 'HEAD', headers: { host } })
+    assert.deepEqual([res.status, res.headers.get('content-type'), await res.text()], [200, 'application/json', ''], path)
+  }
   for (const path of ['', 'openid-configuration', 'oauth-authorization-server/mcp', 'oauth-protected-resource/other', 'jwks.json']) assert.equal((await ask(`/.well-known/${path}`))[0], 404, path)
   assert.equal((await ask('/.well-known/oauth-authorization-server', 'legan.test'))[0], 404)
 })
