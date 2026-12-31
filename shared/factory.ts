@@ -1,6 +1,7 @@
 import type { AgentId, PlanLimit, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
+import type { ByOrder } from './router.ts'
 import type { IssueFile, IssueFilter } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
@@ -280,6 +281,7 @@ export type WorkSpec =
     from: string | null
     account: string
     proxy: WorkProxy | null
+    byOrder?: ByOrder
     acceptUnchanged?: true
     branch?: string
     code?: WorkCode
@@ -357,6 +359,7 @@ export type WorkFailure =
   | 'hub_left'
   | 'hub_refused'
   | 'hub_no_account'
+  | 'hub_outdated'
   | 'hub_account_refused'
   | 'machine_revoked'
   | 'machine_offline'
@@ -575,7 +578,9 @@ export type ConnectionCheck = { state: 'checking' | 'reachable' | 'fails' | 'uns
 
 export type OtherConnection = { mayCheck: boolean; text: string | null; check: ConnectionCheck | null }
 
-export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
+export type TailscaleSignInEnd = { endsAt: string | null }
+
+export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null; signIn?: TailscaleSignInEnd | null }
 
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 
@@ -611,7 +616,7 @@ export type AgentAccount = {
   expiresAt: string | null
 }
 
-export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string }
+export type PlanWindow = { window: string; used: number; resetsAt: string | null; reportedAt: string; reached?: boolean }
 
 export type PlansLeft = { plans: { source: string; windows: PlanWindow[] }[] }
 

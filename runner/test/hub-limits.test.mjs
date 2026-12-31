@@ -378,7 +378,7 @@ test('a hub still says that it is there, and which model it has, to somebody at 
   const w = await world(t, { limits: { guest_an: { tokens: { max: 1, per: 'day' }, requests: 1 } } })
   assert.deepEqual(await statuses(w.an, w.an), [200, 429])
   const asked = await w.an({ method: 'GET', path: '/legan/model' })
-  assert.deepEqual([asked.status, JSON.parse(asked.text)], [200, { model: null }])
+  assert.deepEqual([asked.status, JSON.parse(asked.text)], [200, { model: null, responses: null }])
 })
 
 test('a limit and what was used of it are the same after a restart, and after off and on', LINUX, async t => {

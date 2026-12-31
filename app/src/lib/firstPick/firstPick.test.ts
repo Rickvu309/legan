@@ -25,7 +25,7 @@ const { update } = await import('../store.ts')
 const { beforePick } = await import('./firstPick.ts')
 
 const QUILL = 'quill' as AgentId
-const guest = (mark: string) => ({ source: `claude/hub/guest_${mark}` as const, label: `${mark}’s hub`, guest: true })
+const guest = (mark: string) => ({ source: `claude/hub/guest_${mark}` as const, agent: 'claude' as const, label: `${mark}’s hub`, guest: true })
 
 async function picked(...[hub, choice]: [Parameters<typeof beforePick>[0], Parameters<typeof beforePick>[2]?]): Promise<number> {
   let picks = 0

@@ -160,13 +160,13 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, notTaken } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, staysOn, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, silence, notTaken } = json()
       if (!isDeepStrictEqual(pollReport(json(), []), json())) unlisted.push(json())
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
       const names = agentsHeld?.length && knownAgents ? { agents: knownAgents } : {}
       const refused = !!agents?.some(({ id }) => id === refusesAgent)
       if (agentsHeld?.length || refused) naming.push({ pollNo: pollTimes.length, agentsHeld, refused })
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, notTaken, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, staysOn, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, notTaken, silences: [...(machine.silences ?? []), silence ?? null], polls: machine.polls + 1, seenAt: Date.now() })
       if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()

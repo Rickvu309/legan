@@ -66,6 +66,8 @@ const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', Says> & Partial<Rec
   company_settings: () => 'you choose another AI for the conversation in Router. Company settings on that computer decide which AI it uses',
   only_by_choice: (hub, name, guest) => guest ? `you sign in to ${name} on one of your computers, or choose ${hub}’s hub for the conversation in Router` : anywhere(name),
   choose: () => 'you choose your default computer in Router',
+  not_in_order: (_computer, name) => `you say yes again to the cost of an account in your order for ${name}, or choose an account for the conversation in Router`,
+  rests: (_computer, name) => `one of the ${name} accounts in your order is back from its limit`,
 }
 
 const NOT_OWN: ReadonlySet<SourcePlace['unnamed']> = new Set(['team', 'organization', 'unclear'])
@@ -82,7 +84,7 @@ export function answersWhen(wait: Wait | null, all: readonly Seen[], triesWindow
   }
   const ready = readiness(all, triesWindows, agent)
   const command = wait.state === 'runner_outdated' && !!wait.needsCommand
-  if (wait.computer || wait.state === 'choose' || ready.is === 'ready') {
+  if (wait.computer || wait.state === 'choose' || wait.state === 'rests' || wait.state === 'not_in_order' || ready.is === 'ready') {
     const named = wait.state === 'offline' ? all.filter(c => c.name === wait.computer).toSorted((a, b) => seenAt(b) - seenAt(a))[0] : undefined
     return { about: `waits:${wait.state}:${wait.computer ? hashOf(wait.computer) : ''}${command ? ':command' : ''}`, until: RULE[wait.state]?.(wait.computer ?? 'your computer', name, wait.guest, command) ?? anywhere(name), since: named?.lastSeenAt ? new Date(named.lastSeenAt) : null }
   }

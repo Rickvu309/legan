@@ -8,7 +8,7 @@ export const summary = 'changelog: count the change log of the live database, re
 const COLLECTIONS = [
   'people teams labels projects initiatives issues documents savedViews inbox runs agentSessions invites orgViews automations computers agentRuns documentVersions',
   'channelMessages reviews sessions connections labelGroups templates invoices auditLog documentTemplates documentGuidelines deckTemplates deletedDocuments library updates',
-  'requirements blueprints factoryRevisions workOrders workAttempts workReviews specProposals guidanceNotes workDeliveries checkTries agentAccounts hubs aiSources hubUses',
+  'requirements blueprints factoryRevisions workOrders workAttempts workReviews specProposals guidanceNotes workDeliveries checkTries agentAccounts hubs aiSources hubUses hubPlans',
   'factoryPhases factoryComments factorySuggestions testCases testRuns testResults feedback feedbackThemes workspace agent favorites issuesList inboxView searchView projectsView',
   'initiativesView viewsView recents workView documentView agentModel agentStarred sidebar computer channels reviewsPending settings importJob pins factoryViews activity',
   'homeDocumentViews orgPeople accessRequests automationRuns teamActivity labelMeta drafts storeValues storeOrder',

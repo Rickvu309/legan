@@ -13,6 +13,6 @@ export function ModelChoice({ row, route, account, save }: { row: { label: strin
   const options = known.some(model => model.value === value) ? known : [{ value, label: modelName(value) ?? value }, ...known]
   return (
     <Select {...fieldPick} value={value} ariaLabel={`Model for ${row.label}`} width={260} options={options.map(({ value, label }) => ({ value, label }))}
-      onChange={model => save(settingOf(account, model))} />
+      onChange={model => save(settingOf(account, model, route.machine))} />
   )
 }

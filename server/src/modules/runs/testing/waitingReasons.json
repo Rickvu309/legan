@@ -101,8 +101,8 @@
       "The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again."
     ],
     [
-      "Codex can’t use a hub yet. Choose another account for it, then send this again.",
-      "Codex can’t use a hub yet. Choose another account for it, then send this again."
+      "The hub this work was sent to can’t be used for Codex now. Choose where it runs, then send it again.",
+      "The hub this work was sent to can’t be used for Codex now. Choose where it runs, then send it again."
     ],
     [
       "Company settings on “Desk” decide which AI Codex uses there, so “My gateway” can’t be used. Send this again with another account.",
@@ -153,8 +153,24 @@
       "No Codex account is ready on your computers. “My gateway” is used only when you choose it. Sign in to Codex and the work begins, or send this again with “My gateway”."
     ],
     [
+      "Every account in your order for Codex has reached its limit. The work begins when the first one is back.",
+      "Every account in your order for Codex has reached its limit. The work begins when the first one is back."
+    ],
+    [
+      "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or send this to an account that you choose.",
+      "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or send this to an account that you choose."
+    ],
+    [
       "Legan on “Desk” is too old. The computer’s page in Legan shows the command for the update. Run it on that computer, and the work begins.",
       "Legan on “Desk” is too old. The computer’s page in Legan shows the command for the update. Run it on that computer, and the work begins."
+    ],
+    [
+      "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or send this to an account that you choose.",
+      "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or send this to an account that you choose."
+    ],
+    [
+      "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or send this to an account that you choose.",
+      "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or send this to an account that you choose."
     ],
     [
       "No online computer has Codex ready. Install it on one, or run this with another agent.",
@@ -182,6 +198,12 @@
     "You have more than one Codex account. Choose the one for this build on the work order, then build again.",
     "The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Settings, Computers, or choose another account, then build again.",
     "“My gateway” isn’t on a computer that can do this work now. Choose another AI, then build again.",
-    "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then build again."
+    "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then build again.",
+    "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or stop this build, then build again.",
+    "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or choose an account, then build again.",
+    "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or choose an account, then build again.",
+    "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there or choose an account, then build again.",
+    "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order or choose an account, then build again.",
+    "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order or choose an account, then build again."
   ]
 }

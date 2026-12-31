@@ -14,7 +14,7 @@ const KINDS = Object.keys({
   documentVersions: 0, channelMessages: 0, reviews: 0, sessions: 0, connections: 0, labelGroups: 0, templates: 0, invoices: 0,
   auditLog: 0, documentTemplates: 0, documentGuidelines: 0, deckTemplates: 0, deletedDocuments: 0, library: 0, updates: 0, requirements: 0,
   blueprints: 0, factoryRevisions: 0, workOrders: 0, workAttempts: 0, workReviews: 0, specProposals: 0, guidanceNotes: 0, workDeliveries: 0,
-  checkTries: 0, agentAccounts: 0, hubs: 0, aiSources: 0, hubUses: 0, factoryPhases: 0, factoryComments: 0, factorySuggestions: 0,
+  checkTries: 0, agentAccounts: 0, hubs: 0, aiSources: 0, hubUses: 0, hubPlans: 0, factoryPhases: 0, factoryComments: 0, factorySuggestions: 0,
   testCases: 0, testRuns: 0, testResults: 0, feedback: 0, feedbackThemes: 0, workspace: 0, agent: 0, favorites: 0,
   issuesList: 0, inboxView: 0, searchView: 0, projectsView: 0, initiativesView: 0, viewsView: 0, recents: 0, workView: 0,
   documentView: 0, agentModel: 0, agentStarred: 0, sidebar: 0, computer: 0, channels: 0, reviewsPending: 0, settings: 0,

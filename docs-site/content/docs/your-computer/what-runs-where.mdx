@@ -40,6 +40,8 @@ From the runner:
 | While the runner is on | What the tool last said about the limits of your Claude or ChatGPT plan: [the name of each limit, how much of it is used, and when it resets](#what-the-computer-tells-legan-about-your-accounts) |
 | While the runner is on | Whether GitHub's command line tool is installed and signed in to `github.com` |
 | While the runner is on | Whether Tailscale works on the computer, when its Tailscale key expires, whether it blocks incoming connections, whether it shares its accounts, and a scrambled mark of your Tailscale network. Never the network's name, or another device |
+| The computer was silent for a while and is back | [Why Legan didn't hear from it](#when-a-computer-was-on), as one word, and how long ago the runner started or last heard from Legan |
+| While the runner is on | Whether the computer can stay on all day: whether it sleeps when nobody uses it, whether a hub on it would start again after a restart, whether it runs on mains power, and whether it has a battery. For each of the first three: yes, no or not known, with one word for the reason and one word for what would change it. Legan keeps this only if your workspace may have a hub |
 | You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, the names of the variables you added with `--env`, never their values, and any problem the runner found with it |
 | You run `legan source add` | The computer asks Legan whether your workspace may use AI addresses of your own. If not, nothing is saved |
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
@@ -56,6 +58,9 @@ From the runner:
 | Claude Code makes or changes a deck | The slides and each change to them, through Legan's slide tools |
 | A step searches or opens the web | The search words, or the address of the page |
 | You run `legan hub on` | The computer asks Legan whether your workspace may have a hub |
+| You turn your hub on or off, restart it, or press **Keep awake** or **Start by itself** in Legan | What you asked for, whether it worked and, if not, one of a fixed list of reasons. Never an address or a key |
+| You sign a computer in to Tailscale from Legan | What you asked for, how far the sign-in is, if it didn't work one of a fixed list of reasons, and the link to Tailscale's own sign-in page. Whoever opens that link decides whose network the computer joins, so only you can open it in Legan, and only within an hour of signing in to Legan or of confirming with a code from your email. Legan deletes it when the computer is connected, or after 10 minutes. Tailscale itself may accept it for longer. Never a Tailscale password or key |
+| You choose a hub and the computers that should join it | Your choice, how far each computer is and, if it can't join, one of a fixed list of reasons. Never a link or an address |
 | Your hub is on | The hub's Tailscale address, the names of its accounts, which computers joined it through Legan, and which teammates use it. [The full list](/your-computer/hub#what-legans-server-receives) |
 | A computer joins your hub through Legan | Its own Tailscale address, a fingerprint of its key for the hub, and whether it joined or why not |
 | This computer uses a teammate's hub | The name of the hub's owner, whether it answers, what it offers you, and your own token counts. [The full list](/your-computer/hub#what-legans-server-receives) |
@@ -75,13 +80,27 @@ These make up what you see live on the issue in Legan, and the files you review 
 
 Legan's server also keeps what you send it directly: your requests, the files you upload or attach, and the emails and Telegram messages you send to Legan. When you sign in, it keeps the time and a short name for your browser and system, such as “Chrome on Linux”. When work starts, the server sends your computer the request, its files and the documents you added to it. They go into the task folder.
 
+### When a computer was on
+
+While the runner is on, Legan's server hears from the computer at least about every 25 seconds. From this it keeps when the computer was on: the start and the end of each stretch of time. If the computer is a hub, the server keeps the same for the hub. A silence shorter than 45 seconds doesn't end a stretch.
+
+After a longer silence, the runner says why: the computer was asleep, it was restarted or switched off, the runner wasn't running, or it couldn't reach Legan. If it couldn't reach Legan, it still counts as on, but a hub only if it is on again when Legan hears from the computer. If the computer also slept for 45 seconds or longer in that silence, the runner says that it was asleep. If the runner gives no reason, Legan keeps "not heard".
+
+If the hub goes off while its computer stays on, Legan keeps whether you turned it off or it stopped. For this the runner says whether the hub is turned on, also while it isn't running.
+
+If Legan [wrote to you that your hub is off](/your-computer/hub#when-legan-writes-that-your-hub-is-off), it keeps the time of that message with the stretch.
+
+These times show when somebody uses the computer. In Legan, only the person who connected the computer can read them. The record starts on the day this came to Legan, or when you connect the computer. If you connect the same computer again, it keeps its record.
+
+Once a day, Legan deletes each stretch that ended more than 90 days ago, also for a computer you removed. When your account is deleted, all of them are deleted with it.
+
 ### What the computer tells Legan about your accounts
 
 For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, when the sign-in expires, and whether the tool just refused it. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
 
 For Claude Code and Codex, Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
 
-If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token, or an address with its own key that you or your company set.
+If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, whether the tool said that the limit is reached, and when the tool said so. It sends none of this for a key, a token, or an address with its own key that you or your company set.
 
 If Claude Code or Codex on the computer sends its requests to another address, set by you or your company, and the runner can tell which one, the runner sends the name of that server, such as `ai.example.net` or `localhost:11434`. For Claude Code, it can also send a mark of the address. It never sends the rest of the address, because that can hold a key.
 

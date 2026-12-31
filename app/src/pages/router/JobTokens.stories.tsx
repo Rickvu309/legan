@@ -43,8 +43,8 @@ const COUNTS: Count[] = [
 const FIRST = '2026-12-02T09:00:00.000Z'
 const weekly = (rows: Count[], first: string | null = FIRST): Jobs => async from => ({ from, first, rows: from === '2026-12-14' ? rows : [] })
 
-const shows = ({ jobs = weekly(COUNTS), runs = [], computers = FLEET, hubs = [] }: { jobs?: Jobs; runs?: AgentRun[]; computers?: Computer[]; hubs?: Hub[] } = {}) => page('/router', {
-  setup: () => update(s => ({ computers, hubs, agentAccounts: [], agentRuns: runs, agentSessions: [...s.agentSessions, ...runs.map(run => ({ ...SESSION, id: run.session, title: `Report ${run.id}` }))] })),
+const shows = ({ jobs = weekly(COUNTS), runs = [], computers = FLEET, hubs = [], joined = false }: { jobs?: Jobs; runs?: AgentRun[]; computers?: Computer[]; hubs?: Hub[]; joined?: boolean } = {}) => page('/router', {
+  setup: () => update(s => ({ ...(joined && { workspace: { ...s.workspace, role: 'Member', isShared: true } }), computers, hubs, agentAccounts: [], agentRuns: runs, agentSessions: [...s.agentSessions, ...runs.map(run => ({ ...SESSION, id: run.session, title: `Report ${run.id}` }))] })),
   now: atClock(STORY_NOW),
   beforeEach: () => {
     const before = { ...hubCalls }
@@ -146,6 +146,15 @@ export const FirstWeek: Story = {
     await expect(tokens.getByText('Earlier jobs aren’t in these numbers.')).toBeVisible()
     await expect(tokens.getByText(/Jobs through a hub are counted here and on the hub’s page\.$/)).toBeVisible()
     await expect(tokens.queryByRole('button', { name: /^Week/ })).toBeNull()
+  },
+}
+
+export const JoinedWorkspace: Story = {
+  ...shows({ hubs: [HUB], joined: true }),
+  name: 'In a workspace of someone else the tokens speak of no hub page',
+  play: async ({ canvasElement }) => {
+    await table(canvasElement)
+    await expect((await section(canvasElement)).getByText('Tokens your jobs used, as each program reported them.')).toBeVisible()
   },
 }
 

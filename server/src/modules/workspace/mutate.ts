@@ -507,7 +507,7 @@ export async function applyBatch(
     const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut', personalSettings(m) ? shared() : undefined))
     let decision: ReturnType<typeof decide> = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
     if (origin === 'browser' && policy?.refuses && 'data' in decision && decision.data) {
-      const refusal = await policy.refuses(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, m.id, current?.deleted ? null : current?.data ?? null, decision.data)
+      const refusal = await policy.refuses(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, m.id, current?.deleted ? null : current?.data ?? null, decision.data, new Set(kept.baseRev === undefined ? madeOverIn(kept).map(([field]) => field) : Object.keys(decision.data)))
       if (refusal) decision = { outcome: refused(refusal.reason, refusal.text) }
     }
     if ('outcome' in decision) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { codeFailure, resendLabel, startMessage, UNREACHABLE, verifyMessage } from './copy.ts'
+import { resendLabel } from '../lib/mailCode/index.ts'
+import { codeFailure, startMessage, UNREACHABLE, verifyMessage } from './copy.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 
 test('Continue offers the same code again only when Legan could not be reached', () => {

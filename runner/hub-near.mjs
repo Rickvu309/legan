@@ -5,13 +5,14 @@ import { MODEL } from './agents.mjs'
 import { createHubCheck } from './hub-callers.mjs'
 import { byCode, hubNamed, starting } from './hub-guest.mjs'
 import { hubUse } from './hub-join.mjs'
-import { NOT_A_PATH, OWN, askLife, askModel, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
+import { NOT_A_PATH, OWN, askLife, askModel, formOf, forward, isOlder, isWaiting, newServer, pathFor, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { LIMITS } from './hub.mjs'
 import { plain } from './proxy-wire.mjs'
 import { splitAddress, withPort } from './tailscale.mjs'
 
 const AGAIN_MS = 250
 const TELL_MS = 5000
+const WORK = new Set(['/v1/messages', '/v1/responses', '/v1/responses/compact'])
 const BEARER = /^Bearer +(\S+)$/i
 
 const opens = ({ host, port }, connectMs) => new Promise(ok => {
@@ -122,7 +123,7 @@ function restOf(headers, secrets) {
   }
 }
 
-export async function openNear({ home, join, kind, session = false, network, limits, onLimit = async () => {}, log = () => {} }) {
+export async function openNear({ home, join, kind, chosen = null, session = false, network, limits, onLimit = async () => {}, log = () => {} }) {
   const { askMs, body: maxBody, connectMs, idleMs, lingerMs, lostMs, modelMs, signMs, silentMs, tellMs } = { tellMs: TELL_MS, ...LIMITS, ...limits }
   const isHub = createHubCheck(network, { silentMs })
   const use = hubUse(home)
@@ -137,7 +138,8 @@ export async function openNear({ home, join, kind, session = false, network, lim
     off: { reason: 'hub_off', message: `${starting(hub)} doesn’t answer.` },
     refused: byCode(of) ? left : { reason: 'hub_refused', message: `The hub on ${hubName} turned this computer away.` },
     left,
-    noAccount: { reason: 'hub_no_account', message: `No account on ${hub} answers this kind of request or this model.` },
+    noAccount: { reason: 'hub_no_account', message: chosen ? `The account on ${hub} that this work was sent to is gone or off, or doesn’t answer this model.` : `No account on ${hub} answers this kind of request or this model.` },
+    outdated: { reason: 'hub_outdated', message: `${starting(hub)} runs an older Legan that can’t take work for a chosen account yet. It updates itself when no answer is open there.` },
     accountRefused: { reason: 'hub_account_refused', message: `The provider refused the account that ${hub} used.` },
   }
   let over = null
@@ -166,19 +168,21 @@ export async function openNear({ home, join, kind, session = false, network, lim
 
   const pause = (fact, then) => (session && !over ? answerOf(503, fact) : end(fact, then))
 
-  function ofHub(answer) {
+  function ofHub(answer, works) {
     if (!answer) return pause(facts.off)
     const { statusCode: status, headers } = answer
     if (status === 401) return end(facts.refused)
+    if (isWaiting(answer)) return pause(facts.off)
+    if (chosen !== null && isOlder(answer)) return end(facts.outdated)
     if (status === 503 && headers[OWN] === 'not_heard') return pause(facts.off, { first: pass })
     if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers, home.secrets()))
     if (status === 429 && headers[OWN] === 'person_limit') return pause(limitOf(headers, hub), { first: pass })
     if (status !== 403) {
-      noted = null
+      if (works) noted = null
       return null
     }
     const fact = headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
-    noted = fact
+    if (works) noted = fact
     return answerOf(402, fact)
   }
 
@@ -194,15 +198,28 @@ export async function openNear({ home, join, kind, session = false, network, lim
     return good && !over
   }
 
-  const model = stopped => within(modelMs, stopped, async over => {
+  async function asks(stopped, form = 'anthropic') {
+    const until = performance.now() + lostMs
+    for (;;) {
+      const said = { waits: false }
+      const told = await askOnce(stopped, form, said)
+      if (told !== null || !said.waits || stopped.aborted || !going() || performance.now() >= until) return told
+    }
+  }
+
+  const askOnce = (stopped, form, said) => within(modelMs, stopped, async over => {
     while (!over.aborted && going() && joined()) {
       const now = use.read()
       const at = splitAddress(now.address)
       if (!at || !await isHub(at.host, now.device, () => going() && !over.aborted) || over.aborted) return null
       try {
-        const name = (await askModel({ ...at, key: now.key, signal: over }))?.model
-        return typeof name === 'string' && MODEL.test(name) ? name : null
-      } catch {
+        const told = await askModel({ ...at, key: now.key, account: chosen, signal: over })
+        if (told?.old) return { model: null, older: facts.outdated }
+        const name = told?.[form === 'anthropic' ? 'model' : form]
+        const model = told && name === undefined ? undefined : typeof name === 'string' && MODEL.test(name) ? name : null
+        return { model, older: null }
+      } catch (error) {
+        if (!over.aborted) said.waits = error.waits === true
         await sleep(AGAIN_MS, null, { signal: over })
       }
     }
@@ -241,8 +258,8 @@ export async function openNear({ home, join, kind, session = false, network, lim
     if (over || now?.join !== join || !at) return no(end(facts.left))
     const again = () => mayUse(res, at.host, now.device)
     if (!await again()) return (over || session) && no(pause(facts.off))
-    const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}`, key: now.key, headers: kind ? { 'x-legan-work': kind } : {} }
-    const send = () => forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: ofHub, again, heard: watch.heard })
+    const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}${chosen === null ? '' : pathFor(chosen)}`, key: now.key, headers: kind ? { 'x-legan-work': kind } : {} }
+    const send = () => forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: answer => ofHub(answer, WORK.has(route.path)), again, heard: watch.heard, patienceMs: lostMs })
     const { outcome } = await (session ? send() : watch.during(res, { at, device: now.device, key: now.key }, send))
     if (outcome === 'cut' && !session && !await reached(at, now.device)) end(facts.off)
   }
@@ -264,7 +281,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
     address,
     key,
     ended,
-    model,
+    asks,
     async answers() {
       const now = use.read()
       const at = splitAddress(now?.address)

@@ -19,6 +19,7 @@ const windowSchema = z.object({
   used: z.int().min(0).max(100),
   resetsAt: reportedTime.nullable().catch(null),
   agoMs: z.int().min(0).max(OLDEST_MS),
+  reached: z.boolean().optional().catch(undefined),
 })
 type Reported = z.output<typeof windowSchema>
 
@@ -34,7 +35,7 @@ export function readableLeft(value: unknown): Reported[] {
 
 type Facts = Pick<DetectedAccount, 'method' | 'mark'>
 type SignIn = { id: string; version: number; agent: AgentId; facts: Facts }
-type Row = SignIn & { source: string; window_name: string; used: number; resets_at: Date | null; reported_at: Date }
+type Row = SignIn & { source: string; window_name: string; used: number; resets_at: Date | null; reported_at: Date; reached: boolean | null }
 
 const keyOf = ({ facts, ...signIn }: SignIn) => sourceKey({ ...signIn, mark: facts.mark })
 
@@ -55,9 +56,9 @@ export async function fullUntil(q: Queryable, accountId: AccountId, { source, mo
 }
 
 export const createPlansLeft = ({ db, clock }: Pick<Platform, 'db' | 'clock'>) =>
-  async function list(accountId: AccountId, person: AccountId, knows: PageAgents['knows'] = () => true): Promise<PlansLeft> {
-    const { rows } = await db.query<Row>(
-      `select a.id, a.version, a.agent, coalesce(a.detected, a.connected) as facts, w.source, w.window_name, w.used, w.resets_at, w.reported_at
+  async function list(accountId: AccountId, person: AccountId, knows: PageAgents['knows'] = () => true, q: Queryable = db): Promise<PlansLeft> {
+    const { rows } = await q.query<Row>(
+      `select a.id, a.version, a.agent, coalesce(a.detected, a.connected) as facts, w.source, w.window_name, w.used, w.resets_at, w.reported_at, w.reached
        from machines_plan_windows w join machines_accounts a on a.id = w.sign_in_id join machines_computers c on c.id = a.machine_id
        where w.account_id = $1 and coalesce(c.owner_id, c.account_id) = $3 and c.revoked_at is null and a.choice <> 'off' and w.reported_at > $2
        order by w.reported_at desc, a.id`,
@@ -69,7 +70,7 @@ export const createPlansLeft = ({ db, clock }: Pick<Platform, 'db' | 'clock'>) =
       const plan = plans.get(row.source) ?? { source: row.source, windows: [] }
       plans.set(row.source, plan)
       if (plan.windows.some(({ window }) => window === row.window_name)) continue
-      plan.windows.push({ window: row.window_name, used: row.used, resetsAt: row.resets_at?.toISOString() ?? null, reportedAt: row.reported_at.toISOString() })
+      plan.windows.push({ window: row.window_name, used: row.used, resetsAt: row.resets_at?.toISOString() ?? null, reportedAt: row.reported_at.toISOString(), ...(row.reached !== null && { reached: row.reached }) })
     }
     return { plans: [...plans.values()] }
   }
@@ -82,18 +83,18 @@ export function createLeft({ platform, requireReader }: PartContext, list: Retur
       if (!left.length) return
       const { rows } = await tx.query<SignIn>("select id, version, agent, detected as facts from machines_accounts where machine_id = $1 and choice <> 'off' and detected is not null", [machineId])
       const now = clock.now().getTime()
-      const windows = left.flatMap(({ agent, window, used, resetsAt, agoMs }) => {
+      const windows = left.flatMap(({ agent, window, used, resetsAt, agoMs, reached = null }) => {
         const signIn = rows.find(row => row.agent === agent && can(agent, 'planShare') && PLAN_SIGN_INS.has(row.facts.method) && row.facts.mark)
-        return signIn ? [{ sign_in_id: signIn.id, source: keyOf(signIn), window_name: window, used, resets_at: resetsAt, reported_at: new Date(now - agoMs) }] : []
+        return signIn ? [{ sign_in_id: signIn.id, source: keyOf(signIn), window_name: window, used, resets_at: resetsAt, reported_at: new Date(now - agoMs), reached }] : []
       })
       if (!windows.length) return
       await tx.query(
-        `insert into machines_plan_windows as kept (sign_in_id, account_id, window_name, source, used, resets_at, reported_at)
-         select sign_in_id, $3, window_name, source, used, resets_at, reported_at
-         from jsonb_to_recordset($1) sent (sign_in_id text, window_name text, source text, used smallint, resets_at timestamptz, reported_at timestamptz)
-         on conflict (sign_in_id, window_name) do update set source = excluded.source, used = excluded.used, resets_at = excluded.resets_at, reported_at = excluded.reported_at
+        `insert into machines_plan_windows as kept (sign_in_id, account_id, window_name, source, used, resets_at, reported_at, reached)
+         select sign_in_id, $3, window_name, source, used, resets_at, reported_at, reached
+         from jsonb_to_recordset($1) sent (sign_in_id text, window_name text, source text, used smallint, resets_at timestamptz, reported_at timestamptz, reached boolean)
+         on conflict (sign_in_id, window_name) do update set source = excluded.source, used = excluded.used, resets_at = excluded.resets_at, reported_at = excluded.reported_at, reached = excluded.reached
          where kept.source <> excluded.source
-           or (excluded.reported_at > kept.reported_at and (kept.used, kept.resets_at) is distinct from (excluded.used, excluded.resets_at))
+           or (excluded.reported_at > kept.reported_at and (kept.used, kept.resets_at, kept.reached) is distinct from (excluded.used, excluded.resets_at, excluded.reached))
            or excluded.reported_at >= kept.reported_at + $2 * interval '1 millisecond'`,
         [JSON.stringify(windows), SAVE_AGAIN_MS, accountId],
       )

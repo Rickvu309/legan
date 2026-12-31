@@ -652,6 +652,7 @@ jobs:
       - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
+          LEGAN_CHECK_SUDO: '1'
       - if: failure()
         run: node ci/verify.mjs evidence verify-out --check --copy-to verify-evidence || true
       - if: failure()

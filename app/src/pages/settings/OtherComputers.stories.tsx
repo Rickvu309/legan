@@ -279,6 +279,21 @@ export const HubConnectionReachable: Story = hubConnection('Check connection to 
 export const HubConnectionUnsure: Story = hubConnection('Check connection to a hub, it was too busy to say', 'unsure', 'The address of the hub on Desktop answered, but the hub was too busy to say more. Try again in a minute.', 'Can be used')
 export const HubConnectionKeyRemoved: Story = hubConnection('Check connection to a hub, the key was removed there', 'fails', 'The hub on Desktop doesn’t accept the key of Laptop. On the hub’s page, choose Stop using if it’s there, then let Laptop use the hub again.', 'Can’t be used')
 
+export const HubConnectionInThePane: Story = {
+  ...page('/router/hub/mach_Desktop?open=computer%3Amach_laptop', {
+    setup: () => update({ computers: [LAPTOP, named('Desktop')], agentAccounts: [], hubs: [HUB] }),
+    beforeEach: answering(async () => ({ others: [FINE], hub: { ...HUBS[0]![1], connection: connection('reachable', 'The hub on Desktop answers Laptop.') } })),
+  }),
+  name: 'Check connection to a hub, in the details beside the hub’s table',
+  play: async ({ canvasElement }) => {
+    const pane = within(await within(canvasElement).findByRole('complementary', { name: 'Laptop' }))
+    const found = within(await pane.findByRole('region', { name: HUB_TITLE }))
+    await expect(await found.findByText(/^The hub on Desktop answers Laptop\./)).toBeVisible()
+    await expect(found.getByRole('button', { name: 'Check connection to the hub on Desktop' })).toBeEnabled()
+    await expect(pane.queryByRole('region', { name: TITLE })).toBeNull()
+  },
+}
+
 let reads = 0
 
 export const HubReachBothFail: Story = {

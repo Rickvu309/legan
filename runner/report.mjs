@@ -57,6 +57,8 @@ const daysOf = total => list(record({ day: exact(DATE) }, { totals: list(total) 
 
 const limit = unlessNull(record({ tokens: unlessNull(record({ max: number, per: exact(WORD) })), requests: unlessNull(number) }))
 
+const stays = record({ state: exact(WORD) }, { why: orNull(exact(WORD)), fix: orNull(exact(WORD)) })
+
 const dropped = channel('legan.report.unnamed')
 const told = new Set()
 export const unnamed = log => path => {
@@ -80,10 +82,11 @@ export const pollReport = record({}, {
   sourcesHeld: flag,
   repos: list(repository),
   commands: flag,
-  left: list(record({ agent: exact(WORD), window: exact(WINDOW), used: number, agoMs: number }, { resetsAt: orNull(exact(DATE)) })),
+  left: list(record({ agent: exact(WORD), window: exact(WINDOW), used: number, agoMs: number }, { resetsAt: orNull(exact(DATE)), reached: flag })),
   proxy: orNull(record({ address: exact(PLACE) }, { name: orNull(text(253)) })),
   hub: record({}, {
     rev: orNull(exact(LINE)),
+    on: orNull(flag),
     state: orNull(record({ address: exact(PLACE) }, {
       version: orNull(exact(VERSION)), accounts: list(record({ id: exact(ID), label: text(80), kind: exact(WORD), form: exact(WORD), on: flag })),
       callers: list(record({ join: exact(ID) }, { lastUsedAt: orNull(exact(DATE)), refused: orNull(exact(WORD)) })),
@@ -95,9 +98,11 @@ export const pollReport = record({}, {
   closes: flag,
   looked: record({ mark: number, agoMs: number }),
   network: record({ tailscale: exact(WORD), sharing: flag }, { keyExpiresAt: orNull(exact(DATE)), blocksIncoming: orNull(flag), mark: orNull(exact(HEX)), addresses: list(record({ id: exact(ID), rev: number, on: exact(WORD), open: orNull(flag) })) }),
+  staysOn: record({ sleep: stays, restart: stays, power: stays }, { battery: orNull(flag) }),
   checking: list(exact(ID)),
   running: list(exact(ID)),
   stopping: list(exact(ID)),
+  silence: record({ why: exact(WORD), agoMs: number }),
   looking: flag,
   version: exact(VERSION),
   notTaken: record({ version: exact(VERSION), why: exact(WORD) }),
@@ -108,6 +113,7 @@ export const pairing = record({ name: text(), os: text() })
 export const hubCount = record({ ledger: exact(ID) }, {
   names: table(text(100)),
   days: daysOf(record({ caller: exact(ID), account: exact(ID), ...counted }, counts)),
+  hours: list(record({ at: exact(DATE), tokens: number, requests: number })),
 })
 
 export const hubUsed = record({ mark: exact(ID), ledger: exact(ID) }, { name: text(60), days: daysOf(record(counted, counts)) })

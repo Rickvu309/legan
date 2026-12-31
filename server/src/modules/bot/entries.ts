@@ -337,6 +337,10 @@ export async function withoutFiles(tx: Queryable, accountId: AccountId, key: str
   )
 }
 
+export async function reword(tx: Queryable, accountId: AccountId, key: string, text: string, at: Date): Promise<void> {
+  await tx.query("update bot_entries set text = $3, version = version + 1, changed_at = $4 where account_id = $1 and key = $2 and refs = '{}' and text is distinct from $3", [accountId, key, text, at])
+}
+
 export async function keepInApp(tx: Queryable, accountId: AccountId, key: string, at: Date): Promise<void> {
   await tx.query("update bot_entries set channel = $3, sent_at = $4 where account_id = $1 and key = $2 and refs = '{}'", [accountId, key, APP, at])
 }
