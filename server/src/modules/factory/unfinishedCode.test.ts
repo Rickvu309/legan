@@ -174,8 +174,8 @@ test('the next build goes on from the unfinished code on the same computer, and 
   assert.deepEqual(rest, { attempt: 1, commit: LEFT, computer: 'Desk', unfinished: true })
   assert.match(prompt, /already holds the unfinished changes of attempt 1\. That build was cut off, so nobody checked these changes/)
   assert.match(spec.prompt, /You start from the repository’s default branch\. Changes from earlier attempts are not in this folder/)
-  await s.desk.report(spec, [{ seq: 1, type: 'code', how: 'summary', why: 'commit_missing' }])
-  assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'summary', computer: 'Desk', why: 'commit_missing', unfinished: true })
+  await s.desk.report(spec, [{ seq: 1, type: 'code', how: 'commit', from: 'here' }])
+  assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).builtOn], ['running', { attempt: 1, how: 'commit', unfinished: true }])
 })
 
 test('without the choice the next build starts fresh, also while the save is not told yet', async () => {
@@ -188,22 +188,66 @@ test('without the choice the next build starts fresh, also while the save is not
   assert.equal(buildOf(only(await s.desk.claim())).code, undefined)
 })
 
-test('another computer gets the permission for the unfinished commit, and an older Legan there starts fresh', async () => {
+test('another computer gets the permission for the unfinished commit, and an older Legan there starts nothing', async () => {
   const s = await bench()
   await s.tell(await s.stopped(), { commit: LEFT })
   await s.lend()
   const pressed = await s.press('two', { ...s.there, from: 'unfinished' })
   assert.deepEqual(pressed.body.attempt.builtOn, { attempt: 1, how: 'summary', computer: 'Desk', coming: true, unfinished: true })
-  const old = only(await s.laptop.claim([], { version: '0.2.226' }))
+  assert.deepEqual(await s.laptop.claim([], { version: '0.2.226' }), [])
   await s.platform.outbox.drain()
-  assert.equal(buildOf(old).code, undefined)
-  assert.equal((await s.attempt(2)).builtOn?.why, 'runner_outdated_here')
-  await s.laptop.report(old, [{ seq: 1, type: 'failed', error: 'Stopped.' }])
+  const { state, reason, builtOn } = await s.attempt(2)
+  assert.deepEqual([state, reason, builtOn?.why], ['failed', 'unfinished_not_here', 'runner_outdated_here'])
+  const early = await s.press('early', { ...s.there, from: 'unfinished' })
+  assert.deepEqual([early.status, codeOf(early)], [409, 'unfinished_out_of_reach'])
+  await s.laptop.claim()
   await s.press('three', { ...s.there, from: 'unfinished' })
   const spec = only(await s.laptop.claim())
   assert.deepEqual([buildOf(spec).code?.other, buildOf(spec).code?.commit], [true, LEFT])
   const res = await s.request(`/api/runner/runs/${spec.id}/code`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.laptop.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken }) })
   assert.equal(res.status, 200)
+})
+
+for (const where of ['the same computer', 'another computer'] as const) for (const why of ['proxy_unreachable', 'commit_missing', 'repo_missing', 'commit_gone'] as const) test(`on ${where}, a build that went on from unfinished code ends when the code doesn’t come (${why})`, async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  await s.lend()
+  const taker = where === 'another computer' ? s.laptop : s.desk
+  await s.press('two', { ...(taker === s.laptop && s.there), from: 'unfinished' })
+  const spec = only(await taker.claim())
+  await taker.report(spec, [{ seq: 1, type: 'step', id: 'legan-code', tool: 'Legan', label: 'Getting the code of attempt 1' }])
+  await taker.report(spec, [{ seq: 2, type: 'code', how: 'summary', why }, { seq: 3, type: 'step', id: 'a', tool: 'Bash', label: 'npm ci' }])
+  const { state, reason, builtOn, evidence: shown } = await s.attempt(2)
+  assert.deepEqual([state, reason, builtOn, shown], ['failed', 'unfinished_not_here', { attempt: 1, how: 'summary', computer: 'Desk', why, unfinished: true }, null])
+  assert.equal(await s.tell(spec, { commit: OTHER }, taker.token), '409 unfinished_refused')
+  const again = await s.press('three', { from: 'unfinished' })
+  if (why === 'commit_gone') return assert.equal(codeOf(again), 'unfinished_gone')
+  assert.equal(buildOf(only(await s.desk.claim())).code?.commit, LEFT)
+})
+
+test('a stop that comes while the code is on its way stays a stop', async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  await s.press('two', { from: 'unfinished' })
+  const spec = only(await s.desk.claim())
+  await s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {})
+  await s.desk.report(spec, [{ seq: 1, type: 'code', how: 'summary', why: 'proxy_cut' }, { seq: 2, type: 'stopped' }])
+  assert.deepEqual([(await s.attempt(2)).state, (await s.attempt(2)).reason], ['stopped', null])
+})
+
+for (const [how, close, says] of [
+  ['its proxy is off', async s => s.desk.claim([], { proxy: null }), /the proxy is off on Desk/i],
+  ['it is offline', async s => { await s.lend(); s.platform.clock.advance(50_000); await s.laptop.claim() }, /Desk is offline/],
+  ['its Legan is too old', async s => s.desk.claim([], { proxy: { address: ADDRESS, name: null }, version: '0.2.226' }), /Legan on Desk is too old/],
+] satisfies [string, (s: Awaited<ReturnType<typeof bench>>) => Promise<unknown>, RegExp][]) test(`going on at another computer is refused at once when the code can’t leave the first one: ${how}`, async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  await close(s)
+  const refused = await s.press('two', { ...s.there, from: 'unfinished' })
+  assert.deepEqual([refused.status, codeOf(refused)], [409, 'unfinished_out_of_reach'])
+  assert.match(JSON.stringify(refused.body), says)
+  assert.equal((await s.order()).attempts, 1)
+  assert.equal((await s.press('three', s.there)).status, 200)
 })
 
 test('the choice ends after seven days', async () => {

@@ -1,6 +1,6 @@
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 
-export const LATEST_RUNNER_VERSION = '0.2.242'
+export const LATEST_RUNNER_VERSION = '0.2.250'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
@@ -27,6 +27,7 @@ export const ADDRESS_FROM: Readonly<Record<AgentId, string | null>> = { claude: 
 export const SOURCES_FROM = '0.2.59'
 export const CONNECT_FROM = '0.2.181'
 export const CODE_FROM = '0.2.216'
+export const UNFINISHED_CODE_FROM = '0.2.227'
 export const HUB_REQUESTS_FROM = '0.2.231'
 export const TAILSCALE_SIGN_IN_FROM = '0.2.236'
 export const STAYS_ON_CHANGES_FROM = '0.2.238'

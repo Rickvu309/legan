@@ -171,7 +171,8 @@
   },
   "runs/index.ts": {
     "`move:${runId}`": ["runId"],
-    "`runs:document:${key}`": ["key"]
+    "`runs:document:${key}`": ["key"],
+    "`runs:wishes:${key}`": []
   },
   "runs/prompt.ts": {
     "`${parts.slice(0, at).join(line)}\\n${leaveLine(plural)}${NEW_REQUEST}${request}`": []

@@ -8,7 +8,9 @@ const WHY: Record<string, (names: Names) => string> = {
   machine_revoked: n => `${n.from} was removed from Legan`,
   runner_outdated: n => `Legan on ${n.from} or ${n.here} is too old to pass on code`,
   runner_outdated_here: n => `Legan on ${n.here} is too old to get code from another computer`,
-  commit_missing: n => `${n.from} no longer has that code`,
+  commit_gone: n => `${n.from} no longer has that code`,
+  commit_missing: n => `${n.from} couldn’t find that code`,
+  repo_missing: n => `${n.from} couldn’t open the repository. Check that it’s added there and its folder is still in the same place`,
   proxy_off: n => `the proxy was off on ${n.from}`,
   proxy_unreachable: n => `${n.here} couldn’t reach ${n.from} over Tailscale`,
   proxy_version: n => `${n.from} and ${n.here} have different versions of Legan`,
@@ -27,15 +29,28 @@ const WHY: Record<string, (names: Names) => string> = {
   grant_refused: n => `Legan gave no permission to get the code from ${n.from}`,
 }
 
+function whyNot(why: string, { from, here }: Names): string {
+  const reason = Object.hasOwn(WHY, why) ? WHY[why] : undefined
+  return reason ? reason({ from, here }) : `${here} couldn’t get the code from ${from}`
+}
+
+const namesIn = ({ builtOn, target }: Pick<WorkAttempt, 'builtOn' | 'target'>): Names => ({ from: builtOn?.computer ?? 'the other computer', here: target.machineName })
+
+export const isWithoutCode = ({ reason }: Pick<WorkAttempt, 'reason'>): boolean => reason === 'unfinished_not_here'
+
+export function withoutCode(attempt: Pick<WorkAttempt, 'builtOn' | 'target'>): { title: string; text: string } {
+  const { attempt: n, why } = attempt.builtOn ?? {}
+  const text = why === 'commit_gone' ? 'Start again without it.' : why === 'commit_missing' || why === 'repo_missing' ? 'The code may still be there. Go on from it to try again, or start fresh.' : 'The code is still kept. Fix that and go on from it, or start fresh.'
+  return { title: `The unfinished code${n ? ` of attempt ${n}` : ''} didn’t come`, text: `So this build didn’t start: ${whyNot(why ?? '', namesIn(attempt))}. ${text}` }
+}
+
 export function builtOnLine({ builtOn, target }: Pick<WorkAttempt, 'builtOn' | 'target'>): string | null {
   if (!builtOn || builtOn.coming) return null
-  const { attempt, how, why, computer, unfinished, noReport } = builtOn
+  const { attempt, how, why, unfinished, noReport } = builtOn
   if (unfinished && how === 'commit') return `Went on from the unfinished code of attempt ${attempt}.`
   if (how === 'commit') return `Built on what attempt ${attempt} changed.`
   const start = unfinished ? `Started without the unfinished code of attempt ${attempt}` : `Started again from the default branch${noReport ? '' : `, with attempt ${attempt}’s report`}`
   const end = noReport ? `. Attempt ${attempt}’s report was too long to pass on.` : '.'
   if (!why) return `${start}${end}`
-  const reason = Object.hasOwn(WHY, why) ? WHY[why] : undefined
-  const names = { from: computer ?? 'the other computer', here: target.machineName }
-  return `${start}, because ${reason ? reason(names) : `${names.here} couldn’t get the code from ${names.from}`}${end}`
+  return `${start}, because ${whyNot(why, namesIn({ builtOn, target }))}${end}`
 }

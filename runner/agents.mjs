@@ -22,6 +22,7 @@ import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { toolsAnswer } from './grok-tools-door.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
+import { CLAUDE_OPEN } from './open-input.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { claudeTools as toolsInClaude, codexTools, givenTools, grokTools } from './tools.mjs'
@@ -50,7 +51,7 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
     '--tools', own.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...own, ...(tools?.allow ?? [])].join(' '),
     ...(tools?.args ?? []),
-    '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), permissions: inFolder(grants.added) }, source),
+    '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), ...tools?.settings, permissions: inFolder(grants.added) }, source),
     ...(ownSetupOff ? ['--disable-slash-commands'] : []), ...(chat ? ['--no-session-persistence'] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []), ...(fork ? ['--fork-session', '--session-id', newSession] : []),
   ]
@@ -168,7 +169,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 }
 
 export const AGENTS = {
-  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
+  claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
@@ -242,6 +243,8 @@ export async function changedVersion({ agent, allowed, command, cwd, signal }) {
 
 const FORKS_FROM = { codex: '0.177.3' }
 export const forks = ({ id, version, noSandbox }) => !!version && !noSandbox && worksOn(id) && ![oldestOf(id), FORKS_FROM[id]].some(oldest => oldest && newer(oldest, version))
+
+export const takesMessages = ({ id, version, noSandbox }) => !!AGENTS[id].open && !!version && !noSandbox && worksOn(id) && !newer(oldestOf(id), version)
 
 const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 

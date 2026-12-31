@@ -11,6 +11,8 @@ import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
 import { modelRan, picksModel, runModel } from '../runModel.ts'
+import { AskFirst } from '../AskFirst.tsx'
+import { MessagesUsed } from '../MessagesUsed.tsx'
 import { SubagentsBlock } from '../SubagentsBlock.tsx'
 import { countOf, stopsAlso, subagentsOf } from '../subagents.ts'
 import { useReadSubagents } from '../subagentsRead.ts'
@@ -299,7 +301,9 @@ export function SessionPage({ session, back = null, notice }: { session: Session
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
               onChoose={choice => { followUp(session.id, choice) }}
               onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
+            <AskFirst session={session} />
             <SubagentsBlock session={session} />
+            <MessagesUsed session={session} />
             {last?.type !== 'error' && last?.discard && <div className="ses-end-actions"><Button size="sm" variant="ghost" onClick={last.discard}>Discard</Button></div>}
             <SessionFiles session={session} />
             <SlideSteps session={session} onCount={setSlideSteps} />

@@ -37,6 +37,7 @@ const BECAUSE: Readonly<Record<string, string>> = {
   not_held: 'its AI can’t take text from someone else yet. Give the work to another AI',
   agent_not_open: NOT_FOR_IT,
   agent_not_chosen: NOT_FOR_IT,
+  work_refused: 'Legan couldn’t start it',
   issue_gone: DELETED,
   issue_private: DELETED,
   earlier_issue_gone: DELETED,
@@ -47,6 +48,8 @@ const BECAUSE: Readonly<Record<string, string>> = {
 }
 
 export const isKnownEnd = ({ reason }: Pick<Ended, 'reason'>): boolean => reason === 'plan_limit' || (reason !== null && Object.hasOwn(BECAUSE, reason))
+
+export const because = (reason: string | null): string | null => (reason !== null && Object.hasOwn(BECAUSE, reason) ? BECAUSE[reason]! : null)
 
 export function whyEnded({ reason, resetsAt }: Ended): string {
   if (reason === 'plan_limit') return `ended, because its AI reached its plan limit${resetsAt ? `. It can go on at ${resetsAt.slice(0, 16).replace('T', ' ')} UTC` : ''}`

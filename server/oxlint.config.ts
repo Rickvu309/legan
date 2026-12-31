@@ -32,6 +32,7 @@ export default defineConfig({
         ],
       },
     },
+    { files: ['**/*.mjs'], rules: { 'no-undef': 'error' } },
     {
       files: ['**/runner/**'],
       rules: {

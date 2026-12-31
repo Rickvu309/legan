@@ -48,7 +48,17 @@ export async function askRun(s: Bench, not: readonly string[] = []): Promise<Run
   throw new Error('No question came to the computer.')
 }
 
-export const question = (s: Bench, main: RunSpec, chat: string, message = 'What did you find?') => send(s, main, 'message_chat', { chat, message })
+export async function askRuns(s: Bench, count: number): Promise<RunSpec[]> {
+  const found: RunSpec[] = []
+  for (let i = 0; i < TRIES && found.length < count; i++) {
+    found.push(...(await s.poll(s.desk)).filter(one => one.sessionId.startsWith('ask-')))
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.equal(found.length, count)
+  return found
+}
+
+export const question = (s: Bench, main: RunSpec, chat: string, message = 'What did you find?') => send(s, main, 'message_chat', { messages: [{ chat, message, kind: 'ask' }] })
 
 export async function leaves(sent: ReturnType<typeof question>): Promise<void> {
   await (await sent.response).body!.cancel()

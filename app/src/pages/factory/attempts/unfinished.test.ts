@@ -19,6 +19,8 @@ test('the newest unfinished code is offered, until an attempt finishes, the days
   assert.equal(from([attempt(1, { unfinished: kept(-1) })]), null)
   assert.equal(from([attempt(1, { unfinished: kept() })], []), null)
   assert.equal(from([attempt(1, { unfinished: { why: 'change_holds_key' } })]), null)
+  const without = (why: string) => attempt(2, { reason: 'unfinished_not_here', builtOn: { attempt: 1, how: 'summary', unfinished: true, why } })
+  assert.deepEqual(['proxy_off', 'commit_missing', 'repo_missing', 'commit_gone'].map(why => from([attempt(1, { unfinished: kept() }), without(why)])), [1, 1, 1, null])
 })
 
 test('the line says where the code is and until when, or why it isn’t kept', () => {

@@ -12,7 +12,7 @@ import { shownLog } from '../review/log.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { slots } from '../work-orders/slots.ts'
 import { Answer, UnsentAnswer } from './Answer.tsx'
-import { builtOnLine } from './builtOn.ts'
+import { builtOnLine, isWithoutCode } from './builtOn.ts'
 import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
 import { unfinishedLine } from './unfinished.ts'
@@ -60,7 +60,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
         {latest && <UnsentAnswer attempt={attempt} />}
-        {!finished && attempt.builtOn?.why && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
+        {!finished && attempt.builtOn?.why && !isWithoutCode(attempt) && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
         {finished && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
         {review && ReviewSlot && <ReviewSlot order={order} attempts={attempts} attempt={attempt} />}
       </div>

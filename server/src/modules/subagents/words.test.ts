@@ -5,7 +5,7 @@ import { ALL_CHARS, beforeOf, EACH_CHARS, filesFor, MOST_FILES, notDone, notesOf
 
 const part = (text: string, more: Partial<Part> = {}): Part => ({
   name: 'A1', title: 'Offers', isOwnTitle: true, what: 'done', stoppedBy: null, asksPerson: false, hears: 'words', ...more,
-  run: { runId: 'run_1' as RunId, text, question: null, error: null, reason: null, resetsAt: null, waits: null, isClean: true, stopAsked: false, files: [], ...more.run },
+  run: { runId: 'run_1' as RunId, state: 'done', text, question: null, error: null, reason: null, resetsAt: null, waits: null, isClean: true, stopAsked: false, files: [], ...more.run },
 })
 
 test('each answer has room for 8,000 characters, all together for 24,000, and short ones leave their room to long ones', () => {

@@ -6,11 +6,14 @@ import { workspace } from '../workspace/index.ts'
 import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
+import { createWorking } from './work.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
 import { createWakeUp, type Waits } from './wake.ts'
+import { createConsent, createSend } from './consent.ts'
+import { createWishes } from './wishes.ts'
 
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
 
@@ -34,14 +37,26 @@ export const subagents: Module<SubagentsHandle> = {
     const records = use(workspace)
     const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat) })
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
+    const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater: wakeUp.later.add })
     work.brings(wakeUp.brings)
     wakeUp.listen()
-    const { afterDeletion, afterMain, stop, stopAll } = createStop({ platform, store, runs: work, asking })
-    platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
+    const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
+    const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
+    const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
+    const stopAll: SubagentsHandle['stopAll'] = async (accountId, person, mainSession) => {
+      const count = await stopEvery(accountId, person, mainSession)
+      await wishes.stopped(accountId, mainSession)
+      return count
+    }
+    platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', async ({ payload }) => {
+      await afterMain(payload)
+      await wishes.stopped(payload.accountId, payload.sessionId, payload.runId)
+    })
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', async ({ payload }) => {
       const main = await store.mainOf(platform.db, payload.accountId, payload.sessionId)
       await asking.removed(payload.accountId, payload.sessionId)
       await afterDeletion(payload)
+      await wishes.removed(payload.accountId, payload.sessionId)
       if (main) await wakeUp.look(payload.accountId, main, true)
     })
     const handle: SubagentsHandle = {
@@ -63,15 +78,15 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ platform, records, work, store, asking, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
-    const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, stops: { stop, stopAll } })
+    const tools = findAndRead({ platform, records, work, store, asking, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, stops: { stop, stopAll } })
     return {
       ...handle,
       routes(app) {
         tools.routes?.(app)
         chatRoutes(app)
       },
-      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' } } },
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_wishes: { person: 'person_id' } } },
     }
   },
 }

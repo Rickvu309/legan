@@ -1,3 +1,5 @@
+import type { AgentId } from './agents.ts'
+
 export type SubagentState = 'works' | 'waits_for_place' | 'cant_start' | 'asks_main' | 'asks_you' | 'lost' | 'ended'
 
 export type SubagentStoppedBy = 'person' | 'main_agent' | 'with_main'
@@ -15,4 +17,14 @@ export type SubagentsOfChat = {
   webEnded: string | null
 }
 
-export type SubagentsChat = { main: SubagentsOfChat } | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null } }
+export type SubagentsWishKind = 'read' | 'ask' | 'work'
+
+export type SubagentsWishState = 'open' | 'sent' | 'no' | 'gone'
+
+export type SubagentsWish = { id: string; chat: string; kind: SubagentsWishKind; text: string | null; outside: boolean; agent: AgentId; at: string }
+
+export type SubagentsWishAnswer = { state: SubagentsWishState; refused?: { reason: string; text: string } }
+
+export type MessagesUsed = { run: string; messages: number }
+
+export type SubagentsChat = { main: SubagentsOfChat; wishes?: SubagentsWish[]; messagesUsed?: MessagesUsed } | { wishes: SubagentsWish[]; messagesUsed?: MessagesUsed } | { messagesUsed: MessagesUsed } | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null } }

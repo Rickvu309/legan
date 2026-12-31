@@ -149,7 +149,8 @@
       "problem": "whether each is signed in and ready",
       "settings": "whether your Claude Code settings are too open for documents and chats",
       "models": "their versions and models",
-      "forks": "whether it can answer a question from a copy of a chat"
+      "forks": "whether it can answer a question from a copy of a chat",
+      "takesMessages": "whether it can take a message while it works"
     }
   },
   "poll.ts repoSchema": {
@@ -600,6 +601,29 @@
       "checks": "each check with its command, result and log"
     }
   },
+  "../runs/work.ts failingName": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "name": "the names and addresses of checks that failed",
+      "url": "the names and addresses of checks that failed"
+    }
+  },
+  "../runs/work.ts countedChecks": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "state": "whether they passed, failed or are still waiting",
+      "passed": "how many passed",
+      "failed": "how many failed",
+      "waiting": "how many are still waiting",
+      "failing": "the names and addresses of checks that failed"
+    }
+  },
+  "../runs/work.ts quietChecks": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "state": "whether there are none, whether they couldn't be read"
+    }
+  },
   "../runs/work.ts pullRequest": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -610,7 +634,11 @@
       "head": "newest commit and state",
       "state": "newest commit and state",
       "seenAt": "when the runner looked",
-      "lost": "newest commit and state"
+      "lost": "newest commit and state",
+      "draft": "whether it is a draft",
+      "merge": "whether it conflicts with the default branch",
+      "review": "what reviewers decided",
+      "checks": "how the checks stand"
     }
   },
   "../runs/work.ts planItem": {

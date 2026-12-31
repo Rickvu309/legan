@@ -77,9 +77,23 @@ function stoppedByYou(facts: HomeFacts, order: WorkOrder): boolean {
   return attempt?.state === 'stopped' && !stoppedByServer(attempt) && !byId(facts.sessions).get(attempt.session)?.runs.at(-1)?.interrupted
 }
 
-const lostCommit = ({ deliveries }: HomeFacts, order: WorkOrder): boolean => {
-  const { pull } = changeOf(order, deliveries)
-  return !!pull?.lost && pull.state !== 'merged'
+type PullAsk = 'lost' | 'conflicts' | 'checks' | 'changes'
+
+const PULL_STEP: Record<PullAsk, string> = {
+  lost: 'Check the accepted commit',
+  conflicts: 'Resolve the conflicts',
+  checks: 'See the failed checks',
+  changes: 'See the requested changes',
+}
+
+function pullAsk(pull: PullRequest | null): PullAsk | null {
+  if (!pull || pull.state === 'merged') return null
+  if (pull.lost) return 'lost'
+  if (pull.state !== 'open') return null
+  if (pull.merge === 'conflicts') return 'conflicts'
+  if (pull.checks?.state === 'failed') return 'checks'
+  if (pull.review === 'changes_requested') return 'changes'
+  return null
 }
 
 function needsBuild({ deliveries }: HomeFacts, { stage, latestDelivery }: WorkOrder): boolean {
@@ -88,7 +102,8 @@ function needsBuild({ deliveries }: HomeFacts, { stage, latestDelivery }: WorkOr
 }
 
 function stepFor(facts: HomeFacts, order: WorkOrder): string | undefined {
-  if (order.stage === 'delivered' && lostCommit(facts, order)) return 'Check the accepted commit'
+  const ask = order.stage === 'delivered' ? pullAsk(changeOf(order, facts.deliveries).pull) : null
+  if (ask) return PULL_STEP[ask]
   if ((order.stage === 'accepted' || order.stage === 'delivery_failed') && order.repository && !onGitHub(order.repository)) return 'See the branch'
   if (order.line && !order.line.left) return LINE_STEPS[order.line.why.kind]
   if (order.stage === 'ready') return !order.line && waitingOn(order.blockedBy ?? [], byId(facts.orders), facts.deliveries).length ? undefined : 'Build it'

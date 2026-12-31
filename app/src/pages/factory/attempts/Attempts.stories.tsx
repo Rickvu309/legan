@@ -641,6 +641,35 @@ export const StoppedWithUnfinishedCode: Story = {
 }
 export const StoppedWithUnfinishedCodeStill: Story = scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: LEFT })] })
 
+const ON_WORKSTATION = { ...THERE, machine: THERE.accountMachine, machineName: THERE.accountMachineName }
+const NOT_HERE: Scene = {
+  stage: 'failed',
+  attempts: [
+    attempt(1, 'stopped', { unfinished: LEFT, target: ON_WORKSTATION }),
+    attempt(2, 'failed', { reason: 'unfinished_not_here', error: 'The unfinished code didn’t come, so this build didn’t start.', endedAt: at(3, 11), builtOn: { attempt: 1, how: 'summary', computer: 'Workstation', why: 'proxy_unreachable', unfinished: true } }),
+  ],
+  steps: { 'run-2': { said: 'Getting the repository ready.', steps: ['Getting the code of attempt 1'], end: 'The unfinished code didn’t come, so this build didn’t start.' } },
+}
+
+export const UnfinishedCodeDidNotCome: Story = {
+  ...scene(NOT_HERE),
+  play: async ({ canvasElement }) => {
+    const two = await card(canvasElement, 2)
+    await expect(two.getByText('The unfinished code of attempt 1 didn’t come')).toBeVisible()
+    await expect(two.getByText(/^So this build didn’t start: Studio Mac couldn’t reach Workstation over Tailscale\. The code is still kept\. Fix that and go on from it, or start fresh\.$/)).toBeVisible()
+    await expect(two.queryByText(/^Started without/)).toBeNull()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Go on from the unfinished code' })).toBeVisible()
+  },
+}
+
+export const UnfinishedCodeNotFound: Story = {
+  ...scene({ ...NOT_HERE, attempts: NOT_HERE.attempts!.map(one => one.n === 2 ? { ...one, builtOn: { ...one.builtOn!, why: 'repo_missing' } } : one) }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 2)).getByText(/^So this build didn’t start: Workstation couldn’t open the repository\. Check that .+ The code may still be there\. Go on from it to try again, or start fresh\.$/)).toBeVisible()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Go on from the unfinished code' })).toBeVisible()
+  },
+}
+
 export const StoppedStartsFresh: Story = {
   ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: { ...LEFT, left: 1 } })] }),
   play: async ({ canvasElement }) => {

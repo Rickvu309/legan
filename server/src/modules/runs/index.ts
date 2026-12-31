@@ -15,6 +15,7 @@ import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
 import { filesBehind, runReader } from './reader.ts'
+import { createLine, forgetLine, NEXT_TOPIC, type Line, type StartNext } from './waiting.ts'
 import { LOOK_TOPIC, type Brings, type SubagentsLook } from './brings.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
@@ -35,6 +36,7 @@ import {
   requireStarter,
   ACCOUNT_ENDED_TOPIC,
   createStore,
+  lockSession,
   FILES_LOOKED_TOPIC,
   HUB_MOVED_TOPIC,
   ISSUES_GONE_TOPIC,
@@ -160,8 +162,9 @@ export type RunsHandle = {
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   brings(provider: Brings): void
   asks: Asks
+  line: Line
   askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
-  reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string): Promise<void>
+  reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string, asks?: boolean): Promise<void>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider, set: ToolSet, without?: ToolsMissing): void
   chatToolsPath: string
@@ -369,6 +372,7 @@ export const runs: Module<RunsHandle> = {
       written: search.changed,
       async removed(tx, accountId, ids) {
         await search.removed(tx, accountId, ids)
+        await forgetLine(tx, platform, accountId, ids)
         for (const sessionId of ids) await platform.outbox.add(tx, CHAT_REMOVED_TOPIC, newId('req'), { accountId, sessionId })
       },
       owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
@@ -376,7 +380,7 @@ export const runs: Module<RunsHandle> = {
         const shared = await accounts.isShared(tx, reader.workspace)
         return new Map(rows.flatMap(row => (row.data ? [[row, shared ? { ...row.data, mine: true } : row.data]] : [])))
       },
-      undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...('wishes' in last && { wishes: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
@@ -505,6 +509,9 @@ export const runs: Module<RunsHandle> = {
         startedFrom: input.startedFrom ?? null,
       })
     }
+
+    const line = createLine({ platform, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), hasChat: async (tx, accountId, id) => !!(await records.get(accountId, SESSIONS_COLLECTION, id, { tx }))?.data, start })
+    platform.outbox.on<StartNext>(NEXT_TOPIC, ({ payload }) => line.begin(payload))
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still, done }: Judged = {}): Promise<RunView> => {
       const person = input.startedBy
@@ -642,6 +649,10 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
+    const showWishes: Chats['showWishes'] = async (tx, accountId, sessionId, wishes, key) => {
+      if ((await records.get(accountId, SESSIONS_COLLECTION, sessionId, { tx }))?.data) await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:wishes:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { wishes: [...wishes] } }], { tx })
+    }
+
     const latestForIssue = async (accountId: AccountId, issueId: string, options?: LatestOptions): Promise<LatestRun | null> => {
       const named = await records.list(accountId, SESSIONS_COLLECTION, { ...options, issue: issueId })
       const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
@@ -664,7 +675,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor },
+      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor, showWishes },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {
@@ -706,6 +717,7 @@ export const runs: Module<RunsHandle> = {
         lock: 'select 1 from runs_runs where account_id = (select id from erasing) order by n for update',
         personal: {
           runs_search: { person: 'person_id' },
+          runs_waiting: { person: 'person_id' },
         },
         rows: {
           runs_events: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
@@ -762,6 +774,7 @@ export const runs: Module<RunsHandle> = {
         platform.outbox.on<SubagentsLook>(LOOK_TOPIC, ({ payload }) => provider.looks(payload))
       },
       asks: store.asks,
+      line,
       askPerson: store.askPerson,
       reportEnd: store.reportEnd,
       promptRules(provider) {

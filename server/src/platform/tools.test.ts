@@ -27,6 +27,38 @@ test('a refusal is a result the agent can read, and a message that is not unders
   assert.deepEqual(await ask('resources/list'), { jsonrpc: '2.0', id: 7, error: { code: -32601, message: 'resources/list is not available here.' } })
 })
 
+test('a call with a field that a tool does not have is told which one to leave out, and which fields there are at that place', async () => {
+  const start = tool('start', 'Start.', { reads: false, input: z.strictObject({ parts: z.array(z.strictObject({ key: z.string(), task: z.string().optional() })).min(1) }), use: async () => 'Started.' })
+  const fails = async (given: object, one = start) => ((await ask('tools/call', { name: one.name, arguments: given }, [one])) as ReturnType<typeof said>).result
+  assert.deepEqual(await fails({ parts: [{ key: 'a', parts: [], agents: 1 }] }), said('parts.0: Leave out “parts”, “agents”. The only fields here are key, task.', true).result)
+  assert.deepEqual(await fails({ parts: [{ key: 'a' }], each: true }), said('input: Leave out “each”. The only fields here are parts.', true).result)
+  assert.deepEqual(await fails({ why: 'x' }, failing(new Error('never'))), said('input: Leave out “why”. There are no fields here.', true).result)
+  assert.equal((await fails({ parts: [{ key: 'a', ['x'.repeat(5000)]: 1 }] })).content[0]!.text.length < 200, true)
+})
+
+test('fields sent beside a missing list are shown inside it, in the form to send, without their text', async () => {
+  const part = z.strictObject({ key: z.string(), title: z.string(), task: z.string(), agent: z.string().optional(), files: z.array(z.string()).optional(), web: z.boolean().optional() })
+  const start = tool('start', 'Start.', { reads: false, input: z.strictObject({ parts: z.array(part).min(1), way: z.enum(['one', 'all']).optional(), to: z.string().optional() }), use: async () => 'Started.' })
+  const text = async (given: object) => ((await ask('tools/call', { name: 'start', arguments: given }, [start])) as ReturnType<typeof said>).result.content[0]!.text
+  const whole = '{"parts":[{"key":"…","title":"…","task":"…"}]}'
+  assert.equal(await text({ key: 'a', title: 'A', task: 'x'.repeat(5000) }), `input: “parts” is a list, and “key”, “title” and “task” belong inside it. Send it in this form: ${whole}`)
+  assert.equal(await text({ task: 'x' }), `input: “parts” is a list, and “task” belongs inside it. Send it in this form: ${whole}`)
+  assert.equal(await text({ key: 'a', title: 'A', task: 'x', agent: '', files: '[]' }), `input: “parts” is a list, and “key”, “title” and “task” belong inside it. Send it in this form: ${whole}`)
+  assert.equal(await text({ task: 'x', files: ['F'], web: true, why: 1, way: 'no' }), 'input: “parts” is a list, and “task”, “files” and “web” belong inside it. Send it in this form: {"parts":[{"key":"…","title":"…","task":"…","files":["…"],"web":true}]}\nway: Invalid option: expected one of "one"|"all"\ninput: Leave out “why”. The only fields here are parts, way, to.')
+  assert.equal(await text({ parts: [{ key: 'a', title: 'A', task: 'x' }], task: 'x' }), 'input: Leave out “task”. The only fields here are parts, way, to.')
+})
+
+test('a call without a field that a tool needs is told which ones to add, and where', async () => {
+  const part = z.strictObject({ key: z.string(), title: z.string(), task: z.string(), kind: z.enum(['a', 'b']).default('a') })
+  const start = tool('start', 'Start.', { reads: false, input: z.strictObject({ parts: z.array(part).min(1), way: z.enum(['one', 'all']) }), use: async () => 'Started.' })
+  const text = async (given: object) => ((await ask('tools/call', { name: 'start', arguments: given }, [start])) as ReturnType<typeof said>).result.content[0]!.text
+  assert.equal(await text({ parts: [{ task: 'x' }], way: 'one' }), 'parts.0: Add “key” and “title”.')
+  assert.equal(await text({ parts: [{}, { key: 'b', title: 'B' }] }), 'parts.0: Add “key”, “title” and “task”.\nparts.1: Add “task”.\ninput: Add “way”.')
+  assert.equal(await text({ why: 'a', way: 'one' }), 'input: Add “parts”.\ninput: Leave out “why”. The only fields here are parts, way.')
+  assert.match(await text({ parts: [{ key: 'a', title: null, task: 'x' }], way: 'one' }), /^parts\.0\.title: Invalid input: expected string, received null$/)
+  assert.match(await text({ parts: [{ key: 'a', title: 'A', task: 'x' }], way: 'two' }), /^way: Invalid option/)
+})
+
 test('the greeting takes a version both know, and a notification gets no answer', async () => {
   const version = async (protocolVersion: string) => ((await ask('initialize', { protocolVersion })) as { result: { protocolVersion: string } }).result.protocolVersion
   assert.deepEqual([await version('2025-06-18'), await version('1999-01-01')], ['2025-06-18', '2025-11-25'])

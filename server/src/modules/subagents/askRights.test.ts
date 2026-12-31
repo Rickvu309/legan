@@ -81,7 +81,7 @@ test('a chat of someone else is answered like one that never was', async () => {
   const s = await studio()
   await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
   const spec = await s.begin('ses-looks000', 'Ask @chat-theirs00 and @chat-neverwas')
-  const [theirs, never] = [await s.use(spec, 'message_chat', { chat: 'chat-theirs00', message: 'Hello' }), await s.use(spec, 'message_chat', { chat: 'chat-neverwas', message: 'Hello' })]
+  const [theirs, never] = [await s.use(spec, 'message_chat', { messages: [{ chat: 'chat-theirs00', message: 'Hello', kind: 'ask' }] }), await s.use(spec, 'message_chat', { messages: [{ chat: 'chat-neverwas', message: 'Hello', kind: 'ask' }] })]
   assert.equal(theirs.replaceAll('theirs00', 'X'), never.replaceAll('neverwas', 'X'))
   assert.match(never, /no chat/)
 })

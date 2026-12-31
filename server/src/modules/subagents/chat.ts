@@ -1,12 +1,16 @@
 import type { Hono } from 'hono'
-import type { SubagentsChat } from '../../../../shared/index.ts'
+import type { MessagesUsed, SubagentsChat } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Env, type Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
 import type { createStop } from './stop.ts'
-import { requestOf, type Store } from './store.ts'
+import { MESSAGES_PER_REQUEST } from './limits.ts'
+import { firstRequest } from './mayWrite.ts'
+import { requestIn } from './request.ts'
+import type { Store } from './store.ts'
 import type { Waits } from './wake.ts'
+import type { Wishes } from './wishes.ts'
 
 type Deps = {
   platform: Pick<Platform, 'db'>
@@ -14,12 +18,13 @@ type Deps = {
   store: Store
   runs: Pick<RunsHandle, 'chats' | 'openToStarter'>
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
+  wishes: Pick<Wishes, 'yes' | 'no' | 'shown'>
   stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'>
 }
 
 const notHere = () => new HttpError(404, 'not_here', 'This chat has no sub-agents.')
 
-export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, stops }: Deps) {
+export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, wishes, stops }: Deps) {
   async function factsOf(workspace: AccountId, main: string, subagents: readonly string[]) {
     const all = await runs.chats.progress(db, workspace, [main, ...subagents])
     const turns = all.filter(({ sessionId }) => sessionId === main)
@@ -27,9 +32,17 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     const first = turns.findIndex(({ isClean }) => !isClean)
     const ended = first > 0 ? turns[first] : undefined
     const webEnded = ended && outside.some(({ endedAt }) => endedAt && endedAt <= ended.createdAt) ? ended.runId : null
+    const requestOf = requestIn(turns)
     const request = requestOf(turns.at(-1)!)
     const own = turns.filter(turn => requestOf(turn) === request).map(({ runId }) => runId)
     return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
+  }
+
+  async function messagesUsed(workspace: AccountId, session: string): Promise<MessagesUsed | null> {
+    const last = (await runs.chats.newest(db, workspace, [session])).get(session)
+    if (!last) return null
+    const { run: request } = await firstRequest(db, runs.chats, workspace, last.runId)
+    return await store.ofRequest(db, workspace, request, true) >= MESSAGES_PER_REQUEST ? { run: last.runId, messages: MESSAGES_PER_REQUEST } : null
   }
 
   const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).starts.filter(start => start.startedBy === person)
@@ -48,10 +61,14 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
       return start ? { subagent: { of: main, stoppedBy: start.stoppedBy } } : null
     }
     const seen = await waits(workspace, person, session)
-    if (!seen || (seen.asked && !seen.subagents.length)) return null
+    const open = await wishes.shown(reader, session)
+    const used = seen?.goesOn && seen.goesOn !== 'with_your_message' ? null : await messagesUsed(workspace, session)
+    const alone = used && { messagesUsed: used }
+    const wanted = open.length ? { wishes: open, ...alone } : alone
+    if (!seen || (seen.asked && !seen.subagents.length)) return wanted
     const { ready, goesOn, until } = seen
     const subagents = seen.subagents.map(({ session: id, state, stoppedBy }) => ({ session: id, state, ...(stoppedBy && { stoppedBy }) }))
-    return { main: { subagents, ready, goesOn, until, ...await factsOf(workspace, session, subagents.map(one => one.session)) } }
+    return { main: { subagents, ready, goesOn, until, ...await factsOf(workspace, session, subagents.map(one => one.session)) }, ...wanted }
   }
 
   return (app: Hono<Env>): void => {
@@ -66,6 +83,13 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
       const main = await store.mainOf(db, reader.workspace, session)
       if (!main || !await isOpen(reader, session) || !(await startsOf(reader, main)).some(start => start.session === session)) throw notHere()
       return c.json({ stopped: await stops.stop(reader.workspace, reader.person, main, session, 'person') ? 1 : 0 })
+    })
+    for (const answer of ['yes', 'no'] as const) app.post(`/subagents/chats/:id/wishes/:wish/${answer}`, async c => {
+      const reader = await accounts.requireReader(c)
+      const session = c.req.param('id')
+      const said = store.on(reader.workspace) && await isOpen(reader, session) ? await wishes[answer](reader, session, c.req.param('wish')) : null
+      if (!said) throw notHere()
+      return c.json(said)
     })
     app.post('/subagents/chats/:id/stop-all', async c => {
       const reader = await accounts.requireReader(c)

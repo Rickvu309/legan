@@ -218,6 +218,8 @@ const requireReader = [
   'GET /api/subagents/chats/:id',
   'POST /api/subagents/chats/:id/stop',
   'POST /api/subagents/chats/:id/stop-all',
+  'POST /api/subagents/chats/:id/wishes/:wish/yes',
+  'POST /api/subagents/chats/:id/wishes/:wish/no',
 ]
 
 test('every signed-in address names the person or the workspace reader, or takes the workspace from its body', async t => {
