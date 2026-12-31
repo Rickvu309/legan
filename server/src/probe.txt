@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { test, type TestContext } from 'node:test'
+import { assemble } from '../../../../../app/src/lib/remote/records.ts'
+import type { ActivityNote, Milestone } from '../../../../../shared/index.ts'
+import type { Sent } from '../answers.ts'
+import { MISSING } from '../scope.ts'
+import { deskOf, factOf, partsOf, readsOf } from '../testing/office.ts'
+
+type Data = Record<string, unknown>
+
+const said = (sent: Sent) => {
+  assert.equal(sent.isError, true, JSON.stringify(sent.structuredContent))
+  return sent.content[0].text
+}
+const textOf = (sent: Sent) => sent.content[0].text
+const idOf = (sent: Sent): string => String(factOf(sent)['id'])
+const revOf = (sent: Sent): number => Number(factOf(sent)['rev'])
+const STEP = { status: 'todo', labels: [] }
+const DRAFT: Milestone = { id: 'm-1', name: 'Draft', date: 'Dec 20', done: false, count: 2, total: 5 }
+const REVIEW: Milestone = { id: 'm-2', name: 'Review', date: '', done: false, count: 0, total: 0 }
+const OPENED: ActivityNote = { id: 'act-1', who: 'mv', text: 'Ann created the project', time: '2026-12-01T10:00:00.000Z' }
+
+async function studio(t: TestContext) {
+  const during: { converting?: () => Promise<unknown> } = {}
+  const asPerson = AsyncLocalStorage.snapshot()
+  const desk = await deskOf(t, { converting: () => asPerson(async () => during.converting?.()) })
+  const { c, owner, place, put, records } = desk
+  await put(place, [
+    ['teams', 'crew', { name: 'Crew', access: 'open', members: ['mv'], joined: true }],
+    ['teams', 'shop', { name: 'Shop', access: 'open', members: [], joined: false }],
+    ['teams', 'old', { name: 'Old', access: 'open', members: ['mv'], joined: true, archived: true }],
+    ['people', 'mv', { name: 'Ann Vale', first: 'Ann', role: 'Owner' }],
+    ['people', 'gone', { name: 'Bo Marsh', first: 'Bo', role: 'Former' }],
+    ['labels', 'email', { name: 'Email', color: '#000000' }],
+    ['labels', 'report', { name: 'Report', color: '#000000' }],
+    ['projects', 'fair', { name: 'Fair', team: 'shop', status: 'active', members: [] }],
+    ['projects', 'visit', { name: 'Visit', team: 'crew', health: 'On track', priority: 'none', status: 'planned', lead: 'mv', members: ['mv'], labels: ['email'], start: 'Jan 4', target: 'Jan 15', summary: '', description: '', milestones: [DRAFT, REVIEW], activity: [OPENED] }],
+    ['issues', 'ISS-1', { ...STEP, title: 'Step', team: 'crew', project: 'visit' }],
+    ['issues', 'ISS-2', { ...STEP, title: 'Shut step', team: 'quiet', project: 'hidden' }],
+  ])
+  const member = async () => {
+    const joined = await c.join(owner, await c.person('Workshop'))
+    await put(place, [['people', joined.person, { name: 'Linh Trần', first: 'Linh', role: 'Member' }]])
+    return joined
+  }
+  const row = async (id: string) => {
+    const found = await records.get(place, 'projects', id)
+    assert.ok(found?.data, id)
+    return { ...found, data: found.data }
+  }
+  const stored = async (id: string) => (await row(id)).data
+  const all = async () => (await records.list<string>(place, 'projects')).map(({ id, rev }) => `${id} ${rev}`)
+  const updates = async () => (await records.list(place, 'updates')).map(({ data }) => data)
+  return { ...desk, during, member, row, stored, all, updates }
+}
+
+
+const show = (name: string, value: unknown) => process.stdout.write(`PROBE ${name}: ${JSON.stringify(value)}\n`)
+const words = (sent: Sent) => `${sent.isError ? 'REFUSED ' : 'OK '}${sent.content[0].text}`.slice(0, 330)
+
+test('P3 a repeat, other input, the page order of updates', async t => {
+  const { owner, place, put, connect, records } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  await put(place, [['updates', 'u-old', { id: 'u-old', kind: 'project', target: 'visit', who: 'mv', date: '2025-12-01T10:00:00.000Z', health: 'On track', style: 'bullets', lines: ['Old'], summary: 'Old', links: [], pct: 0 }], ['storeOrder', 'updates', { ids: ['u-old'] }]])
+  show('P3 post', words(await use('save_project', { id: 'visit', update: { lines: ['New'] }, request_id: 'same' })))
+  show('P3 repeat', words(await use('save_project', { id: 'visit', update: { lines: ['New'] }, request_id: 'same' })))
+  show('P3 other input', words(await use('save_project', { id: 'visit', update: { lines: ['Other'] }, request_id: 'same' })))
+  const entries = [...await records.list<string>(place, 'updates'), ...(await records.list<string>(place, 'storeOrder')).filter(({ id }) => id === 'updates')].map(({ collection, id, data }) => ({ collection, id, data: data as Data }))
+  const listed = assemble('updates', entries, []) as { id: string; date: string; summary: string; kind: string; target: string }[]
+  show('P3 order on the page', listed.map(({ summary, date }) => [summary, date]))
+  show('P3 latest on the overview', listed.find(u => u.kind === 'project' && u.target === 'visit')?.summary)
+})
+
+
+test('P11 a record over the limit, and a project without a team', async t => {
+  const { c, owner, place, put, connect, member, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  show('P11 too large, new', words(await use('save_project', { name: 'Big', description: '*a*\n\n'.repeat(19_990) })))
+  show('P11 too large, change', words(await use('save_project', { id: 'visit', description: '*a*\n\n'.repeat(19_990) })))
+  await put(place, [['projects', 'empty', { name: 'Loose', team: '', status: 'active', members: ['mv'], lead: 'mv' }], ['projects', 'none', { name: 'Loose', team: null, status: 'active', members: ['mv'], lead: 'mv' }]])
+  await member()
+  for (const id of ['empty', 'none', 'visit']) {
+    const { body } = await c.visit(owner, 'POST', '/sync/mutations', { mutations: [{ mutationId: `own-${id}`, op: 'patch', collection: 'projects', id, data: { status: 'completed' } }] })
+    show(`P11 ${id}, the page`, (body as { results: { status: string; reason?: string }[] }).results.map(one => [one.status, one.reason]))
+    show(`P11 ${id}, the agent`, [words(await use('save_project', { id, status: 'planned' })), (await stored(id)).status])
+  }
+})
+
+test('red on purpose, so that the lines above are printed', () => assert.fail('done'))
