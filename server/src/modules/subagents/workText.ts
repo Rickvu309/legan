@@ -20,7 +20,8 @@ const REFUSED: Readonly<Record<string, string>> = {
   not_for_work: 'that chat takes no work from other chats',
 }
 
-export const refusedBecause = (reason: string | null): string => (reason !== null && Object.hasOwn(REFUSED, reason) ? REFUSED[reason]! : because(reason) ?? 'Legan couldn’t start it there')
+export const isRefused = (reason: string | null): boolean => reason !== null && Object.hasOwn(REFUSED, reason)
+export const refusedBecause = (reason: string | null): string => (isRefused(reason) ? REFUSED[reason!]! : because(reason) ?? 'Legan couldn’t start it there')
 
 const back = (name: string): string => `take it back with stop_subagent and the name ${name}, and give the work to another chat`
 
