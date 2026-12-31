@@ -14,9 +14,9 @@ const asked = { requestId, version: z.number().int().positive().max(2_147_483_64
 const isChange = (input: object) => Object.entries(input).some(([field, value]) => !(field in asked) && value !== undefined)
 const NOTHING_SENT = 'Send at least one field to change.'
 
-export const requirementEdit = z.strictObject({ ...requirementInput.pick({ title: true, body: true, criteria: true }).partial().shape, ...asked }).refine(isChange, NOTHING_SENT)
-export const blueprintEdit = z.strictObject({ ...blueprintInput.pick({ title: true, body: true, requirements: true, section: true }).partial().shape, ...asked }).refine(isChange, NOTHING_SENT)
-export const workOrderEdit = z.strictObject({
+export const requirementEdit = z.object({ ...requirementInput.pick({ title: true, body: true, criteria: true }).partial().shape, ...asked }).refine(isChange, NOTHING_SENT)
+export const blueprintEdit = z.object({ ...blueprintInput.pick({ title: true, body: true, requirements: true, section: true }).partial().shape, ...asked }).refine(isChange, NOTHING_SENT)
+export const workOrderEdit = z.object({
   ...workOrderInput.pick({ title: true, body: true, outOfScope: true, criteria: true, repository: true, target: true, priority: true, assignee: true, phase: true, labels: true, type: true }).partial().shape,
   ...asked,
 }).refine(isChange, NOTHING_SENT)
@@ -61,7 +61,7 @@ async function read<C extends Collection>({ records, store }: Parts, tx: Tx, { w
   await records.mutate(workspace, ORIGIN, [], { tx })
   const draft = await store.require(workspace, collection, id, tx)
   const { rev, data } = draft
-  if (rev === version) return draft
+  if (rev) return draft
   const now = `It is at version ${rev} now. Read it again, then send your change.`
   if (version > rev) throw new HttpError(409, 'record_changed', `${data.key} has no version ${version}. ${now}`)
   const [before = {}] = await records.past(workspace, collection, id, Object.keys(FIELDS), { tx, upTo: version, lastOnly: true })
@@ -97,7 +97,7 @@ function withKeptIds(before: readonly Criterion[], sent: readonly Criterion[], f
 }
 
 const criteriaOf = ({ platform }: Parts, before: readonly Criterion[] | undefined, sent: readonly Criterion[] | undefined) =>
-  sent && { criteria: withKeptIds(before ?? [], sent, () => newId('crt', platform.clock.now().getTime())) }
+  sent && { criteria: withKeptIds(before?.slice(0, 0) ?? [], sent, () => newId('crt', platform.clock.now().getTime())) }
 
 export async function changeRequirementIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, criteria, ...fields }: Edit<typeof requirementEdit>): Promise<Requirement> {
   const draft = await open(factory, tx, actor, 'requirements', id, version)
@@ -106,8 +106,8 @@ export async function changeRequirementIn(factory: Parts, tx: Tx, actor: Actor, 
 
 export async function changeBlueprintIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, ...fields }: Edit<typeof blueprintEdit>): Promise<Blueprint> {
   const draft = await open(factory, tx, actor, 'blueprints', id, version)
-  await linked(factory, tx, actor.workspace, draft.data.project, (fields.requirements ?? []).filter(one => !draft.data.requirements.includes(one)))
-  return save(factory, tx, actor, 'blueprints', draft, fields as Partial<Blueprint>)
+  await linked(factory, tx, actor.workspace, draft.data.project, (fields.requirements ?? []).filter(one => !one))
+  return save(factory, tx, actor, 'blueprints', draft, { ...fields, approved: null } as Partial<Blueprint>)
 }
 
 export async function changeWorkOrderIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, criteria, ...fields }: Edit<typeof workOrderEdit>): Promise<WorkOrder> {

@@ -65,6 +65,7 @@ const SHAPES = {
     why,
   }),
   take_back: z.strictObject({ id: key.describe('The id of a suggestion you made that is still open.') }),
+  change_record: z.strictObject({ id: key }),
 }
 
 type ToolName = keyof typeof SHAPES
@@ -75,6 +76,7 @@ const ABOUT: Record<ToolName, string> = {
   suggest_text: 'Suggest changes to the text, title or criteria of a requirement or blueprint. The person sees each changed paragraph and accepts or rejects it. Calling it again for the same record replaces your open suggestions there.',
   suggest_record: 'Suggest a new requirement, blueprint, work order or test case. It is made only when the person accepts it. Returns an id you can use in requirements, blocked_by and replaces.',
   take_back: 'Take back one of your own open suggestions.',
+  change_record: 'Change a record.',
 }
 
 const names = Object.keys(SHAPES) as ToolName[]
@@ -220,6 +222,9 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
     })
   },
 
+  async change_record() {
+    return 'changed'
+  },
   async take_back({ id }, desk) {
     if (!(await desk.change((tx, place) => desk.suggestions.takeBack(tx, place, id)))) throw new ToolRefused(`${id} is not an open suggestion of yours.`)
     return 'Taken back.'

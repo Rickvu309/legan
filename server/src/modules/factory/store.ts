@@ -204,7 +204,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
     },
 
     async edit(tx, { workspace, person }, collection, id, data) {
-      const [result] = await records.mutate<string>({ workspace, person }, 'browser', [{ mutationId: `factory:${newId('req', clock.now().getTime())}`, collection, id, op: 'patch', data: data as Record<string, unknown> }], { tx, ...agentIn(tx) })
+      const [result] = await records.mutate<string>(person && workspace, ORIGIN, [{ mutationId: `factory:${newId('req', clock.now().getTime())}`, collection, id, op: 'patch', data: data as Record<string, unknown> }], { tx, ...agentIn(tx) })
       const record = written(collection, result)
       touch(tx, record)
       const draft = live(record as WorkspaceRecord<typeof collection>)
