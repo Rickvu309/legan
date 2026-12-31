@@ -1,5 +1,5 @@
 import type { AgentRun, AgentSession, Computer, HeldAccount, Hub, WorkKind } from '../../../../../shared/index.ts'
-import { whenText } from '../../../lib/when.ts'
+import { untilText, whenText } from '../../../lib/when.ts'
 import { hubSources } from '../../../lib/hubs/hubs.ts'
 import { jobPath, jobTitle } from '../jobs.ts'
 import { spanText } from './onWeek.ts'
@@ -115,13 +115,15 @@ const againAt = (at: string, now: Date): string => isToday(at, now) ? `at ${when
 
 export type LimitNews = { account: string; name: string; text: string }
 
-export function limitNews({ accounts }: HubTable, held: readonly HeldAccount[], now: Date): LimitNews | null {
+export function limitNews({ accounts }: HubTable, held: readonly HeldAccount[], now: Date, nextOf: (source: string | null) => { work: string; name: string } | null = () => null): LimitNews | null {
   const resting = accounts.filter(({ rests }) => rests)
   const [first] = resting
   if (!first) return null
   const fullOf = (id: string) => held.find(account => account.id === id)!.windows.filter(window => window.leftPercent <= 0 && !isOver(window, now)).sort((a, b) => (a.resetsAt ?? '').localeCompare(b.resetsAt ?? ''))
   const ends = resting.map(({ id }) => fullOf(id).at(-1)?.resetsAt ?? null).filter(at => at !== null).sort()
   const said = resting.length > 1 ? `${and(resting.map(({ name }) => name))} have reached their limits.` : `${and([first.name])}’s ${limitName(fullOf(first.id).at(-1)?.name)} is used up.`
+  const next = resting.length === 1 ? nextOf(held.find(({ id }) => id === first.id)!.source) : null
+  if (next) return { account: first.id, name: first.name, text: `${said} N${next.work.slice(1)} goes to ${next.name}${ends.length ? ` until ${untilText(ends[0]!, now)}` : ''}.` }
   const again = !ends.length ? '' : resting.length > 1 ? ` The first can work again ${againAt(ends[0]!, now)}.` : ` It can work again ${againAt(ends[0]!, now)}.`
   const none = accounts.some(({ usable, rests }) => usable && !rests) ? '' : `${again ? ' Until then no' : ' No'} account on this hub can do Legan’s work.`
   return { account: first.id, name: first.name, text: `${said}${again}${none}` }
