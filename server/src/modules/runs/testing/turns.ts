@@ -81,6 +81,8 @@ export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\
 
 export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)
 
+export const ownWordsKept = async (q: Queryable): Promise<string> => JSON.stringify((await q.query('select message, sent, said from runs_waiting where from_session is null order by n')).rows)
+
 export async function waitsStill(q: Queryable, message: string): Promise<void> {
   await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
 }

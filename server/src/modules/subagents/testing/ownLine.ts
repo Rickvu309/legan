@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import type { AgentSession, WaitingAnswer, WaitingItem, WaitingText } from '../../../../../shared/index.ts'
 import type { RunSpec } from '../../machines/index.ts'
-import { turnsIn } from '../../runs/testing/turns.ts'
+import { ownWordsKept, turnsIn } from '../../runs/testing/turns.ts'
 import { asker } from './asks.ts'
 import { bench } from './bench.ts'
 import type { Other } from './sideBySide.ts'
@@ -34,7 +34,7 @@ export async function own(options: Parameters<typeof bench>[0] = {}) {
     await s.drain()
   }
   const tidy = async () => { for (let i = 0; i < 5; i++) await s.runs.sweep() }
-  const kept = async () => JSON.stringify((await s.platform.db.query('select message, sent, said from runs_waiting where from_session is null order by n')).rows)
+  const kept = () => ownWordsKept(s.platform.db)
   const inbox = async () => (await s.records.list(s.me, 'inbox')).map(({ data }) => JSON.stringify(data))
   return { ...s, request, send, waits, press, read, line, states, messages, working, newest, ends, kept, inbox, tidy }
 }
