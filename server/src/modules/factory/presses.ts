@@ -191,7 +191,7 @@ export function createOrderPresses(factory: Factory) {
     await stopBuilds(factory, tx, accountId, [...live, ...mayReturn])
     const inLine = await allowedOf(by, tx, all.filter(one => one.line), ({ id: order, repository }) => ({ order, project, repository }))
     for (const { id } of inLine) await orders.line(tx, accountId, id, null)
-    await store.tellOrders(tx, accountId, live.map(one => one.order))
+    await store.tell(tx, accountId, 'workOrders', live.map(one => one.order))
     return { stopped: live.map(one => one.order), removed: inLine.filter(one => !one.line?.left).map(one => one.id) }
   }
 

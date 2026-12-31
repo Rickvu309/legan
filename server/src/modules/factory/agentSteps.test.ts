@@ -5,7 +5,7 @@ import type { AccountId } from '../../platform/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
 import type { MutationResult } from '../workspace/index.ts'
 import { branchFor } from './attempts.ts'
-import type { Actor } from './index.ts'
+import type { AgentBuilder, Builder } from './actor.ts'
 import { markOf } from './revisions.ts'
 import { setupAgent } from './testing/agent.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
@@ -19,7 +19,7 @@ const FIELDS = ['createdBy', 'textBy', 'readyBy', 'canceledBy']
 const spec = (requestId: string, title = 'Remind clients') => ({ requestId, project: 'portal', title, body: BODY })
 const signedKeys = (record: object | null | undefined) => Object.entries(record ?? {}).flatMap(([key, value]) => (FIELDS.includes(key) && value !== undefined ? [key] : []))
 const still = async () => {}
-const actorOf = (workspace: AccountId, person: AccountId, name = 'Claude Code'): Actor => ({ workspace, person, agent: { id: 'one', name }, still })
+const actorOf = (workspace: AccountId, person: AccountId, name = 'Claude Code'): AgentBuilder => ({ workspace, person, agent: { id: 'one', name }, still, mayBuild: async () => {} })
 const stepBy = (person: string, name = 'Claude Code'): AgentStep => ({ by: person, agent: { id: 'one', name } })
 
 type Asks = Pick<Awaited<ReturnType<typeof setup>>, 'call' | 'sync' | 'record'>
@@ -69,7 +69,7 @@ test('each planning step by an agent keeps the agent and the person it worked fo
   const build = await s.plan.createWorkOrder(s.agent, { ...spec('w2'), blueprint: blueprint.id, criteria: CRITERIA, repository: REPO })
   const at = s.platform.clock.now().toISOString()
   assert.deepEqual((await s.plan.moveWorkOrder(s.agent, build.id, 'ready', { requestId: 'm1' })).readyBy, { ...s.step, at })
-  const page: Actor = { workspace: s.who.accountId, person: s.who.accountId }
+  const page: Builder = { workspace: s.who.accountId, person: s.who.accountId }
   assert.deepEqual((await s.plan.moveWorkOrder(page, build.id, 'ready', { requestId: 'm2' })).readyBy, { ...s.step, at })
   assert.deepEqual(signedKeys(await s.plan.moveWorkOrder(page, build.id, 'draft', { requestId: 'm3' })), ['createdBy'])
   assert.deepEqual(signedKeys(await s.plan.moveWorkOrder(page, build.id, 'ready', { requestId: 'm4' })), ['createdBy'])
@@ -138,7 +138,7 @@ test('text an agent wrote says when it was edited since, and an approval keeps i
   const edited = await s.data<Blueprint>('blueprints', blueprint.id)
   assert.deepEqual([edited?.textBy, edited?.approved?.agent, edited?.createdBy], [{ ...s.step, edited: true }, s.step.agent, s.step])
 
-  const page: Actor = { workspace: s.who.accountId, person: s.who.accountId }
+  const page: Builder = { workspace: s.who.accountId, person: s.who.accountId }
   await s.plan.approveBlueprint(page, blueprint.id, { requestId: 'a2', marks: await s.marks(s.who, blueprint.id) })
   const [, second] = await s.revisions(blueprint.id)
   assert.deepEqual([second?.by, second?.agent, second?.textBy], [s.who.accountId, undefined, { ...s.step, edited: true }])

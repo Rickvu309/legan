@@ -20,7 +20,7 @@ import { MISSING, type Named } from '../scope.ts'
 import type { AgentTool, Outcome, ReadTool, WriteCall, WriteTool } from '../types.ts'
 
 type Data = Record<string, unknown>
-type Reach = Partial<Pick<Grant, 'level' | 'projects'>>
+type Reach = Partial<Pick<Grant, 'level' | 'projects' | 'repositories'>>
 
 const collection = z.enum(['issues', 'documents', 'projects'])
 const nameOf = (data: Data | null) => String(data?.['title'] ?? data?.['name'] ?? '')

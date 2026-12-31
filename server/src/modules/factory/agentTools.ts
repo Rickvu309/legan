@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { tool, ToolRefused, type Tool, type Tx } from '../../platform/index.ts'
 import type { Block, CaseCheck, Criterion, FactoryKind, FactoryRecordKind, FactorySuggestion, KnownCases, SuggestedRecord } from '../../../../shared/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
+import { editedWords } from './blueprints.ts'
 import { criteria as criteriaSchema, longText, title } from './content.ts'
 import { PROOFS } from './caseLinks.ts'
 import { wordsOf, type copiedFrom } from './caseWords.ts'
@@ -188,7 +189,7 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
         if (from?.kind !== 'blueprint') throw new ToolRefused(`${input.blueprint} is not a blueprint in this project.`)
         const approval = await desk.approval(tx, from)
         if (!approval) throw new ToolRefused(`${input.blueprint} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`)
-        if (approval.edited) throw new ToolRefused(`${approval.edited} was edited after revision ${approval.revision} of ${input.blueprint} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${input.blueprint} again first.`)
+        if (approval.edited) throw new ToolRefused(editedWords(input.blueprint, approval.revision, approval.edited))
         blueprint = { id: from.id, revision: approval.revision }
       }
       const checked: { requirement: OpenRecord; check: CaseCheck }[] = []

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { AgentStep, Block, Criterion, DataOf, KnownCases, OrderSource, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
+import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title, version } from './content.ts'
 import type { Actor } from './actor.ts'
 import { buildNow } from './attempts.ts'
 import { tellAttempt, tellLine } from './buildEnded.ts'
@@ -280,9 +280,9 @@ export const workOrderInput = z.object({
   ...place,
 })
 
-export const moveInput = z.object({ requestId })
-export const linksInput = z.object({ requestId, parent: recordId.nullable().optional(), blockedBy: links.optional() })
-export const pinsInput = z.object({ requestId, blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
+export const moveInput = z.object({ requestId, version: version.optional() })
+export const linksInput = z.object({ requestId, version: version.optional(), parent: recordId.nullable().optional(), blockedBy: links.optional() })
+export const pinsInput = z.object({ requestId, version: version.optional(), blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
 
 const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>, at: string): WorkPins => {
   if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)
@@ -348,7 +348,7 @@ export async function linkOrder(factory: Factory, tx: Tx, accountId: AccountId, 
   return settle(tx, accountId, order, { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy: [...new Set(blockedBy)] }) })
 }
 
-type PinsMove = Omit<z.infer<typeof pinsInput>, 'requestId'>
+type PinsMove = Omit<z.infer<typeof pinsInput>, 'requestId' | 'version'>
 
 export async function pinOrder(factory: Factory, tx: Tx, accountId: AccountId, id: string, { blueprint, revision, criteria: listed }: PinsMove): Promise<WorkOrder> {
   const { lock, settle } = createFacts(factory)
@@ -392,8 +392,9 @@ export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: stri
   const change = MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor))
   const stopped = move === 'cancel' ? await stopLatest(factory, tx, actor.workspace, order) : null
   const build = stopped && await buildNow(factory, tx, actor.workspace, id, stopped.n)
-  if (build) return factory.orders.record(tx, actor.workspace, { attempt: build.attempt, move: change })
-  return settle(tx, actor.workspace, order, change)
+  const moved = build ? await factory.orders.record(tx, actor.workspace, { attempt: build.attempt, move: change }) : await settle(tx, actor.workspace, order, change)
+  if (stopped && order.latestAttempt) await factory.store.tell(tx, actor.workspace, 'workAttempts', [order.latestAttempt])
+  return moved
 }
 
 export function createWorkOrders(factory: WithActions): Lane {

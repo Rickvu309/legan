@@ -6,9 +6,8 @@ import type { Tx } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import type { Mutation } from '../workspace/index.ts'
-import type { Touched } from './actor.ts'
+import type { AgentBuilder, Builder, Touched } from './actor.ts'
 import cases from './edits.json' with { type: 'json' }
-import type { Actor } from './index.ts'
 import { markOf, revisionId } from './revisions.ts'
 import { blueprintWords } from './specWords.ts'
 import { setupAgent } from './testing/agent.ts'
@@ -34,9 +33,9 @@ async function editing(t: TestContext) {
   const s = await withHandle(t, setup)
   const { platform, store, handle: { plan } } = s
   const who = await s.person('owner@example.test')
-  const page: Actor = { workspace: who.accountId, person: who.accountId }
+  const page = { workspace: who.accountId, person: who.accountId }
   const told: (readonly Touched[] | null)[] = []
-  const agent: Actor = { ...page, agent: AGENT, still: async () => {}, done: async (_tx, touched) => void told.push(touched) }
+  const agent: AgentBuilder = { ...page, agent: AGENT, still: async () => {}, mayBuild: async () => {}, done: async (_tx, touched) => void told.push(touched) }
   let asks = 0
   const next = () => `ask-${++asks}`
   const kept = async (kind: Kind, id: string) => {
@@ -47,18 +46,18 @@ async function editing(t: TestContext) {
   const byPage = (kind: Kind, id: string, data: Fields, more: Partial<Mutation> = {}) =>
     s.sync(who, { mutationId: next(), collection: COLLECTION[kind], id, op: 'patch', data: { ...data, updatedAt: platform.clock.now().toISOString() }, ...more })
   const typed = async (kind: Kind, id: string, data: Fields) => assert.equal((await byPage(kind, id, data))?.status, 'applied')
-  const change = async (actor: Actor, kind: Kind, id: string, fields: Fields, version?: number, requestId = next()) => {
+  const change = async (actor: Builder, kind: Kind, id: string, fields: Fields, version?: number, requestId = next()) => {
     const input = { requestId, version: version ?? (await kept(kind, id)).rev, ...fields } as never
     if (kind === 'requirement') return plan.changeRequirement(actor, id, input)
     return kind === 'blueprint' ? plan.changeBlueprint(actor, id, input) : plan.changeWorkOrder(actor, id, input)
   }
-  const setArchived = async (actor: Actor, act: 'archive' | 'restore', kind: Kind, id: string, version?: number) =>
+  const setArchived = async (actor: Builder, act: 'archive' | 'restore', kind: Kind, id: string, version?: number) =>
     plan[act](actor, kind, id, { requestId: next(), version: version ?? (await kept(kind, id)).rev })
   const spec = (title = 'Remind clients') => ({ requestId: next(), project: 'portal', title, body: BODY })
-  const requirement = (actor: Actor = page) => plan.createRequirement(actor, { ...spec(), criteria: CRITERIA })
-  const blueprint = (requirements: string[], actor: Actor = page) => plan.createBlueprint(actor, { ...spec('Reminder job'), requirements })
-  const approve = async (id: string, actor: Actor = page) => plan.approveBlueprint(actor, id, { requestId: next(), marks: await s.marks(who, id) })
-  const order = (pinned: string, actor: Actor = page) => plan.createWorkOrder(actor, { ...spec('Add the reminder job'), blueprint: pinned, criteria: CRITERIA, repository: REPO })
+  const requirement = (actor: Builder = page) => plan.createRequirement(actor, { ...spec(), criteria: CRITERIA })
+  const blueprint = (requirements: string[], actor: Builder = page) => plan.createBlueprint(actor, { ...spec('Reminder job'), requirements })
+  const approve = async (id: string, actor: Builder = page) => plan.approveBlueprint(actor, id, { requestId: next(), marks: await s.marks(who, id) })
+  const order = (pinned: string, actor: Builder = page) => plan.createWorkOrder(actor, { ...spec('Add the reminder job'), blueprint: pinned, criteria: CRITERIA, repository: REPO })
   const setOrder = (id: string, data: Partial<WorkOrder>) => platform.db.tx(tx => store.patch(tx, who.accountId, 'workOrders', id, data))
   const setRecord = async (kind: Kind, id: string, data: Fields) => {
     const [written] = await s.records.mutate<string>(who.accountId, 'server:factory', [{ mutationId: `factory:${next()}`, collection: COLLECTION[kind], id, op: 'patch', data }])
@@ -121,7 +120,7 @@ for (const kind of KINDS) {
       s.platform.clock.advance(60_000)
       const at = s.platform.clock.now().toISOString()
       await s.typed(kind, page, row.do ? { archivedAt: row.do === 'archive' ? at : null } : fields)
-      const step = async (actor: Actor, id: string) => (row.do ? s.setArchived(actor, row.do, kind, id) : s.change(actor, kind, id, fields))
+      const step = async (actor: Builder, id: string) => (row.do ? s.setArchived(actor, row.do, kind, id) : s.change(actor, kind, id, fields))
       await step(s.page, code)
       s.told.length = 0
       const answer = await step(s.agent, agent)
@@ -153,7 +152,7 @@ test('a change that changes nothing writes nothing, and a repeated request gives
   const same = { title: ' Remind clients ', body: BODY, criteria: CRITERIA }
   await s.change(s.agent, 'requirement', id, same)
   await s.setArchived(s.agent, 'restore', 'requirement', id)
-  assert.deepEqual([(await s.kept('requirement', id)).rev, s.told], [1, [[], []]])
+  assert.deepEqual([(await s.kept('requirement', id)).rev, s.told], [1, [[{ kind: 'requirement', id, before: 1, after: 1 }], [{ kind: 'requirement', id, before: 1, after: 1 }]]])
   const first = await s.change(s.agent, 'requirement', id, { title: 'Second' }, 1, 'again')
   assert.deepEqual(await s.change(s.agent, 'requirement', id, { title: 'Second' }, 1, 'again'), first)
   assert.equal((await s.kept('requirement', id)).rev, 2)
@@ -214,7 +213,7 @@ test('a person who saves the same text while an action holds it hears of a confl
     await untilWaiting(s.platform, 1)
     other = s.byPage('requirement', id, { title: 'Typed meanwhile' }, { from: { title: 'Remind clients' } })
     await untilWaiting(s.platform, 2)
-  } } as Actor
+  } } as AgentBuilder
   await s.change(actor, 'requirement', id, { body: agentBody }, 1)
   const refused = await same
   assert.ok(refused?.status === 'conflict')
@@ -380,7 +379,7 @@ const inputsOf = async (s: Awaited<ReturnType<typeof building>>) => s.platform.d
 
 async function building(t: TestContext) {
   const s = await withHandle(t, setupBuilds)
-  const actor: Actor = { workspace: s.person.accountId, person: s.person.accountId, agent: AGENT, still: async () => {} }
+  const actor: AgentBuilder = { workspace: s.person.accountId, person: s.person.accountId, agent: AGENT, still: async () => {}, mayBuild: async () => {} }
   let asks = 0
   const change = async (collection: 'requirements' | 'blueprints' | 'workOrders', id: string, fields: Fields) => {
     const input = { requestId: `change-${++asks}`, version: (await s.record(s.person, collection, id))?.rev ?? 0, ...fields } as never
@@ -424,7 +423,7 @@ test('a build finds on its order and on each pinned revision whether an agent wr
 test('what an agent creates carries the mark of its words, a person’s own words do not, and a later edit by a person leaves the mark', async t => {
   const s = await editing(t)
   const { pinned } = await shared(s)
-  const make = { requirement: s.makeRequirement, blueprint: (actor: Actor) => s.makeBlueprint([], actor), workOrder: (actor: Actor) => s.order(pinned, actor) }
+  const make = { requirement: s.makeRequirement, blueprint: (actor: Builder) => s.makeBlueprint([], actor), workOrder: (actor: Builder) => s.order(pinned, actor) }
   for (const kind of KINDS) {
     const at = s.platform.clock.now().toISOString()
     const [own, agents] = [await make[kind](s.page), await make[kind](s.agent)]
@@ -456,7 +455,7 @@ test('each change takes the connection, then the Factory, then the workspace, an
   await db.query('insert into connection values (true)')
   const { first, pinned } = await shared(s)
   const ids = { requirement: first, blueprint: pinned, workOrder: (await s.order(pinned)).id }
-  const agent = { ...s.agent, still: async (tx: Tx) => void await tx.query('select open from connection for share') } as Actor
+  const agent = { ...s.agent, still: async (tx: Tx) => void await tx.query('select open from connection for share') } as AgentBuilder
   const steps: [string, () => Promise<unknown>][] = KINDS.flatMap(kind => [
     [`change ${kind}`, () => s.change(agent, kind, ids[kind], { title: s.next() })],
     [`archive ${kind}`, () => s.setArchived(agent, 'archive', kind, ids[kind])],
@@ -480,7 +479,7 @@ test('each change takes the connection, then the Factory, then the workspace, an
   const { rows: [kept] } = await db.query('select count(*) as n from factory_versions')
   const ending = { ...s.agent, done: async () => {
     throw new Error('ended')
-  } } as Actor
+  } } as AgentBuilder
   for (const kind of KINDS) await assert.rejects(s.change(ending, kind, ids[kind], { title: 'Second', ...(kind !== 'workOrder' && { body: OTHER_BODY }) }), { message: 'ended' })
   assert.deepEqual(await Promise.all(KINDS.map(kind => s.kept(kind, ids[kind]))), before)
   assert.deepEqual((await db.query('select count(*) as n from factory_versions')).rows, [kept])
@@ -490,7 +489,7 @@ test('someone who is not the owner of the Factory hears that nothing is here', a
   const s = await editing(t)
   const { id } = await s.makeRequirement()
   const other = await s.person('other@example.test')
-  const agent = { ...s.agent, person: other.accountId } as Actor
+  const agent = { ...s.agent, person: other.accountId } as AgentBuilder
   await assert.rejects(s.change(agent, 'requirement', id, { title: 'Second' }), MISSING)
   for (const act of ['archive', 'restore'] as const) await assert.rejects(s.setArchived(agent, act, 'requirement', id), MISSING)
   assert.equal((await s.kept('requirement', id)).rev, 1)

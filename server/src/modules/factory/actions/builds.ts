@@ -107,7 +107,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
         if (!attempt || (starter && starter !== by.person)) throw notFound()
         await by.mayBuild?.(tx, { order: attempt.order, project: attempt.project, repository: attempt.repository })
         const stopped = await stopBuilds(factory, tx, by.workspace, [attempt])
-        await store.tellOrders(tx, by.workspace, stopped.map(one => one.order))
+        await store.tell(tx, by.workspace, 'workOrders', stopped.map(one => one.order))
         return { stopped: stopped.length > 0 }
       })
       return { ...answer, isNew }
@@ -136,7 +136,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
         const held = by.mayBuild || by.agent ? await holds.behind(tx, by.workspace, id) : []
         for (const { order, project, repository } of held) await by.mayBuild?.(tx, { order, project, repository })
         await holds.goOn(tx, by.workspace, id)
-        await store.tellOrders(tx, by.workspace, held.filter(one => one.state === 'queued').map(one => one.order))
+        await store.tell(tx, by.workspace, 'workOrders', held.filter(one => one.state === 'queued').map(one => one.order))
         return { hold: id }
       }, { whileOff: false })
       return { ...answer, isNew }
