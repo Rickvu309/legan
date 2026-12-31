@@ -48,12 +48,11 @@ test('a hub lives in a person’s own workspace: for a computer in a joined one 
   }
   const desktop = await pair(owner, 'Desktop')
   const laptop = await pair(member, 'Laptop')
-  for (const { token, machineId } of [desktop, laptop]) {
+  for (const { token } of [desktop, laptop]) {
     const by = { authorization: `Bearer ${token}` }
     const at = new Date(Math.floor(platform.clock.now().getTime() / 900_000) * 900_000).toISOString()
     assert.equal((await send(by, 'POST', '/runner/poll', { agents: [], running: [], version: LATEST_RUNNER_VERSION, hub: { rev: null, on: true, state: { address: '100.64.0.9:47820', version: null, accounts: [], callers: [] } } })).status, 200)
     assert.equal((await send(by, 'POST', '/runner/hub/usage', { ledger: 'ledger-one', days: [{ day: at.slice(0, 10), totals: [TOTAL] }], hours: [{ at, tokens: 5, requests: 1 }] })).status, 200)
-    await platform.db.query("insert into machines_hub_requests (machine_id, account_id, action, id, asked_at) values ($1, $2, 'hub_off', $1, $3)", [machineId, id, new Date(platform.clock.now().getTime() - 3_600_000)])
   }
   const kept = async ({ machineId }: Paired) => Promise.all(TABLES.map(async ([table, column]) => [table, (await platform.db.query(`select 1 from ${table} where ${column} = $1`, [machineId])).rowCount > 0]))
   const [stored, nothing] = [true, false].map(is => TABLES.map(([table]) => [table, is]))
@@ -65,4 +64,6 @@ test('a hub lives in a person’s own workspace: for a computer in a joined one 
     for (const [path, status] of await asked(owner, desktop)) assert.ok(Number(status) < 300, `${path} ${status}`)
   }
   assert.deepEqual([await kept(desktop), await kept(laptop)], [stored, nothing])
+  const { rows: turned } = await platform.db.query<{ machine_id: MachineId }>('select machine_id from machines_hubs where turned_at is not null')
+  assert.deepEqual(turned, [{ machine_id: desktop.machineId }])
 })

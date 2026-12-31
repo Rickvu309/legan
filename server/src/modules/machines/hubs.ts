@@ -424,7 +424,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
       const letIn = new Set(state?.guests?.flatMap(({ id, by }) => (by === 'command' && !now.let_in.includes(id) ? [id] : [])))
       if (!letIn.size && now.answering === (state !== null) && isDeepStrictEqual(now.report, report) && (now.listed || !state)) return
       await tx.query(
-        `insert into machines_hubs (machine_id, account_id, answering, report, let_in, turned_at) values ($1, $2, $3, $4, $7, $9)
+        `insert into machines_hubs (machine_id, account_id, answering, report, let_in, turned_at) values ($1, $2, $3, $4, $7, (select $9::timestamptz from machines_computers where id = $1 and coalesce(owner_id, account_id) = $2))
          on conflict (machine_id) do update set answering = excluded.answering, report = excluded.report,
            turned_at = case when machines_hubs.answering = excluded.answering then machines_hubs.turned_at else excluded.turned_at end,
            removed = case when $5 then ${removedNow("excluded.report->'guests'", '$6')} else machines_hubs.removed end,
