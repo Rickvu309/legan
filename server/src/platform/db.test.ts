@@ -428,6 +428,16 @@ test('a query that a transaction left behind is not asked once the transaction i
   }
 })
 
+const refuse = async () => { throw new Error('Not for this one.') }
+
+test('work apart from the work that starts it has neither its end, nor its look before a save, nor its place', async t => {
+  const { platform, db } = await impatient(t, { queryMs: 20_000 })
+  const start = (work: () => Promise<unknown>) => db.during(refuse, () => db.endingAt(performance.now() - 1, work, refuse))
+  await start(() => db.apart(() => db.query("insert into kept values ('apart')")))
+  await assert.rejects(start(() => db.query("insert into kept values ('within')")), /Not for this one/)
+  assert.deepEqual((await platform.db.query('select name from kept order by name')).rows, [{ name: 'apart' }, { name: 'first' }])
+})
+
 test('work that enters before each transaction holds its place only while one is open, and one inside another takes none', async t => {
   const { db } = await impatient(t, { queryMs: 20_000, max: 2 })
   const said: string[] = []
