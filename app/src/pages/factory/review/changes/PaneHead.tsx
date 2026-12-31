@@ -1,5 +1,6 @@
 import { useMemo, type Ref } from 'react'
 import { Button, Callout, Icon, Menu, Skeleton, usePopover } from '../../../../design-system/index.ts'
+import { cutText } from './entries.ts'
 import { ChangeCounts, FilePath, shortPath } from './parts.tsx'
 import { visibleText } from './parse.ts'
 import type { ChangesState } from './useChanges.ts'
@@ -67,10 +68,9 @@ export function PatchNotice({ state, machine, branch }: { state: ChangesState; m
   }
   if (patch === 'loading' || !entries.length) return null
   if (!cut) return total > entries.length ? <Callout size="sm" tone="pending">{number(total - entries.length)} more {total - entries.length === 1 ? 'file is' : 'files are'} not listed here. {total - entries.length === 1 ? 'It is' : 'They are'} on {visibleText(machine)}, in {visibleText(branch)}.</Callout> : null
-  const whole = entries.filter(entry => entry.shown === 'whole').length
   return (
     <Callout size="sm" tone="pending" className="fac-cg-cut">
-      The changes were too large to send in full. {number(whole)} of {number(total)} {total === 1 ? 'file' : 'files'} {whole === 1 ? 'is' : 'are'} shown here. The rest is on {visibleText(machine)}, in {visibleText(branch)}.
+      The changes were too large to send in full. {cutText(entries, total)} The rest is on {visibleText(machine)}, in {visibleText(branch)}.
     </Callout>
   )
 }

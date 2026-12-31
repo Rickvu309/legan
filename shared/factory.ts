@@ -240,6 +240,7 @@ export type WorkEvidence = {
   fits?: WorkFits
   packages?: { changed: string[] }
   patchWhole?: true
+  since?: { patch: string | null; files: number; cut?: true }
   left?: LeftOut
   unread?: { files: string[]; more?: number }
   again?: { at: string; install: WorkCheck | null }

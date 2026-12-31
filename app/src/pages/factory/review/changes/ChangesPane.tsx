@@ -124,9 +124,9 @@ function Code({ entry, layout, from, to, onWhole }: { entry: ChangeEntry; layout
   )
 }
 
-type FileProps = { id: string; entry: ChangeEntry; layout: EntryLayout; top: number; unnamed: boolean; from: number; to: number; onToggle: (key: string) => void; onWhole: ShowLine }
+type FileProps = { id: string; entry: ChangeEntry; layout: EntryLayout; top: number; unnamed: boolean; renewed: boolean; from: number; to: number; onToggle: (key: string) => void; onWhole: ShowLine }
 
-const File = memo(function File({ id, entry, layout, top, unnamed, from, to, onToggle, onWhole }: FileProps) {
+const File = memo(function File({ id, entry, layout, top, unnamed, renewed, from, to, onToggle, onWhole }: FileProps) {
   const { open, head, note } = layout
   const folds = entry.shown !== 'waiting'
   const codeTop = head + entry.notes.length * note
@@ -139,8 +139,9 @@ const File = memo(function File({ id, entry, layout, top, unnamed, from, to, onT
       </span>
       <span className="fac-cg-file-meta">
         {unnamed && <span className="fac-cg-file-hint is-unnamed">Not explained</span>}
+        {renewed && <span className="fac-cg-file-hint is-renewed">New changes</span>}
         <span className={`diffv-status is-${entry.change}`}>{CHANGE_WORD[entry.change]}</span>
-        {!open && (entry.shown === 'none' || entry.shown === 'part') && <span className="fac-cg-file-hint">{entry.shown === 'none' ? 'Not shown here' : 'Shown in part'}</span>}
+        {!open && (entry.shown === 'none' || entry.shown === 'part') && <span className="fac-cg-file-hint">{entry.shown === 'none' ? 'Not shown here' : entry.mayGoOn ? 'May go on' : 'Shown in part'}</span>}
         <ChangeCounts added={entry.added} removed={entry.removed} />
       </span>
     </>
@@ -165,9 +166,9 @@ export type Seek = { path: string }
 
 const NONE: ReadonlySet<string> = new Set()
 
-export type ChangesPaneProps = ChangesInput & { machine: string; branch: string; unnamed?: ReadonlySet<string>; seek?: Seek | null; onShown?: (whole: boolean | null) => void }
+export type ChangesPaneProps = ChangesInput & { machine: string; branch: string; unnamed?: ReadonlySet<string>; renewed?: ReadonlySet<string>; seek?: Seek | null; onShown?: (whole: boolean | null) => void }
 
-export function ChangesPane({ machine, branch, unnamed = NONE, seek = null, onShown, ...input }: ChangesPaneProps) {
+export function ChangesPane({ machine, branch, unnamed = NONE, renewed = NONE, seek = null, onShown, ...input }: ChangesPaneProps) {
   const state = useChanges(input)
   const shownWhole = state.patch === 'loading' ? null : state.whole
   useEffect(() => onShown?.(shownWhole), [onShown, shownWhole])
@@ -294,7 +295,7 @@ export function ChangesPane({ machine, branch, unnamed = NONE, seek = null, onSh
         {[...drawn].sort((a, b) => a - b).map(i => {
           const entry = entries[i]!, place = layout.entries[i]!, top = layout.tops[i]!
           return (
-            <File key={entry.key} id={`${id}-${i}`} entry={entry} layout={place} top={top} unnamed={unnamed.has(entry.path)} onToggle={toggle} onWhole={setWhole}
+            <File key={entry.key} id={`${id}-${i}`} entry={entry} layout={place} top={top} unnamed={unnamed.has(entry.path)} renewed={renewed.has(entry.path)} onToggle={toggle} onWhole={setWhole}
               from={everything ? 0 : Math.min(place.height, Math.max(0, view.top - top))} to={everything ? place.height : Math.max(0, Math.min(place.height, view.bottom - top))} />
           )
         })}
