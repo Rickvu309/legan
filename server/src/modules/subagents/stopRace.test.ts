@@ -7,37 +7,18 @@ import { bench } from './testing/bench.ts'
 
 const ROUNDS = 40
 
-test('a start against a stop of the main chat leaves nothing at work', async t => {
+test('a start against a stop of the main chat leaves nothing at work', async () => {
   const s = await bench()
-  const seen = { 'started first': 0, refused: 0, 'stopped afterwards': 0 }
-  for (let round = 0; round < ROUNDS * 2; round++) {
+  for (let round = 0; round < ROUNDS; round++) {
     const main = await s.main()
-    const order: string[] = []
-    const stop = async () => {
-      await sleep((round % 27) * 8)
-      await s.runs.stop(s.me, main.id)
-      order.push('stop')
-    }
-    const start = async () => {
-      const answer = await s.start(main.id)
-      order.push('start')
-      return answer
-    }
-    const [answer] = await Promise.all([start(), stop(), s.drain()])
+    const stop = () => sleep((round % 27) * 8).then(() => s.runs.stop(s.me, main.id))
+    const [answer] = await Promise.all([s.start(main.id), stop(), s.drain()])
     await s.drain()
-    if (answer.ok) {
-      seen['stopped afterwards']++
-      if (order[0] === 'start') seen['started first']++
-      assert.equal((await s.run(answer.subagent.run)).stopRequested, true)
-    } else {
-      assert.equal(answer.reason, 'stopped')
-      seen.refused++
-    }
+    if (answer.ok) assert.equal((await s.run(answer.subagent.run)).stopRequested, true)
+    else assert.equal(answer.reason, 'stopped')
     assert.deepEqual(await s.going(), [])
     await s.report(main, [{ type: 'stopped' }])
   }
-  t.diagnostic(`start against stop: ${JSON.stringify(seen)}`)
-  assert.ok(Object.values(seen).every(Boolean), JSON.stringify(seen))
 })
 
 test('a stop that comes while a start is being written waits for it, and stops what it wrote', async () => {

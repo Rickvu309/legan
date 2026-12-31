@@ -38,7 +38,7 @@ test('a next message and the same key keep the number, and neither uses one up',
   assert.equal((await s.started(main.id)).number, 3)
 })
 
-test('each main chat counts for itself, and one that was deleted and put back goes on where it was', async () => {
+test('each main chat counts for itself, and one that was deleted and put back never gives a number again', async () => {
   const s = await bench()
   const main = await s.main({ sessionId: 'talk' })
   const other = await s.main()

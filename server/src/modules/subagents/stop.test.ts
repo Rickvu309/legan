@@ -137,15 +137,14 @@ test('a main run that starts while stopAll waits for the chat is stopped too', a
   const sub = await s.started(main.id)
   await s.done(main)
   let stopping: Promise<number> | undefined
-  let woken: { id: string } | undefined
-  await s.platform.db.tx(async tx => {
-    await tx.query("select pg_advisory_xact_lock(hashtextextended('subagents:' || $1 || ':' || $2, 0))", [s.me, 'talk'])
-    stopping = s.subagents.stopAll(s.me, s.me, 'talk')
-    await untilWaiting(s.platform, 1)
-    woken = await s.runs.start(s.me, { sessionId: 'talk', requestId: 'wake', message: 'Go on', startedBy: s.me })
+  const woken = await s.runs.start(s.me, { sessionId: 'talk', requestId: 'wake', message: 'Go on', startedBy: s.me }, {
+    also: async () => {
+      stopping = s.subagents.stopAll(s.me, s.me, 'talk')
+      await untilWaiting(s.platform, 1)
+    },
   })
   assert.equal(await stopping, 1)
-  assert.deepEqual(await states(s, [sub, { run: woken!.id }]), ['stopped', 'stopped'])
+  assert.deepEqual(await states(s, [sub, { run: woken.id }]), ['stopped', 'stopped'])
 })
 
 test('the sub-agents of every earlier request stop with a later one, whatever the clock of the server said', async () => {

@@ -17,9 +17,7 @@ const { outsideText } = AGENTS.grok.can
 before(() => { Object.assign(AGENTS.grok.can, { outsideText: true }) })
 after(() => { Object.assign(AGENTS.grok.can, { outsideText }) })
 
-const BLOCKS = /<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n([\s\S]*?)\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>/g
-export const blocksOf = (prompt: string) => [...prompt.matchAll(BLOCKS)].map(found => found[2]?.trim())
-export const withoutBlocks = (prompt: string) => prompt.replace(BLOCKS, '')
+export { blocksOf, withoutBlocks } from './blocks.ts'
 
 export async function outsideBench(agent: AgentId, router = true) {
   const s = await bench({ router, grokBuild: 'open' })

@@ -96,7 +96,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     return new Set(texts)
   })
 
-  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean): Promise<RefusedPart | Begun> {
+  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean, each: boolean): Promise<RefusedPart | Begun> {
     const { key, title, task, documents } = part
     const refusal = (refused: string): RefusedPart => ({ title, refused })
     const ai = isKnown ? { pick: {}, note: null } : findAi(choices, part)
@@ -104,7 +104,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     const given = isKnown ? { files: [] } : filesNamed(part.files ?? [], files)
     if ('refused' in given) return refusal(given.refused)
     const answer = await subagents.start(held.workspace, {
-      run: held.runId, key, title, task, files: given.files,
+      run: held.runId, key, title, task, files: given.files, each,
       ...(Object.keys(ai.pick).length > 0 && { pick: ai.pick }),
       ...(documents && !isKnown && { documents }),
     })
@@ -121,8 +121,11 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
   return [
     tool('start_subagent', `Start one or more sub-agents, up to ${AT_ONCE} at once. Each is a new chat of this person that sees only its task, not this chat, so write down everything it needs. Name an agent, model or computer only if it matters; otherwise the person’s default and a free computer are used. You don’t have to call list_computers first. This tool answers at once, before the work is done. Then end your turn: Legan starts your next turn with their answers.`, {
       reads: false,
-      input: z.strictObject({ subagents: z.array(partSchema).min(1).max(AT_ONCE, `A chat can have only ${AT_ONCE} sub-agents at work at once, so one call takes at most ${AT_ONCE}, and this call started nothing. Send the first ${AT_ONCE} now, and the rest when one has ended.`).describe(`1 to ${AT_ONCE} parts of the work.`) }),
-      async use({ subagents: parts }) {
+      input: z.strictObject({
+        subagents: z.array(partSchema).min(1).max(AT_ONCE, `A chat can have only ${AT_ONCE} sub-agents at work at once, so one call takes at most ${AT_ONCE}, and this call started nothing. Send the first ${AT_ONCE} now, and the rest when one has ended.`).describe(`1 to ${AT_ONCE} parts of the work.`),
+        each: z.boolean().optional().describe('True starts your next turn each time one of these is done. Use it only when each answer is of use before the others are there. Without it, you get all answers together.'),
+      }),
+      async use({ subagents: parts, each = false }) {
         const held = holder()
         await working(held)
         const [choices, before, files] = await Promise.all([
@@ -135,7 +138,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
         const done: (RefusedPart | Begun)[] = []
         for (const part of parts) {
           if (keys.has(part.key)) done.push({ title: part.title, refused: 'Another part of this call has the same key. Give each part its own key.' })
-          else done.push(await startPart(held, part, choices, files, known.has(startIds(held.session, part.key).session)))
+          else done.push(await startPart(held, part, choices, files, known.has(startIds(held.session, part.key).session), each))
           keys.add(part.key)
         }
         const now = await listed(held)
@@ -146,7 +149,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
           if (!its || !run) return { title: parts[i]!.title, refused: 'The person deleted the chat of this sub-agent. If this work is still needed, start a new one with a new key.' }
           return !one.isNew ? { ...whoOf(its), state: run.state } : { name: shortName(its), title: its.title, ...placeOf(run, choices), waits: waitsOf(run), note: one.note }
         }))
-        const text = startedText(lines)
+        const text = startedText(lines, each)
         if (lines.every(line => 'refused' in line)) throw new ToolRefused(text)
         return text
       },
