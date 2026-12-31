@@ -682,7 +682,7 @@ export const MoveABuild: Story = {
     const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
     const move = await dialog.findByRole('button', { name: 'Move to Studio Mac' })
     await waitFor(() => expect(move).not.toHaveAttribute('aria-disabled'))
-    await expect(dialog.getByText('Legan stops this build on Workstation and saves what the agent has written. Then attempt 2 goes on from it on Studio Mac.')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('Legan stops this build on Workstation and saves what the agent has written. Then attempt 2 goes on from it on Studio Mac.')).toBeVisible())
     await userEvent.dblClick(move)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expect(attempts()).toHaveLength(1)
@@ -707,7 +707,7 @@ export const MoveWithoutTheFiles: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Move to another computer' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
-    await expect(dialog.getByText(/^It works on Workstation, and its files come back to Studio Mac only when it finishes\./)).toBeVisible()
+    await waitFor(() => expect(dialog.getByText(/^It works on Workstation, and its files come back to Studio Mac only when it finishes\./)).toBeVisible())
     await waitFor(async () => expect(await dialog.findByRole('button', { name: 'Move to Workstation without the files' })).not.toHaveAttribute('aria-disabled'))
   },
 }
@@ -719,7 +719,7 @@ export const MoveABuildThatWaits: Story = {
     const dialog = within(await screen.findByRole('dialog', { name: 'Move to another computer' }))
     const move = await dialog.findByRole('button', { name: 'Move to Studio Mac' })
     await waitFor(() => expect(move).not.toHaveAttribute('aria-disabled'))
-    await expect(dialog.getByText('Nothing has started yet, so attempt 2 starts on Studio Mac at once.')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('Nothing has started yet, so attempt 2 starts on Studio Mac at once.')).toBeVisible())
     await userEvent.click(move)
     await expect((await card(canvasElement, 2)).getByText('Moved here from Workstation.')).toBeVisible()
   },
