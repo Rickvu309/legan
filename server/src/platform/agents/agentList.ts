@@ -124,7 +124,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     modesFrom: GROK_FROM,
     buildsFrom: GROK_FROM,
     outsideFrom: null,
-    toolsFrom: null,
+    toolsFrom: { agent: '1.0.121', legan: '0.2.223', systems: ['Linux'] },
     updateCommand: 'grok update',
     planSignIn: { method: 'grok.com', label: 'grok.com account' },
     models: 'reported',

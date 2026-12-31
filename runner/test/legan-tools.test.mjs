@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { AGENTS } from '../agents.mjs'
+import { AGENTS, worksOn } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { WHY_NOT, claudeTools, codexTools, givenTools, promptWith } from '../tools.mjs'
 import { setup, withEnv } from './harness.mjs'
+import { fakeGrok } from './fake-agents.mjs'
 import { fakeToolUser } from './fake-tool-users.mjs'
+import { withGrok } from './with-grok.mjs'
 
 const KEY = 'runs_only-this-run'
 const TOOLS = { path: '/api/runs/tools', token: KEY, allow: ['mcp__legan__find_chats'] }
@@ -31,9 +33,12 @@ function toolServer() {
   return { heard, answersTools }
 }
 
+const OF_ITS_OWN = { grok: (t, answersTools) => withGrok(t, { answersTools, program: dir => fakeToolUser({ dir, programs: dir, commands: { grok: fakeGrok(dir) } }, 'grok') }) }
+
 async function computer(t, id, answersTools) {
-  const ctx = await setup(t, { backend: { answersTools } })
-  assert.ok(fakeToolUser(ctx, id), `${id} says that it takes Legan’s tools, so test/fake-tool-users.mjs needs a made-up program that takes them as the real one does`)
+  const makes = OF_ITS_OWN[id]
+  const ctx = makes ? await makes(t, answersTools) : await setup(t, { backend: { answersTools } })
+  assert.ok(makes || fakeToolUser(ctx, id), `${id} says that it takes Legan’s tools, so test/fake-tool-users.mjs needs a made-up program that takes them as the real one does`)
   const { lines } = ctx.start()
   const run = async spec => {
     const { id: at } = ctx.backend.queueRun({ agent: id, prompt: 'Find the chat about prices', folder: 'chat-1', mode: 'work', web: true, tools: TOOLS, ...spec })
@@ -56,7 +61,7 @@ test('every agent says how it takes Legan’s tools, or why it gets none', () =>
   }
 })
 
-for (const [id, answer] of answers) if (answer && !answer.off) {
+for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
   test(`${id} is offered only the tools it was given, calls one, and hears a refusal as a sentence`, async t => {
     const { heard, answersTools } = toolServer()
     const { run } = await computer(t, id, answersTools)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { AGENTS as RUNNERS, oldestOf } from '../runner/agents.mjs'
+import { AGENTS as RUNNERS, oldestOf, worksOn } from '../runner/agents.mjs'
 import { newer } from '../runner/update.mjs'
 
 const RUNNER = 'runner/agents.mjs'
@@ -33,7 +33,7 @@ test('the server and the runner agree on which systems each agent gets the tools
   assert.equal(lines.length, 2 * Object.keys(RUNNERS).length, `${SERVER} says toolsFrom in one line for each agent`)
   for (const [at, id] of Object.keys(RUNNERS).entries()) {
     const [, , legan, systems = ''] = lines[2 * at + 1]
-    const gets = Object.entries({ linux: 'Linux', darwin: 'macOS', win32: 'Windows' }).filter(([system]) => !RUNNERS[id].tools(given, { servers: [], system, env: {} }).off).map(([, name]) => `'${name}'`)
+    const gets = Object.entries({ linux: 'Linux', darwin: 'macOS', win32: 'Windows' }).filter(([system]) => worksOn(id, system) && !RUNNERS[id].tools(given, { servers: [], system, env: {} }).off).map(([, name]) => `'${name}'`)
     assert.equal(gets.join(', '), systems, id)
     assert.ok(!legan || !newer(legan, version), `${id} needs ${legan}, and the runner is ${version}`)
   }

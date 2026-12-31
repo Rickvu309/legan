@@ -11,11 +11,15 @@ on:
       - .github/workflows/codex.yml
       - runner/agents.mjs
       - runner/codex-*.mjs
+      - runner/grok-*.mjs
       - runner/reach.mjs
       - runner/runner.mjs
       - runner/tools.mjs
       - runner/install/codex-*.mjs
       - runner/install/copy-check.mjs
+      - runner/test/grok-cases.test.mjs
+      - runner/test/grok-chat.test.mjs
+      - runner/test/grok-tools.test.mjs
 
 permissions:
   contents: read
@@ -115,9 +119,34 @@ jobs:
       - *program
       - run: node runner/install/codex-tools-check.mjs
 
+  grok-tools:
+    name: Grok Build ${{ matrix.version }} uses the tools of Legan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEGAN_CHECK_SUDO: '1'
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.0.121', '1.0.122', latest]
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - run: |
+          mkdir grok-program && npm install --silent --ignore-scripts --no-audit --no-fund --prefix grok-program "@xai-official/grok@$VERSION"
+          node -e 'const fs = require("node:fs"); fs.writeFileSync("grok-program/grok", require("node:zlib").brotliDecompressSync(fs.readFileSync(process.argv[1])), { mode: 0o755 })' "$(find grok-program/node_modules/@xai-official/grok-linux-x64*/ -name '*.br' | head -1)"
+          grok-program/grok --version
+          echo "LEGAN_REAL_GROK=$PWD/grok-program/grok" >> "$GITHUB_ENV"
+      - run: node -e 'import("./runner/install/let-sandbox-start.mjs").then(({ letSandboxStart }) => letSandboxStart())'
+      - run: node --test --test-concurrency=1 runner/test/grok-cases.test.mjs runner/test/grok-chat.test.mjs runner/test/grok-tools.test.mjs
+
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools]
+    needs: [stays-inside, tools, grok-tools]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
