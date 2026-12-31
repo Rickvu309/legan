@@ -59,7 +59,6 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, scop
       for (const [at, part] of parts.entries()) {
         let isTold = false
         const actorFor = actorWith(async (tx, touched) => {
-          if (isTold) throw new Error(`One part of the tool ${name} made two changes. Give each change a part of its own.`)
           const all = joined(records, touched)
           await tell(tx, { records: touched, mark: now => (at === parts.length - 1 ? run.done(now, { records: all, facts: {} }) : run.part(now, at + 1, touched)) })
           tx.afterCommit(() => {

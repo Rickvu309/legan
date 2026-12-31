@@ -68,7 +68,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     const { grant: { id, workspace, person }, requestId, tool } = asked
     const { rows: [row] } = await tx.query<{ attempt: number }>(
       `insert into mcp_actions (grant_id, request_id, account_id, person_id, tool, given_hash, held_until) values ($1, $2, $3, $4, $5, $6, clock_timestamp() + ${HELD})
-       on conflict (grant_id, request_id) do update set attempt = mcp_actions.attempt + 1, started_at = excluded.started_at, held_until = excluded.held_until
+       on conflict (grant_id, request_id) do update set attempt = mcp_actions.attempt + 1, held_until = excluded.held_until
        returning attempt`,
       [id, requestId, workspace, person, tool.name, hashOf(asked)],
     )
@@ -96,13 +96,11 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       async done(tx, given) {
         const outcome = check(given)
         const { rowCount } = await tx.query(
-          `update mcp_actions set outcome = $4, parts = '[]', done_at = clock_timestamp(), held_until = null where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null`,
+          `update mcp_actions set outcome = $4, parts = '[]', done_at = clock_timestamp(), held_until = null where grant_id = $1 and request_id = $2 and attempt = $3`,
           [grant, requestId, attempt, JSON.stringify(outcome)],
         )
         if (!rowCount) throw new ToolRefused(RUNNING)
-        tx.afterCommit(() => {
-          hold.outcome = outcome
-        })
+        hold.outcome = outcome
       },
     }
   }
