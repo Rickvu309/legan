@@ -29,14 +29,13 @@ test('cases', async () => {
   }
   const same = (text: string) => ({ text })
   void same; void red; void shut
-  const t = (id: string, href: string): Block => ({ id, type: 'table', rows: [['Việc', 'Link'], ['Gọi', 'bản đồ']], cellHtml: [[null, null], [null, `<a href="${href}">bản đồ</a>`]] })
-  for (const href of ['https://a.b/?q=x|y', 'https://a.b/\\d', 'https://a.b/x*y*z', 'https://a.b/(x|y)', 'https://a.b/a%7Cb', 'https://a.b/a_b_c?x=&lt;1&gt;|2']) {
-    await run(`table link ${href}, a word elsewhere`, [para('A', 'Một'), t('T', href)], { edits: [{ find: 'Một', replace: 'Hai' }] })
-    await run(`paragraph link ${href}, a word elsewhere`, [para('A', 'Một'), { id: 'L', type: 'p', text: 'bản đồ', html: `<a href="${href}">bản đồ</a>` }], { edits: [{ find: 'Một', replace: 'Hai' }] })
+  const table = (cells: [string, string | null][]): Block => ({ id: 'T', type: 'table', rows: [['Việc', 'Link'], cells.map(([text]) => text)], cellHtml: [[null, null], cells.map(([, html]) => html)] })
+  const link: [string, string] = ['bản đồ', '<a href="https://a.b/?q=x|y">bản đồ</a>']
+  for (const [name, first] of [['bold ends with a space', ['Giá sau', '<b>Giá </b>sau']], ['bold in the middle of a word', ['Giátiền,x', '<b>Giá</b>tiền<b>,</b>x']], ['bold and italic', ['Giá sau', '<b>Giá</b> <i>sau</i>']], ['plain', ['Giá', null]]] as [string, [string, string | null]][]) {
+    await run(`TABLE beside ${name}`, [para('A', 'Một'), table([first, link])], { edits: [{ find: 'Một', replace: 'Hai' }] })
   }
-  const cell = (id: string, text: string, html?: string): Block => ({ id, type: 'table', rows: [['H'], [text]], ...(html && { cellHtml: [[null], [html]] }) })
-  await run('table code with a pipe', [para('A', 'Một'), cell('T', 'a | b', '<code>a | b</code>')], { edits: [{ find: 'Một', replace: 'Hai' }] })
-  await run('table code with an escaped pipe', [para('A', 'Một'), cell('T', 'a \\| b', '<code>a \\| b</code>')], { edits: [{ find: 'Một', replace: 'Hai' }] })
-  await run('table text with an escaped pipe', [para('A', 'Một'), cell('T', 'a \\| b')], { edits: [{ find: 'Một', replace: 'Hai' }] })
+  const pic = { id: 'P', type: 'picture', file: 'f', alt: '', width: 3, height: 4 } as Block
+  await run('hidden after a picture and a changed table', [para('A', 'Một'), pic, table([['x', null], ['y', null]]), shut('S'), para('B', 'Cuối')], { edits: [{ find: '| x |', replace: '| z |' }] })
+  await run('hidden between two changed', [para('A', 'Một'), shut('S'), para('B', 'Hai'), shut('S2'), para('C', 'Ba')], { edits: [{ find: 'Một', replace: 'Một!' }, { find: 'Hai', replace: 'Hai!' }, { find: 'Ba', replace: 'Ba!' }] })
   throw new Error(`REPORT\n${out.join('\n')}\nEND`)
 })
