@@ -20,6 +20,7 @@ const WORK_MS = 40_000
 export const FIRST_TITLE = 1
 const GIVEN_TOOL = 'find_chats'
 const LEGANS_TOOLS = [GIVEN_TOOL, 'start_chat']
+export const RULES = `These are the rules of the tools. ${'You can start other work here. '.repeat(25)}Then end your turn.`
 export const NAMED = { model: 'made-up-v1.5', label: 'A made-up label of the service' }
 const FROM_THE_SERVICE = ['GROK_REMOTE_FETCH', 'GROK_STORAGE_MODE', 'GROK_SESSION_REGISTRY']
 const SETTINGS = { writeback_enabled: true, session_registry_enabled: true, system_prompt_label: NAMED.label }
@@ -189,7 +190,7 @@ export async function toolServer() {
       const { id, method, params } = JSON.parse(text)
       heard.push({ server: req.url.slice(1), method, name: params?.name, key: req.headers.authorization })
       if (id === undefined) return res.writeHead(202).end()
-      const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' } }
+      const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' }, instructions: RULES }
         : method === 'tools/list' ? { tools: LEGANS_TOOLS.map(name => ({ name, description: `The tool ${name}`, inputSchema: { type: 'object', properties: {} } })) }
           : { content: [{ type: 'text', text: `ANSWER-OF-${params?.name}` }] }
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }))

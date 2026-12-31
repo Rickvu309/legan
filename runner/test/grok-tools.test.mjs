@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { AGENTS, grokArgs, toolsFor } from '../agents.mjs'
-import { KEY, standIn, toolServer } from '../grok-cases.mjs'
+import { KEY, RULES, standIn, toolServer } from '../grok-cases.mjs'
 import { grokToolsDoor, toolsAnswer } from '../grok-tools-door.mjs'
 import { openGrokWall } from '../grok-wall.mjs'
 import { givenTools, grokTools } from '../tools.mjs'
@@ -134,16 +134,17 @@ async function working(t, { hangs, down, late, above, given = true, names = ['ot
   await reach.close()
   const main = model.bodies.filter(({ side }) => !side).map(({ body }) => JSON.parse(body))
   const answers = Object.fromEntries((main.at(-1)?.messages ?? []).filter(({ role }) => role === 'tool').map(({ tool_call_id: id, content }) => [id, typeof content === 'string' ? content : JSON.stringify(content)]))
-  return { code, said, first, off: own?.off, answers, used: tools.used(), keys: [...new Set(tools.heard.map(({ key }) => key))], started: existsSync(started), shown: [said, kept, JSON.stringify(model.bodies)].join('\n') }
+  return { code, said, first, asked: JSON.stringify(main[0]), off: own?.off, answers, used: tools.used(), keys: [...new Set(tools.heard.map(({ key }) => key))], started: existsSync(started), shown: [said, kept, JSON.stringify(model.bodies)].join('\n') }
 }
 
 const use = name => ({ name: 'use_tool', args: { tool_name: name, tool_input: {} } })
 const CALLS = [{ calls: { given: use('legan__find_chats'), notGiven: use('legan__start_chat'), other: use('other__find_chats') } }, { text: 'Done.' }]
 
-test('a real Grok Build in the sandbox of its work uses the tool it was given and no other, and never has the key', NEEDS, async t => {
+test('a real Grok Build in the sandbox of its work uses the tool it was given and no other, reads the rules of the tools at the start, and never has the key', NEEDS, async t => {
   const seen = await working(t, { steps: CALLS })
   assert.deepEqual([seen.code, seen.used, seen.keys], [0, ['legan find_chats'], [`Bearer ${TOKEN}`]], seen.said)
   assert.match(seen.answers.given, /ANSWER-OF-find_chats/)
+  assert.ok(seen.asked.includes(RULES), 'the first question to the AI holds all the rules')
   for (const name of ['notGiven', 'other']) assert.ok(seen.answers[name] && !seen.answers[name].includes('ANSWER-OF'), name)
   assert.equal(seen.started, false, 'a tool server that the folder of the work names was started')
   assert.ok(!seen.shown.includes(TOKEN))
