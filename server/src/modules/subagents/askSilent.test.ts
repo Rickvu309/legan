@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { RunId } from '../../platform/index.ts'
 import type { RunnerCommand, RunSpec } from '../machines/index.ts'
-import { askRowOf } from '../runs/testing/turns.ts'
+import { askRowOf, HOLDS_FOR_REPORT, TAKES_BACK } from '../runs/testing/turns.ts'
 import { asker, askRun, asksOf, leaves, office, oldChat, question, wakesOf } from './testing/asks.ts'
 import { PROGRAMS, type Bench } from './testing/bench.ts'
 import { beside, meetAtWrite, type Other } from './testing/sideBySide.ts'
@@ -185,14 +185,14 @@ const beginsAt = async (t: TestContext) => {
 
 test('at the same moment on two servers: the question is taken back first, so the first computer is refused', async t => {
   const { s, main, laptop, copy, other } = await beginsAt(t)
-  const [, status] = await meetAtWrite(s, /set state = 'queued', lease_hash = null, lease_expires_at = null/, () => looks(s), () => reports(other, s.desk, copy, 'It costs 900.'))
+  const [, status] = await meetAtWrite(s, TAKES_BACK, () => looks(s), () => reports(other, s.desk, copy, 'It costs 900.'))
   assert.equal(status, 409)
   assert.deepEqual([(await asksAt(s, laptop)).length, await triesOf(s, main)], [1, [2]])
 })
 
 test('at the same moment on two servers: the first computer reports first, so the question stays', async t => {
   const { s, main, laptop, copy, other } = await beginsAt(t)
-  const [status] = await meetAtWrite(other, /from runs_runs where id = \$1 and account_id = \$2 and claimed_by = \$3 for update/, () => reports(other, s.desk, copy, null), () => looks(s))
+  const [status] = await meetAtWrite(other, HOLDS_FOR_REPORT, () => reports(other, s.desk, copy, null), () => looks(s))
   assert.equal(status, 200)
   assert.deepEqual([await asksAt(s, laptop), await triesOf(s, main)], [[], [1]])
   assert.equal(await reports(s, s.desk, copy, 'It costs 700.'), 200)
