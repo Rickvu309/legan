@@ -1,13 +1,16 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
+import type { AgentStep, GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
+import type { Actor } from './actor.ts'
+import { stepOf, versionTextOf } from './agentSteps.ts'
 import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
-import type { Factory, Lane } from './context.ts'
+import type { Factory, Lane, WithActions } from './context.ts'
+import { isReplaced } from './diff.ts'
 import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { gapsOf } from './gaps.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound } from './store.ts'
-import { isLastFinished, stopDelivery, stopLater, stopPresses } from './unwanted.ts'
+import { isLastFinished } from './unwanted.ts'
 
 const verdict = z.object({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), note: z.string().trim().max(2000).optional() })
 const why = z.string().trim().min(1, 'Say why this should change.').max(5000)
@@ -15,22 +18,22 @@ const change = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('requirement'), of: recordId, title, body, criteria, why }),
   z.object({ kind: z.literal('blueprint'), of: recordId, title, body, why }),
 ])
-const reviewBody = z.object({
+export const changesInput = z.object({
   requestId,
   after: recordId.nullable(),
   checkedAt: z.iso.datetime().nullable().default(null),
-  decision: z.enum(['accepted', 'changes_requested']),
-  acceptUnproved: z.boolean().default(false),
   changesShown: z.boolean(),
   note: longText.transform(text => text.trim()).default(''),
   criteria: z.array(verdict).max(100).refine(list => new Set(list.map(item => item.id)).size === list.length, 'A criterion has two verdicts.').default([]),
   change: change.optional(),
   lesson: z.string().trim().min(1).max(1000).optional(),
 })
-const acceptBody = z.object({ requestId, mark: z.string().min(1).max(64) })
-const actionBody = z.object({ requestId })
+export const acceptInput = changesInput.extend({ acceptUnproved: z.boolean().default(false) })
+export const proposalInput = z.object({ requestId, mark: z.string().min(1).max(64) })
+export const answerInput = z.object({ requestId })
+const choice = z.object({ decision: z.enum(['accepted', 'changes_requested']) })
 
-type ReviewInput = z.infer<typeof reviewBody>
+type ReviewInput = z.infer<typeof changesInput> & z.infer<typeof choice> & { acceptUnproved?: boolean }
 
 const CLOSED: Partial<Record<WorkOrderStage, (key: string) => string>> = {
   canceled: key => `${key} is canceled. Reopen it before you review it.`,
@@ -46,8 +49,15 @@ const findingsOf = ({ decision, note, criteria: verdicts, change: proposed, less
   ...(lesson ? ['lesson' as const] : []),
 ]
 
-export function createReviews(factory: Factory): Lane {
-  const { requireReader, platform, records, store, revisions, orders } = factory
+export type ReviewSteps = {
+  review(tx: Tx, actor: Actor, attemptId: string, input: ReviewInput): Promise<WorkReview>
+  acceptProposal(tx: Tx, actor: Actor, id: string, mark: string): Promise<SpecProposal>
+  dismissProposal(tx: Tx, accountId: AccountId, id: string): Promise<SpecProposal>
+  decideLesson(tx: Tx, accountId: AccountId, id: string, state: 'kept' | 'dismissed'): Promise<GuidanceNote>
+}
+
+export function createReviewSteps(factory: Factory): ReviewSteps {
+  const { platform, records, store, revisions, orders } = factory
   const { clock } = platform
   const now = () => clock.now().toISOString()
   const id = (prefix: string) => newId(prefix, clock.now().getTime())
@@ -72,7 +82,8 @@ export function createReviews(factory: Factory): Lane {
     return proposal
   }
 
-  const review = async (tx: Tx, accountId: AccountId, person: AccountId, attemptId: string, input: ReviewInput): Promise<WorkReview> => {
+  const review: ReviewSteps['review'] = async (tx, actor, attemptId, input) => {
+    const accountId = actor.workspace
     const { order: orderId } = await need(tx, accountId, 'workAttempts', attemptId)
     const order = await orders.lock(tx, accountId, orderId)
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
@@ -90,6 +101,7 @@ export function createReviews(factory: Factory): Lane {
     if (input.decision === 'accepted' && unproved.length && !input.acceptUnproved) throw new HttpError(422, 'unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
 
     const at = now()
+    const agent = stepOf(records, actor)?.agent
     const reviewId = id('rvw')
     const n = (await listed(records, tx, accountId, 'workReviews', { fields: ['order'] })).filter(item => item.order === order.id).length + 1
     const proposal = input.change ? await propose(tx, accountId, attempt, input.change) : null
@@ -101,24 +113,30 @@ export function createReviews(factory: Factory): Lane {
     const written: WorkReview = {
       id: reviewId, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
-      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: person,
+      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: actor.person, ...(agent && { agent }),
     }
     await orders.record(tx, accountId, { review: written })
     return written
   }
 
-  const stopUnwanted = (accountId: AccountId, { order, attempt, decision }: WorkReview): Promise<void> =>
-    decision === 'accepted' ? stopLater(factory, accountId, { id: attempt, order }) : stopDelivery(factory, accountId, order)
+  const writerOf = async (tx: Tx, accountId: AccountId, proposal: SpecProposal): Promise<AgentStep | null> => {
+    const written = (await listed(records, tx, accountId, 'workReviews', { fields: ['proposal', 'by', 'agent'] })).find(one => one.proposal === proposal.id)
+    return written?.agent ? { by: written.by, agent: written.agent } : null
+  }
 
-  const acceptProposal = async (tx: Tx, accountId: AccountId, proposal: SpecProposal, mark: string): Promise<SpecProposal> => {
+  const accept = async (tx: Tx, actor: Actor, proposal: SpecProposal, mark: string): Promise<SpecProposal> => {
     const { kind, of } = proposal
+    const accountId = actor.workspace
     await records.mutate(accountId, ORIGIN, [], { tx })
     const spec = await store.require(accountId, COLLECTION[kind], of, tx)
     if (markOf(spec.data) !== mark) throw new HttpError(409, 'spec_changed', `${spec.data.key} changed since you opened this. Read it again, then accept.`)
     const requirements = 'approved' in spec.data ? (await revisions.latest(tx, accountId, of))?.requirements ?? [] : []
-    await revisions.freeze(tx, accountId, kind, of, { cause: 'pinned', requirements })
-    await store.patch(tx, accountId, COLLECTION[kind], of, { title: proposal.title, body: proposal.body, ...(kind === 'requirement' && { criteria: proposal.criteria }), updatedAt: now() })
-    const revision = await revisions.freeze(tx, accountId, kind, of, { cause: 'proposal', requirements })
+    const agent = stepOf(records, actor)?.agent
+    const signed = agent && { by: actor.person, agent }
+    await revisions.freeze(tx, accountId, kind, of, { cause: 'pinned', requirements, ...signed })
+    const writer = isReplaced(versionTextOf(spec.data).body, proposal.body) ? await writerOf(tx, accountId, proposal) : null
+    await store.patch(tx, accountId, COLLECTION[kind], of, { ...(writer && { textBy: writer }), title: proposal.title, body: proposal.body, ...(kind === 'requirement' && { criteria: proposal.criteria }), updatedAt: now() })
+    const revision = await revisions.freeze(tx, accountId, kind, of, { cause: 'proposal', requirements, ...signed })
     return { ...proposal, state: 'accepted', revision: revision.n, decidedAt: now() }
   }
 
@@ -132,52 +150,36 @@ export function createReviews(factory: Factory): Lane {
   }
 
   return {
+    review,
+    acceptProposal: (tx, actor, given, mark) => decide(tx, actor.workspace, given, 'accepted', proposal => accept(tx, actor, proposal, mark)),
+    dismissProposal: (tx, accountId, given) => decide(tx, accountId, given, 'dismissed', async proposal => ({ ...proposal, state: 'dismissed', decidedAt: now() })),
+    async decideLesson(tx, accountId, given, state) {
+      const current = await need(tx, accountId, 'guidanceNotes', given)
+      if (current.state === state) return current
+      const next: GuidanceNote = { ...current, state, decidedAt: now() }
+      await store.put(tx, accountId, 'guidanceNotes', given, next)
+      return next
+    },
+  }
+}
+
+export function createReviews({ requireReader, actions: { reviews } }: WithActions): Lane {
+  return {
     routes(app) {
       app.post('/factory/attempts/:id/review', oneRecord, async c => {
         const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const attempt = idIn(c)
-        const input = reviewBody.parse(await c.req.json())
-        const written = await store.once(accountId, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
-        await stopUnwanted(accountId, written)
-        await stopPresses(factory, accountId, written.order)
-        return c.json({ review: written })
+        const input = await c.req.json<z.input<typeof acceptInput>>()
+        const { decision } = choice.parse(input)
+        return c.json({ review: await (decision === 'accepted' ? reviews.accept(reader, idIn(c), input) : reviews.requestChanges(reader, idIn(c), input)) })
       })
 
-      app.post('/factory/proposals/:id/accept', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const key = idIn(c)
-        const input = acceptBody.parse(await c.req.json())
-        const proposal = await store.once(accountId, `proposal-accept:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'accepted', item => acceptProposal(tx, accountId, item, input.mark)))
-        return c.json({ proposal })
-      })
+      app.post('/factory/proposals/:id/accept', async c => c.json({ proposal: await reviews.acceptProposal(await requireReader(c), idIn(c), await c.req.json()) }))
 
-      app.post('/factory/proposals/:id/dismiss', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const key = idIn(c)
-        const input = actionBody.parse(await c.req.json())
-        const proposal = await store.once(accountId, `proposal-dismiss:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'dismissed', async item => ({ ...item, state: 'dismissed', decidedAt: now() })))
-        return c.json({ proposal })
-      })
+      app.post('/factory/proposals/:id/dismiss', async c => c.json({ proposal: await reviews.dismissProposal(await requireReader(c), idIn(c), await c.req.json()) }))
 
-      for (const [action, state] of [['keep', 'kept'], ['dismiss', 'dismissed']] as const) {
-        app.post(`/factory/guidance/:id/${action}`, async c => {
-          const reader = await requireReader(c)
-          const accountId = reader.workspace
-          const key = idIn(c)
-          const input = actionBody.parse(await c.req.json())
-          const note = await store.once(accountId, `guidance-${action}:${key}:${records.replayKey(reader, input.requestId)}`, async (tx): Promise<GuidanceNote> => {
-            const current = await need(tx, accountId, 'guidanceNotes', key)
-            if (current.state === state) return current
-            const next: GuidanceNote = { ...current, state, decidedAt: now() }
-            await store.put(tx, accountId, 'guidanceNotes', key, next)
-            return next
-          })
-          return c.json({ note })
-        })
-      }
+      app.post('/factory/guidance/:id/keep', async c => c.json({ note: await reviews.keepLesson(await requireReader(c), idIn(c), await c.req.json()) }))
+
+      app.post('/factory/guidance/:id/dismiss', async c => c.json({ note: await reviews.dismissLesson(await requireReader(c), idIn(c), await c.req.json()) }))
     },
   }
 }
