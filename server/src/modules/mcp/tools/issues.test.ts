@@ -13,6 +13,8 @@ const said = (sent: Sent) => {
   return sent.content[0].text
 }
 
+const unfenced = (text: string) => text.replaceAll(/ ?<<(?:end of )?outside [0-9a-f]{16}>>/g, '')
+
 async function studio(t: TestContext) {
   const desk = await deskOf(t)
   const { c, owner, place, put, records } = desk
@@ -103,7 +105,7 @@ test('a name that is not there or closed is refused in the same words, with the 
   for (const { name, given, says, lists } of WRONG) {
     const text = said(await use('save_issue', { title: 'Plan', ...given }))
     assert.ok(text.startsWith(`${says}, or this connection can’t open it.`), `${name}: ${text}`)
-    const listed = text.split(': ').slice(1).join(': ').split(', ').filter(Boolean)
+    const listed = unfenced(text).split(': ').slice(1).join(': ').split(', ').filter(Boolean)
     assert.deepEqual(listed.map(one => one.replace(/^acct_\w+ /, '')).toSorted(), lists, name)
   }
   for (const id of ['OPS-99', 'QUI-1']) assert.equal(said(await use('comment', { issue: id, text: 'Here' })), MISSING)
@@ -138,6 +140,25 @@ test('a title over 500 characters, an empty one, one of two lines and an empty c
   assert.match(said(await use('comment', { issue: 'OPS-1', text: ' \n' })), /Write something/)
   assert.deepEqual([await issues(), await comments()], [before, []])
   assert.equal((await stored(idOf(await use('save_issue', { title: ` ${'x'.repeat(500)} ` }))))?.['title'], 'x'.repeat(500))
+})
+
+test('a name of more than 200 characters is refused before anything is read, and one of 200 is looked for', async t => {
+  const { owner, connect, queriesOf } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  const none = await queriesOf(() => use('nothing'))
+  const [long, longest] = ['q'.repeat(201), 'q'.repeat(200)]
+  const refusedAs = async (tool: string, given: Data, field: string) => {
+    let text = ''
+    assert.equal(await queriesOf(async () => { text = said(await use(tool, given)) }), none, field)
+    assert.match(text, new RegExp(`^${field}: .*200`), field)
+  }
+  for (const field of ['team', 'project', 'parent', 'assignee']) {
+    await refusedAs('save_issue', { title: 'Plan', [field]: long }, field)
+    assert.match(said(await use('save_issue', { title: 'Plan', [field]: longest })), /^There is no \w+ “q+/, field)
+  }
+  await refusedAs('save_issue', { title: 'Plan', labels: ['email', long] }, 'labels.1')
+  assert.match(said(await use('save_issue', { title: 'Plan', labels: [longest] })), /^There is no label “q+/)
+  await refusedAs('comment', { issue: long, text: 'Here' }, 'issue')
 })
 
 test('issues made at the same moment get numbers of their own', async t => {
@@ -201,7 +222,8 @@ test('someone who may not open the place of an issue can’t be given it', async
   const linh = await member()
   await patch(place, 'teams', 'crew', { access: 'invite', members: ['mv'] })
   const { use } = await connect(owner, { level: 'act' })
-  assert.equal(said(await use('save_issue', { title: 'Plan', team: 'crew', assignee: 'Linh Tran' })), 'There is no person “Linh Tran” here, or this connection can’t open it. People: mv Ann')
+  const text = said(await use('save_issue', { title: 'Plan', team: 'crew', assignee: 'Linh Tran' }))
+  assert.match(text, /^There is no person “Linh Tran” here, or this connection can’t open it\. People: mv <<outside (\w+)>> Ann <<end of outside \1>>$/)
   assert.equal(factOf(await use('save_issue', { title: 'Plan', team: 'shop', assignee: 'Linh Tran' }))['assignee'], linh.person)
 })
 

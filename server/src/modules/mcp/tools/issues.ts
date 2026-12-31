@@ -3,12 +3,13 @@ import { ToolRefused, type Tx } from '../../../platform/index.ts'
 import { WORKSPACE_LIMITS } from '../../workspace/index.ts'
 import { factLine, fenced, lineOf, shownFact, type Marked } from '../kinds/facts.ts'
 import { createListed } from '../kinds/listed.ts'
-import { isNamed } from '../kinds/matching.ts'
+import { namedIn } from '../kinds/matching.ts'
 import { oneLine } from '../names.ts'
 import type { WriteScope } from '../scope.ts'
 import type { AgentTool, Outcome, ToolParts, WriteTool } from '../types.ts'
 
 const LISTED = 10
+const LONGEST_NAME = 200
 const LONGEST_TITLE = WORKSPACE_LIMITS.titleChars
 const FIRST = 'triage'
 const OPEN = [FIRST, 'backlog', 'todo', 'in-progress', 'in-review'] as const
@@ -24,11 +25,14 @@ const noSuch = (what: string, asked: string): string => `There is no ${what} “
 const listOf = (what: keyof typeof MANY, all: readonly Marked[]): string =>
   factLine(all.length > LISTED ? `${MANY[what]}, ${LISTED} of ${all.length}` : MANY[what], all.slice(0, LISTED))
 
-function chosen(what: keyof typeof MANY, asked: string, all: readonly Marked[]): string {
-  const named = all.filter(({ id, name }) => isNamed(asked, id, name))
-  const one = all.find(({ id }) => id === asked) ?? (named.length === 1 ? named[0] : undefined)
-  if (one) return one.id
-  throw new ToolRefused(named.length ? `More than one ${what} is named “${oneLine(asked)}”. Give the id. ${listOf(what, named)}` : `${noSuch(what, asked)} ${listOf(what, all)}`)
+function chooser(what: keyof typeof MANY, all: readonly Marked[]): (asked: string) => string {
+  const namedAs = namedIn(all, ({ id, name }) => [id, name])
+  return asked => {
+    const named = namedAs(asked)
+    const one = named.find(({ id }) => id === asked) ?? (named.length === 1 ? named[0] : undefined)
+    if (one) return one.id
+    throw new ToolRefused(named.length ? `More than one ${what} is named “${oneLine(asked)}”. Give the id. ${listOf(what, named)}` : `${noSuch(what, asked)} ${listOf(what, all)}`)
+  }
 }
 
 const madeIn = ({ records: [made] }: Outcome): string => String(made?.id)
@@ -51,16 +55,17 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
     return { teams: scope.grant.projects === 'all' ? teams : teams.filter(({ id }) => projects.some(project => teamOf.get(project.id) === id)), projects, teamOf }
   }
 
+  const named = z.string().trim().min(1).max(LONGEST_NAME)
   const issueInput = {
     title: z.string().trim().min(1, 'Give the issue a title.').max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.'),
     description: z.string().optional().describe('Markdown. It is kept as you write it.'),
-    team: z.string().trim().min(1).optional().describe('Id or name. Left out: the team of the project or parent, or else the first one.'),
-    project: z.string().trim().min(1).nullable().optional().describe('Id or name. Left out: the project of the parent.'),
-    parent: z.string().trim().min(1).optional().describe('Id of the issue above this one.'),
+    team: named.optional().describe('Id or name. Left out: the team of the project or parent, or else the first one.'),
+    project: named.nullable().optional().describe('Id or name. Left out: the project of the parent.'),
+    parent: named.optional().describe('Id of the issue above this one.'),
     status: z.enum(OPEN).optional().describe('Left out: backlog. A connection that may only suggest always starts in triage.'),
     priority: z.enum(PRIORITIES).optional(),
-    assignee: z.string().trim().min(1).nullable().optional().describe('Id or name, or me for the person of this connection.'),
-    labels: z.array(z.string().trim().min(1)).max(50).optional().describe('Ids or names of labels that exist.'),
+    assignee: named.nullable().optional().describe('Id or name, or me for the person of this connection.'),
+    labels: z.array(named).max(50).optional().describe('Ids or names of labels that exist.'),
     due: z.iso.date().optional().describe('Such as 2027-01-31.'),
   }
   const saveIssue: WriteTool<typeof issueInput> = {
@@ -71,19 +76,19 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
       const isSuggested = grant.level === 'suggest'
       if (isSuggested && status && status !== FIRST) throw new ToolRefused(ONLY_TRIAGE)
       const places = await placesIn(tx, scope)
-      const inTeam = team === undefined ? undefined : chosen('team', team, places.teams)
-      const inProject = project && chosen('project', project, inTeam ? places.projects.filter(({ id }) => places.teamOf.get(id) === inTeam) : places.projects)
+      const inTeam = team === undefined ? undefined : chooser('team', places.teams)(team)
+      const inProject = project && chooser('project', inTeam ? places.projects.filter(({ id }) => places.teamOf.get(id) === inTeam) : places.projects)(project)
       if (parent !== undefined && !(await scope.keep([parent], id => ({ issues: [id] }))).length) throw new ToolRefused(noSuch('parent', parent))
-      const known = labels?.length ? [...(await namesIn(tx, scope, 'labels')).values()] : []
+      const labelOf = chooser('label', labels?.length ? [...(await namesIn(tx, scope, 'labels')).values()] : [])
       const issue = await forAgents.issueFrom(tx, grant, {
-        ...words, team: inTeam, project: inProject, parent, status: isSuggested ? FIRST : status, labels: labels?.map(label => chosen('label', label, known)), ...(assignee === null && { assignee }),
+        ...words, team: inTeam, project: inProject, parent, status: isSuggested ? FIRST : status, labels: labels?.map(labelOf), ...(assignee === null && { assignee }),
       })
       if (!issue) throw new ToolRefused(NO_TEAM)
       if (grant.projects !== 'all' && !issue.project) throw new ToolRefused(`${NAME_A_PROJECT} ${listOf('project', places.projects)}`)
       if (assignee) {
         const mayRead = await forAgents.assignees(tx, grant, issue)
         const people = [...(await namesIn(tx, scope, 'people')).values()].filter(({ id }) => mayRead(id))
-        issue.assignee = assignee === 'me' ? records.storedPerson(grant) : chosen('person', assignee, people)
+        issue.assignee = assignee === 'me' ? records.storedPerson(grant) : chooser('person', people)(assignee)
       }
       const [id, result] = await scope.change({ projects: issue.project ? [issue.project] : [], issues: parent ? [parent] : [] }, async newId => {
         const made = await newId('issues', { team: issue.team })
@@ -106,7 +111,7 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
   }
 
   const commentInput = {
-    issue: z.string().trim().min(1).max(200).describe('Id of the issue, such as LEG-12.'),
+    issue: named.describe('Id of the issue, such as LEG-12.'),
     text: z.string().trim().min(1, 'Write something in the comment.').describe('It is shown as you write it.'),
   }
   const comment: WriteTool<typeof commentInput> = {
