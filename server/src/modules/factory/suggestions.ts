@@ -286,7 +286,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     const named: Record<string, readonly string[]> = { [SUGGESTIONS]: ids }
     for (const [kind, collection] of KINDS) {
       const linked = found.flatMap(({ data }) => (data?.kind === kind ? [data.of, data.made].filter(id => typeof id === 'string') : []))
-      if (linked.length) named[collection] = (await records.list(accountId, collection, { tx, ids: linked, fields: ['project'] })).flatMap(({ id, data, deleted }) => (data && !deleted ? [id] : []))
+      if (linked.length > 999) named[collection] = (await records.list(accountId, collection, { tx, ids: linked, fields: ['project'] })).flatMap(({ id, data, deleted }) => (data && !deleted ? [id] : []))
     }
     return named
   }

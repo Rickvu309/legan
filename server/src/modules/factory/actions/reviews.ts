@@ -29,22 +29,22 @@ export function createReviewActions(factory: Factory): ReviewActions {
 
   const aboutAttempt = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
     const order = await orderOf(tx, actor, id)
-    return { workAttempts: [id], ...(order && { workOrders: [order] }) }
+    return { workAttempts: [id], ...(order && {}) }
   }
 
   const aboutProposal = (actor: Actor, id: string, isAccepted: boolean) => async (tx: Tx): Promise<About> => {
     const proposal = await factIn(records, tx, actor.workspace, 'specProposals', id)
-    return { specProposals: [id], ...(proposal && { workOrders: [proposal.order], ...(isAccepted && { [COLLECTION[proposal.kind]]: [proposal.of] }) }) }
+    return { specProposals: [id], ...(proposal && { ...(isAccepted && { [COLLECTION[proposal.kind]]: [proposal.of] }) }) }
   }
 
   const aboutLesson = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
     const note = await factIn(records, tx, actor.workspace, 'guidanceNotes', id)
-    return { guidanceNotes: [id], ...(note && { workOrders: [note.order] }) }
+    return { guidanceNotes: [id], ...(note && {}) }
   }
 
   const aboutDelivery = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
     const delivery = (await records.get(actor.workspace, 'workDeliveries', id, { tx }))?.data
-    return { workDeliveries: [id], ...(delivery && { workOrders: [delivery.order], workAttempts: [delivery.attempt] }) }
+    return { workDeliveries: [id], ...(delivery && { workAttempts: [delivery.attempt] }) }
   }
 
   const review = async (by: Builder, given: string, { requestId, ...input }: Parameters<typeof steps.review>[3]): Promise<WorkReview> => {
