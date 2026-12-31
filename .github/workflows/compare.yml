@@ -13,13 +13,13 @@ concurrency:
 
 jobs:
   compare:
-    name: quiet ${{ matrix.task }}
+    name: gone ${{ matrix.try }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        task: [find, read, ask]
+        try: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,10 +36,10 @@ jobs:
             for part in app server; do bun install --frozen-lockfile --cwd "$RUNNER_TEMP/variants/$name/$part"; done
           done < ci/compare/variants
       - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.347
-      - run: VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node ci/compare/run.mjs "$(cat ci/compare/tries) ${{ matrix.task }}"
+      - run: VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node ci/compare/run.mjs "gone ${{ matrix.try }}"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: compare-${{ matrix.task }}
+          name: gone-${{ matrix.try }}
           path: compare-out
           retention-days: 7

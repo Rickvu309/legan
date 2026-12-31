@@ -42,6 +42,7 @@ async function main() {
       console.log(`${name} is not ready: ${error.stack}`)
     }
   }
+  if (row === 'gone') return asks({ products: Object.fromEntries(tries % 2 ? Object.entries(products) : Object.entries(products).toReversed()), service, tries: 0, out, head: `Claude Code ${claude}, T3 Code ${VERSION}. Try ${tries}: ${Object.keys(products).length} products.` })
   if (row === 'asks') return asks({ products, service, tries, out, head: `Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell.` })
   const own = putClaude(join(work, 'alone/bin'), { real, service: service.url, email: 'person@compare.test' })
   const alone = []
