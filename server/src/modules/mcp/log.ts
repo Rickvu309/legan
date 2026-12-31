@@ -85,7 +85,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
         if (!rowCount) throw new ToolRefused(RUNNING)
       },
       async part(tx, n, given) {
-        const { records } = check({ records: given, facts: {} })
+        const records = given
         const { rowCount } = await tx.query(
           'update mcp_actions set parts = jsonb_set(parts, array[$4::text], $5::jsonb) where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
           [grant, requestId, attempt, String(n - 1), JSON.stringify(records)],
