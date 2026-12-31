@@ -8,8 +8,7 @@ const PATH = '/tools'
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26']
 const [NEWEST] = VERSIONS
 const HEADERS = { accept: 'application/json', 'content-type': 'application/json' }
-const LOG = process.env.LEGAN_DOOR_LOG
-const note = one => { if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), ...one })}\n`) }
+const note = one => { if (process.env.LEGAN_DOOR_LOG) appendFileSync(process.env.LEGAN_DOOR_LOG, `${JSON.stringify({ at: Date.now(), ...one })}\n`) }
 
 async function textOf(req) {
   const parts = []

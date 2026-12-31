@@ -158,7 +158,7 @@ ${loose ? '[shell_environment_policy]\ninherit = "all"\nignore_default_excludes 
   return { folder: realpathSync(folder), started }
 }
 
-export async function work(base, { program, slug, name, steps, given = true, down = false, hangs = false, late = false, together = false, sameName = false, loose = false, moved = false, killed = false, change = args => args, more = {}, changeEnv = one => one }) {
+export async function work(base, { program, slug, name, steps, given = true, down = false, hangs = false, late = false, together = false, sameName = false, loose = false, moved = false, killed = false, change = args => args, more = {}, changeEnv = one => one, inFolder = () => {} }) {
   const home = join(base, `${slug}-${name}`)
   const key = `made-up-key-${randomBytes(12).toString('hex')}`
   let kill
@@ -167,6 +167,7 @@ export async function work(base, { program, slug, name, steps, given = true, dow
   const door = given ? await openToolsDoor({ url: `${down ? 'http://127.0.0.1:9' : server.url}/tools`, key }) : null
   const model = await standIn(steps)
   const { folder, started } = madeUpHome(home, { model: model.url, sameName, loose })
+  inFolder(folder)
   Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config') })
   try {
     const { reachOf, args } = AGENTS.codex

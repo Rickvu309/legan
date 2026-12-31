@@ -32,15 +32,30 @@ const bridged = (args, { door, home }) => {
   return args.flatMap(arg => arg.startsWith('mcp_servers.legan_work.url=') ? [`mcp_servers.legan_work.command=${JSON.stringify(process.execPath)}`, '-c', `mcp_servers.legan_work.args=${JSON.stringify([resolve('ci/compare/bridge.mjs'), file])}`]
     : arg.startsWith('mcp_servers.legan_work.bearer_token_env_var=') ? ['mcp_servers.legan_work.startup_timeout_sec=15'] : [arg])
 }
-const times = { usual: [], bridge: [] }
+const helped = form => (args, { door, home }) => {
+  const file = join(home, 'given.json')
+  writeFileSync(file, JSON.stringify({ Authorization: `Bearer ${door.own}` }), { mode: 0o600 })
+  return args.flatMap(arg => arg.startsWith('mcp_servers.legan_work.bearer_token_env_var=') ? [`mcp_servers.legan_work.http_headers_helper=${form(file)}`] : [arg])
+}
+const FORMS = { 'helper as words': file => JSON.stringify(`/bin/cat '${file}'`), 'helper as a list': file => JSON.stringify(['/bin/cat', file]), 'helper as a table': file => `{command="/bin/cat",args=${JSON.stringify([file])}}` }
+const git2 = home => { execFileSync(git, ['init', '-q', home]) }
+const works = {}
+for (const [name, form] of Object.entries(FORMS)) {
+  const one = await work(base, { program, slug, name: `try-${Object.keys(works).length}`, steps, change: helped(form), changeEnv: () => ({}) })
+  works[name] = one.code === 0 && one.main.includes('ANSWER-OF-find_chats-prices')
+  console.log(`TRIAL ${JSON.stringify({ slug, form: name, isRight: works[name], last: works[name] ? '' : one.last })}`)
+}
+const good = Object.keys(works).find(name => works[name])
+const WAYS = { usual: {}, bridge: { change: bridged, changeEnv: () => ({}) }, ...(good && { helper: { change: helped(FORMS[good]), changeEnv: () => ({}) } }) }
+const times = Object.fromEntries(Object.keys(WAYS).map(way => [way, []]))
 let wrong = 0
-for (let i = 0; i < 8; i++) for (const way of ['usual', 'bridge']) {
+for (let i = 0; i < 8; i++) for (const way of Object.keys(WAYS)) {
   writeFileSync(seen, '')
-  const one = await work(base, { program, slug, name: `${way}-${i}`, steps, more: { PATH: `${bin}:${process.env.PATH}`, PROBE: 'probe-word' }, ...(way === 'bridge' && { change: bridged, changeEnv: () => ({}) }) })
+  const one = await work(base, { program, slug, name: `${way}-${i}`, steps, more: { PATH: `${bin}:${process.env.PATH}`, PROBE: 'probe-word' }, inFolder: git2, ...WAYS[way] })
   const children = readFileSync(seen, 'utf8')
   const isRight = one.code === 0 && one.main.includes('ANSWER-OF-find_chats-prices')
   times[way].push(one.askedAt - one.from)
-  console.log(`TRIAL ${JSON.stringify({ slug, way, i, isRight, first: one.askedAt - one.from, ms: one.ms, steps: one.steps, wordInOutput: one.keyKept && way === 'usual', ...(way === 'bridge' && { children: children.split('PROBE=probe-word').length - 1, word: children.includes(one.word) }) })}`)
+  console.log(`TRIAL ${JSON.stringify({ slug, way, i, isRight, first: one.askedAt - one.from, ms: one.ms, steps: one.steps, wordInOutput: one.keyKept && way === 'usual', ...(way !== 'usual' && { children: children.split('PROBE=probe-word').length - 1, word: children.includes(one.word) }) })}`)
   if (!isRight) { wrong++; console.log(one.last, one.main.slice(0, 600)) }
 }
 console.log(`MIDDLE ${JSON.stringify(Object.fromEntries(Object.entries(times).map(([way, list]) => [way, middle(list)])))}`)
