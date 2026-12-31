@@ -35,6 +35,7 @@ import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
+import { createSilence } from './silence.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
@@ -99,6 +100,7 @@ export function createRunner({
   const state = home.readState()
   state.folders ??= {}
   const talkCopies = rememberCopies(state.copies, clock)
+  const silence = createSilence({ before: state.began, sleptFromMs: wakeCheckMs + wokeAfterMs, clock })
   const runs = new Map()
   const jobs = new Set()
   const saving = new Set()
@@ -149,7 +151,7 @@ export function createRunner({
 
   function snapshot() {
     const made = talkCopies.saved()
-    const next = { folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }) }
+    const next = { began: silence.began, folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }) }
     const text = JSON.stringify(next)
     if (text === snapshotted) return
     home.writeState(next)
@@ -1515,7 +1517,9 @@ export function createRunner({
 
   function watchForWake() {
     let last = clock()
+    silence.look()
     setInterval(() => {
+      silence.look()
       const passed = clock() - last
       last += passed
       if (passed < wakeCheckMs + wokeAfterMs) return
@@ -1577,7 +1581,7 @@ export function createRunner({
         const left = accounts.left().filter(isKnown).map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
         const checking = [...(near.checking ?? []), ...connections.checking()]
-        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
+        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
         told = report.agents
         named = { held: !!report.agentsHeld, later: !!report.agentsHeld || !!report.agents?.some(({ id }) => !KNOWN_EVERYWHERE.includes(id)) }
@@ -1597,6 +1601,7 @@ export function createRunner({
       } finally {
         polling = null
       }
+      silence.answered()
       wellSince ??= steady()
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
