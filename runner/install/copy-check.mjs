@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { claudeArgs, codexArgs, grokArgs, probeAgents, quiet } from '../agents.mjs'
+import { codexAsker } from '../codex-app.mjs'
 import { madeSince } from '../copies.mjs'
 import { openGrokHome } from '../grok-home.mjs'
 import { noWayOut } from '../grok-cases.mjs'
@@ -281,6 +282,22 @@ async function chain(job) {
   const third = await turn({ ...original, name: 'third', prompt: 'THIRD-REQUEST And now?', from: first.id })
   row('the next turn of the original knows its own turns and no question', third.code === 0 && ['FIRST-REQUEST', 'SECOND-REQUEST', 'The end of second.', 'THIRD-REQUEST'].every(words => third.first.includes(words)) && !third.first.includes('QUESTION-'), third.wrong)
   row('the next turn has no tool call without its answer', !third.dangling.length)
+  if (agent === 'codex') {
+    const holding = id => filesIn(own.at('.codex')).filter(file => file.includes(id))
+    const listed = await codexAsker({ answerMs: 20000 })(job.program, talk, ['thread/list', { limit: 100 }])
+    const seen = JSON.stringify(listed)
+    console.log(`the person's own list shows the original: ${seen.includes(first.id)}, a copy: ${seen.includes(q1.id)}`)
+    const [whole, others] = [shot(store), holding(wrote.id).length]
+    row('the copy that will be deleted lies in a file of its own', holding(q1.id).length > 0 && others > 0)
+    const deleted = await quiet(job.program, ['delete', '--force', q1.id], talk, 30000)
+    row('Codex deletes an old copy', !deleted.failed && !holding(q1.id).length, { ...deleted, left: holding(q1.id).map(file => relative(own.at('.codex'), file)) })
+    const now = shot(store)
+    row('every other conversation is the same byte for byte', Object.keys(whole).every(name => name.includes(q1.id) || now[name] === whole[name]) && holding(wrote.id).length === others)
+    const fourth = await turn({ ...original, name: 'fourth', prompt: 'FOURTH-REQUEST And now?', from: first.id })
+    row('the original goes on after its copy was deleted', fourth.code === 0 && fourth.id === first.id && fourth.first.includes('THIRD-REQUEST') && fourth.first.includes(WORD), fourth.wrong)
+    const twice = await quiet(job.program, ['delete', '--force', q1.id], talk, 30000)
+    console.log(`deleting it again: ${JSON.stringify(twice).slice(0, 400)}`)
+  }
   console.log(`${rows.filter(Boolean).length} of ${rows.length} pass`)
   if (rows.includes(false) || rows.length < 20) process.exitCode = 1
 }
