@@ -68,14 +68,13 @@
   .as-greeting.arrived { animation: rise var(--duration-slow) var(--ease-out); }
 }
 .app > .panel.office-panel { margin: var(--space-3) var(--space-3) var(--space-12) 0; }
-.office-panel > .panel-head { height: calc(var(--space-12) + var(--space-2)); }
 .office-panel > .panel-head .side-toggle { display: none; }
 .office-body { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .office-watermark { position: absolute; left: 0; right: 0; top: 0; z-index: 0; display: flex; justify-content: center; color: var(--heading); opacity: 0.012; pointer-events: none; transform: translateY(-62%); }
 .office-watermark svg { width: min(360px, 100%); height: auto; }
 .office-col { position: relative; z-index: 1; width: 58%; max-width: 100%; min-width: 0; margin: 0 auto; padding: 264px 0 var(--space-12); }
 .office-title { position: relative; z-index: 1; margin: 0 0 var(--space-8); font: var(--weight-medium) var(--text-2xl)/1.25 var(--font-sans); letter-spacing: -0.02em; text-align: center; color: var(--heading); transform: translateY(calc(var(--space-1-5) * -1)); }
-.office-chat.btn.ghost { display: inline-flex; align-items: center; gap: 4px; height: auto; border: 0; border-radius: 0; padding: 0; background: none; box-shadow: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.office-chat.btn.ghost { display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: 0; padding: 0; background: none; box-shadow: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
 .office-chat.btn.ghost:hover { background: var(--hover-control); color: var(--heading); }
 .office-chat .ico { color: var(--muted); }
 .office-composer.as-hero-composer { min-width: 0; max-width: 100%; }
