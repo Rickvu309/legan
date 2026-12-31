@@ -4,9 +4,10 @@ import { test } from 'node:test'
 import { endRun } from '../runs/testing/turns.ts'
 import { MISSING } from './scope.ts'
 import { evidence, factoryDesk } from './testing/factoryDesk.ts'
-import { idsOf, readsOf } from './testing/office.ts'
+import { idsOf } from './testing/office.ts'
 
 type Any = any
+const say = (...words: unknown[]) => void process.stdout.write(`${words.join(' ')}\n`)
 const issue = (project: string | null, more: object = {}) => ({ title: `Issue of ${project}`, team: null, status: 'todo', project, labels: [], ...more })
 const saw = (s: Any, id: string, patch: string | null, at: string | null, by = s.full) => s.c.db.tx((tx: Any) => s.served.wasWholePatchAndThisCheckTimeShownTo(tx, by.id, { id, patch, checkedAt: at }))
 const files = Array.from({ length: 900 }, (_, n) => ({ path: `src/some/longer/folder/file-number-${n}.ts`, change: 'added' as const, added: 1, removed: 0 }))
@@ -54,7 +55,7 @@ test('P3 a fix order with the steps of a test case', async t => {
   await s.page('/test-results', { id: 'res1', run: testRun.id, case: testCase.id, status: 'failed', step: 's1', note: 'Dark.', files: [], tested: { title: 'Lamp', preconditions: 'Bring a copper key', steps }, recordedAt: '2026-12-10T08:00:00.000Z' })
   const { workOrder } = await s.page('/test-results/res1/fix', { steps: true, repository: 'github.com/kestrel/client-portal' })
   const sent = await s.full.use('read', { ids: [workOrder.key] })
-  console.log('P3', sent.content[0].text)
+  say('P3', sent.content[0].text)
   assert.doesNotMatch(JSON.stringify(sent), /saffron|violet|copper/, 'STEPS GIVEN')
 })
 
@@ -92,7 +93,7 @@ test('P5 runs of one project are found although 60 newer chats of others exist, 
   for (let n = 0; n < 60; n++) await s.chat(`ses-far-${n}`, { issueId: 'A-2' })
   await s.c.db.query("update runs_search set at = at - interval '1 day' where session_id in ('ses-near', 'ses-wait')")
   const [near, byStatus, all, inProject] = [idsOf(await s.near.use('find', { kind: 'run' })), idsOf(await s.full.use('find', { kind: 'run', status: 'waiting_input' })), await s.full.use('find', { kind: 'run' }), await s.full.use('find', { kind: 'run', project: 'launch' })]
-  console.log('P5', all.content[0].text.split('\n')[0], '|', inProject.content[0].text)
+  say('P5', all.content[0].text.split('\n')[0], '|', inProject.content[0].text)
   assert.deepEqual([before, near.toSorted(), byStatus], [2, [wanted, waiting].toSorted(), [waiting]])
 })
 
@@ -136,7 +137,7 @@ test('P8 records with unreadable parts', async t => {
   await s.save('patch', 'workOrders', order.id, { criteria: {}, blockedBy: 'x' })
   await look('order odd', ['WO-1'])
   told.push(`find: ${(await s.full.use('find', {})).content[0].text.slice(0, 60)}`)
-  console.log('P8', JSON.stringify(told, null, 1))
+  say('P8', JSON.stringify(told, null, 1))
   assert.ok(told.every(one => !one.includes('went wrong')), told.join('\n'))
 })
 
@@ -210,6 +211,6 @@ test('P15 kinds of blocks that the text leaves out are not counted as shown', as
   const { requirement } = await s.page('/requirements', { project: 'launch', title: 'One', body })
   const one = await s.readOne('REQ-1')
   const counted = await s.c.db.tx((tx: Any) => s.served.wasWholeTextWithThisMarkShownTo(tx, s.full.id, { id: requirement.id, mark: one.mark }))
-  console.log('P15', counted, JSON.stringify(one))
+  say('P15', counted, JSON.stringify(one))
   assert.ok(!counted || /copper/.test(JSON.stringify(one)), `COUNTED WITHOUT copper: ${JSON.stringify(one.parts)} note ${one.note}`)
 })
