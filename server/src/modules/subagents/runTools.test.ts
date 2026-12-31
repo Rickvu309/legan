@@ -226,7 +226,7 @@ test('a message goes to a sub-agent that has ended, once, and not to one that wo
   assert.equal(await says('message_chat', { messages: [{ chat: '@Chat-7f3k2a9b', message: 'Hello', kind: 'ask' }] }), 'asked chat-7f3k2a9b')
   assert.equal(await says('message_chat', { messages: [{ chat: 'chat-7f3k2a9b', message: 'Do it', kind: 'work' }] }), 'gave chat-7f3k2a9b')
   assert.equal(await says('stop_subagent', { chat: 'chat-7f3k2a9b' }), 'took back chat-7f3k2a9b')
-  assert.match(await refuses('message_chat', { messages: [{ chat: 'chat-7f3k2a9b', message: 'Hello' }] }), /“ask” for a question .*, or “work” for a task .*Nothing was sent/)
+  assert.match(await refuses('message_chat', { messages: [{ chat: 'chat-7f3k2a9b', message: 'Hello' }] }), /“ask” for a question .*, or “work” for a task .*This message was not sent/)
 })
 
 test('two different messages at once: one is sent, and the other is refused', async () => {
