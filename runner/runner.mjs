@@ -18,7 +18,7 @@ import { isBusy } from './in-use.mjs'
 import { WALL_PROBLEMS, grokWallProblem, openGrokWall } from './grok-wall.mjs'
 import { createVisit } from './hub-guest.mjs'
 import { createHubJoin } from './hub-join.mjs'
-import { hubProblem, openHub } from './hub-job.mjs'
+import { goesThroughHub, hubProblem, openHub } from './hub-job.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
@@ -438,7 +438,7 @@ export function createRunner({
     const problem = hubProblem(run) ?? askProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     if (run.ask === 'again' && !talkCopies.has(run.agent, run.resumeSessionId)) return dispatch(run, { type: 'fail', ...NOT_A_COPY })
-    if (run.hub && run.agent !== 'claude') return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code, then start it again.`, reason: 'source_unsupported' })
+    if (run.hub && !goesThroughHub(run.agent)) return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code or Codex, then start it again.`, reason: 'source_unsupported' })
     const waiting = [...saving].filter(r => (!run.ask && !r.ask && r.folder === run.folder) || (run.resumeSessionId && talksOf(r).includes(run.resumeSessionId)))
     if (waiting.length) run.after = Promise.all([run.after, ...waiting.map(r => r.over)])
     const busy = [...runs.values()].some(r => r !== run && inTheWay(run, r) && UNSETTLED.has(r.state) && r.state !== 'settling')
@@ -496,7 +496,7 @@ export function createRunner({
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     const { wall } = AGENTS[run.agent]
     if (wall && !askedWall && agents.some(a => a.id === run.agent && WALL_PROBLEMS.includes(a.problem))) return void failWithoutWall(run)
-    if (!wall && agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return void failWithoutSandbox(run)
+    if (!wall && agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || ((run.source || run.hub) && a.noSandbox)))) return void failWithoutSandbox(run)
     if (run.ask && agents.some(a => a.id === run.agent && !forks(a))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} on this computer can’t answer from a copy of a chat. Update it there, then try again.`, reason: 'agent_outdated' })
     if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
