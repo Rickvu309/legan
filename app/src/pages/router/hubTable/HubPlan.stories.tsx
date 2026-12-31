@@ -308,6 +308,16 @@ export const MacAsksFirst: Story = {
     await expect(await others(canvasElement)).toEqual(['LaptopOpen Tailscale thereTry again', 'StudioCan’t read TailscaleTry again'])
   },
 }
+export const MacWithAnotherHub: Story = {
+  ...table([entry('laptop', 'left_out', 'other_hub')], FOUR.slice(0, 2), { path: `${ON_DESKTOP}?open=computer:laptop`, calls: { tailscale: async () => ({ not: null, tailscale: 'unreadable', network: null, recent: true, signIn: null }) } }),
+  name: 'A Mac asks its person first, and its button still says what it replaces',
+  play: async ({ canvasElement }) => {
+    const laptop = within(await within(canvasElement).findByRole('complementary', { name: 'Laptop' }))
+    await expect(await laptop.findByText('Open Tailscale on Laptop')).toBeVisible()
+    await expect(laptop.getByText('Laptop uses another of your hubs. This hub would replace it.')).toBeVisible()
+    await expect(laptop.getByRole('button', { name: 'Use this hub: Laptop' })).toBeVisible()
+  },
+}
 export const AllLeftOut: Story = {
   ...table(EVERY_REASON, REASONS, { uses: [LENT] }),
   name: 'All computers are left out, three can still be brought in, and none of them is asked for',
@@ -445,7 +455,7 @@ export const JoinsLater: Story = {
   name: 'A paused computer and one with an old Legan join later by themselves',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Desktop')
-    await expect(await others(canvasElement)).toEqual(['StudioConnected', 'KitchenJoins when you resume it', 'GarageJoins when Legan there has updated itself'])
+    await expect(await others(canvasElement)).toEqual(['StudioConnected', 'KitchenLegan is paused', 'GarageLegan updates first'])
     await expect(mains(canvasElement)).toEqual([])
     await expect(within(canvasElement).queryByRole('region', { name: 'Finish setting up' })).toBeNull()
   },

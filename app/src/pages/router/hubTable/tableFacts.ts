@@ -34,6 +34,7 @@ export type OnTable = {
   why: string
   act: string | null
   stuck?: boolean
+  atMac?: boolean
   waitsFor?: 'approval' | 'setup'
 }
 
@@ -82,7 +83,7 @@ export function cutToFit<T extends { id: string }>(list: readonly T[], keep?: st
   return { shown, rest: list.filter(one => !shown.includes(one)) }
 }
 
-type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'stuck' | 'waitsFor'>
+type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'stuck' | 'waitsFor' | 'atMac'>
 
 function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[string] | undefined, { plan, hubName, uses }: { plan: HubPlan | null; hubName: string; uses: readonly HubUse[] }): Standing {
   const caller = hub.callers.find(({ machine }) => machine === computer.id)
@@ -116,11 +117,11 @@ function withNeed(standing: Standing, need: Need | null | undefined): Standing {
   if (!need || QUIET.has(standing.state)) return standing
   const { tone, label } = need.short
   const said = { says: { tone, text: label }, why: needText(need) }
-  return standing.state === 'asks' ? { ...standing, ...said } : { state: standing.state === 'joined' ? 'cut' : standing.state, ...said, act: null, stuck: true }
+  return standing.state === 'asks' ? { ...standing, ...said, ...(need.act && { act: need.act }) } : { state: standing.state === 'joined' ? 'cut' : standing.state, ...said, act: null, stuck: true }
 }
 
 const withAsked = (standing: Standing, { id, name, os }: Known, asked: ReadonlySet<string>): Standing => standing.state === 'asks' && asked.has(id)
-  ? { ...standing, says: { tone: 'pending', text: 'Asks again by itself' }, why: isMac(os) ? `Legan can’t read Tailscale on ${name} yet. Open it there and allow what macOS asks. Legan asks again by itself.` : `Legan can’t read Tailscale on ${name} now, so it asks again by itself.` } : standing
+  ? { ...standing, says: { tone: 'pending', text: 'Asks again by itself' }, why: isMac(os) ? `Legan can’t read Tailscale on ${name} yet. Open it there and allow what macOS asks. Legan asks again by itself.` : `Legan can’t read Tailscale on ${name} now, so it asks again by itself.`, ...(isMac(os) && { atMac: true }) } : standing
 
 const ORDER: readonly OnTable['state'][] = ['joined', 'cut', 'joining', 'asks', 'refused', 'waits', 'later', 'offers', 'unable']
 

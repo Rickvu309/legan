@@ -8,7 +8,7 @@ import { REFUSED } from './words.ts'
 const MOST = 13
 
 test('on a phone every fixed line under a computer or an account is short enough to be read whole', () => {
-  const lines = [...Object.values(REFUSED), ...Object.values(SHORT), ...Object.values(ACCOUNT_STATES).map(({ text }) => text), 'Joins when it’s back', 'Uses another hub', 'Couldn’t connect', 'Its key has expired', 'Only for your own tools', 'Not used this week', 'Limit has reset', 'Couldn’t check it']
+  const lines = [...Object.values(REFUSED), ...Object.values(SHORT), ...Object.values(ACCOUNT_STATES).map(({ text }) => text), 'Joins when it’s back', 'Legan is paused', 'Legan updates first', 'Waits for the hub', 'Waits for the setup', 'Asks again by itself', 'Open Tailscale there', 'Can’t read Tailscale', 'Uses another hub', 'Couldn’t connect', 'Its key has expired', 'Only for your own tools', 'Not used this week', 'Limit has reset', 'Couldn’t check it']
   for (const line of lines) assert.ok(brief(line).length <= MOST, `${line}: ${brief(line)}`)
 })
 

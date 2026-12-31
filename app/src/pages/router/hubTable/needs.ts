@@ -2,10 +2,11 @@ import type { HubAction, HubReason, TailscaleOnComputer } from '../../../../../s
 import type { HubView, Mark } from '../hubFacts.ts'
 import type { Power } from '../hubRequests.ts'
 import { blocksJoining, signInView, type SignInOn } from '../tailscaleSignIn.ts'
+import { INSTALL } from './words.ts'
 
 export const SEE = 'See what to do'
 
-export type Need = { label: string; line: string; short: Mark }
+export type Need = { label: string; line: string; short: Mark; act?: string }
 
 type Asked = TailscaleOnComputer | null | undefined
 
@@ -16,7 +17,7 @@ export const SHORT: Partial<Record<NonNullable<TailscaleOnComputer['tailscale']>
 export function needOf(state: Asked, on: SignInOn): Need | null {
   if (!state?.tailscale || on.computer?.status !== 'online' || !blocksJoining(state, on.name)) return null
   const view = signInView(state, on)
-  return view && { label: view.label, line: view.lines[0] ?? '', short: view.mark ?? { tone: 'pending', label: SHORT[state.tailscale] ?? view.label } }
+  return view && { label: view.label, line: view.lines[0] ?? '', short: view.mark ?? { tone: 'pending', label: SHORT[state.tailscale] ?? view.label }, ...(state.tailscale === 'missing' && { act: INSTALL }) }
 }
 
 export const needText = ({ label, line }: Need): string => [`${label}.`, line].filter(Boolean).join(' ')
