@@ -84,7 +84,7 @@ An address must start with `https://`. An address that starts with `http://` wor
 
 The hub uses the first account that is on, has the right form and has the model. To keep an account for some models only, type their names when Legan asks.
 
-Work that Legan starts without a model of its own uses the first model you named for the hub's first account that is on and has Anthropic's form. If that account serves every model, the work uses Claude Sonnet.
+Work that Legan starts without a model of its own uses the first model you named for the hub's first account that is on and has the right form: Anthropic's form for Claude Code, the OpenAI Responses form for Codex. If that account serves every model, Claude Code uses Claude Sonnet and Codex uses its own default model.
 
 ## Let another computer use it
 
@@ -173,9 +173,11 @@ The last two lines matter. The first of them keeps your ChatGPT sign-in away fro
 
 This counts for that one start only. Don't write it into the program's own settings file: it would then also change the work Legan does on that computer.
 
-For work that Legan starts, choose the hub under **What goes where** in Router instead. Router shows that choice when there is more than one AI account to choose from, and the hub counts as one. With only your own hub, there is nothing to choose, and Legan uses it by itself for Claude Code work. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer. It can't yet send Codex or Grok Build work, or work on a Windows computer.
+For work that Legan starts, choose the hub under **What goes where** in Router instead. Router shows that choice when there is more than one AI account to choose from, and the hub counts as one. With only your own hub, there is nothing to choose, and Legan uses it by itself for the work it can serve. Legan sends Claude Code and Codex work through a hub, from a Mac or a Linux computer. Claude Code needs an account there with Anthropic's form, such as an Anthropic key. Codex needs one with the OpenAI Responses form, such as an OpenAI key. Legan can't yet send Grok Build work, or work on a Windows computer.
 
-For Claude Code work, Legan also uses your own hub by itself, and says so, if you have no Claude Code account connected, or if you choose a computer without one. If you set a certain Claude Code account under **What goes where**, Legan keeps to that account and doesn't switch to your hub, unless you choose Claude Code and a computer that can only use your hub.
+Legan also uses your own hub by itself, and says so, if you have no account connected for the agent that does the work, or if you choose a computer without one. If you set a certain account under **What goes where**, Legan keeps to that account and doesn't switch to your hub, unless you choose its agent and a computer that can only use your hub.
+
+If Legan on the computer is too old to send Codex work through a hub, the work waits and says so. Codex never sends your ChatGPT sign-in to the hub.
 
 ## Let a teammate use it
 
@@ -251,7 +253,7 @@ If you remove the hub's computer in Legan, the hub keeps serving teammates who a
 
 You need a Mac or a Linux computer with [the runner](/your-computer/install) and Tailscale, a workspace that may use a hub, and a code from the hub's owner.
 
-The hub's owner can read what you send and what comes back, and can change the answers. Claude Code on your computer acts on those answers. Join only the hub of someone you would let work on your computer.
+The hub's owner can read what you send and what comes back, and can change the answers. The agent on your computer, Claude Code or Codex, acts on those answers. Join only the hub of someone you would let work on your computer.
 
 The owner chooses the accounts and pays for them.
 
@@ -273,7 +275,7 @@ To choose the hub:
 - For one job that waits or stopped: press **Send to another account**.
 - For a build: in the work order, under **Build with**.
 
-The first time, Legan asks whether you want to use this hub. After you join again with a new code, it asks again. The hub takes only Claude Code work.
+The first time, Legan asks whether you want to use this hub. After you join again with a new code, it asks again. The hub takes Claude Code work, Codex work or both, as its page says under **What it offers**.
 
 A computer uses one hub at a time. If it uses a hub of your own, press **Stop using** on that hub's page first.
 
@@ -332,7 +334,7 @@ The keys are in files on the hub that only your user account can read. The hub's
 
 If an older version of Legan removed the hub, the next hub starts without its teammates. Their old list stays on this computer in a file that gives nobody access, `.legan/hub/guests.ended.json`, and their limits in `limits.ended.json` beside it, until newer ones replace them or you remove Legan.
 
-The hub also counts the tokens of each request that got an answer, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. For a teammate with a limit of tokens it estimates an answer that came without a count from the length of the texts, and never keeps the texts. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer breaks off or doesn't come, Claude Code may send the same request again by itself, up to 10 times. Your provider may charge for each one. The hub marks a request as not counted if its answer broke off before its count arrived. A request that ended before any answer began isn't in the count.
+The hub also counts the tokens of each request that got an answer, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. For a teammate with a limit of tokens it estimates an answer that came without a count from the length of the texts, and never keeps the texts. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer breaks off or doesn't come, Claude Code or Codex may send the same request again by itself, up to 10 times. Your provider may charge for each one. The hub marks a request as not counted if its answer broke off before its count arrived. A request that ended before any answer began isn't in the count.
 
 ## See also
 

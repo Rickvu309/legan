@@ -12,7 +12,7 @@ test('the list names Claude Code, Codex and Grok Build, in this order', () => {
 test('Codex lacks what only Claude Code can do', () => {
   const abilities = Object.keys(AGENTS.claude.can) as (keyof typeof AGENTS.claude.can)[]
   assert.deepEqual(abilities.filter(ability => !can('claude', ability)), [])
-  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
+  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
 })
 
 test('Grok Build works on documents and in ordinary chats, only for a person who chose it, and builds from the Legan that can', () => {
@@ -49,7 +49,7 @@ test('Legan may pick Claude Code and Codex by itself, and passes over one that a
   Object.assign(AGENTS.claude, { byChoice: true })
   assert.deepEqual([can('claude', 'documents'), mayPick('claude', 'documents'), mayPick('codex', 'documents'), mayPick('third', 'documents')], [true, false, true, false])
   assert.equal(firstAble('documents'), 'codex')
-  assert.throws(() => firstAble('hub'), /Legan may pick no agent on the list for hub/)
+  assert.throws(() => firstAble('outsideText'), /Legan may pick no agent on the list for outsideText/)
 })
 
 test('a sentence names every agent that can do the work, also one that a person has to choose', t => {

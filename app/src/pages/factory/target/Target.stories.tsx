@@ -303,6 +303,7 @@ export const ThroughAHub: Story = {
     await userEvent.click(menu.getByText('Claude Code, through the hub on Workstation'))
     await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: THROUGH, model: null }), { timeout: 5000 })
     await expect(await c.findByText('Hub on Workstation')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Account: Claude Code, Hub on Workstation' })).toBeVisible()
     await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
   },
 }

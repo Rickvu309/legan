@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Computer, Hub } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, toast } from '../../design-system/index.ts'
-import { isWindows } from '../../lib/agent/computer.ts'
+import { anyAgent, isWindows } from '../../lib/agent/computer.ts'
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { STOPPING, accountLine, callerRows, hubView, servesLegan, signInsOn, useLabel, type CallerAction, type CallerRow, type HubView, type Mark } from './hubFacts.ts'
@@ -157,7 +157,7 @@ function Callers({ hub, name }: { hub: Hub; name: string }) {
   const hubs = useMyHubs()
   const rows = callerRows(hub, hubs, computers)
   return (
-    <SettingsSection className="s-section" title="Computers" description="Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer.">
+    <SettingsSection className="s-section" title="Computers" description={`Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends work with ${anyAgent('hub')} through a hub, from a Mac or a Linux computer.`}>
       <SettingsCard flush>
         {rows.map(row => <CallerLine key={row.machine} hub={hub} name={name} row={row} />)}
         {!rows.length && <SettingsRow label="No other computer yet" description="Add another computer in Router, and it shows here." />}
@@ -179,7 +179,7 @@ function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boole
           </SettingsRow>
         ))}
         {none && known && <SettingsRow className="pc-row" label="No account yet" description={`Sign in to a Claude or ChatGPT subscription on ${name}, or add an API key or a model that runs there.`} />}
-        {!none && !hub.accounts.some(servesLegan) && !signIns.some(works) && <SettingsRow className="pc-row" label="No account for Claude Code" description="Legan can’t send work through this hub until you turn one on or add one." />}
+        {!none && !hub.accounts.some(servesLegan) && !signIns.some(works) && <SettingsRow className="pc-row" label={`No account for ${anyAgent('hub')}`} description="Legan can’t send work through this hub until you turn one on or add one." />}
       </SettingsCard>
     </SettingsSection>
   )
@@ -228,7 +228,7 @@ function HubDetail({ hub, view, asking, computer }: { hub: Hub; view: HubView; a
           <SettingsRow className="pc-row" label="What goes through this computer" description={TRUST} />
           <SettingsRow className="pc-row" label="The hub’s log" description={`The log on ${name} names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day.`} />
         </SettingsCard>
-        <UsedFor source={hubPlaces([hub])[0]!.source} />
+        <UsedFor hub={hub.machine} />
       </SettingsSection>
       <Callers hub={hub} name={name} />
       <Guests hub={hub} view={view} unnamed={() => setUnnamed(n => n + 1)} />

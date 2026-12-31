@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import type { RunId, Tx } from '../../platform/index.ts'
-import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
+import { answersWhen } from '../bot/computers.ts'
+import { CHECKS_BUILDS_FROM, HUB_CODEX_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { LATE_OPEN } from './late.ts'
+import { turnWait } from './turn.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
 import { HUB_MOVED_TOPIC, WAITING_TOPICS, type HubMoved, type RunWaiting } from './store.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
@@ -253,12 +255,53 @@ for (const router of [true, false]) test(`${router ? 'router on' : 'ROUTER=off'}
 for (const router of [true, false]) {
   const name = router ? 'router on' : 'ROUTER=off'
 
-  test(`${name}: Codex does not go through a hub yet, and says that it is not ready, not that a hub is`, async () => {
+  test(`${name}: Codex work goes through a hub with an OpenAI key, a document and a build`, async () => {
+    const s = await hubBench({ router, report: BOTH })
+    const id = await s.join()
+    if (router) await s.set({ agent: 'codex' })
+    const run = await s.start({ ...DOCUMENT, agent: 'codex' })
+    const beat = (running: string[] = []) => s.beat(s.laptop, { running, version: HUB_CODEX_FROM })
+    assert.deepEqual((await beat()).map(spec => [spec.id, spec.agent, spec.hub]), [[run.id, 'codex', { join: id, name: 'Desktop', kind: 'document' }]])
+    const codex = `codex/hub/${s.desktop.machineId}`
+    assert.deepEqual(await s.stored(run.id), { sign_in: null, source: codex })
+    const build = await s.start({
+      sessionId: 'wo-1', prompt: 'Build it.', agent: 'codex', machineId: s.laptop.machineId, ...(router && { pick: { source: codex, machine: s.laptop.machineId } }),
+      work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: codex, proxy: null } as WorkSpec,
+    })
+    assert.deepEqual((await beat([run.id])).map(spec => [spec.id, spec.agent, spec.hub]), [[build.id, 'codex', { join: id, name: 'Desktop', kind: 'build' }]])
+  })
+
+  test(`${name}: Codex work for a hub that is off waits with the same words as Claude Code work, and goes on when the hub is on`, async () => {
     const s = await hubBench({ router, report: BOTH })
     await s.join()
     if (router) await s.set({ agent: 'codex' })
+    await s.beat(s.laptop, { version: HUB_CODEX_FROM })
+    await s.turn(false)
     const run = await s.start({ ...DOCUMENT, agent: 'codex' })
-    assert.deepEqual(await s.beat(s.laptop), [])
+    assert.deepEqual(await s.beat(s.laptop, { version: HUB_CODEX_FROM }), [])
+    assert.deepEqual(await s.why(run.id), ['queued', 'hub_off', OFF])
+    await s.turn(true)
+    assert.deepEqual((await s.beat(s.laptop, { version: HUB_CODEX_FROM })).map(spec => spec.id), [run.id])
+  })
+
+  test(`${name}: Codex work waits for a newer Legan on a computer whose Legan can send only Claude Code work through a hub`, async () => {
+    const s = await hubBench({ router, report: BOTH })
+    await s.join()
+    if (router) await s.set({ agent: 'codex' })
+    const older = { version: oneBefore(HUB_CODEX_FROM) }
+    await s.beat(s.laptop, older)
+    const run = await s.start({ ...DOCUMENT, agent: 'codex' })
+    assert.deepEqual(await s.beat(s.laptop, older), [])
+    assert.deepEqual(await s.why(run.id), ['queued', 'chosen_not_ready', 'Legan on “Laptop” is too old to use a hub with Codex. It updates itself when it is idle, and the work begins.'])
+    assert.deepEqual((await s.beat(s.laptop, { version: HUB_CODEX_FROM })).map(spec => spec.id), [run.id])
+  })
+
+  test(`${name}: a hub without an OpenAI key is nothing for Codex, and the reason names no hub`, async () => {
+    const s = await hubBench({ router })
+    await s.join()
+    if (router) await s.set({ agent: 'codex' })
+    const run = await s.start({ ...DOCUMENT, agent: 'codex' })
+    assert.deepEqual(await s.beat(s.laptop, { version: HUB_CODEX_FROM }), [])
     const [state, cause, text] = await s.why(run.id)
     assert.deepEqual([state, cause], ['queued', 'agent_not_ready'])
     assert.doesNotMatch(String(text), /hub/i)
@@ -276,23 +319,32 @@ for (const router of [true, false]) {
   })
 }
 
-const CODEX_LATER = 'Codex can’t use a hub yet. Choose another account for it, then send this again.'
-
-test('a setting or a pick that names a hub for Codex waits or is refused with a clear reason, and never starts', async () => {
+test('a setting or a pick that names a hub for Codex starts there, and waits once the hub has no account for it', async () => {
   const s = await hubBench({ report: BOTH })
+  await s.join()
+  await s.beat(s.laptop, { version: HUB_CODEX_FROM })
+  const codex = `codex/hub/${s.desktop.machineId}`
+  const picked = await s.post('/api/runs', { sessionId: 'ses-pick', message: 'Do it', pick: { source: codex } })
+  assert.ok(picked.status < 300, JSON.stringify(picked.body))
+  await s.set({ agent: 'claude', routes: { document: { agent: 'codex', source: codex, model: null } } })
+  const run = await s.start(DOCUMENT)
+  assert.deepEqual((await s.beat(s.laptop, { version: HUB_CODEX_FROM })).map(spec => [spec.agent, spec.hub?.name]), [['codex', 'Desktop'], ['codex', 'Desktop']])
+  assert.equal((await s.stored(run.id))?.source, codex)
+  const target = () => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: codex, repository: REPO, model: null }))
+  assert.equal((await target()).target?.agent, 'codex')
+  await s.leave()
+  const left = await target()
+  assert.equal('block' in left && left.block.reason, 'hub_left')
+})
+
+test('a hub that has only an Anthropic key can’t be picked for Codex, and a build there says that it has no account', async () => {
+  const s = await hubBench()
   await s.join()
   const codex = `codex/hub/${s.desktop.machineId}`
   const picked = await s.post('/api/runs', { sessionId: 'ses-pick', message: 'Do it', pick: { source: codex } })
-  assert.deepEqual([picked.status, picked.body.error?.code, picked.body.error?.message], [422, 'source_unknown', 'That account isn’t on any of your computers now. Choose another one, then send it again.'])
-  await s.set({ agent: 'codex', routes: { document: { agent: 'codex', source: codex, model: null } } })
-  const run = await s.start(DOCUMENT)
-  assert.deepEqual(await s.beat(s.laptop), [])
-  assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', CODEX_LATER])
+  assert.deepEqual([picked.status, picked.body.error?.code], [422, 'source_unknown'])
   const { target, ...rest } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: codex, repository: REPO, model: null }))
   assert.deepEqual([target, 'block' in rest && rest.block.reason], [null, 'hub_no_account'])
-  await s.leave()
-  const left = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
-  assert.equal('block' in left && left.block.reason, 'hub_left')
 })
 
 for (const router of [true, false]) {
@@ -1031,6 +1083,7 @@ async function guestBench(router: boolean, own: Side = SIGNED_OUT) {
   return { ...s, beat, older }
 }
 
+const waitsOnLaptop = (agent: 'claude' | 'codex') => [{ agent, state: 'runner_outdated', computer: 'Laptop' }, 'Legan on Laptop has updated itself. It does that when it is idle']
 const MIRAS = 'claude/hub/guest_anna'
 const GUEST_OFF = 'Mira’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.'
 const GUEST_OFFERED = 'No Claude Code account is ready on your computers. Mira’s hub is used only when you choose it. Sign in to Claude Code and the work begins, or send this again with Mira’s hub.'
@@ -1128,10 +1181,29 @@ for (const router of [true, false]) {
     await s.beat()
     assert.deepEqual(await s.older(), [])
     const run = await s.start({ ...DOCUMENT, pick: { source: MIRAS } })
-    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_not_ready', 'Legan on “Laptop” is too old. It updates itself when it is idle, and the work begins.'])
+    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_not_ready', 'Legan on “Laptop” is too old to use a hub with Claude Code. It updates itself when it is idle, and the work begins.'])
     for (let i = 0; i < 2; i++) assert.deepEqual(await s.older(), [])
     assert.equal((await s.stored(run.id))?.source, MIRAS)
     assert.deepEqual((await s.beat()).map(spec => [spec.id, spec.hub]), [[run.id, { join: 'guest_anna', name: 'Mira', kind: 'document' }]])
+  })
+
+  test(`${name}: a conversation that waits for a newer Legan names the computer that needs it, not the hub or its owner`, async () => {
+    const says = async (s: Awaited<ReturnType<typeof hubBench>>, source: string, agent: 'claude' | 'codex') => {
+      await s.set({ agent, routes: { thread: { agent, source, model: null } } })
+      const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+      const wait = await turns.waits(s.person.accountId)
+      assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), wait)
+      return [wait, answersWhen(wait, [], false)?.until]
+    }
+    const own = await hubBench({ router })
+    await own.join()
+    await own.beat(own.laptop, { version: oneBefore(HUB_JOBS_FROM) })
+    assert.deepEqual(await says(own, own.HUB, 'claude'), waitsOnLaptop('claude'))
+    const guest = await guestBench(router)
+    await guest.beat()
+    await guest.older()
+    assert.deepEqual(await says(guest, MIRAS, 'claude'), waitsOnLaptop('claude'))
+    assert.deepEqual(turnWait({ state: 'runner_outdated', computer: 'Laptop', hub: 'Desktop', needsCommand: true }, 'codex'), { agent: 'codex', state: 'runner_outdated', computer: 'Laptop', needsCommand: true })
   })
 
   test(`${name}: a computer with its own sign-in keeps using it beside another person’s hub`, async () => {
