@@ -2195,7 +2195,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function tellGiven(tx: Tx, row: RunRow, given: Date) {
-    if (row.ask) await platform.outbox.add(tx, LOOK_TOPIC, `${row.id}:given:${given.getTime()}`, { accountId: row.account_id, sessionId: row.ask.by, given: given.toISOString() } satisfies SubagentsLook)
+    if (row.ask) await platform.outbox.add(tx, LOOK_TOPIC, `${row.id}:given:${given.getTime()}`, { accountId: row.account_id, sessionId: row.ask.by, given: { run: row.id, at: given.toISOString() } } satisfies SubagentsLook)
   }
 
   async function tellSubagents(tx: Tx, row: RunRow, waits = false) {
@@ -4665,6 +4665,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, id])
       if (row) await stopRow(tx, row)
     },
+    locked: (tx, accountId, id) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, id]),
+    endRun: (tx, row, ending) => endWithoutRunner(tx, row, ending),
   })
 
   async function sweepOne(sql: string, params: unknown[], act: (tx: Tx, row: RunRow) => Promise<void>): Promise<number> {

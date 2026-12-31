@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { RunId } from '../../platform/index.ts'
 import type { RunnerCommand, RunSpec } from '../machines/index.ts'
+import { askRowOf } from '../runs/testing/turns.ts'
 import { asker, askRun, asksOf, leaves, office, oldChat, question, wakesOf } from './testing/asks.ts'
 import { PROGRAMS, type Bench } from './testing/bench.ts'
 import { beside, meetAtWrite, type Other } from './testing/sideBySide.ts'
@@ -60,6 +62,13 @@ async function commandsAt(s: Bench, at: At, running: readonly string[]): Promise
 }
 
 const triesOf = async (s: Bench, main: RunSpec) => (await asksOf(s, main)).map(({ tries }) => tries)
+
+const endOf = async (s: Bench, { id }: RunSpec) => {
+  const { state, reason } = await askRowOf(s.platform.db, id as RunId)
+  return [state, reason ?? null]
+}
+
+const off = (s: Bench) => s.write('settings', 'computer', { agent: 'claude', models: {}, subagents: { on: false } })
 
 async function looks(s: Bench) {
   await s.drain()
@@ -187,4 +196,86 @@ test('at the same moment on two servers: the first computer reports first, so th
   assert.equal(status, 200)
   assert.deepEqual([await asksAt(s, laptop), await triesOf(s, main)], [[], [1]])
   assert.equal(await reports(s, s.desk, copy, 'It costs 700.'), 200)
+})
+
+test('a question can’t be taken back before its 5 seconds are over', async () => {
+  const { s, copy } = await ended()
+  const { asks } = s.runs
+  const takes = () => s.platform.db.tx(tx => asks.takeBack(tx, s.me, copy.id as RunId, SILENT))
+  s.platform.clock.advance(SILENT - 1)
+  assert.deepEqual([await takes(), await endOf(s, copy)], [false, ['running', null]])
+  s.platform.clock.advance(1)
+  assert.deepEqual([await takes(), await endOf(s, copy)], [true, ['stopped', null]])
+})
+
+for (const isTaken of [true, false]) test(`a question ${isTaken ? 'on a silent computer' : 'that no computer took'} ends when it may not go on any more, and the call says why`, async () => {
+  const { s, main, laptop, sent } = await given()
+  ticks(s)
+  const copy = isTaken ? await askRun(s) : null
+  if (!isTaken) while (!(await asksOf(s, main)).length) await sleep(10)
+  await off(s)
+  const began = performance.now()
+  assert.match((await sent.told()).text, /didn’t get your question, because sub-agents were turned off/)
+  assert.ok(performance.now() - began < SILENT + 2000)
+  const [row] = await asksOf(s, main)
+  assert.deepEqual([(await askRowOf(s.platform.db, row!.run)).reason, row!.tries, await asksAt(s, laptop)], ['subagents_off', 1, []])
+  if (copy) assert.equal(await reports(s, s.desk, copy, 'It costs 900.'), 409)
+})
+
+test('stop in the call ends a question on a silent computer after its 5 seconds, and no second one starts', async () => {
+  const { s, main, laptop, sent } = await given()
+  ticks(s)
+  const copy = await askRun(s)
+  const began = performance.now()
+  await s.subagents.stopAll(s.me, s.me, main.sessionId)
+  assert.deepEqual(await endOf(s, copy), ['stopping', null])
+  await sent.told()
+  const waited = performance.now() - began
+  assert.ok(waited > SILENT - 500 && waited < SILENT + 2000, `${waited}`)
+  assert.deepEqual([await endOf(s, copy), await asksAt(s, laptop), await triesOf(s, main)], [['stopped', null], [], [1]])
+})
+
+const STOPS: readonly (readonly [string, (s: Bench, main: RunSpec) => Promise<unknown>])[] = [
+  ['the person stops it', (s, main) => s.subagents.stopAll(s.me, s.me, main.sessionId)],
+  ['the chat that asked is deleted', (s, main) => s.write('agentSessions', main.sessionId, null)],
+  ['the chat that is asked is deleted', s => s.write('agentSessions', 'ses-prices00', null)],
+]
+for (const [what, act] of STOPS) for (const isLate of [false, true]) test(`when ${what} ${isLate ? 'after' : 'before'} the look, a question on a silent computer ends`, async () => {
+  const { s, main, copy, laptop } = await ended()
+  if (isLate) {
+    s.runs.asks.plan = async () => ({ refused: { reason: 'not_held', text: 'No other computer.' } })
+    s.platform.clock.advance(SILENT + 1000)
+    await looks(s)
+    assert.deepEqual(await endOf(s, copy), ['running', null])
+  }
+  await act(s, main)
+  await looks(s)
+  if (!isLate) {
+    assert.deepEqual(await endOf(s, copy), ['stopping', null])
+    s.platform.clock.advance(SILENT + 1000)
+    await looks(s)
+  }
+  assert.equal((await endOf(s, copy))[0], 'stopped')
+  assert.deepEqual([await asksAt(s, laptop), await commandsAt(s, s.desk, [copy.id])], [[], [{ type: 'stop', runId: copy.id }]])
+})
+
+test('a stopped question on a computer that is there ends as before, with its own report', async () => {
+  const { s, main, copy } = await ended()
+  await s.subagents.stopAll(s.me, s.me, main.sessionId)
+  s.platform.clock.advance(1)
+  assert.deepEqual(await commandsAt(s, s.desk, [copy.id]), [{ type: 'stop', runId: copy.id }])
+  s.platform.clock.advance(SILENT + 1000)
+  await looks(s)
+  assert.deepEqual(await endOf(s, copy), ['stopping', null])
+})
+
+test('stopped work on a silent computer waits for its computer as before', async () => {
+  const s = await office()
+  const main = await asker(s)
+  const sub = await s.started(main.id)
+  const spec = await s.works(sub.run)
+  await s.runs.stop(s.me, spec.id as RunId)
+  s.platform.clock.advance(SILENT + 1000)
+  await looks(s)
+  assert.equal((await s.runs.get(s.me, spec.id as RunId))?.state, 'stopping')
 })

@@ -26,7 +26,8 @@ export type Asks = {
   start(tx: Tx, accountId: AccountId, plan: AskPlan, ask: NewAsk): Promise<RunId | null>
   read(q: Queryable, accountId: AccountId, runs: readonly RunId[]): Promise<ReadonlyMap<RunId, AskEnd>>
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
-  stop(tx: Tx, accountId: AccountId, runs: readonly RunId[]): Promise<void>
+  stop(tx: Tx, accountId: AccountId, runs: readonly RunId[], silentMs: number): Promise<void>
+  endNotTaken(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<void>
   takeBack(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<boolean>
   forget(tx: Tx, accountId: AccountId, talks: readonly string[]): Promise<void>
 }
@@ -49,6 +50,8 @@ type Deps = {
   tailReady(): Promise<boolean>
   heardOrDone(heard: Promise<void>, signal: AbortSignal): Promise<void>
   stopRun(tx: Tx, accountId: AccountId, run: RunId): Promise<void>
+  locked(tx: Tx, accountId: AccountId, run: RunId): Promise<RunRow | null>
+  endRun(tx: Tx, row: RunRow, ending: { reason: string; error: string }): Promise<void>
 }
 
 type Turn = Marked & { id: RunId; agent: string; source: string | null; model: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; state: RunRow['state']; ask: AskOf | null }
@@ -73,7 +76,7 @@ export function endedAsk(row: RunRow): void {
   Object.assign(row, { question: null, prompt: '', streamed: false, shown_seq: row.last_seq, result_files: [], lost_while: null, lease_expires_at: null, queued_reason: null, queued_cause: null, held_since: null })
 }
 
-const LEASE_OF_GIVEN = `case when state = 'running' and confirmed_at is null and last_seq = 0 then lease_expires_at end as lease`
+const LEASE_OF_GIVEN = `case when state in ('running', 'stopping') and confirmed_at is null and last_seq = 0 then lease_expires_at end as lease`
 const givenAt = ({ lease }: { lease: Date | null }): Date | null => lease && new Date(lease.getTime() - LEASE_MS)
 
 const refusal = (reason: AskRefusal['refused']['reason'], text: string): AskRefusal => ({ refused: { reason, text } })
@@ -84,7 +87,7 @@ const read: Asks['read'] = async (q, accountId, runs) => {
   return new Map(rows.flatMap(row => (row.ask ? [[row.id, { state: row.state, way: row.ask.way, machine: row.machine_id, question: row.message, text: row.result_text, error: row.error, reason: row.reason, resetsAt: row.reason === 'plan_limit' ? row.plan_limit?.resetsAt ?? null : null, outside: row.mode !== 'work', given: givenAt(row) }] as const] : [])))
 }
 
-export function createAsks({ platform: { db, clock }, computers, computer, facts, holds, notClosed, givenTo, closedRuns, openRuns, outsideNow, folderFor, lock, added, tail, tailReady, heardOrDone, stopRun }: Deps): Asks & { endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> } {
+export function createAsks({ platform: { db, clock }, computers, computer, facts, holds, notClosed, givenTo, closedRuns, openRuns, outsideNow, folderFor, lock, added, tail, tailReady, heardOrDone, stopRun, locked, endRun }: Deps): Asks & { endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> } {
   const checks: MayArrive[] = []
 
   async function wasHeard(tx: Tx, accountId: AccountId, machine: MachineId, since: Date): Promise<boolean> {
@@ -92,6 +95,33 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
     if (!asked || new Date(asked) > since) return true
     const { rowCount } = await tx.query(`select 1 from runs_runs where claimed_by = $1 and state in ('running', 'stopping') and confirmed_at is not null and lease_expires_at > $2 limit 1`, [machine, new Date(since.getTime() + LEASE_MS)])
     return !!rowCount
+  }
+
+  async function isSilent(tx: Tx, accountId: AccountId, { machine, lease }: { machine: MachineId | null; lease: Date | null }, silentMs: number): Promise<boolean> {
+    const given = givenAt({ lease })
+    return !!given && !!machine && clock.now().getTime() - given.getTime() >= silentMs && !await wasHeard(tx, accountId, machine, given)
+  }
+
+  async function endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> {
+    if (!row.ask) return null
+    if (clock.now().getTime() - row.created_at.getTime() > LONGEST_WAIT_MS) return ASK_TOO_LATE
+    const isOpen = !(await closedRuns(row.account_id, [row.id], { tx })).size && (await openRuns(tx, { workspace: row.account_id, person: row.started_by }, [row.ask.run])).has(row.ask.run)
+    if (!isOpen) return ASK_CLOSED
+    const { account_id: accountId, started_by: person, source, ask: { of, by } } = row
+    for (const check of checks) {
+      const ending = await check(tx, accountId, { run: row.id, of, by, person, source, account: accountOf(row).account ?? null })
+      if (ending) return ending
+    }
+    return null
+  }
+
+  async function endNotTaken(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<void> {
+    const row = await locked(tx, accountId, run)
+    if (!row?.ask) return
+    const isGiven = (row.state === 'running' || row.state === 'stopping') && !row.confirmed_at && row.last_seq === 0
+    if (row.state !== 'queued' && !(isGiven && await isSilent(tx, accountId, { machine: row.claimed_by, lease: row.lease_expires_at }, silentMs))) return
+    const ending = row.state === 'stopping' ? ASK_CLOSED : await endingAtTake(tx, row)
+    if (ending) await endRun(tx, row, ending)
   }
 
   async function turns(accountId: AccountId, ids: readonly RunId[]): Promise<Turn[]> {
@@ -186,17 +216,21 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       }
     },
 
-    async stop(tx, accountId, runs) {
+    async stop(tx, accountId, runs, silentMs) {
       const { rows } = await tx.query<{ id: RunId }>(`select id from runs_runs where account_id = $1 and id = any($2) and ask is not null and state in ('queued', 'running') order by n for update`, [accountId, runs])
-      for (const { id } of rows) await stopRun(tx, accountId, id)
+      for (const { id } of rows) {
+        await stopRun(tx, accountId, id)
+        await endNotTaken(tx, accountId, id, silentMs)
+      }
     },
+
+    endNotTaken,
 
     async takeBack(tx, accountId, run, silentMs) {
       const { rows: [row] } = await tx.query<{ state: RunRow['state']; machine: MachineId | null; lease: Date | null }>(`select state, claimed_by as machine, ${LEASE_OF_GIVEN} from runs_runs where account_id = $1 and id = $2 and ask is not null and state in ('queued', 'running') for update`, [accountId, run])
       if (!row) return false
       if (row.state === 'running') {
-        const given = givenAt(row)
-        if (!given || !row.machine || clock.now().getTime() - given.getTime() < silentMs || await wasHeard(tx, accountId, row.machine, given)) return false
+        if (!await isSilent(tx, accountId, row, silentMs)) return false
         await tx.query(`update runs_runs set state = 'queued', lease_hash = null, lease_expires_at = null where id = $1`, [run])
       }
       await stopRun(tx, accountId, run)
@@ -207,17 +241,6 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       await tx.query(`update runs_runs set message = '', prompt = '', result_text = null, error = null where account_id = $1 and session_id = any($2) and ask is not null`, [accountId, talks])
     },
 
-    async endingAtTake(tx, row) {
-      if (!row.ask) return null
-      if (clock.now().getTime() - row.created_at.getTime() > LONGEST_WAIT_MS) return ASK_TOO_LATE
-      const isOpen = !(await closedRuns(row.account_id, [row.id], { tx })).size && (await openRuns(tx, { workspace: row.account_id, person: row.started_by }, [row.ask.run])).has(row.ask.run)
-      if (!isOpen) return ASK_CLOSED
-      const { account_id: accountId, started_by: person, source, ask: { of, by } } = row
-      for (const check of checks) {
-        const ending = await check(tx, accountId, { run: row.id, of, by, person, source, account: accountOf(row).account ?? null })
-        if (ending) return ending
-      }
-      return null
-    },
+    endingAtTake,
   }
 }

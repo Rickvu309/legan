@@ -19,7 +19,7 @@ import { isNews, wishesOf, type Wish } from './wishes.ts'
 import { synthetic, workItems } from './work.ts'
 import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, type Part } from './words.ts'
 
-type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks' | 'line'>; askAgain: (chat: Chat) => Promise<void> }
+type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks' | 'line'>; askAgain: (chat: Chat) => Promise<void>; endNotTaken: (accountId: AccountId, run: RunId) => Promise<void>  }
 type Chat = { accountId: AccountId; main: string }
 type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[]; isAsked?: true; isWork?: true; isWish?: true }
 type Seen = { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; at: ReadonlyMap<RunId, Progress>; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; decision: Decision }
@@ -90,7 +90,7 @@ function hadBefore({ names, subs }: Seen, had: readonly RunId[]): BroughtPart[] 
   return beforeOf([...names].filter(([session]) => sessions.has(session)).map(([, named]) => named))
 }
 
-export function createWakeUp({ platform, store, records, machines, runs, askAgain }: Deps) {
+export function createWakeUp({ platform, store, records, machines, runs, askAgain, endNotTaken }: Deps) {
   const { db, clock, outbox, log } = platform
   const later = createLater(platform)
 
@@ -333,7 +333,10 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
   }
 
   async function looksFor({ accountId, sessionId, waits: hindered, given }: Parameters<Brings['looks']>[0]): Promise<void> {
-    if (given) later.isDue({ accountId, sessionId, at: new Date(new Date(given).getTime() + NOT_TAKEN_MS).toISOString(), since: given })
+    if (given) {
+      later.isDue({ accountId, sessionId, at: new Date(new Date(given.at).getTime() + NOT_TAKEN_MS).toISOString(), since: given.at })
+      await endNotTaken(accountId, given.run)
+    }
     const main = hindered && await store.mainOf(db, accountId, sessionId)
     if (main) await db.tx(tx => tell(tx, accountId, main, null, [{ run: hindered.run, what: 'waits', hasWords: false }], new Date(hindered.since)))
     return look(accountId, sessionId)

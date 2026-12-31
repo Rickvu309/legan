@@ -59,6 +59,7 @@ export type Asking = {
   check(held: Holding, asked: string, question: string): Promise<void>
   sendAgreed: Agreed
   again(chat: Chat): Promise<void>
+  endNotTaken(accountId: AccountId, run: RunId): Promise<void>
   stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
   removed(accountId: AccountId, session: string): Promise<void>
 }
@@ -167,12 +168,19 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   const untilSilent = ({ given }: AskEnd): number => (given ? Math.max(0, given.getTime() + NOT_TAKEN_MS - clock.now().getTime()) : NOT_TAKEN_MS)
 
   async function elsewhere(chat: Chat, row: AskRow, end: AskEnd): Promise<void> {
-    if (!end.machine || row.stoppedBy || row.tries >= MOST_TRIES) return
+    if (!end.machine || end.state === 'stopping' || row.stoppedBy || row.tries >= MOST_TRIES) return
     await anew(chat, row, end.question, { onlySaved: true, notOn: end.machine }, async tx => {
       if (!await asks.takeBack(tx, chat.accountId, row.run, NOT_TAKEN_MS)) throw new TakenAfterAll()
     }).catch((error: unknown) => {
       if (!(error instanceof TakenAfterAll) && !isRefusal(error)) throw error
     })
+  }
+
+  const endNotTaken = (accountId: AccountId, run: RunId): Promise<void> => db.tx(tx => asks.endNotTaken(tx, accountId, run, NOT_TAKEN_MS))
+
+  async function notTaken(chat: Chat, row: AskRow, end: AskEnd, mayMove = true): Promise<void> {
+    if (mayMove) await elsewhere(chat, row, end)
+    await endNotTaken(chat.accountId, row.run)
   }
 
   async function anew(chat: Chat, row: AskRow, question: string, how: { onlySaved: boolean; notOn?: AskEnd['machine'] }, before: (tx: Tx) => Promise<void> = async () => {}): Promise<void> {
@@ -260,7 +268,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
             const end = (await asks.read(db, accountId, [row.run])).get(row.run)
             const isQueued = end?.state === 'queued'
             const left = end && (end.given || isQueued) ? untilSilent(end) : null
-            if (end && (left === 0 || (isQueued && isFirstLook))) await elsewhere({ accountId, main }, row, end)
+            if (end && (left === 0 || isQueued)) await notTaken({ accountId, main }, row, end, left === 0 || isFirstLook)
             isFirstLook = false
             lookIn = left === 0 ? NOT_TAKEN_MS : left
             continue
@@ -313,15 +321,17 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     },
 
     async again(chat) {
-      const rows = (await store.asks(db, chat.accountId, chat.main)).filter(row => row.tries < MOST_TRIES)
+      const rows = await store.asks(db, chat.accountId, chat.main)
       const ends = await asks.read(db, chat.accountId, rows.map(row => row.run))
       const now = clock.now().getTime()
       for (const row of rows) {
         const end = ends.get(row.run)
         const isNotTaken = end?.given ? untilSilent(end) === 0 : end?.state === 'queued' && row.tries === 1 && now - row.at.getTime() >= NOT_TAKEN_MS
-        await (end && isNotTaken ? elsewhere(chat, row, end) : retry(chat, row, end))
+        await (end && isNotTaken ? notTaken(chat, row, end) : retry(chat, row, end))
       }
     },
+
+    endNotTaken,
 
     async stop(accountId, main, which) {
       await db.tx(async tx => {
@@ -330,7 +340,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
         for (const row of await openOf(tx, accountId, await store.asks(tx, accountId, main))) if (await which(row, tx)) goes.push(row.run)
         if (!goes.length) return
         await store.stopped(tx, accountId, goes, 'with_main')
-        await asks.stop(tx, accountId, goes)
+        await asks.stop(tx, accountId, goes, NOT_TAKEN_MS)
       })
     },
 
