@@ -17,8 +17,8 @@ function SignIn() {
   const allowed = useStore(canInvite)
   if (!allowed) return null
   return <div className="invitation-signin">
-    <p>Legan doesn’t send email. Ask each person you invited to sign in to Legan with the address you used.</p>
-    <Button onClick={() => copyWithToast(location.origin, 'Site address copied')}>Copy site address</Button>
+    <p>Share this link. They must sign in with the invited email.</p>
+    <Button onClick={() => copyWithToast(location.origin, 'Link copied')}>Copy sign-in link</Button>
   </div>
 }
 
@@ -75,11 +75,11 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   }
   return <Dialog onClose={dismiss} width={556} title="Invite people" className="oinvite" footer={<>
     <Button kind="ghost" onClick={dismiss}>{sent && !busy ? 'Done' : 'Cancel'}</Button>
-    <Button kind="primary" disabled={disabled} onClick={send}>{busy ? 'Sending…' : list.length > 1 ? 'Send ' + list.length + ' invitations' : 'Send invitation'}</Button>
+    <Button kind="primary" disabled={disabled} onClick={send}>{busy ? 'Creating…' : list.length > 1 ? `Create ${list.length} invitations` : 'Create invitation'}</Button>
   </>}>
     <div className="dialog-body">
       {askName && <div className="invitation-name">
-        <label className="olabel" htmlFor="invite-name">Your colleagues will see you as</label>
+        <label className="olabel" htmlFor="invite-name">Your display name</label>
         <Input id="invite-name" ref={nameField} name="name" autoComplete="name" disabled={busy} required value={proposed} onChange={e => {
           setName(e.target.value)
           if (nameError) setNameRequest({ error: '' })
@@ -88,7 +88,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
         {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
       </div>}
       <label className="olabel" htmlFor="invite-email">Email addresses</label>
-      <Textarea id="invite-email" autoFocus rows={2} disabled={busy} value={text} placeholder="Separate addresses with commas" onChange={e => setText(e.target.value)} />
+      <Textarea id="invite-email" autoFocus rows={2} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
       <div className="invitation-results" aria-live="polite">
         {results.map(r => <p key={r.address}><strong>{r.address}</strong> <span className={r.sent ? 'mem-muted' : 'operr'}>{r.message}</span></p>)}
         {!allowed && <p>Invitations are unavailable.</p>}
@@ -96,8 +96,8 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
       {sent && <SignIn />}
       <div className="olabel">Role</div>
       <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
-      <p className="mem-muted">{role === 'Admin' ? 'Admins can also invite people and manage members.' : 'Members can work in the teams they join.'}</p>
-      <p className="mem-muted">Invitations last 14 days. Legan doesn’t send email.</p>
+      <p className="mem-muted">{role === 'Admin' ? 'Admins also manage members and invites.' : 'Members can work in their teams.'}</p>
+      <p className="mem-muted">Invites expire in 14 days.{!sent && ' Share the sign-in link yourself.'}</p>
       {saysWhatTheySee({ people, me, role }) && warning}
     </div>
   </Dialog>
