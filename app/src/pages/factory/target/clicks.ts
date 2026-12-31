@@ -9,4 +9,4 @@ export function heardPick(order: string, { account }: Partial<Choice>): void {
 
 export const isClicked = (order: string, { account }: Pick<Choice, 'account'>): boolean => !!account && clicks.get(order) === account
 
-export const sentPick = (source: string, { machine, model }: Pick<Choice, 'machine' | 'model'>, clicked: boolean): SourcePick => ({ source, machine, model, ...(clicked && { chosen: true }) })
+export const sentPick = (source: string, { machine, model }: Pick<Choice, 'machine' | 'model'>, clicked: boolean): SourcePick => ({ source, machine, model, ...(clicked && { chosen: true, pickedAccount: true }) })

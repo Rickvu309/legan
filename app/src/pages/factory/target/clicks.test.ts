@@ -20,6 +20,6 @@ test('another computer or model is no choice of the account beside it, and keeps
 })
 
 test('a build says that the person chose the account, and says nothing for one from a record', () => {
-  assert.deepEqual(sentPick('claude/mark/one', at('a-mine'), true), { source: 'claude/mark/one', machine: 'studio', model: null, chosen: true })
+  assert.deepEqual(sentPick('claude/mark/one', at('a-mine'), true), { source: 'claude/mark/one', machine: 'studio', model: null, chosen: true, pickedAccount: true })
   assert.deepEqual(sentPick('claude/mark/one', at('a-mine'), false), { source: 'claude/mark/one', machine: 'studio', model: null })
 })

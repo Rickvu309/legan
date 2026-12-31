@@ -25,6 +25,7 @@ import { placeFor, saidOnPage, sendReason, standInWords, unreadyAgent } from './
 import { useFileDrop } from '../fileDrop.ts'
 import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine } from '../AccountLine.tsx'
+import { OrderWays, useWaitsForYes } from '../OrderWays.tsx'
 import { useStandIn, useWorkPick, useWorkTarget } from '../workTarget.ts'
 import { OutsidePlace, useOutsideChoice } from '../outsideChoice.tsx'
 import { startPick, type Touched } from '../pick.ts'
@@ -318,6 +319,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const reason = sendReason({ busy, waiting, issue, remote, code, chosen, computers, files: uploads.files, will: { waiting: waits, refused, unready: existing ? null : unreadyAgent(selected?.agent ?? runsWith, here) } })
   const blocked = !!reason?.blocked
   const standsIn = (remote || code) && !blocked && here.known && (own || !here.chooses) && !selected && !existing && agentIds.includes(runsWith) ? standInWords(runsWith, usualAgent, here) : null
+  const asksYes = useWaitsForYes(waits && !busy ? { cause: waits.cause, agent: selected?.agent ?? runsWith, source: selected?.source } : null)
   const { outside, listed } = useOutsideChoice(reason?.action === 'outside' ? refused?.reason : null)
   const said = outside ? null : saidOnPage(reason, { busy, files: uploads.files })
   const chooseAgent = () => modelSlot.current?.querySelector('button')?.click()
@@ -511,6 +513,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
         {!writing && standsIn && <Inline wrap padding={2}><span role="status">{standsIn}</span></Inline>}
         {!writing && said && <Inline wrap padding={2}>
           <span>{said}</span>
+          <OrderWays agent={asksYes} onChoose={pick => { setSelected(chooseAccount(pick, stored?.machine, agentsOn, listed, accounts)); focusText() }} />
           {reason?.agents && <Button size="sm" onClick={chooseAgent}>Choose another agent</Button>}
         </Inline>}
         {!writing && selected && !outside && <OutsidePlace place={placeFor(listed.find(one => one.source === selected.source), listed)} />}

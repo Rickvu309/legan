@@ -861,7 +861,7 @@ const markOf = (source: string) => {
   return agent ? byHand(agent) : {}
 }
 
-export function runAgain(id: string, source: string | null = null, machine: string | null = null) {
+export function runAgain(id: string, source: string | null = null, machine: string | null = null, account?: string) {
   const runs = hostedRuns()
   if (!runs) return begin(id)
   if (unsentStart(id)) return retryStart(id, undefined, source)
@@ -871,7 +871,7 @@ export function runAgain(id: string, source: string | null = null, machine: stri
   if (!run || (isLive(run) && !moves) || getState().rerunning?.[id]?.from === run.id) return
   refuse(id, run.id)
   if (!moves) rerunning(id, { from: run.id, at: now() })
-  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source, ...(machine && { machine }), ...markOf(source) } }), ...(moves && { ifWaiting: true }) })), error => {
+  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source, pickedAccount: true, ...(machine && { machine }), ...(account !== undefined && { account }), ...markOf(source) } }), ...(moves && { ifWaiting: true }) })), error => {
     rerunning(id, null)
     if (error?.code === 'already_started') toast('This has already started', { tone: 'error' })
     else refuse(id, run.id, error ?? {})

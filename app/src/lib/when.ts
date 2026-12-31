@@ -36,11 +36,6 @@ export function untilText(value: string, now: Date = new Date()): string {
   return startOf(at) === startOf(now) ? clock(at) : whenText(value, { mid: true, now }).replace(/, (?=\d{1,2}:\d\d )/, ' at ')
 }
 
-export function atText(value: string, now: Date = new Date()): string {
-  const text = untilText(value, now)
-  return /^\d/.test(text) ? `at ${text}` : text.replace(/^(?=[A-Z])/, 'on ')
-}
-
 export function whenSort(value: unknown): number {
   const text = value == null ? '' : String(value)
   if (ISO.test(text)) return Date.parse(text) || 0

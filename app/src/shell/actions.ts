@@ -141,6 +141,8 @@ type Actions = {
   editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
   ComputerState: ComponentType<{ computer: Computer }> | null
+  OrderRows: ComponentType | null
+  openOrder: ((agent: AgentId) => void) | null
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   AccountLine: ComponentType<Record<string, unknown>> | null
@@ -192,6 +194,8 @@ export const actions: Actions = {
   editLabel: null,
   Computers: null,
   ComputerState: null,
+  OrderRows: null,
+  openOrder: null,
   FeedingChannels: null,
   ModelChip: null,
   AccountLine: null,
