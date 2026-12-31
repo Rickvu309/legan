@@ -435,7 +435,7 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 
 When this computer uses a teammate's hub, Legan receives the mark that the hub gave it, the name of the hub's owner, whether the hub answers, the forms and kinds of accounts it offers you, when your limit there starts again, if it is reached, and your own token counts of each day, by model and kind of work. They are in your Legan account only. The owner's account has what the owner's hub sends.
 
-Legan's server never receives a code. For a computer of your own that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
+Legan's server never receives a code. For a computer of your own that you allow with `hub allow`, Legan receives nothing more than its entry in this list and, once it has used the hub, its token counts.
 
 The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day. A hub that is off removes nothing until it is on again. A line without a readable time stays, and the oldest lines go sooner when the log grows too large. All of it goes when you remove Legan from this computer or another Legan account connects it.
 
