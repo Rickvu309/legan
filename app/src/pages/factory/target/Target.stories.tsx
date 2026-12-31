@@ -16,7 +16,7 @@ const computer = (id: string, name: string, changes: Partial<Computer> = {}): Co
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6.3-astra'] }], ...changes,
 })
 const account = (id: string, machine: string, changes: Partial<AgentAccount> = {}): AgentAccount => ({
-  id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
+  id, machine, agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: '2026-12-01T00:00:00.000Z', checkedAt: null, expiresAt: null, ...changes,
 })
 const order = (target: WorkOrder['target'], repository: string | null = REPO): WorkOrder => ({
   id: 'order-1', key: 'WO-1', project: 'p1', title: 'Send the reminder email', body: [], outOfScope: '', criteria: [], ready: true, repository, target, pins: null, stage: 'ready', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, createdAt: '2026-12-01T00:00:00.000Z',
@@ -27,7 +27,7 @@ const WORKSTATION = computer('desk', 'Workstation', { os: 'Ubuntu 24.04', proxy:
 const THINKPAD = computer('thinkpad', 'ThinkPad', { os: 'Windows 11' })
 const HERE = account('a-studio', 'studio')
 const THERE = account('a-desk', 'desk')
-const CODEX = account('a-codex', 'desk', { agent: 'codex', plan: 'Plus', state: 'expired' })
+const CODEX = account('a-codex', 'desk', { agent: 'codex', method: 'chatgpt', plan: 'Plus', state: 'expired' })
 
 const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'studio', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
 const THROUGH = 'claude/hub/desk'
@@ -369,6 +369,16 @@ export const HubCharged: Story = {
     await waitFor(() => expect(menu.getByText('On Studio Mac. Charged per use')).toBeVisible())
     await userEvent.click(menu.getByText('Claude Code, through the hub on Workstation'))
     await waitFor(() => expect(c.getByText(PRICE)).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Build' })).toBeEnabled()
+  },
+}
+
+export const AccountCharged: Story = {
+  name: 'An account that the last build used and that costs money is named with its cost beside Build',
+  args: { scene: { computers: [STUDIO], accounts: [account('a-studio', 'studio', { method: 'api_key', plan: null, label: 'API key' })], order: order(null), last: chosen } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Claude Code, API key costs money for each use.')).toBeVisible())
     await expect(c.getByRole('button', { name: 'Build' })).toBeEnabled()
   },
 }

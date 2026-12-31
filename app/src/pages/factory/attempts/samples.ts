@@ -24,7 +24,7 @@ const computer = (id: string, name: string, os: string): Computer => ({
   id, name, os, status: 'online', lastSeenAt: at(2), runnerVersion: '0.3.0', updateAvailable: false, repos: [{ key: REPOSITORY, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }],
   proxy: { address: '192.0.2.10:4460', name: null }, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }],
 })
-const account = (id: string, machine: string): AgentAccount => ({ id, machine, agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: at(0), checkedAt: null, expiresAt: null })
+const account = (id: string, machine: string): AgentAccount => ({ id, machine, agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: at(0), checkedAt: null, expiresAt: null })
 
 export const TARGET: WorkAttempt['target'] = { machine: 'studio', machineName: 'Studio Mac', account: 'a-studio', accountLabel: 'l…h@kestrel.example', accountMachine: 'studio', accountMachineName: 'Studio Mac', agent: 'claude', model: null }
 export const THERE: WorkAttempt['target'] = { ...TARGET, account: 'a-desk', accountMachine: 'desk', accountMachineName: 'Workstation' }
