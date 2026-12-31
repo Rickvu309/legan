@@ -37,9 +37,8 @@ export async function unmergedOf({ records, store }: Pick<Factory, 'records' | '
 
 const listed = new Intl.ListFormat('en', { type: 'conjunction' })
 
-const named = (list: readonly Unmerged[]): string => listed.format(list.map(one => one.key ?? 'a deleted work order'))
-
-export function waitsText(key: string, unmerged: readonly Unmerged[]): string {
+export function waitsText(key: string, unmerged: readonly Unmerged[], nameless = 'a deleted work order'): string {
+  const named = (list: readonly Unmerged[]): string => listed.format(list.map(one => one.key ?? nameless))
   const ended = unmerged.filter(one => one.ended)
   const coming = unmerged.filter(one => !one.ended)
   return [
