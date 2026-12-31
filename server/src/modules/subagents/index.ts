@@ -14,6 +14,7 @@ import { closedTo, openTitle } from './titles.ts'
 import { createWakeUp, type Waits } from './wake.ts'
 import { createConsent, createSend } from './consent.ts'
 import { createTalkStop } from './reviews.ts'
+import { createStillGoes } from './stillGoes.ts'
 import { createWishes } from './wishes.ts'
 
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
@@ -43,7 +44,7 @@ export const subagents: Module<SubagentsHandle> = {
     wakeUp.listen()
     const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
     const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
-    const stopTalks = createTalkStop({ platform, store, runs: work, lookLater: wakeUp.later.add })
+    const stopTalks = createTalkStop({ platform, store, runs: work, stillGoes: createStillGoes({ read: wakeUp.read, runs: work }), lookLater: wakeUp.later.add })
     const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
     const stopAll: SubagentsHandle['stopAll'] = async (accountId, person, mainSession) => {
       const count = await stopEvery(accountId, person, mainSession)

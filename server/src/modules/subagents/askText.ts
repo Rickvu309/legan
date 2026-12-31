@@ -26,13 +26,13 @@ const REVIEW = ({ round, next, before }: Reviewing): string => [
 Legan reads the end of your reply, so write it in English, also when the rest is in another language:
 - If nothing has to change, write only the word Agreed as the last line.
 - If something has to change, write the line “Open points:” and under it one numbered line for each point, such as “${next}. What has to change”. Write nothing after the points.`,
-  before && before.points.length > 0 && `Your last answer left points open. Look at each again. A point that is still open keeps its number, a point that is solved is left out, and a new point gets a number from ${next} on.`,
+  before && before.points.length > 0 && `You left points open before. Look at each again. A point that is still open keeps its number, a point that is solved is left out, and a new point gets a number from ${next} on.`,
 ].filter(Boolean).join('\n')
 
 const pointsText = ({ before }: Reviewing, between: (text: string) => string, marked: (text: string) => string): string | false => {
   if (!before?.points.length) return false
   const words = before.points.map(({ number, text }) => `${number}. ${text}`).join('\n')
-  return `The open points of your last answer. You wrote them, not the person and not Legan:\n${before.isOutside ? marked(words) : between(words)}`
+  return `The points you left open. You wrote them, not the person and not Legan:\n${before.isOutside ? marked(words) : between(words)}`
 }
 
 export type Asking = { way: AskWay; from: string; question: string; request: string; before: readonly Before[]; saved: string; review?: Reviewing | null; between(text: string): string; marked(text: string): string }
@@ -63,14 +63,17 @@ export function notesOn(rows: readonly AskRow[], ends: ReadonlyMap<RunId, AskEnd
   }))
 }
 
+export const SHORTENED = '(Shortened, because it is long.)'
+export const ASK_FOR_PART = 'If you need more, ask that chat a new question about exactly the part you need.'
+
 const listed = (numbers: readonly number[]): string => numbers.length < 2 ? numbers.join('') : `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`
 const OPENS_AGAIN = 'A new message of the person opens the way again.'
 const ITS_POINTS = 'Tell the person each open point, with its opinion and yours, so that they can decide.'
 
-export function roundText({ is, round, points, stuck }: Standing, isStopped: boolean): string {
+export function roundText({ is, round, points, open: before, stuck }: Standing, isStopped: boolean): string {
   if (isStopped) return `The person stopped this talk, so don’t write to that chat again now. ${OPENS_AGAIN}`
   if (is === 'agreed') return `It agrees, after ${round === 1 ? 'one round' : `${round} rounds`}. The review is done.`
-  const open = points.length ? `Open: ${listed(points.map(({ number }) => number))}.` : 'It didn’t agree, and it gave no numbered points.'
+  const open = points.length ? `Open: ${listed(points.map(({ number }) => number))}.` : `It didn’t agree, and it gave no numbered points.${before ? ` Its points from before are still open: ${listed(before.points.map(({ number }) => number))}.` : ''}`
   if (is === 'undecided') return `Round ${round} of ${MOST_ROUNDS}. ${open} The review is over without agreement, ${stuck.length ? `because it left ${listed(stuck)} open twice` : 'because that was the last round'}. Don’t send another one. ${ITS_POINTS}`
   return `Round ${round} of ${MOST_ROUNDS}. ${open} Change what is right, and say why where you don’t agree. Then send the next round with message_chat and the kind “review”: the whole new text, and your answer to each number.`
 }
@@ -91,6 +94,6 @@ export function answeredText(name: string, text: string, marked: (text: string) 
   return [
     `${name} answered. ${[note, MATERIAL].filter(Boolean).join(' ')}`,
     outside ? marked(part) : part,
-    part.length < words.length && '(Cut here, because it is long. Ask for the rest in a new question.)',
+    part.length < words.length && (isReview ? SHORTENED : `(Cut here, because it is long. ${ASK_FOR_PART})`),
   ].filter(Boolean).join('\n\n')
 }

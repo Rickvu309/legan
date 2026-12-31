@@ -34,6 +34,10 @@ const ANSWERS: readonly (readonly [string, ReturnType<typeof open>])[] = [
   ['1. The price\n2. The date', open()],
 ]
 
+test('a numbered list without the heading, with Agreed as the last line, counts as agreed', () => {
+  assert.deepEqual(verdictIn('1. The price is wrong\n2. The date\nAgreed'), agreed)
+})
+
 test('an answer agrees only with the word alone on its last line, and in doubt it is open', () => {
   for (const [text, expected] of ANSWERS) assert.deepEqual(verdictIn(text), expected, JSON.stringify(text))
 })
@@ -55,6 +59,20 @@ test('a review ends when it agrees, after five answers, or when a point is open 
   assert.deepEqual(standing(points(1), points(2), points(3), points(4), points(5)), { is: 'undecided', round: 5, stuck: [], next: 6, last: 'run_5' })
   assert.deepEqual(standing(points(1), points(2), points(3), points(4), 'Agreed').is, 'agreed')
   assert.deepEqual(standing('Hm.', 'Hm.'), { is: 'open', round: 2, stuck: [], next: 1, last: 'run_2' })
+})
+
+const openIn = (...answers: readonly string[]) => {
+  const { is, round, open: before, stuck } = standingOf(rounds(...answers))
+  return { is, round, from: before?.run ?? null, numbers: before?.points.map(({ number }) => number) ?? [], stuck }
+}
+
+test('an answer without points keeps the points from before open, and doesn’t hide that one is open twice', () => {
+  for (const none of ['', 'Hm.']) {
+    assert.deepEqual(openIn(points(1, 2), none), { is: 'open', round: 2, from: 'run_1', numbers: [1, 2], stuck: [] })
+    assert.deepEqual(openIn(points(1, 2), none, none, points(2)), { is: 'undecided', round: 4, from: 'run_4', numbers: [2], stuck: [2] })
+  }
+  assert.deepEqual(openIn(points(1), 'Agreed'), { is: 'agreed', round: 2, from: null, numbers: [], stuck: [] })
+  assert.deepEqual(openIn('Hm.'), { is: 'open', round: 1, from: null, numbers: [], stuck: [] })
 })
 
 test('a round without an answer is no round, and doesn’t come between two answers', () => {

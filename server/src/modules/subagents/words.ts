@@ -1,6 +1,7 @@
 import { cut, type FileId, type RunId } from '../../platform/index.ts'
 import type { BroughtPart, Progress } from './fromRuns.ts'
 import type { What } from './decide.ts'
+import { ASK_FOR_PART, SHORTENED } from './askText.ts'
 import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
 import { endLine, isKnownEnd } from './whyEnded.ts'
@@ -129,7 +130,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
       part.hears === 'other' && 'Its last turn belongs to another person, so its words are not here.',
       part.hears === 'words' && filesLine(filesOf(part).length, part.given ?? files[i]!.length, part.name),
       text && WORDS[part.what],
-      isCut && (part.isAsked && !part.isWork ? '(Cut, because it is long. Ask for the rest with message_chat.)' : `(Cut, because it is long. Read the rest with read_chat and the name ${part.name}.)`),
+      isCut && (part.isReview ? SHORTENED : part.isAsked && !part.isWork ? `(Cut, because it is long. ${ASK_FOR_PART})` : `(Cut, because it is long. Read the rest with read_chat and the name ${part.name}.)`),
     ].filter(Boolean).join(' ')
     return { ...(part.isAsked && { isAsked: true as const }), says: line, words: [titleOf(part), text && (part.isReview ? withItsEnd : cut)(text, room[i]!)].filter(Boolean).join('\n') || null }
   })

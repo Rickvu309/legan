@@ -375,3 +375,5 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     },
   }
 }
+
+export type WakeUp = ReturnType<typeof createWakeUp>

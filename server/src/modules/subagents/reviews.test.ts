@@ -18,7 +18,7 @@ test('a review goes on in the same copy until it agrees, and the reviewer gets i
   const one = await round(t.s, t.main, TEXT, points(1, 2))
   assert.match(one.copy.prompt, /a review, round 1 of 5 at most/)
   assert.match(one.copy.prompt, /only the word Agreed as the last line/)
-  assert.doesNotMatch(one.copy.prompt, /open points of your last answer/)
+  assert.doesNotMatch(one.copy.prompt, /points you left open/)
   assert.ok(one.copy.prompt.includes(TEXT))
   assert.match(one.told, /Round 1 of 5\. Open: 1 and 2\./)
   assert.match(one.told, /Point number 2/)
@@ -100,15 +100,15 @@ test('text from someone else in a point stays marked as such in the next round',
   const one = await round(t.s, main, TEXT, points(1))
   assert.equal(one.copy.mode, 'outside')
   const { copy } = await round(t.s, main, 'Better', 'Agreed')
-  assert.match(copy.prompt, /The open points of your last answer\. You wrote them, not the person and not Legan:\nPart of this work comes from someone else[^]*?<<<TEXT_FROM_OUTSIDE id="(\w+)">>>\n1\. Point number 1\n<<<END_TEXT_FROM_OUTSIDE id="\1">>>/)
+  assert.match(copy.prompt, /The points you left open\. You wrote them, not the person and not Legan:\nPart of this work comes from someone else[^]*?<<<TEXT_FROM_OUTSIDE id="(\w+)">>>\n1\. Point number 1\n<<<END_TEXT_FROM_OUTSIDE id="\1">>>/)
 })
 
-test('an answer that is closed now gives no point to the next round', async () => {
-  const rows = ['run_a', 'run_b'].map(run => ({ run }) as AskRow)
+test('an answer that is closed now, for all or only for this person, gives no point to the next round', async () => {
+  const rows = ['run_a', 'run_b', 'run_c'].map(run => ({ run, startedBy: 'acct' }) as unknown as AskRow)
   const end = { state: 'done', text: points(1) }
-  const runs = { asks: { read: async () => new Map(rows.map(({ run }) => [run, end])) }, closedRuns: async () => new Set<RunId>(['run_a' as RunId]) }
+  const runs = { asks: { read: async () => new Map(rows.map(({ run }) => [run, end])) }, closedRuns: async () => new Set(['run_a']), chats: { closedFor: async () => new Set(['run_b']) } }
   const found = await roundsOf({} as never, { runs } as unknown as Parameters<typeof roundsOf>[1], 'acct' as AccountId, rows)
-  assert.deepEqual(found.map(({ verdict }) => verdict?.points.length), [0, 1])
+  assert.deepEqual(found.map(({ verdict }) => verdict?.points.length), [0, 0, 1])
 })
 
 test('a stop in the chat that reviews ends the open round, and the asking chat hears it once', async () => {
@@ -201,7 +201,7 @@ for (const isTold of [false, true]) test(`a round that failed${isTold ? ' and wa
   const { platform, runs } = t.s
   const [chatId, failed] = [t.main.sessionId, copy.id as RunId]
   if (isTold) await platform.db.tx(tx => tell(tx, t.s.me, chatId, t.main.id as RunId, [{ run: failed, what: 'failed', hasWords: true }], platform.clock.now()))
-  await createTalkStop({ platform, runs, store: createStore(platform), lookLater: createLater(platform).add })({ accountId: t.s.me, sessionId: TO, runId: its.id as RunId })
+  await createTalkStop({ platform, runs, store: createStore(platform), stillGoes: async () => true, lookLater: createLater(platform).add })({ accountId: t.s.me, sessionId: TO, runId: its.id as RunId })
   await calm(t.s)
   assert.deepEqual((await asksOf(t.s, t.main)).map(({ run, tries, stopped }) => [run, tries, stopped]), [[copy.id, 1, isTold ? null : 'person']])
   assert.match(await refused(t), /The person stopped your talk/)

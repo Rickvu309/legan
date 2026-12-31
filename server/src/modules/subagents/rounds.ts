@@ -4,7 +4,7 @@ import { MOST_ROUNDS } from './limits.ts'
 export type Point = { number: number; text: string }
 export type Verdict = { isAgreed: boolean; points: readonly Point[] }
 export type Round = { run: RunId; verdict: Verdict | null }
-export type Standing = { is: 'new' | 'open' | 'agreed' | 'undecided'; round: number; last: RunId | null; points: readonly Point[]; stuck: readonly number[]; next: number }
+export type Standing = { is: 'new' | 'open' | 'agreed' | 'undecided'; round: number; last: RunId | null; points: readonly Point[]; open: { run: RunId; points: readonly Point[] } | null; stuck: readonly number[]; next: number }
 
 const MOST_POINTS = 30
 const POINT_CHARS = 1_000
@@ -54,14 +54,16 @@ export function verdictIn(text: string): Verdict {
 
 export function standingOf(rounds: readonly Round[]): Standing {
   const answered = rounds.flatMap(({ run, verdict }) => (verdict ? [{ run, verdict }] : []))
-  const [before, last] = [answered.at(-2), answered.at(-1)]
+  const last = answered.at(-1)
   const next = 1 + Math.max(0, ...answered.flatMap(({ verdict }) => verdict.points.map(({ number }) => number)))
-  if (!last) return { is: 'new', round: 0, last: null, points: [], stuck: [], next }
+  if (!last) return { is: 'new', round: 0, last: null, points: [], open: null, stuck: [], next }
   const { isAgreed, points } = last.verdict
-  const given = new Set(before?.verdict.points.map(({ number }) => number))
+  const listed = answered.filter(({ verdict }) => verdict.points.length > 0)
+  const given = new Set(listed.findLast(({ run }) => run !== last.run)?.verdict.points.map(({ number }) => number))
+  const newest = isAgreed ? undefined : listed.at(-1)
   const stuck = points.flatMap(({ number }) => (given.has(number) ? [number] : []))
   const isOver = answered.length >= MOST_ROUNDS || stuck.length > 0
-  return { is: isAgreed ? 'agreed' : isOver ? 'undecided' : 'open', round: answered.length, last: last.run, points, stuck, next }
+  return { is: isAgreed ? 'agreed' : isOver ? 'undecided' : 'open', round: answered.length, last: last.run, points, open: newest ? { run: newest.run, points: newest.verdict.points } : null, stuck, next }
 }
 
 const GAP = '\n[…]\n'

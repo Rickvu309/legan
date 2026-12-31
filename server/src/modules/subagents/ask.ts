@@ -19,6 +19,7 @@ import { standingOf } from './rounds.ts'
 import { settingOf } from './setting.ts'
 import { askId, talkOf, type AskRow, type Store } from './store.ts'
 import type { Agreed } from './wishes.ts'
+import { closedTo } from './titles.ts'
 import { tell, toldOf } from './told.ts'
 import { readText } from './text.ts'
 import { closed, namesIn } from './tools.ts'
@@ -89,11 +90,11 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     return { main, requestRun: await requestAt(tx, chats, accountId, runId), first: await firstRequest(tx, chats, accountId, runId) }
   }
 
-  async function earlier({ accountId, main }: Chat, asked: string, notThis: RunId | null): Promise<{ last: RunId | null; before: Before[] }> {
+  async function earlier({ accountId, main }: Chat, person: AccountId, asked: string, notThis: RunId | null): Promise<{ last: RunId | null; before: Before[] }> {
     const rows = (await store.asks(db, accountId, main)).filter(row => row.asked === asked && row.run !== notThis)
     const last = rows.at(-1)
     const ids = rows.slice(-BEFORE_SHOWN).map(row => row.run)
-    const [ends, closedNow] = await Promise.all([asks.read(db, accountId, ids), runs.closedRuns(accountId, ids)])
+    const [ends, closedNow] = await Promise.all([asks.read(db, accountId, ids), closedTo(runs, { accountId, person, documentId: null }, ids)])
     const done = ids.flatMap(id => {
       const end = ends.get(id)
       return end?.state === 'done' && end.text && !closedNow.has(id) ? [{ question: end.question, answer: end.text }] : []
@@ -104,9 +105,9 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   async function reviewing({ accountId, main }: Chat, id: string, notFrom: RunId | null, isOutside: boolean): Promise<Reviewing> {
     const rows = (await store.asks(db, accountId, main)).filter(row => row.review === id)
     const until = rows.findIndex(row => row.run === notFrom)
-    const { round, last, points, next } = standingOf(await roundsOf(db, { runs }, accountId, until < 0 ? rows : rows.slice(0, until)))
-    const end = last && (await asks.read(db, accountId, [last])).get(last)
-    return { round: round + 1, next, before: end && (isOutside || !end.outside) ? { points, isOutside: end.outside } : null }
+    const { round, open, next } = standingOf(await roundsOf(db, { runs }, accountId, until < 0 ? rows : rows.slice(0, until)))
+    const end = open && (await asks.read(db, accountId, [open.run])).get(open.run)
+    return { round: round + 1, next, before: open && end && (isOutside || !end.outside) ? { points: open.points, isOutside: end.outside } : null }
   }
 
   async function costs({ chat: { accountId }, asked, requestRun, main, person }: About, plan: AskPlan): Promise<void> {
@@ -123,7 +124,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     for (let i = 0; i < PLANS; i++) {
       const whole = await db.tx(tx => search.whole(tx, reader, asked))
       if (!whole) throw missing(search.nameOf(asked))
-      const { last, before } = await earlier(chat, asked, replaces)
+      const { last, before } = await earlier(chat, person, asked, replaces)
       const plan = await asks.plan(accountId, person, { of: asked, ...whole, by, before: replaces ? null : last, onlySaved, notOn })
       if ('refused' in plan) throw plan.refused.reason === 'not_ready' ? new NotNow(plan.refused.text) : no(plan.refused.text)
       await costs(about, plan)
@@ -194,7 +195,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       await store.hold(tx, accountId, main)
       const end = (await asks.read(tx, accountId, [row.run])).get(row.run)
       if (!end || !OVER.has(end.state)) return null
-      const isClosed = (await runs.closedRuns(accountId, [row.run], { tx })).size > 0 || (await chats.closedFor({ workspace: accountId, person }, [row.run], { tx })).size > 0
+      const isClosed = (await closedTo(runs, { accountId, person, documentId: null }, [row.run], { tx })).size > 0
       const words = end.state === 'done' ? end.text : end.state === 'failed' ? end.error : null
       const isHeld = !givesText({ outside, web }, { outside: end.outside })
       if (end.state === 'done' && !isClosed && isHeld) return heldText(name)

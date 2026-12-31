@@ -72,6 +72,29 @@ test('two servers that send the next round at one moment send one', async t => {
   })
 })
 
+test('two servers that send the fifth round at one moment send one, and there is no sixth', async t => {
+  await sideBySide(t, ['one fifth round'], async (s, other, want) => {
+    const { main, chat } = await scene(s)
+    await firstRound(s, main, chat)
+    for (const nth of [1, 2, 3]) {
+      const sent = reviewAt(s, main, chat, `Text ${nth + 1}`)
+      await s.done(await copyIn(s, main, nth), { text: points(nth + 1) })
+      assert.match(await sent, new RegExp(`Round ${nth + 1} of 5`))
+    }
+    const both = firstThen(other, async tx => (await roundsIn(tx, main.sessionId)).length === 5, () => reviewAt(other, main, chat, 'Text five'), () => reviewAt(s, main, chat, 'Text five, from the other one'))
+    await s.done(await copyIn(s, main, 4), { text: points(5) })
+    const [one, two] = await both
+    assert.match(one, /Round 5 of 5[^]*that was the last round/)
+    assert.match(two, /has no answer yet/)
+    for (const server of [s, other]) assert.match(await reviewAt(server, main, chat, 'Text six'), /over without agreement/)
+    assert.equal((await roundsIn(s.platform.db, main.sessionId)).length, 5)
+    await s.done(main)
+    await settle(s, other)
+    await clear(s, main.sessionId)
+    return want
+  })
+})
+
 test('a stop in the chat that reviews against the next round: no round works after it, and the way is shut', async t => {
   await sideBySide(t, ['the round first', 'the stop first'], async (s, other, want) => {
     const { main, old, chat } = await scene(s)

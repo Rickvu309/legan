@@ -2,13 +2,15 @@ import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/i
 import type { RunsHandle } from '../runs/index.ts'
 import { roundText } from './askText.ts'
 import { standingOf, verdictIn, type Round, type Standing } from './rounds.ts'
+import type { StillGoes } from './stillGoes.ts'
 import type { AskRow, Store } from './store.ts'
+import { closedTo } from './titles.ts'
 import { toldOf } from './told.ts'
 
 export type Pair = { accountId: AccountId; main: string; asked: string; request: string }
 export type Review = { id: string; round: number; standing: Standing }
 type NewReview = Pair & { id: string; person: AccountId; at: Date }
-type Reads = { runs: Pick<RunsHandle, 'asks' | 'closedRuns'> }
+type Reads = { runs: Pick<RunsHandle, 'asks' | 'closedRuns' | 'chats'> }
 
 const OVER: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
 const NO_POINTS = { isAgreed: false, points: [] }
@@ -16,7 +18,9 @@ const NO_POINTS = { isAgreed: false, points: [] }
 export async function roundsOf(q: Queryable, { runs }: Reads, accountId: AccountId, rows: readonly AskRow[], tx?: Tx): Promise<Round[]> {
   const ids = rows.map(({ run }) => run)
   if (!ids.length) return []
-  const [ends, closed] = [await runs.asks.read(q, accountId, ids), await runs.closedRuns(accountId, ids, tx ? { tx } : {})]
+  const ends = await runs.asks.read(q, accountId, ids)
+  const closed = new Set<string>()
+  for (const person of new Set(rows.map(({ startedBy }) => startedBy))) for (const run of await closedTo(runs, { accountId, person, documentId: null }, rows.flatMap(row => (row.startedBy === person ? [row.run] : [])), tx ? { tx } : {})) closed.add(run)
   return ids.map(run => {
     const end = ends.get(run)
     return { run, verdict: end?.state !== 'done' ? null : closed.has(run) ? NO_POINTS : verdictIn(end.text ?? '') }
@@ -65,22 +69,24 @@ export async function reviewNotes(q: Queryable, deps: Reads, accountId: AccountI
 type Deps = Reads & {
   platform: Pick<Platform, 'db' | 'clock'>
   store: Pick<Store, 'hold' | 'asks' | 'askersOf' | 'stopped'>
-  runs: Pick<RunsHandle, 'asks' | 'chats' | 'closedRuns'>
+  stillGoes: StillGoes
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
 }
 
-export const createTalkStop = ({ platform: { db, clock }, store, runs, lookLater }: Deps) => {
+export const createTalkStop = ({ platform: { db, clock }, store, runs, stillGoes, lookLater }: Deps) => {
   async function stopIn(tx: Tx, accountId: AccountId, main: string, asked: string, until: Date): Promise<void> {
     await store.hold(tx, accountId, main)
-    const rows = (await store.asks(tx, accountId, main)).filter(row => row.asked === asked && row.at <= until)
+    const all = (await store.asks(tx, accountId, main)).filter(row => row.asked === asked)
+    const request = all.findLast(row => row.at <= until)?.requestRun
+    const rows = all.filter(row => row.requestRun === request)
     const last = rows.at(-1)
-    if (!last) return
+    if (!last || !request) return
     const ends = await runs.asks.read(tx, accountId, rows.map(({ run }) => run))
     const open = rows.filter(({ run }) => !OVER.has(ends.get(run)?.state ?? 'done')).map(({ run }) => run)
     const isNews = !(await toldOf(tx, accountId, main)).some(({ run }) => run === last.run)
     const failed = isNews && ends.get(last.run)?.state === 'failed' ? [last.run] : []
-    const isAtWork = open.length > 0 || !!(await runs.chats.newest(tx, accountId, [main])).get(main)?.goesOn
-    const { rowCount } = isAtWork || isNews ? await stopReview(tx, { accountId, main, asked, request: last.requestRun }, rows) : { rowCount: 0 }
+    const goesOn = open.length > 0 || isNews || await stillGoes(tx, accountId, { main, request, by: last.mainRun })
+    const { rowCount } = goesOn ? await stopReview(tx, { accountId, main, asked, request }, rows) : { rowCount: 0 }
     if (open.length || failed.length) await store.stopped(tx, accountId, [...open, ...failed], 'person')
     if (open.length) await runs.asks.stop(tx, accountId, open)
     if (open.length || rowCount) await lookLater(tx, accountId, main, clock.now())
