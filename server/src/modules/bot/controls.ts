@@ -27,9 +27,10 @@ export type Person = Record<Kind, Mode> & {
   note_at: number | null
   note_on: string | null
   note_told: Date | null
+  hub_off: boolean
 }
 
-const COLUMNS = 'needs_you, finished, failed, due, quiet_from, quiet_to, daily_limit, paused_at, paused_until, destination, chosen_at, zone, zone_asked_at, sent_on, sent, morning_on, note_at, note_on, note_told'
+const COLUMNS = 'needs_you, finished, failed, due, quiet_from, quiet_to, daily_limit, paused_at, paused_until, destination, chosen_at, zone, zone_asked_at, sent_on, sent, morning_on, note_at, note_on, note_told, hub_off'
 const WEEK_MS = 7 * 24 * 60 * 60_000
 const FALLBACK_ZONE = 'UTC'
 
@@ -111,6 +112,7 @@ export const changeBody = z.strictObject({
   note: time.nullable().optional(),
   zone: z.string().max(64).refine(isZone, 'Not a time zone.').nullable().optional(),
   mayRead: z.boolean().optional(),
+  hubOff: z.boolean().optional(),
 })
 
 function noteAfter(person: Person, note: string | null | undefined, now: Date, zone: string): Pick<Person, 'note_at' | 'note_on'> {
@@ -139,9 +141,9 @@ export async function change(tx: Tx, accountId: AccountId, wanted: z.infer<typeo
   }
   const { note_at, note_on } = noteAfter(person, wanted.note, now, zoneFor(next, workspace))
   await tx.query(
-    `update bot_notice_people set needs_you = $2, finished = $3, failed = $4, due = $5, quiet_from = $6, quiet_to = $7, daily_limit = $8, destination = $9, chosen_at = $10, zone = $11, look_at = $12, note_at = $13, note_on = $14
+    `update bot_notice_people set needs_you = $2, finished = $3, failed = $4, due = $5, quiet_from = $6, quiet_to = $7, daily_limit = $8, destination = $9, chosen_at = $10, zone = $11, look_at = $12, note_at = $13, note_on = $14, hub_off = $15
      where account_id = $1`,
-    [accountId, next.needs_you, next.finished, next.failed, next.due, next.quiet_from, next.quiet_to, next.daily_limit, next.destination, next.chosen_at, next.zone, now, note_at, note_on],
+    [accountId, next.needs_you, next.finished, next.failed, next.due, next.quiet_from, next.quiet_to, next.daily_limit, next.destination, next.chosen_at, next.zone, now, note_at, note_on, wanted.hubOff ?? person.hub_off],
   )
   if (wanted.pause) await pause(tx, accountId, wanted.pause, now, zoneFor(next, workspace))
 }
@@ -186,6 +188,7 @@ export function shown(person: Person, reached: Reached, workspace: string | null
     carries: Object.fromEntries(Object.entries(reached).map(([id, { carriesNotices }]) => [id, carriesNotices])),
     zone: { own: person.zone, workspace, used: zoneFor(person, workspace) },
     reads,
+    hubOff: person.hub_off,
   }
 }
 

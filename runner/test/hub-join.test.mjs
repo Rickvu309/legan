@@ -559,12 +559,34 @@ test('a process number that another program has now is not a hub that listens, n
   await eventually(() => starting.facts().state?.address === `${DESK_AT}:1`, 'the hub to be reported once it listens')
 })
 
+test('a computer says whether its hub is set to be on, also while no hub runs, and says it again when that changes', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hub-join-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = legan(dir)
+  const store = hubStore(home)
+  let changes = 0
+  const joins = createHubJoin({ home, api: {}, network: tailnet().as(DESK_AT), log: () => {}, lookMs: 10, onChange: () => changes++ })
+  t.after(() => joins.close())
+  assert.deepEqual(joins.facts(), { rev: null, on: null, state: null })
+  await joins.start()
+  assert.deepEqual(joins.facts(), { rev: null, on: false, state: null })
+  store.saveSettings({ on: true, port: 4100 })
+  const before = changes
+  await eventually(() => joins.facts().on === true, 'the hub to be set to on')
+  await sleep(50)
+  assert.deepEqual([joins.facts(), changes], [{ rev: null, on: true, state: null }, before + 1])
+  store.saveSettings({ on: false, port: 4100 })
+  await eventually(() => joins.facts().on === false, 'the hub to be set to off')
+  writeFileSync(join(store.folder, 'hub.json'), '{')
+  await eventually(() => joins.facts().on === null, 'a setting that cannot be read')
+})
+
 test('the runner sends the field with every poll, asks once for what is new, and an old server hears nothing else', async t => {
   const { backend, start } = await runnerSetup(t)
   const { ended } = start()
   const [machine] = backend.machines.values()
   await eventually(() => machine.hub?.rev && machine.polls >= 4, 'the state to be applied', 10_000)
-  assert.equal(machine.hub.state, null)
+  assert.deepEqual([machine.hub.state, machine.hub.on], [null, false])
   assert.equal(backend.hub.asked.length, 1)
   backend.revoke()
   assert.equal(await ended, 'revoked')
@@ -573,7 +595,7 @@ test('the runner sends the field with every poll, asks once for what is new, and
   old.start()
   const [before] = old.backend.machines.values()
   await eventually(() => before.polls >= 4, 'four polls', 10_000)
-  assert.deepEqual(before.hub, { rev: null, state: null, uses: null })
+  assert.deepEqual(before.hub, { rev: null, on: false, state: null, uses: null })
   assert.equal(old.backend.log.filter(({ route }) => route.includes('/hub')).length, 0)
 })
 

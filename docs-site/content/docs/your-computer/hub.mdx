@@ -309,6 +309,24 @@ Run these on the hub. Each starts with `~/.legan/bin/legan`.
 
 A new version of Legan doesn't cut an answer. The hub waits up to six hours until none is open, then starts the new version, which can take a few seconds.
 
+### When Legan writes that your hub is off
+
+While your hub is off, no computer can use its accounts. Legan writes to you once the hub has been off for 10 minutes, for example "Your hub on Desktop has been off since 02:10. 2 jobs wait for it." If the computer is on and the hub should be too, but it isn't running, for example because Tailscale was stopped, the message says so. The message has a link to the hub's page. It goes to your Telegram bot.<When open="mailNotices"> If you haven't connected one, it comes by email.</When> If you chose the app as the place for notices, it is only there, under **Bot**.
+
+Legan writes at most once a day about a hub, and doesn't write when:
+
+- you turned the hub off, paused its computer or removed it
+- an older version of Legan runs on its computer. That version doesn't say whether you turned the hub off, and it updates by itself
+- its computer came on less than 10 minutes ago, so the hub may still be starting
+- you connected the computer again as a new one, and Legan still asks whether both are the same
+- the hub is back before the message leaves
+- most hubs in Legan went off at the same moment, or Legan's server has just started. Then the fault may be Legan's
+- it is in your quiet hours, or your notices are paused. If the hub is still off afterwards, the message comes then
+
+If the hub goes off at the same time three days in a row, for example because its computer sleeps at night, the third message says so. One outage of several days doesn't count as that. After that, Legan stops writing about it until a day without it. No message says that the hub is back: the jobs that waited begin by themselves.
+
+To stop these messages, open the hub's page in Router and turn off **Message me when my hub goes off**.<When open="mailNotices"> Each email also has a link that turns them off.</When>
+
 ## Plan sign-ins
 
 You can't add a Claude, ChatGPT or Google plan to a hub. Providers write that a plan is for their own programs or for one person, and people have lost their plan for running a hub with one. A hub that holds plan sign-ins can cost its owner the plan. API keys and local models have no such rule.
@@ -321,6 +339,7 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 
 - The hub's Tailscale address and port, its version of Legan, and when it last turned on or off.
 - When you turn the hub on or off, or restart it, in Router: what you asked for, when, whether it worked and, if not, one of a fixed list of reasons.
+- Whether the hub is turned on. The computer also says this while the hub isn't running, so that Legan can tell a hub that you turned off from one that stopped.
 - The name and the form of each account, whether it is a key or a local model, and whether it is on.
 - For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
 - A fingerprint of that computer's hub key. The key can't be worked out from it.

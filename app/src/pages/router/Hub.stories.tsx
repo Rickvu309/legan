@@ -143,6 +143,29 @@ export const Full: Story = {
 }
 export const Dark: Story = { ...shows([FULL]), globals: { theme: 'dark' } }
 
+const saved: boolean[] = []
+export const Messages: Story = {
+  ...shows([FULL], { calls: { messages: async () => ({ on: true, byMail: true }), setMessages: async on => {
+    saved.push(on)
+    if (saved.length === 1) throw new ApiError({ code: 'network', message: '', status: 0 })
+    return { on, byMail: true }
+  } } }),
+  name: 'The switch for messages about the hub',
+  play: async ({ canvasElement }) => {
+    saved.length = 0
+    const section = within(await within(canvasElement).findByRole('region', { name: 'Messages' }))
+    const control = section.getByRole('switch', { name: 'Message me when my hub goes off' })
+    await expect(control).toBeChecked()
+    await userEvent.click(control)
+    await expect(await section.findByRole('alert')).toHaveTextContent('Legan can’t be reached right now. Check your connection, then try again.')
+    await expect(control).toBeChecked()
+    await userEvent.click(control)
+    await waitFor(() => expect(control).not.toBeChecked())
+    await expect(section.queryByRole('alert')).toBeNull()
+    await expect(saved).toEqual([false, false])
+  },
+}
+
 const table = async (canvasElement: HTMLElement) => {
   const found = await within(canvasElement).findByRole('table', { name: /^Tokens/ })
   return [...found.querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent).join(' | '))

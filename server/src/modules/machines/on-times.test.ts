@@ -208,6 +208,24 @@ test('a hub has its own stretches: turned off it ends while the computer goes on
   assert.deepEqual(await s.times(), { since: from, computer: [{ from, to: null, ended: null }], hub: [{ from: on, to: off, ended: 'not_running' }, { from: s.now(), to: null, ended: null }] })
 })
 
+const SET_ON = { ...NO_HUB, on: true }
+const SET_OFF = { ...NO_HUB, on: false }
+const ENDINGS: Array<[string, object[], Silence]> = [
+  ['stopped by itself', [SET_ON], 'stopped'],
+  ['was turned off', [SET_OFF], 'turned_off'],
+  ['was turned off while it finished its last answers', [{ ...HUB, on: false }, SET_OFF], 'turned_off'],
+  ['was turned off and is just being turned on again', [{ ...HUB, on: false }, SET_ON], 'turned_off'],
+  ['stopped by itself and was turned off later', [SET_ON, SET_OFF], 'stopped'],
+  ['says nothing about its setting', [NO_HUB], 'not_running'],
+  ['says something unreadable about its setting', [{ ...NO_HUB, on: 'perhaps' }], 'not_running'],
+]
+for (const [what, reports, ended] of ENDINGS) test(`a hub that ${what} while its computer is on ended as ${ended}`, async t => {
+  const s = await setup(t)
+  await s.poll(s.desktop, { hub: { ...HUB, on: true } })
+  for (const hub of reports) await s.stays(s.desktop, MINUTE, { hub })
+  assert.deepEqual(reasons((await s.times()).hub), [ended])
+})
+
 for (const [name, late] of [['', false], [', also when the reason comes late', true]] as const) {
   test(`a hub that is off when its computer can reach Legan again was not on in between${name}`, async t => {
     const s = await setup(t)

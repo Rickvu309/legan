@@ -52,6 +52,7 @@ export type BotNotices = {
   carries: Record<string, boolean>
   zone: { own: string | null; workspace: string | null; used: string }
   reads?: { on: boolean; lastAt: string | null }
+  hubOff: boolean
 }
 
 export type BotNoticesChange = {
@@ -63,6 +64,7 @@ export type BotNoticesChange = {
   destination?: string
   zone?: string | null
   mayRead?: boolean
+  hubOff?: boolean
 }
 
 export type BotFact = { id: string; text: string; savedAt: string }

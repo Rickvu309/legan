@@ -1691,3 +1691,19 @@ test('yes holds the account’s pairing, computers, hub join and use, live and l
     [accountId, [machine, now.machineId], machine, [], new Date(s.platform.clock.now().getTime() - 3 * 24 * 60 * 60_000).toISOString()],
   ])
 })
+
+test('the jobs that wait for a hub are counted while it is off, and only its own', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  const send = () => s.start({ agent: 'claude', machineId: s.laptop.machineId, pick: { source: s.HUB } })
+  const count = (hub = s.desktop.machineId) => s.runs.waitingForHub(s.person.accountId, hub)
+  await s.turn(false)
+  await send()
+  await send()
+  assert.equal(await count(), 2)
+  assert.equal(await count(s.laptop.machineId), 0)
+  await s.turn(true)
+  await s.beat(s.laptop)
+  await s.settled()
+  assert.equal(await count(), 0)
+})

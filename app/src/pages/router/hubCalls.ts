@@ -1,7 +1,10 @@
-import type { HubAction, HubHolds, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, TokenWeek } from '../../../../shared/index.ts'
+import type { BotNotices, BotNoticesChange, HubAction, HubHolds, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, TokenWeek } from '../../../../shared/index.ts'
 import { api, remote, type ApiError } from '../../lib/remote/index.ts'
 
 export type Former = { id: string; name: string }
+export type HubMessages = { on: boolean; byMail: boolean }
+
+const messagesOf = ({ hubOff, carries }: BotNotices): HubMessages => ({ on: hubOff, byMail: !!carries['email'] })
 
 const at = (machine: string): string => `/machines/${encodeURIComponent(machine)}/hub`
 
@@ -24,6 +27,8 @@ export const hubCalls = {
   unname: async (hub: string, guest: string): Promise<void> => { await api().request('DELETE', `${at(hub)}/former/${encodeURIComponent(guest)}/name`) },
   jobs: async (from: string): Promise<TokenWeek | null> => remote() ? api().request<TokenWeek>('GET', `/runs/tokens?${new URLSearchParams({ from, zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`) : null,
   limit: async (hub: string, guest: string, limit: HubLimit | null): Promise<void> => { await api().request('PUT', `${at(hub)}/guests/${encodeURIComponent(guest)}/limit`, { json: { limit } }) },
+  messages: async (): Promise<HubMessages | null> => remote() ? messagesOf(await api().request<BotNotices>('GET', '/bot/notices')) : null,
+  setMessages: async (hubOff: boolean): Promise<HubMessages> => messagesOf(await api().request<BotNotices>('PATCH', '/bot/notices', { json: { hubOff } satisfies BotNoticesChange })),
   stop: async (machine: string): Promise<void> => { await api().request('DELETE', at(machine)) },
 }
 
