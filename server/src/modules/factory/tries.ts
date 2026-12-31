@@ -3,7 +3,6 @@ import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import type { CheckTry } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
-import { given } from './actions/refusal.ts'
 import { keyOf, type Builder } from './actor.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
@@ -71,7 +70,7 @@ export function createTries(factory: WithActions): Lane {
     },
     routes(app) {
       app.post('/factory/checks', async c => {
-        return c.json({ tried: given(await builds.tryChecks(await requireReader(c), await c.req.json())).tried })
+        return c.json({ tried: (await builds.tryChecks(await requireReader(c), await c.req.json())).tried })
       })
     },
   }

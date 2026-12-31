@@ -15,10 +15,6 @@ const LOCKS = {
 }
 
 const STEP = { agent: { id: 'one', name: 'Claude Code' } }
-const attemptIn = <T extends { ok: boolean }>(answer: T) => {
-  assert.ok(answer.ok && 'attempt' in answer, JSON.stringify(answer))
-  return answer as T & { ok: true }
-}
 const pageStart = (s: Bench, id: string, requestId: string) => s.call<{ attempt: { id: string } }>(s.person, 'POST', `/factory/work-orders/${id}/attempts`, { requestId, pick: s.pick })
 const kept = async (s: Bench) => Number((await s.platform.db.query<{ n: string }>('select count(*) as n from factory_requests')).rows[0]?.n)
 
@@ -26,13 +22,12 @@ for (const first of ['page', 'code'] as const) {
   test(`the page and a call from code start the same order at the same moment, the ${first} first: one attempt`, async t => {
     const s = await setupConnection(t)
     const id = await s.add()
-    const jobs = { page: () => pageStart(s, id, 'same'), code: () => s.builds.start(s.agent, id, { requestId: 'same', pick: s.pick }) }
+    const jobs = { page: () => pageStart(s, id, 'same'), code: () => s.builds.start(s.agent, id, { requestId: 'same', pick: s.pick }).then(() => 'started', (error: { status: number; code: string }) => [error.status, error.code]) }
     const order = first === 'page' ? ['page', 'code'] as const : ['code', 'page'] as const
     const answers = await inThisOrder(s.platform, tx => LOCKS.factory(tx, s.accountId), order.map(name => jobs[name]))
     const [page, code] = first === 'page' ? answers : answers.toReversed()
     const { status } = page as Awaited<ReturnType<typeof pageStart>>
-    const told = code as Awaited<ReturnType<Bench['builds']['start']>>
-    assert.deepEqual([status, told.ok], first === 'page' ? [200, false] : [409, true])
+    assert.deepEqual([status, code], first === 'page' ? [200, [409, 'work_order_building']] : [409, 'started'])
     assert.equal((await s.orderOf(id)).data.attempts, 1)
     assert.deepEqual((await s.desk.claim()).map(orderIn), [id])
     assert.deepEqual((await s.attemptOf(id))?.startedBy, first === 'code' ? { by: s.accountId, ...STEP } : undefined)
@@ -43,7 +38,7 @@ test('the same request gives the same attempt and says that it is not new, one a
   const s = await setupConnection(t)
   for (const by of [s.agent, s.page]) {
     const [one, two] = [await s.add(), await s.add()]
-    const ask = (id: string, requestId: string) => s.builds.start(by, id, { requestId, pick: s.pick }).then(attemptIn)
+    const ask = (id: string, requestId: string) => s.builds.start(by, id, { requestId, pick: s.pick })
     const first = await ask(one, 'after')
     const again = await ask(one, 'after')
     assert.deepEqual([first.isNew, again.isNew, again.attempt], [true, false, JSON.parse(JSON.stringify(first.attempt))])
@@ -80,7 +75,7 @@ test('checks that a connection asks for with the request id of the page are its 
   const { body } = await s.call<{ attempt: { press: { run: string; startedBy?: object } } }>(s.person, 'POST', `/factory/attempts/${id}:1/checks`, { requestId: 'same' })
   assert.equal(body.attempt.press.startedBy, undefined)
   await s.stop(body.attempt.press.run)
-  const own = attemptIn(await s.builds.runChecks(s.agent, `${id}:1`, { requestId: 'same' }))
+  const own = await s.builds.runChecks(s.agent, `${id}:1`, { requestId: 'same' })
   assert.notEqual(own.attempt.press?.run, body.attempt.press.run)
   assert.deepEqual((await s.attemptOf(id))?.press?.startedBy, { by: s.accountId, ...STEP })
   await s.bar(REPO)
@@ -95,7 +90,7 @@ test('code gets each refusal of the page as its reason and its sentence', async 
     const { status, body } = await pageStart(s, id, newId('req'))
     const { code, message } = (body as { error?: { code: string; message?: string } }).error!
     assert.equal(code, reason)
-    assert.deepEqual(await s.builds.start(s.agent, id, { requestId: newId('req'), pick: s.pick }), { ok: false, status, reason: code, text: message })
+    await assert.rejects(s.builds.start(s.agent, id, { requestId: newId('req'), pick: s.pick }), { status, code, message })
   }
   await same(waits, 'work_order_waits')
   await same(canceled, 'work_order_canceled')
@@ -108,7 +103,7 @@ test('code gets each refusal of the page as its reason and its sentence', async 
   const { status, body } = await s.pressAll([free])
   const { code, message } = (body as { error?: { code: string; message?: string } }).error!
   assert.equal(code, 'reviews_waiting')
-  assert.deepEqual(await s.builds.startMany(s.agent, { requestId: 'many', ...many }), { ok: false, status, reason: code, text: message })
+  await assert.rejects(s.builds.startMany(s.agent, { requestId: 'many', ...many }), { status, code, message })
   await s.turn(s.person, false)
   await same(free, 'factory_off')
 })
@@ -126,8 +121,7 @@ test('the caller is asked inside the Factory lock about the repository that is r
     await untilWaiting(s.platform, 1)
     assert.equal((await s.sync(s.person, { mutationId: 'elsewhere', collection: 'workOrders', id, op: 'patch', data: { repository: 'github.com/kestrel/other' } }))?.status, 'applied')
   })
-  const answer = await Promise.allSettled([ask])
-  assert.ok(answer[0].status === 'fulfilled' ? !(answer[0].value as { ok: boolean }).ok : true)
+  await assert.rejects(ask!)
   assert.equal((await s.orderOf(id)).data.attempts, 0)
   await s.sync(s.person, { mutationId: 'back', collection: 'workOrders', id, op: 'patch', data: { repository: REPO } })
   await s.bar(REPO)
@@ -148,7 +142,6 @@ test('an order of a press whose repository the connection may not use is refused
   const [barred, free, waits] = [await s.add(), await s.add(), await s.add([s.id])]
   await s.bar(barred)
   const answer = await s.builds.startMany(s.agent, { requestId: 'many', project: 'portal', orders: [barred, free, waits], pick: s.pick })
-  assert.ok(answer.ok)
   assert.deepEqual([answer.press.started, answer.press.waiting, answer.press.refused.map(({ order, reason }) => [order, reason])], [[free], [waits], [[barred, 'not_in_scope']]])
   assert.deepEqual((await s.attemptOf(free))?.startedBy, { by: s.accountId, ...STEP })
 })
@@ -165,12 +158,12 @@ test('Go on with the same request id is done once', async t => {
   const hold = (await s.attemptOf(orders.find(id => id !== orderIn(run!))!))?.hold
   assert.ok(hold)
   const goOn = () => s.builds.goOn(s.agent, hold.id, { requestId: 'go' })
-  assert.deepEqual(await goOn(), { ok: true, hold: hold.id, isNew: true })
+  assert.deepEqual(await goOn(), { hold: hold.id, isNew: true })
   const { db } = s.platform
   await db.query('update factory_holds set ended_at = null where id = $1', [hold.id])
-  assert.deepEqual(await goOn(), { ok: true, hold: hold.id, isNew: false })
+  assert.deepEqual(await goOn(), { hold: hold.id, isNew: false })
   assert.equal((await db.query('select 1 from factory_holds where ended_at is null')).rowCount, 1)
-  assert.deepEqual(await s.builds.goOn(s.agent, 'hld_none', { requestId: 'none' }), { ok: false, status: 404, reason: 'not_found', text: 'Nothing is here.' })
+  await assert.rejects(s.builds.goOn(s.agent, 'hld_none', { requestId: 'none' }), { status: 404, code: 'not_found', message: 'Nothing is here.' })
 })
 
 test('one build is stopped and no other, also while a computer takes it and when the connection ends right after', async t => {
@@ -180,12 +173,12 @@ test('one build is stopped and no other, also while a computer takes it and when
   let looks = 0
   const by = { ...s.agent, still: async (tx: Tx) => (++looks > 1 ? s.disconnect().then(() => s.agent.still(tx)) : s.agent.still(tx)) }
   const [claimed, stopped] = await Promise.all([s.desk.claim(), s.builds.stop(by, `${one}:1`, { requestId: 'stop' })])
-  assert.deepEqual([stopped, looks], [{ ok: true, stopped: true, isNew: true }, 1])
+  assert.deepEqual([stopped, looks], [{ stopped: true, isNew: true }, 1])
   const taken = claimed.find(run => orderIn(run) === one)
   assert.equal((await s.runOf(one))?.state, taken ? 'stopping' : 'stopped')
   assert.equal((await s.runOf(other))?.stopRequested, false)
-  assert.deepEqual(await s.builds.stop(s.agent, `${one}:1`, { requestId: 'stop' }), { ok: true, stopped: true, isNew: false })
-  assert.deepEqual(await s.builds.stop(s.agent, `${one}:9`, { requestId: 'none' }), { ok: false, status: 404, reason: 'not_found', text: 'Nothing is here.' })
+  assert.deepEqual(await s.builds.stop(s.agent, `${one}:1`, { requestId: 'stop' }), { stopped: true, isNew: false })
+  await assert.rejects(s.builds.stop(s.agent, `${one}:9`, { requestId: 'none' }), { status: 404, code: 'not_found', message: 'Nothing is here.' })
 })
 
 test('a stop that breaks off in the middle stops nothing, and one that is answered has stopped the build', async t => {
@@ -195,7 +188,7 @@ test('a stop that breaks off in the middle stops nothing, and one that is answer
   const stop = () => s.builds.stop(s.agent, `${id}:1`, { requestId: 'stop' })
   await assert.rejects(s.crashAt('insert into factory_requests', stop), /crash/)
   assert.equal((await s.runOf(id))?.state, 'queued')
-  assert.equal((await stop()).ok, true)
+  await stop()
   assert.equal((await s.runOf(id))?.state, 'stopped')
 })
 
@@ -235,7 +228,7 @@ test('a review whose server stops right after the commit still stops the checks 
   await pageStart(s, id, 'build')
   const [build] = await s.desk.claim()
   await s.doneWith(build!, { checks: [{ name: 'Tests', command: 'npm test', status: 'not_run', exitCode: null, durationMs: null, log: null, online: true, waits: true }] })
-  const { attempt } = attemptIn(await s.builds.runChecks(s.agent, `${id}:1`, { requestId: 'checks' }))
+  const { attempt } = await s.builds.runChecks(s.agent, `${id}:1`, { requestId: 'checks' })
   const run = attempt.press!.run as RunId
   await s.platform.outbox.drain()
   await afterTheCommit(s, async () => assert.equal((await s.call(s.person, 'POST', `/factory/attempts/${id}:1/review`, { requestId: 'review', after: null, decision: 'changes_requested', changesShown: true, note: 'Send one only.' })).status, 500))
@@ -250,25 +243,25 @@ test('a chat lists the builds it asked for, counts those at work, and stops thos
   const [run, next, other] = [await s.chat('chat'), await s.chat('chat-next'), await s.chat('other')]
   const start = (id: string, askedBy?: RunId) => s.builds.start({ ...s.page, ...(askedBy && { askedBy }) }, id, { requestId: `go-${id}`, pick: s.pick })
   for (const [id, by] of [[mine, run], [theirs, other], [own, undefined], [more, run]] as const) {
-    assert.equal((await start(id, by)).ok, true)
+    await start(id, by)
     s.platform.clock.advance(1000)
   }
-  assert.equal((await s.builds.startMany({ ...s.page, askedBy: run }, { requestId: 'wait', project: 'portal', orders: [waits], pick: s.pick })).ok, true)
-  assert.deepEqual(await s.builds.start({ ...s.page, askedBy: other }, mine, { requestId: 'again', pick: s.pick }), { ok: false, status: 409, reason: 'work_order_building', text: `${(await s.orderOf(mine)).data.key} is already being built.` })
+  await s.builds.startMany({ ...s.page, askedBy: run }, { requestId: 'wait', project: 'portal', orders: [waits], pick: s.pick })
+  await assert.rejects(s.builds.start({ ...s.page, askedBy: other }, mine, { requestId: 'again', pick: s.pick }), { status: 409, code: 'work_order_building', message: `${(await s.orderOf(mine)).data.key} is already being built.` })
   const inChat = (chat: string) => s.inTx(tx => s.builds.ofChat(tx, s.page, chat))
   const { builds, atWork, waiting } = await inChat('chat')
   assert.deepEqual([builds.map(one => [one.attempt, one.askedBy, one.state]), atWork, waiting.map(one => [one.order, one.askedBy])], [[[`${mine}:1`, run, 'queued'], [`${more}:1`, run, 'queued']], 2, [[waits, run]]])
   assert.deepEqual([(await inChat('chat-next')).builds, next === run], [[], false])
   assert.doesNotMatch(JSON.stringify(await s.records.snapshot(s.accountId)), /askedBy|asked_run/)
   assert.ok(!('askedBy' in (await s.attempt(1))))
-  assert.deepEqual(await s.builds.stopChat(s.page, 'chat', { requestId: 'stop' }), { ok: true, stopped: [`${mine}:1`, `${more}:1`], removed: [waits], isNew: true })
+  assert.deepEqual(await s.builds.stopChat(s.page, 'chat', { requestId: 'stop' }), { stopped: [`${mine}:1`, `${more}:1`], removed: [waits], isNew: true })
   assert.deepEqual(await Promise.all([mine, more, theirs, own].map(async id => (await s.runOf(id))?.stopRequested)), [true, true, false, false])
   assert.deepEqual((await s.events()).toSorted((a, b) => String(a.attempt).localeCompare(String(b.attempt))), [
     ...[`${mine}:1`, `${more}:1`].toSorted().map(attempt => ({ workOrder: attempt.slice(0, -2), attempt, askedBy: run, state: 'stopped', reason: null })),
     { workOrder: waits, attempt: null, askedBy: run, state: 'stopped', reason: 'left_line' },
   ].toSorted((a, b) => String(a.attempt).localeCompare(String(b.attempt))))
   assert.deepEqual([(await inChat('chat')).atWork, (await inChat('chat')).waiting], [0, []])
-  assert.equal((await s.builds.stopAll(s.page, 'portal', { requestId: 'rest' })).ok, true)
+  await s.builds.stopAll(s.page, 'portal', { requestId: 'rest' })
   await s.see(await s.open(), 'merged')
   assert.equal(await s.stage(waits), 'ready')
 })
@@ -277,7 +270,7 @@ test('a run that is no chat of this person can’t ask for a build', async t => 
   const s = await setupConnection(t)
   const id = await s.add()
   const start = (askedBy: RunId) => s.builds.start({ ...s.page, askedBy }, id, { requestId: newId('req'), pick: s.pick })
-  assert.deepEqual(await start(newId('run')), { ok: false, status: 404, reason: 'not_found', text: 'Nothing is here.' })
+  await assert.rejects(start(newId('run')), { status: 404, code: 'not_found', message: 'Nothing is here.' })
   assert.equal((await s.orderOf(id)).data.attempts, 0)
 })
 
@@ -286,7 +279,7 @@ test('the end of a build a chat asked for is told once, with ids and no text', a
   const askedBy = await s.chat('chat')
   const begin = async (by = { ...s.page, askedBy }) => {
     const id = await s.add()
-    assert.equal((await s.builds.start(by, id, { requestId: `go-${id}`, pick: s.pick })).ok, true)
+    await s.builds.start(by, id, { requestId: `go-${id}`, pick: s.pick })
     const run = (await s.desk.claim()).find(one => orderIn(one) === id)
     assert.ok(run)
     return { id, run }
@@ -325,7 +318,7 @@ test('one read shows an attempt, its checks, files and open criteria, and the at
   const s = await setupConnection(t)
   const id = await s.add()
   for (const [n, path] of [[1, 'one.ts'], [2, 'two.ts']] as const) {
-    assert.equal((await s.builds.start(s.agent, id, { requestId: `go-${n}`, pick: s.pick })).ok, true)
+    await s.builds.start(s.agent, id, { requestId: `go-${n}`, pick: s.pick })
     const [run] = await s.desk.claim()
     await s.doneWith(run!, { files: [{ path, change: 'added', added: 1, removed: 0 }] })
     if (n === 1) assert.equal((await s.decide(id)).status, 200)
@@ -346,10 +339,10 @@ test('each build action takes the connection, then the Factory, then the workspa
   const s = await setupConnection(t)
   const built = async () => {
     const id = await s.add()
-    assert.equal((await s.builds.start(s.agent, id, { requestId: `go-${id}`, pick: s.pick })).ok, true)
+    await s.builds.start(s.agent, id, { requestId: `go-${id}`, pick: s.pick })
     return id
   }
-  const STEPS: Record<string, { make: () => Promise<string>; act: (id: string, requestId: string) => Promise<{ ok: boolean }> }> = {
+  const STEPS: Record<string, { make: () => Promise<string>; act: (id: string, requestId: string) => Promise<object> }> = {
     start: { make: s.add, act: (id, requestId) => s.builds.start(s.agent, id, { requestId, pick: s.pick }) },
     startMany: { make: s.add, act: async (id, requestId) => s.builds.startMany(s.agent, { requestId, project: 'portal', orders: [id, waits], pick: s.pick }) },
     stop: { make: built, act: (id, requestId) => s.builds.stop(s.agent, `${id}:1`, { requestId }) },
@@ -370,7 +363,6 @@ test('each build action takes the connection, then the Factory, then the workspa
     })
     for (const one of [...await Promise.allSettled([holding]), ...await Promise.allSettled([acting])]) {
       if (one.status === 'rejected') blocked.push(`${name}, ${first} first: ${String(one.reason)}`)
-      else if (one.value && !(one.value as { ok: boolean }).ok) blocked.push(`${name}, ${first} first: ${JSON.stringify(one.value)}`)
     }
   }
   assert.deepEqual(blocked, [])

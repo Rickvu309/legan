@@ -14,7 +14,6 @@ async function waiting(t: TestContext, { registered = true } = {}) {
   const askedBy = await s.chat('chat')
   const orders = [await s.add([s.id]), await s.add([s.id])] as const
   const press = await s.builds.startMany({ ...s.agent, askedBy }, { requestId: 'press', project: 'portal', orders: [...orders], pick: s.pick })
-  assert.ok(press.ok)
   assert.deepEqual(press.press.waiting, orders)
   const delivery = await s.open()
   const later = async (running: string[] = []) => {
@@ -39,7 +38,7 @@ test('a waiting order of a connection starts after the merge in the name of the 
 test('after a disconnect the builds on a computer go on, and the orders in line leave it for good with a reason', async t => {
   const s = await waiting(t)
   const working = await s.add()
-  assert.equal((await s.builds.start(s.agent, working, { requestId: 'go', pick: s.pick })).ok, true)
+  await s.builds.start(s.agent, working, { requestId: 'go', pick: s.pick })
   const [run] = await s.desk.claim()
   await s.disconnect()
   await s.later([run!.id])
@@ -53,7 +52,7 @@ test('after a disconnect the builds on a computer go on, and the orders in line 
   await s.merge()
   await s.later()
   for (const id of s.orders) assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', ENDED])
-  assert.deepEqual(await s.builds.stopAll(s.page, 'portal', { requestId: 'all' }), { ok: true, stopped: [], removed: [], isNew: true })
+  assert.deepEqual(await s.builds.stopAll(s.page, 'portal', { requestId: 'all' }), { stopped: [], removed: [], isNew: true })
   assert.deepEqual((await s.pressAll([s.orders[0]])).body.press.started, [s.orders[0]])
   assert.deepEqual([(await s.orderOf(s.orders[0])).data.line, await s.events()], [null, []])
 })
@@ -137,7 +136,7 @@ test('a no after everything was written takes the start back and takes the order
 test('an order that is refused for another reason stays in line, and its chat hears each reason once', async t => {
   const s = await waiting(t)
   const [slow] = s.orders
-  assert.equal((await s.builds.leaveLine(s.agent, s.orders[1], { requestId: 'leave' })).ok, true)
+  await s.builds.leaveLine(s.agent, s.orders[1], { requestId: 'leave' })
   assert.deepEqual(await s.events(), [{ workOrder: s.orders[1], attempt: null, askedBy: s.askedBy, state: 'stopped', reason: 'left_line' }])
   const { markdown } = s.documents
   s.documents.markdown = async () => {

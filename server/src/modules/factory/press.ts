@@ -5,7 +5,6 @@ import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { CheckPress, CheckedCommit, ShownChecks, WorkAttempt, WorkEvidence } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { forPage } from './attemptWords.ts'
-import { given } from './actions/refusal.ts'
 import { keyOf, type Builder } from './actor.ts'
 import { stepOf } from './agentSteps.ts'
 import { requestId } from './content.ts'
@@ -100,7 +99,7 @@ export function createPresses(factory: WithActions): Lane {
     },
     routes(app) {
       app.post('/factory/attempts/:id/checks', async c => {
-        const { attempt } = given(await builds.runChecks(await requireReader(c), idIn(c), await c.req.json()))
+        const { attempt } = await builds.runChecks(await requireReader(c), idIn(c), await c.req.json())
         return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },

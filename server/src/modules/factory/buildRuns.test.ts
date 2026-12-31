@@ -19,7 +19,7 @@ const claimOf = async (s: Bench, order: string): Promise<RunSpec> => {
 }
 const pageStart = async (s: Bench, id: string, more: Record<string, unknown>) => {
   const { status, body } = await s.post<{ attempt: { id: string }; error?: { code: string; message?: string } }>(`/factory/work-orders/${id}/attempts`, more)
-  return status === 200 ? { ok: true } : { ok: false, status, reason: body.error?.code, text: body.error?.message }
+  return status === 200 ? 'started' : [status, body.error?.code, body.error?.message]
 }
 
 test('code goes on from the unfinished code of a stopped build like the page, and gets the same refusal when it is gone', async t => {
@@ -31,10 +31,10 @@ test('code goes on from the unfinished code of a stopped build like the page, an
     const id = await s.add()
     const start = (requestId: string, from?: 'unfinished' | 'default_branch') => who === 'page' && from
       ? pageStart(s, id, { requestId, pick: s.pick, from })
-      : s.builds.start(by[who], id, { requestId, pick: s.pick, from })
-    assert.equal((await start(`${who}-1`)).ok, true)
+      : s.builds.start(by[who], id, { requestId, pick: s.pick, from }).then(() => 'started', (error: { status: number; code: string; message: string }) => [error.status, error.code, error.message])
+    assert.equal(await start(`${who}-1`), 'started')
     const spec = await claimOf(s, id)
-    assert.equal((await s.builds.stop(by[who], `${id}:1`, { requestId: `${who}-stop` })).ok, true)
+    await s.builds.stop(by[who], `${id}:1`, { requestId: `${who}-stop` })
     await s.desk.report(spec, [{ seq: 1, type: 'stopped' }])
     assert.deepEqual((await s.events()).map(one => [one.attempt, one.state]), [[`${id}:1`, 'stopped']])
     const { key } = (await s.orderOf(id)).data
@@ -44,7 +44,7 @@ test('code goes on from the unfinished code of a stopped build like the page, an
     assert.deepEqual(await s.events(), [])
     const { unfinished } = await s.inTx(tx => s.builds.read(tx, s.agent, `${id}:1`))
     assert.ok(unfinished && 'commit' in unfinished)
-    assert.equal((await start(`${who}-2`, 'unfinished')).ok, true)
+    assert.equal(await start(`${who}-2`, 'unfinished'), 'started')
     const next = await claimOf(s, id)
     assert.ok(next.work?.action === 'build')
     seen.push([early, (await s.attemptOf(id, 2))?.builtOn, next.work.code?.commit, unfinished.commit, unfinished.files].map(one => JSON.stringify(one)?.replaceAll(key, 'WO')))
@@ -63,11 +63,10 @@ test('a build started by code goes to the next account in the order of the perso
   const [answer] = await s.records.mutate(s.accountId, 'server:runs', [{ mutationId: 'runs:order', op: 'put', collection: 'settings', id: 'computer', data: { agent: 'claude', models: {}, order: { claude: [entry('9'), entry('a')] } } }])
   assert.equal(answer?.status, 'applied')
   const [page, code, pressed] = [await s.add(), await s.add(), await s.add()]
-  assert.deepEqual(await pageStart(s, page, {}), { ok: true })
-  const started = await s.builds.start(s.agent, code, { requestId: 'code' })
-  assert.ok(started.ok, JSON.stringify(started))
+  assert.equal(await pageStart(s, page, {}), 'started')
+  await s.builds.start(s.agent, code, { requestId: 'code' })
   const many = await s.builds.startMany(s.agent, { requestId: 'many', project: 'portal', orders: [pressed] })
-  assert.deepEqual(many.ok && many.press.started, [pressed], JSON.stringify(many))
+  assert.deepEqual([many.press.started, many.press.refused], [[pressed], []])
   const targets = await Promise.all([page, code, pressed].map(async id => (await s.attemptOf(id))?.target))
   assert.deepEqual([targets[0]?.accountLabel, targets[1], targets[2]], [signIn('a').label, targets[0], targets[0]])
 })
@@ -76,7 +75,7 @@ test('a build that was answered has a new run, and the read, the stop and the ev
   const s = await setupConnection(t)
   const askedBy = await s.chat('chat')
   const id = await s.add()
-  assert.equal((await s.builds.start({ ...s.page, askedBy }, id, { requestId: 'go', pick: s.pick })).ok, true)
+  await s.builds.start({ ...s.page, askedBy }, id, { requestId: 'go', pick: s.pick })
   const spec = await claimOf(s, id)
   await s.desk.report(spec, [{ seq: 1, type: 'question', text: 'Which one?' }])
   const read = () => s.inTx(async tx => [(await s.builds.read(tx, s.page, `${id}:1`)).state, (await s.builds.ofChat(tx, s.page, 'chat')).atWork])
@@ -86,7 +85,7 @@ test('a build that was answered has a new run, and the read, the stop and the ev
   assert.notEqual(next.id, spec.id)
   await s.desk.report(next, [{ seq: 1, type: 'started' }])
   assert.deepEqual([await read(), await s.events(), (await s.attemptOf(id))?.run], [['running', 1], [], next.id])
-  assert.deepEqual(await s.builds.stop({ ...s.page, askedBy }, `${id}:1`, { requestId: 'stop' }), { ok: true, stopped: true, isNew: true })
+  assert.deepEqual(await s.builds.stop({ ...s.page, askedBy }, `${id}:1`, { requestId: 'stop' }), { stopped: true, isNew: true })
   assert.equal((await s.runs.get(s.accountId, next.id))?.state, 'stopping')
   await s.desk.report(next, [{ seq: 2, type: 'stopped' }])
   assert.deepEqual([await read(), await s.events()], [['stopped', 0], [{ workOrder: id, attempt: `${id}:1`, askedBy, state: 'stopped', reason: null }]])
@@ -94,18 +93,17 @@ test('a build that was answered has a new run, and the read, the stop and the ev
 
 test('a chat that moved to another computer keeps the builds it asked for before and after the move', async t => {
   const s = await setupConnection(t)
-  const laptop = await s.computer(s.person, 'Laptop')
   const { body: { run: asks } } = await s.call<{ run: { id: RunId } }>(s.person, 'POST', '/runs', { requestId: 'asks', sessionId: 'chat', message: 'Build it', agent: 'claude', model: 'haiku', machineId: s.desk.machineId, projectId: 'portal' })
   const [spec] = await s.desk.claim()
   assert.equal(spec?.id, asks.id, (await s.runs.get(s.accountId, asks.id))?.queuedReason ?? 'not queued')
   await s.desk.report(spec!, [{ seq: 1, type: 'started' }])
   const start = async (askedBy: RunId) => {
     const id = await s.add()
-    const answer = await s.builds.start({ ...s.page, askedBy }, id, { requestId: `go-${id}`, pick: s.pick })
-    assert.ok(answer.ok, JSON.stringify(answer))
+    await s.builds.start({ ...s.page, askedBy }, id, { requestId: `go-${id}`, pick: s.pick })
     return id
   }
   const before = await start(asks.id)
+  const laptop = await s.computer(s.person, 'Laptop')
   const pick: SourcePick = { agent: 'claude', machine: laptop.machineId }
   const moved = await s.settle(s.call(s.person, 'POST', `/runs/${asks.id}/move`, { pick }))
   assert.equal(moved.status, 200, JSON.stringify(moved.body))
@@ -116,14 +114,14 @@ test('a chat that moved to another computer keeps the builds it asked for before
   const { builds, atWork } = await s.inTx(tx => s.builds.ofChat(tx, s.page, 'chat'))
   assert.deepEqual([new Map(builds.map(one => [one.order, one.askedBy])), atWork], [new Map([[before, asks.id], [after, next]]), 2])
   const stopped = await s.builds.stopChat({ ...s.page, askedBy: next }, 'chat', { requestId: 'stop' })
-  assert.deepEqual(stopped.ok && stopped.stopped.toSorted(), [`${before}:1`, `${after}:1`].toSorted())
+  assert.deepEqual(stopped.stopped.toSorted(), [`${before}:1`, `${after}:1`].toSorted())
 })
 
 test('a build stays on its computer, so code never has to look for it elsewhere', async t => {
   const s = await setupConnection(t)
   const laptop = await s.computer(s.person, 'Laptop')
   const id = await s.add()
-  assert.equal((await s.builds.start(s.agent, id, { requestId: 'go', pick: s.pick })).ok, true)
+  await s.builds.start(s.agent, id, { requestId: 'go', pick: s.pick })
   const spec = await claimOf(s, id)
   await s.desk.report(spec, [{ seq: 1, type: 'started' }])
   assert.equal((await s.call(s.person, 'POST', `/runs/${spec.id}/move`, { pick: { agent: 'claude', machine: laptop.machineId } })).status, 404)

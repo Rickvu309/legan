@@ -16,13 +16,12 @@ import { idFrom, notFound } from '../store.ts'
 import { tryChecksIn, tryInput } from '../tries.ts'
 import { stopBuilds } from '../unwanted.ts'
 import { guarded } from './guarded.ts'
-import { answering, type Answer } from './refusal.ts'
 
 const actionInput = z.object({ requestId })
 const goOnInput = actionInput.partial()
 
 type Action = z.input<typeof actionInput>
-type Said<T extends object> = Promise<Answer<T & { isNew: boolean }>>
+type Said<T extends object> = Promise<T & { isNew: boolean }>
 
 export type BuildActions = {
   start(by: Builder, order: string, input: z.input<typeof startInput>): Said<{ attempt: WorkAttempt }>
@@ -61,7 +60,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
   }
 
   return {
-    start: (asker, given, input) => answering(asker, async by => {
+    start: async (by, given, input) => {
       const id = idFrom(given)
       const asked = startInput.parse(input)
       const key = `attempt:${id}:${records.replayKey(by, asked.requestId)}`
@@ -74,8 +73,8 @@ export function createBuildActions(factory: Factory, connections: Connections): 
         throw error
       }))
       return { attempt, isNew }
-    }),
-    startMany: (asker, input) => answering(asker, async by => {
+    },
+    startMany: async (by, input) => {
       const asked = pressInput.parse(input)
       const pick = runs.readPick(asked.pick)
       const key = `order-press:${records.replayKey(by, asked.requestId)}`
@@ -84,21 +83,21 @@ export function createBuildActions(factory: Factory, connections: Connections): 
         return store.onceAsked(by, key, tx => press(tx, by.workspace, by.person, asked, pick, prepared, by))
       })
       return { press: answer, isNew }
-    }),
-    runChecks: (asker, given, input) => answering(asker, async by => {
+    },
+    runChecks: async (by, given, input) => {
       const id = idFrom(given)
       const asked = checksInput.parse(input)
       const request = records.replayKey(by, asked.requestId)
       const { answer: attempt, isNew } = await store.onceAsked(by, `press:${id}:${request}`, tx => runChecksIn(factory, tx, by, id, { ...asked, requestId: request }))
       return { attempt, isNew }
-    }),
-    tryChecks: (asker, input) => answering(asker, async by => {
+    },
+    tryChecks: async (by, input) => {
       const asked = tryInput.parse(input)
       const request = records.replayKey(by, asked.requestId)
       const { answer: tried, isNew } = await store.onceAsked(by, `try:${request}`, tx => tryChecksIn(factory, tx, by, { ...asked, requestId: request }))
       return { tried, isNew }
-    }),
-    stop: (asker, given, input) => answering(asker, async by => {
+    },
+    stop: async (by, given, input) => {
       const { answer, isNew } = await act(by, 'stop', given, input, async (tx, id) => {
         const attempt = await factIn(records, tx, by.workspace, 'workAttempts', id)
         const starter = attempt && (await runs.buildStarters(tx, by.workspace, [id])).get(id)
@@ -106,27 +105,27 @@ export function createBuildActions(factory: Factory, connections: Connections): 
         return { stopped: (await stopBuilds(factory, tx, by.workspace, [attempt])).length > 0 }
       })
       return { ...answer, isNew }
-    }),
-    stopAll: (asker, project, input) => answering(asker, async by => {
+    },
+    stopAll: async (by, project, input) => {
       const { answer, isNew } = await act(by, 'stop-all', project, input, (tx, id) => stopAll(tx, by.workspace, id))
       return { ...answer, isNew }
-    }),
-    stopChat: (asker, chat, input) => answering(asker, async by => {
+    },
+    stopChat: async (by, chat, input) => {
       const { answer, isNew } = await act(by, 'stop-chat', chat, input, (tx, id) => stopChatBuilds(factory, tx, by.workspace, id))
       return { ...answer, isNew }
-    }),
-    leaveLine: (asker, order, input) => answering(asker, async by => {
+    },
+    leaveLine: async (by, order, input) => {
       const { answer: workOrder, isNew } = await act(by, 'leave-line', order, input, (tx, id) => orders.line(tx, by.workspace, id, null))
       return { workOrder, isNew }
-    }),
-    goOn: (asker, given, input) => answering(asker, async by => {
+    },
+    goOn: async (by, given, input) => {
       const { requestId: request = newId('req') } = goOnInput.parse(input)
       const { answer, isNew } = await act(by, 'go-on', given, { requestId: request }, async (tx, id) => {
         await holds.goOn(tx, by.workspace, id)
         return { hold: id }
       }, { whileOff: false })
       return { ...answer, isNew }
-    }),
+    },
     ...guarded(store, {
       read: (tx: Tx, reader: Reader, id: string) => readBuild(factory, tx, reader.workspace, idFrom(id)),
       ofChat: (tx: Tx, reader: Reader, chat: string) => buildsOfChat(factory, tx, reader.workspace, idFrom(chat)),
