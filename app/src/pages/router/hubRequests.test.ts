@@ -74,6 +74,11 @@ test('a hub that was turned off on the computer in the meantime is offered as of
   assert.deepEqual([problem, failed, offers], ['The hub was turned off on Desktop in the meantime, so it stays off.', null, ['hub_on']])
 })
 
+test('a hub that somebody turned on again says why it stays on, and offers no “Try again”', () => {
+  const { problem, failed, offers } = power([request('hub_off', 'failed', 'turned_on_since')], true)
+  assert.deepEqual([problem, failed, offers], [REASON_TEXT.turned_on_since('Desktop', 'hub_off'), null, ['hub_restart', 'hub_off']])
+})
+
 test('a reason of a later version still gets a sentence', () => {
   assert.equal(power([request('hub_on', 'failed', 'a_later_word' as HubReason)], false).problem, REASON_TEXT.failed('Desktop', 'hub_on'))
 })

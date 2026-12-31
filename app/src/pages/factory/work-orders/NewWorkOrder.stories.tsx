@@ -138,7 +138,7 @@ export const OneComputer: Story = {
     addRepositories()
     update(s => ({
       computers: (s.computers ?? []).map(one => ({ ...one, repos: one.repos?.slice(0, 1) ?? null })),
-      agentAccounts: [{ id: 'claude', machine: 'studio', agent: 'claude', method: 'subscription', plan: 'Max', label: 'm…v@kestrel.example', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }],
+      agentAccounts: [{ id: 'claude', machine: 'studio', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'm…v@kestrel.example', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }],
     }))
   } }),
   name: 'The only computer can be picked, and is saved only when it is',

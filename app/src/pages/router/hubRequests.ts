@@ -37,6 +37,7 @@ export const REASON_TEXT: Record<HubReason, (name: string, action: HubAction) =>
   codes_kept: name => `The hub is off, but Legan couldn’t cancel the codes that nobody has used yet. They may work again when you turn it on. To cancel them, ${inTerminal('off', name)}.`,
   is_off: () => 'The hub was off, so it didn’t restart. Turn it on instead.',
   turned_off: name => `The hub was turned off on ${name} in the meantime, so it stays off.`,
+  turned_on_since: name => `Somebody turned the hub on again on ${name}, or let in a teammate or a device there. So it stays on.`,
   busy: name => `${name} was still busy with an earlier press. Try again.`,
   needs_password: name => `${name} asks for its password for this, so Legan changed nothing. Run the command below there.`,
   not_changed: name => `The setting on ${name} didn’t change. Run the command below there.`,
@@ -46,7 +47,7 @@ export const REASON_TEXT: Record<HubReason, (name: string, action: HubAction) =>
 }
 
 const OFF_ONLY: ReadonlySet<HubReason> = new Set(['waits_for_tailscale', 'tailscale_off', 'port_taken', 'service_refused', 'stuck', 'earlier_ending', 'not_listening', 'not_running', 'is_off', 'turned_off'])
-const NOT_AGAIN: ReadonlySet<HubReason> = new Set(['is_off', 'turned_off'])
+const NOT_AGAIN: ReadonlySet<HubReason> = new Set(['is_off', 'turned_off', 'turned_on_since'])
 
 export type Power = { going: HubPowerAction | null; failed: HubPowerAction | null; problem: string | null; offers: HubPowerAction[] }
 

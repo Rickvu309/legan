@@ -361,6 +361,8 @@ export async function hubCommand(home, argv, print, options = {}) {
 
   const costs = name => `You can read every prompt they send through it, and you pay for what they use. Tell ${name} so.`
 
+  const saveWanted = () => store.saveSettings({ ...store.settings(), turn: store.settings().turn + 1 })
+
   async function invite(text) {
     const name = readPerson(text, takenNames())
     const live = await reachable()
@@ -377,6 +379,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     }
     const { code, invitation } = newInvitation({ name, address: live.address })
     readPerson(name, takenNames())
+    saveWanted()
     store.addInvitation(invitation)
     print(`Whoever has this code can use every key and local model of this hub that is on, until you remove them. ${costs(name)} Give the code only to ${name}.`)
     print('The code works once, for 24 hours, and is shown only once:')
@@ -462,6 +465,7 @@ export async function hubCommand(home, argv, print, options = {}) {
       check()
       return [...list, one]
     }
+    saveWanted()
     if (person) store.changeGuests(add({ ...caller, computer: device.name, by: 'command' }))
     else store.changeCallers(add(caller))
     if (person) print(`Whoever uses ${device.name} can use every key and local model of this hub that is on, until you remove them. ${costs(person)}`)

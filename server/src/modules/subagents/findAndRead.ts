@@ -75,7 +75,9 @@ export function findAndRead({ platform, records, work, store, subagents, questio
     const place = { runId: run.runId, workspace: run.accountId, person: run.startedBy, session: run.sessionId }
     const holder = { outside: run.mode === 'outside', web: run.web }
     const names = namesIn(run.message).length ? (await work.chats.ownWords(tx, run.accountId, run.startedBy, { run: run.runId })).flatMap(namesIn) : []
-    const [shut, mayBegin] = [isShut(holder), hasTools && await mayStart(tx, place, run.agent)]
+    const [shut, isExpected] = [isShut(holder), await mayStart(tx, place, run.agent)]
+    if (isExpected) run.expects('subagents', shut)
+    const mayBegin = hasTools && isExpected
     const isOpenFor = hasTools && !shut
     const canRead = isOpenFor && can(run.agent, 'readsChats')
     if (names.length) run.tell(await chatsNamedIn(tx, work.search, place, holder, names, canRead))

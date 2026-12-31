@@ -59,7 +59,7 @@ test('an account picked for work that was refused is sent as chosen, also when i
   const input = { requestId: 'first', agent: GROK, model: null, machineId: 'desk', pick: { source: 'acct_grok' } }
   const to = { agent: GROK, computer: null, ownModel: false }
   const again = sentTo(input, 'acct_grok', to, { usual: {}, before: [] }, 'second')
-  assert.deepEqual([again.requestId, again.pick], ['second', { source: 'acct_grok', chosen: true }])
+  assert.deepEqual([again.requestId, again.pick], ['second', { source: 'acct_grok', pickedAccount: true, chosen: true }])
   assert.equal(sentTo(again, 'acct_grok', to, { usual: {}, before: [] }, 'third'), again)
 })
 

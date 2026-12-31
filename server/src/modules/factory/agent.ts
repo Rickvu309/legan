@@ -6,6 +6,7 @@ import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, Fa
 import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
 import { casesKnownTo, copiedFrom, keepRead, shownCases, wordsOf } from './caseWords.ts'
+import type { RunsHandle } from '../runs/index.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { contentMark } from './mark.ts'
@@ -17,6 +18,8 @@ import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place }
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
 import { toolNames, toolsFor, type ToolDesk } from './agentTools.ts'
+
+type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
 
 const TOOLS_PATH = '/api/factory/tools'
 const MAX_REQUEST_BYTES = 1_000_000
@@ -215,18 +218,25 @@ export function createAgentLane(factory: Factory): Lane {
     return { instructions: rules(), ...await contextOf(place, ids) }
   })
 
-  runs.tools(async (tx, run) => {
+  async function begin(tx: Tx, run: ToolsRun): Promise<string | null> {
     if (!run.factory || !run.projectId || (await off(tx, run.accountId))) return null
     const oldest = listedAgent(run.agent)?.oldest
     if (!can(run.agent, 'factoryChat') || !oldest || !atLeast(run.agentVersion, oldest.split('.').map(Number))) return null
+    run.expects('factory')
+    return run.projectId
+  }
+
+  runs.tools(async (tx, run) => {
+    const project = await begin(tx, run)
+    if (!project) return null
     const token = `fact_${randomBytes(32).toString('base64url')}`
     await tx.query(
       `insert into factory_agent_runs (run_id, account_id, session_id, project, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)
        on conflict (run_id) do update set token_hash = excluded.token_hash`,
-      [run.runId, run.accountId, run.sessionId, run.projectId, sha256(token), clock.now()],
+      [run.runId, run.accountId, run.sessionId, project, sha256(token), clock.now()],
     )
     return { path: TOOLS_PATH, token, allow: toolNames }
-  }, { path: TOOLS_PATH, tools: toolsFor(() => { throw closed() }).map(({ listed }) => listed) })
+  }, { path: TOOLS_PATH, tools: toolsFor(() => { throw closed() }).map(({ listed }) => listed) }, async (tx, run) => void await begin(tx, run))
 
   runs.namedFiles({
     ask: (accountId, run) => db.tx(tx => suggestions.namedBy(tx, accountId, run)),

@@ -19,6 +19,7 @@ const NOTICE = 'hub:'
 const USED_STEP_MS = 15 * 60_000
 const MAX_ACCOUNTS = 50
 const MAX_CALLERS = 200
+const MAX_ALLOWED = 200
 export const MAX_GUESTS = 200
 const MAX_SEEN_LIMITS = 20
 const MAX_ENDED = 100
@@ -46,6 +47,8 @@ const callerSchema = z.object({
   lastUsedAt: usedAt,
   refused: refusalReason.nullable().catch(null),
 })
+
+const allowedSchema = z.object({ id: z.string().regex(/^[\w-]{1,64}$/), name: cleanName(80).transform(name => name ?? 'A device without a name') })
 
 const atMost = z.int().min(1).max(1e15)
 const limitSchema: z.ZodType<HubLimit | null> = z
@@ -81,13 +84,14 @@ const reportSchema = (loopback: boolean): z.ZodType<HubReport | null> =>
       version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).nullable().catch(null),
       accounts: z.unknown().transform(value => readableList(accountSchema, value, MAX_ACCOUNTS)),
       callers: z.unknown().transform(value => readableList(callerSchema, value, MAX_CALLERS)),
+      allowed: z.unknown().optional().transform(value => (Array.isArray(value) ? readableList(allowedSchema, value, MAX_ALLOWED) : undefined)),
       guests: z.unknown().optional().transform(value => (Array.isArray(value) ? readableList(guestSchema, value, MAX_GUESTS) : undefined)),
     })
-    .transform(({ guests, ...report }) => ({ ...report, ...(guests && { guests }) }))
+    .transform(({ allowed, guests, ...report }) => ({ ...report, ...(allowed && { allowed }), ...(guests && { guests }) }))
     .nullable()
     .catch(null)
 
-const fieldSchema = z.looseObject({ rev: z.string().max(64).nullable().catch(null), on: z.boolean().nullable().catch(null) })
+const fieldSchema = z.looseObject({ rev: z.string().max(64).nullable().catch(null), on: z.boolean().nullable().catch(null), turn: z.int().min(0).nullable().catch(null) })
 
 export const hubIsSetOn = (hub: unknown): boolean | null => fieldSchema.safeParse(hub).data?.on ?? null
 
@@ -279,6 +283,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
         const refusal: HubRefusal | null = join.refused_by && join.refusal ? { by: join.refused_by, reason: join.refusal } : heard?.refused ? { by: 'hub', reason: heard.refused } : null
         return { join: join.id, machine: join.caller_id, name: join.name, state: join.state, refusal, lastUsedAt: heard?.lastUsedAt ?? null }
       }),
+      ...(report.allowed && { allowed: report.allowed }),
       ...(out.length > 0 && { leftOut: out.map(({ id }) => id) }),
       ...(report.guests && { guests: report.guests.map(one => {
         const { change: _, before: _before, ...guest } = one

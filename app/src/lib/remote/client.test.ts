@@ -570,6 +570,30 @@ test('the queue sends store changes in order and resends a failed batch with the
   assert.equal(client.pendingCount(), 0)
 })
 
+test('who follows one record hears a save from another tab, and nothing about other records or after it stops', async () => {
+  const server = fakeServer()
+  const one = open(server)
+  const two = open(server)
+  await one.client.start()
+  await two.client.start()
+  one.store.update(s => ({ issues: [...s.issues, { id: 'i-1', title: 'Mine' }, { id: 'i-2', title: 'Other' }] }))
+  await settled(one.client)
+  await waitFor(() => two.store.getState().issues.length === 2)
+  const heard: unknown[] = []
+  const stop = two.client.onRecord('issues', 'i-1', () => heard.push(two.client.copy('issues', 'i-1')?.data?.['title']))
+  const renamed = async (id: string, title: string) => {
+    one.store.update(s => ({ issues: s.issues.map(i => i.id === id ? { ...i, title } : i) }))
+    await waitFor(() => two.store.getState().issues.some(i => i.title === title))
+  }
+  await renamed('i-2', 'Other again')
+  assert.deepEqual(heard, [])
+  await renamed('i-1', 'Mine again')
+  assert.deepEqual(heard, ['Mine again'])
+  stop()
+  await renamed('i-1', 'Mine at last')
+  assert.deepEqual(heard, ['Mine again'])
+})
+
 test('the echo of its own mutation does not touch the store, and a change from another tab does', async () => {
   const server = fakeServer()
   const one = open(server)

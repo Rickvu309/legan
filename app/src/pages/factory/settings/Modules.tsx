@@ -9,7 +9,8 @@ import { needsYou, waitingIn } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
 import { moved } from './phases.ts'
 import { SettingsFrame } from './SettingsFrame.tsx'
-import { Grip, useReorder } from './useReorder.tsx'
+import { useReorder } from '../../../lib/reorder/useReorder.ts'
+import { Grip } from './Grip.tsx'
 
 export function Modules({ project }: { project: Project }) {
   const { movable, off } = moduleOrder(useOffered(MODULES), project.factoryModules)

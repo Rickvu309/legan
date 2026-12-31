@@ -733,6 +733,21 @@ test('the hub’s record says that a teammate’s access ends without Legan only
   assert.equal(await says({ guests, version: null }), undefined)
 })
 
+test('the hub’s owner sees the names of the devices that a command let in; an older runner sends none', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  assert.equal('allowed' in (await ctx.only()), false)
+  const shows = async (allowed: unknown) => {
+    await ctx.settled(ctx.desktop, report({ allowed } as Partial<HubReport>))
+    return (await ctx.only()).allowed
+  }
+  assert.deepEqual(await shows([]), [])
+  const wide = { id: 'c1', name: '  studio\u0000 ', key: 'secret', hash: 'a'.repeat(64), device: { id: 'n1', user: '7' }, address: '100.64.0.8' }
+  assert.deepEqual(await shows([wide, { id: 'not an id', name: 'x' }, { name: 'mini' }, 7, { id: 'c2', name: `lgh_${'a'.repeat(30)}` }]), [{ id: 'c1', name: 'studio' }, { id: 'c2', name: 'A device without a name' }])
+  assert.equal((await shows(Array.from({ length: 250 }, (_, i) => ({ id: `c${i}`, name: 'mini' }))))?.length, 200)
+  assert.equal(await shows('no list'), undefined)
+})
+
 test('a removal in the app waits for the hub until the hub no longer lists the teammate', async t => {
   const ctx = await setup(t)
   const { desktop, owner } = ctx
