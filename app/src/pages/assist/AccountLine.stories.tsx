@@ -76,7 +76,7 @@ export const AccountOnlyInTheMenu: Story = {
 const HUB: Hub = { id: 'mach_desk', machine: 'mach_desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [], callers: [{ join: 'join-studio', machine: STUDIO.id, name: STUDIO.name, state: 'joined', refusal: null, lastUsedAt: null }] }
 
 export const AccountOnAHub: Story = {
-  ...page('/work', { setup: () => setup([OWN], { hubs: [HUB] }) }),
+  ...page('/work', { setup: () => setup([OWN], { hubs: [{ ...HUB, accounts: [{ id: 'local', label: 'Qwen 3', kind: 'local', form: 'anthropic', on: true }] }] }) }),
   decorators: ruled(async () => ({ chosen: { ...goesTo(OWN).chosen!, source: 'claude/hub/mach_desk', label: 'the hub on Desktop', account: null }, waiting: null, refused: null })),
   name: 'Account before sending, with one account and one hub it stands under the box',
   play: async ({ canvasElement }) => {
