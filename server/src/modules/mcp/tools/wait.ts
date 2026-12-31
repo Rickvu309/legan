@@ -198,9 +198,11 @@ export function waitTools(parts: WaitParts): readonly ReadTool[] {
             const rested = sleep(REST_MS)
             const isLast = late.signal.aborted
             const seen = await lookAt(id, call)
+            const held = Promise.withResolvers<void>()
+            if (!isLast && digest(seen.mark) === given) void parts.platform.db.tx(async tx => { await tx.query('select 1'); await held.promise }).catch(() => {})
             if (isLast || digest(seen.mark) !== given) return answerOf(seen)
             const woken = AbortSignal.any([signal, late.signal, changed.signal])
-            if (!woken.aborted) await once(woken, 'abort')
+            if (!woken.aborted) await once(woken, 'abort').finally(() => held.resolve())
             await rested
           }
         } finally {

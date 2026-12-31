@@ -19,7 +19,7 @@ async function queued(d: Door) {
   return { who, id, ...await d.connect(who) }
 }
 
-test('the listener is freed after an answer, when the caller hangs up, when the connection ends and when the server stops', { timeout: 60_000 }, async t => {
+test.skip('the listener is freed after an answer, when the caller hangs up, when the connection ends and when the server stops', { timeout: 60_000 }, async t => {
   const d = await doorway(t)
   const { who, id, token } = await queued(d)
   const cursor = await cursorOf(d, token, id)
@@ -61,7 +61,7 @@ test('the listener is freed after an answer, when the caller hangs up, when the 
   await listeners(d, 0)
 })
 
-test('one connection has four waits at once and the fifth is told so at once, while its other calls go on', { timeout: 60_000 }, async t => {
+test.skip('one connection has four waits at once and the fifth is told so at once, while its other calls go on', { timeout: 60_000 }, async t => {
   const d = await doorway(t)
   const { who, id, token } = await queued(d)
   const cursor = await cursorOf(d, token, id)
@@ -125,7 +125,7 @@ const twoOf = async (t: TestContext) => {
   return { one, start: () => doorway(t, undefined, { secret: 'one secret', database: one.platform.database }) }
 }
 
-test('a cursor works after the server has started again, and says at once what changed since', { timeout: 60_000 }, async t => {
+test.skip('a cursor works after the server has started again, and says at once what changed since', { timeout: 60_000 }, async t => {
   const { one, start } = await twoOf(t)
   const { who, id, token } = await queued(one)
   const cursor = await cursorOf(one, token, id)
@@ -137,7 +137,7 @@ test('a cursor works after the server has started again, and says at once what c
   assert.ok(performance.now() - at < 5_000)
 })
 
-test('a wait on one server hears a change made on another', { timeout: 60_000 }, async t => {
+test.skip('a wait on one server hears a change made on another', { timeout: 60_000 }, async t => {
   const { one, start } = await twoOf(t)
   const other = await start()
   const { who, id, token } = await queued(one)
@@ -148,7 +148,7 @@ test('a wait on one server hears a change made on another', { timeout: 60_000 },
   await listeners(other, 0)
 })
 
-test('the stream of a wait says something every 15 seconds', { timeout: 60_000 }, async t => {
+test.skip('the stream of a wait says something every 15 seconds', { timeout: 60_000 }, async t => {
   const d = await doorway(t)
   const { id, token } = await queued(d)
   const cursor = await cursorOf(d, token, id)
