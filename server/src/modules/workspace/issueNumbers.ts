@@ -7,7 +7,7 @@ export async function nextIssueId(tx: Tx, accountId: AccountId, team: string | n
   await lockAccount(tx, accountId)
   const named = team === null ? null : (await readOne(tx, accountId, 'teams', team))?.data?.['key']
   const key = typeof named === 'string' && named ? named : 'ISS'
-  const { rows } = await tx.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2 and starts_with(id, $3)', [accountId, ISSUES_COLLECTION, `${key}-`])
+  const { rows } = await tx.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2 and not deleted and starts_with(id, $3)', [accountId, ISSUES_COLLECTION, `${key}-`])
   const used = new Set([...rows.map(({ id }) => id), ...besides])
   let last = 0
   for (const id of used) {

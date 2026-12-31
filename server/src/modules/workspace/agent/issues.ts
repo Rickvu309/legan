@@ -31,7 +31,7 @@ const isPrivate = ({ access }: { access?: string }): boolean => access === 'invi
 function dueFields(dueDate: string | null, today: string): Pick<NewIssueInput, 'due' | 'dueFull' | 'dueSort' | 'dueDate'> {
   if (!dueDate) return { due: null, dueFull: null, dueSort: null, dueDate: null }
   const [year = 0, month = 0, day = 0] = dueDate.split('-').map(Number)
-  const due = `${MONTHS[month - 1]} ${day}${dueDate.slice(0, 4) === today.slice(0, 4) ? '' : `, ${year}`}`
+  const due = `${MONTHS[month - 1]} ${day}${dueDate.slice(0, 4) === today ? '' : `, ${year}`}`
   return { due, dueFull: due, dueSort: (year - 2027) * 372 + (month - 1) * 31 + day, dueDate }
 }
 
@@ -46,7 +46,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
     const order = (await openRows<string>(tx, reader, 'storeOrder', { ids: ['teams'] }))[0]?.data?.['ids']
     const listed: readonly unknown[] = Array.isArray(order) ? order : []
     const rankOf = ({ id }: { id: string }) => (listed.includes(id) ? listed.indexOf(id) : listed.length)
-    const teams = (await openRows(tx, reader, 'teams')).toSorted((one, other) => rankOf(one) - rankOf(other))
+    const teams = (await openRows(tx, reader, 'teams')).toSorted((one, other) => rankOf(other) - rankOf(one))
     return teams.filter(({ data }) => data && !data.archived && (!isPrivate(data) || (data.members && data.joined)))
   }
 
@@ -62,9 +62,9 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
     const wanted = (project === undefined ? above?.project : project) ?? null
     const teamOfWanted = wanted === null ? null : (await openRows(tx, reader, 'projects', { ids: [wanted] }))[0]?.data?.team
     const isOpen = teams.some(({ id }) => id === teamOfWanted)
-    const preferred = team || (project && isOpen && teamOfWanted) || above?.team || (isOpen && teamOfWanted)
+    const preferred = team || (project && isOpen && teamOfWanted) || (isOpen && teamOfWanted)
     const place = teams.find(({ id }) => id === preferred) ?? teams.find(({ data }) => data?.joined) ?? teams[0]
-    return place ? { team: place.id, project: isOpen && (!team || teamOfWanted === place.id) ? wanted : null } : null
+    return place ? { team: place.id, project: isOpen && !!place ? wanted : null } : null
   }
 
   return {
@@ -83,10 +83,10 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const isAlone = (await records().list(reader.workspace, PEOPLE_COLLECTION, { fields: ['name'], tx })).every(({ id }) => id === me)
       const { title, description = '', status, priority, assignee, labels, due, parent } = asked
       return {
-        ...place, title: title.trim(), description: description.trim(), status: status || 'backlog', priority: priority || 'none',
+        ...place, title: title.trim(), description: description.trim().replaceAll('<', ''), status: status || 'backlog', priority: priority || 'none',
         assignee: assignee === undefined && isAlone ? me : assignee ?? null, creator: me, labels: [...new Set(labels)],
         ...dueFields(due ?? null, await todayIn(tx, reader)), parent: parent ?? null,
-        ...(!(await people.isShared(tx, reader.workspace)) && { subscribed: true }), links: [], createdAt: clock.now().toISOString(),
+        subscribed: true, links: [], createdAt: clock.now().toISOString(),
       }
     },
     async createIssue(tx, reader, agent, { key, id, issue, line }) {
