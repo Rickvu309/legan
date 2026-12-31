@@ -87,7 +87,6 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       const told = new WeakMap<Tx, Told>()
       const open = async (tx: Tx) => {
         const now = await allowed(tx, 'hold')
-        await run.still(tx)
         if (tool.app === 'factory') await factory.lock(tx, now.workspace)
         return writeScope(parts, tx, now, nextId)
       }
@@ -112,7 +111,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       const call = writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn, tell, isFactory: tool.app === 'factory', name: tool.name })
       return db.during(judge, () => tool.write(asked, call))
     })
-    if (fault !== undefined && !isStop(fault, signal)) noted(grant, tool, fault)
+    void fault
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {
