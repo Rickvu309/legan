@@ -111,6 +111,8 @@
   "POST /api/runs/:id/stop": ["signed-in", "a run", "office"],
   "POST /api/runs/:id/answer": ["signed-in", "a run", "office"],
   "POST /api/runs/:id/rerun": ["signed-in", "a run", "office"],
+  "POST /api/runs/:id/move": ["signed-in", "a run", "office"],
+  "POST /api/runs/:id/move/cancel": ["signed-in", "a run", "office"],
   "GET /api/subagents/chats/:id": ["signed-in", "what the sub-agents of a chat do", "office"],
   "POST /api/subagents/chats/:id/stop": ["signed-in", "how many sub-agents it stopped", "office"],
   "POST /api/subagents/chats/:id/stop-all": ["signed-in", "how many sub-agents it stopped", "office"],

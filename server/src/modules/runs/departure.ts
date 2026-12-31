@@ -1,6 +1,7 @@
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { AccountId, MachineId, Tx } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
+import { isMovingIn } from './moves.ts'
 
 type Machines = MachinesHandle['departure']
 type Placement = { session_id: string; claimed_by: MachineId | null; machine_id: MachineId | null; only: string | null }
@@ -13,7 +14,7 @@ const affected = `account_id = $1 and (
   or exists (select 1 from unnest(array[source, bound->>'source', work->>'account']) k
     where k = any($6) or split_part(k, '/', 1) = any($5))
 ) and (
-  state in ('queued', 'running', 'stopping') or (state = 'lost' and lease_hash is not null)
+  state in ('queued', 'running', 'stopping') or (state = 'lost' and lease_hash is not null) or ${isMovingIn('moving')}
   or late->>'lease' is not null
   or (state = 'waiting_input' and (lease_hash is not null or not exists (
     select 1 from runs_runs newer where newer.account_id = r.account_id and newer.session_id = r.session_id and newer.n > r.n)))

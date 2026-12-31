@@ -52,11 +52,11 @@ export function runMachineNames(runs: readonly RunRecord[], computers: readonly 
 
 export type Line = { text: string; detail?: string | null; moving?: boolean; state?: boolean }
 
-type LineRun = Pick<SessionRun, 'state' | 'requestId'> & { sending?: true; elsewhere?: true; unconfirmed?: true }
+type LineRun = Pick<SessionRun, 'state' | 'requestId' | 'moving'> & { sending?: true; elsewhere?: true; unconfirmed?: true }
 
 export function runLine(run: LineRun, now: SessionActivity['action'], checking: string | null): Line {
   if (run.sending) return { text: run.elsewhere ? 'Sending in another tab…' : 'Sending…' }
-  if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
+  if (run.state === 'stopping') return { text: stateLine('stopping', run), state: true }
   if (checking) return { text: waitingForComputer(checking) }
   if (run.state === 'queued' || run.unconfirmed) return run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
   return now ? { text: plainLabel(now.label), detail: plainDetail(now.label, now.detail) || null, moving: true } : { text: stateLine('active'), moving: true, state: true }

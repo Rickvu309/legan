@@ -138,6 +138,17 @@ for (const { agent, name } of OTHERS) {
     assert.deepEqual(await claim(), [])
   })
 
+  test(`running work with a text from someone else can’t move to ${name}, and goes on where it is`, async () => {
+    const { s, claim, source, set, begin } = await beside(agent)
+    await set({})
+    const run = await begin({ issueId: 'MAIL' })
+    assert.equal((await claim())[0]?.id, run.id)
+    const { status, body } = await s.post(`/api/runs/${run.id}/move`, { pick: { source } })
+    assert.deepEqual([status, body.error?.code, body.error?.message], [409, NOT_HELD.reason, NOT_HELD.error])
+    const now = await s.run(run.id)
+    assert.deepEqual([now.state, now.stopRequested, now.moving], ['running', false, null])
+  })
+
   test(`waiting work of ${name} that was kept without its mode ends with the reason and is never handed out`, async () => {
     const { s, claim, set, begin } = await beside(agent)
     await set({ agent })

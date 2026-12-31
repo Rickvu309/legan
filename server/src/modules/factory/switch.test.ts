@@ -82,7 +82,7 @@ const IN_A_CHAT = / in a (new )?Factory chat/
 
 const ALLOWED = [
   'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/:id/connections/:holderId/check', 'POST /machines/:id/look', 'POST /machines/:id/same', 'POST /machines/:id/sources/:sourceId/check', 'POST /machines/pairing', 'PUT /machines/:id/at-once', 'PUT /machines/:id/paused', 'PUT /machines/:id/sources/:sourceId', 'DELETE /machines/:id/hub', 'DELETE /machines/:id/hub/guests/:guest', 'DELETE /machines/:id/hub/former/:guest/name', 'PUT /machines/:id/hub/guests/:guest/limit', 'PUT /machines/:id/hub', 'PUT /machines/:id/hub/costs', 'POST /machines/:id/hub/requests', 'DELETE /machines/:id/hub/requests/:request', 'POST /machines/:id/tailscale/link', 'POST /machines/:id/tailscale/sign-in',
-  'POST /runs', 'POST /runs/:id/rerun', 'POST /runs/:id/stop', 'POST /runs/resolve',
+  'POST /runs', 'POST /runs/:id/move', 'POST /runs/:id/move/cancel', 'POST /runs/:id/rerun', 'POST /runs/:id/stop', 'POST /runs/resolve',
   'POST /factory/projects/:id/stop-all', 'POST /factory/work-orders/:id/leave-line',
 ]
 
@@ -210,6 +210,23 @@ for (const router of [true, false]) {
     assert.deepEqual((await lab.claim([], CLOSES)).map(run => run.id), [body.run.id])
   })
 }
+
+test('a Factory chat that works does not move to another computer while the switch is off, and it goes on where it is', async () => {
+  const s = await setupBuilds()
+  const id = await askChat(s, 'chat')
+  const [run] = await s.desk.claim([], CLOSES)
+  assert.equal(run?.id, id)
+  const lab = await s.computer(s.person, 'Lab')
+  await lab.claim([], CLOSES)
+  const move = () => s.call<{ error?: { code: string } }>(s.person, 'POST', `/runs/${id}/move`, { requestId: 'move', pick: { agent: 'claude', machine: lab.machineId } })
+  await s.turn(s.person, false)
+  const { status, body } = await move()
+  assert.deepEqual([status, body.error?.code], [403, 'factory_off'])
+  assert.deepEqual([(await s.runs.get(s.person.accountId, id as RunId))?.state, await lab.claim([], CLOSES)], ['running', []])
+  await s.turn(s.person, true)
+  assert.equal((await move()).status, 200)
+  assert.equal((await s.runs.get(s.person.accountId, id as RunId))?.state, 'stopping')
+})
 
 test('a chat that is not about the Factory starts, waits and runs while the switch is off', async () => {
   const s = await setupBuilds()
