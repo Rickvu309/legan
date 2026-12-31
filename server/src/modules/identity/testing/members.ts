@@ -6,6 +6,7 @@ type TestMembers = {
   onDelete(): Promise<unknown>
   clearInvitations(): Promise<unknown>
   hasInvitation(tx: Queryable): Promise<boolean>
+  limitToOne(): Promise<unknown>
   allowSeveral(): Promise<unknown>
   join(person: AccountId, role: Role, q?: Queryable): Promise<unknown>
   leave(person: AccountId): Promise<unknown>
