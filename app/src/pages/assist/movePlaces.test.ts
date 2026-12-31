@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentRun, Computer, SessionActivity } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { mayHaveActed, movePlaces } from './movePlaces.ts'
+import { mayHaveActed, movePlaces, subagentsLine, whyNoPlace } from './movePlaces.ts'
 
 const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
   id, name, os: 'Linux', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '1', model: null }], ...more,
@@ -33,4 +33,17 @@ test('a command or a connected tool may have changed something outside, reading 
   for (const [tool, detail] of [['Bash'], ['mcp__mail__send'], ['command_execution'], ['mcp_tool_call', 'mail']] as const) assert.equal(mayHaveActed(used(tool, detail), 'run'), true, tool)
   for (const [tool, detail] of [['Read'], ['Write'], ['WebSearch'], ['mcp__legan__find_records'], ['mcp_tool_call', 'legan']] as const) assert.equal(mayHaveActed(used(tool, detail), 'run'), false, tool)
   assert.equal(mayHaveActed(used('Bash'), 'another'), false)
+})
+
+test('an open dialog says why there is nothing to move, and that no computer can take it only when that is so', () => {
+  const at = (state: AgentRun['state'], moving?: string) => whyNoPlace({ state, ...(moving && { moving: { state: moving, computer: 'Office', machine: 'office', agent: 'claude' } }) } as AgentRun)
+  assert.deepEqual([at('done'), at('done', 'finished'), at('stopped'), at('stopped', 'canceled')], ['This is done, so there is nothing to move.', 'This is done, so there is nothing to move.', 'This was stopped, so there is nothing to move.', 'This was stopped, so there is nothing to move.'])
+  assert.deepEqual([at('stopping', 'stopping'), at('stopping', 'starting'), at('stopped', 'moved')], ['This already moves to Office.', 'This already moves to Office.', 'This already moved to Office.'])
+  assert.deepEqual([at('running'), at('lost'), at('running', 'canceled')], Array(3).fill('No other computer can take this now.'))
+  assert.deepEqual([at('stopping'), at('failed'), at('waiting_input')], ['This is being stopped, so there is nothing to move.', 'This has ended, so there is nothing to move.', 'Legan asks you something. Answer it first.'])
+})
+
+test('one sub-agent or several: they go on where they are, and the answers come to the new place', () => {
+  assert.equal(subagentsLine(1, 'Office'), '1 sub-agent of this chat still works. It goes on where it is, and this chat gets its answer at Office.')
+  assert.equal(subagentsLine(2, 'Office'), '2 sub-agents of this chat still work. They go on where they are, and this chat gets their answers at Office.')
 })

@@ -7,8 +7,9 @@ import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { useStore } from '../../lib/store.ts'
 import { keepFocus } from './keepFocus.ts'
-import { mayHaveActed, movePlaces, type MovePlace } from './movePlaces.ts'
+import { mayHaveActed, movePlaces, subagentsLine, whyNoPlace, type MovePlace } from './movePlaces.ts'
 import { canMove, cancelMove, moveWork } from './sessions.ts'
+import { stillWorks, subagentsOf } from './subagents.ts'
 
 type Asked = { session: string; run: string; activities?: AgentSession['activities'] | undefined }
 
@@ -36,6 +37,7 @@ const pickOf = (place: MovePlace | undefined, source: string | null | undefined)
 function MoveDialog({ session, run, activities, close, onMoved }: Asked & { close: () => void; onMoved: () => void }) {
   const { record, places, from } = usePlaces(run)
   const stored = useStore(s => s.agentSessions.find(({ id }) => id === session)?.activities)
+  const working = useStore(s => subagentsOf(s.agentSessions, session).filter(one => stillWorks(one)).length)
   const setting = useStore(s => s.computer)
   const computers = useStore(s => s.computers)
   const [machine, setMachine] = useState(places[0]?.id)
@@ -60,7 +62,7 @@ function MoveDialog({ session, run, activities, close, onMoved }: Asked & { clos
   }
   return (
     <Dialog title="Move to another computer" width={520} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Not now</Button><Button kind="primary" disabled={busy || !place} onClick={send}>{busy ? 'Moving…' : place ? `Move to ${place.name}` : 'Move'}</Button></>}>
+      footer={place ? <><Button kind="ghost" onClick={close}>Not now</Button><Button kind="primary" disabled={busy} onClick={send}>{busy ? 'Moving…' : `Move to ${place.name}`}</Button></> : <Button onClick={close}>Close</Button>}>
       <div className="dialog-body ses-move">
         {place && account ? <>
           <div className="ses-move-to">
@@ -69,12 +71,13 @@ function MoveDialog({ session, run, activities, close, onMoved }: Asked & { clos
             {models.length > 0 && <Field label="Model"><Select variant="field" value={model} onChange={setModel} options={[{ value: '', label: 'Your usual model' }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
           </div>
           <p>{isGone ? `${old} is out of reach. ${AGENT_NAME[account.agent]} goes on at ${place.name} now. If the agent on ${old} is still working, Legan doesn’t use what it does, and stops it when ${old} is back.` : `Legan stops this on ${old}. Then ${AGENT_NAME[account.agent]} goes on with it at ${place.name}.`}</p>
+          {working > 0 && <p>{subagentsLine(working, place.name)}</p>}
           <dl>
             <dt>Goes along</dt><dd>The messages, the files saved in this chat, and what Legan has written so far.</dd>
             <dt>Stays on {old}</dt><dd>What the agent remembers of its steps, and files that aren’t saved in this chat yet.</dd>
           </dl>
           {(isGone || mayHaveActed(activities ?? stored ?? [], run)) && <Callout size="sm" tone="pending" icon="alert" title="Check what it already did"><p>{isGone ? 'Legan can’t see what it did after contact was lost.' : 'It ran commands or used connected tools.'} If it sent or posted something, that stays done. The agent is told to check before it does it again.</p></Callout>}
-        </> : <p>No other computer can take this now.</p>}
+        </> : <p role="status">{whyNoPlace(record)}</p>}
         {error && <p className="ses-end-refused" role="alert">{error}</p>}
       </div>
     </Dialog>

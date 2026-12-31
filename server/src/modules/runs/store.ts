@@ -19,7 +19,7 @@ import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
-import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, markIn, MOVE_TOPIC, samePlace, saysBegun, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
+import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
 import { countedCode, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
@@ -3059,7 +3059,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         resuming: session !== null,
         retry: input.retry,
         instructions,
-        context: [added?.context, input.begun && !without.some(run => run === input.previous) && saysBegun(input.begun)].filter(Boolean).join('\n\n') || null,
+        context: [added?.context, input.begun !== undefined && saysMoved(without.some(run => run === input.previous) ? null : input.begun)].filter(Boolean).join('\n\n') || null,
         brought: [!session && saysBefore((input.brought?.before ?? []).filter(({ words }) => !words || held.mode === 'outside')), saysBrought(input.brought?.parts ?? [])].filter(Boolean).join('\n\n') || null,
         ...(factory && { limit: FACTORY_CHARS }),
         noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue && !barred ? input.issueId : null, inNewChat: gathered.inNewChat } : null,

@@ -60,6 +60,19 @@ test('pressing twice moves once, and a press after the move answers with the wor
   assert.equal((await all()).length, 2)
 })
 
+for (const [does, events] of [['ran a command', [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }, { seq: 2, type: 'step', id: 'one', tool: 'Bash', label: 'Ran a command', detail: 'send-mail' }]], ['did nothing that Legan saw', []]] as const) {
+  test(`the next agent hears that the work moved, and to check first, also when the one before ${does} and wrote no text`, async () => {
+    const { s, desk, laptop, run, spec, move } = await working()
+    if (events.length) await s.report(desk.token, run.id, spec.leaseToken, [...events])
+    await move()
+    await s.report(desk.token, run.id, spec.leaseToken, [{ seq: events.length + 1, type: 'stopped' }])
+    await s.outbox()
+    const [next] = await s.claim(laptop)
+    assert.match(next!.prompt, /This request moved here from another computer while an agent was working on it\. Its own notes and its steps did not come along\. If it may have sent, posted or changed something outside this folder, check before you do it again\./)
+    assert.doesNotMatch(next!.prompt, /begun_answer|Go on from there/)
+  })
+}
+
 test('another agent can take it over in the same step', async () => {
   const { laptop, s, says, ends, move } = await working()
   await says('Half.')

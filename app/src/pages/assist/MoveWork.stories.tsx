@@ -31,9 +31,9 @@ const ACCOUNTS = [
 ]
 const move = (state: RunMove['state'], more: Partial<RunMove> = {}): RunMove => ({ state, machine: OFFICE.id, computer: OFFICE.name, agent: 'claude', ...more })
 
-type Scene = { state?: AgentRun['state']; moving?: RunMove; next?: boolean; tool?: string }
+type Scene = { state?: AgentRun['state']; moving?: RunMove; next?: boolean; tool?: string; subagents?: number }
 
-function scene({ state = 'running', moving, next = false, tool = 'Read' }: Scene) {
+function scene({ state = 'running', moving, next = false, tool = 'Read', subagents = 0 }: Scene) {
   const over = state === 'stopped' || state === 'done'
   const run = { id: RUN, state, startedAt: ago(9), claimedAt: ago(9), agent: 'claude', model: 'sonnet', ...(over && { endedAt: ago(4) }), ...(state === 'lost' && { lostAt: ago(4) }), ...(moving && { moving }) }
   const later = { id: NEXT, state: 'running', startedAt: ago(4), claimedAt: ago(3), agent: 'claude', model: 'sonnet' }
@@ -41,7 +41,11 @@ function scene({ state = 'running', moving, next = false, tool = 'Read' }: Scene
   update(s => ({
     computers: [computer('mach_studio', 'Studio Mac', 'macOS 16.2', state === 'lost' ? 'offline' : 'online'), OFFICE], agentAccounts: ACCOUNTS, computer: { ...s.computer, agent: 'claude', machine: 'mach_studio' },
     agentRuns: [record, ...(next ? [{ ...record, id: NEXT, state: 'running', machine: OFFICE.id, moving: undefined }] : [])] as unknown as AgentRun[],
-    agentSessions: [{
+    agentSessions: [...Array.from({ length: subagents }, (_, i) => ({
+      id: `${ID}-sub-${i}`, issue: null, document: null, project: null, title: `Read lease draft ${i + 1}`, creator: s.session.me, createdAt: ago(7), seenAt: ago(1), agent: 'claude', sessionId: `${ID}-sub-${i}`, plan: null, folder: `work-sub-${i}`, parent: ID,
+      runs: [{ id: `run-sub-${i}`, state: 'running', startedAt: ago(7), claimedAt: ago(7), agent: 'claude', model: 'sonnet' }],
+      activities: [{ id: `run-sub-${i}-ask`, runId: `run-sub-${i}`, at: ago(7), type: 'prompt', body: 'List the clauses.', by: { by: 'agent', chat: ID } }],
+    }) as unknown as AgentSession), {
       id: ID, issue: null, document: null, project: null, title: 'Compare the two lease drafts', creator: s.session.me, createdAt: ago(9), seenAt: ago(1), agent: 'claude', sessionId: ID, plan: null, folder: 'work-move', runs: [run, ...(next ? [later] : [])],
       activities: [
         { id: RUN + '-ask', runId: RUN, at: ago(9), type: 'prompt', body: 'Compare the two lease drafts and list every clause that changed.' },
@@ -49,7 +53,7 @@ function scene({ state = 'running', moving, next = false, tool = 'Read' }: Scene
         ...(state === 'stopped' ? [{ id: RUN + '-end', runId: RUN, at: ago(4), type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []),
         ...(state === 'done' ? [{ id: RUN + '-end', runId: RUN, at: ago(4), type: 'response', body: 'Three clauses changed.' }] : []),
       ],
-    } as unknown as AgentSession, ...s.agentSessions],
+    } as unknown as AgentSession, ...s.agentSessions.filter(({ id }) => !id.startsWith(ID))],
   }))
   return '/work/' + ID
 }
@@ -62,6 +66,7 @@ const taking = (answer: () => Promise<unknown>) => () => {
 }
 const never = () => new Promise(() => {})
 const refusing = () => Promise.reject(Object.assign(new Error('“Office desktop” is paused.'), { code: 'paused' }))
+const unreached = () => Promise.reject(Object.assign(new Error('Legan can’t be reached right now. Check your connection, then try again.'), { code: 'offline' }))
 const threadOf = async (canvasElement: HTMLElement) => within(await waitFor(() => { const el = canvasElement.querySelector<HTMLElement>('.ses-thread')!; expect(el).not.toBeNull(); return el }))
 const on = (about: Scene, answer = never) => page('/work', { setup: () => scene(about), beforeEach: taking(answer) })
 const MOVE = 'Move to another computer'
@@ -105,6 +110,46 @@ export const MoveRefused: Story = {
     await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
     await expect(await dialog.findByRole('alert')).toHaveTextContent('“Office desktop” is paused.')
     await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
+  },
+}
+
+export const MoveNotSent: Story = {
+  ...on({}, unreached),
+  name: 'A move that did not reach Legan says so and can be sent again',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('Legan can’t be reached right now.')
+    await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
+  },
+}
+
+export const MoveWithSubagents: Story = {
+  ...on({ subagents: 2 }),
+  name: 'Before the move the page says that sub-agents go on where they are',
+  play: async ({ canvasElement }) => { await expect((await open(canvasElement)).getByText('2 sub-agents of this chat still work. They go on where they are, and this chat gets their answers at Office desktop.')).toBeVisible() },
+}
+
+export const MoveAfterTheEnd: Story = {
+  ...on({}),
+  name: 'Work that ends while the dialog is open has nothing to move',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await expect(dialog.queryByText(/still work/)).toBeNull()
+    scene({ state: 'done' })
+    await expect(await dialog.findByText('This is done, so there is nothing to move.')).toBeVisible()
+    await expect(dialog.queryByRole('button', { name: /^Move/ })).toBeNull()
+    await expect(dialog.getByText('Close')).toBeVisible()
+  },
+}
+
+export const MoveCanceled: Story = {
+  ...on({ moving: move('canceled') }),
+  name: 'After a canceled move the work goes on, and can move again',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByRole('button', { name: MOVE })).toBeVisible()
+    await expect(t.queryByText(/^Moving to/)).toBeNull()
   },
 }
 

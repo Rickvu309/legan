@@ -109,8 +109,11 @@ export const stopsMove = (row: MovingRow): boolean => {
   return true
 }
 
-export const saysBegun = (wrote: string): string =>
-  `This request moved here from another computer while an agent was working on it. That agent had written this much of its answer, and it may be cut off:\n<begun_answer>\n${wrote.replaceAll('</begun_answer', '<\\/begun_answer')}\n</begun_answer>\nGo on from there. Its own notes and its steps did not come along. If it may have sent, posted or changed something outside this folder, check before you do it again.`
+export const saysMoved = (wrote: string | null): string => [
+  'This request moved here from another computer while an agent was working on it.',
+  wrote && `That agent had written this much of its answer, and it may be cut off:\n<begun_answer>\n${wrote.replaceAll('</begun_answer', '<\\/begun_answer')}\n</begun_answer>\nGo on from there.`,
+  'Its own notes and its steps did not come along. If it may have sent, posted or changed something outside this folder, check before you do it again.',
+].filter(Boolean).join(' ')
 
 export class MoveOver extends Error {}
 
