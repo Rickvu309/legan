@@ -1,9 +1,9 @@
-import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { BlockList, isIP, isIPv4 } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { grokAddressEnv, grokProxyProblem, grokRefusesKey } from './grok-account.mjs'
+import { providerName } from './provider-name.mjs'
 import { nameProblem } from './reach.mjs'
 
 const LOCAL_KEY = 'local'
@@ -104,7 +104,7 @@ function statusOf(event) {
   return Number(status)
 }
 
-export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false, refusals = REFUSALS }) {
+export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false, refusals = REFUSALS, home = null, place = null }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
   if ((source?.agent ?? agent) !== agent || !speaks(agent, source ?? {})) throw refused('Legan can’t use this AI address for this work.', 'source_unsupported')
   const { address, key } = checkedSource(source)
@@ -135,7 +135,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
       return settingsFile
     },
     codex() {
-      const name = `legan_${randomBytes(6).toString('hex')}`
+      const name = providerName({ home, place: place ?? address })
       const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
       return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
     },
