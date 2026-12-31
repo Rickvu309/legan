@@ -331,7 +331,7 @@ test('30 changes of one connection behind a held lock leave the database free fo
   await locked.promise
   const answers = Array.from({ length: 30 }, (_, n) => asked(textOf(one.token, 'save', { request_id: `r-${n}`, waits: true })))
   try {
-    await waitFor('two changes to begin', () => begun >= 2)
+    await waitFor('a change to begin', () => begun >= 1)
     const others = asked(Promise.all([textOf(two.token, 'read'), textOf(two.token, 'save', { request_id: 'mine', waits: false }), textOf(one.token, 'read'), db.query('select 1')]))
     const [read2, save2, read1] = await waitFor('everybody else to be answered', others, { timeoutMs: 2000 })
     assert.deepEqual([read2, save2, read1].map(text => /"(read|saved)"/.exec(text)?.[1]), ['read', 'saved', 'read'])
@@ -342,13 +342,13 @@ test('30 changes of one connection behind a held lock leave the database free fo
         return text
       })
     }
-    await waitFor('28 to be told to try again', () => refused === 28)
-    assert.equal(begun, 3)
+    await waitFor('29 to be told to try again', () => refused === 29)
+    assert.equal(begun, 2)
   } finally {
     free.resolve()
     await lock
   }
-  assert.equal((await Promise.all(answers)).filter(text => text.includes('saved')).length, 2)
+  assert.equal((await Promise.all(answers)).filter(text => text.includes('saved')).length, 1)
   assert.equal(d.platform.logs.filter(line => line['event'] === 'mcp.failed').length, 0)
 })
 
@@ -358,8 +358,10 @@ test('25 people whose agents wait for a lock leave half of the connections to th
   const locks: ReadTool = {
     ...labels, name: 'locks', writes: false, input: {},
     async use() {
-      begun++
-      await held.db?.tx(tx => tx.query('select pg_advisory_xact_lock(1002)'))
+      await held.db?.tx(tx => {
+        begun++
+        return tx.query('select pg_advisory_xact_lock(1002)')
+      })
       return { text: 'got it', data: {} }
     },
   }
@@ -389,7 +391,7 @@ test('25 people whose agents wait for a lock leave half of the connections to th
     let refused = 0
     for (const answer of answers) {
       void answer.then(one => {
-        if (JSON.stringify(one).includes('was not started. Try again')) refused++
+        if (JSON.stringify(one).includes('was stopped before it ended. Send it again')) refused++
         return one
       })
     }
@@ -404,19 +406,20 @@ test('25 people whose agents wait for a lock leave half of the connections to th
   for (let n = 0; n < 12; n++) assert.match(JSON.stringify(await heard(await d.post(people[0]?.token ?? '', call('save', { request_id: `again-${n}` })))), /saved/)
 })
 
-test('reads that go on after their answer give their places back, and one person has at most 16 of them', { timeout: 30_000 }, async t => {
+test('reads that go on after their answer give their places back, and one connection has at most eight of them, one person 16', { timeout: 30_000 }, async t => {
   const { seen, tools } = waiting(t)
   const d = await doorway(t, [echo, ...tools])
   const who = await d.person()
-  const { token } = await d.connect(who)
+  const [one, two, three] = [await d.connect(who), await d.connect(who), await d.connect(who)]
   const later = globalThis.setTimeout
   t.mock.method(globalThis, 'setTimeout', (work: () => void, ms?: number) => later(work, ms === 30_000 ? 300 : ms === 30_250 ? 400 : ms))
-  const says = async (name: string) => JSON.stringify((await heard(await d.post(token, call(name)))).result)
-  for (const [count, all] of [[6, 6], [6, 12], [4, 16]] as const) {
-    for (const answer of await Promise.all(Array.from({ length: count }, () => says('wait')))) assert.match(answer, /took too long/)
+  const says = async ({ token }: { token: string }, name: string) => JSON.stringify((await heard(await d.post(token, call(name)))).result)
+  for (const [app, all] of [[one, 4], [one, 8], [two, 12], [two, 16]] as const) {
+    for (const answer of await Promise.all(Array.from({ length: 4 }, () => says(app, 'wait')))) assert.match(answer, /took too long/)
     assert.equal(seen.length, all)
+    if (all === 8) assert.deepEqual([/was not started/.test(await says(one, 'echo')), /nothing/.test(await says(two, 'echo'))], [true, true])
   }
-  assert.match(await says('echo'), /was not started/)
+  assert.match(await says(three, 'echo'), /was not started/)
   const other = await d.connect(await d.person())
   assert.match(JSON.stringify(await heard(await d.post(other.token, call('echo')))), /nothing/)
 })
@@ -463,15 +466,66 @@ test('a read that takes too long is answered with a refusal, and its work in the
   held.db = db
   const { endingAt } = db
   const longest: number[] = []
-  t.mock.method(db, 'endingAt', (endsAt: number, work: () => Promise<unknown>) => {
+  t.mock.method(db, 'endingAt', (endsAt: number, ...work: [() => Promise<unknown>, (() => Promise<() => void>)?]) => {
     longest.push(endsAt - performance.now())
-    return endingAt(endsAt - 29_500, work)
+    return endingAt(endsAt - 29_500, ...work)
   })
   const later = globalThis.setTimeout
   t.mock.method(globalThis, 'setTimeout', (work: () => void, ms?: number) => later(work, ms === 30_000 ? 500 : ms))
   assert.deepEqual((await heard(await d.post(token, call('sleeps')))).result, { content: [{ type: 'text', text: 'This took too long and was stopped. Ask for less at a time.' }], isError: true })
   assert.ok(await waitFor('the query to be cut', cut.promise, { timeoutMs: 5000 }) instanceof DatabaseTimeout)
   assert.ok(longest[0] && longest[0] > 30_000 && longest[0] < 31_000, String(longest))
+})
+
+test('calls that do nothing in the database keep nobody out of it', { timeout: 30_000 }, async t => {
+  const held: { db?: Platform['db'] } = {}
+  const { seen, tools } = waiting(t)
+  const reads: ReadTool = { ...labels, name: 'reads', writes: false, input: {}, use: async () => ({ text: `read ${(await held.db?.query('select 1'))?.rowCount}`, data: {} }) }
+  const d = await doorway(t, [reads, ...tools])
+  held.db = d.platform.db
+  for (let n = 0; n < 2; n++) {
+    const who = await d.person()
+    for (const { token } of [await d.connect(who), await d.connect(who)]) for (let time = 0; time < 4; time++) void asked(d.post(token, call('wait')).then(heard))
+  }
+  await waitFor('all to work', () => seen.length === 16)
+  const { token } = await d.connect(await d.person())
+  assert.match(JSON.stringify(await heard(await d.post(token, call('reads')))), /read 1/)
+})
+
+test('a change has an end: what it held is free before a disconnect and a renewal give up, nothing is half saved, and the same request makes it once', { timeout: 60_000 }, async t => {
+  const gate = Promise.withResolvers<void>()
+  t.after(() => gate.resolve())
+  let begun = 0
+  const input = { waits: z.enum(['before', 'after']) }
+  const save: WriteTool<typeof input> = {
+    ...labels, name: 'save', writes: true, destructive: false, idempotent: true, input,
+    async write({ waits }, { save: keep }) {
+      await keep(async () => {
+        begun++
+        if (waits === 'before' && begun <= 3) await gate.promise
+        return { records: [], facts: {} }
+      })
+      if (waits === 'after') await gate.promise
+    },
+    answer: async () => ({ text: 'saved', data: {} }),
+  }
+  const d = await doorway(t, [save])
+  const who = await d.person()
+  const [again, ends, told] = [await d.connect(who), await d.connect(who), await d.connect(who)]
+  const says = async (token: string, waits: string) => JSON.stringify((await heard(await d.post(token, call('save', { request_id: 'one', waits })))).result)
+  const started = performance.now()
+  const writes = [again, ends].map(({ token }) => asked(says(token, 'before')))
+  const later = asked(says(told.token, 'after'))
+  await waitFor('all to hold their connection', () => begun === 3)
+  const [renewed, isEnded] = await Promise.all([again.renew(), ends.end()])
+  assert.deepEqual([renewed.status, isEnded], [200, true])
+  assert.ok(performance.now() - started < 9500)
+  for (const answer of await Promise.all(writes)) assert.match(answer, /too long and was stopped, perhaps while it was being saved. Send it again with the same request_id/)
+  assert.match(await says(again.token, 'before'), /"saved"/)
+  assert.match(await later, /Send it again with the same request_id/)
+  assert.match(await says(told.token, 'after'), /"saved"/)
+  assert.equal(begun, 4)
+  assert.equal((await d.post(ends.token, LIST)).status, 401)
 })
 
 test('a call that waits is answered at once when the server stops', { timeout: 30_000 }, async t => {

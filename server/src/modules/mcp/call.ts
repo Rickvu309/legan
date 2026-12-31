@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { HttpError, newId, ToolRefused, whole, type Tx } from '../../platform/index.ts'
+import { DatabaseTimeout, HttpError, newId, ToolRefused, whole, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { createPages, refusal, sentOf, type Sent } from './answers.ts'
 import { PartlyDone } from './log.ts'
@@ -17,6 +17,10 @@ type CallParts = Pick<Parts, 'platform' | 'records' | 'runs'> & { log: Pick<Part
 const NO_TOOL = 'There is no such tool.'
 const NOT_READ = 'The input of this tool could not be read.'
 const STOPPED = 'This call was stopped before it ended. Send it again to hear the rest.'
+export const LATE = {
+  read: 'This took too long and was stopped. Ask for less at a time.',
+  write: 'This took too long and was stopped, perhaps while it was being saved. Send it again with the same request_id to finish it or to hear that it was done: the change is made once.',
+}
 const ENDED = 'This connection has ended.'
 const NAMED = 10
 const requestId = z
@@ -137,7 +141,8 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
         return await answered(grant, tool, given, signal)
       } catch (thrown) {
         const error = thrown instanceof PartlyDone ? thrown.cause : thrown
-        const words = isStop(error, signal) ? STOPPED : known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`
+        if (error instanceof DatabaseTimeout) notes.warn('mcp.database_busy', { connection: grant.id, tool: name, kind: error.kind })
+        const words = isStop(error, signal) ? STOPPED : error instanceof DatabaseTimeout ? LATE[tool.writes ? 'write' : 'read'] : known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`
         return refusal(thrown instanceof PartlyDone ? `${partOf(thrown)} ${words}` : words)
       }
     },

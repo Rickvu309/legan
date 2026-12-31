@@ -4,14 +4,14 @@ import { z } from 'zod'
 import type { Env } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { refusal, type Sent } from './answers.ts'
-import { inputOf } from './call.ts'
+import { inputOf, LATE } from './call.ts'
 import { createLimits, createPlaces } from './limits.ts'
 import type { AgentTool, Lane } from './types.ts'
 
 const DOCS = 'https://docs.legan.app'
 const LOOK_EVERY_MS = 1000
-const LONGEST_READ_MS = 30_000
-const DATABASE_AFTER_MS = 250
+const READS = { answerMs: 30_000, databaseMs: 30_250, late: LATE.read }
+const WRITES = { answerMs: 11_000, databaseMs: 8000, late: LATE.write }
 const RESTARTING = 'Legan is restarting. Call again in a minute.'
 const HANDSHAKE_VERSIONS = ['2025-11-25', '2025-06-18']
 
@@ -85,29 +85,24 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const place = await enter(grant, isWrite, AbortSignal.any([gone, shutdown]))
     if (!place) return refusal(shutdown.aborted ? RESTARTING : 'Too many calls are running at once, so this one was not started. Try again in 5 seconds.')
     const { ended, stop } = whileStanding(grant)
-    const stops = [gone, shutdown, ended]
-    if (isWrite) {
-      return calls.use(grant, name, given, AbortSignal.any(stops)).finally(() => {
-        stop()
-        place.ended()
-      })
-    }
+    const longest = isWrite ? WRITES : READS
     const late = new AbortController()
-    const timer = setTimeout(() => late.abort(), LONGEST_READ_MS)
-    const closing = setTimeout(place.closed, LONGEST_READ_MS + DATABASE_AFTER_MS)
-    const signal = AbortSignal.any([...stops, late.signal])
-    const answer = db.endingAt(performance.now() + LONGEST_READ_MS + DATABASE_AFTER_MS, () => calls.use(grant, name, given, signal)).finally(() => {
+    const timer = setTimeout(() => late.abort(), longest.answerMs)
+    const closing = setTimeout(place.closed, longest.databaseMs)
+    const signal = AbortSignal.any([gone, shutdown, ended, late.signal])
+    const cuts = isWrite ? late.signal : signal
+    const answer = db.endingAt(performance.now() + longest.databaseMs, () => calls.use(grant, name, given, signal), () => place.inDatabase(cuts)).finally(() => {
       clearTimeout(closing)
       place.ended()
     })
     const cut = Promise.withResolvers<Sent>()
-    const end = () => cut.resolve(refusal(ended.aborted ? 'This connection has ended.' : late.signal.aborted ? 'This took too long and was stopped. Ask for less at a time.' : RESTARTING))
-    signal.addEventListener('abort', end, { once: true })
-    if (signal.aborted) end()
+    const end = () => cut.resolve(refusal(late.signal.aborted ? longest.late : ended.aborted ? 'This connection has ended.' : RESTARTING))
+    cuts.addEventListener('abort', end, { once: true })
+    if (cuts.aborted) end()
     try {
       return await Promise.race([answer, cut.promise])
     } finally {
-      signal.removeEventListener('abort', end)
+      cuts.removeEventListener('abort', end)
       clearTimeout(timer)
       stop()
       place.answered()
