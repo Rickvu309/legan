@@ -14,6 +14,29 @@ const GIVE_UP_MS = 5000
 const REPOSITORY = /^github\.com\/([a-z0-9][a-z0-9-]*\/[a-z0-9._-]+)$/i
 const COMMIT = /^[a-f0-9]{40}$/
 const FIELDS = 'number,url,title,state,headRefName,headRefOid,isCrossRepository'
+const PLAIN = /^[^-]/
+const NUMBER = /^[1-9]\d*$/
+const HEADS = 'refs/heads/'
+const NO_FETCH_HEAD = ['--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules']
+const buildHead = ref => ref.startsWith(HEADS) && isBuildBranch(ref.slice(HEADS.length))
+const pushed = (target, base) => COMMIT.test(target.slice(0, 40)) && target[40] === ':' && buildHead(target.slice(41)) && !!base && target.slice(41 + HEADS.length) !== base
+const MAY_RUN = {
+  gh: [
+    ['auth', 'token', '--hostname', 'github.com'],
+    ['repo', 'view', REPOSITORY, '--json', 'nameWithOwner,defaultBranchRef'],
+    ['pr', 'list', '-R', REPOSITORY, '--head', isBuildBranch, '--state', 'all', '--json', FIELDS],
+    ['pr', 'view', NUMBER, '-R', REPOSITORY, '--json', FIELDS],
+    ['pr', 'create', '-R', REPOSITORY, '--head', isBuildBranch, '--base', PLAIN, /^--title=/, '--body-file', '-'],
+  ],
+  git: [
+    ['config', '--get-all', /^remote\..+\.(?:push)?url$/],
+    ['rev-parse', '--is-shallow-repository'],
+    ['merge-base', '--is-ancestor', COMMIT, COMMIT],
+    ['ls-remote', '--heads', PLAIN, buildHead],
+    ['fetch', '--quiet', ...NO_FETCH_HEAD, PLAIN, /^refs\/pull\/[1-9]\d*\/head$/],
+    ['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', PLAIN, pushed],
+  ],
+}
 const INHERITED = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GH_REPO', 'GH_HOST'])
 const QUIETLY = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }
 
@@ -48,13 +71,21 @@ export function detailOf(stderr, secrets) {
 
 const withDetail = (message, stderr, secrets) => [message, detailOf(stderr, secrets)].filter(Boolean).join(' ')
 
-function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = false, log = () => {}, secrets }) {
+const fits = (rule, arg, base) => typeof arg === 'string' && (typeof rule === 'string' ? arg === rule : rule instanceof RegExp ? rule.test(arg) : rule(arg, base))
+const mayRun = (tool, args, base) => MAY_RUN[tool].some(shape => shape.length === args.length && shape.every((rule, at) => fits(rule, args[at], base)))
+
+function beforeVerb(tool, { gh = 'gh' }) {
+  return tool === 'git' ? ['-c', 'core.hooksPath=/dev/null', '-c', `credential.https://github.com.helper=!'${gh.replaceAll("'", `'\\''`)}' auth git-credential`] : []
+}
+
+export function start(tool, commands, args, { cwd, input = '', signal, timeoutMs, discard = false, log = () => {}, secrets, base = null }) {
   return new Promise((ok, no) => {
     if (signal?.aborted) return no(new Stopped())
-    const resolved = resolveCommand(command)
+    if (!mayRun(tool, args, base)) throw new Error(`a delivery does not run this ${tool} command.`)
+    const resolved = resolveCommand(commands[tool] ?? tool)
     if (!resolved) return ok({ missing: true, code: null, stdout: '', stderr: '' })
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !INHERITED.has(key))), ...QUIETLY }
-    const child = spawn(resolved.file, [...resolved.prefix, ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', discard ? 'ignore' : 'pipe', 'pipe'] })
+    const child = spawn(resolved.file, [...resolved.prefix, ...beforeVerb(tool, commands), ...args], { cwd, env, shell: false, windowsHide: true, detached: !WINDOWS, stdio: ['pipe', discard ? 'ignore' : 'pipe', 'pipe'] })
     const out = { stdout: '', stderr: '' }
     let timedOut = false
     let gone = false
@@ -98,7 +129,7 @@ function exec(command, args, { cwd, input = '', signal, timeoutMs, discard = fal
   })
 }
 
-const askingGh = (commands, args, options) => exec(commands.gh ?? 'gh', args, { cwd: tmpdir(), ...options })
+const askingGh = (commands, args, options) => start('gh', commands, args, { cwd: tmpdir(), ...options })
 
 export async function gitHubSignIn({ commands, signal, log, timeoutMs = SIGN_IN_MS }) {
   const { missing, timedOut, code, stderr } = await askingGh(commands, ['auth', 'token', '--hostname', 'github.com'], { signal, timeoutMs, log, discard: true })
@@ -118,13 +149,11 @@ function pullRequestOf(raw, name) {
 }
 
 function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
-  const git = commands.git ?? 'git'
-  const gh = commands.gh ?? 'gh'
   const remote = repo?.remote ?? 'origin'
-  const helper = `credential.https://github.com.helper=!'${gh.replaceAll("'", `'\\''`)}' auth git-credential`
+  let base = null
 
   async function runGit(args) {
-    const result = await exec(git, ['-c', 'core.hooksPath=/dev/null', '-c', helper, ...args], { cwd: repo.path, signal, timeoutMs, log, secrets })
+    const result = await start('git', commands, args, { cwd: repo.path, signal, timeoutMs, log, secrets, base })
     if (result.missing) throw new Failed('repo_missing', `Legan couldn't use git in the folder for ${name} on this computer. Check that git is installed and the folder is still there, then try again.`)
     return result
   }
@@ -154,7 +183,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     }
   }
 
-  const fetchPull = ({ number }) => runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', remote, `refs/pull/${number}/head`])
+  const fetchPull = ({ number }) => runGit(['fetch', '--quiet', ...NO_FETCH_HEAD, remote, `refs/pull/${number}/head`])
   const isAncestor = (commit, of) => runGit(['merge-base', '--is-ancestor', commit, of])
 
   return {
@@ -173,7 +202,8 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const seen = await askGh(['repo', 'view', `github.com/${name}`, '--json', 'nameWithOwner,defaultBranchRef'])
       if (String(seen.nameWithOwner).toLowerCase() !== name.toLowerCase()) throw new Failed('repo_missing', `${name} is now ${seen.nameWithOwner} on GitHub. Update the git remote on this computer, then add the repository again.`)
       if (!seen.defaultBranchRef?.name) throw new Failed('pull_request_refused', `${name} has no branch on GitHub yet, so there is nothing to open a pull request against.`)
-      return seen.defaultBranchRef.name
+      base = seen.defaultBranchRef.name
+      return base
     },
     async remoteHead(branch) {
       const result = await runGit(['ls-remote', '--heads', remote, `refs/heads/${branch}`])
@@ -203,7 +233,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       const refusal = result.stdout.split('\n').slice(0, -1).find(l => l.includes('[remote rejected]'))?.split('\t').at(-1) ?? ''
       throw gitFailure({ ...result, stderr: `${refusal}\n${result.stderr}` }, 'the push')
     },
-    open: ({ branch, base, title, body }) => runGh(['pr', 'create', '-R', `github.com/${name}`, '--head', branch, '--base', base, `--title=${title}`, '--body-file', '-'], { input: body, failing: 'GitHub refused the pull request.' }),
+    open: ({ branch, base: onto, title, body }) => runGh(['pr', 'create', '-R', `github.com/${name}`, '--head', branch, '--base', onto, `--title=${title}`, '--body-file', '-'], { input: body, failing: 'GitHub refused the pull request.' }),
   }
 }
 

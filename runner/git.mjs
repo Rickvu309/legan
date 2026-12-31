@@ -13,8 +13,18 @@ const MAX_FAILED = 20
 
 export const ownEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/^GIT_/i.test(name)))
 
+const TAKES_THE_NEXT = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source', '--super-prefix'])
+const WRITES_TO_A_REMOTE = new Set(['push', 'send-pack'])
+
+export function refusePush(args) {
+  let at = 0
+  while (args[at]?.startsWith('-')) at += TAKES_THE_NEXT.has(args[at]) ? 2 : 1
+  if (WRITES_TO_A_REMOTE.has(args[at])) throw new Error(`Legan sends nothing to a remote here, so it does not run git ${args[at]}.`)
+}
+
 export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8', input, maxBuffer = MAX_OUTPUT } = {}) {
   return new Promise(ok => {
+    refusePush(args)
     const options = {
       cwd, timeout, signal, encoding, windowsHide: true, maxBuffer, killSignal: 'SIGKILL',
       env: { ...ownEnv(), GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', LC_ALL: 'C', ...env },
