@@ -19,7 +19,8 @@ async function bench(router: boolean) {
     await s.platform.outbox.drain()
     return { status, code: said.error?.code, id: said.run?.id }
   }
-  const ask = () => post('/runs', { sessionId: 'chat', message: `Message ${n}`, agent: 'claude', model: 'haiku', machineId: s.desk.machineId, projectId: 'portal', factory: { record: s.requirement.id } })
+  const onDesk = router ? { pick: { agent: 'claude', machine: s.desk.machineId, model: 'haiku' } } : { agent: 'claude', model: 'haiku', machineId: s.desk.machineId }
+  const ask = () => post('/runs', { sessionId: 'chat', message: `Message ${n}`, ...onDesk, projectId: 'portal', factory: { record: s.requirement.id } })
   const works = async () => {
     const { id } = await ask()
     const run = (await s.desk.claim([], CLOSES)).find(one => one.id === id)
