@@ -13,7 +13,8 @@ dependencies:
   - server/src/modules/runs
   - server/src/modules/decks
   - server/src/modules/documents
-  - server/src/modules/factory
+  - server/src/modules/factory#runtime
+  - server/src/modules/factory#testing
   - server/src/modules/needs
   - server/src/modules/bot
 public: [index.ts]
