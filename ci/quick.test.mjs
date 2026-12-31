@@ -118,7 +118,7 @@ test('the two parts preserve every planned command, folder and file exactly once
   assert.ok(runner.every(s => s.name.endsWith(' tests')))
   const names = units(runner).map(row => row.at(-1))
   for (const path of tests.filter(path => path.startsWith('runner/test/'))) assert.ok(names.includes(path.slice(7)), path)
-  for (const path of ['channels/real-runner', 'documents/real-runner', 'machines/real-runner', 'runs/real-runner', 'runs/hub-guest-runner', 'runs/hub-heard-runner', 'machines/accounts-runner', 'machines/network-runner', 'factory/proxied-build']) {
+  for (const path of ['channels/real-runner', 'documents/real-runner', 'machines/real-runner', 'runs/real-runner', 'runs/hub-guest-runner', 'runs/hub-heard-runner', 'machines/accounts-runner', 'machines/network-runner', 'machines/hub-requests-runner', 'factory/proxied-build']) {
     assert.ok(names.includes(`src/modules/${path}.test.ts`), path)
   }
   assert.ok(names.includes('src/runnerRefusal.test.ts'))

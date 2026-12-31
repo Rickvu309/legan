@@ -23,6 +23,7 @@ export const ADDRESS_FROM: Readonly<Record<AgentId, string | null>> = { claude: 
 export const SOURCES_FROM = '0.2.59'
 export const CONNECT_FROM = '0.2.181'
 export const CODE_FROM = '0.2.216'
+export const HUB_REQUESTS_FROM = '0.2.216'
 
 export type InstallCommands = { unix: string; windows: string }
 

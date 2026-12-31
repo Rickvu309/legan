@@ -76,6 +76,20 @@
       "session": "a random id for the transfer"
     }
   },
+  "hub-requests.ts startBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for"
+    }
+  },
+  "hub-requests.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for",
+      "done": "whether it worked",
+      "failed": "one of a fixed list of reasons"
+    }
+  },
   "connections.ts startBody": {
     "page": "your-computer/what-runs-where",
     "says": {

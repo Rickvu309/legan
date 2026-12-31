@@ -771,7 +771,7 @@ test('a removal that waits is carried out when the removed computer of the hub i
   const ctx = await removedMeanwhile(t)
   const { desktop, owner, kept, lists } = ctx
   assert.deepEqual(await ctx.shown(), [])
-  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, account_id: owner.accountId, answering: false, report: null, shown: null, removed: [ANNA.id], limits: [], ended: {}, let_in: [] }])
+  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, account_id: owner.accountId, answering: false, report: null, shown: null, turned_at: null, removed: [ANNA.id], limits: [], ended: {}, let_in: [] }])
 
   const next = await ctx.again()
   assert.equal(next.sameAccount, true)

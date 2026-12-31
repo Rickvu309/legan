@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { howItUpdates, howTheyUpdate } from './updates.ts'
 
 const NEEDS = { notTaken: { version: '9.0.0', why: 'needs_command' as const }, updateCommand: 'curl -fsSL https://legan.app/install.sh | bash' }
-const WHENS = ['compares', 'no_work', 'ask_again', 'its_accounts', 'its_accounts_here', 'your_accounts', 'next_version'] as const
+const WHENS = ['compares', 'no_work', 'ask_again', 'its_accounts', 'its_accounts_here', 'your_accounts', 'hub_buttons', 'next_version'] as const
 
 test('a computer that needs a command is never said to update by itself, and every other one is', () => {
   for (const when of WHENS) {

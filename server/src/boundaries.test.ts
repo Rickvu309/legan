@@ -47,6 +47,7 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/modules/documents/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/accounts-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/heldAgents.test.ts': 'runner/cli.mjs',
+  'server/src/modules/machines/hub-requests-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/network-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/channels/real-runner.test.ts': 'runner/cli.mjs',

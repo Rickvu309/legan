@@ -19,9 +19,10 @@ import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubHours, type ReadJobHours } from './hub-hours.ts'
+import { createHubRequests, type HubAsk } from './hub-requests.ts'
 import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { CONNECT_FROM, HUB_REQUESTS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createLeft, createPlansLeft, fullUntil } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
@@ -62,7 +63,7 @@ export type RunSpec = {
   hub?: { join: string; name: string; kind: WorkKind }
 }
 
-export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' } | AddressAsk | ConnectionAsk
+export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' } | AddressAsk | ConnectionAsk | HubAsk
 
 export type PollRequest = {
   machineId: MachineId
@@ -216,7 +217,8 @@ export const machines: Module<MachinesHandle> = {
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
     const plansLeft = createPlansLeft(platform)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part]
+    const hubRequests = createHubRequests(context, hubs)
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part, hubRequests.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -354,6 +356,7 @@ export const machines: Module<MachinesHandle> = {
         const settled = await Promise.allSettled([
           addresses ? addressing.asks({ machineId, accountId }, body.checking) : [],
           isBehind(body.version ?? null, CONNECT_FROM) ? [] : connecting.asks(machineId, body.checking),
+          isBehind(body.version ?? null, HUB_REQUESTS_FROM) ? [] : hubRequests.asks(machineId, body.checking),
         ])
         return settled.flatMap<RunnerCommand>(one => {
           if (one.status === 'fulfilled') return one.value

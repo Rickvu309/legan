@@ -4,18 +4,19 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Revoked, Unreachable, createApi } from './api.mjs'
 import { cancelUnused } from './hub-invite.mjs'
-import { foundAgain, isStill, recordOf } from './hub-service.mjs'
+import { foundAgain, isSame, isStill, recordOf } from './hub-service.mjs'
 import { splitAddress, withPort } from './tailscale.mjs'
 
 export const FINISH_MS = 30_000
 const START_MS = 15_000
 const AGAIN_MS = 5000
+const UNFINISHED_MS = 10 * 60_000
 
 export const HUB_REASONS = [
   'not_connected', 'revoked', 'legan_unreachable', 'legan_refused', 'not_open',
   'no_tailscale', 'waits_for_tailscale', 'tailscale_off', 'port_taken', 'no_free_port', 'no_start_time',
   'another_legan', 'no_systemd', 'service_refused', 'stuck', 'earlier_ending', 'not_listening', 'not_running',
-  'still_stopping', 'codes_kept', 'failed',
+  'still_stopping', 'codes_kept', 'is_off', 'turned_off', 'failed',
 ]
 
 const did = (state, lines, more) => ({ ok: true, state, reason: null, lines, ...more })
@@ -53,7 +54,7 @@ export function createHubActions({ home, config, store, service, network, api, c
   }
 
   async function listens() {
-    for (const limit = performance.now() + startMs; performance.now() < limit; await sleep(100)) {
+    for (const limit = performance.now() + startMs; performance.now() < limit && store.settings().on; await sleep(100)) {
       const live = await running()
       if (live) return live
     }
@@ -90,16 +91,39 @@ export function createHubActions({ home, config, store, service, network, api, c
     return service.current()
   }
 
-  async function on() {
+  async function starting({ request, action, at = Date.now(), hub }, { prepare = () => {}, begin, say }) {
+    if (request) store.saveAsked({ request, action, at, hub: hub === undefined ? await living() : hub })
+    try {
+      await prepare()
+      for (let start = begin; ; start = () => service.start()) {
+        try {
+          await start()
+        } catch (error) {
+          if (store.settings().on) throw error
+        }
+        const live = store.settings().on && await network.address() ? await listens() : null
+        const answer = live ? await say(live) : await waits()
+        if (store.settings().on) return answer
+        try { await service.remove() } catch {}
+        if (!store.settings().on) break
+      }
+      return didNot('turned_off', `The hub was turned off on this computer in the meantime, so it stays off. Turn it on with: ${command('on')}`)
+    } finally {
+      if (request) store.clearAsked()
+    }
+  }
+
+  async function on(request) {
     const { runs, why } = await look()
     if (runs) {
-      if (!await serves()) {
-        tell('The background service of the hub has stopped or changed. Legan starts it again.')
-        await service.start()
-      }
-      if (!await network.address()) return waits()
-      const live = await listens()
-      return live ? did('on', [`The hub is already on, at http://${live.address}. ${await service.lasts()}`]) : waits()
+      return starting({ request, action: 'hub_on' }, {
+        async begin() {
+          if (await serves()) return
+          tell('The background service of the hub has stopped or changed. Legan starts it again.')
+          await service.start()
+        },
+        say: async live => did('on', [`The hub is already on, at http://${live.address}. ${await service.lasts()}`]),
+      })
     }
     if (!config?.token) return didNot('not_connected', 'This computer is not connected to Legan yet, so it can’t be a hub. Copy a command from Legan (Router) and run it, then turn on the hub.')
     let answer
@@ -116,12 +140,28 @@ export function createHubActions({ home, config, store, service, network, api, c
     if (!await myRecord().catch(() => null)) return didNot('no_start_time', `This computer doesn’t say when a program on it started, so Legan couldn’t tell this hub from a later one. Nothing was changed. Restart this computer, then run: ${command('on')}`)
     await service.canTurnOn()
     const free = store.settings().port ?? await freePort(own)
-    store.saveSettings({ ...store.settings(), on: true, port: store.settings().port ?? free })
-    if (why) tell(why)
-    await service.start()
-    const live = await listens()
-    if (!live) return waits()
-    return did('on', [`The hub is on, at http://${live.address}. Only computers that you allow can use it, over Tailscale.`, await service.lasts()], { began: true })
+    return starting({ request, action: 'hub_on' }, {
+      prepare() {
+        store.saveSettings({ ...store.settings(), on: true, port: store.settings().port ?? free })
+        if (why) tell(why)
+      },
+      begin: () => service.start(),
+      say: async live => did('on', [`The hub is on, at http://${live.address}. Only computers that you allow can use it, over Tailscale.`, await service.lasts()], { began: true }),
+    })
+  }
+
+  const restarted = live => did('on', [`The hub has restarted, at http://${live.address}.`])
+
+  async function restart(request) {
+    if (!store.settings().on) return didNot('is_off', `The hub is off. Turn it on with: ${command('on')}`)
+    if (!await network.address()) return didNot('no_tailscale', 'A hub needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then restart the hub.')
+    return starting({ request, action: 'hub_restart' }, { begin: () => service.start(), say: restarted })
+  }
+
+  async function finish(left) {
+    const live = await living()
+    const settled = live && (!isSame(live, left.hub) || Date.now() - left.at > UNFINISHED_MS)
+    return starting(left, { begin: () => settled || !store.settings().on ? undefined : service.start(), say: restarted })
   }
 
   function endCodes() {
@@ -165,13 +205,13 @@ export function createHubActions({ home, config, store, service, network, api, c
       : didNot('tailscale_off', 'The hub is turned on, but Tailscale isn’t running or signed in on this computer. Start Tailscale first.')
   }
 
-  const resulting = action => async () => {
+  const resulting = action => async (...given) => {
     try {
-      return await action()
+      return await action(...given)
     } catch (error) {
       return didNot(HUB_REASONS.includes(error.reason) ? error.reason : 'failed', error.message)
     }
   }
 
-  return { on: resulting(on), off: resulting(off), status: resulting(status), waits, running, living }
+  return { on: resulting(on), off: resulting(off), restart: resulting(restart), finish: resulting(finish), status: resulting(status), waits, running, living }
 }

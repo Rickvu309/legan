@@ -56,6 +56,18 @@ Legan asks for a name, the form, the address, the models and the key. It doesn't
 
 The hub starts by itself when you log in to this computer, and again if it ever stops by accident. On some Linux computers it stops when you log out, or doesn't come back after a restart. Then `hub on` says so, with the command to run.
 
+### Turn it on or off in Router
+
+You can also do this from any of your computers or your phone. Open **Router**, then the page of the hub. If you have no hub yet, select **Show setup** and choose the computer.
+
+- **Turn on** works when Tailscale runs on that computer. If the hub doesn't turn on, the page says why and what to do.
+- **Restart** gives open answers up to 30 seconds to finish.
+- **Turn off** asks first. It names the computers and teammates that lose the accounts, and the jobs that use the hub now. Codes that nobody has used yet stop working.
+
+The page shows what the computer reports. If the computer doesn't answer within a minute, the page says so, and you can try again. Only the owner of the computer sees these buttons. The runner on that computer must be new enough. If it is too old, the page shows the command instead.
+
+You add accounts and keys only on the computer itself.
+
 ## Choose the form
 
 A program and a provider must speak the same form. The hub never translates between them.
@@ -303,7 +315,8 @@ Legan's server never receives a key, a prompt or an answer from the hub. When Le
 
 When you run `legan hub on`, the computer asks Legan whether your workspace may have a hub. While the hub is on, Legan receives what your other computers need to find it and what its page shows:
 
-- The hub's Tailscale address and port, and its version of Legan.
+- The hub's Tailscale address and port, its version of Legan, and when it last turned on or off.
+- When you turn the hub on or off, or restart it, in Router: what you asked for, when, whether it worked and, if not, one of a fixed list of reasons.
 - The name and the form of each account, whether it is a key or a local model, and whether it is on.
 - For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
 - A fingerprint of that computer's hub key. The key can't be worked out from it.
