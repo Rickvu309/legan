@@ -5,7 +5,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi, type AskedAi } from './ai.ts'
 import { buildStore, type BuildRow } from './buildStore.ts'
-import { buildText, failedText, refusedText, whyInLine } from './buildText.ts'
+import { buildText, failedMoveText, failedText, refusedText, whyInLine } from './buildText.ts'
 import { CANT_START_MS } from './decide.ts'
 import { forBuilds } from './forWork.ts'
 import type { Progress } from './fromRuns.ts'
@@ -54,7 +54,7 @@ function itemOf(row: BuildRow, attempt: Attempt | undefined, line: Line | undefi
     const its = runsNow.get(attempt.run)
     const { state } = attempt
     const progress = synthetic({ ...base, id: attempt.run }, {
-      state, goesOn: LIVE.has(state), isClean: false, cause: its?.cause ?? null, waits: state === 'failed' ? failedText({ reason: its?.reason ?? null, resetsAt: its?.resetsAt ?? null }) : its?.waits ?? null,
+      state, goesOn: LIVE.has(state), isClean: false, cause: its?.cause ?? null, waits: state === 'failed' ? failedText({ reason: its?.reason ?? null, resetsAt: its?.resetsAt ?? null }) : state === 'stopped' ? attempt.failedMove && failedMoveText(attempt.failedMove) : its?.waits ?? null,
       createdAt: its?.createdAt ?? row.at, endedAt: LIVE.has(state) ? null : its?.endedAt ?? row.at, lostAt: its?.lostAt ?? null,
     })
     return { ...item, progress, attempt: attempt.attempt, run: attempt.run, isLive: LIVE.has(state) && (its?.goesOn !== false || attempt.movesTo !== null) }

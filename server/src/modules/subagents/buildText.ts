@@ -57,7 +57,7 @@ export function buildSays(what: What, run: Pick<Progress, 'waits' | 'state' | 'r
   switch (what) {
     case 'done': return `is built. ${FOR_THE_PERSON}`
     case 'failed': return run.waits ?? 'failed.'
-    case 'stopped': return isStoppedByPerson ? 'was stopped, or taken out of the line, by the person.' : 'was stopped together with this chat.'
+    case 'stopped': return run.waits ?? (isStoppedByPerson ? 'was stopped, or taken out of the line, by the person.' : 'was stopped together with this chat.')
     case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back.'
     case 'asks': return 'asks something. The person sees the question on the work order, and only the person can answer it.'
     case 'cant_start': return `can’t start yet. ${run.waits ?? 'Its computer or its AI isn’t ready.'}`
@@ -66,6 +66,8 @@ export function buildSays(what: What, run: Pick<Progress, 'waits' | 'state' | 'r
 }
 
 export const failedText = (ended: Pick<Progress, 'reason' | 'resetsAt'>): string => `${whyEnded(ended)}.`
+export const failedMoveText = ({ why, isKept }: { why: string | null; isKept: boolean }): string =>
+  ['was to move to another computer, but that didn’t work, so it has stopped.', why, isKept && 'Its unfinished code is kept.'].filter(Boolean).join(' ')
 export const refusedText = (why: string | null): string => `was not built. ${why ?? 'Legan took it out of the line.'}`
 
 export const startedText = (key: string, { ai, computer, waits, note }: { ai: string; computer: string | null; waits: string | null; note: string | null }): string =>
@@ -83,7 +85,7 @@ const NOW: Record<Progress['state'], string> = {
 
 function checkedLine({ key, title, state, waits, minutes, computer, movesTo }: Checked): string {
   const at = computer ? ` on “${plain(computer, 80)}”` : ''
-  const now = movesTo ? `is moving to “${plain(movesTo, 80)}”, because the person asked for that. It goes on there by itself.` : state === 'running' ? `${NOW.running}${at} ${minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`}.` : state === 'queued' || state === 'failed' ? waits ?? NOW[state] : NOW[state]
+  const now = movesTo ? `is moving to “${plain(movesTo, 80)}”, because the person asked for that. It goes on there by itself.` : state === 'running' ? `${NOW.running}${at} ${minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`}.` : state === 'queued' || state === 'failed' || state === 'stopped' ? waits ?? NOW[state] : NOW[state]
   return `${key}${title ? ` “${plain(title, 80)}”` : ''}: ${now}`
 }
 

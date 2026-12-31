@@ -70,12 +70,14 @@ export async function building(options: Parameters<typeof bench>[0] = {}) {
   }
   const sessionOf = async (spec: RunSpec) => (await s.run(spec.id)).sessionId
   const wakes = async (spec: RunSpec) => (await turnsIn(platform.db, me, await sessionOf(spec))).filter(isWake)
-  const look = async () => {
-    for (const { ms, job } of jobs) if (ms === LOOK_EVERY_MS) await job()
+  const every = async (wanted: number) => {
+    for (const { ms, job } of jobs) if (ms === wanted) await job()
     await s.drain()
   }
+  const look = () => every(LOOK_EVERY_MS)
+  const minute = () => every(60_000)
   const rows = async () => (await platform.db.query<{ work_order: string; stopped_by: string | null }>('select work_order, stopped_by from subagents_builds order by n')).rows
-  return { ...s, post, add, orderOf, chat, rpc, use, says, refuses, names, runOf, specOf, ends, built, sessionOf, wakes, rows, look }
+  return { ...s, post, add, orderOf, chat, rpc, use, says, refuses, names, runOf, specOf, ends, built, sessionOf, wakes, rows, look, minute }
 }
 
 export type Building = Awaited<ReturnType<typeof building>>

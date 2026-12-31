@@ -6,6 +6,7 @@ import { building, evidence, REPOS } from './testing/builds.ts'
 import { sourceOf, type Computer } from './testing/bench.ts'
 
 const PROXY = { proxy: { address: '100.64.0.9:47810', name: null } }
+const MINUTE = 60_000
 const LEFT = 'd'.repeat(40)
 
 async function started(works = true) {
@@ -128,12 +129,13 @@ test('a move that is refused ends the build for real: the chat hears that once, 
   assert.deepEqual([(await s.attempt(1))?.state, (await s.attempt(1))?.moving?.state, await s.attempt(2)], ['stopped', 'refused', undefined])
   const [wake, ...more] = await s.wakes(s.start)
   assert.deepEqual(more, [])
-  assert.match(wake!.prompt, new RegExp(`${s.order.key} was stopped`))
+  assert.match(wake!.prompt, new RegExp(`${s.order.key} was to move to another computer, but that didn’t work, so it has stopped\\. Its unfinished code is kept\\.`))
+  assert.doesNotMatch(wake!.prompt, /by the person/)
   await s.done(await s.works(wake!.id))
   await s.post(`/factory/work-orders/${s.order.id}/attempts`, { requestId: 'own', from: 'unfinished' })
   assert.equal((await s.attempt(2))?.state, 'queued')
   const next = await s.chat({ sessionId: await s.sessionOf(s.start) })
-  assert.match(await s.says(next, 'check_builds'), /was stopped/)
+  assert.match(await s.says(next, 'check_builds'), /was to move to another computer/)
   await s.refuses(next, 'stop_build', { order: s.order.key })
   await s.done(next)
   await s.ends(await s.specOf(s.order, 2), [{ type: 'failed', error: 'It broke.' }])
@@ -152,4 +154,17 @@ test('a move that is canceled leaves the build where it is, and the chat hears o
   await s.tells(s.desk, s.first!, [{ seq: 2, type: 'done', text: 'The reminder is there.', evidence: evidence(s.first!.work?.action === 'build' ? s.first!.work.branch ?? '' : '') }])
   await s.drain()
   assert.deepEqual((await s.wakes(s.start)).map(({ prompt }) => /is built/.test(prompt)), [true])
+})
+
+test('a move whose code never came says why, and says nothing of code that is kept', async () => {
+  const s = await started()
+  await s.moves()
+  await s.stopped()
+  await s.done(s.start)
+  s.platform.clock.advance(8 * 24 * 60 * MINUTE)
+  await s.minute()
+  const [wake, ...more] = await s.wakes(s.start)
+  assert.deepEqual(more, [])
+  assert.match(wake!.prompt, /was to move to another computer, but that didn’t work, so it has stopped\. The unfinished code didn’t come within seven days, so nothing was started\./)
+  assert.doesNotMatch(wake!.prompt, /is kept/)
 })
