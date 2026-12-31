@@ -190,6 +190,17 @@ test('the highest level asked for is told, unknown ones are left out, and withou
   }
 })
 
+test('whatever level an app asks for, the person chooses any, lower or higher', async t => {
+  const c = await setup(t)
+  const [id, who] = [await c.register(), await c.person()]
+  for (const level of ['read', 'suggest', 'act', 'full']) {
+    const ask = await c.asked(id, { scope: 'legan:act' })
+    assert.equal((await c.open(ask, who)).body['level'], 'act')
+    assert.equal((await c.answer(ask, who, { ...ALL, level })).status, 200)
+    assert.deepEqual((await c.platform.db.query('select level from grants_grants where level = $1', [level])).rows, [{ level }])
+  }
+})
+
 test('every step takes only JSON from Legan’s own page, and seeing and answering take a session', async t => {
   const c = await setup(t)
   const who = await c.person()

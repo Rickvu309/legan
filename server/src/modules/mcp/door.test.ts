@@ -58,7 +58,7 @@ test('without a token that holds, every method is answered 401 with the address 
       const said = res.headers.get('www-authenticate') ?? ''
       assert.deepEqual([res.status, res.headers.get('cache-control')], [401, 'no-store'], `${method} ${label}`)
       assert.ok(said.startsWith('Bearer '), said)
-      assert.ok(said.includes(`resource_metadata="${DOCUMENT}"`), said)
+      assert.ok(said.includes(`scope="legan:act", resource_metadata="${DOCUMENT}"`), said)
       assert.equal(said.includes('error="invalid_token"'), /^Bearer \S/i.test(authorization ?? ''), `${method} ${label}: ${said}`)
     }
   }

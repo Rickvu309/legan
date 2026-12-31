@@ -50,7 +50,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
   const { config: { mcp: { host }, version }, db, shutdown } = platform
   const limit = createLimits(platform)
   const enter = createPlaces(db)
-  const about = `resource_metadata="https://${host}/.well-known/oauth-protected-resource/mcp"`
+  const about = `scope="legan:act", resource_metadata="https://${host}/.well-known/oauth-protected-resource/mcp"`
 
   async function caller(c: Context<Env>): Promise<Grant | Response> {
     const token = c.get('token')
