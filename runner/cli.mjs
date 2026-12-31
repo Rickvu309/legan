@@ -47,7 +47,7 @@ const USAGE = `Usage:
   legan status                                       what is connected and usable here
   legan repo add|remove|list                         the repositories Legan may build in
   legan account list | login | disconnect            the Claude Code and Codex sign-ins here
-  legan proxy on|off|status                          let your other computers use the accounts here
+  legan proxy on|off|status                          let your other computers use the accounts here and get the code of builds
   legan hub on|off|status|add|list|allow|invite      let your other computers, or a teammate, use the keys and local models here
   legan hub join|leave                               use the hub of a teammate, or stop using it
   legan version`

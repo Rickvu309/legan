@@ -6,6 +6,8 @@ import { AGENTS, questionOf } from './agents.mjs'
 import { firstPart, lastPart } from './cut.mjs'
 import { holds, namesOf, newTests, rulesOf, touchedBy } from './facts.mjs'
 import { trialMerges } from './fits.mjs'
+import { findCode, startAsked } from './code-start.mjs'
+import { ProxyFailure } from './proxy-wire.mjs'
 import { capture, runCheck, saveLog } from './checks.mjs'
 import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
@@ -112,8 +114,10 @@ async function fetchBase(repo, signal, log) {
   return { base, start: base, defaultBranch }
 }
 
+const newestTip = (repo, signal, log) => alone(repo.path, () => fetchBase(repo, signal, log))
+
 async function startingPoint(repo, from, signal, log) {
-  const tip = await alone(repo.path, () => fetchBase(repo, signal, log))
+  const tip = await newestTip(repo, signal, log)
   if (!from) return tip
   if (!await builtHere(repo.path, from)) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
   const base = await must(['rev-parse', '--verify', `${from}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')
@@ -136,13 +140,13 @@ async function copyCommits(objects, own, commits, signal) {
   writeFileSync(join(own, 'shallow'), `${only.toSorted().join('\n')}\n`)
 }
 
-export async function checkout(repo, dir, { base, start }, branch, { signal, contain, reads: tools }) {
+export async function checkout(repo, dir, { base, start, earlier }, branch, { signal, contain, reads: tools }) {
   const ask = (...args) => must(['rev-parse', '--path-format=absolute', ...args], { cwd: repo.path, signal }, 'Couldn’t read the repository')
   const [objects, format] = await Promise.all([ask('--git-path', 'objects'), ask('--show-object-format')])
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
   for (const folder of [code, temp, ownHome, join(dir, 'out')]) mkdirSync(folder)
   await must(['init', '-q', '--bare', '--template=', `--object-format=${format}`, own], { env: PRIVATE, signal }, 'Couldn’t prepare the build folder')
-  await copyCommits(objects, own, [base, start], signal)
+  await copyCommits(objects, own, [base, start, ...(earlier ? [earlier] : [])], signal)
   const reads = [join(own, 'objects'), ...tools]
   mkdirSync(join(own, 'info'), { recursive: true })
   writeFileSync(join(own, 'info/attributes'), '* !diff\n')
@@ -204,13 +208,13 @@ async function identity(repo) {
   return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email }
 }
 
-async function newBranch(repo, branch, head) {
+async function newBranch(repo, branch, head, held = false) {
   const none = '0'.repeat(head.length)
   for (let copy = 1; copy <= MAX_COPIES; copy++) {
     const name = copy === 1 ? branch : `${branch}-${copy}`
     const { ok, stderr } = await git(['update-ref', `refs/heads/${name}`, head, none], { cwd: repo.path })
     if (ok) {
-      await alone(repo.path, () => keepBuilt(repo.path, name, head))
+      await (held ? keepBuilt(repo.path, name, head) : alone(repo.path, () => keepBuilt(repo.path, name, head)))
       return name
     }
     if (!/already exists/.test(stderr)) throw new Error(`Couldn't make the branch ${name}: ${gitSaid(stderr)}`)
@@ -266,8 +270,8 @@ function changesFrom(raw) {
   return { statuses: statuses.map(part => `${part}\0`).join(''), texts }
 }
 
-async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
-  const range = ['diff-tree', '-r', '-M', '--no-ext-diff', '--no-textconv']
+async function evidenceOf({ mine, env, own, dir }, base, head, secrets, name = 'changes') {
+  const range = ['diff-tree', '-r', '-M', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none']
   const [raw, counts] = await Promise.all([mine([...range, '-z', '--raw', '--no-abbrev', base, head]), mine([...range, '-z', '--numstat', base, head])])
   const { statuses, texts } = changesFrom(raw)
   const files = parseChanges(statuses, counts)
@@ -276,9 +280,15 @@ async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
   if (!ok && !tooLong) throw new Error(`Couldn’t show the changes: ${redact(gitSaid(stderr)) || 'Git gave no reason'}`)
   const shown = redact(stdout, secrets)
   const patchTruncated = tooLong || shown.length > MAX_PATCH
-  const patch = join(dir, 'out/changes.patch')
+  const patch = join(dir, `out/${name}.patch`)
   writeFileSync(patch, tooLong || shown.length > MAX_PATCH ? shown.slice(0, shown.lastIndexOf('\n', MAX_PATCH) + 1) : shown, { mode: 0o600 })
   return { files, textsOf, patch, patchTruncated, redacted: shown !== stdout }
+}
+
+async function sinceOf({ earlier, head }, place, { send, secrets = [] }) {
+  if (!earlier) return null
+  const { files, patch, patchTruncated } = await evidenceOf(place, earlier, head, secrets, 'since')
+  return { patch: (await send(basename(patch), patch)).fileId, files: files.length, ...(patchTruncated && { cut: true }) }
 }
 
 const SCRIPTS = /\b(?:npm|npx|pnpm|pnpx|yarn|bun|bunx)\b/
@@ -463,19 +473,18 @@ function endOnly({ log, reason, ...result }) {
 
 export async function packagesFor(job, base, place, kept, context) {
   if (!kept) return null
-  const note = keptFor(kept, place.dir)
-  if (job.from ? note : note?.commit === base && note.install === context.repo.install) {
+  if (keptFor(kept, place.dir, { commit: base, install: context.repo.install })) {
     await step(context, 'packages', 'Copying the installed packages', async () => {
       await place.givePackages(kept)
       await place.putBack(job.from ?? base, { ignored: false })
     })
     return kept
   }
-  if (job.from) {
-    await step(context, 'packages', 'Building without packages: the ones installed for this work order are gone', () => {})
-    return null
-  }
   await install(base, place, kept, context)
+  if (job.from) {
+    await place.putBack(job.from, { ignored: false })
+    await place.showCommit(job.from)
+  }
   return kept
 }
 
@@ -484,14 +493,29 @@ export function openedTools({ key, tools = [] }, log) {
   return toolFolders(tools)
 }
 
-export async function build(job, context) {
-  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onSpent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
-  await mayBuild(job, context, agent === 'codex' && !job.proxy?.address)
-  const wanted = branchOf(job)
-  const { dir, kept, release } = await claimFolder(job, context)
+async function withStart(job, prompt, dir, context) {
+  const { repo, signal, log } = context
+  const { code, prompt: promptFor } = startAsked(job, prompt)
+  if (!code) return { job, prompt }
+  const branch = branchOf({ key: job.key, attempt: code.attempt, branch: code.branch })
+  const keep = finish => alone(repo.path, async () => {
+    signal.throwIfAborted()
+    await finish()
+    if (!await builtHere(repo.path, code.commit)) await newBranch(repo, branch, code.commit, true).catch(error => { throw new ProxyFailure('code_not_kept', error.message, { cause: error }) })
+  })
+  const from = await findCode(code, { repo, dir, tip: async () => (await newestTip(repo, signal, log)).base, context, step, keep })
+  return { job: { ...job, from }, prompt: promptFor(from) }
+}
+
+export async function build(asked, context) {
+  const { agent, model, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onSpent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
+  await mayBuild(asked, context, agent === 'codex' && !asked.proxy?.address)
+  const wanted = branchOf(asked)
+  const { dir, kept, release } = await claimFolder(asked, context)
   let saved = null
   try {
-    log(`builds ${job.key}, attempt ${job.attempt}, in ${dir}`)
+    log(`builds ${asked.key}, attempt ${asked.attempt}, in ${dir}`)
+    const { job, prompt } = await withStart(asked, context.prompt, dir, context)
     const tools = openedTools(repo, log)
     const contain = blocked ? uncontained : contained
     const { base, start, defaultBranch, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
@@ -516,7 +540,7 @@ export async function build(job, context) {
     if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${firstPart(redact(report, secrets), 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
-    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, text: report, ...(said && { said }), ...cost }
+    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, ...(start !== base && !saved.unchanged && { earlier: start }), text: report, ...(said && { said }), ...cost }
     onBuilt(built)
     return await checked(built, place, packages, context)
   } finally {
@@ -528,12 +552,13 @@ export async function checkAgain(built, context) {
   const { repo, blocked, signal, contained, log } = context
   await mayBuild(built.job, context)
   if (!await builtHere(repo.path, built.head)) throw new WorkError('commit_missing', `The commit of this build is no longer in ${repo.key} on this computer, so its checks can’t run.`, spentOf(built))
+  const earlier = HASH.test(built.earlier) && await builtHere(repo.path, built.earlier) ? built.earlier : undefined
   const { dir, kept, release } = await claimFolder(built.job, context)
   try {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
-    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
+    const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head, earlier }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
     stillRuns(context.left, place, context)
-    return await checked(built, place, kept && keptFor(kept, dir) ? kept : null, context)
+    return await checked({ ...built, earlier }, place, kept && keptFor(kept, dir, { commit: built.base }) ? kept : null, context)
   } finally {
     await release(true)
   }
@@ -546,7 +571,7 @@ function whyNoChecks(blocked, restarts) {
 
 const STILL_RUNS = 'Something Legan started for this work is still running on this computer and could not be ended, so no check runs beside it. Restart the computer, then start this again.'
 const TOO_LONG = 'The checks took too long to run once more.'
-const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. Legan installs them only when a build starts from the default branch.'
+const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. The next build installs them again.'
 
 const THE_BUILD = { log: 'check', labelOf: name => `Running ${name}`, okOf: passed }
 
@@ -670,11 +695,11 @@ export async function checkAttempt(job, context) {
     const fresh = job.install ? join(dir, 'kept') : null
     const installation = fresh && await install(job.commit, place, fresh, context, 'no check ran')
     place.used = true
-    const packages = fresh ?? (kept && keptFor(kept, dir) ? kept : null)
+    const packages = fresh ?? (kept && keptFor(kept, dir, { commit: base }) ? kept : null)
     const checks = await runChecks(job.commit, place, packages, context, { ...THE_BUILD, yes: true, first })
     const tried = repo.install && !packages ? [] : triedOn(context, base)
     for (const [index, check] of checks.entries()) if (didNotPass(check) && tried[first + index]) check.before = tried[first + index]
-    doubt(checks, parseChanges(await place.mine(['diff-tree', '-r', '-M', '--no-ext-diff', '-z', '--name-status', base, job.commit]), ''))
+    doubt(checks, parseChanges(await place.mine(['diff-tree', '-r', '-M', '--no-ext-diff', '--ignore-submodules=none', '-z', '--name-status', base, job.commit]), ''))
     const [sentInstall = null] = await withLogs(installation ? [endOnly(installation)] : [], secrets, send)
     return { type: 'done', text: '', files: [], checked: { commit: job.commit, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
   } finally {
@@ -778,17 +803,18 @@ async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, com
   return { branch, commit, ...(unknown ? { answer: 'unknown', why: unknown } : fits ? { answer: 'yes' } : { answer: 'no', files, ...(more && { more }) }) }
 }
 
-async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, restarts = 0, ...saved }, place, packages, context) {
+async function checked({ job: _job, defaultBranch, text, said, costUsd, tokens, restarts = 0, earlier, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
   const { files, textsOf, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
+  const since = await sinceOf({ earlier, head: saved.head }, place, context)
   doubt(checks, files)
   const { touched, without } = await factsOf(files, textsOf, checks, saved, place, packages, { ...context, restarts })
   const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparedWithBase(saved.head, place, { ...context, repo: { ...repo, defaultBranch: defaultBranch ?? repo.defaultBranch }, secrets }), ({ answer }) => answer !== 'unknown')
   const changed = repo.install ? packageLists(files) : []
   const unread = touched.flatMap(item => item.unread ? [item.path] : [])
-  const evidence = listsWithin({ repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched: touched.filter(item => !item.unread), fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }), ...(unread.length && { unread: { files: unread.slice(0, MAX_UNREAD), ...(unread.length > MAX_UNREAD && { more: unread.length - MAX_UNREAD }) } }) })
+  const evidence = listsWithin({ repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, ...(since && { since }), checks: await withLogs(checks, secrets, send), touched: touched.filter(item => !item.unread), fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }), ...(unread.length && { unread: { files: unread.slice(0, MAX_UNREAD), ...(unread.length > MAX_UNREAD && { more: unread.length - MAX_UNREAD }) } }) })
   const list = said && await placed(said, files, place, saved, context)
   return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
 }

@@ -3,7 +3,7 @@ import { can, isAgent } from '../../platform/agents/agentList.ts'
 import { isHubKey } from '../machines/index.ts'
 import type { Gap } from '../../platform/holders/holders.ts'
 
-export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; hubBecause?: HubBecause }
+export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; code?: string; hubBecause?: HubBecause }
 
 export type RulePlace = SourcePlace & { gap?: Gap }
 
@@ -21,7 +21,7 @@ export type RuleAsk = {
 
 export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; gap?: Gap }
 
-export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; hubBecause?: HubBecause }
+export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; code?: string; hubBecause?: HubBecause }
 
 export type Placed = { source: string | null; label: string | null; machine: string | null; lender: string | null; because: ComputerReason | null; waits: WaitsFor | null; hubBecause?: HubBecause }
 
@@ -122,7 +122,7 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const why = found && isHubKey(known) ? { hubBecause: hubBecause(bound.only) } : {}
   const has = (place: SourcePlace) => bound.repository === null || !!facts.computers.find(c => c.id === place.machine)?.repositories.includes(bound.repository)
   const here = held.filter(place => bound.only === null || place.machine === bound.only)
-  const ranked = first(here.filter(has), [bound.prefer, facts.home])
+  const ranked = first(here.filter(has), [bound.prefer, facts.home, bound.code ?? null])
   const chosen = ranked.find(place => place.state === 'ready')
   if (!chosen) {
     const nearest = ranked.find(place => place.state !== 'windows') ?? ranked[0]
@@ -187,6 +187,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     model = setting.model ?? facts.places.find(p => holds(p, setting.source ?? ''))?.custom?.model ?? null
     reason = bound.source === null ? 'default_agent' : 'your_setting'
   }
+  if (earlier?.code) bound = { ...bound, code: earlier.code }
   if (!isAgent(bound.agent)) return { refused: 'agent_unknown', waits: null }
   if (kind === 'build' && !can(bound.agent, 'builds')) return { refused: 'agent_not_for_builds', waits: null, agent: bound.agent }
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))

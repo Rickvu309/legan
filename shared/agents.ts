@@ -155,6 +155,7 @@ export type SessionRun = {
   startedAgain?: 'mail'
   startedIn?: string
   read?: RunRead
+  chats?: string[]
   tokens?: unknown
 }
 
@@ -255,6 +256,8 @@ export type LocalAgentCheck = {
 
 export type SubagentSettings = { on: boolean; agent?: AgentId; source?: string; model?: string; not?: string[] }
 
+export type OtherChats = 'named'
+
 export type ThisComputer = {
   status: 'online' | 'not_connected'
   name: string | null
@@ -267,6 +270,7 @@ export type ThisComputer = {
   machine?: string
   routes?: SourceRoutes
   subagents?: SubagentSettings
+  otherChats?: OtherChats | undefined
 }
 
 export type ComputerSettings = {
@@ -275,6 +279,7 @@ export type ComputerSettings = {
   machine?: string
   routes?: SourceRoutes
   subagents?: SubagentSettings
+  otherChats?: OtherChats | undefined
 }
 
 export type ComputerAgent = {

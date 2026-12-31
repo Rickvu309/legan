@@ -79,7 +79,7 @@ test('the same key in one chat is the same sub-agent, also at the limit, after t
   assert.deepEqual(await s.started(main.id, { key: 'one' }), first)
   const again = await open({ database: s.platform.database })
   try {
-    assert.deepEqual(await again.subagents.start(s.me, { run: main.id as RunId, key: 'one', title: 'Part', task: 'Read it' }), { ok: true, subagent: first })
+    assert.deepEqual(await again.subagents.start(s.me, { run: main.id as RunId, key: 'one', title: 'Part', task: 'Read it' }), { ok: true, subagent: first, isNew: false })
   } finally {
     await again.platform.close()
   }

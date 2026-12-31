@@ -71,6 +71,7 @@ const NAMED: Readonly<Record<string, Limit>> = {
   'POST /api/channels/telegram/hook/:hookId': MESSAGE,
   'ALL /api/bot/tools': { bytes: 64 * 1024, code: 'too_large' },
   'ALL /api/factory/tools': MESSAGE,
+  'ALL /api/subagents/tools': { bytes: 2_000_000, code: 'too_large' },
   'ALL /api/decks/tools': { bytes: 4_000_000, code: 'too_large' },
   'POST /api/bot/search': { bytes: 4096, code: 'invalid_search' },
   'POST /api/needs/page-error': { bytes: 512, code: 'too_large' },

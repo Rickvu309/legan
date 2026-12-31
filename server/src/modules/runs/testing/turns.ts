@@ -1,0 +1,48 @@
+import { readFileSync } from 'node:fs'
+import type { AccountId, Db, Queryable, RunId } from '../../../platform/index.ts'
+
+export const LINE_ENDS = JSON.parse(readFileSync(new URL('../lineEnds.json', import.meta.url), 'utf8')) as readonly string[]
+
+export async function addTurns(q: Queryable, sessionId: string, turns: readonly (readonly [message: string, answer: string])[]): Promise<void> {
+  await q.query(
+    `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, created_at, ended_at, result_text, started_by, mode, web, searched)
+     select r.id || '-' || one.place, r.account_id, r.session_id, r.agent, one.message, '', '[]', 'f', 'done', r.created_at, r.created_at, one.answer, r.started_by, r.mode, r.web, false
+     from (select * from runs_runs where session_id = $1 order by n limit 1) r, unnest($2::text[], $3::text[]) with ordinality as one(message, answer, place) order by one.place`,
+    [sessionId, turns.map(turn => turn[0]), turns.map(turn => turn[1])],
+  )
+}
+
+export async function heldWeb(q: Queryable, runId: RunId): Promise<{ web: boolean | null; note: string | null } | undefined> {
+  return (await q.query<{ web: boolean | null; note: string | null }>('select web, note from runs_runs where id = $1', [runId])).rows[0]
+}
+
+export type Turn = { id: RunId; state: string; request: string; message: string; prompt: string; reason: string | null; mode: string; web: boolean; note: string | null; chosen: string[]; only: string | null }
+
+export const turnsIn = async (db: Queryable, account: AccountId, session: string): Promise<Turn[]> =>
+  (await db.query<Turn>("select id, state, request_id as request, message, prompt, reason, mode, web, note, chosen, bound->>'only' as only from runs_runs where account_id = $1 and session_id = $2 order by n", [account, session])).rows
+
+export async function markWaiting(db: Db, run: RunId, cause: string, reason: string): Promise<void> {
+  await db.query('update runs_runs set queued_cause = $2, queued_reason = $3 where id = $1', [run, cause, reason])
+}
+
+export async function loseMemory(db: Db): Promise<void> {
+  await db.query('update runs_runs set agent_session_id = null, resume_session_id = null')
+}
+
+export async function markStopped(db: Db, run: RunId, state: 'stopped' | 'done'): Promise<void> {
+  await db.query('update runs_runs set state = $2, stop_requested_at = coalesce(ended_at, created_at), ended_at = coalesce(ended_at, created_at) where id = $1', [run, state])
+}
+
+const CHANGES = {
+  'asked by Legan': "agreed = 'asked'",
+  'outside': "mode = 'outside', web = false",
+  'withdrawn': "state = 'stopped', reason = 'withdrawn', ended_at = created_at",
+}
+
+export async function change(db: Db, run: RunId, to: keyof typeof CHANGES): Promise<void> {
+  await db.query(`update runs_runs set ${CHANGES[to]} where id = $1`, [run])
+}
+
+export async function changeError(db: Db, run: RunId, error: string): Promise<void> {
+  await db.query('update runs_runs set error = $2 where id = $1', [run, error])
+}

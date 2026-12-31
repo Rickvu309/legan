@@ -32,7 +32,8 @@ test('a computer comes with its places, its jobs and what each agent on it runs,
   assert.equal(given.length, 2)
   const [first] = await listed(s)
   assert.deepEqual(first?.load, { taken: 2, waiting: 2 })
-  assert.deepEqual(first?.agents.find(({ agent }) => agent === 'codex'), { agent: 'codex', source: `codex/mark/${CODEX}`, kind: 'account', name: null, costs: false, models: ['gpt-one', 'gpt-two'], state: 'ready', windows: [] })
+  const { id } = await s.keyOf(lab, 'codex')
+  assert.deepEqual(first?.agents.find(({ agent }) => agent === 'codex'), { agent: 'codex', source: `codex/mark/${CODEX}`, own: `${id}/1`, kind: 'account', name: null, costs: false, models: ['gpt-one', 'gpt-two'], state: 'ready', windows: [], fullUntil: null })
 })
 
 test('each account and address is ready exactly when the page would start work there at once', async () => {

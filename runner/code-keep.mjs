@@ -3,6 +3,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { ProxyFailure } from './proxy-wire.mjs'
 
 const LOCK_TRIES = 100
 const TAKEN = new Set(['EEXIST', 'EPERM'])
@@ -14,7 +15,8 @@ async function locked(file, signal) {
     try {
       return await open(file, 'wx')
     } catch (error) {
-      if (!TAKEN.has(error.code) || !left) throw error
+      if (!TAKEN.has(error.code)) throw error
+      if (!left) throw new ProxyFailure('shallow_locked', 'The file .git/shallow.lock blocks the repository, so the code of the earlier build couldn’t be kept. Another Git command is using it, or one was stopped and left it behind.', { cause: error })
       await sleep(100, undefined, { signal })
     }
   }

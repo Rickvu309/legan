@@ -256,7 +256,7 @@ export const CutShort: Story = {
   args: { sample: cutShort },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByText('The changes were too large to send in full. 1 of 4 files is shown here. The rest is on Studio Mac, in legan/wo-1-attempt-1.')).toBeVisible()
+    await expect(await c.findByText('The changes were too large to send in full. 1 of 4 files is shown in full here. The rest is on Studio Mac, in legan/wo-1-attempt-1.')).toBeVisible()
     await expect(c.getByText('The diff was cut short, so this file isn’t shown here.')).toBeInTheDocument()
     await expect(await head(canvasElement, /old\.ts.*Not shown here/)).toHaveAttribute('aria-expanded', 'false')
     await expect(c.getByText('The diff was cut short here. The rest of this file isn’t shown.')).toBeInTheDocument()

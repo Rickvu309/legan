@@ -35,7 +35,7 @@ export const MANY_FILES = 20
 
 type Parsed = { text: string; truncated: boolean; patch: Patch }
 
-function usePatch(source: PatchSource, truncated: boolean): Patch | null {
+export function usePatch(source: PatchSource, truncated: boolean): Patch | null {
   const text = source.state === 'ready' ? source.text : null
   const small = useMemo(() => text != null && text.length <= AT_ONCE ? parsePatch(text, truncated) : null, [text, truncated])
   const [large, setLarge] = useState<Parsed | null>(null)

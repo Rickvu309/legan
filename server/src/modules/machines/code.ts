@@ -11,6 +11,7 @@ import type { Part, PartContext } from './parts.ts'
 
 const OPEN_WITHIN_MS = 10 * 60_000
 const START_WITHIN_MS = 60_000
+const MOST_PER_RUN = 5
 const KEEP_MS = 24 * 60 * 60_000
 
 type Refusal = { reason: WorkFailure; error: string }
@@ -72,7 +73,7 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
     const caller = rows.find(({ id }) => id === callerId)
     const holder = rows.find(({ id }) => id === holderId)
     if (!caller || !holder || caller === holder || caller.owner !== person || holder.owner !== person) return { refusal: unknown() }
-    const problem = sideRefusal(caller) ?? sideRefusal(holder)
+    const problem = sideRefusal({ ...caller, paused: false }) ?? sideRefusal(holder)
     if (problem) return { refusal: problem }
     if (freshness(holder.last_seen_at, clock.now()).status !== 'online') return { refusal: refusal('machine_offline', `${holder.name} is offline.`) }
     if (!holder.address) return { refusal: refusal('proxy_off', `The proxy is off on ${holder.name}. To turn it on, run ${LEGAN} proxy on there.`) }
@@ -116,6 +117,8 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
       await tx.query("select pg_advisory_xact_lock(hashtextextended('grant:' || $1, 0))", [run])
       const found = await standing(tx, { account_id: owner, person_id: person, caller_id: caller, holder_id: holder })
       if (found.refusal) return found.refusal
+      const { rows } = await tx.query<{ given: number }>('select count(*)::int as given from machines_code_grants where account_id = $1 and run_id = $2', [owner, run])
+      if ((rows[0]?.given ?? 0) >= MOST_PER_RUN) return refusal('grant_refused', 'This build asked for the code too often.')
       await code.end(tx, run)
       const now = clock.now()
       await tx.query('delete from machines_code_grants where account_id = $1 and issued_at < $2', [owner, new Date(now.getTime() - KEEP_MS)])

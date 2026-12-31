@@ -1,29 +1,29 @@
 import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
+import { CLEAN, type Writer } from './carried.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import { aboveQuestion, withoutMarker } from './question.ts'
 import { agentsOwn } from './store.ts'
 import { wordsOf } from './words.ts'
 
-export type Found = { sessionId: string; title: string; runId: RunId | null; kind: 'title' | 'message' | 'answer'; at: string }
+export type Found = { sessionId: string; runId: RunId | null; kind: 'title' | 'message' | 'answer' }
 
 export type Search = {
   openFor(accounts: 'all' | ReadonlySet<string>): void
-  find(reader: Reader, text: string, most?: number): Promise<Found[]>
+  look(reader: Reader, text: string, among: readonly string[] | null, most: number): Promise<Found[]>
   put(tx: Tx, run: { id: RunId; account_id: AccountId; session_id: string }): Promise<void>
   changed: NonNullable<Policy['written']>
   removed: NonNullable<Policy['removed']>
   fill(): Promise<number>
 }
 
-type Said = { message: string | null; result: string | null; late: string | null; note: string | null; question: string | null; above: string | null }
+export type Said = { writer: Writer | null; message: string | null; result: string | null; late: string | null; note: string | null; question: string | null; above: string | null }
 
 type Hit = { session_id: string; run_id: string; kind: Found['kind']; at: Date }
 
-const CHATS = 'agentSessions'
+export const CHATS = 'agentSessions'
 const MOST_WORDS = 12
-const FOUND = 10
 const CHATS_AT_ONCE = 20
 const RUNS_AT_ONCE = 100
 const BYTES_AT_ONCE = 250_000
@@ -38,8 +38,10 @@ const READ = 6000
 const COUNT_STEP = 500
 const LONG = 150
 const TITLE_WORD = '=title'
+const CHAT_NAME = 'chat-'
+const NAME_LETTERS = 8
 
-const IN_A_CHAT = `r.turn is null and coalesce(r.work->>'action', 'build') = 'build'`
+export const IN_A_CHAT = `r.turn is null and coalesce(r.work->>'action', 'build') = 'build'`
 const IS_ANSWER = `exists (select 1 from runs_runs asked where asked.account_id = r.account_id and asked.session_id = r.session_id and asked.n < r.n and asked.work->>'order' = r.work->>'order' and asked.work->>'attempt' = r.work->>'attempt')`
 const IS_OVER = `(r.state in ('done', 'failed', 'stopped', 'waiting_input') or coalesce(r.late ? 'end', false))`
 
@@ -97,6 +99,28 @@ const SOME_WORDS = `with hits as materialized (
 )
 select session_id, run_id, kind, at from best order by total desc, newest desc, session_id`
 
+const NEWEST_CHATS = `select session_id, '' as run_id, 'title' as kind, max(at) as at from (
+  select session_id, at from runs_search where account_id = $1 and person_id = $2 order by at desc limit ${NEWEST}
+) newest group by session_id order by at desc, session_id limit $3`
+
+const AMONG = `with hits as (
+  select distinct on (session_id) session_id, run_id, kind, at, hits from (
+    select session_id, run_id, kind, at, (select count(*) from unnest($4::text[]) as word where words @@ word::tsquery) as hits from runs_search where account_id = $1 and person_id = $2 and session_id = any($3)
+  ) texts where hits > 0 or cardinality($4::text[]) = 0 order by session_id, hits desc, kind = 'title' desc, at desc, run_id
+)
+select session_id, run_id, kind, at from hits order by hits desc, at desc, session_id limit $5`
+
+export const OWN_CHATS = `select session_id, clean_title from runs_search where account_id = $1 and person_id = $2 and session_id = any($3) and run_id = '' and kind = 'title'`
+
+export const askedInChat = `select run_id from (
+  select run_id, at, (select count(*) from unnest($3::text[]) as word where words @@ word::tsquery) as hits from runs_search where account_id = $1 and session_id = $2 and kind <> 'title'
+) texts where hits > 0 order by hits desc, at desc, run_id`
+
+const SAID = `jsonb_path_query_first(r.quote, '$[*].wrote') as writer, case when r.repeats is null and (r.work is null or ${IS_ANSWER}) then r.message end as message, r.result_text as result, r.late->'end'->>'text' as late, r.note, r.question,
+  (select e.data->>'text' from runs_events e where r.question is not null and e.run_id = r.id and e.type = 'text' and strpos(e.data->>'text', '${QUESTION_PREFIX}') > 0 order by e.seq desc limit 1) as above`
+
+export const SAID_IN = `select r.id, ${SAID} from runs_runs r where r.account_id = $1 and r.id = any($2)`
+
 const NEXT = `select id from runs_runs where not searched and id = any(array(
   select id from (
     select id, bytes, sum(bytes) over (order by n desc) as so_far from (
@@ -106,17 +130,21 @@ const NEXT = `select id from runs_runs where not searched and id = any(array(
   ) counted where so_far <= ${BYTES_AT_ONCE} or so_far = bytes
 )) order by n desc for update skip locked`
 
+const IS_CLEAN = (workspace: string, session: string) => `(select coalesce(bool_and(${CLEAN} is true), false) from runs_runs r where r.account_id = ${workspace} and r.session_id = ${session})`
+
 const OWNER = `select person_id from runs_search where account_id = $1 and session_id = $2 and run_id = '' and kind = 'title'`
 
-const ownerWord = ({ workspace, person }: Reader): string => `=${workspace}=${person}`
+export const ownerWord = ({ workspace, person }: Reader): string => `=${workspace}=${person}`
 const stored = (owner: Reader, text: string): string => [ownerWord(owner), ...wordsOf(text)].join(' ')
-const storedTitle = (owner: Reader, title: string): string => `${TITLE_WORD} ${stored(owner, title)}`
+export const chatName = (session: string): string => CHAT_NAME + session.toLowerCase().replace(/[^a-z0-9]/g, '').slice(-NAME_LETTERS)
+export const nameWord = (name: string): string => `=${name}`
+const storedTitle = (owner: Reader, session: string, title: string): string => `${TITLE_WORD} ${nameWord(chatName(session))} ${stored(owner, title)}`
 const askedFor = (owner: Reader, words: readonly string[]): string => [ownerWord(owner), ...words].map(word => `'${word}'`).join(' & ')
-const titleIn = (data: Readonly<Record<string, unknown>> | null | undefined): string => (typeof data?.['title'] === 'string' ? data['title'].trim() : '')
+export const titleIn = (data: Readonly<Record<string, unknown>> | null | undefined): string => (typeof data?.['title'] === 'string' ? data['title'].trim() : '')
 
-function answerOf({ result, late, note, question, above }: Said): string {
+export function answerOf({ result, late, note, question, above }: Said): string {
   const [said, saidLate] = [result, late].map(text => text && withoutMarker(agentsOwn(text, note) ?? text))
-  return [above && question && aboveQuestion(above, question), question, said, saidLate].filter(Boolean).join('\n')
+  return [above && question && aboveQuestion(above, question), question, said, saidLate].filter(Boolean).join('\n\n')
 }
 
 const remove = (tx: Tx, workspace: AccountId, chats: readonly string[]) => tx.query('delete from runs_search where account_id = $1 and session_id = any($2)', [workspace, chats])
@@ -136,19 +164,17 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
     if (identities && first.person !== workspace && (await identities.account(workspace)) && !(await identities.account(first.person))) return null
     const owner = { workspace, person: first.person }
     await tx.query(
-      `insert into runs_search (account_id, person_id, session_id, run_id, kind, at, size, words) values ($1, $2, $3, '', 'title', $4, 0, array_to_tsvector(string_to_array($5, ' ')))`,
-      [workspace, owner.person, session, first.created_at, storedTitle(owner, titleIn(chat.data))],
+      `insert into runs_search (account_id, person_id, session_id, run_id, kind, at, size, words, clean_title) values ($1, $2, $3, '', 'title', $4, 0, array_to_tsvector(string_to_array($5, ' ')), ${IS_CLEAN('$1', '$3')})`,
+      [workspace, owner.person, session, first.created_at, storedTitle(owner, session, titleIn(chat.data))],
     )
     return owner
   }
 
   async function write(tx: Tx, workspace: AccountId, session: string, runs: readonly RunId[]): Promise<boolean> {
     const { rows } = await tx.query<Said & { id: RunId; person: AccountId | null; asked_at: Date; answered_at: Date; over: boolean }>(
-      `select r.id, (${OWNER}) as person, r.created_at as asked_at, coalesce(r.ended_at, r.created_at) as answered_at, ${IS_OVER} as over,
-         case when r.repeats is null and (r.work is null or ${IS_ANSWER}) then r.message end as message, r.result_text as result, r.late->'end'->>'text' as late, r.note, r.question,
-         (select e.data->>'text' from runs_events e where r.question is not null and e.run_id = r.id and e.type = 'text' and strpos(e.data->>'text', $4) > 0 order by e.seq desc limit 1) as above
+      `select r.id, (${OWNER}) as person, r.created_at as asked_at, coalesce(r.ended_at, r.created_at) as answered_at, ${IS_OVER} as over, ${SAID}
        from runs_runs r where r.account_id = $1 and r.session_id = $2 and r.id = any($3) and ${IN_A_CHAT}`,
-      [workspace, session, runs, QUESTION_PREFIX],
+      [workspace, session, runs],
     )
     const person = rows[0]?.person
     const owner = person ? { workspace, person } : rows.length ? await enter(tx, workspace, session) : null
@@ -156,7 +182,7 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
     const texts = rows.flatMap(row => {
       const answer = answerOf(row)
       return [
-        { id: row.id, kind: 'message', at: row.asked_at, words: stored(owner, row.message ?? '') },
+        { id: row.id, kind: 'message', at: row.asked_at, words: stored(owner, row.writer?.by === 'legan' ? '' : row.message ?? '') },
         ...(answer ? [{ id: row.id, kind: 'answer', at: row.answered_at, words: stored(owner, answer) }] : []),
       ]
     })
@@ -187,9 +213,9 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
         if (gone.length) await remove(tx, workspace, gone)
         const { rows: left } = await tx.query<{ session_id: string; person_id: AccountId }>(`select session_id, person_id from runs_search where account_id = $1 and session_id = any($2) and run_id = '' and kind = 'title'`, [workspace, [...titles.keys()]])
         await tx.query(
-          `update runs_search s set words = now.words from (select id, array_to_tsvector(string_to_array(words, ' ')) as words from unnest($2::text[], $3::text[]) as one(id, words)) now
+          `update runs_search s set words = now.words, clean_title = ${IS_CLEAN('s.account_id', 's.session_id')} from (select id, array_to_tsvector(string_to_array(words, ' ')) as words from unnest($2::text[], $3::text[]) as one(id, words)) now
            where s.account_id = $1 and s.session_id = now.id and s.run_id = '' and s.kind = 'title' and s.words <> now.words`,
-          [workspace, left.map(row => row.session_id), left.map(row => storedTitle({ workspace, person: row.person_id }, titles.get(row.session_id)!))],
+          [workspace, left.map(row => row.session_id), left.map(row => storedTitle({ workspace, person: row.person_id }, row.session_id, titles.get(row.session_id)!))],
         )
       })
     }
@@ -265,6 +291,14 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
     return [...exact, ...rows]
   }
 
+  async function hitsFor(reader: Reader, text: string, among: readonly string[] | null, most: number): Promise<Hit[]> {
+    const { workspace, person } = reader
+    const words = wordsOf(text).slice(0, MOST_WORDS)
+    if (!isOpen(workspace) || (text.trim() && !words.length)) return []
+    if (among) return among.length ? (await db.query<Hit>(AMONG, [workspace, person, among, words.map(word => `'${word}'`), most])).rows : []
+    return words.length ? search(reader, words, most) : (await db.query<Hit>(NEWEST_CHATS, [workspace, person, most])).rows
+  }
+
   return {
     openFor(listed) {
       accounts = listed
@@ -278,7 +312,7 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
           await tx.query('update runs_runs set searched = false where id in (select id from runs_runs where account_id = $1 and session_id = $2 and searched for update skip locked)', [workspace, id])
         } else if (titleIn(before) !== titleIn(after)) {
           const { rows: [known] } = await tx.query<{ person_id: AccountId }>(OWNER, [workspace, id])
-          if (known) await tx.query(`update runs_search set words = array_to_tsvector(string_to_array($3, ' ')) where account_id = $1 and session_id = $2 and run_id = '' and kind = 'title'`, [workspace, id, storedTitle({ workspace, person: known.person_id }, titleIn(after))])
+          if (known) await tx.query(`update runs_search set words = array_to_tsvector(string_to_array($3, ' ')), clean_title = ${IS_CLEAN('$1', '$2')} where account_id = $1 and session_id = $2 and run_id = '' and kind = 'title'`, [workspace, id, storedTitle({ workspace, person: known.person_id }, id, titleIn(after))])
         }
       }
     },
@@ -292,16 +326,8 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
         filling = false
       })
     },
-    async find(reader, text, most = FOUND) {
-      const { workspace } = reader
-      const words = wordsOf(text).slice(0, MOST_WORDS)
-      if (!isOpen(workspace) || !words.length) return []
-      const hits = await search(reader, words, most)
-      const live = new Map((await records.list(workspace, CHATS, { ids: hits.map(hit => hit.session_id), fields: ['title'] })).map(chat => [chat.id, titleIn(chat.data)]))
-      return hits.flatMap(hit => {
-        const title = live.get(hit.session_id)
-        return title === undefined ? [] : [{ sessionId: hit.session_id, title, runId: hit.kind === 'title' ? null : (hit.run_id as RunId), kind: hit.kind, at: hit.at.toISOString() }]
-      })
+    async look(reader, text, among, most) {
+      return (await hitsFor(reader, text, among, most)).map(hit => ({ sessionId: hit.session_id, runId: hit.kind === 'title' ? null : (hit.run_id as RunId), kind: hit.kind }))
     },
   }
 }

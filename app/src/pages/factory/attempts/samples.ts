@@ -56,13 +56,13 @@ export const review = (n: number, decision: WorkReview['decision'], more: Partia
 
 const ENDED: Partial<Record<RunState, SessionActivity['type']>> = { done: 'response', failed: 'error', stopped: 'response', lost: 'error', waiting_input: 'elicitation' }
 
-export type Steps = { said?: string; steps?: readonly string[]; end?: string; claimed?: string | null; run?: Partial<AgentRun> }
+export type Steps = { said?: string; steps?: readonly string[]; detail?: string; end?: string; claimed?: string | null; run?: Partial<AgentRun> }
 
 const DEFAULT_STEPS = ['Read server/jobs/schedule.ts', 'Searched for “invoice status”', 'Wrote server/jobs/invoiceReminders.ts', 'Ran npm test']
 
-function told({ n, run: id, state, startedAt, endedAt, target }: WorkAttempt, { said = 'I’ll read how jobs are scheduled, then add the reminder job and its table.', steps = DEFAULT_STEPS, end, claimed = startedAt, run = {} }: Steps = {}): { run: AgentRun; activities: SessionActivity[] } {
+function told({ n, run: id, state, startedAt, endedAt, target }: WorkAttempt, { said = 'I’ll read how jobs are scheduled, then add the reminder job and its table.', steps = DEFAULT_STEPS, detail = '', end, claimed = startedAt, run = {} }: Steps = {}): { run: AgentRun; activities: SessionActivity[] } {
   const step = (label: string, i: number): SessionActivity => ({
-    id: `${id}:s${i}`, runId: id, at: startedAt, type: 'action', action: { tool: label.split(' ')[0]!, label, detail: '', state: state === 'running' && i === steps.length - 1 ? 'active' : 'done' },
+    id: `${id}:s${i}`, runId: id, at: startedAt, type: 'action', action: { tool: label.split(' ')[0]!, label, detail: i === steps.length - 1 ? detail : '', state: state === 'running' && i === steps.length - 1 ? 'active' : 'done' },
   })
   const last = ENDED[state]
   return {

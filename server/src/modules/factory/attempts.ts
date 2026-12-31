@@ -9,6 +9,7 @@ import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { allAnswers, answersToPass } from './answers.ts'
 import { errorOf, forPage, refuseAtOnce } from './attemptWords.ts'
+import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
@@ -16,7 +17,7 @@ import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { createJoined } from './joined.ts'
 import { unmergedOf, waitsText } from './line.ts'
-import { bodiesOf, buildPrompt, tooLong, type Earlier } from './prompt.ts'
+import { bodiesOf, buildPrompt, promptIfFits, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -114,14 +115,15 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return null
   }
 
-  const earlierFor = async (tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>): Promise<Earlier | null> => {
+  const earlierFor = async (tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>): Promise<{ earlier: Earlier; gone: boolean; here: boolean; machine: string; computer: string; commit: string | null } | null> => {
     const last = await lastReviewed(tx, accountId, order)
     if (!last) return null
     const { attempt, review, gone } = last
-    const head = attempt.evidence?.head
-    const reachable = head && !gone && (attempt.target.machine === target.machine || (await machines.followed(tx, accountId, person, attempt.target)).machine === target.machine)
+    const commit = attempt.evidence?.head ?? null
+    const here = attempt.target.machine === target.machine || (await machines.followed(tx, accountId, person, attempt.target)).machine === target.machine
     const accepted = review.decision === 'accepted'
-    return { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: reachable ? head : null }
+    const earlier = { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: here && !gone ? commit : null }
+    return { earlier, gone, here, machine: attempt.target.machine, computer: attempt.target.machineName, commit }
   }
 
   const answersFor = async (tx: Tx, accountId: AccountId, order: string, last: number, own: BuildSession, unsent: string | undefined) => {
@@ -189,24 +191,26 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
-    const earlier = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map())
+    const before = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map())
+    const earlier = before?.earlier ?? null
     const from = earlier?.head ?? null
     const written = prepared?.written
     if (written instanceof HttpError) throw written
     if (!prepared || !written || prepared.last !== (earlier?.attempt ?? null) || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
-    const prompt = buildPrompt(
-      { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) },
-      written.texts,
-    )
+    const told = { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) }
+    const prompt = buildPrompt({ ...told, earlier }, written.texts)
+    const code = before?.commit && !before.gone ? { attempt: before.earlier.attempt, commit: before.commit, branch: branchFor(order.key, before.earlier.attempt, id), machine: before.machine, computer: before.computer, ...(!before.here && { other: true as const }) } : null
+    const other = earlier && code && promptIfFits({ ...told, earlier: { ...earlier, head: from ? null : code.commit } }, written.texts)
+    const otherPrompt = other?.prompt ?? null
     const run = await builds.start({
-      startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt,
+      startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, otherPrompt,
       pick, agent: target.agent, model, machineId: target.machine as MachineId,
-      work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
+      work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...((from || otherPrompt) && earlier?.accepted && { acceptUnchanged: true }), ...(otherPrompt && code && { code }), account: target.account, proxy: null },
     })
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
-      builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
+      builtOn: before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport }), review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
     await tx.query('insert into factory_attempts (account_id, id, body, press) values ($1, $2, $3, $4)', [accountId, attempt.id, JSON.stringify(body), press ?? null])
@@ -226,7 +230,8 @@ export function createAttempts({ requireAccount, requireReader, platform, record
     const run = await runs.buildOf(tx, accountId, { order, attempt: n })
     if (!attempt || !run) return null
     const { said: _earlier, hold, ...facts } = attempt
-    await orders.record(tx, accountId, { attempt: { ...facts, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
+    const builtOn = builtOnNow(attempt.builtOn, run)
+    await orders.record(tx, accountId, { attempt: { ...facts, builtOn, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
     return canceledAt && (run.state === 'running' || run.state === 'queued') ? run : null
   }
 

@@ -9,7 +9,6 @@ import { runs, type RunsHandle } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { subagents } from './index.ts'
 import { createStore } from './store.ts'
-import { toolsOf } from './tools.ts'
 
 const named = newId('acct')
 const platforms = await Promise.all((['off', 'list', 'on'] as const).map(mode => testPlatform({ router: true, subagents: { mode, accounts: new Set([named]) } })))
@@ -18,11 +17,6 @@ after(() => Promise.all(platforms.map(platform => platform.close())))
 test('the module is on for nobody, for the named workspaces, or for everybody', () => {
   const other = newId('acct')
   assert.deepEqual(platforms.map(platform => [named, other].map(createStore(platform).on)), [[false, false], [true, false], [true, true]])
-})
-
-test('it has no tool and no address yet, whatever the switch says', () => {
-  for (const platform of platforms) assert.deepEqual(toolsOf(createStore(platform), named), [])
-  assert.deepEqual(Object.keys(subagents), ['name', 'migrations', 'start'])
 })
 
 test('it is on for nobody while the server doesn’t choose the AI of each run by itself', async t => {
@@ -53,7 +47,7 @@ for (const [mode, accounts, finds] of [['off', ['me'], false], ['list', [], fals
     const { code } = await handles.machines.createPairingCode(me, person)
     assert.equal((await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Laptop', os: 'Ubuntu 24.04' }) })).status, 200)
     await handles.runs.start(me, { sessionId: 'ses-1', message: 'Prices of March', startedBy: person })
-    const look = async () => [Object.values((await countAccount(own, kept, person)).rows), (await handles!.runs.search.find({ workspace: me, person }, 'prices')).length]
+    const look = async () => [Object.values((await countAccount(own, kept, person)).rows), (await handles!.runs.search.look({ workspace: me, person }, 'prices', null, 10)).length]
     assert.deepEqual(await look(), finds ? [[2], 1] : [[], 0])
     await Promise.all(jobs.map(job => job()))
     assert.deepEqual(await look(), finds ? [[2], 1] : [[], 0])

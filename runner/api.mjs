@@ -133,7 +133,7 @@ export function createApi({ server, token, log = () => {} }) {
   }
 
   const grant = (step, json, sound) => send('POST', `/api/runner/grants/${step}`, sound, { json })
-  const codeGrant = (step, json, sound) => send('POST', `/api/runner/code/${step}`, sound, { json })
+  const codeGrant = (step, json, sound, signal) => send('POST', `/api/runner/code/${step}`, sound, { json, signal })
 
   async function* download(res, signal) {
     try {
@@ -204,7 +204,7 @@ export function createApi({ server, token, log = () => {} }) {
       finish: json => grant('finish', json, nothing),
     },
     code: {
-      open: json => codeGrant('open', json, answer => word(answer?.proof) && word(answer.address) && word(answer.computer)),
+      open: (json, signal) => codeGrant('open', json, answer => word(answer?.proof) && word(answer.address) && word(answer.computer), signal),
       redeem: json => codeGrant('redeem', json, answer => word(answer?.proof) && word(answer.repository) && word(answer.commit)),
     },
     connections: {
@@ -220,6 +220,7 @@ export function createApi({ server, token, log = () => {} }) {
       used: json => send('POST', '/api/runner/hub/used', fine, { json }),
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
+    codeFor: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/code`, answer => word(answer?.grant), { json: { leaseToken }, signal }),
     names: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/names`, answer => Array.isArray(answer?.files), { json: { leaseToken }, signal }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })

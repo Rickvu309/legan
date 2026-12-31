@@ -1,7 +1,7 @@
 import type { AgentAbility, AgentId } from '../../../../shared/index.ts'
 import { AGENTS, AGENT_IDS, can, mayPick } from '../agent/computer.ts'
 
-export type Missing = Exclude<AgentAbility, 'documents' | 'slideTools' | 'pictures' | 'planShare' | 'windows' | 'buildsWithoutCommands' | 'addresses'>
+export type Missing = Exclude<AgentAbility, 'documents' | 'slideTools' | 'pictures' | 'planShare' | 'windows' | 'buildsWithoutCommands' | 'addresses' | 'readsChats' | 'runsSubagents'>
 
 export const NOT_YET: Readonly<Record<Missing, string>> = {
   factoryChat: 'answer in the Factory’s chat',

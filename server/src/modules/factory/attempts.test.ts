@@ -302,13 +302,13 @@ test('after a failed delivery the next attempt keeps the accepted commit and may
   await accept(2)
   await deliveryFailed(2, 'commit_missing')
   const third = await s.press('three')
-  assert.deepEqual(third.body.attempt.builtOn, { attempt: 2, how: 'summary' })
+  assert.deepEqual(third.body.attempt.builtOn, { attempt: 2, how: 'summary', computer: 'Desk', why: 'commit_missing' })
   const again = only(await s.desk.claim())
   assert.deepEqual([buildOf(again).from, buildOf(again).acceptUnchanged], [null, undefined])
   assert.match(again.prompt, /<earlier-attempt attempt="2">\nWhat that agent reported:\n> Nothing to change\.\n\nWhat the person found:[^]*- Met: A client gets one reminder/)
   await s.desk.report(again, [{ seq: 1, type: 'failed', error: 'x' }])
   await laptop.claim()
-  assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary' })
+  assert.deepEqual((await s.press('four', { machine: laptop.machineId, account: laptop.account })).body.attempt.builtOn, { attempt: 2, how: 'summary', computer: 'Desk', why: 'commit_missing' })
 })
 
 test('a build that reports nothing changed after changes were requested does not count as done', async () => {

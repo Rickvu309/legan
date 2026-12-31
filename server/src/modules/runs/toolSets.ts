@@ -1,14 +1,15 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { answerTools, HttpError, parseId, takesUpTo, type Db, type Env, type RunId } from '../../platform/index.ts'
+import { answerTools, HttpError, parseId, takesUpTo, type AccountId, type Db, type Env, type RunId } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import type { ToolsProvider } from './store.ts'
 
-export type ToolSet = { path: string; tools: readonly { name: string }[]; instructions?: string }
+export type ToolSet = { path: string; tools: readonly { name: string }[]; instructions?: string; instructionsFor?: string }
 
 type Entry = ToolSet & { provide: ToolsProvider }
 
-type Opened = { entry: Entry; token: string }
+type Opened = { entry: Entry; token: string; tools: ToolSet['tools'] }
 
 type Asked = { id: unknown; method: string; name: unknown }
 
@@ -20,9 +21,15 @@ const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed,
 
 const handOverMark = (leaseHash: string) => createHash('sha256').update(`tools:${leaseHash}`).digest('hex')
 
-const keyShape = z.tuple([z.string(), z.string().regex(/^[0-9a-f]{64}$/), z.array(z.tuple([z.string(), z.string().regex(/^[\w-]+$/)])).min(1)])
+const keyShape = z.tuple([z.string(), z.string().regex(/^[0-9a-f]{64}$/), z.array(z.tuple([z.string(), z.string().regex(/^[\w-]+$/)]).rest(z.string())).min(1)])
 
-const sealed = (runId: RunId, mark: string, sets: readonly (readonly [path: string, token: string])[]) => `runs_${Buffer.from(JSON.stringify([runId, mark, sets])).toString('base64url')}`
+const sealed = (runId: RunId, mark: string, sets: readonly (readonly [path: string, token: string, ...only: string[]])[]) => `runs_${Buffer.from(JSON.stringify([runId, mark, sets])).toString('base64url')}`
+
+function givenIn({ tools }: ToolSet, allow: readonly string[]): string[] {
+  const names = tools.map(({ name }) => name)
+  const given = names.filter(name => allow.includes(`mcp__legan__${name}`))
+  return given.length < names.length ? given : []
+}
 
 function readKey(authorization: string | undefined) {
   const text = /^Bearer runs_([\w-]+)$/.exec(authorization ?? '')?.[1]
@@ -49,36 +56,40 @@ function pass(c: Context<Env>, { entry, token }: Opened, body: Uint8Array<ArrayB
   return c.get('within')(new Request(new URL(entry.path, c.req.url), { method: 'POST', headers, body, signal: c.req.raw.signal }))
 }
 
-export function createToolSets(db: Pick<Db, 'query'>) {
+export function createToolSets(db: Pick<Db, 'tx'>, accounts: Pick<IdentityHandle, 'membershipIn'>) {
   const entries: Entry[] = []
 
   const provide: ToolsProvider = async (tx, run) => {
     const answered = []
     for (const entry of entries) {
       const tools = await entry.provide(tx, run)
-      if (tools) answered.push(tools)
+      if (tools) answered.push({ tools, only: givenIn(entry, tools.allow) })
     }
-    if (answered.length < 2) return answered[0] ?? null
+    if (answered.length < 2) return answered[0]?.tools ?? null
     const { rows } = await tx.query<{ lease_hash: string | null }>('select lease_hash from runs_runs where id = $1', [run.runId])
     if (!rows[0]?.lease_hash) throw new Error('A run gets its tools before it is handed out.')
-    return { path: PATH, token: sealed(run.runId, handOverMark(rows[0].lease_hash), answered.map(({ path, token }) => [path, token])), allow: answered.flatMap(({ allow }) => allow) }
+    return { path: PATH, token: sealed(run.runId, handOverMark(rows[0].lease_hash), answered.map(({ tools: { path, token }, only }) => [path, token, ...only])), allow: answered.flatMap(({ tools }) => tools.allow) }
   }
 
   function opened(c: Context<Env>) {
     if (c.req.header('origin') !== undefined || c.req.header('cookie') !== undefined) throw closed()
     const [run, mark, given] = readKey(c.req.header('authorization'))
-    const sets = given.map(([path, token]): Opened => {
+    const sets = given.map(([path, token, ...only]): Opened => {
       const entry = entries.find(each => each.path === path)
       if (!entry) throw closed()
-      return { entry, token }
+      return { entry, token, tools: only.length ? entry.tools.filter(({ name }) => only.includes(name)) : entry.tools }
     })
     if (new Set(sets.map(({ entry }) => entry)).size !== sets.length) throw closed()
     return { run, mark, sets }
   }
 
   async function requireRunning(run: string, mark: string): Promise<void> {
-    const { rows } = await db.query<{ lease_hash: string }>("select lease_hash from runs_runs where id = $1 and state = 'running' and lease_hash is not null", [parseId('run', run)])
-    if (!rows[0] || !timingSafeEqual(Buffer.from(handOverMark(rows[0].lease_hash)), Buffer.from(mark))) throw closed()
+    const isOpen = await db.tx(async tx => {
+      const { rows } = await tx.query<{ lease_hash: string; account_id: AccountId; person: AccountId }>("select lease_hash, account_id, coalesce(started_by, account_id) as person from runs_runs where id = $1 and state = 'running' and lease_hash is not null", [parseId('run', run)])
+      const [row] = rows
+      return !!row && timingSafeEqual(Buffer.from(handOverMark(row.lease_hash)), Buffer.from(mark)) && !!(await accounts.membershipIn(tx, { workspace: row.account_id, person: row.person }))
+    })
+    if (!isOpen) throw closed()
   }
 
   async function answer(c: Context<Env>): Promise<Response> {
@@ -89,12 +100,12 @@ export function createToolSets(db: Pick<Db, 'query'>) {
     if (c.req.method !== 'POST') return c.body(null, 405)
     const text = new TextDecoder().decode(body)
     const asked = askedIn(text)
-    const owner = asked?.method === 'tools/call' && sets.find(({ entry }) => entry.tools.some(tool => tool.name === asked.name))
+    const owner = asked?.method === 'tools/call' && sets.find(({ tools }) => tools.some(tool => tool.name === asked.name))
     if (owner) return pass(c, owner, body)
     c.header('cache-control', 'no-store')
-    if (asked?.method === 'tools/list') return c.json({ jsonrpc: '2.0', id: asked.id, result: { tools: sets.flatMap(({ entry }) => entry.tools) } })
+    if (asked?.method === 'tools/list') return c.json({ jsonrpc: '2.0', id: asked.id, result: { tools: sets.flatMap(({ tools }) => tools) } })
     const reply = await answerTools(text, [])
-    const instructions = sets.flatMap(({ entry }) => entry.instructions ?? []).join('\n\n')
+    const instructions = sets.flatMap(({ entry, tools }) => (entry.instructions && (!entry.instructionsFor || tools.some(({ name }) => name === entry.instructionsFor)) ? [entry.instructions] : [])).join('\n\n')
     if (asked?.method === 'initialize' && instructions && reply && 'result' in reply) return c.json({ ...reply, result: { ...(reply.result as object), instructions } })
     return reply ? c.json(reply) : c.body(null, 202)
   }

@@ -252,6 +252,7 @@ const FULL = {
   started: [{ sessionId: 's', model: 'haiku', read: { repository: 'r', commit: 'c' }, more: 'x' }, ['sessionId', 'model', 'read']],
   step: [{ id: 'a', tool: 'Grep', label: 'l', detail: 'd' }, ['id']],
   stepDone: [{ id: 'a', ok: false, label: 'l', detail: 'd' }, ['id', 'ok']],
+  code: [{ how: 'summary', why: 'proxy_off', more: 'x' }, ['how', 'why']],
   text: [{ id: 'text-1', text: 'x' }, ['id']],
   textDelta: [{ id: 'text-1', text: 'x' }, ['id']],
   writeDelta: [{ id: 'a', text: 'x' }, ['id']],

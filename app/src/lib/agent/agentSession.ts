@@ -196,7 +196,8 @@ export function applyEvent<S extends Folding>(session: S, runId: string, event: 
   if (run.state !== 'running') return session
   const actionId = `${runId}:${event.id}`
   if (event.type === 'step') {
-    if (session.activities.some(a => a.id === actionId)) return session
+    const { detail } = event
+    if (session.activities.some(a => a.id === actionId)) return detail ? withActivities(session, a => a.id === actionId && a.action?.state === 'active' ? { ...a, action: { ...a.action, detail } } : a) : session
     return addActivity(session, { id: actionId, runId, at: now, type: 'action', action: { tool: event.tool!, label: event.label!, detail: event.detail || '', state: 'active' } })
   }
   if (event.type === 'stepDone') {

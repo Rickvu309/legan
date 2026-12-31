@@ -116,6 +116,8 @@ function comparedFor(asked: readonly AskedResult[], found: z.output<typeof compa
   return answers.length === asked.length ? answers : null
 }
 
+const since = z.object({ patch: uploaded, files: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), cut: z.literal(true).optional() })
+
 const evidence = z.object({
   repository: line(300),
   base: commit,
@@ -132,9 +134,10 @@ const evidence = z.object({
   fits: fits.optional().catch(undefined),
   packages: changedLists.optional().catch(undefined),
   patchWhole: z.literal(true).optional().catch(undefined),
+  since: since.optional().catch(undefined),
   left: leftOut.optional().catch(undefined),
   unread: unreadTests.optional().catch(undefined),
-}).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, left, unread, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }) }))
+}).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, since: newer, left, unread, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(newer && { since: newer }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }) }))
 
 const shownBranch = line(300).regex(/^[^\s\p{Cc}\p{Cf}]+$/u)
 
@@ -172,7 +175,7 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
-  const files = [found.data.patch, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
+  const files = [found.data.patch, found.data.since?.patch ?? null, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
   if (!files.every(id => id === null || isUploaded(id))) return null
   const { unchanged, fits: trial, ...rest } = found.data
   const reported = { ...rest, ...(trial && { fits: comparedAt(trial, now) }) }

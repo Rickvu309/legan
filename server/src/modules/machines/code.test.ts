@@ -227,10 +227,10 @@ test('a computer that is offline, paused, too old, removed or has its proxy off 
       await poll(machine, address, version)
       await both('runner_outdated', new RegExp(`${name} is too old`))
     }
-    await computers.setPaused(owner.accountId, machine.machineId, true)
-    await both('machine_paused', new RegExp(`${name} is paused`))
-    await computers.setPaused(owner.accountId, machine.machineId, false)
   }
+  await computers.setPaused(owner.accountId, laptop.machineId, true)
+  await both('machine_paused', /Laptop is paused/)
+  await computers.setPaused(owner.accountId, laptop.machineId, false)
   gate.refusal = { reason: 'factory_off', error: 'Building isn’t open here.' }
   await both('factory_off', /isn’t open/)
   gate.refusal = null
@@ -243,6 +243,15 @@ test('a computer that is offline, paused, too old, removed or has its proxy off 
   await computers.revoke(owner.accountId, desktop.machineId)
   failed(await issue(), 'machine_revoked', /Desktop was removed/)
   denied(await redeem(last), 'machine_revoked', /Desktop was removed/)
+})
+
+test('a computer that was paused after it took the build still gets the code for it', async t => {
+  const { computers, owner, desktop, issue, granted, open, opened, redeem } = await setup(t)
+  const [before, ready] = [await granted(), await opened()]
+  await computers.setPaused(owner.accountId, desktop.machineId, true)
+  assert.equal((await redeem(ready)).status, 200)
+  assert.equal((await open(before)).status, 200)
+  assert.ok('code' in await issue())
 })
 
 test('a permission is never stored, logged or synced in the clear, and only a device token reaches these routes', async t => {

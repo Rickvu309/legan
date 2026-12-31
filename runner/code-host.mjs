@@ -7,7 +7,7 @@ import { LIMITS, ProxyFailure, createWire, cut } from './proxy-wire.mjs'
 
 export const CODE_PATH = '/code'
 const MOST_AT_ONCE = 2
-const LONGEST_MS = 10 * 60_000
+export const LONGEST_MS = 30 * 60_000
 
 const missing = () => new ProxyFailure('commit_missing', 'The commit of this build is no longer on the computer that made it.')
 
@@ -28,7 +28,8 @@ export function createCodeHost({ home, api, log, times, turned, door, refuse, ac
     } catch (error) {
       if (error.reason === 'grant_refused' && !error.unheard) door.missed(from)
       log(`proxy: refused to send code (${error.reason ?? 'error'}): ${error.message}`)
-      return refuse(socket, 403, error.reason ?? 'grant_refused', error.reason ? error.message : 'The computer with the code couldn’t check this request.')
+      if (error.unheard || !error.reason) return refuse(socket, 403, 'legan_unreachable_there', 'The computer with the code couldn’t reach Legan to check the permission.')
+      return refuse(socket, 403, error.reason, error.message)
     } finally {
       door.asks(from, -1)
       caller.off()

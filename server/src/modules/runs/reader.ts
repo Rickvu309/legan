@@ -1,5 +1,7 @@
-import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
+import type { AccountId, FileId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { Reader } from '../workspace/index.ts'
+
+export type ClosedFor = (reader: Reader, runIds: readonly RunId[], options?: { tx?: Tx }) => Promise<ReadonlySet<RunId>>
 
 export async function runReader(q: Queryable, workspace: AccountId, run: RunId): Promise<Reader | null> {
   const { rows } = await q.query<Reader>(

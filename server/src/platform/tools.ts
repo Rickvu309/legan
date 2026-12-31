@@ -8,11 +8,11 @@ export class ToolRefused extends Error {}
 
 export type Tool = { name: string; about: string; reads: boolean; input: z.ZodType; listed: { name: string }; use(given: unknown): Promise<string> }
 
-export const tool = <S extends z.ZodType>(name: string, about: string, { reads, input, use }: { reads: boolean; input: S; use(given: z.output<S>): Promise<string> }): Tool =>
+export const tool = <S extends z.ZodType>(name: string, about: string, { reads, always = false, input, use }: { reads: boolean; always?: boolean; input: S; use(given: z.output<S>): Promise<string> }): Tool =>
   ({
     name, about, reads, input,
     get listed() {
-      return { name, description: about, inputSchema: z.toJSONSchema(input, { io: 'input' }), annotations: { readOnlyHint: reads, destructiveHint: false, openWorldHint: false } }
+      return { name, description: about, inputSchema: z.toJSONSchema(input, { io: 'input' }), annotations: { readOnlyHint: reads, destructiveHint: false, openWorldHint: false }, ...(always && { _meta: { 'anthropic/alwaysLoad': true } }) }
     },
     use: async given => use(input.parse(given)),
   })
@@ -33,7 +33,7 @@ function parsed(body: string) {
   }
 }
 
-export async function answerTools(body: string, tools: readonly Tool[]): Promise<object | null> {
+export async function answerTools(body: string, tools: readonly Tool[], instructions?: string): Promise<object | null> {
   const asked = parsed(body)
   if (!asked) return { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'This is not a JSON-RPC message.' } }
   const { id, method, params } = asked
@@ -42,7 +42,7 @@ export async function answerTools(body: string, tools: readonly Tool[]): Promise
   if (method.startsWith('notifications/')) return null
   if (method === 'initialize') {
     const wanted = String(params['protocolVersion'])
-    return result({ protocolVersion: PROTOCOLS.includes(wanted) ? wanted : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' } })
+    return result({ protocolVersion: PROTOCOLS.includes(wanted) ? wanted : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' }, ...(instructions && { instructions }) })
   }
   if (method === 'ping') return result({})
   if (method === 'tools/list') return result({ tools: tools.map(({ listed }) => listed) })

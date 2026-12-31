@@ -54,18 +54,18 @@
   "code.ts openBody": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "grant": "the one-time permission Legan gave for the build",
+      "grant": "the one-time permission Legan gave for the code",
       "address": "From the computer that builds, its own Tailscale address",
-      "repository": "The repository's address",
-      "commit": "the branch and its commits"
+      "repository": "the repository and the commit it asks for",
+      "commit": "the repository and the commit it asks for"
     }
   },
   "code.ts redeemBody": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "grant": "the one-time permission Legan gave for the build",
+      "grant": "the one-time permission Legan gave for the code",
       "address": "the address the request came from",
-      "session": "a random id for the build"
+      "session": "a random id for the transfer"
     }
   },
   "connections.ts startBody": {
@@ -99,7 +99,8 @@
       "model": "their versions and models",
       "problem": "whether each is signed in and ready",
       "settings": "whether your Claude Code settings are too open for documents and chats",
-      "models": "their versions and models"
+      "models": "their versions and models",
+      "forks": "whether it can answer a question from a copy of a chat"
     }
   },
   "poll.ts repoSchema": {
@@ -337,8 +338,17 @@
       "fits": "whether the build conflicts with the default branch",
       "packages": "which lists of packages changed",
       "patchWhole": "if something was hidden or cut",
+      "since": "what is new since the earlier attempt a build went on from",
       "left": "says how many are missing",
       "unread": "which of them the runner couldn't read"
+    }
+  },
+  "../runs/work.ts since": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "patch": "what is new since the earlier attempt a build went on from",
+      "files": "the number of those files",
+      "cut": "whether it was cut"
     }
   },
   "../runs/work.ts file": {
@@ -568,6 +578,7 @@
       "writeDelta": "the text of files as it writes them",
       "plan": "its plan",
       "testPlan": "saves them before the first one runs",
+      "code": "whether the build started from that code",
       "testResult": "Then for each command its exit code",
       "done": "the final answer",
       "failed": "what went wrong",

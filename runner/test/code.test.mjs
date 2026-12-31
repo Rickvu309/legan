@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { Refused } from '../api.mjs'
+import { Refused, Unreachable } from '../api.mjs'
 import { getCommit } from '../code-get.mjs'
 import { baseIn, failureFrom, packCommit, receiveCommit } from '../code.mjs'
 import { legan } from '../home.mjs'
@@ -316,6 +316,9 @@ test('a transfer that breaks, goes silent, takes too long or is stopped has its 
   await leavesNothing(desk, () => silent(head), refused('proxy_cut'))
   const slow = await stranger(t, desk, begun)
   await leavesNothing(desk, () => slow(head, { longestMs: 600 }), refused('timed_out', /took too long/))
+  await leavesNothing(desk, () => slow(head, { stillMs: 600 }), refused('timed_out', /No code arrived for 1 seconds/))
+  const packing = await stranger(t, desk, async () => {})
+  await leavesNothing(desk, () => packing(head, { readyMs: 600 }), refused('timed_out', /No code arrived for 1 seconds/))
   const stop = new AbortController()
   const stopped = await stranger(t, desk, async wire => { await begun(wire); stop.abort(new Error('stopped by the person')) })
   await leavesNothing(desk, () => stopped(head, { signal: stop.signal }), /stopped by the person/)
@@ -335,6 +338,14 @@ test('Tailscale that is off, a proxy that is off and a computer that doesn’t a
   await desk.host.check()
   const off = { code: { open: async () => ({ proof: PROOF, address, computer: 'Laptop' }) } }
   await leavesNothing(desk, () => desk.get(head, { api: off, grant: grantOf('c') }), refused('proxy_unreachable'))
+})
+
+test('a computer with the code that can’t reach Legan says so, and not that Legan refused', async t => {
+  for (const error of [new Unreachable('No answer.'), new Error('An answer that makes no sense.')]) {
+    const desk = await desks(t, { redeem: async () => { throw error } })
+    const head = build(desk.laptop, { 'a.txt': 'a\n' })
+    await leavesNothing(desk, () => desk.get(head), refused('legan_unreachable_there', /couldn’t reach Legan to check the permission/))
+  }
 })
 
 async function dial(host, path, letter, localAddress) {
@@ -488,6 +499,7 @@ test('a full disk is known by the words of each system', () => {
   for (const code of ['ENOSPC', 'EDQUOT']) assert.equal(failureFrom(Object.assign(new Error('write'), { code })).reason, 'disk_full', code)
   assert.match(failureFrom(new Error('fatal: bad object')).message, /arrived damaged/)
   assert.match(failureFrom(Object.assign(new Error('no'), { code: 'EACCES', syscall: 'open' })).message, /couldn’t be kept on this computer/)
+  for (const code of ['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'EHOSTUNREACH']) assert.equal(failureFrom(Object.assign(new Error('gone'), { code, syscall: 'read' })).reason, 'proxy_cut', code)
 })
 
 test('a repository that Git opens for the person works on both sides, and one that it refuses doesn’t', POSIX, async t => {
@@ -823,4 +835,53 @@ test('a repository whose own disk is really full stays exactly as it was', TINY,
   } finally {
     unmount?.()
   }
+})
+
+test('code that keeps coming is not ended for being slow, and what has arrived is counted', async t => {
+  const desk = await desks(t)
+  const { laptop, desktop, first } = desk
+  const head = build(laptop, { 'big.bin': randomBytes(900_000) })
+  const pack = packOf(laptop, `${head}\n^${first}\n`)
+  const part = Math.ceil(pack.length / 6)
+  const slow = await stranger(t, desk, async wire => {
+    await wire.put('settings', rawOf(laptop, head))
+    for (let at = 0; at < pack.length; at += part) {
+      await sleep(250)
+      await wire.putAll('pack', [pack.subarray(at, at + part)])
+    }
+    await wire.put('sent')
+  })
+  const counts = []
+  await slow(head, { stillMs: 1000, onBytes: bytes => counts.push(bytes) })
+  assert.ok(kept(desktop, head))
+  assert.equal(counts.at(-1), pack.length)
+  assert.deepEqual(counts, counts.toSorted((a, b) => a - b))
+})
+
+test('the last step runs inside what the caller holds, and nothing is kept when the caller refuses it', async t => {
+  const desk = await desks(t)
+  const head = build(desk.laptop, { 'a.txt': 'a\n' })
+  const seen = []
+  await leavesNothing(desk, () => desk.get(head, { keep: async () => { throw new Error('stopped by the person') } }), refused('proxy_cut'))
+  await desk.get(head, { grant: grantOf('b'), stillMs: 300, keep: async finish => {
+    await sleep(900)
+    seen.push(kept(desk.desktop, head))
+    await finish()
+    seen.push(kept(desk.desktop, head))
+  } })
+  assert.deepEqual(seen, [false, true])
+})
+
+test('a lock that a stopped Git left behind is named, and stays where it is', async t => {
+  const desk = await desks(t, { receiver: ({ bare }, folder) => {
+    const work = cloned(bare, join(folder, '../writer'))
+    commit(work, { 'later.txt': 'x\n' }, 'Later')
+    git(work, 'push', '-q', 'origin', 'main')
+    return cloned(`file://${bare}`, folder, '--depth', '1')
+  } })
+  const head = build(desk.laptop, { 'a.txt': 'a\n' })
+  const lock = join(desk.desktop, '.git/shallow.lock')
+  writeFileSync(lock, '')
+  await leavesNothing(desk, () => desk.get(head), refused('shallow_locked', /\.git\/shallow\.lock/))
+  assert.ok(existsSync(lock))
 })

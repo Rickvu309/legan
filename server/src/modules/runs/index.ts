@@ -15,6 +15,7 @@ import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
 import { filesBehind, runReader } from './reader.ts'
+import { LOOK_TOPIC, type Brings, type SubagentsLook } from './brings.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
 import { whoMay, type HeldText, type WhoMay } from './reach.ts'
@@ -74,6 +75,7 @@ import {
   type BuildAsk, type BuildSession, buildSessions,
   type HeldBuilds,
   type ToolCheck,
+  type ToolsMissing,
   type ToolsProvider,
   type WorkAttemptRef,
   type WorkGrants,
@@ -82,7 +84,8 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
-import { createSearch, type Search } from './search.ts'
+import { createOtherChats, type OtherChats } from './otherChats.ts'
+import { chatName, createSearch, type Search } from './search.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
 import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
@@ -145,8 +148,11 @@ export type RunsHandle = {
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
+  brings(provider: Brings): void
+  askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
+  reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string): Promise<void>
   promptRules(provider: PromptRules): void
-  tools(provider: ToolsProvider, set: ToolSet): void
+  tools(provider: ToolsProvider, set: ToolSet, without?: ToolsMissing): void
   chatToolsPath: string
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
@@ -167,13 +173,13 @@ export type RunsHandle = {
   keepResults(hasMore?: HasMoreResults): void
   resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
-  search: Pick<Search, 'openFor' | 'find'>
+  search: Pick<Search, 'openFor' | 'look'> & OtherChats & { nameOf(sessionId: string): string }
 }
 
 const SWEEP_EVERY_MS = 1000
 const EVENTS_HOLD_MS = 25_000
 const REASONS_EVERY = 5
-const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'testResult', 'done', 'failed', 'stopped', 'question'] as const
+const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'code', 'testResult', 'done', 'failed', 'stopped', 'question'] as const
 const MAX_MESSAGE_BODY = 1_000_000
 const MAX_EVENT_BYTES = 256 * 1024
 const MAX_EVENTS_BODY = 4 * 1024 * 1024
@@ -318,7 +324,7 @@ const workOf = (input: StartInput): WorkInput => {
   const { message } = withoutEdges(input.message ?? '')
   if (!work || !message || !computer) throw new Error('A work run needs a message and a computer.')
   return {
-    sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
+    sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '', otherPrompt: input.otherPrompt,
     agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, openBuilds: input.openBuilds, pick: input.pick ?? null, startedBy: input.startedBy,
   }
 }
@@ -351,8 +357,8 @@ export const runs: Module<RunsHandle> = {
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
-    const toolSets = createToolSets(platform.db)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [toolSets.provide], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null }
+    const toolSets = createToolSets(platform.db, accounts)
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; brings?: Brings } = { providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null }
     const store = createStore(platform, accounts, records, computers, stored, wake, rules, search)
     records.onNoticeSources(store.noticeSources)
     computers.departure.withRuns()
@@ -624,7 +630,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats,
+      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {
@@ -713,12 +719,19 @@ export const runs: Module<RunsHandle> = {
       },
       resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
       explain: store.explain,
-      search: { openFor: search.openFor, find: search.find },
+      search: { openFor: search.openFor, look: search.look, nameOf: chatName, ...createOtherChats(records, store, rules) },
+      brings(provider) {
+        rules.brings = provider
+        platform.outbox.on<SubagentsLook>(LOOK_TOPIC, ({ payload }) => provider.looks(payload))
+      },
+      askPerson: store.askPerson,
+      reportEnd: store.reportEnd,
       promptRules(provider) {
         rules.providers.push(provider)
       },
-      tools(provider, set) {
+      tools(provider, set, without) {
         toolSets.add(provider, set)
+        if (without) rules.toolsMissing.push(without)
       },
       chatToolsPath: CHAT_TOOLS_PATH,
       chatTools(provider) {
@@ -877,6 +890,11 @@ export const runs: Module<RunsHandle> = {
           const machine = await computers.requireMachine(c)
           const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
+        })
+        app.post('/runner/runs/:id/code', async c => {
+          const machine = await computers.requireMachine(c)
+          const { leaseToken } = namesBody.parse(whole(await c.req.json()))
+          return c.json(await store.codeFor(machine, runParam(c), leaseToken))
         })
         app.post('/runner/runs/:id/events', takesUpTo(MAX_EVENTS_BODY, 'Send fewer events at once.', 'events_too_large'), async c => {
           const machine = await computers.requireMachine(c)

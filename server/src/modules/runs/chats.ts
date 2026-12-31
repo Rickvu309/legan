@@ -1,7 +1,11 @@
 import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
 import type { PlanLimit } from '../../../../shared/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
+import { ownWords } from './ownWords.ts'
 import type { RunFile } from './context.ts'
+import { endsOf, progress, withdrawnAfter } from './progress.ts'
+import type { OutsideNow } from './judged.ts'
+import type { ClosedFor } from './reader.ts'
 import type { RunState } from './states.ts'
 
 export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
@@ -9,7 +13,7 @@ export const CHAT_REMOVED_TOPIC = 'runs.removed.subagents'
 export type RunStopped = { runId: RunId; accountId: AccountId; sessionId: string }
 
 export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; chosen: string[]; works: boolean; byHand: boolean; writtenBy: Writer | null }
-export type NewestRun = { sessionId: string; runId: RunId; state: RunState; goesOn: boolean }
+export type NewestRun = { sessionId: string; runId: RunId; person: AccountId; state: RunState; goesOn: boolean }
 
 const GOES_ON = "(state in ('queued', 'running', 'stopping', 'waiting_input') or (state = 'lost' and lease_hash is not null and stop_requested_at is null))"
 
@@ -20,14 +24,20 @@ export const MESSAGE_LIMIT = 100_000
 export type Chats = {
   readonly messageLimit: number
   asker(q: Queryable, accountId: AccountId, runId: RunId): Promise<Asker | null>
+  ownWords: typeof ownWords
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
   notAfter(q: Queryable, accountId: AccountId, runId: RunId, runIds: readonly RunId[]): Promise<ReadonlySet<RunId>>
   files(q: Queryable, accountId: AccountId, runId: RunId): Promise<RunFile[]>
   limit(q: Queryable, accountId: AccountId, source: string, now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
   holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>>
+  progress: typeof progress
+  endsOf: typeof endsOf
+  withdrawnAfter: typeof withdrawnAfter
+  outsideNow: OutsideNow
+  closedFor: ClosedFor
 }
 
-export const chats: Chats = {
+export const chats: Omit<Chats, 'outsideNow' | 'closedFor'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy'> & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null }>(
@@ -40,13 +50,14 @@ export const chats: Chats = {
     )
     return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by } : null
   },
+  ownWords,
   async newest(q, accountId, sessionIds) {
-    const { rows } = await q.query<{ session_id: string; id: RunId; state: RunState; goes_on: boolean }>(
+    const { rows } = await q.query<{ session_id: string; id: RunId; person: AccountId; state: RunState; goes_on: boolean }>(
       `select newest.* from unnest($2::text[]) as chat(id) cross join lateral (
-         select session_id, id, state, ${GOES_ON} is true as goes_on from runs_runs where account_id = $1 and session_id = chat.id and turn is null order by n desc limit 1) newest`,
+         select session_id, id, coalesce(started_by, account_id) as person, state, ${GOES_ON} is true as goes_on from runs_runs where account_id = $1 and session_id = chat.id and turn is null order by n desc limit 1) newest`,
       [accountId, sessionIds],
     )
-    return new Map(rows.map(row => [row.session_id, { sessionId: row.session_id, runId: row.id, state: row.state, goesOn: row.goes_on }]))
+    return new Map(rows.map(row => [row.session_id, { sessionId: row.session_id, runId: row.id, person: row.person, state: row.state, goesOn: row.goes_on }]))
   },
   async notAfter(q, accountId, runId, runIds) {
     const { rows } = await q.query<{ id: RunId }>('select r.id from runs_runs last join runs_runs r on r.account_id = last.account_id and r.n <= last.n where last.account_id = $1 and last.id = $2 and r.id = any($3)', [accountId, runId, runIds])
@@ -83,4 +94,7 @@ export const chats: Chats = {
     return resetsAt && new Date(resetsAt) > now ? { ...last?.plan_limit, resetsAt } : null
   },
   holdOutside,
+  progress,
+  endsOf,
+  withdrawnAfter,
 }
