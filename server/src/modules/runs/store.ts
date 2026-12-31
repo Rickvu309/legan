@@ -15,6 +15,7 @@ import { carriedBy, passOnChats, writerOf, type Writer, type WrittenBy, type Wri
 import { chats as chatStore, RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
+import { accountOf, isBrought, isUsual, markOf, type Marked } from './marks.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
 import { countedCode, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
@@ -44,7 +45,7 @@ import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { withCosts, type Mark } from './accountOrder.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
-import { agentFor, defaultAgent, defaultComputer, movedComputer, movedHub, movedSource, readOrder, savedFor, settingFor } from './setting.ts'
+import { agentFor, defaultAgent, movedComputer, movedHub, movedSource, readOrder, savedFor, settingFor } from './setting.ts'
 import { filesBehind, type ClosedFor } from './reader.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
@@ -156,6 +157,7 @@ export type StartInput = {
   pick?: SourcePick | null
   agent?: Agent
   model?: string | null
+  mark?: Mark
   whenHeld?: Program | null
   machineId?: MachineId | null
   sources?: string[]
@@ -473,14 +475,6 @@ const TOO_OLD_TO: Record<WorkSpec['action'], string> = { build: 'build', deliver
 const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
 
 type Brought = KindRow & Pick<RunRow, 'agent' | 'source' | 'bound' | 'started_by' | 'source_reason'>
-
-type Marked = Partial<Pick<RunRow, 'bound' | 'work' | 'source_reason'>>
-
-const isBrought = ({ bound, work }: Marked): boolean => !!bound?.brought || (work?.action === 'build' && !!work.byOrder)
-
-const isUsual = ({ bound, source_reason: reason }: Marked): boolean => !!bound?.usual || reason === 'default_agent' || bound?.hubBecause === 'no_sign_in'
-
-const markOf = (row: Marked): Mark => (isBrought(row) ? { brought: true } : isUsual(row) ? { usual: true } : {})
 
 const mayBegin = (row: Brought, known: Known | null): boolean =>
   known === null ? !isBrought(row) : mayWorkNow(kindOf(row), row.started_by, { agent: row.agent, source: row.source, account: row.bound?.account, ...markOf(row) }, known)
@@ -1097,7 +1091,7 @@ const lockSessions = async (tx: Tx, accountId: AccountId, sessionIds: readonly s
   const { rows } = await tx.query<{ id: string }>('select distinct id from unnest($1::text[]) id order by id', [sessionIds])
   for (const { id } of rows) await lockSession(tx, accountId, id)
 }
-const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'> & Marked & Partial<Pick<RunRow, 'code_at'>>): Before => ({ source: row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id, ...(row.code_at && { code: row.code_at }), ...(row.bound?.hubBecause && { hubBecause: row.bound.hubBecause }), ...(row.bound?.account !== undefined && isHubKey(row.source) && { account: row.bound.account }), ...markOf(row) })
+const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'> & Marked & Partial<Pick<RunRow, 'code_at'>>): Before => ({ source: row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id, ...(row.code_at && { code: row.code_at }), ...(row.bound?.hubBecause && { hubBecause: row.bound.hubBecause }), ...accountOf(row), ...markOf(row) })
 const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock = false) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1${lock ? ' for update' : ''}`, [accountId, sessionId])
 
 const sessionsFree = `select s.id from unnest($2::text[]) s(id) where not exists (select 1 from runs_runs r where r.account_id = $1 and r.session_id = s.id and r.turn is null
@@ -1294,6 +1288,7 @@ export type QueueInput = {
   ask: boolean
   kind: WorkKind
   pick: SourcePick | null
+  mark?: Mark
   byHand?: boolean
   agent: Agent | null
   model: string | null
@@ -1945,7 +1940,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const hubs = await machines.hubs.all(q, accountId, computers, uses)
     const order = platform.config.router ? readOrder(settings) : {}
     const inOrder = Object.keys(order).length > 0
-    const judged = (places: readonly SourcePlace[]) => (inOrder ? withCosts(machines, places, signIns) : [...places])
+    const judged = (places: readonly SourcePlace[]) => withCosts(machines, places, signIns)
     return {
       ...own,
       ...(inOrder && { orderOf: accountId, order, rests: await machines.rests(q, accountId, accountId) }),
@@ -3177,7 +3172,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const known = platform.config.router || namesItsOwn({ ...input, kind }, settings.settings, latest) ? await chooserFacts(tx, accountId, computers, settings) : null
       const picked = input.pick ?? (!known && input.agent ? { agent: input.agent } : null)
       await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, starter: input.startedBy, pick: picked, earlier: known || factory ? latest && earlierOf(latest) : null }, settings.settings, known?.places))
-      const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && (input.byHand || !(await wasPlacedFor(tx, accountId, input.sessionId, repository))) ? repository : null, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }), free: await isFree(tx, accountId, latest?.session_id, known) }, known)
+      const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && (input.byHand || !(await wasPlacedFor(tx, accountId, input.sessionId, repository))) ? repository : null, pick: input.pick, ...(input.mark && { mark: input.mark }), earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }), free: await isFree(tx, accountId, latest?.session_id, known) }, known)
       if (input.byHand && chosen?.agent && refusesOutside({ work: null, mode: reach.mode, agent: chosen.agent }, holdsIn(accountId))) throw notHeld(holdsIn(accountId))
       const own = factory ? { ...defaultAgent(settings.settings, latest && can(latest.agent, 'factoryChat') ? latest.agent : agentFor(kind, settings.settings)), model: null } : defaultAgent(settings.settings)
       if (!chosen && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()

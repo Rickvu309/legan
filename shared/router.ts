@@ -82,7 +82,7 @@ export type SourceFacts = { places: readonly SourcePlace[]; computers: readonly 
 export type SourceRoutes = Partial<Record<AiKind, SourceSetting>>
 
 export type SourceAnswer = {
-  chosen: { agent: AgentId | null; source: string | null; label: string | null; model: string | null; machine: string | null; account: string | null; reason: SourceReason; because: ComputerReason | null; hubBecause?: HubBecause; hubAccount?: string; order?: ByOrder } | null
+  chosen: { agent: AgentId | null; source: string | null; label: string | null; model: string | null; machine: string | null; account: string | null; reason: SourceReason; because: ComputerReason | null; hubBecause?: HubBecause; hubAccount?: string; brought?: true; order?: ByOrder } | null
   waiting: { cause: QueuedCause; text: string } | null
   refused: { reason: string; text: string; machine: string | null; account: string | null } | null
   next?: NextAccount
