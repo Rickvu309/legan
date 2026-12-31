@@ -26,7 +26,7 @@ export const waitingKinds: Kinds = ({ records, needs, runs }: Pick<Parts, 'recor
           if (!isAsked({ id, title, status: reason, project, texts: [step, key ?? '', issue ?? ''] }) || (asked.changedSince && at < asked.changedSince)) return []
           return [{
             kind: 'waiting', id, title, status: reason, project, changedAt: at.toISOString(), change: at.getTime(), rev: null, outside: true,
-            facts: { step, ...(key && { about: { own: key } }), ...(issue && { issue: { own: issue } }), ...(run && !chatsClosed && { run: { own: run } }), ...(session && !chatsClosed && { chat: { own: session } }), ...(count > 1 && { count }) },
+            facts: { step, ...(key && { about: { own: key } }), ...(issue && { issue: { own: issue } }), ...(run && { run: { own: run } }), ...(session && !chatsClosed && { chat: { own: session } }), ...(count > 1 && { count }) },
           }]
         })
       }
