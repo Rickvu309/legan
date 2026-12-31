@@ -15,10 +15,10 @@ import { createHubRequests } from '../hub-requests.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { splitAddress } from '../tailscale.mjs'
 import { fakeBackend } from './fake-backend.mjs'
-import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { WIDE, eventually, sleep } from './harness.mjs'
+import { bytesOf, standInProvider, startOnFreePort } from './hub-provider.mjs'
 
-const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address', timeout: 30_000 }
+const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address', timeout: 2 * WIDE }
 const test = (name, body) => run(name, LINUX, body)
 const [LAPTOP_AT, DESK_AT, STUDIO_AT] = ['127.0.0.1', '127.0.0.2', '127.0.0.3']
 const device = (id, address) => ({ id, user: '7', tagged: false, routes: [], addresses: [address] })
@@ -65,13 +65,10 @@ async function world(t) {
   }
   async function hub(name, own) {
     const one = await computer(name, own)
-    one.store.saveSettings({ ...one.store.settings(), on: true, port: 24_000 + Math.floor(Math.random() * 8000) })
     one.store.saveAccounts([{ id: 'a1', kind: 'key', label: `Key of ${name}`, form: 'anthropic', address: provider.address, key: `sk-planted-${name}-0123456789`, models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z' }])
-    one.open = async () => {
-      one.door = createHub({ home: one.home, network: one.network, log: line => lines.push(line), lookMs: 30, seenMs: 20, fresh: { askMs: 0, keepMs: 1 } })
-      one.address = (await one.door.start()).address
-    }
-    await one.open()
+    const door = () => (one.door = createHub({ home: one.home, network: one.network, log: line => lines.push(line), lookMs: 30, seenMs: 20, fresh: { askMs: 0, keepMs: 1 } }))
+    one.open = () => door().start()
+    one.address = await startOnFreePort(door(), port => one.store.saveSettings({ ...one.store.settings(), on: true, port }))
     closes.push(() => one.door.close({ waitMs: 0 }))
     return one
   }

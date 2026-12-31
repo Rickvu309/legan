@@ -11,10 +11,10 @@ import { openNear } from '../hub-near.mjs'
 import { createDoor } from '../hub.mjs'
 import { within } from './clock.mjs'
 import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider, waitEvent } from './hub-provider.mjs'
-import { eventually, sleep } from './harness.mjs'
+import { WIDE, eventually, sleep } from './harness.mjs'
 import { createOldDoor, eitherDoor } from './old-hub.mjs'
 
-const test = (name, body) => run(name, { timeout: 30_000 }, body)
+const test = (name, body) => run(name, { timeout: 2 * WIDE }, body)
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
 const PROVIDER_KEY = 'made-up-provider-key'
 const MB = 1024 * 1024
