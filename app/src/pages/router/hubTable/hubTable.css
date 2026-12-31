@@ -43,6 +43,7 @@
 .btn.hubt-open { position: absolute; min-width: 0; padding: 0; border: 0; border-radius: var(--r-composer); }
 .hubt-thing > .btn.hubt-open:hover { background: none; }
 .btn.hubt-open[aria-expanded=true], .hubt-thing > .btn.hubt-open[aria-expanded=true] { background: none; box-shadow: inset 0 0 0 1.5px var(--accent-dot); }
+[data-focus=key] .btn.hubt-open[aria-expanded=true]:focus-visible { outline-offset: 3px; }
 .hubt-account[data-off] { --meter-left: var(--muted); }
 .hubt-spill { position: absolute; width: 330px; height: 150px; inset-inline-start: -190px; inset-block-start: -26px; border-radius: 50%; background: radial-gradient(closest-side, var(--hub-spill), transparent); pointer-events: none; }
 
@@ -217,7 +218,8 @@
   .hubt-thing, .hubt-account, .hubt-slab > div, .hubt-meter i { transition: none; }
 }
 @media (forced-colors: active) {
-  .btn.hubt-open[aria-expanded=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .btn.hubt-open[aria-expanded=true] { border: 2px solid Highlight; }
+  [data-focus=key] .btn.hubt-open:focus-visible { outline: 2px solid CanvasText; }
   .hubt-tag { border: 1px solid CanvasText; }
   .hubt-dot > .badge-dot, .hubt-hour i, .hubt-week i[data-on] { background: CanvasText; }
   .hubt-week i:not([data-on]) { align-self: end; height: 3px; background: GrayText; }
