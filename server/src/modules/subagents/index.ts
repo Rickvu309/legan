@@ -4,6 +4,7 @@ import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
+import { createWorking } from './work.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
@@ -32,9 +33,10 @@ export const subagents: Module<SubagentsHandle> = {
     const records = use(workspace)
     const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat) })
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
+    const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater: wakeUp.later.add })
     work.brings(wakeUp.brings)
     wakeUp.listen()
-    const { afterDeletion, afterMain, stop, stopAll } = createStop({ platform, store, runs: work, asking })
+    const { afterDeletion, afterMain, stop, stopAll } = createStop({ platform, store, runs: work, others: [asking, giving] })
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', async ({ payload }) => {
       const main = await store.mainOf(platform.db, payload.accountId, payload.sessionId)
@@ -63,7 +65,7 @@ export const subagents: Module<SubagentsHandle> = {
     }
     return {
       ...handle,
-      ...findAndRead({ platform, records, work, store, asking, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) }),
+      ...findAndRead({ platform, records, work, store, asking, giving, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) }),
       erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' } } },
     }
   },

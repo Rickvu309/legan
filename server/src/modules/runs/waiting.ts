@@ -1,29 +1,37 @@
 import { HttpError, newId, type AccountId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import type { PlanLimit } from '../../../../shared/index.ts'
+import { LOOK_TOPIC, WITHDRAWN, type SubagentsLook } from './brings.ts'
 import type { WrittenBy } from './carried.ts'
-import type { RunRow, StartInput } from './store.ts'
+import type { RunRow, RunView, StartInput } from './store.ts'
 
 export type WaitingState = 'waiting' | 'started' | 'refused' | 'stopped'
 export type WaitingMessage = {
   id: string; session: string; person: AccountId; from: string | null; writtenBy: WrittenBy | null; key: string; countsFor: string | null
-  message: string; carries: RunId[]; sentAt: Date; state: WaitingState; run: RunId | null; reason: string | null
+  message: string; carries: RunId[]; sentAt: Date; state: WaitingState; run: RunId | null; reason: string | null; endedAt: Date | null
 }
 export type NewWaiting = Pick<WaitingMessage, 'session' | 'person' | 'from' | 'writtenBy' | 'key' | 'countsFor' | 'message' | 'carries'>
 export type StartNext = { order: 'none'; owner: AccountId; session: string; after: RunId | null }
 
+export type HeldBy = { run: RunId; state: 'failed' | 'stopped' | 'waiting_input' | 'lost'; at: Date; resetsAt: string | null }
+export type MayStart = (tx: Tx, accountId: AccountId, message: WaitingMessage, run: RunView) => Promise<void>
+
 export type Line = {
-  put(tx: Tx, accountId: AccountId, message: NewWaiting): Promise<{ message: WaitingMessage; isNew: boolean }>
+  put(tx: Tx, accountId: AccountId, message: NewWaiting, options?: { besideLost?: boolean }): Promise<{ message: WaitingMessage; isNew: boolean }>
+  held(q: Queryable, accountId: AccountId, sessions: readonly string[]): Promise<ReadonlyMap<string, HeldBy>>
+  mayStart(check: MayStart): void
   of(q: Queryable, accountId: AccountId, from: string): Promise<WaitingMessage[]>
   stop(tx: Tx, accountId: AccountId, ids: readonly string[], reason: string): Promise<string[]>
   begin(next: StartNext): Promise<void>
 }
 
-type Start = (accountId: AccountId, input: StartInput, options: { also(tx: Tx, run: { id: RunId }): Promise<void> }) => Promise<unknown>
+type Start = (accountId: AccountId, input: StartInput, options: { still(tx: Tx): Promise<void>; also(tx: Tx, run: RunView): Promise<void> }) => Promise<unknown>
 type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; lock(tx: Tx, accountId: AccountId, session: string): Promise<unknown>; start: Start }
 
 export const NEXT_TOPIC = 'runs.line.next'
 
-const FIELDS = `id, session_id as session, person_id as person, from_session as "from", written_by as "writtenBy", request_key as key, counts_for as "countsFor", message, carries, sent_at as "sentAt", state, run_id as run, reason`
+const FIELDS = `id, session_id as session, person_id as person, from_session as "from", written_by as "writtenBy", request_key as key, counts_for as "countsFor", message, carries, sent_at as "sentAt", state, run_id as run, reason, ended_at as "endedAt"`
 const FREE: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
+const WITHDRAWN_MS = 60_000
 
 class NotNow extends Error {}
 
@@ -33,48 +41,82 @@ async function head(q: Queryable, accountId: AccountId, session: string): Promis
 }
 
 async function addNext(tx: Tx, { outbox, clock }: Pick<Platform, 'outbox' | 'clock'>, accountId: AccountId, session: string, after: RunId | null): Promise<void> {
-  if (await head(tx, accountId, session)) await outbox.add(tx, NEXT_TOPIC, newId('next', clock.now().getTime()), { order: 'none', owner: accountId, session, after } satisfies StartNext)
+  const first = await head(tx, accountId, session)
+  if (!first) return
+  await tx.query('update runs_waiting set starts_after = $3 where account_id = $1 and id = $2', [accountId, first.id, after])
+  await outbox.add(tx, NEXT_TOPIC, newId('next', clock.now().getTime()), { order: 'none', owner: accountId, session, after } satisfies StartNext)
 }
 
-export async function lineAfter(tx: Tx, platform: Pick<Platform, 'outbox' | 'clock'>, { id, state, account_id: accountId, session_id: session }: Pick<RunRow, 'id' | 'state' | 'account_id' | 'session_id'>): Promise<void> {
-  if (state === 'done') await addNext(tx, platform, accountId, session, id)
+type Ended = Pick<RunRow, 'id' | 'state' | 'rev' | 'account_id' | 'session_id'>
+type Told = Pick<Platform, 'outbox' | 'clock'>
+
+async function tell(tx: Tx, { outbox }: Pick<Told, 'outbox'>, accountId: AccountId, key: string, rows: readonly { from: string | null }[]): Promise<void> {
+  for (const from of new Set(rows.flatMap(row => row.from ?? []))) await outbox.add(tx, LOOK_TOPIC, `${key}:${from}`, { accountId, sessionId: from } satisfies SubagentsLook)
 }
 
-export async function forgetLine(tx: Tx, accountId: AccountId, sessions: readonly string[], at: Date): Promise<void> {
-  await tx.query(
-    `update runs_waiting set message = '', reason = case when state = 'waiting' then 'chat_deleted' else reason end, ended_at = coalesce(ended_at, $3),
+export async function tellWriters(tx: Tx, platform: Told, { id, rev, account_id: accountId, session_id: session }: Ended): Promise<void> {
+  const { rows } = await tx.query<{ from: string | null }>(
+    `select from_session as "from" from runs_waiting where account_id = $1 and session_id = $2 and state = 'waiting'
+     union (select from_session from runs_waiting where account_id = $1 and session_id = $2 and state = 'started' order by n desc limit 1)`, [accountId, session])
+  await tell(tx, platform, accountId, `${id}:${rev}`, rows)
+}
+
+export async function lineAfter(tx: Tx, platform: Told, row: Ended): Promise<void> {
+  if (row.state === 'done') await addNext(tx, platform, row.account_id, row.session_id, row.id)
+  await tellWriters(tx, platform, row)
+}
+
+export async function stopLine(tx: Tx, platform: Told, { id, account_id: accountId, session_id: session }: Pick<Ended, 'id' | 'account_id' | 'session_id'>): Promise<void> {
+  const { rows } = await tx.query<{ from: string | null }>(
+    `update runs_waiting set state = 'stopped', reason = 'chat_stopped', ended_at = $3 where account_id = $1 and session_id = $2 and state = 'waiting' and from_session is not null returning from_session as "from"`, [accountId, session, platform.clock.now()])
+  await tell(tx, platform, accountId, `${id}:stopped`, rows)
+}
+
+export async function forgetLine(tx: Tx, platform: Told, accountId: AccountId, sessions: readonly string[]): Promise<void> {
+  const { rows } = await tx.query<{ id: string; from: string | null }>(
+    `update runs_waiting set message = '', reason = case when state = 'waiting' or session_id = any($2) then 'chat_deleted' else reason end, ended_at = coalesce(ended_at, $3),
        state = case when state <> 'waiting' then state when session_id = any($2) then 'refused' else 'stopped' end
-     where account_id = $1 and (session_id = any($2) or from_session = any($2))`,
-    [accountId, sessions, at],
+     where account_id = $1 and (session_id = any($2) or from_session = any($2)) returning id, from_session as "from"`,
+    [accountId, sessions, platform.clock.now()],
   )
+  if (rows[0]) await tell(tx, platform, accountId, `${rows[0].id}:gone`, rows.filter(({ from }) => from && !sessions.includes(from)))
 }
 
-type Newest = Pick<RunRow, 'id' | 'state' | 'kind' | 'issue_id' | 'document_id' | 'project_id'>
+type Newest = Pick<RunRow, 'id' | 'state' | 'kind' | 'issue_id' | 'document_id' | 'project_id'> & { chosen: string[] }
 
 async function newest(q: Queryable, accountId: AccountId, session: string, { not = null, held = false }: { not?: RunId | null; held?: boolean } = {}): Promise<Newest | null> {
   const { rows } = await q.query<Newest>(
-    `select id, state, kind, issue_id, document_id, project_id from runs_runs where account_id = $1 and session_id = $2 and turn is null and id is distinct from $3 order by n desc limit 1${held ? ' for update' : ''}`, [accountId, session, not])
+    `select id, state, kind, issue_id, document_id, project_id, coalesce(chosen, '[]') as chosen from runs_runs where account_id = $1 and session_id = $2 and turn is null and id is distinct from $3 order by n desc limit 1${held ? ' for update' : ''}`, [accountId, session, not])
   return rows[0] ?? null
 }
 
 export function createLine({ platform, lock, start }: Deps): Line {
   const { db, clock, log } = platform
 
+  const checks: MayStart[] = []
+
+  const mayBegin = (before: Newest | null, after: RunId | null): boolean => (before?.id ?? null) === after && (!before || before.state === 'lost' || FREE.has(before.state))
+
   async function became(tx: Tx, accountId: AccountId, { id, session }: WaitingMessage, run: RunId, after: RunId | null): Promise<void> {
     if ((await head(tx, accountId, session))?.id !== id) throw new NotNow()
     const before = await newest(tx, accountId, session, { not: run })
-    if ((before?.id ?? null) !== after || (before && !FREE.has(before.state))) throw new NotNow()
+    if (!mayBegin(before, after)) throw new NotNow()
     const { rowCount } = await tx.query("update runs_waiting set state = 'started', run_id = $3, ended_at = $4 where account_id = $1 and id = $2 and state = 'waiting'", [accountId, id, run, clock.now()])
     if (!rowCount) throw new NotNow()
   }
 
-  const goesOn = async (tx: Tx, accountId: AccountId, session: string): Promise<void> => {
+  const bothMayChange = async (accountId: AccountId, writer: RunId, these: readonly string[]): Promise<string[]> => {
+    const { rows } = await db.query<{ chosen: string[] }>("select coalesce(chosen, '[]') as chosen from runs_runs where account_id = $1 and id = $2", [accountId, writer])
+    return these.filter(id => rows[0]?.chosen.includes(id))
+  }
+
+  const goesOn = async (tx: Tx, accountId: AccountId, session: string, besideLost = false): Promise<void> => {
     const last = await newest(tx, accountId, session, { held: true })
-    if (!last || FREE.has(last.state)) await addNext(tx, platform, accountId, session, last?.id ?? null)
+    if (!last || FREE.has(last.state) || (besideLost && last.state === 'lost')) await addNext(tx, platform, accountId, session, last?.id ?? null)
   }
 
   return {
-    async put(tx, accountId, { session, person, from, writtenBy, key, countsFor, message, carries }) {
+    async put(tx, accountId, { session, person, from, writtenBy, key, countsFor, message, carries }, { besideLost = false } = {}) {
       await lock(tx, accountId, session)
       const { rows: [added] } = await tx.query<WaitingMessage>(
         `insert into runs_waiting (id, account_id, session_id, person_id, from_session, written_by, request_key, counts_for, message, carries, sent_at)
@@ -83,8 +125,24 @@ export function createLine({ platform, lock, start }: Deps): Line {
       )
       const { rows: [known] } = added ? { rows: [added] } : await tx.query<WaitingMessage>(`select ${FIELDS} from runs_waiting where account_id = $1 and request_key = $2`, [accountId, key])
       if (!known || known.person !== person || known.session !== session) throw new HttpError(404, 'not_found', 'Not found.')
-      if (known.state === 'waiting') await goesOn(tx, accountId, session)
+      if (known.state === 'waiting') await goesOn(tx, accountId, session, besideLost)
       return { message: known, isNew: !!added }
+    },
+
+    async held(q, accountId, sessions) {
+      if (!sessions.length) return new Map()
+      const { rows } = await q.query<{ session: string; run: RunId; state: HeldBy['state']; at: Date; reason: string | null; limit: PlanLimit | null }>(
+        `select first.session_id as session, r.id as run, r.state, case when r.state = 'lost' then r.lease_expires_at else coalesce(r.ended_at, r.created_at) end as at, r.reason, r.plan_limit as "limit"
+         from (select distinct on (session_id) session_id, starts_after from runs_waiting where account_id = $1 and session_id = any($2) and state = 'waiting' order by session_id, n) first
+         cross join lateral (select id, state, lease_expires_at, ended_at, created_at, reason, plan_limit from runs_runs where account_id = $1 and session_id = first.session_id and turn is null order by n desc limit 1) r
+         where r.state in ('failed', 'stopped', 'waiting_input', 'lost') and r.id is distinct from first.starts_after`,
+        [accountId, sessions],
+      )
+      return new Map(rows.map(({ session, run, state, at, reason, limit }) => [session, { run, state, at: reason === WITHDRAWN ? new Date(at.getTime() + WITHDRAWN_MS) : at, resetsAt: reason === 'plan_limit' ? limit?.resetsAt ?? null : null }]))
+    },
+
+    mayStart(check) {
+      checks.push(check)
     },
 
     async of(q, accountId, from) {
@@ -101,26 +159,38 @@ export function createLine({ platform, lock, start }: Deps): Line {
     async begin({ owner: accountId, session, after }) {
       const one = await head(db, accountId, session)
       const last = await newest(db, accountId, session)
-      if (!one || (last?.id ?? null) !== after) return
+      if (!one || !mayBegin(last, after)) return
       const unlessChanged = (act: (tx: Tx) => Promise<unknown>) => db.tx(async tx => {
         await lock(tx, accountId, session)
         await act(tx)
         if (((await newest(tx, accountId, session))?.id ?? null) === after) await goesOn(tx, accountId, session)
       })
+      const chosen = last?.chosen.length && one.writtenBy?.by === 'agent' ? await bothMayChange(accountId, one.writtenBy.run, last.chosen) : []
       try {
         await start(accountId, {
           sessionId: session, requestId: one.key, message: one.message, startedBy: one.person, carries: one.carries, ...(one.writtenBy && { writtenBy: one.writtenBy }),
-          ...(last && { kind: last.kind === 'document' ? 'document' : 'chat', issueId: last.issue_id, documentId: last.document_id, projectId: last.project_id }),
-        }, { also: (tx, run) => became(tx, accountId, one, run.id, after) })
+          ...(last && { kind: last.kind === 'document' ? 'document' : 'chat', issueId: last.issue_id, documentId: last.document_id, projectId: last.project_id }), ...(chosen.length > 0 && { sources: chosen, chosen }),
+        }, {
+          async still(tx) {
+            if (!mayBegin(await newest(tx, accountId, session), after)) throw new NotNow()
+          },
+          async also(tx, run) {
+            await became(tx, accountId, one, run.id, after)
+            for (const check of checks) await check(tx, accountId, one, run)
+          },
+        })
       } catch (error) {
         if (error instanceof NotNow) return unlessChanged(async () => {})
         if (!(error instanceof HttpError) || error.status >= 500) throw error
         if (error.code === 'session_busy') {
           const now = await newest(db, accountId, session)
-          if ((now?.id ?? null) === after && (!now || FREE.has(now.state))) throw error
+          if (mayBegin(now, after)) throw error
           return
         }
-        await unlessChanged(tx => tx.query("update runs_waiting set state = 'refused', reason = $3, ended_at = $4 where account_id = $1 and id = $2 and state = 'waiting'", [accountId, one.id, error.code, clock.now()]))
+        await unlessChanged(async tx => {
+          await tx.query("update runs_waiting set state = 'refused', reason = $3, ended_at = $4 where account_id = $1 and id = $2 and state = 'waiting'", [accountId, one.id, error.code, clock.now()])
+          await tell(tx, platform, accountId, `${one.id}:refused`, [one])
+        })
         log.warn('runs.line_not_started', { message: one.id, code: error.code })
       }
     },

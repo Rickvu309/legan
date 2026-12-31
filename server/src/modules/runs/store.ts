@@ -16,7 +16,7 @@ import { chats as chatStore, RUN_STOPPED_TOPIC, type RunStopped } from './chats.
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
-import { lineAfter } from './waiting.ts'
+import { lineAfter, stopLine, tellWriters } from './waiting.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
 import { countedCode, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
@@ -2172,6 +2172,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function tellSubagents(tx: Tx, row: RunRow, waits = false) {
     if (await kinOf(tx, row)) await addLook(tx, row, waits)
+    if (!row.work) await tellWriters(tx, platform, row)
   }
 
   async function tellBot(tx: Tx, row: RunRow) {
@@ -2983,7 +2984,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ...await records.sourceKinds(accountId, [...new Set([...noted, ...input.sources])].filter(source => !readAs.has(source))),
       ...Object.fromEntries([...readAs].map(([source, as]) => [source, [...as]])),
     }
-    const instructions = [added?.instructions, written?.wrote?.by === 'agent' && rules.brings?.rules].filter(Boolean).join('\n') || null
+    const instructions = [added?.instructions, written?.wrote?.by === 'agent' && rules.brings?.rules(input.sessionId)].filter(Boolean).join('\n') || null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
     const prompts = async (tx: Tx, resume: string | null) => {
@@ -3369,6 +3370,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function stopAsking(tx: Tx, row: RunRow): Promise<void> {
     const now = clock.now()
     await tellStopped(tx, row)
+    await stopLine(tx, platform, row)
     Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now })
     await show(tx, row, true)
     await notice(tx, row, 'inbox-stopped')
@@ -3379,6 +3381,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function stopRow(tx: Tx, row: RunRow): Promise<void> {
     const now = clock.now()
     if (!row.stop_requested_at) await tellStopped(tx, row)
+    if (!row.work && !row.turn) await stopLine(tx, platform, row)
     if (row.state === 'queued') {
       Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now, queued_reason: null, queued_cause: null })
       await dropFreshPrompt(tx, row)

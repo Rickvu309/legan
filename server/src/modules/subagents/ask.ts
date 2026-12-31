@@ -11,7 +11,7 @@ import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
 import { ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES } from './limits.ts'
 import { NotStarted } from './refused.ts'
-import { namedOnly } from './namedOnly.ts'
+import { firstRequest, whyNot, type WhyNot } from './mayWrite.ts'
 import { givesText, ONLY_NAMED } from './rights.ts'
 import { settingOf } from './setting.ts'
 import { askId, requestOf, talkOf, type AskRow, type Store } from './store.ts'
@@ -40,8 +40,14 @@ const FROM_SAVED: ReadonlySet<string> = new Set(['not_a_copy', 'conversation_gon
 const no = (text: string) => new ToolRefused(text)
 const missing = (name: string) => no(`The person has no chat named ${name} that you can ask. Use find_chats to find it by its words.`)
 
+const WHY: Record<WhyNot, () => Error> = {
+  subagents_off: () => no('Sub-agents are turned off, so you can’t write to another chat. The person can turn them on in Settings.'),
+  chat_closed: closed,
+  only_named: () => no(ONLY_NAMED),
+}
+
 export type Asking = {
-  allowed(tx: Tx, held: Holding): Promise<unknown>
+  allowed(tx: Tx, held: Holding): Promise<{ main: Asker; requestRun: RunId; first: { run: RunId; chats: ReadonlySet<string> } }>
   ask(held: Holding, asked: string, question: string, signal: AbortSignal): Promise<string>
   again(chat: Chat): Promise<void>
   stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
@@ -54,19 +60,17 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   const ai = createAi({ platform, machines, runs })
 
   async function mayStart(tx: Tx, { chat: { accountId, main }, person, asked }: { chat: Chat; person: AccountId; asked?: string }): Promise<void> {
-    if (!store.on(accountId) || !await settingOf(records, accountId, { tx })) throw no('Sub-agents are turned off, so you can’t ask another chat. The person can turn them on in Settings.')
-    if (!(await records.get(accountId, 'agentSessions', main, { tx }))?.data) throw closed()
-    const only = asked ? await namedOnly(tx, { records, runs, store }, { workspace: accountId, person, session: main }) : null
-    if (asked && only && !only.chats.includes(asked)) throw no(ONLY_NAMED)
+    const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, ...(asked && { asked }) })
+    if (why) throw WHY[why]()
   }
 
-  async function allowed(tx: Tx, { workspace: accountId, person, runId, session }: Pick<Holding, 'workspace' | 'person' | 'runId' | 'session'>): Promise<{ main: Asker; requestRun: RunId }> {
+  async function allowed(tx: Tx, { workspace: accountId, person, runId, session }: Pick<Holding, 'workspace' | 'person' | 'runId' | 'session'>): ReturnType<Asking['allowed']> {
     await store.hold(tx, accountId, session)
     const main = await chats.asker(tx, accountId, runId)
     if (!main?.works || main.person !== person || main.sessionId !== session || person !== accountId) throw closed()
-    if (!main.byHand || await store.isSubagent(tx, accountId, session)) throw no('Only a chat that the person started in the app can ask another chat.')
+    if (!main.byHand || await store.isSubagent(tx, accountId, session)) throw no('Only a chat that the person started in the app can write to another chat.')
     await mayStart(tx, { chat: { accountId, main: session }, person })
-    return { main, requestRun: requestOf({ runId, requestId: main.requestId }) }
+    return { main, requestRun: requestOf({ runId, requestId: main.requestId }), first: await firstRequest(tx, chats, accountId, runId) }
   }
 
   async function earlier({ accountId, main }: Chat, asked: string, notThis: RunId | null): Promise<{ last: RunId | null; before: Before[] }> {
@@ -170,7 +174,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const now = await allowed(tx, held)
       const rows = await store.asks(tx, accountId, main)
       if (rows.some(row => row.key === key)) return null
-      if (await store.ofRequest(tx, accountId, now.requestRun, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+      if (await store.ofRequest(tx, accountId, now.first.run, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
       if ((await openOf(tx, accountId, rows.filter(row => row.asked === asked))).length) throw no(`Your last question to ${name} has no answer yet. Ask the next one after it.`)
       return now
     }
@@ -178,7 +182,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     if (!now) return
     const about: About = { chat: { accountId, main }, person, asked, talk: talkOf(main, asked), by: runId, question, main: now.main, requestRun: now.requestRun }
     await put(about, askId(main, key, 1), { onlySaved: false, replaces: null }, async tx => !!await mayAsk(tx), (tx, run) =>
-      store.addAsk(tx, accountId, { mainSession: main, key, startedBy: person, mainRun: runId, requestRun: now.requestRun, asked, talk: about.talk, run, at: clock.now() }))
+      store.addAsk(tx, accountId, { mainSession: main, key, startedBy: person, mainRun: runId, requestRun: now.first.run, asked, talk: about.talk, run, at: clock.now() }))
   }
 
   return {

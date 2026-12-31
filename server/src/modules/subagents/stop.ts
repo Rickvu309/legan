@@ -3,10 +3,10 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { Asking } from './ask.ts'
 import type { StartRow, StoppedBy, Store } from './store.ts'
 
-type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'stopTogether'>; asking: Pick<Asking, 'stop'> }
+type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'stopTogether'>; others: readonly Pick<Asking, 'stop'>[] }
 type Which = (rows: readonly StartRow[], tx: Tx) => readonly StartRow[] | Promise<readonly StartRow[]>
 
-export function createStop({ platform, store, runs, asking }: Deps) {
+export function createStop({ platform, store, runs, others }: Deps) {
   const stopThose = (accountId: AccountId, mainSession: string, by: StoppedBy, which: Which, { main = false, also }: { main?: boolean; also?: (tx: Tx) => Promise<void> } = {}): Promise<number> => platform.db.tx(async tx => {
     await store.hold(tx, accountId, mainSession)
     const rows = await which(await store.latest(tx, accountId, mainSession), tx)
@@ -26,11 +26,11 @@ export function createStop({ platform, store, runs, asking }: Deps) {
     },
     async stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number> {
       const stopped = await stopThose(accountId, mainSession, 'with_main', rows => rows.filter(row => row.startedBy === person), { main: true })
-      await asking.stop(accountId, mainSession, row => row.startedBy === person)
+      for (const other of others) await other.stop(accountId, mainSession, row => row.startedBy === person)
       return stopped
     },
     async afterMain({ accountId, sessionId, runId }: { accountId: AccountId; sessionId: string; runId: RunId }): Promise<void> {
-      await asking.stop(accountId, sessionId, async (row, tx) => (await runs.chats.notAfter(tx, accountId, runId, [row.mainRun])).has(row.mainRun))
+      for (const other of others) await other.stop(accountId, sessionId, async (row, tx) => (await runs.chats.notAfter(tx, accountId, runId, [row.mainRun])).has(row.mainRun))
       await stopThose(accountId, sessionId, 'with_main', async (rows, tx) => {
         const until = await runs.chats.notAfter(tx, accountId, runId, rows.map(row => row.mainRun))
         return rows.filter(row => until.has(row.mainRun))

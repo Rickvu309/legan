@@ -366,7 +366,7 @@ export const runs: Module<RunsHandle> = {
       written: search.changed,
       async removed(tx, accountId, ids) {
         await search.removed(tx, accountId, ids)
-        await forgetLine(tx, accountId, ids, platform.clock.now())
+        await forgetLine(tx, platform, accountId, ids)
         for (const sessionId of ids) await platform.outbox.add(tx, CHAT_REMOVED_TOPIC, newId('req'), { accountId, sessionId })
       },
       owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],

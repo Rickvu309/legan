@@ -23,7 +23,7 @@ async function scene(s: Bench) {
 }
 
 async function askAt({ app }: Pick<Other, 'app'>, { tools }: RunSpec, chat: string): Promise<string> {
-  const res = await app.request(tools!.path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tools!.token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'message_chat', arguments: { chat, message: SECRET } } }) })
+  const res = await app.request(tools!.path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tools!.token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'message_chat', arguments: { messages: [{ chat, message: SECRET, kind: 'ask' }] } } }) })
   return res.text()
 }
 
