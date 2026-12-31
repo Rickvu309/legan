@@ -6,7 +6,7 @@ import { runs, type RunsHandle } from '../runs/index.ts'
 import { refusal } from './answers.ts'
 import { MISSING } from './scope.ts'
 import { bench } from './testing/bench.ts'
-import type { Outcome, WriteCall, WriteTool } from './types.ts'
+import type { JudgedActor, Outcome, WriteCall, WriteTool } from './types.ts'
 
 const input = { id: z.string().default(''), issue: z.string().optional(), project: z.string().optional(), session: z.string().default('talk'), request: z.string().optional() }
 type Asked = { id: string; issue?: string | undefined; project?: string | undefined; session: string; request?: string | undefined }
@@ -16,7 +16,7 @@ const tool = (name: string, write: (asked: Asked, call: WriteCall) => Promise<{ 
   write: async (asked, call) => ({ records: [{ kind: 'run', id: (await write(asked, call))?.id ?? '', before: null, after: null }], facts: {} } satisfies Outcome),
   answer: async ({ records: [run] }) => ({ text: 'Done', data: { id: run?.id } }),
 })
-const start = (work: RunsHandle, { issue, project, session, request }: Asked, { actor, key }: WriteCall, judged: Pick<WriteCall['actor'], 'still'> & Partial<Pick<WriteCall['actor'], 'done'>>) =>
+const start = (work: RunsHandle, { issue, project, session, request }: Asked, { actor, key }: WriteCall, judged: Pick<JudgedActor, 'still'> & Partial<Pick<JudgedActor, 'done'>>) =>
   work.start(actor.workspace, { sessionId: session, requestId: request ?? key, message: 'Plan', agent: 'claude', startedBy: actor.person, ...(issue && { issueId: issue }), ...(project && { projectId: project }) }, judged)
 
 async function studio(t: TestContext) {
@@ -24,10 +24,14 @@ async function studio(t: TestContext) {
     tools(_platform, use) {
       const work = use(runs)
       return [
-        tool('start', (asked, call) => start(work, asked, call, call.actor)),
-        tool('forgets', (asked, call) => start(work, asked, call, { still: call.actor.still })),
-        tool('answer', ({ id }, { actor }) => work.answer(actor.workspace, id as RunId, { startedBy: actor.person, text: 'Yes' }, actor)),
-        tool('stop', ({ id }, { actor }) => work.stop(actor.workspace, id as RunId, actor)),
+        tool('start', (asked, call) => start(work, asked, call, call.actorFor({}))),
+        tool('forgets', (asked, call) => start(work, asked, call, { still: call.actorFor({}).still })),
+        tool('hides', (asked, call) => {
+          const { still, done } = call.actorFor({})
+          return start(work, asked, call, { still, done: tx => done(tx, []) })
+        }),
+        tool('answer', ({ id }, { actor, actorFor }) => work.answer(actor.workspace, id as RunId, { startedBy: actor.person, text: 'Yes' }, actorFor({}))),
+        tool('stop', ({ id }, { actor, actorFor }) => work.stop(actor.workspace, id as RunId, actorFor({ runs: [id] }))),
       ]
     },
   })
@@ -72,6 +76,15 @@ test('a start that never tells the log what it began begins nothing', async t =>
   const { use } = await connect(owner)
   assert.match((await use('forgets', { issue: 'open' })).content[0].text, /^Something went wrong in Legan/)
   assert.equal(await count(), 0)
+})
+
+test('a run that a start began is judged also when the start tells of none', async t => {
+  const { owner, connect, count } = await studio(t)
+  const { use } = await connect(owner, { projects: ['launch'] })
+  for (const place of [{ issue: 'far' }, { project: 'later' }, {}]) assert.deepEqual(await use('hides', place), refusal(MISSING), JSON.stringify(place))
+  assert.equal(await count(), 0)
+  assert.equal((await use('hides', { issue: 'open' })).isError, undefined)
+  assert.equal(await count(), 1)
 })
 
 test('an answer to a run outside, and a stop of it, get the answer of a missing run and change nothing', async t => {

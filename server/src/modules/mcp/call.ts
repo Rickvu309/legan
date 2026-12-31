@@ -2,8 +2,8 @@ import { z } from 'zod'
 import { HttpError, newId, ToolRefused, whole, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { createPages, refusal, sentOf, type Sent } from './answers.ts'
-import { createNewIds, isOffered, MISSING, readScope, writeScope } from './scope.ts'
-import type { AgentTool, Call, Parts, WriteCall } from './types.ts'
+import { createNewIds, isOffered, MISSING, namesNothing, readScope, writeScope } from './scope.ts'
+import type { AgentTool, Call, Outcome, Parts, WriteCall } from './types.ts'
 
 export type Calls = {
   list(grant: Grant): AgentTool[]
@@ -28,7 +28,7 @@ function known(error: unknown): string | null {
 }
 
 export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Calls {
-  const { platform: { config, log: notes }, identity, grants, factory, log } = parts
+  const { platform: { config, db, log: notes }, identity, grants, factory, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
   const pages = createPages(config.edgeSecret?.reveal())
@@ -62,45 +62,47 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     const { request_id, ...asked } = parsed(z.strictObject({ ...tool.input, request_id: requestId }), args)
     const nextId = createNewIds(grant, request_id)
     const opened = new WeakMap<Tx, ReturnType<typeof writeScope>>()
-    const marked = new WeakSet<Tx>()
+    const told = new WeakMap<Tx, Outcome>()
     const open = async (tx: Tx) => {
       const now = await stillOffered(tx, tool, await grants.hold(tx, grant.id), 'This connection has ended, so nothing was changed.')
       if (tool.app === 'factory') await factory.lock(tx, now.workspace)
-      const writing = await writeScope(parts, tx, now, nextId)
-      tx.beforeCommit(async () => {
-        if (await writing.judgeRest() && !marked.has(tx)) throw new Error(`The tool ${tool.name} wrote something without a word to the log in the same transaction.`)
-      })
-      return writing
+      return writeScope(parts, tx, now, nextId)
     }
     const scopeFor = async (tx: Tx) => {
       const writing = opened.get(tx) ?? open(tx)
       opened.set(tx, writing)
       return (await writing).scope
     }
-    const outcome = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked }, noteDone => {
-      const done: WriteCall['done'] = async (tx, written) => {
-        const writing = await opened.get(tx)
-        if (!writing) throw new Error(`The tool ${tool.name} told the log about a transaction in which it never asked for its scope.`)
-        await writing.judgeRest(written.records.flatMap(({ kind, id }) => (kind === 'run' ? [id] : [])))
-        await noteDone(tx, written)
-        marked.add(tx)
-      }
-      const call: WriteCall = {
-        actor: {
+    const done: WriteCall['done'] = async (tx, outcome) => {
+      if (!opened.has(tx)) throw new Error(`The tool ${tool.name} told the log about a transaction in which it never asked for its scope.`)
+      if (told.has(tx)) throw new Error(`The tool ${tool.name} told the log twice about one transaction.`)
+      told.set(tx, outcome)
+    }
+    const call: WriteCall = {
+      actor,
+      actorFor(before) {
+        if (tool.app === 'factory' && namesNothing(before)) throw new Error(`The tool ${tool.name} started an action of the Factory without naming the records it is about.`)
+        return {
           ...actor,
           async still(tx, about = []) {
-            const scope = await scopeFor(tx)
-            if (about.length) await scope.require({ runs: about })
+            await (await scopeFor(tx)).require({ ...before, runs: [...before.runs ?? [], ...about] })
           },
           done: (tx, touched) => done(tx, { records: touched ?? [], facts: {} }),
-        },
-        signal,
-        scopeIn: scopeFor,
-        key: `mcp:${grant.id}:${request_id}`,
-        done,
-      }
-      return tool.write(asked, call)
-    })
+        }
+      },
+      signal,
+      scopeIn: scopeFor,
+      key: `mcp:${grant.id}:${request_id}`,
+      done,
+    }
+    const outcome = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked }, noteDone => db.during(async tx => {
+      const writing = await opened.get(tx)
+      const word = told.get(tx)
+      const hasWritten = writing ? await writing.judgeRest(word?.records.flatMap(({ kind, id }) => (kind === 'run' ? [id] : []))) : await parts.records.hasWritten(tx, grant.workspace)
+      if (hasWritten && !writing) throw new Error(`The tool ${tool.name} wrote something in a transaction in which it never asked for its scope.`)
+      if (hasWritten && !word) throw new Error(`The tool ${tool.name} wrote something without a word to the log in the same transaction.`)
+      if (word) await noteDone(tx, word)
+    }, () => tool.write(asked, call)))
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {

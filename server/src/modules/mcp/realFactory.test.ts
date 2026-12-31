@@ -21,7 +21,7 @@ test('a real planning action of a connection and the page at the same moment bot
       return [{
         name: 'plan', title: 'Plan', words: 'Plans.', app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true, input,
         async write({ project, title }: { project: string; title: string }, call: WriteCall) {
-          const { still, done, ...who } = call.actor
+          const { still, done, ...who } = call.actorFor({ projects: [project] })
           await plan.createRequirement({
             ...who,
             async still(tx: Tx) {
@@ -64,4 +64,40 @@ test('a real planning action of a connection and the page at the same moment bot
   const many = await Promise.all(Array.from({ length: 8 }, async (_, at) => [(await use('plan', { project: 'launch', title: `Tool ${at}` })).isError, await page(`many-${at}`)]))
   assert.deepEqual(many, many.map(() => [undefined, 200]))
   assert.equal(await count(), 18)
+})
+
+test('an action of the Factory on a record outside is answered like one on a missing record, before the action says a word about it', async t => {
+  const tried: string[] = []
+  const about = { id: z.string(), named: z.boolean().default(true) }
+  const b = await bench(t, {
+    tools: (_platform, use): AgentTool[] => {
+      const plan: FactoryHandle['plan'] = use(factory).plan
+      return [{
+        name: 'approve', title: 'Approve', words: 'Approves.', app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true, input: about,
+        async write({ id, named }: { id: string; named: boolean }, call: WriteCall) {
+          const actor = call.actorFor(named ? { blueprints: [id] } : {})
+          tried.push(id)
+          await plan.approveBlueprint(actor, id, { requestId: call.key, marks: { [id]: 'an earlier one' } })
+          return { records: [], facts: {} }
+        },
+        answer: async () => ({ text: 'Approved', data: {} }),
+      } as unknown as AgentTool]
+    },
+  })
+  const owner = await b.c.person()
+  await b.put(owner.workspace, [
+    ['storeValues', 'settings', { value: { features: { factory: { enabled: true } } } }],
+    ...['launch', 'later'].map(id => ['projects', id, { name: id, team: null, members: [] }] as const),
+  ])
+  const blueprints = { near: 'launch', away: 'later', gone: 'launch' }
+  await b.records.mutate<string>(owner.workspace, 'server:factory', [
+    ...Object.entries(blueprints).map(([id, project], at) => ({ mutationId: `factory:${id}`, collection: 'blueprints', id, op: 'put' as const, data: { project, key: `BP-${at + 1}`, title: id, body: [], requirements: [], approved: null } })),
+    { mutationId: 'factory:drop', collection: 'blueprints', id: 'gone', op: 'delete' as const },
+  ])
+  const { use } = await b.connect(owner, { projects: ['launch'] })
+  for (const id of ['away', 'gone', 'nowhere']) assert.deepEqual(await use('approve', { id }), refusal(MISSING), id)
+  assert.match((await use('approve', { id: 'near' })).content[0].text, /^BP-1 /)
+  assert.deepEqual(tried, ['away', 'gone', 'nowhere', 'near'])
+  for (const id of ['near', 'away']) assert.match((await use('approve', { id, named: false })).content[0].text, /^Something went wrong in Legan/, id)
+  assert.equal(tried.length, 4)
 })

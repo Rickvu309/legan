@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { waitFor } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
@@ -74,6 +74,24 @@ test('a refused build leaves nothing, in its own transaction and in the one it w
     assert.deepEqual(seen, [tx])
   })
   assert.equal((await s.claim()).length, 1)
+})
+
+const kept = async (q: Queryable) => (await q.query<{ run: string }>('select run from beside')).rows.map(({ run }) => run)
+const writeBeside = async (tx: Tx, { id }: { id: string }) => void (await tx.query('insert into beside values ($1)', [id]))
+
+test('what is asked for beside a start is written in its transaction, for a chat and for a build, and is there to be looked at before the commit', async () => {
+  const s = await bench()
+  const { db } = s.platform
+  await db.query('create table beside (run text not null)')
+  const started: string[] = []
+  const looked: string[][] = []
+  for (const input of [{ sessionId: 'talk', startedBy: s.accountId, message: 'Go' }, build(s.accountId, s.desk.machineId, s.account)] satisfies StartInput[]) {
+    const before = started.length
+    await s.leavesNothing(() => db.during(async tx => { if ((await kept(tx)).length > before) await ended() }, () => s.runs.start(s.accountId, input, { also: writeBeside })))
+    started.push((await db.during(async tx => void looked.push(await kept(tx)), () => s.runs.start(s.accountId, input, { also: writeBeside }))).id)
+    assert.deepEqual([looked.at(-1), await kept(db)], [started, started])
+    await s.claim()
+  }
 })
 
 test('a refused answer leaves the question as it was, for a chat and for a build', async () => {

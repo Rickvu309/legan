@@ -1,14 +1,22 @@
 import { createHash } from 'node:crypto'
 import { ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
 import type { Grant, Level } from '../grants/index.ts'
-import { linksIn, shown, type Collection, type Link, type Shown } from './links.ts'
+import { filesIn, linksIn, shown, strangeFieldIn, type Collection, type Link, type Shown } from './links.ts'
 import type { AgentTool, Parts } from './types.ts'
 
-type Kind = Collection | 'runs'
+const FACTORY_KINDS = [
+  'requirements', 'blueprints', 'workOrders', 'workAttempts', 'workReviews', 'workDeliveries', 'specProposals', 'guidanceNotes', 'factoryPhases', 'factoryComments', 'factorySuggestions',
+  'testCases', 'testRuns', 'testResults', 'feedback', 'feedbackThemes',
+] as const
+
+type FactoryKind = (typeof FACTORY_KINDS)[number]
+type Kind = Collection | 'runs' | 'files' | FactoryKind
 type Listing = { ids?: readonly string[]; fields?: readonly string[]; issue?: string }
 type Sources = Pick<Parts, 'records' | 'runs'>
 type OpenSources = Parts['records']['openRunSources']
-type Written = Awaited<ReturnType<Awaited<ReturnType<Parts['records']['watchWrites']>>>>[number]
+type Watch = Awaited<ReturnType<Parts['records']['watchWrites']>>
+type Written = Awaited<ReturnType<Watch['written']>>[number]
+type Tried = ReturnType<Watch['tried']>[number]
 
 export type Named = Readonly<Partial<Record<Kind, readonly string[]>>>
 
@@ -29,11 +37,15 @@ export type WriteScope = Decided & {
 }
 
 export const MISSING = 'There is nothing like that here, or this connection can’t open it.'
-const MADE_BEFORE = 'This request_id already made something, so nothing was changed. Choose a new request_id for a new call.'
+const MADE_BEFORE = 'This request_id already made something, so nothing was changed. Look first whether it is already there. If it is not, call again with a new request_id.'
+const CHANGED = 'Somebody changed this at the same moment, so nothing was changed. Read it again, then call again.'
+const TOO_LARGE = 'This is too large to save, so nothing was changed. Split it in two.'
+const NOT_ALLOWED = 'This change is not allowed here, so nothing was changed.'
 
 const LEVELS: Record<Level, number> = { read: 0, suggest: 1, act: 2, full: 3 }
 const COLLECTIONS: readonly Collection[] = ['issues', 'documents', 'projects']
-const KINDS: readonly Kind[] = [...COLLECTIONS, 'runs']
+const PLACED: readonly Kind[] = [...COLLECTIONS, 'runs']
+const HOLDERS = { issue: 'issues', project: 'projects', document: 'documents', feedback: 'feedback', testResult: 'testResults' } as const satisfies Record<string, Kind>
 const ALONGSIDE = new Set(['agentRuns', 'agentSessions', 'documentVersions', 'inbox'])
 const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz'
 
@@ -41,7 +53,11 @@ export const isOffered = (tool: AgentTool, grant: Grant): boolean => LEVELS[gran
 
 const isCollection = (name: string): name is Collection => COLLECTIONS.some(one => one === name)
 const keyOf = (collection: string, id: unknown) => `${collection}\0${String(id)}`
+export const namesNothing = (names: Named) => Object.values(names).every(ids => !ids.length)
 const markOf = ({ collection, id, rev }: Written) => `${keyOf(collection, id)}\0${rev}`
+
+const keysOf = (names: Named) => Object.entries(names).flatMap(([kind, ids]) => ids.map(id => keyOf(kind, id)))
+const unnamedWrite = (collection: string) => new Error(`A change of an agent wrote to ${collection} without naming the record first or taking its new id from the path.`)
 
 export function createNewIds(grant: Pick<Grant, 'id'>, requestId: string): (collection: string) => string {
   const made = new Map<string, number>()
@@ -51,6 +67,19 @@ export function createNewIds(grant: Pick<Grant, 'id'>, requestId: string): (coll
     const bytes = createHash('sha256').update(JSON.stringify(['legan.mcp.record', 1, grant.id, requestId, collection, n])).digest()
     return `new_${[...bytes.subarray(0, 26)].map(byte => LETTERS[byte % 32]).join('')}`
   }
+}
+
+async function projectsOf(records: Sources['records'], tx: Tx, workspace: Grant['workspace'], orders: readonly unknown[]): Promise<ReadonlyMap<string, unknown>> {
+  const ids = orders.filter(id => typeof id === 'string')
+  const rows = ids.length ? await records.list<string>(workspace, 'workOrders', { ids, fields: ['project'], tx }) : []
+  return new Map(rows.map(({ id, data }) => [id, data?.['project']]))
+}
+
+function refusalOf({ outcome }: Tried): string | null {
+  if (outcome.status === 'applied') return null
+  if (outcome.status === 'conflict') return CHANGED
+  if (outcome.reason === 'too_large') return TOO_LARGE
+  return outcome.reason === 'not_found' || outcome.reason === 'deleted' ? MISSING : NOT_ALLOWED
 }
 
 function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
@@ -95,10 +124,34 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
     return new Set<string>(ids.filter(id => readable.has(id) && !closed.has(id)))
   }
 
+  async function projectsBehind(asked: (kind: FactoryKind) => readonly string[]): Promise<ReadonlyMap<string, unknown>> {
+    const found = new Map<string, unknown>()
+    const orders = new Map<string, unknown>()
+    for (const kind of FACTORY_KINDS) {
+      const ids = asked(kind)
+      if (!ids.length) continue
+      for (const { id, data, deleted } of await records.list<string>(workspace, kind, { ids, fields: ['project', 'order'], tx })) {
+        if (deleted || !data) continue
+        if (typeof data['project'] === 'string') found.set(keyOf(kind, id), data['project'])
+        else orders.set(keyOf(kind, id), data['order'])
+      }
+    }
+    const placed = await projectsOf(records, tx, workspace, [...orders.values()])
+    for (const [key, order] of orders) found.set(key, placed.get(String(order)))
+    return found
+  }
+
   async function openOf(names: readonly Named[]): Promise<Record<Kind, ReadonlySet<string>>> {
     const all = (kind: Kind) => [...new Set(names.flatMap(one => one[kind] ?? []))]
-    const { open } = await lookAt({ issues: all('issues'), documents: all('documents'), projects: all('projects') })
-    return { ...open, runs: await openRuns(all('runs')) }
+    const files = all('files')
+    const holders = files.length ? await records.fileHolders(tx, grant, files) : new Map<string, []>()
+    const held = [...holders].flatMap(([file, on]) => on.flatMap(({ kind, id, isOpen }) => (isOpen ? [{ file, kind: HOLDERS[kind], id }] : [])))
+    const asked = (kind: Kind) => [...new Set([...all(kind), ...held.flatMap(one => (one.kind === kind ? [one.id] : []))])]
+    const behind = await projectsBehind(asked)
+    const { open } = await lookAt({ issues: asked('issues'), documents: asked('documents'), projects: [...new Set([...asked('projects'), ...[...behind.values()].filter(id => typeof id === 'string')])] })
+    const drafts = Object.fromEntries(FACTORY_KINDS.map(kind => [kind, new Set(asked(kind).filter(id => open.projects.has(String(behind.get(keyOf(kind, id))))))])) as unknown as Record<FactoryKind, ReadonlySet<string>>
+    const known = { ...open, ...drafts, runs: await openRuns(all('runs')) }
+    return { ...known, files: new Set(held.flatMap(({ file, kind, id }) => (known[kind].has(id) ? [file] : []))) }
   }
 
   async function keep<T>(items: readonly T[], named: (item: T) => Named): Promise<T[]> {
@@ -137,7 +190,8 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
   const { records } = sources
   const { workspace } = grant
   const { keep, linksOpen } = deciderIn(sources, tx, grant)
-  const written = await records.watchWrites(tx, workspace)
+  if (await records.hasWritten(tx, workspace)) throw new Error('A change of an agent wrote something before it asked for its scope.')
+  const { written, tried } = await records.watchWrites(tx, workspace)
   const allNamed = new Set<string>()
   const judged = new Set<string>()
   const numbered: string[] = []
@@ -146,9 +200,15 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
     if (names.length && (await keep(names, one => one)).length < names.length) throw new ToolRefused(MISSING)
   }
 
-  async function projectsOf(orders: readonly string[]): Promise<ReadonlyMap<string, unknown>> {
-    const rows = orders.length ? await records.list<string>(workspace, 'workOrders', { ids: orders, fields: ['project'], tx }) : []
-    return new Map(rows.map(({ id, data }) => [id, data?.['project']]))
+  function refuse(tries: readonly Tried[]) {
+    for (const one of tries) {
+      const refusal = refusalOf(one)
+      if (!refusal) continue
+      const place = 'record' in one.outcome ? one.outcome.record?.data : null
+      const isNamed = [[one.collection, one.id], ['issues', place?.['issue']], ['documents', place?.['document']]].some(([kind, id]) => allNamed.has(keyOf(String(kind), id)))
+      if (!isNamed && isCollection(one.collection)) throw unnamedWrite(one.collection)
+      throw new ToolRefused(isNamed || !one.byPerson || refusal === TOO_LARGE ? refusal : MISSING)
+    }
   }
 
   async function numberIn(team: string | null): Promise<string> {
@@ -165,7 +225,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
     const rest = changes.filter(one => !judged.has(markOf(one)))
     const gone = new Set(changes.filter(({ deleted }) => deleted).map(({ collection, id }) => keyOf(collection, id)))
     const states = rest.flatMap(({ collection, data, before }) => [data, before].flatMap(state => (state ? [{ collection, state }] : [])))
-    const orders = await projectsOf(states.flatMap(({ state }) => (typeof state['order'] === 'string' ? [state['order']] : [])))
+    const orders = await projectsOf(records, tx, workspace, states.map(({ state }) => state['order']))
     const placeOf = (collection: string, state: Readonly<Record<string, unknown>>): Named => {
       const idIn = (field: string) => (typeof state[field] === 'string' ? [state[field]] : [])
       if (collection === 'activity') return { issues: idIn('issue'), documents: idIn('document'), runs: idIn('run') }
@@ -175,13 +235,17 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
     }
     const names: Named[] = [...named].flatMap(key => {
       const [kind, id] = key.split('\0') as [Kind, string]
-      return !KINDS.includes(kind) || gone.has(key) ? [] : [{ [kind]: [id] }]
+      return !PLACED.includes(kind) || gone.has(key) ? [] : [{ [kind]: [id] }]
     })
     const links: Link[] = []
     for (const { collection, id, data, before, isNew, byPerson, deleted } of rest) {
       const isWork = isCollection(collection)
+      const strange = isWork || byPerson ? strangeFieldIn(collection, data, before) : undefined
+      if (strange) throw new Error(`A change of an agent wrote the field ${strange} of ${collection}, about which a connection can’t be asked.`)
+      const held = new Set(filesIn(before))
+      if ((isWork || collection === 'activity') && filesIn(data).some(file => !held.has(file) && !allNamed.has(keyOf('files', file)))) throw new Error(`A change of an agent put a file into ${collection} without naming that file first.`)
       const isNamed = allNamed.has(keyOf(collection, id))
-      if (isWork && !isNamed && (byPerson || !isNew)) throw new Error(`A change of an agent wrote to ${collection} without naming the record first or taking its new id from the path.`)
+      if (isWork && !isNamed && (byPerson || !isNew)) throw unnamedWrite(collection)
       if (isWork) {
         if (!deleted && !named.has(keyOf(collection, id))) names.push({ [collection]: [id] })
         const earlier = new Set(linksIn(collection, before).map(link => keyOf(...link)))
@@ -205,10 +269,14 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
   const scope: WriteScope = {
     grant,
     keep,
-    require: before => require([before]),
+    async require(before) {
+      await require(namesNothing(before) ? [] : [before])
+      for (const key of keysOf(before)) allNamed.add(key)
+    },
     async change(before, write) {
+      refuse(tried().filter(({ byPerson }) => byPerson))
       await records.mutate(workspace, 'server:mcp', [], { tx })
-      const named = new Set(Object.entries(before).flatMap(([kind, ids]) => ids.map(id => keyOf(kind, id))))
+      const named = new Set(keysOf(before))
       if (named.size) await require([before])
       const earlier = judged.size
       const made = await write(async (collection: string, place?: { team: string | null }) => {
@@ -218,10 +286,17 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
         return id
       })
       for (const key of named) allNamed.add(key)
+      refuse(tried())
       await judge(named)
       if (!named.size && judged.size === earlier) throw new Error('A change of an agent named nothing and wrote nothing that could be asked about.')
       return made
     },
   }
-  return { scope, judgeRest: (runs = []) => judge(new Set(runs.map(id => keyOf('runs', id)))) }
+  return {
+    scope,
+    async judgeRest(runs = []) {
+      refuse(tried().filter(({ byPerson }) => byPerson))
+      return judge(new Set(runs.map(id => keyOf('runs', id))))
+    },
+  }
 }

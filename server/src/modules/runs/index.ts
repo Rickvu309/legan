@@ -429,7 +429,7 @@ export const runs: Module<RunsHandle> = {
       if (input.work) {
         const queueWork = async (tx: Tx) => {
           await options.still?.(tx)
-          return store.queueWork(tx, accountId, workOf(input), { done: options.done })
+          return store.queueWork(tx, accountId, workOf(input), { done: options.done, also: options.also })
         }
         return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
       }

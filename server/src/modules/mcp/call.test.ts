@@ -9,7 +9,14 @@ import type { Sent } from './answers.ts'
 import { createActionLog, type ActionLog } from './log.ts'
 import type { AgentTool, Call, Outcome, Parts, ReadTool, WriteCall, WriteTool } from './types.ts'
 
-const tx = { query: async () => ({ rows: [], rowCount: 0 }), beforeCommit: () => {} } as unknown as Tx
+const tx = { query: async () => ({ rows: [], rowCount: 0 }) } as unknown as Tx
+const db: Pick<Platform['db'], 'during'> = {
+  async during(beforeCommit, work) {
+    const result = await work()
+    await beforeCommit(tx)
+    return result
+  },
+}
 const textOf = (sent: Sent) => sent.content[0].text
 const refused = (text: string): Sent => ({ content: [{ type: 'text', text }], isError: true })
 const NO_TOOL = refused('There is no such tool.')
@@ -20,7 +27,7 @@ const plain = createActionLog({} as Parameters<typeof createActionLog>[0])
 const partsOf = (now: Grant | null, notes: LogFields[] = []) => {
   const told = async (_tx: Tx, id: string) => (id === grant.id ? now : null)
   const log = createLog({ write: line => void notes.push(JSON.parse(line) as LogFields) })
-  return { platform: { config: { edgeSecret: null }, log } as unknown as Platform, grants: { look: told, hold: told }, records: { watchWrites: async () => async () => [] } as unknown as Parts['records'], runs: {} as Parts['runs'], identity: { opensOwn: async () => true }, factory: { lock: async () => {} } }
+  return { platform: { config: { edgeSecret: null }, db, log } as unknown as Platform, grants: { look: told, hold: told }, records: { hasWritten: async () => false, watchWrites: async () => ({ written: async () => [], tried: () => [] }) } as unknown as Parts['records'], runs: {} as Parts['runs'], identity: { opensOwn: async () => true }, factory: { lock: async () => {} } }
 }
 
 function setup(now: Grant | null, given: Grant = grant) {
@@ -28,7 +35,7 @@ function setup(now: Grant | null, given: Grant = grant) {
   const save: WriteTool<typeof input> = {
     name: 'save', title: 'Save', words: 'Saves.', app: 'office', level: 'act', input, writes: true, destructive: false, idempotent: true,
     async write({ title }, call) {
-      await call.actor.still(tx)
+      await call.actorFor({}).still(tx)
       wrote.push({ title, call })
       const outcome: Outcome = { records: [{ kind: 'issue', id: 'LEG-1', before: null, after: 1 }], facts: {} }
       await call.done(tx, outcome)

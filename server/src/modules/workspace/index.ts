@@ -22,7 +22,7 @@ import { allowedWeb, withOwnWeb, PLACE_FIELDS } from './recordAccess.ts'
 import { activitySources, fieldsSql, gateIn, openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
 import { openTo } from './openTo.ts'
 import { projectSource, readSourceKinds, rowsNamed, rowsThen, sourceId, type SourceKind } from './sources.ts'
-import { readIsFree, watchWrites } from './watched.ts'
+import { noteTried, readHasWritten, readIsFree, watchWrites } from './watched.ts'
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { agentWrites, type AgentWrites } from './agent/index.ts'
@@ -126,7 +126,8 @@ export type WorkspaceHandle = {
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; closed: ReadonlySet<string | undefined>; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
   wakeReaders(tx: Tx, accountId: AccountId): Promise<void>
-  watchWrites(tx: Tx, accountId: AccountId): Promise<() => Promise<(WorkspaceRecord & { before: WorkspaceRecord['data']; isNew: boolean; byPerson: boolean })[]>>
+  watchWrites: typeof watchWrites
+  hasWritten(tx: Tx, accountId: AccountId): Promise<boolean>
   isFree(tx: Tx, accountId: AccountId, collection: string, id: string): Promise<boolean>
   nextIssueId(tx: Tx, accountId: AccountId, team: string | null, besides?: readonly string[]): Promise<string>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
@@ -201,12 +202,13 @@ export const workspace: Module<WorkspaceHandle> = {
     const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []
     const subscriptions = createSubscriptions(platform.db, platform.log)
     const linkedFiles: LinkedFiles[] = []
-    const noted = async (tx: Tx, accountId: AccountId, results: MutationResult[]) => {
+    const noted = async (tx: Tx, accountId: AccountId, byPerson: boolean, mutations: readonly Pick<Mutation, 'collection' | 'id'>[], results: MutationResult[]) => {
+      noteTried(tx, byPerson, mutations, results)
       await noteLinked(tx, accountId, linkedFiles, results)
       return results
     }
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
-      const [result] = await inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace')))
+      const [result] = await inTx(platform.db, options.tx, async tx => noted(tx, accountId, false, [mutation], await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace')))
       if (!result) throw new Error('A batch of one mutation returned no result.')
       return result
     }
@@ -282,14 +284,18 @@ export const workspace: Module<WorkspaceHandle> = {
         }
         if (typeof writer !== 'string') {
           if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
-          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page, options.agent))
+          return inTx(platform.db, options.tx, async tx => {
+            const results = await writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, sourcesFor, detachDocuments, options.whenShared, options.page, options.agent)
+            noteTried(tx, true, mutations, results)
+            return results
+          })
         }
         if (origin !== 'browser') {
           for (const m of mutations) {
             if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
-        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page, options.agent)))
+        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, origin === 'browser', mutations, await applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues), undefined, options.page, options.agent)))
       },
       mutateInParts: (writer, mutations, page) => applyInParts(platform.db, rules, writer, mutations, (part, whenShared) => {
         const options: WriteOptions = { ...(whenShared && { whenShared }), ...(page && { page }) }
@@ -313,6 +319,7 @@ export const workspace: Module<WorkspaceHandle> = {
         await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
       },
       watchWrites,
+      hasWritten: readHasWritten,
       isFree: readIsFree,
       nextIssueId,
       subscribe: subscriptions.subscribe,
@@ -433,7 +440,7 @@ export const workspace: Module<WorkspaceHandle> = {
           const idOf = (id: string) => membership.role === 'Owner' ? id : ownId(id, person)
           const mutation = await choose(tx, idOf)
           if (!mutation) return null
-          const [result] = await noted(tx, accountId, await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace', undefined, undefined, {
+          const [result] = await noted(tx, accountId, false, [mutation], await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace', undefined, undefined, {
             keyOf: id => replayKey(reader, id).key,
             rule: async m => ({ m }),
             own: { person, idOf: m => idOf(m.id) },

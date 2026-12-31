@@ -1,3 +1,4 @@
+import type { Milestone, WebAnswer } from '../../../../shared/index.ts'
 import type { WorkspaceRecord } from '../workspace/index.ts'
 
 export type Collection = 'issues' | 'documents' | 'projects'
@@ -9,6 +10,7 @@ type Rule = { links(value: unknown): readonly Link[]; without(value: unknown, is
 type DataOf<C extends Collection> = NonNullable<WorkspaceRecord<C>['data']>
 
 const items = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
+const objectOf = (value: unknown) => (typeof value === 'object' && value !== null ? value : {}) as Readonly<Record<string, unknown>>
 const isAddress = (value: string) => /^[a-z][a-z\d+.-]*:/i.test(value)
 
 function each(linkOf: (item: unknown) => Link | null): Rule {
@@ -31,17 +33,24 @@ function one(collection: Collection): Rule {
 }
 
 const own: Rule = { links: () => [], without: value => value }
+const milestones: Rule = {
+  links: () => [],
+  without: value => items(value).map(item => {
+    const { id, name, date, done } = objectOf(item)
+    return { id, name, date, done }
+  }),
+}
 const web: Rule = {
   links: () => [],
   without(value) {
-    const { by, at } = (typeof value === 'object' && value !== null ? value : {}) as { by?: unknown; at?: unknown }
+    const { by, at } = objectOf(value)
     return value && { by, at }
   },
 }
 const withheld = { links: () => [], without: () => undefined, isWithheld: true } satisfies Rule & { isWithheld: true }
 const addresses = each(item => (typeof item === 'string' && !isAddress(item) ? ['documents', item] : null))
 const blocks = each(item => {
-  const { type, ref } = (typeof item === 'object' && item !== null ? item : {}) as { type?: unknown; ref?: unknown }
+  const { type, ref } = objectOf(item)
   if (typeof ref !== 'string') return null
   return type === 'issue' ? ['issues', ref] : type === 'doc' ? ['documents', ref] : null
 })
@@ -62,7 +71,7 @@ const FIELDS = {
   },
   projects: {
     id: own, name: own, team: own, health: own, priority: own, lead: own, target: own, status: own, creator: own, start: own, summary: own, description: own, members: own, labels: own, color: own,
-    milestones: own, activity: own, files: own, repository: own, starred: own, unsubscribed: own, reminder: own, reviewLimit: own, factoryModules: own, outside: own, agentWords: own,
+    milestones, activity: own, files: own, repository: own, starred: own, unsubscribed: own, reminder: own, reviewLimit: own, factoryModules: own, outside: own, agentWords: own,
     descriptionBody: blocks, resources: addresses, issues: withheld, progress: withheld, counts: withheld, initiative: withheld,
   },
 } satisfies { [C in Collection]: { [F in keyof Required<DataOf<C>>]: Rule } }
@@ -70,7 +79,32 @@ const FIELDS = {
 type Fields<C extends Collection> = (typeof FIELDS)[C]
 type Withheld<C extends Collection> = { [F in keyof Fields<C>]: Fields<C>[F] extends { isWithheld: true } ? F : never }[keyof Fields<C>]
 
-export type Shown<C extends Collection> = Omit<WorkspaceRecord<C>, 'data'> & { data: Omit<DataOf<C>, Withheld<C>> }
+type Shorter = { milestones?: readonly Omit<Milestone, 'count' | 'total'>[]; web?: Omit<WebAnswer, 'covers'> | null }
+
+export type Shown<C extends Collection> = Omit<WorkspaceRecord<C>, 'data'> & { data: Omit<DataOf<C>, Withheld<C> | keyof Shorter> & Pick<Shorter, keyof Shorter & keyof DataOf<C>> }
+
+const REPLY = ['id', 'who', 'agent', 'text', 'edited', 'time', 'at', 'attach']
+const COMMENT = ['id', 'kind', 'who', 'agent', 'text', 'time', 'at', 'issue', 'document', 'version', 'run', 'replies', 'attach', 'reactions', 'unsent', 'edited', 'outside']
+const WRITABLE: ReadonlyMap<string, readonly string[]> = new Map([...Object.entries(FIELDS).map(([collection, fields]) => [collection, Object.keys(fields)] as const), ['activity', COMMENT]])
+
+type Data = Readonly<Record<string, unknown>> | null
+
+export function strangeFieldIn(collection: string, data: Data, before: Data): string | undefined {
+  const known = WRITABLE.get(collection)
+  if (!known || !data) return undefined
+  const field = Object.keys(data).find(name => !known.includes(name) && JSON.stringify(data[name]) !== JSON.stringify(before?.[name]))
+  if (field || collection !== 'activity') return field
+  const earlier = new Set(items(before?.['replies']).map(reply => JSON.stringify(reply)))
+  return items(data['replies']).filter(reply => !earlier.has(JSON.stringify(reply))).flatMap(reply => Object.keys(objectOf(reply))).find(name => !REPLY.includes(name))
+}
+
+export function filesIn(data: Data): string[] {
+  if (!data) return []
+  const attached = [data, ...items(data['replies'])].flatMap(said => items(objectOf(said)['attach']))
+  const pictures = [...items(data['body']), ...items(data['descriptionBody'])].map(objectOf).filter(({ type }) => type === 'picture')
+  const ids = [...[...items(data['files']), ...attached].map(objectOf).map(({ fileId, id }) => fileId ?? id), ...pictures.map(({ file }) => file)]
+  return ids.filter(id => typeof id === 'string')
+}
 
 export function linksIn(collection: Collection, data: Readonly<Record<string, unknown>> | null): Link[] {
   return data ? Object.entries<Rule>(FIELDS[collection]).flatMap(([field, rule]) => [...rule.links(data[field])]) : []

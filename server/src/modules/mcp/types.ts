@@ -15,7 +15,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Answer, Page } from './answers.ts'
 import type { Calls } from './call.ts'
 import type { ActionLog } from './log.ts'
-import type { Scope, WriteScope } from './scope.ts'
+import type { Named, Scope, WriteScope } from './scope.ts'
 
 export type Parts = {
   platform: Platform
@@ -46,8 +46,11 @@ export type Outcome = {
   facts: Readonly<Record<string, string | number | boolean>>
 }
 
+export type JudgedActor = Actor & { still(tx: Tx, runs?: readonly string[]): Promise<void>; done(tx: Tx, touched: Outcome['records'] | null): Promise<void> }
+
 export type WriteCall = {
-  actor: Actor & { still(tx: Tx, runs?: readonly string[]): Promise<void>; done(tx: Tx, touched: Outcome['records'] | null): Promise<void> }
+  actor: Actor
+  actorFor(before: Named): JudgedActor
   signal: AbortSignal
   scopeIn(tx: Tx): Promise<WriteScope>
   key: string

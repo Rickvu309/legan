@@ -1365,7 +1365,7 @@ export type Store = {
   noticeSources: Parameters<WorkspaceHandle['onNoticeSources']>[0]
   departure: ReturnType<typeof departure>
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
-  queueWork(tx: Tx, accountId: AccountId, input: WorkInput, options?: Pick<Judged, 'done'>): Promise<RunView>
+  queueWork(tx: Tx, accountId: AccountId, input: WorkInput, options?: Pick<Judged, 'done'> & { also?: Also | undefined }): Promise<RunView>
   resolve: Resolve
   choices(accountId: AccountId, person: AccountId, outside: boolean): Promise<Choices>
   answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, judged?: Judged): Promise<RunView>
@@ -3200,7 +3200,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     })
   }
 
-  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, looks = looksIn(tx, accountId, input.startedBy), sessionsHeld = false, done }: { answers?: RunId | null; looks?: Looks; sessionsHeld?: boolean; done?: Done | undefined } = {}): Promise<RunView> {
+  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, looks = looksIn(tx, accountId, input.startedBy), sessionsHeld = false, done, also }: { answers?: RunId | null; looks?: Looks; sessionsHeld?: boolean; done?: Done | undefined; also?: Also | undefined } = {}): Promise<RunView> {
     await requireFactoryOwner(accountId, input.startedBy, tx)
     const held = await looks.mayClaim(input.machineId)
     await holdStarter(tx, accountId, input.startedBy)
@@ -3294,6 +3294,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     await showNew(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
     await notice(tx, inserted, 'inbox-start')
     await wake.notify(tx, accountId)
+    await also?.(tx, view(inserted))
     logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, work: input.work.action, attempt: input.work.attempt, ...(answers && { previousRunId: answers }) })
     return doneWith(tx, inserted, done, null)
   }

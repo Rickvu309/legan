@@ -17,6 +17,7 @@ type Held = { records: WorkspaceHandle; factory: FactoryHandle; tx<T>(work: (tx:
 
 const labels = { title: 'Stand-in', words: 'Stands in.', app: 'office' } as const
 const acts = { ...labels, level: 'act', writes: true, destructive: false, idempotent: true } as const
+const switchedOn = ['storeValues', 'settings', { value: { features: { factory: { enabled: true } } } }] as const
 const NONE: Outcome = { records: [], facts: {} }
 const FAULT = /^Something went wrong in Legan\. The number of this request is req_\w+\.$/
 const numberless = (sent: Sent) => JSON.stringify(sent).replace(/req_\w+/, 'req')
@@ -115,7 +116,7 @@ test('an id for a new document comes from the connection and the request, and is
   const ids = [first, await made(one, 's'), await made(other, 'r')]
   assert.equal(new Set(ids).size, 3)
   for (const id of ids) assert.match(String(id), /^new_[0-9a-z]{26}$/)
-  const again = refusal('This request_id already made something, so nothing was changed. Choose a new request_id for a new call.')
+  const again = refusal('This request_id already made something, so nothing was changed. Look first whether it is already there. If it is not, call again with a new request_id.')
   assert.deepEqual(await one.use('make', { kind: 'documents', project: 'later', request_id: 'r' }), again)
   await drop(owner.workspace, 'documents', first)
   assert.deepEqual(await one.use('make', { kind: 'documents', project: 'launch', request_id: 'r' }), again)
@@ -174,6 +175,163 @@ test('a tool that writes and never tells the log fails, and nothing of it stays'
   assert.deepEqual([(await stored('issues', 'open'))?.['title'], (await stored('issues', 'far'))?.['title']], ['Open', 'Far'])
 })
 
+const inSavepoints = async (tx: Tx, work: readonly (() => Promise<unknown>)[], end: 'release' | 'rollback to') => {
+  for (const [at, step] of work.entries()) {
+    await tx.query(`savepoint step_${at}`)
+    await step()
+  }
+  for (const at of work.keys()) if (end === 'release' || !at) await tx.query(`${end} savepoint step_${end === 'release' ? work.length - 1 - at : 0}`)
+}
+
+test('what a tool writes inside savepoints is judged like the rest, and what it goes back from leaves nothing to judge', async t => {
+  const { owner, connect, records } = await studio(t, ({ records: rows, tx }) => (['release', 'rollback to'] as const).flatMap(end => [1, 2].map(depth =>
+    tool(`${end} ${depth}`, ({ data }, call) => tx(async now => {
+      const { grant } = await call.scopeIn(now)
+      const put = (id: string, project: unknown) => async () => rows.mutate<string>(grant.workspace, 'server:factory', [{ mutationId: `factory:${call.key}:${id}`, collection: 'requirements', id, op: 'put', data: { project, title: 'One' } }], { tx: now })
+      await inSavepoints(now, depth === 1 ? [put('deep', data['project'])] : [put('outer', 'launch'), put('deep', data['project'])], end)
+      await call.done(now, NONE)
+      return NONE
+    })))))
+  const { use } = await connect(owner, { projects: ['launch'] })
+  const kept = () => records.everyId(owner.workspace, 'requirements')
+  for (const depth of [1, 2]) {
+    assert.deepEqual(await use(`release ${depth}`, { data: { project: 'later' } }), refusal(MISSING), `${depth}`)
+    assert.ok(isOpen(await use(`rollback to ${depth}`, { data: { project: 'later' } })))
+    assert.deepEqual(await kept(), [])
+  }
+  assert.ok(isOpen(await use('release 2', { data: { project: 'launch' } })))
+  assert.deepEqual((await kept()).toSorted(), ['deep', 'outer'])
+})
+
+test('an action that starts several orders, each in a savepoint, starts none when one of them is outside', async t => {
+  const { owner, connect, put, records } = await studio(t, ({ records: rows, factory: work, tx }) => [
+    tool('build', ({ data }, call) => tx(async now => {
+      const actor = call.actorFor({ projects: ['launch'] })
+      await actor.still(now)
+      await work.lock(now, actor.workspace)
+      for (const order of data['orders'] as string[]) {
+        await inSavepoints(now, [() => rows.mutate<string>(actor.workspace, 'server:factory', [{ mutationId: `factory:${call.key}:${order}`, collection: 'workOrders', id: order, op: 'patch', data: { stage: 'building' } }], { tx: now })], 'release')
+      }
+      await actor.done(now, null)
+      return NONE
+    }), { app: 'factory' }),
+  ])
+  await put(owner.workspace, [switchedOn])
+  const orders = { near: 'launch', next: 'launch', away: 'later' }
+  await records.mutate<string>(owner.workspace, 'server:factory', Object.entries(orders).map(([id, project]) => ({ mutationId: `factory:${id}`, collection: 'workOrders', id, op: 'put', data: { project, stage: 'ready' } })))
+  const stages = async () => (await records.list<string>(owner.workspace, 'workOrders')).map(({ id, data }) => `${id} ${String(data?.['stage'])}`).toSorted()
+  const { use } = await connect(owner, { projects: ['launch'] })
+  assert.deepEqual(await use('build', { data: { orders: ['near', 'away', 'next'] } }), refusal(MISSING))
+  assert.deepEqual(await stages(), ['away ready', 'near ready', 'next ready'])
+  assert.ok(isOpen(await use('build', { data: { orders: ['near', 'next'] } })))
+  assert.deepEqual(await stages(), ['away ready', 'near building', 'next building'])
+})
+
+test('whatever a tool leaves out, nothing it wrote is saved: its scope, the order of the two, the word to the log, or one word per transaction', async t => {
+  const ways: Record<string, (now: Tx, call: WriteCall, patch: () => Promise<unknown>) => Promise<unknown>> = {
+    'no scope': (_now, _call, patch) => patch(),
+    'a word without a scope': async (now, call, patch) => { await patch(); await call.done(now, NONE) },
+    'the scope after the write': async (now, call, patch) => { await patch(); await call.scopeIn(now); await call.done(now, NONE) },
+    'the actor and no word': async (now, call, patch) => { await call.actorFor({ issues: ['open'] }).still(now); await patch() },
+    'a write after the change and no word': async (now, call, patch) => { await (await call.scopeIn(now)).change({ issues: ['open'] }, patch) },
+    'two words': async (now, call, patch) => { await (await call.scopeIn(now)).change({ issues: ['open'] }, patch); await call.done(now, NONE); await call.done(now, NONE) },
+  }
+  const { owner, connect, stored } = await studio(t, ({ records, tx }) => [
+    ...Object.entries(ways).map(([name, way]) => tool(name, (_given, call) => tx(async now => {
+      await way(now, call, () => records.mutate<string>(call.actor, 'browser', [{ mutationId: call.key, collection: 'issues', id: 'open', op: 'patch', data: { title: 'Else' } }], { tx: now }))
+      return NONE
+    }))),
+    tool('no transaction', async (_given, call) => {
+      await records.mutate<string>(call.actor, 'browser', [{ mutationId: call.key, collection: 'issues', id: 'open', op: 'patch', data: { title: 'Else' } }])
+      return NONE
+    }),
+  ])
+  const { use } = await connect(owner)
+  for (const name of [...Object.keys(ways), 'no transaction']) {
+    assert.match(textOf(await use(name)), FAULT, name)
+    assert.equal((await stored('issues', 'open'))?.['title'], 'Open', name)
+  }
+})
+
+test('a write that was refused is never told as saved, and its words are the same for a comment outside and a missing one', async t => {
+  const { owner, connect, stored } = await studio(t, ({ records, tx }) => [
+    tool('trust', ({ collection, id, op, data }, call) => tx(async now => {
+      const scope = await call.scopeIn(now)
+      const { baseRev, ...rest } = data
+      await scope.change({ issues: ['open'] }, () => records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection, id, op, data: rest, ...(typeof baseRev === 'number' && { baseRev }) }], { tx: now }))
+      await call.done(now, NONE)
+      return NONE
+    })),
+    tool('after', (_given, call) => tx(async now => {
+      const scope = await call.scopeIn(now)
+      await scope.require({ issues: ['open'] })
+      await records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection: 'issues', id: 'open', op: 'patch', data: { title: 'Else' }, baseRev: 9 }], { tx: now })
+      await call.done(now, NONE)
+      return NONE
+    })),
+  ])
+  const { use } = await connect(owner, { projects: ['launch'] })
+  const changed = refusal('Somebody changed this at the same moment, so nothing was changed. Read it again, then call again.')
+  assert.deepEqual(await use('trust', { id: 'open', op: 'patch', data: { title: 'Else', baseRev: 9 } }), changed)
+  assert.deepEqual(await use('after'), changed)
+  assert.deepEqual(await use('trust', { id: 'open', op: 'patch', data: { description: 'x'.repeat(2_000_000) } }), refusal('This is too large to save, so nothing was changed. Split it in two.'))
+  const comment = (id: string, baseRev = 9) => use('trust', { collection: 'activity', id, op: 'patch', data: { text: 'Else', baseRev } })
+  assert.deepEqual(await comment('told'), changed)
+  for (const id of ['said', 'nowhere']) assert.deepEqual(await comment(id), refusal(MISSING), id)
+  assert.deepEqual([(await stored('issues', 'open'))?.['title'], (await stored('activity', 'told'))?.['text']], ['Open', 'Words'])
+  assert.ok(isOpen(await comment('told', 1)))
+})
+
+test('a field that nobody can be asked about is not written, and one that was there can stay', async t => {
+  const { owner, connect, put, stored } = await studio(t, plainly(({ id }) => ({ issues: [id === 'told' ? 'open' : id] })))
+  await put(owner.workspace, [
+    ['issues', 'older', { title: 'Older', team: null, project: 'launch', related: 'far' }],
+    ['activity', 'told', { kind: 'comment', who: owner.person, text: 'Words', issue: 'open', link: { label: 'Far', to: '/issue/far' }, replies: [{ id: 'r', who: owner.person, text: 'Yes', time: 'now', draft: { name: 'shelf', revision: 1 } }] }],
+  ])
+  const { use } = await connect(owner, { projects: ['launch'] })
+  const reply = { id: 'q', who: owner.person, text: 'No', time: 'now' }
+  const before = [await stored('issues', 'open'), await stored('activity', 'told')]
+  for (const related of ['far', 'nowhere', 'open']) assert.match(textOf(await use('write', { id: 'open', op: 'patch', data: { related } })), FAULT, related)
+  const replies = before[1]?.['replies'] as Data[]
+  for (const data of [{ link: { label: 'Open', to: '/issue/open' } }, { session: 'far' }, { replies: [...replies, { ...reply, draft: { name: 'shelf', revision: 1 } }] }]) {
+    assert.match(textOf(await use('write', { collection: 'activity', id: 'told', op: 'patch', data })), FAULT, JSON.stringify(data))
+  }
+  assert.deepEqual([await stored('issues', 'open'), await stored('activity', 'told')], before)
+  assert.ok(isOpen(await use('write', { id: 'older', op: 'patch', data: { title: 'Renamed' } })))
+  assert.ok(isOpen(await use('write', { collection: 'activity', id: 'told', op: 'patch', data: { text: 'Edited', replies: [...replies, reply] } })))
+})
+
+const file = (fileId: string) => ({ fileId, name: 'plan.txt', size: 1, text: '', lineCount: null, truncated: false })
+
+test('a file goes only from one record of the scope to another, and one outside is answered like a missing one', async t => {
+  const { owner, connect, put } = await studio(t, ({ records, tx }) => [
+    tool('attach', ({ collection, id, data }, call) => tx(async now => {
+      const scope = await call.scopeIn(now)
+      const { file, names, ...rest } = data
+      await scope.change({ ...(collection === 'documents' ? { documents: [id] } : { issues: ['open'] }), ...(names !== false && { files: [String(file)] }) }, async newId => {
+        const at = collection === 'activity' ? await newId('activity') : id
+        return records.mutate<string>(scope.grant.workspace, 'server:mcp', [{ mutationId: `mcp:${call.key}`, collection, id: at, op: collection === 'activity' ? 'put' : 'patch', data: rest }], { tx: now })
+      })
+      await call.done(now, NONE)
+      return NONE
+    })),
+  ])
+  await put(owner.workspace, [
+    ['issues', 'near', { title: 'Near', team: null, project: 'launch', files: [file('file_near')] }],
+    ['issues', 'away', { title: 'Away', team: null, project: 'later', files: [file('file_away')] }],
+  ])
+  const { use } = await connect(owner, { projects: ['launch'] })
+  const ways = (id: string) => [
+    { collection: 'issues', id: 'open', data: { file: id, files: [file(id)] } },
+    { collection: 'documents', id: 'page', data: { file: id, body: [{ id: 'b', type: 'picture', file: id, alt: '', width: 1, height: 1 }] } },
+    { collection: 'activity', id: 'new', data: { file: id, kind: 'comment', who: owner.person, issue: 'open', text: 'Look', attach: [file(id)] } },
+    { collection: 'activity', id: 'new', data: { file: id, kind: 'comment', who: owner.person, issue: 'open', text: 'Look', replies: [{ id: 'r', who: owner.person, text: 'Look', time: 'now', attach: [file(id)] }] } },
+  ]
+  for (const id of ['file_away', 'file_nowhere']) for (const given of ways(id)) assert.deepEqual(await use('attach', given), refusal(MISSING), `${id} ${given.collection}`)
+  for (const id of ['file_near', 'file_away', 'file_nowhere']) for (const { data, ...given } of ways(id)) assert.match(textOf(await use('attach', { ...given, data: { ...data, names: false } })), FAULT, `${id} ${given.collection}`)
+  for (const given of ways('file_near')) assert.ok(isOpen(await use('attach', given)), given.collection)
+})
+
 test('a link to a record outside is answered like one to a missing record, and one that was there can stay', async t => {
   const linked = (data: Data) => Object.fromEntries((['issues', 'documents'] as const).map(kind => [kind, linksIn('issues', data).flatMap(([of, id]) => (of === kind ? [id] : []))])) as Record<'issues' | 'documents', string[]>
   const { owner, connect, put, stored } = await studio(t, plainly(({ id, data }) => {
@@ -227,7 +385,7 @@ test('a record that is handed out names nothing outside, and a link to something
     ['issues', 'near', { title: 'Near', team: null, project: 'launch', parent: 'far', document: 'shelf', links: ['shelf', 'Shelf', 'page', 'https://example.com/brief'], unknownField: 'far' }],
     ['issues', 'lost', { title: 'Near', team: null, project: 'launch', parent: 'nowhere', document: 'nowhere', links: ['nowhere', 'page', 'https://example.com/brief'] }],
     ['documents', 'full', { title: 'Full', owner: owner.person, visibility: 'Workspace', project: 'launch', parent: 'shelf', body: [words, block('issue', 'far'), block('doc', 'shelf'), block('issue', 'open'), block('doc', 'page')] }],
-    ['projects', 'launch', { name: 'Launch', team: null, members: [], issues: 9, counts: { done: 1, active: 2, todo: 3 }, resources: ['shelf', 'page', 'https://example.com/plan'] }],
+    ['projects', 'launch', { name: 'Launch', team: null, members: [], issues: 9, counts: { done: 1, active: 2, todo: 3 }, resources: ['shelf', 'page', 'https://example.com/plan'], milestones: [{ id: 'm', name: 'Beta', date: 'May 1', done: false, count: 2, total: 7 }] }],
   ])
   const { use } = await connect(owner, { projects: ['launch'] })
   const rowOf = async (collection: string, id: string) => (await use('plain', { collection, id })).structuredContent?.['row'] as Data
@@ -243,11 +401,10 @@ test('a record that is handed out names nothing outside, and a link to something
   await records.allowWeb(owner, 'near', { requestId: 'web', allowed: true })
   assert.deepEqual(shown({ collection: 'issues', id: 'near', rev: 1, deleted: false, data: { title: 'Near', web: { by: owner.person, at, covers: ['far'] }, agentWords: at } } as never, () => true).data, { title: 'Near', web: { by: owner.person, at }, agentWords: at })
   assert.deepEqual(Object.keys((await rowOf('issues', 'near'))['web'] as Data).toSorted(), ['at', 'by'])
-  const { issues, counts, resources, name } = await rowOf('projects', 'launch')
-  assert.deepEqual([name, issues, counts, resources], ['Launch', undefined, undefined, ['page', 'https://example.com/plan']])
+  const { issues, counts, resources, name, milestones } = await rowOf('projects', 'launch')
+  assert.deepEqual([name, issues, counts, resources, milestones], ['Launch', undefined, undefined, ['page', 'https://example.com/plan'], [{ id: 'm', name: 'Beta', date: 'May 1', done: false }]])
 })
 
-const switchedOn = ['storeValues', 'settings', { value: { features: { factory: { enabled: true } } } }] as const
 const requirement = (project: string, requestId: string) => ({ requestId, project, title: 'Remind clients', body: [{ id: 'b', type: 'p', text: 'Words' }] })
 
 test('a Factory tool and a Factory page at the same moment both end, in the order connection, Factory, workspace', async t => {
@@ -278,7 +435,8 @@ test('a Factory tool and a Factory page at the same moment both end, in the orde
 
 test('an action of a module in a transaction of its own is held to the scope by the actor it is given', async t => {
   const b = await studio(t, ({ records, factory: work, tx }) => [
-    tool('plan', ({ data, collection, id }, { actor, key }) => tx(async now => {
+    tool('plan', ({ data, collection, id }, { actorFor, key }) => tx(async now => {
+      const actor = actorFor({ projects: ['launch'] })
       await actor.still(now)
       await work.lock(now, actor.workspace)
       await records.mutate<string>(actor.workspace, 'server:factory', [{ mutationId: `factory:${key}`, collection, id, op: 'put', data }], { tx: now })

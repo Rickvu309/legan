@@ -32,7 +32,7 @@ test('the rows a rule finds stay and lose only the values it names', async t => 
 })
 
 test('nothing is asked of the database without a rule', async () => {
-  const tx: Tx = { query: () => assert.fail('the database was asked'), beforeCommit: () => assert.fail('a check was added'), afterCommit: () => assert.fail('a callback was added') }
+  const tx: Tx = { query: () => assert.fail('the database was asked'), afterCommit: () => assert.fail('a callback was added') }
   assert.deepEqual(await emptyRows(tx, { empties: [] }, [newId('acct'), [], new Date()]), {})
 })
 
