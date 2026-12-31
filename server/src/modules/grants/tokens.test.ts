@@ -68,11 +68,11 @@ async function setup(t: TestContext) {
   const { clock } = platform
   const store = createStore(platform, NOBODY_ERASED)
   const reader = { workspace: newId('acct'), person: newId('acct') }
-  const post = async (path: string, body: string | ReadableStream<Uint8Array>, type = 'application/x-www-form-urlencoded'): Promise<Said> => {
-    const res = await app.request(path, { method: 'POST', headers: { 'content-type': type }, body, ...(typeof body !== 'string' && { duplex: 'half' }) } as RequestInit)
+  const post = async (path: string, body: string | ReadableStream<Uint8Array>, type = 'application/x-www-form-urlencoded', headers: Fields = {}): Promise<Said> => {
+    const res = await app.request(path, { method: 'POST', headers: { 'content-type': type, ...headers }, body, ...(typeof body !== 'string' && { duplex: 'half' }) } as RequestInit)
     return { status: res.status, body: (await res.json()) as Fields, headers: res.headers }
   }
-  const send = (path: string, fields: Fields) => post(path, new URLSearchParams(fields).toString())
+  const send = (path: string, fields: Fields, headers?: Fields) => post(path, new URLSearchParams(fields).toString(), undefined, headers)
 
   const ask = (verifier: string) => store.ask({ clientId: APP, agent: 'Stand-in', redirectUri: CALLBACK, resource: OWN, level: 'act', state: 'state-1' }, challengeOf(verifier))
   const allowed = async (choice: Pick<Grant, 'level' | 'projects' | 'repositories'> = { level: 'act', projects: 'all', repositories: 'all' }, verifier = randomBytes(32).toString('base64url')) => {

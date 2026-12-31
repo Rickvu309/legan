@@ -20,7 +20,7 @@ test('a person has 600 calls in five minutes over all connections, and one busy 
 })
 
 test('a limit counts the first 100,000 callers of a window and lets the others through', () => {
-  const limit = createLimit({ each: 1, all: Infinity, ms: 60_000 }, () => 0)
+  const limit = createLimit({ each: 1, ms: 60_000 }, () => 0)
   for (let n = 0; n < 100_000; n++) limit(String(n))
   assert.deepEqual([limit('99999'), limit('new'), limit('new')], [60, 0, 0])
 })

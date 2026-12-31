@@ -192,20 +192,33 @@ test('people behind one address do not use up each other’s share, and stranger
   assert.equal(await says(two.token), 429, 'a token that ended counts with the strangers again')
 })
 
-test('a flood of strangers from many networks keeps nobody out: not a first use of a good token, not a sign-in', { timeout: 120_000 }, async t => {
+test('a flood of strangers from many networks keeps nobody out: not a first use of a good token, not a sign-in, not a renewal', { timeout: 120_000 }, async t => {
   const d = await doorway(t, [echo])
-  const { token } = await d.connect(await d.person())
+  const { token, renew } = await d.connect(await d.person())
   const discovery = (network: string) => d.outside('/.well-known/oauth-protected-resource', { headers: { 'x-real-ip': network } })
   for (let n = 0; n < 12_500; n++) {
     const network = `203.0.${n % 100}.1`
     if (n % 10 === 0) await d.post(String(n).padStart(43, 'x'), '{}', { 'x-real-ip': network })
     else if (n % 10 === 1) await discovery(network)
+    else if (n % 10 < 6) await d.outside(n % 2 ? '/oauth/revoke' : '/oauth/token', { method: 'POST', headers: { 'x-real-ip': network }, body: 'none' })
     else await d.post(null, '{}', { 'x-real-ip': network })
   }
   const from = { 'x-real-ip': '198.51.100.7' }
   assert.equal((await d.post(token, LIST, from)).status, 200)
   assert.equal((await d.post(null, LIST, from)).status, 401)
   assert.equal((await discovery(from['x-real-ip'])).status, 200)
+  assert.equal((await renew(from)).status, 200)
+})
+
+test('a renewal that finds every place for a body taken is told to come back, not that it is wrong', { timeout: 30_000 }, async t => {
+  const d = await doorway(t, [echo])
+  const { renew } = await d.connect(await d.person())
+  const from = { 'x-real-ip': '198.51.100.7' }
+  const form = { 'content-type': 'application/x-www-form-urlencoded', ...from }
+  const slow = Array.from({ length: 32 }, async () => d.outside('/oauth/token', { method: 'POST', headers: form, body: new ReadableStream({ pull: () => new Promise(() => {}) }, { highWaterMark: 0 }), duplex: 'half' } as RequestInit))
+  const said = [await renew(from), await slow[0]]
+  for (const res of said) assert.deepEqual([res?.status, res?.headers.get('retry-after'), await res?.json()], [503, '10', { error: 'temporarily_unavailable' }])
+  assert.equal((await renew(from)).status, 200)
 })
 
 test('a token of another shape is refused without a look-up', async t => {

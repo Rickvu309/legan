@@ -18,12 +18,12 @@ const OF_PERSON = { asks: 1200, bodies: 4, bodiesOfAll: 1024 }
 const PACE = { fromSeconds: 3, bytesPerSecond: 32 * 1024 }
 const BEARER = /^Bearer +([\w-]{43})$/i
 
-type Share = { each: number; all: number }
-type Kind = { asks: Share; bodies: Share }
+type Bodies = { each: number; all: number }
+type Kind = { asks: number; bodies: Bodies }
 
-const CALLS: Kind = { asks: { each: 1200, all: Infinity }, bodies: { each: 32, all: 1024 } }
-const SIGN_INS: Kind = { asks: { each: 300, all: 3000 }, bodies: { each: 32, all: 1024 } }
-const REGISTRATIONS: Kind = { asks: { each: 10, all: 60 }, bodies: { each: 4, all: 32 } }
+const CALLS: Kind = { asks: 1200, bodies: { each: 32, all: 1024 } }
+const SIGN_INS: Kind = { asks: 300, bodies: { each: 32, all: 1024 } }
+const REGISTRATIONS: Kind = { asks: 10, bodies: { each: 4, all: 32 } }
 
 const OPEN: Readonly<Record<string, Kind>> = {
   'POST /mcp': CALLS,
@@ -56,47 +56,43 @@ export function callerOf(said: string): string | null {
   return groups[0] === '2002' ? ipv4(1) : `${groups.slice(0, 4).join(':')}::`
 }
 
-export function createLimit({ each, all, ms }: { each: number; all: number; ms: number }, now: () => number): (caller: string | null) => number {
+export function createLimit({ each, ms }: { each: number; ms: number }, now: () => number): (caller: string | null) => number {
   let from = -Infinity
-  let total = 0
   const asked = new Map<string, number>()
   return caller => {
     const at = now()
     if (at < from || at >= from + ms) {
       from = at
-      total = 0
       asked.clear()
     }
     const before = caller === null ? 0 : (asked.get(caller) ?? 0)
-    if (before >= each || total >= all) return Math.ceil((from + ms - at) / 1000)
+    if (before >= each) return Math.ceil((from + ms - at) / 1000)
     if (caller !== null && (before || asked.size < COUNTED)) asked.set(caller, before + 1)
-    total++
     return 0
   }
 }
 
-function createPlaces({ each, all }: Share) {
-  let open = 0
+function createPlaces({ each, all }: Bodies) {
+  const open = new Map<() => void, () => void>()
   const held = new Map<string, number>()
-  return (caller: string | null): (() => void) | null => {
+  return (caller: string | null, giveWay: () => void): (() => void) | null => {
     const before = caller === null ? 0 : (held.get(caller) ?? 0)
-    if (before >= each || open >= all) return null
-    open++
-    if (caller !== null) held.set(caller, before + 1)
-    let isLeft = false
-    return () => {
-      if (isLeft) return
-      isLeft = true
-      open--
-      if (caller === null) return
+    if (before >= each) return null
+    const [oldest] = open
+    if (oldest && open.size >= all) for (const end of oldest) end()
+    const leave = () => {
+      if (!open.delete(leave) || caller === null) return
       const rest = (held.get(caller) ?? 1) - 1
       if (rest) held.set(caller, rest)
       else held.delete(caller)
     }
+    open.set(leave, giveWay)
+    if (caller !== null) held.set(caller, (held.get(caller) ?? 0) + 1)
+    return leave
   }
 }
 
-function arriving(body: ReadableStream<Uint8Array>, enter: () => Promise<{ leave: () => void; isPaced: boolean } | null>, broken: (how: 'full' | 'late' | 'cut') => Error) {
+function arriving(body: ReadableStream<Uint8Array>, enter: (giveWay: () => void) => Promise<{ leave: () => void; isPaced: boolean } | null>, broken: (how: 'full' | 'late' | 'cut') => Error) {
   const reader = body.getReader()
   let place: Awaited<ReturnType<typeof enter>> = null
   let timer: NodeJS.Timeout | undefined
@@ -126,7 +122,7 @@ function arriving(body: ReadableStream<Uint8Array>, enter: () => Promise<{ leave
     },
     async pull(controller) {
       if (!place) {
-        place = await enter()
+        place = await enter(() => tooSlow(controller))
         if (isOver) return place?.leave()
         if (!place) {
           end()
@@ -167,10 +163,10 @@ function arriving(body: ReadableStream<Uint8Array>, enter: () => Promise<{ leave
 
 export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (status: number, code: string, message: string) => Error): MiddlewareHandler<Env> {
   const now = () => clock.now().getTime()
-  const sharesOf = ({ asks, bodies }: Kind) => ({ wait: createLimit({ ...asks, ms: WINDOW_MS }, now), enter: createPlaces(bodies) })
+  const sharesOf = ({ asks, bodies }: Kind) => ({ wait: createLimit({ each: asks, ms: WINDOW_MS }, now), enter: createPlaces(bodies) })
   const kinds = new Map([CALLS, SIGN_INS, REGISTRATIONS].map(kind => [kind, sharesOf(kind)]))
   const open = new Map(Object.entries(OPEN).map(([route, kind]) => [route, kinds.get(kind)]))
-  const ofPerson = createLimit({ each: OF_PERSON.asks, all: Infinity, ms: WINDOW_MS }, now)
+  const ofPerson = createLimit({ each: OF_PERSON.asks, ms: WINDOW_MS }, now)
   const lookUps = createTurns(WAIT_MS)
   const uploads = createTurns(WAIT_MS)
   const known = new Map<string, { person: AccountId; connection: string }>()
@@ -194,10 +190,10 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
     c.set('atMcpHost', 'refused')
     return refusal(status, code, message)
   }
-  const later = (c: Context<Env>, seconds: number) => {
+  const later = (c: Context<Env>, seconds: number, status = 429) => {
     limited++
     c.header('retry-after', String(seconds))
-    return refuse(c, 429, 'too_many_requests', `Too many requests. Try again in ${seconds} seconds.`)
+    return refuse(c, status, 'too_many_requests', `Too many requests. Try again in ${seconds} seconds.`)
   }
   return async (c, next) => {
     const { method, raw } = c.req
@@ -239,14 +235,13 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
       if (key) remember(key, { person, connection: grant.id })
       return grant
     })
-    const body = raw.body && arriving(raw.body, async () => {
-      const leave = person ? await uploads(person, [[person, OF_PERSON.bodies], ['bodies', OF_PERSON.bodiesOfAll]], raw.signal) : kind.enter(caller)
+    const body = raw.body && arriving(raw.body, async giveWay => {
+      const leave = person ? await uploads(person, [[person, OF_PERSON.bodies], ['bodies', OF_PERSON.bodiesOfAll]], raw.signal) : kind.enter(caller, giveWay)
       return leave && { leave, isPaced: person !== undefined }
     }, how => {
-      if (how === 'full') return later(c, BODY_MS / 1000)
-      return how === 'late'
-        ? refuse(c, 408, 'too_slow', 'The request took too long to arrive. Send it again.')
-        : refuse(c, 400, 'cut_off', 'The request ended before all of it arrived. Send it again.')
+      if (how === 'cut') return refuse(c, 400, 'cut_off', 'The request ended before all of it arrived. Send it again.')
+      if (pathname.startsWith('/oauth/')) return later(c, BODY_MS / 1000, 503)
+      return how === 'full' ? later(c, BODY_MS / 1000) : refuse(c, 408, 'too_slow', 'The request took too long to arrive. Send it again.')
     })
     if (body) c.req.raw = new Request(raw, { body: body.stream, duplex: 'half' } as RequestInit)
     try {
