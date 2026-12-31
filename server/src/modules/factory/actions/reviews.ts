@@ -27,24 +27,21 @@ export function createReviewActions(factory: Factory): ReviewActions {
 
   const orderOf = async (tx: Tx, { workspace }: Actor, attempt: string) => (await factIn(records, tx, workspace, 'workAttempts', attempt))?.order
 
-  const aboutAttempt = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
-    const order = await orderOf(tx, actor, id)
-    return { workAttempts: [id], ...(order && { workOrders: [order] }) }
-  }
+  const aboutAttempt = (_actor: Actor, id: string): About => ({ workAttempts: [id] })
 
   const aboutProposal = (actor: Actor, id: string, isAccepted: boolean) => async (tx: Tx): Promise<About> => {
     const proposal = await factIn(records, tx, actor.workspace, 'specProposals', id)
-    return { specProposals: [id], ...(proposal && { workOrders: [proposal.order], ...(isAccepted && { [COLLECTION[proposal.kind]]: [proposal.of] }) }) }
+    return { specProposals: [id], ...(proposal && { ...(isAccepted && { [COLLECTION[proposal.kind]]: [proposal.of] }) }) }
   }
 
   const aboutLesson = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
     const note = await factIn(records, tx, actor.workspace, 'guidanceNotes', id)
-    return { guidanceNotes: [id], ...(note && { workOrders: [note.order] }) }
+    return { guidanceNotes: [id], ...(note && {}) }
   }
 
   const aboutDelivery = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
     const delivery = (await records.get(actor.workspace, 'workDeliveries', id, { tx }))?.data
-    return { workDeliveries: [id], ...(delivery && { workOrders: [delivery.order], workAttempts: [delivery.attempt] }) }
+    return { workDeliveries: [id], ...(delivery && { workAttempts: [delivery.attempt] }) }
   }
 
   const review = async (by: Builder, given: string, { requestId, ...input }: Parameters<typeof steps.review>[3]): Promise<WorkReview> => {
@@ -82,7 +79,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
       const ready = await deliveries.prepareToDeliver(by.workspace, id).catch(async (error: unknown) => {
         if (by.agent) {
           await platform.db.tx(async tx => {
-            await by.still(tx, await about(tx))
+            await by.still(tx, about)
             await store.letIn(tx, by)
             const order = await orderOf(tx, by, id)
             if (order) await store.askFor(tx, by, order)
