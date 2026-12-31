@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { Secret } from './config.ts'
@@ -13,6 +14,7 @@ export type Tx = Queryable & { afterCommit(fn: () => void): void }
 export type Limits = { work?: string; queryMs?: number; lockMs?: number; endsAt?: number }
 
 const AGAIN_MS = 30_000
+const around = new AsyncLocalStorage<((tx: Tx) => Promise<void>) | undefined>()
 const LOCKS_AGAIN_MS = 200
 
 export async function retryLocks<T>(attempts: number, work: () => Promise<T>, exhausted: () => Error): Promise<T> {
@@ -41,6 +43,7 @@ export class DatabaseTimeout extends Error {
 
 export type Db = Queryable & {
   tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
+  during<T>(beforeCommit: (tx: Tx) => Promise<void>, work: () => Promise<T>): Promise<T>
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
   ping(): Promise<boolean>
   close(): Promise<void>
@@ -238,8 +241,10 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   return {
     query: ordinaryQuery,
     listen,
+    during: (beforeCommit, work) => around.run(beforeCommit, work),
     async tx(fn, limits = {}) {
       const { endsAt = Infinity } = limits
+      const beforeCommit = around.getStore()
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
       const client = await acquire(limits)
       const hooks: Array<() => void> = []
@@ -266,7 +271,9 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       const own = [...(limits.queryMs === undefined ? [] : [`statement_timeout = ${limits.queryMs}`]), ...(limits.lockMs === undefined ? [] : [`lock_timeout = ${limits.lockMs}`])]
       try {
         await client.query(['begin', ...own.map(limit => `set local ${limit}`)].join('; '))
-        const result = await fn({ query, afterCommit: hook => void hooks.push(hook) })
+        const tx: Tx = { query, afterCommit: hook => void hooks.push(hook) }
+        const result = await fn(tx)
+        await beforeCommit?.(tx)
         const gone = lostClients.get(client)
         if (gone) throw gone
         const { command } = await timed('commit', () => client.query({ text: 'commit', query_timeout: leftMs() + silentMs } as Asked))
@@ -274,7 +281,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })
         for (const hook of hooks) {
           try {
-            hook()
+            around.run(undefined, hook)
           } catch (error) {
             log.error('db.after_commit_failed', { error })
           }
