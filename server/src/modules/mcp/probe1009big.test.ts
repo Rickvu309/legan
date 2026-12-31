@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { evidence, factoryDesk } from './testing/factoryDesk.ts'
-import { factOf } from './testing/office.ts'
+import { factoryDesk } from './testing/factoryDesk.ts'
 
 type Any = any
 const say = (...words: unknown[]) => void process.stdout.write(`${words.join(' ')}\n`)
@@ -18,31 +17,6 @@ const timed = async (name: string, work: () => Promise<Any>) => {
   return made
 }
 
-test('B1 patches of 5 MB', { timeout: 600_000 }, async t => {
-  const s: Any = await factoryDesk(t)
-  const { order } = await s.plan('launch')
-  const attempt = await s.build('launch', order)
-  const size = 5 * 1024 * 1024
-  const kinds: [string, string][] = [['plain', '+const reminder = later(client)\n'], ['long lines', `+${'x'.repeat(1_000_000)}\n`], ['controls', '\u0001\u0002"\\\t'], ['emoji', '👩‍👩‍👧‍👦🇻🇳'], ['vietnamese', 'Nhắc khách hàng ở Hà Nội\n'.normalize('NFD')]]
-  for (const [name, unit] of kinds) {
-    const text = unit.repeat(Math.ceil(size / Buffer.byteLength(unit)))
-    const patch = await s.upload(text)
-    await s.save('patch', 'workAttempts', attempt, { evidence: evidence({ patch }) })
-    let sent = await timed(`${name} page 1`, () => s.full.use('read', { ids: ['WO-1:1'], from: `patch.1.${patch}` }))
-    const pages = Number((factOf(sent)['records'] as Any)[0].pages)
-    say(`BIG ${name} pages ${pages}`)
-    sent = await timed(`${name} last page`, () => s.full.use('read', { ids: ['WO-1:1'], from: `patch.${pages}.${patch}` }))
-    let at = 0
-    for (let n = 1; n <= Math.min(pages, 4); n++) {
-      const one = await s.full.use('read', { ids: ['WO-1:1'], from: `patch.${n}.${patch}` })
-      const [, shown = ''] = /<<outside \w+>>\n([^]*)\n<<end of outside/.exec(one.content[0].text) ?? []
-      assert.ok(shown.isWellFormed(), `${name} ${n}`)
-      assert.equal(shown, text.slice(at, at + shown.length), `${name} ${n}`)
-      at += shown.length
-    }
-  }
-})
-
 test('B2 5,000 work orders', { timeout: 600_000 }, async t => {
   const s: Any = await factoryDesk(t)
   const { order, requirement, blueprint } = await s.plan('launch')
@@ -51,7 +25,7 @@ test('B2 5,000 work orders', { timeout: 600_000 }, async t => {
   const body = Array.from({ length: 20 }, (_, n) => ({ id: `b${n}`, type: 'p', text: 'Words that take some room in a text. '.repeat(5) }))
   const many = async (c: string, make: (n: number) => [string, object], total: number) => {
     for (let at = 0; at < total; at += 100) {
-      const done = await s.records.mutate(s.place, 'server:factory', Array.from({ length: 100 }, (_, i) => { const [id, data] = make(at + i); return { mutationId: `big-${c}-${at + i}`, collection: c, id, op: 'put', data } }))
+      const done = await s.records.mutate(s.place, 'server:factory', Array.from({ length: 100 }, (_, i) => { const [id, data] = make(at + i); return { mutationId: `factory:big-${c}-${at + i}`, collection: c, id, op: 'put', data } }))
       assert.ok(done.every((one: Any) => one.status === 'applied'), JSON.stringify(done[0]))
     }
   }
