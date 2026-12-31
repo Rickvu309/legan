@@ -54,6 +54,20 @@ Each AI here can start sub-agents and be one. Any of them can start any other.
 
 Legan doesn't start work on a Windows computer yet, so no sub-agent runs there. Grok Build can't take text or files from someone else.
 
+### A small model on your own computer
+
+You can use a model that runs with Ollama. Give it a context of at least 64,000 tokens, then add its address:
+
+```bash
+~/.legan/bin/legan source add --name Local --address http://localhost:11434 --model qwen3.5:4b --agent claude
+```
+
+For Codex, use `--agent codex` and an address that ends with `/v1`.
+
+- **About 4 billion parameters:** does small, clear tasks as a sub-agent. It can also start sub-agents, but not every time.
+- **About 2 billion parameters:** often leaves out part of a task, and seldom starts a sub-agent.
+- **Time:** without a graphics card, a small task takes up to six minutes, and up to 20 when the chat starts a sub-agent.
+
 ## While they work
 
 The main chat lists them under **Sub-agents**, each with its AI, its computer and what it does now. Select one to open its chat. When all are done, the main chat goes on by itself.
