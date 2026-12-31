@@ -73,10 +73,12 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
     write({ ...note, away: 'not_brought' })
     const quit = () => { if (ending.has(id)) cut() }
     lifetime.addEventListener('abort', quit, { once: true })
-    const done = came.then(why => {
+    const settle = async () => {
+      const why = await came
       const { away: _before, ...now } = readNote(id) ?? {}
       if (now.run) write(why ? { ...now, away: why } : now)
-    }).catch(error => log(`run ${id}: couldn’t note what came of its files: ${error.message}`)).finally(() => {
+    }
+    const done = settle().catch(error => log(`run ${id}: couldn’t note what came of its files: ${error.message}`)).finally(() => {
       lifetime.removeEventListener('abort', quit)
       coming.delete(id)
     })

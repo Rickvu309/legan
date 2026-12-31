@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { connect as dial, createServer as tcp } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,9 +10,12 @@ import { createLeftovers } from '../leftovers.mjs'
 import { createProxyHost, proxiedAgent } from '../proxy.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { TIMES } from '../proxy-wire.mjs'
+import { tailnetOf } from '../tailscale.mjs'
+import { SLOW_BUILD, builder } from './builder.mjs'
 import { SIGN_IN_NAMES, fakeAgent } from './fake-agents.mjs'
 import { repository, run as git } from './git-fixture.mjs'
-import { alive, eventually } from './harness.mjs'
+import { NO_TAILSCALE, alive, eventually } from './harness.mjs'
+import { offerUpdate } from './offered.mjs'
 
 for (const name of SIGN_IN_NAMES) delete process.env[name]
 const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
@@ -105,7 +108,8 @@ async function bench(t, { legan: answers = {}, times = quick, relay = (_way, chu
     assert.deepEqual([alive(seen[0].pid), readdirSync(scratch), readdirSync(join(home.home, 'proxy-sessions')), readdirSync(temp).filter(name => name.startsWith('legan-patch-'))], [false, [], [], []])
   }
   const untouched = () => assert.equal(git(repo, 'status', '--porcelain'), '')
-  return { dir, repo, home, host, calls, seen, start, stopped, quit, nothingLeft, untouched, came: () => files.came, cut: () => files.cut() }
+  const works = () => readdirSync(scratch).some(name => existsSync(join(scratch, name, 'work/half.js')))
+  return { dir, repo, home, host, calls, works, open: grants.open, seen, start, stopped, quit, nothingLeft, untouched, came: () => files.came, cut: () => files.cut() }
 }
 
 test('a stop ends the agent at once and brings its files back, and nothing stays on the other computer', POSIX, async t => {
@@ -227,6 +231,33 @@ for (const [name, end] of Object.entries({
   assert.ok(performance.now() - at < 2000)
   await b.nothingLeft()
   b.untouched()
+})
+
+for (const [name, ends] of Object.entries({
+  'when the files are back': { handMs: 30_000, answers: true },
+  'when their time is over': { handMs: 1500, answers: false },
+})) test(`an update of the build computer waits for the files of a stopped build, and starts ${name}`, { ...POSIX, timeout: 120_000 }, async t => {
+  const asked = Promise.withResolvers()
+  const may = Promise.withResolvers()
+  const times = { ...quick, handMs: ends.handMs }
+  const there = await bench(t, { times, legan: { handover: async () => { asked.resolve(); await may.promise; return { ok: true } } } })
+  const b = await builder(t, { sweepLeftMs: 200, network: { ...tailnetOf('https://legan.example', NO_TAILSCALE), address: async () => '127.0.0.1', allowed: () => true, times } })
+  const opened = await there.open({})
+  b.backend.grants.answer = ({ step }) => step === 'open' ? opened : {}
+  const task = b.order(HALF, { proxy: { machine: 'mach_x', address: '127.0.0.1:1', grant: `lgg_${'a'.repeat(43)}` } })
+  await eventually(there.works, 'the agent on the other computer')
+  b.backend.askStop(task.id)
+  await b.backend.settled(task.id, SLOW_BUILD)
+  assert.equal(b.backend.events(task.id).at(-1).type, 'stopped')
+  await asked.promise
+  const update = await offerUpdate(t, b)
+  assert.ok(await update.waitsFor(/\(ending\)/), 'the way back keeps its runner')
+  assert.equal(b.backend.runs.get(task.id).unfinished, undefined)
+  if (ends.answers) may.resolve()
+  await update.switched()
+  const { commit, why, there: over } = b.backend.runs.get(task.id).unfinished
+  if (ends.answers) assert.equal(git(b.folder, 'show', `${commit}:half.js`), 'half')
+  else assert.deepEqual([commit, why, over], [undefined, 'timed_out', true])
 })
 
 function notes(t) {
