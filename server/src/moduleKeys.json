@@ -99,8 +99,11 @@
     "`refresh:${id}:${request}`": ["request"]
   },
   "factory/actions/suggest.ts": {
-    "`suggestions:${records.replayKey(actor, requestId)}`": ["requestId"],
-    "`suggestions-undo:${records.replayKey(actor, requestId)}`": ["requestId"]
+    "`suggestions:${records.replayKey(actor, request)}`": ["request"],
+    "`suggestions-undo:${records.replayKey(actor, request)}`": ["request"],
+    "`suggest-text:${id}:${records.replayKey(actor, request)}`": ["request"],
+    "`suggest-record:${records.replayKey(actor, asked.requestId)}`": ["asked.requestId"],
+    "`suggest-take-back:${id}:${records.replayKey(actor, request)}`": ["request"]
   },
   "factory/agentTests.ts": {
     "pressKey(id, request)": ["request"],
