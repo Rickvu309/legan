@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import { factoryDesk } from './testing/factoryDesk.ts'
 
 type Any = any
-const say = (...words: unknown[]) => void process.stdout.write(`${words.join(' ')}\n`)
+const told: string[] = []
+const say = (...words: unknown[]) => void told.push(words.join(' '))
 const timed = async (name: string, work: () => Promise<Any>) => {
   let last = performance.now()
   let worst = 0
@@ -48,4 +49,5 @@ test('B2 5,000 work orders', { timeout: 600_000 }, async t => {
   }
   await timed('read by key', () => s.full.use('read', { ids: ['WO-4321'] }))
   await timed('read ten', () => s.full.use('read', { ids: Array.from({ length: 10 }, (_, n) => `WO-${n + 500}`) }))
+  assert.fail(told.join(' ;; '))
 })
