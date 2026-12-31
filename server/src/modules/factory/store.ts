@@ -134,9 +134,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         if (actor.agent) await store.letIn(tx, actor)
       }
       return db.tx(async tx => {
+        await store.lock(tx, accountId)
         await still?.(tx)
         await look(tx)
-        await store.lock(tx, accountId)
         const before = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         let answer = before
         if (!answer) {
