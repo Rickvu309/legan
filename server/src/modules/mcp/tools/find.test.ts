@@ -218,7 +218,7 @@ test('burst', async t => {
     into.push(Math.round(performance.now() - began))
   }
   for (let n = 0; n < 5; n++) await ask(alone)
-  for (const size of [1, 10, 19, 20, 50]) {
+  for (const size of [50]) {
     beside.length = 0
     let most = 0
     const over = { yet: false }
@@ -233,7 +233,7 @@ test('burst', async t => {
     })()
     await all
     await watch
-    lines.push(`${size} at once: ${Math.round(performance.now() - began)} ms, most in use ${most}, a plain query alone ${Math.max(...alone)} ms, beside ${beside.toSorted((a, b) => b - a).slice(0, 5).join(', ')} ms`)
+    lines.push(`${size} at once: ${Math.round(performance.now() - began)} ms, most in use ${most}, beside ${beside.toSorted((a, b) => b - a).slice(0, 5).join(', ')} ms`)
   }
-  assert.fail(lines.join('; '))
+  for (const line of lines) assert.fail(line)
 })
