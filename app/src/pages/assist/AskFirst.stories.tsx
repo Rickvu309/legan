@@ -31,7 +31,7 @@ const wish = (id: string, fields: Partial<SubagentsWish> = {}): SubagentsWish =>
 
 let asked: Asked[] = []
 
-function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) => ({ state: which === 'yes' ? 'sent' : 'no' }), others = false }: { answer?: (...asked: Asked) => Promise<SubagentsWishAnswer>; others?: boolean } = {}) {
+function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) => ({ state: which === 'yes' ? 'sent' : 'no' }), others = false, later = false }: { answer?: (...asked: Asked) => Promise<SubagentsWishAnswer>; others?: boolean; later?: boolean } = {}) {
   return page('/work', {
     beforeEach: () => {
       const before = { ...subagentCalls }
@@ -43,7 +43,7 @@ function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) 
     setup: () => {
       update(s => ({
         subagentsHere: true, ...(others && { workspace: { ...s.workspace, isShared: true } }),
-        agentSessions: [chat(MAIN, 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', { wishes: wishes.map(({ id }) => id) }), chat(HOTELS, 'Compare the hotel offers')].map(one => ({ ...one, creator: s.session.me })),
+        agentSessions: [chat(MAIN, 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', { wishes: later ? [] : wishes.map(({ id }) => id) }), chat(HOTELS, 'Compare the hotel offers')].map(one => ({ ...one, creator: s.session.me })),
       }))
       return '/work/' + MAIN
     },
@@ -73,6 +73,29 @@ export const Asks: Story = {
 export const AsksStill: Story = { ...open([wish('wish-1')]), name: 'An agent wants to ask another chat, still' }
 
 export const AsksDark: Story = { ...open([wish('wish-1', { outside: true })]), name: 'An agent wants to ask another chat, dark', globals: { theme: 'dark' } }
+
+export const HeardLater: Story = {
+  ...open([wish('wish-heard')], { later: true }),
+  name: 'A request that arrives in an open chat is read out once, by the status the chat has',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('textbox', { name: 'Reply' })
+    const status = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-thread > [role="status"]')!)
+    await expect(status).toBeEmptyDOMElement()
+    await expect(within(canvasElement).queryByRole('region', { name: ASKS })).toBeNull()
+    const said: string[] = []
+    const listen = new MutationObserver(() => said.push(status.textContent))
+    listen.observe(status, { childList: true, subtree: true, characterData: true })
+    const arrives = () => update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === MAIN ? { ...one, wishes: ['wish-heard'] } : one)) }))
+    arrives()
+    await card(canvasElement, ASKS)
+    arrives()
+    await waitFor(() => expect(status).toHaveTextContent('Legan needs your answer. An agent wants to use another chat.'))
+    await new Promise(done => setTimeout(done, 300))
+    listen.disconnect()
+    await expect(said).toHaveLength(1)
+    await expect(canvasElement.querySelector('.ses-thread > [role="status"]')).toBe(status)
+  },
+}
 
 export const NoByKeyboard: Story = {
   ...open([wish('wish-1')]),

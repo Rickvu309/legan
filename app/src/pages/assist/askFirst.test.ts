@@ -4,7 +4,7 @@ import type { AgentSession, RunState, SubagentsWish } from '../../../../shared/i
 
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { startStore, update } = await import('../../lib/store.ts')
-const { alsoLine, foldedText, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
+const { alsoLine, askedAloud, foldedText, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
 const { workList } = await import('./workList.ts')
 
 const at = '2026-12-18T09:00:00.000Z'
@@ -28,6 +28,8 @@ test('only what the chat still holds open is shown, and only to the person whose
   const read = { wishes: [wish('a'), wish('b')] }
   assert.deepEqual(openWishes(chat('done', { wishes: ['b'] }), read).map(({ id }) => id), ['b'])
   assert.deepEqual(openWishes(chat('done'), read), [])
+  assert.deepEqual(askedAloud(chat('done', { wishes: ['a', 'b'] })).map(({ key }) => key), ['a', 'b'])
+  assert.deepEqual(askedAloud(chat('done')), [])
   assert.deepEqual(openWishes(chat('done', { wishes: ['a'] }), { subagent: { of: 'main', stoppedBy: null } }), [])
   startStore([])
   update(s => ({ workspace: { ...s.workspace, isShared: true } }))
@@ -35,6 +37,7 @@ test('only what the chat still holds open is shown, and only to the person whose
     const others = chat('done', { wishes: ['a'] })
     assert.equal(waitsHere(others, []), null)
     assert.deepEqual(openWishes(others, read), [])
+    assert.deepEqual(askedAloud(others), [])
     assert.equal(openWishes(chat('done', { wishes: ['a'], mine: true }), read).length, 1)
   } finally {
     update(s => ({ workspace: { ...s.workspace, isShared: false } }))

@@ -74,15 +74,10 @@ export function AskFirst({ session }: { session: Pick<AgentSession, 'id' | 'runs
   const [answered, setAnswered] = useState<readonly string[]>([])
   const moved = useRef(-Infinity)
   const open = openWishes(session, read).filter(({ id }) => !answered.includes(id))
-  return (
-    <>
-      {open.map(wish => (
-        <Wish key={wish.id} session={session.id} wish={wish} isMoving={() => performance.now() - moved.current < MOVED_MS} onAnswered={id => {
-          moved.current = performance.now()
-          setAnswered(all => [...all, id])
-        }} />
-      ))}
-      <p className="sr-only" role="status">{open.length ? `${open.length === 1 ? '1 question needs' : `${open.length} questions need`} your answer.` : ''}</p>
-    </>
-  )
+  return open.map(wish => (
+    <Wish key={wish.id} session={session.id} wish={wish} isMoving={() => performance.now() - moved.current < MOVED_MS} onAnswered={id => {
+      moved.current = performance.now()
+      setAnswered(all => [...all, id])
+    }} />
+  ))
 }

@@ -2,12 +2,15 @@ import type { AgentSession, SubagentsChat, SubagentsWish, SubagentsWishKind } fr
 import { AGENT_NAME, STATE_LABEL, isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { waitsFor, waitsLabel } from './subagents.ts'
+import type { Reason } from './threadVoice.ts'
 
 type Chat = Pick<AgentSession, 'id' | 'runs' | 'activities' | 'wishes'> & { mine?: unknown }
 
 const NONE: readonly SubagentsWish[] = []
 
 export const asksFirst = (chat: Chat): boolean => !!chat.wishes?.length && isOwnChat(chat)
+
+export const askedAloud = (chat: Chat): Reason[] => (asksFirst(chat) ? chat.wishes!.map(id => ({ key: id, text: 'Legan needs your answer. An agent wants to use another chat.' })) : [])
 
 export function waitsHere(chat: Chat, subagents: readonly AgentSession[]): { label: string; asks: boolean } | null {
   if (asksFirst(chat) && !isLive(latestRun(chat))) return { label: STATE_LABEL.awaitingInput, asks: true }
