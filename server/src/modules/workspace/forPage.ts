@@ -17,7 +17,7 @@ const knownKeys = (data: Data, field: string, page: PageAgents): Data => inside(
 
 function settingsFor(data: Data, page: PageAgents): Data {
   const known = kept(data, (value, field) => field !== 'agent' || page.knows(value))
-  return inside(knownKeys(known, 'models', page), 'routes', all => kept(all, route => page.knows(agentOf(route))))
+  return inside(knownKeys(knownKeys(known, 'models', page), 'order', page), 'routes', all => kept(all, route => page.knows(agentOf(route))))
 }
 
 const DRAWN = 'claude'

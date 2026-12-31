@@ -52,6 +52,8 @@ export const AT_THE_COMPUTER: Record<Exclude<State, 'ready' | OfTheAgent>, strin
   not_shared: NOT_NOW,
   choose: NOT_NOW,
   only_by_choice: NOT_NOW,
+  not_in_order: NOT_NOW,
+  rests: 'every account in the order of this person has reached its limit',
 }
 
 export const isOfTheAgent = (state: State): state is OfTheAgent => Object.hasOwn(OF_THE_AGENT, state)

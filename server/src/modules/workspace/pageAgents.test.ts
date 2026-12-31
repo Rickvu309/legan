@@ -401,3 +401,15 @@ test('a page that names nothing and kept a copy with an agent that is still bein
   for (const tag of [`W/"${last}"`, '*']) assert.equal((await load(who, undefined, tag)).status, 200)
   assert.equal((await load(who, undefined, '', `?after=${last}`)).status, 200)
 })
+
+test('an old page does not see the order of an agent it does not know, and keeps it when it saves', async () => {
+  const order = { claude: [{ source: 'claude/mark/one' }], madeup: [{ source: 'madeup/mark/one' }] }
+  const stored = { agent: 'claude', models: {}, order }
+  const who = await testSignIn(app, platform)
+  const last = await write(who, 'settings', 'computer', stored)
+  assert.equal((await load(who, undefined, `W/"${last}"`)).status, 200)
+  assert.deepEqual((await snapshot(who)).records.find(({ id }) => id === 'computer')?.data, { ...stored, order: { claude: order.claude } })
+  const result = await save(who, undefined, { op: 'patch', collection: 'settings', id: 'computer', data: { order: { claude: [] } } })
+  assert.ok(result.status === 'applied' && !JSON.stringify(result).includes('madeup'))
+  assert.deepEqual((await snapshot(who, NEW)).records.find(({ id }) => id === 'computer')?.data, { ...stored, order: { claude: [], madeup: order.madeup } })
+})

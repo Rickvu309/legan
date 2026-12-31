@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { HEARD_WORDS, NOT_HEARD } from './hub-limits.mjs'
-import { MODEL_PATH, OWN, WAITS } from './hub-wire.mjs'
+import { MODEL_PATH, OWN, WAITS, chosenIn } from './hub-wire.mjs'
 import { plain } from './proxy-wire.mjs'
 import { plainAddress } from './tailscale.mjs'
 
@@ -170,7 +170,7 @@ export function createAdmission({ callers, unsure = () => false, shared = () => 
     return { status, reason }
   }
 
-  const mayAnswer = async req => !wait || wait.isOver() || (req.url !== MODEL_PATH && await wait.held(req))
+  const mayAnswer = async req => !wait || wait.isOver() || (chosenIn(req.url).url !== MODEL_PATH && await wait.held(req))
 
   const counts = ({ id, hash }) => callers().some(one => one.id === id && one.hash === hash)
 
