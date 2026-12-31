@@ -76,7 +76,7 @@ test('a message says who wrote it, also on a new try and in a list, and what Leg
   assert.deepEqual(read?.turns.map(turn => [turn.message, turn.writer]), [['Question 1', null], ['Question 2', agent], ['Zebra', { by: 'legan' }], ['', null]])
   const [glance] = await s.db.tx(tx => s.runs.search.glance(tx, reader, [{ sessionId: 'ses-1', runId: second as never }]))
   assert.deepEqual([glance?.hit?.writer, glance?.last?.message, glance?.last?.writer], [agent, 'Question 2', agent])
-  const runs = async (words: string) => (await s.runs.search.find(reader, words)).map(found => [found.runId, found.kind])
+  const runs = async (words: string) => (await s.runs.search.look(reader, words, null, 10)).map(found => [found.runId, found.kind])
   assert.deepEqual([await runs('question 1'), await runs('question 2'), await runs('zebra')], [[[first, 'message']], [[second, 'message']], []])
 })
 

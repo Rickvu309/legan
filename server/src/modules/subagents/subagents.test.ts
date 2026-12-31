@@ -47,7 +47,7 @@ for (const [mode, accounts, finds] of [['off', ['me'], false], ['list', [], fals
     const { code } = await handles.machines.createPairingCode(me, person)
     assert.equal((await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Laptop', os: 'Ubuntu 24.04' }) })).status, 200)
     await handles.runs.start(me, { sessionId: 'ses-1', message: 'Prices of March', startedBy: person })
-    const look = async () => [Object.values((await countAccount(own, kept, person)).rows), (await handles!.runs.search.find({ workspace: me, person }, 'prices')).length]
+    const look = async () => [Object.values((await countAccount(own, kept, person)).rows), (await handles!.runs.search.look({ workspace: me, person }, 'prices', null, 10)).length]
     assert.deepEqual(await look(), finds ? [[2], 1] : [[], 0])
     await Promise.all(jobs.map(job => job()))
     assert.deepEqual(await look(), finds ? [[2], 1] : [[], 0])
