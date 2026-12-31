@@ -1,0 +1,77 @@
+import type { Hono } from 'hono'
+import type { SubagentsChat } from '../../../../shared/index.ts'
+import { HttpError, type AccountId, type Env, type Platform } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
+import type { Reader } from '../workspace/index.ts'
+import type { createStop } from './stop.ts'
+import { requestOf, type Store } from './store.ts'
+import type { Waits } from './wake.ts'
+
+type Deps = {
+  platform: Pick<Platform, 'db'>
+  accounts: Pick<IdentityHandle, 'requireReader'>
+  store: Store
+  runs: Pick<RunsHandle, 'chats' | 'openToStarter'>
+  waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
+  stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'>
+}
+
+const notHere = () => new HttpError(404, 'not_here', 'This chat has no sub-agents.')
+
+export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, stops }: Deps) {
+  async function factsOf(workspace: AccountId, main: string, subagents: readonly string[]) {
+    const all = await runs.chats.progress(db, workspace, [main, ...subagents])
+    const turns = all.filter(({ sessionId }) => sessionId === main)
+    const outside = all.filter(({ sessionId, isClean }) => sessionId !== main && !isClean)
+    const first = turns.findIndex(({ isClean }) => !isClean)
+    const ended = first > 0 ? turns[first] : undefined
+    const webEnded = ended && outside.some(({ endedAt }) => endedAt && endedAt <= ended.createdAt) ? ended.runId : null
+    const request = requestOf(turns.at(-1)!)
+    const own = turns.filter(turn => requestOf(turn) === request).map(({ runId }) => runId)
+    return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
+  }
+
+  const startsOf = async ({ workspace, person }: Reader, main: string) => (await store.every(db, workspace, main)).filter(start => start.startedBy === person)
+
+  async function isOpen({ workspace, person }: Reader, session: string): Promise<boolean> {
+    const last = (await runs.chats.newest(db, workspace, [session])).get(session)
+    return !!last && runs.openToStarter(workspace, last.runId, person)
+  }
+
+  async function chatOf(reader: Reader, session: string): Promise<SubagentsChat | null> {
+    const { workspace, person } = reader
+    if (!store.on(workspace) || !await isOpen(reader, session)) return null
+    const main = await store.mainOf(db, workspace, session)
+    if (main) {
+      const start = (await startsOf(reader, main)).findLast(one => one.session === session)
+      return start ? { subagent: { of: main, stoppedBy: start.stoppedBy } } : null
+    }
+    const seen = await waits(workspace, person, session)
+    if (!seen) return null
+    const { ready, goesOn, until } = seen
+    const subagents = seen.subagents.map(({ session: id, state, stoppedBy }) => ({ session: id, state, ...(stoppedBy && { stoppedBy }) }))
+    return { main: { subagents, ready, goesOn, until, ...await factsOf(workspace, session, subagents.map(one => one.session)) } }
+  }
+
+  return (app: Hono<Env>): void => {
+    app.get('/subagents/chats/:id', async c => {
+      const chat = await chatOf(await accounts.requireReader(c), c.req.param('id'))
+      if (!chat) throw notHere()
+      return c.json(chat, 200, { 'cache-control': 'no-store' })
+    })
+    app.post('/subagents/chats/:id/stop', async c => {
+      const reader = await accounts.requireReader(c)
+      const session = c.req.param('id')
+      const main = await store.mainOf(db, reader.workspace, session)
+      if (!main || !await isOpen(reader, session) || !(await startsOf(reader, main)).some(start => start.session === session)) throw notHere()
+      return c.json({ stopped: await stops.stop(reader.workspace, reader.person, main, session, 'person') ? 1 : 0 })
+    })
+    app.post('/subagents/chats/:id/stop-all', async c => {
+      const reader = await accounts.requireReader(c)
+      const session = c.req.param('id')
+      if (!await isOpen(reader, session) || !(await startsOf(reader, session)).length) throw notHere()
+      return c.json({ stopped: await stops.stopAll(reader.workspace, reader.person, session) })
+    })
+  }
+}

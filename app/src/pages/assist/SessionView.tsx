@@ -59,6 +59,9 @@ import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
 import { WrittenBy } from './WrittenBy.tsx'
+import { isOwnChat } from '../../lib/rights/rights.ts'
+import { countOf, stoppedLine, stopsAlso, subagentsOf, waitsFor, waitsLabel } from './subagents.ts'
+import { useSubagentsRead } from './subagentsRead.ts'
 import { firstAsked } from './writer.ts'
 import { toolSteps, unsavedLines } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
@@ -106,8 +109,9 @@ export function SessionBadge({ session: stored }: { session: Session }) {
   const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
   const session = withConfirmation(withRerun(stored, rerun), useStore(runFacts))
   const waiting = useWaiting(session)
-  return waiting
-    ? <Badge tone="pending" className="ses-badge">{STATE_LABEL.waiting}</Badge>
+  const waits = useStore(s => { const now = waitsFor(session, subagentsOf(s.agentSessions, session.id)); return now && waitsLabel(now) })
+  return waiting || waits
+    ? <Badge tone="pending" className="ses-badge">{waits ?? STATE_LABEL.waiting}</Badge>
     : <Badge tone={TONE[sessionState(session)]} className="ses-badge">{STATE_LABEL[sessionState(session)]}</Badge>
 }
 
@@ -116,10 +120,11 @@ export function sessionMenuItems(session: Session, inWork = true) {
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
   const model = modelRan(run, getState().agentRuns?.find(r => r.id === run?.id))
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
+  const also = isOwnChat(session) ? stopsAlso(subagentsOf(getState().agentSessions, session.id), getState()) : 0
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
-      ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
+      ? { id: 'stop', label: also ? `Stop, also ${countOf(also)}` : 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
     inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/work/' + session.id) },
     { separator: true },
@@ -233,6 +238,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     const undo = discardReply(stored.id, requestId)
     if (undo) toast('Message discarded', { action: 'Undo', onAction: undo })
   }, [stored.id])
+  const brought = useSubagentsRead(session.id)
+  const webEnded = brought && 'main' in brought ? brought.main.webEnded : null
   const refusal = useStore(s => s.refusedRuns?.[session.id])
   const refused = refusal && refusal.run === last?.id ? refusal.text : null
   const computers = useStore(computerList)
@@ -298,6 +305,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             <ReadChats ids={run?.chats} />
             {mine && run?.toolsOff && <p className="ses-rerun">{run.toolsOff}</p>}
+            {run && run.id === webEnded && <p className="ses-rerun">A sub-agent’s answer holds text from someone else, so Legan works without the web in this chat from here on.</p>}
             {whyOpen && <RunWhy run={run} />}
             {run && <GoesOn run={run.id} />}
             {read && <p className="ses-rerun">{read}</p>}
@@ -487,12 +495,23 @@ function useStopLost(run: Run) {
   return { stoppable, line }
 }
 
+function useStoppedLine(session: string, run: Run, isLast: boolean) {
+  const read = useSubagentsRead(session)
+  const together = useStore(s => {
+    if (!isLast || !read || !('main' in read)) return 0
+    const ended = new Set(read.main.subagents.filter(one => one.stoppedBy === 'with_main').map(one => one.session))
+    return subagentsOf(s.agentSessions, session).filter(one => ended.has(one.id) && sessionState(one) === 'stopped').length
+  })
+  return stoppedLine(run, isLast ? read : null, together)
+}
+
 function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; stops: boolean; className?: string }) {
   const { stoppable, line } = useStopLost(run)
   const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
   const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
   const next = onAgain && (a?.reason ?? run.reason) === 'plan_limit' ? places.next : null
   const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
+  const stopped = useStoppedLine(session, run, stops)
   return (
     <div className={'ses-end ' + className} data-end={kind}>
       {kind === 'lost' ? (
@@ -504,7 +523,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
       ) : kind === 'failed' ? (
         <Activity sentRun={run} a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
       ) : (
-        <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
+        <p className="ses-note">{stopped}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
       {(onAgain || kind === 'lost') && (

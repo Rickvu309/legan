@@ -300,11 +300,12 @@ export function Thread({ messages, stream, arrived, onTask, onEdit, onReply, onB
   )
 }
 
-export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
+export function ReplyPill({ value, onChange, onSend, onStop, busy: working, sending = false, stopping = false, stopLabel, placeholder = 'Reply…', label = placeholder.replace('…', ''), inputRef, sources = [], onSourcesChange, uploads, model, mentions }: {
   value: string
   onChange: (value: string) => void
   onSend: () => void
   onStop?: (() => unknown) | undefined
+  stopLabel?: string | undefined
   busy: boolean
   sending?: boolean
   stopping?: boolean
@@ -347,7 +348,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
     setPressedStop(false)
   }
   const halting = busy && (stopping || pressedStop)
-  const stopLabel = halting ? stateLine('stopping') : 'Stop responding'
+  const stopName = halting ? stateLine('stopping') : stopLabel ?? 'Stop responding'
   const stop = () => {
     if (halting) return
     setPressedStop(true)
@@ -386,7 +387,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
           )}
           {tools}
           {busy
-            ? <Tooltip label={stopLabel}><button key="stop" type="button" className={circle} aria-label={stopLabel} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="stop" /></button></Tooltip>
+            ? <Tooltip label={stopName}><button key="stop" type="button" className={circle} aria-label={stopName} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="stop" /></button></Tooltip>
             : <Tooltip label={stuck ?? 'Send'} {...(!stuck && !typesByTouch() && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
       </div>
