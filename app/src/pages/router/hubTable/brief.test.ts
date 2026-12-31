@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { brief, fitting } from './brief.ts'
+import { SHORT } from './needs.ts'
 import { ACCOUNT_STATES, REFUSED } from './tableFacts.ts'
 
 const MOST = 13
 
 test('on a phone every fixed line under a computer or an account is short enough to be read whole', () => {
-  const lines = [...Object.values(REFUSED), ...Object.values(ACCOUNT_STATES).map(({ text }) => text), 'Joins when it’s back', 'Uses another hub', 'Couldn’t connect', 'Its key has expired', 'Only for your own tools', 'Not used this week', 'Limit has reset', 'Couldn’t check it']
+  const lines = [...Object.values(REFUSED), ...Object.values(SHORT), ...Object.values(ACCOUNT_STATES).map(({ text }) => text), 'Joins when it’s back', 'Uses another hub', 'Couldn’t connect', 'Its key has expired', 'Only for your own tools', 'Not used this week', 'Limit has reset', 'Couldn’t check it']
   for (const line of lines) assert.ok(brief(line).length <= MOST, `${line}: ${brief(line)}`)
 })
 
