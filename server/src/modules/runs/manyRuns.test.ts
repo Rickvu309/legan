@@ -24,24 +24,25 @@ async function studio() {
     if (set) await s.platform.db.query(`update runs_runs set ${set} where id = $1`, [id])
     return id
   }
-  const openTo = (person: typeof owner, ids: readonly RunId[]) => s.platform.db.tx(async tx => {
+  const openTo = (person: typeof owner, ids: readonly RunId[], within?: Parameters<typeof s.runs.openRuns>[3]) => s.platform.db.tx(async tx => {
     await tx.query('set transaction isolation level repeatable read, read only')
-    return s.runs.openRuns(tx, { workspace: owner, person }, ids)
+    return s.runs.openRuns(tx, { workspace: owner, person }, ids, within)
   })
   return { ...s, owner, member, guest, run, openTo }
 }
 
 const GIVEN_SHUT = "given = array['shut']"
-const CASES: readonly { name: string; by: 'member' | 'owner'; more?: Start; set?: string; isOpen: boolean }[] = [
+const CASES: readonly { name: string; by: 'member' | 'owner'; more?: Start; set?: string; isOpen: boolean; isInside?: true }[] = [
   { name: 'their own run', by: 'member', isOpen: true },
-  { name: 'their own run with an open source', by: 'member', more: { sources: ['open'] }, isOpen: true },
+  { name: 'their own run with an open source', by: 'member', more: { sources: ['open'] }, isOpen: true, isInside: true },
   { name: 'their own run with a source that closed', by: 'member', set: GIVEN_SHUT, isOpen: false },
   { name: 'their own run for the page that was made from the source that closed', by: 'member', more: { documentId: 'page' }, set: "given = array['page', 'shut'], sources = '[]'", isOpen: true },
   { name: 'their own run for another page than the one made from it', by: 'member', more: { documentId: 'open' }, set: "given = array['open', 'shut'], sources = '[]'", isOpen: false },
   { name: 'their own turn of the Bot', by: 'member', set: `${GIVEN_SHUT}, mode = 'chat', web = false, turn = 'Hello', state = 'running'`, isOpen: true },
   { name: 'their own build', by: 'member', set: `${GIVEN_SHUT}, work = '{}'`, isOpen: true },
   { name: 'their own Factory chat', by: 'member', set: `${GIVEN_SHUT}, factory = '{}'`, isOpen: true },
-  { name: 'a run of another with an open source', by: 'owner', more: { sources: ['open'] }, isOpen: true },
+  { name: 'their own build with an open source', by: 'member', more: { sources: ['open'] }, set: "work = '{}'", isOpen: true, isInside: true },
+  { name: 'a run of another with an open source', by: 'owner', more: { sources: ['open'] }, isOpen: true, isInside: true },
   { name: 'a run of another without a source', by: 'owner', isOpen: false },
   { name: 'a run of another with a closed source', by: 'owner', more: { sources: ['open'] }, set: GIVEN_SHUT, isOpen: false },
   { name: 'a turn of the Bot of another', by: 'owner', more: { sources: ['open'] }, set: "mode = 'chat', web = false, turn = 'Hello', state = 'running'", isOpen: false },
@@ -49,7 +50,7 @@ const CASES: readonly { name: string; by: 'member' | 'owner'; more?: Start; set?
   { name: 'a Factory chat of another', by: 'owner', more: { sources: ['open'] }, set: "factory = '{}'", isOpen: false },
 ]
 
-test('one look at many runs opens to a member exactly what a look at each one does, and nothing to a guest', async () => {
+test('one look at many runs opens to a member exactly what a look at each one does, less in a narrower scope, and nothing to a guest', async () => {
   const s = await studio()
   const runs: { name: string; id: RunId; isOpen: boolean }[] = []
   for (const { name, by, more, set, isOpen } of CASES) runs.push({ name, id: await s.run(s[by], more, set), isOpen })
@@ -57,8 +58,24 @@ test('one look at many runs opens to a member exactly what a look at each one do
   const open = await s.openTo(s.member, ids)
   assert.deepEqual(runs.filter(({ id }) => open.has(id)).map(({ name }) => name), runs.filter(({ isOpen }) => isOpen).map(({ name }) => name))
   for (const { name, id, isOpen } of runs) assert.equal((await s.openTo(s.member, [id])).size, isOpen ? 1 : 0, name)
+  const inside = await s.openTo(s.member, ids, async () => id => id === 'open')
+  assert.deepEqual(runs.filter(({ id }) => inside.has(id)).map(({ name }) => name), CASES.flatMap(({ name, isInside }) => (isInside ? [name] : [])))
   const own = await s.run(s.member, {}, `started_by = '${s.guest}'`)
   assert.deepEqual(await s.openTo(s.guest, [...ids, own]), new Set())
+})
+
+test('in a narrower scope a run is open only when every turn up to it has a place there', async () => {
+  const s = await studio()
+  for (const id of ['launch', 'later']) await s.records.mutate<string>(s.owner, 'browser', [{ mutationId: `put-${id}`, collection: 'projects', id, op: 'put', data: { name: id, team: null, members: [] } }])
+  const talk = async (sessionId: string, ...projects: readonly (string | null)[]) => {
+    const turns: RunId[] = []
+    for (const [n, project] of projects.entries()) turns.push(await s.run(s.owner, { sessionId, ...(project && { projectId: project }) }, `project_id = ${project ? `'${project}'` : 'null'}${n < projects.length - 1 ? ", state = 'done', ended_at = now()" : ''}`))
+    return turns
+  }
+  const chats = { inside: await talk('inside', 'launch', 'launch'), moved: await talk('moved', 'later', 'launch'), left: await talk('left', 'launch', 'later'), placed: await talk('placed', null, 'launch') }
+  const open = await s.openTo(s.owner, Object.values(chats).flat(), async () => id => id === 'launch')
+  assert.deepEqual(Object.fromEntries(Object.entries(chats).map(([name, turns]) => [name, turns.map(id => open.has(id))])), { inside: [true, true], moved: [false, false], left: [true, false], placed: [false, false] })
+  assert.equal((await s.openTo(s.owner, Object.values(chats).flat())).size, 8)
 })
 
 const read = (...ids: string[]) => `saw_chats = true, read_runs = array[${ids.map(id => `'${id}'`).join()}]::text[]`
