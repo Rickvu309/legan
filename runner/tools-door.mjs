@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { START_MS } from './tools.mjs'
 
@@ -11,11 +12,13 @@ const PATH = '/tools'
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26']
 const MOST_ASKED = 2_000_000
 const MOST_AT_ONCE = 32
-const MOST_OPEN = 64
+const MOST_HERE = 64
+const MOST_OPEN = 2 * MOST_HERE
 const READ_MS = 25_000
 const HELLO_MS = START_MS - 1000
 const AGAIN_MS = 300
 const BROKEN = new Set([502, 503, 504])
+const SAME_ID = 'same-id'
 const QUESTIONS = {
   initialize: { params: { protocolVersion: VERSIONS[0], capabilities: {}, clientInfo: { name: 'legan-runner', version: '1' } }, isRight: result => typeof result?.protocolVersion === 'string' },
   'tools/list': { params: {}, isRight: result => Array.isArray(result?.tools) },
@@ -23,6 +26,17 @@ const QUESTIONS = {
 
 const digest = text => createHash('sha256').update(text).digest()
 const parsed = text => { try { return JSON.parse(text) } catch { return null } }
+
+async function textOf(answer, onLife) {
+  const parts = []
+  for await (const part of answer.body ?? []) {
+    if (!parts.length && part.every(byte => byte === 0x20)) onLife(part, answer)
+    else parts.push(part)
+  }
+  return Buffer.concat(parts)
+}
+
+const wayAgain = ({ annotations, _meta: meta }) => (annotations?.readOnlyHint === true ? 'reads' : meta?.['legan/repeats'] === SAME_ID ? SAME_ID : null)
 
 async function bodyOf(req) {
   if (Number(req.headers['content-length']) > MOST_ASKED) return null
@@ -35,22 +49,25 @@ async function bodyOf(req) {
   return Buffer.concat(parts).toString()
 }
 
-export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS }) {
+export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS, readMs = READ_MS }) {
   const secret = randomBytes(32).toString('base64url')
   const wanted = digest(`Bearer ${secret}`)
   const over = new AbortController()
   const known = new Map()
-  let reads = new Set()
+  const waiting = []
+  let again = new Map()
+  let going = 0
   let host = null
   let folder = null
   let isOnce = false
   let atOnce = 0
 
-  async function readOnly(body, { signal, version }) {
+  async function twice(body, { signal, version, call, firstMs = null, onLife = () => {} }) {
     for (let isAgain = false; ; isAgain = true) {
+      const limits = [signal, ...(firstMs && !isAgain ? [AbortSignal.timeout(firstMs)] : [])]
       try {
-        const answer = await ask(body, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_MS)]), version, isKept: !isAgain })
-        if (isAgain || !BROKEN.has(answer.status)) return { status: answer.status, type: answer.headers.get('content-type'), text: await answer.text() }
+        const answer = await ask(body, { signal: AbortSignal.any(limits), version, call, keeps: true, isNew: isAgain })
+        if (isAgain || !BROKEN.has(answer.status)) return { status: answer.status, type: answer.headers.get('content-type'), text: await textOf(answer, onLife) }
         await answer.body?.cancel()
       } catch (error) { if (isAgain || signal.aborted) throw error }
       await sleep(againMs, null, { signal })
@@ -59,10 +76,10 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS }) {
 
   async function question(method) {
     const { params, isRight } = QUESTIONS[method]
-    const { status, text } = await readOnly(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), { signal: AbortSignal.any([over.signal, AbortSignal.timeout(HELLO_MS)]) })
-    const result = status === 200 ? parsed(text)?.result : null
+    const { status, text } = await twice(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), { signal: AbortSignal.any([over.signal, AbortSignal.timeout(HELLO_MS)]), firstMs: readMs })
+    const result = status === 200 ? parsed(text.toString())?.result : null
     if (!isRight(result)) return null
-    if (method === 'tools/list') reads = new Set(result.tools.filter(tool => tool?.annotations?.readOnlyHint === true).map(({ name }) => name))
+    if (method === 'tools/list') again = new Map(result.tools.flatMap(tool => (tool && wayAgain(tool) ? [[tool.name, wayAgain(tool)]] : [])))
     return result
   }
 
@@ -74,18 +91,48 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS }) {
     return known.get(method)
   }
 
-  async function passOn(body, { method, params }, res, version) {
+  async function placeAtLegan(signal) {
+    signal.throwIfAborted()
+    if (going < MOST_AT_ONCE) return void going++
+    const { promise, resolve, reject } = Promise.withResolvers()
+    const leave = () => {
+      waiting.splice(waiting.indexOf(resolve), 1)
+      reject(signal.reason)
+    }
+    signal.addEventListener('abort', leave, { once: true })
+    waiting.push(resolve)
+    await promise
+    signal.removeEventListener('abort', leave)
+  }
+
+  function leavePlace() {
+    if (waiting.length) waiting.shift()()
+    else going--
+  }
+
+  async function passOn(body, asked, res, version) {
     const left = new AbortController()
     res.on('close', () => left.abort())
     const signal = AbortSignal.any([over.signal, left.signal])
-    if (method === 'tools/call' && reads.has(params?.name)) {
-      const { status, type, text } = await readOnly(body, { signal, version })
-      return res.writeHead(status, { 'content-type': type ?? 'application/json' }).end(text)
+    await placeAtLegan(signal)
+    try {
+      await send(body, asked, res, { signal, version })
+    } finally { leavePlace() }
+  }
+
+  async function send(body, { method, params }, res, { signal, version }) {
+    const way = method === 'tools/call' ? again.get(params?.name) : null
+    if (way) {
+      const begin = (status, type) => { if (!res.headersSent) res.writeHead(status, { 'content-type': type ?? 'application/json' }) }
+      const { status, type, text } = await twice(body, { signal, version, ...(way === SAME_ID ? { call: randomBytes(16).toString('hex') } : { firstMs: readMs }), onLife: (life, answer) => { begin(answer.status, answer.headers.get('content-type')); res.write(life) } })
+      if (res.headersSent && status !== res.statusCode) return res.destroy()
+      begin(status, type)
+      return res.end(text)
     }
     const answer = await ask(body, { signal, version })
     res.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') ?? 'application/json' })
     if (!answer.body) return res.end()
-    Readable.fromWeb(answer.body).on('error', () => res.destroy()).pipe(res)
+    await pipeline(Readable.fromWeb(answer.body), res)
   }
 
   async function answer(req, res) {
@@ -113,7 +160,7 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS }) {
     if (over.signal.aborted || !isAllowed(req)) return refuse(403)
     if (isOnce) forget()
     if (req.method !== 'POST') return refuse(405)
-    if (atOnce >= MOST_AT_ONCE) return refuse(503)
+    if (atOnce >= MOST_HERE) return refuse(503)
     atOnce++
     try {
       await answer(req, res)
@@ -147,8 +194,12 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS }) {
     },
     async open({ settings, once: onlyOnce = false }) {
       server.listen(0, '127.0.0.1')
-      await once(server, 'listening')
-      if (over.signal.aborted) return server.close()
+      try {
+        await once(server, 'listening', { signal: over.signal })
+      } catch (error) {
+        if (!over.signal.aborted) throw error
+        return server.close()
+      }
       writeFileSync(this.file, JSON.stringify(settings(this.at(server.address().port))), { mode: 0o600, flag: 'wx' })
       isOnce = onlyOnce
     },

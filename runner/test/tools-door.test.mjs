@@ -2,6 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, request } from 'node:http'
+import { connect, createServer as createProxy } from 'node:net'
 import { dirname } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -13,6 +14,7 @@ const KEY = 'subs_made-up-key-of-the-server'
 const LISTED = [
   { name: 'find_chats', annotations: { readOnlyHint: true } },
   { name: 'message_chat', annotations: { readOnlyHint: false } },
+  { name: 'start_subagent', annotations: { readOnlyHint: false }, _meta: { 'legan/repeats': 'same-id' } },
 ]
 const SETTINGS = { settings: where => where }
 
@@ -23,7 +25,7 @@ async function legan(t, on = {}, options = {}) {
     let text = ''
     for await (const part of req) text += part
     const { id, method, params } = JSON.parse(text)
-    const one = { method, name: params?.name, key: req.headers.authorization, url: req.url, version: req.headers['mcp-protocol-version'], text }
+    const one = { method, name: params?.name, key: req.headers.authorization, url: req.url, version: req.headers['mcp-protocol-version'], call: req.headers['legan-call-id'], text }
     heard.push(one)
     const say = (result, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }))
     if (on[method]) return on[method]({ req, res, say, params, times: heard.filter(other => other.method === method && other.name === params?.name).length })
@@ -50,8 +52,8 @@ async function opened(t, door) {
   return { url, secret, ask, call }
 }
 
-const through = (t, { origin }, more) => {
-  const api = createApi({ server: origin, token: 'made-up' })
+const through = (t, { origin }, { clock, ...more } = {}) => {
+  const api = createApi({ server: origin, token: 'made-up', ...(clock && { clock }) })
   return doorTo(t, null, null, { ask: (body, options) => api.tools({ path: '/api/runs/tools', key: KEY }, body, options), ...more })
 }
 
@@ -109,16 +111,25 @@ test('nothing in a request changes where it goes', async t => {
   assert.deepEqual(server.heard.map(one => one.url), ['/api/runs/tools'])
 })
 
-test('a stray program can’t fill the memory: at most 32 requests at once', async t => {
+test('32 calls at once go to Legan, the next 32 wait in line, and only what comes above them is refused', async t => {
   const waits = []
   const server = await legan(t, { 'tools/call': ({ say }) => waits.push(say) })
   const { ask, call } = await opened(t, doorTo(t, server.tools, KEY))
-  const calls = Array.from({ length: 32 }, () => call('message_chat'))
+  const leaves = new AbortController()
+  const first = Array.from({ length: 32 }, () => call('message_chat'))
   await eventually(() => waits.length === 32, '32 calls at Legan')
-  assert.equal((await ask('ping')).status, 503)
+  const left = call('message_chat', { signal: leaves.signal })
+  const second = Array.from({ length: 31 }, () => call('message_chat'))
+  await eventually(async () => (await ask('ping')).status === 503, 'a full line')
+  assert.equal(waits.length, 32)
+  leaves.abort()
+  await assert.rejects(left)
+  await eventually(async () => (await ask('ping')).status === 200, 'the place of the call that left')
+  for (const say of waits.splice(0)) say({ content: [] })
+  await eventually(() => waits.length === 31, 'the calls of the line at Legan')
   for (const say of waits) say({ content: [] })
-  assert.ok((await Promise.all(calls)).every(({ status }) => status === 200))
-  assert.equal((await ask('ping')).status, 200)
+  assert.ok((await Promise.all([...first, ...second])).every(({ status }) => status === 200))
+  assert.equal(server.asked('tools/call'), 63)
 })
 
 test('a tool that only reads is asked again when the connection breaks, and one that acts never is', async t => {
@@ -146,6 +157,86 @@ test('a server that stops after half of its answer is asked again only for a too
   assert.equal((await call('find_chats')).status, 200)
   await assert.rejects(call('message_chat'))
   assert.equal(server.heard.filter(({ name }) => name === 'message_chat').length, 1)
+})
+
+for (const [name, breaks] of Object.entries({
+  'the connection breaks': ({ res }) => res.destroy(),
+  'the server starts again': ({ say }) => say({}, 503),
+  'the answer stops behind its signs of life': ({ res }) => { res.writeHead(200, { 'content-type': 'application/json' }).write('  '); setTimeout(() => res.destroy(), 20) },
+  'the answer stops in the middle': ({ res }) => { res.writeHead(200, { 'content-type': 'application/json' }).write(' {"jsonrpc"'); setTimeout(() => res.destroy(), 20) },
+})) test(`when ${name}, a call that Legan knows by its id goes once more with the same id, and the next call has another`, async t => {
+  const server = await legan(t, { 'tools/call': one => one.times === 1 ? breaks(one) : one.say({ content: [{ type: 'text', text: 'started' }] }) })
+  const { ask, call } = await opened(t, through(t, server))
+  await ask('tools/list')
+  assert.equal((await call('start_subagent')).result.content[0].text, 'started')
+  assert.equal((await call('start_subagent')).status, 200)
+  const [first, again, next, ...more] = server.heard.filter(({ name: one }) => one === 'start_subagent')
+  assert.deepEqual([again.call, again.text, more.length], [first.call, first.text, 0])
+  assert.match(first.call, /^[0-9a-f]{32}$/)
+  assert.notEqual(next.call, first.call)
+})
+
+test('a call that breaks twice is not sent a third time, and a tool without the mark of Legan goes once and has no id', async t => {
+  const server = await legan(t, { 'tools/call': ({ res }) => res.destroy() })
+  const { ask, call } = await opened(t, through(t, server))
+  await ask('tools/list')
+  assert.deepEqual([(await call('start_subagent')).status, (await call('message_chat')).status], [502, 502])
+  const names = server.heard.filter(({ method }) => method === 'tools/call')
+  assert.deepEqual(names.map(({ name }) => name), ['start_subagent', 'start_subagent', 'message_chat'])
+  assert.equal(names.at(-1).call, undefined)
+})
+
+test('a slow answer of a tool that reads is not cut the second time', async t => {
+  const server = await legan(t, { 'tools/call': async ({ say }) => { await sleep(600); say({ content: [] }) } })
+  const { ask, call } = await opened(t, doorTo(t, server.tools, KEY, { readMs: 200 }))
+  await ask('tools/list')
+  assert.equal((await call('find_chats')).status, 200)
+  assert.equal(server.asked('tools/call'), 2)
+})
+
+test('after a computer slept, every tool takes a new connection, although the old one still looks open', async t => {
+  let now = 1_000_000
+  const server = await legan(t)
+  const { ask, call } = await opened(t, through(t, server, { clock: () => now }))
+  await ask('tools/list')
+  for (const name of ['find_chats', 'message_chat', 'start_subagent']) assert.equal((await call(name)).status, 200)
+  for (const [name, slept] of [['find_chats', 61_000], ['start_subagent', 61_000], ['message_chat', 61_000], ['message_chat', -61_000]]) {
+    const at = server.connections()
+    now += slept
+    assert.equal((await call(name)).status, 200)
+    assert.equal(server.connections(), at + 1, `${name} after ${slept} ms`)
+  }
+})
+
+test('connections that are dead without a word cost a tool of Legan nothing but one more try', async t => {
+  const server = await legan(t)
+  const cut = new Set()
+  const between = createProxy(near => {
+    const far = connect(new URL(server.origin).port, '127.0.0.1')
+    near.on('data', part => cut.has(near) ? near.resetAndDestroy() : far.write(part)).on('error', () => far.destroy()).on('close', () => far.destroy())
+    far.on('data', part => near.write(part)).on('error', () => near.destroy()).on('close', () => near.destroy())
+    lines.add(near)
+  })
+  const lines = new Set()
+  await new Promise(done => between.listen(0, '127.0.0.1', done))
+  t.after(() => { for (const one of lines) one.destroy(); between.close() })
+  const { ask, call } = await opened(t, through(t, { origin: `http://127.0.0.1:${between.address().port}` }))
+  await ask('tools/list')
+  await Promise.all(['find_chats', 'find_chats', 'start_subagent'].map(name => call(name)))
+  for (const name of ['start_subagent', 'find_chats']) {
+    for (const one of lines) cut.add(one)
+    const before = server.asked('tools/call')
+    assert.equal((await call(name)).status, 200, name)
+    assert.equal(server.asked('tools/call'), before + 1)
+  }
+})
+
+test('a door that closes while it opens is closed, and waits for nothing', async t => {
+  const door = doorTo(t, 'http://127.0.0.1:9', KEY)
+  const opening = door.open(SETTINGS)
+  door.close()
+  await opening
+  assert.ok(!door.server.listening)
 })
 
 test('while a server starts again, a tool that reads waits for it', async t => {

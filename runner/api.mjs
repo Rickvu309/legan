@@ -33,6 +33,7 @@ const SPACE = 0x20
 const QUIET_CUTS = 3
 const TIMEOUT = 30000
 const KEPT_MS = 60000
+const FRESH_MS = 4000
 const UPLOAD_TIMEOUT = 300000
 
 const signed = res => res.headers.get('x-legan-answer') !== null
@@ -77,7 +78,7 @@ async function inPieces(form, put, { size, chunks }) {
   return { type, size: head.length + size + tail.length, chunks: all }
 }
 
-export function createApi({ server, token, log = () => {} }) {
+export function createApi({ server, token, log = () => {}, clock = Date.now }) {
   const origin = checkServer(server)
   let quietMs = 0
   let unheard = 0
@@ -104,15 +105,22 @@ export function createApi({ server, token, log = () => {} }) {
     return res
   }
 
-  let kept
-  const keeping = () => {
+  const pools = new Map()
+  function poolOf(quiet, isNew) {
     const usual = globalThis[Symbol.for('undici.globalDispatcher.1')]
-    return kept ??= usual && new usual.constructor({ keepAliveTimeout: KEPT_MS })
+    if (!usual) return null
+    const known = pools.get(quiet)
+    const quietFor = clock() - known?.usedAt
+    const isLive = !isNew && quietFor >= 0 && quietFor < quiet
+    if (known && !isLive) known.pool.close().catch(() => {})
+    const pool = isLive ? known.pool : new usual.constructor({ keepAliveTimeout: quiet })
+    pools.set(quiet, { pool, usedAt: clock() })
+    return pool
   }
 
-  async function tools({ path, key }, body, { signal, version, isKept = false } = {}) {
-    const headers = { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(version && { 'mcp-protocol-version': version }) }
-    const dispatcher = isKept && keeping()
+  async function tools({ path, key }, body, { signal, version, call, keeps = false, isNew = false } = {}) {
+    const headers = { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(version && { 'mcp-protocol-version': version }), ...(call && { 'legan-call-id': call }) }
+    const dispatcher = poolOf(keeps ? KEPT_MS : FRESH_MS, isNew)
     const res = await fetch(origin + path, { method: 'POST', headers, body, signal, redirect: 'manual', ...(dispatcher && { dispatcher }) })
     if (res.status >= 300 && res.status < 400) throw new Unreachable(`${origin} answered ${res.status}, a redirect, and the runner never follows one.`, res.status)
     return res
