@@ -82,7 +82,7 @@ export function createPages(secret: string | undefined) {
     const about = Buffer.from(JSON.stringify([connection, tool, query]))
     return async (rows, keyOf, show, most = Infinity) => {
       const last = typeof cursor === 'string' ? open(cursor, about) : null
-      const ordered = rows.map(row => ({ row, place: keyOf(row, last) })).toSorted((one, other) => compare(one.place, other.place))
+      const ordered = rows.map(row => ({ row, place: keyOf(row, null) })).toSorted((one, other) => compare(one.place, other.place))
       if (ordered.some(({ place }, at) => at && !compare(place, ordered[at - 1]!.place))) throw new Error('Two rows of a list have the same key, so a page could end between them. End each key with the id.')
       const rest = last ? ordered.filter(({ place }) => compare(place, last) > 0) : ordered
       const answerOf = (items: readonly Shown[], next: string | null): Answer => ({ text: items.map(({ text }) => text).join('\n'), data: { items: items.map(({ data }) => data) }, page: { total: rows.length, next } })

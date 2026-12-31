@@ -2480,7 +2480,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const allowed = new Map<string, Given>()
     for (const row of rows) {
       if (!ids.has(row.id)) continue
-      if (upTo(rows, row.id).includes(row) && (within ? behindOf(rows, row.id) : [row.id]).every(isWholeOpen)) allowed.set(row.id, row)
+      if (upTo(rows, row.id).includes(row) && [row.id].every(isWholeOpen)) allowed.set(row.id, row)
     }
     return { allowed, open }
   }
