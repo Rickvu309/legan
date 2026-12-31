@@ -372,7 +372,7 @@ export const runs: Module<RunsHandle> = {
         const shared = await accounts.isShared(tx, reader.workspace)
         return new Map(rows.flatMap(row => (row.data ? [[row, shared ? { ...row.data, mine: true } : row.data]] : [])))
       },
-      undeleted: async (tx, accountId, sessionId, last) => ({ wishes: [], ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...('wishes' in last && { wishes: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
