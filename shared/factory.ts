@@ -1,4 +1,4 @@
-import type { AgentId, PlanLimit, RunState } from './agents.ts'
+import type { AgentId, PlanLimit, RunMove, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
 import type { ByOrder } from './router.ts'
@@ -451,6 +451,7 @@ export type WorkAttempt = {
   review: string | null
   press?: CheckPress
   unfinished?: WorkUnfinished
+  moving?: RunMove
   startedAt: string
   endedAt: string | null
 }

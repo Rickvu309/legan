@@ -21,6 +21,7 @@ import { lineAfter, stopLine, tellWriters } from './waiting.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
 import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
+import { BUILD_MOVE_TOPIC, createBuildMoves, type BuildMoves } from './buildMoves.ts'
 import { countedCode, lacksUnfinished, NOT_HERE, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
@@ -1459,6 +1460,7 @@ export type Store = {
   moveWork(accountId: AccountId, person: AccountId, runId: RunId, pick: SourcePick): Promise<RunView>
   cancelMove(accountId: AccountId, person: AccountId, runId: RunId): Promise<RunView>
   startMoved(asked: MoveAsked, start: StartMoved): Promise<void>
+  buildMoves: BuildMoves<RunView>
   stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
@@ -2246,10 +2248,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     oldHubs.delete(row.id)
     if (row.turn) return endTurn(tx, row, row.turn)
     if (!announce) stopsMove(row)
-    if (row.moving && afterEnd(row, writtenIn([], await turnTextBefore(tx, row.id, row.last_seq)))) {
+    if (row.moving && afterEnd(row, row.work ? '' : writtenIn([], await turnTextBefore(tx, row.id, row.last_seq)))) {
+      if (row.work) await rules.grants?.end(tx, row.id)
       await show(tx, row, true)
       if (row.claimed_by) await wake.notify(tx, row.account_id)
-      return platform.outbox.add(tx, MOVE_TOPIC, row.id, { accountId: row.account_id, runId: row.id } satisfies MoveAsked)
+      return platform.outbox.add(tx, row.work ? BUILD_MOVE_TOPIC : MOVE_TOPIC, row.id, { accountId: row.account_id, runId: row.id } satisfies MoveAsked)
     }
     if (row.state === 'stopped') await tellStopped(tx, row)
     await show(tx, row, true)
@@ -3518,7 +3521,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function cancelMoveOf(accountId: AccountId, person: AccountId, runId: RunId): Promise<RunView> {
     return db.tx(async tx => {
-      const row = await heldRow(tx, accountId, runId)
+      const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null and (work is null or work->>'action' = 'build') for update`, [accountId, runId])
       if (!row || await sourceClosed(tx, row)) throw notFound()
       requireStarter(row.started_by, person, 'move')
       if (row.moving?.state === 'canceled' && row.state === 'running') return view(row)
@@ -3527,6 +3530,35 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       return view(row)
     })
   }
+
+  const askBuildMove = (tx: Tx, row: RunRow, key: string) => platform.outbox.add(tx, BUILD_MOVE_TOPIC, `${row.id}:${key}`, { accountId: row.account_id, runId: row.id } satisfies MoveAsked)
+
+  async function heldBuild(tx: Tx, accountId: AccountId, runId: RunId): Promise<RunRow> {
+    const found = await find(accountId, runId, tx)
+    if (found?.work?.action !== 'build') throw notFound()
+    await lockSession(tx, accountId, found.session_id)
+    return (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId]))!
+  }
+
+  const buildMoves = createBuildMoves<RunRow, RunView>({
+    db, now: () => clock.now(), read: (tx, accountId, runId) => find(accountId, runId, tx), build: heldBuild, settle, view, ask: askBuildMove,
+    mayMove: (row, person) => requireStarter(row.started_by, person, 'move'),
+    show: (tx, row) => show(tx, row, true),
+    wake: (tx, accountId) => wake.notify(tx, accountId),
+    async endQueued(tx, row) {
+      Object.assign(row, { state: 'stopped', ended_at: clock.now(), queued_reason: null, queued_cause: null })
+      await dropFreshPrompt(tx, row)
+      await settle(tx, row)
+    },
+    async tell(tx, row, key, says, detail) {
+      await records.notify(row.account_id, ORIGIN, {
+        ...(row.started_by !== row.account_id && { person: row.started_by }),
+        mutationId: `runs:${row.id}:${key}`,
+        id: row.session_id,
+        notice: { outcome: 'interrupted', session: row.session_id, issue: null, run: row.id, at: clock.now().toISOString(), computer: null, detail, says },
+      }, { tx })
+    },
+  })
 
   const startMoved = createMoved<RunRow>({ inTx: job => db.tx(job), hold: heldRow, settle, show: (tx, row) => show(tx, row, true) })
 
@@ -4528,6 +4560,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (found && !row.unfinished) {
         row.unfinished = found
         await show(tx, row, true)
+        if (isMoving(row)) await askBuildMove(tx, row, 'code')
         logFor(row).info('runs.unfinished_code', 'commit' in found ? { kept: true, files: found.files ?? 0 } : { kept: false, reason: found.why })
       }
       return { keep: true }
@@ -5407,6 +5440,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     moveWork,
     cancelMove: cancelMoveOf,
     startMoved,
+    buildMoves,
     stop,
     stopTogether,
     holdBuilds,

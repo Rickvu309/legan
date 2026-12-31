@@ -1,0 +1,286 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { RunSpec } from '../machines/index.ts'
+import { nextOf } from './moves.ts'
+import { evidence, setupBuilds } from './testing/builds.ts'
+
+const LEFT = 'd'.repeat(40)
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
+const ADDRESS = '100.64.0.9:47810'
+const LENT = { proxy: { address: ADDRESS, name: null } }
+
+const only = (specs: RunSpec[]): RunSpec => {
+  assert.equal(specs.length, 1)
+  return specs[0]!
+}
+const buildOf = (spec: RunSpec) => (spec.work?.action === 'build' ? spec.work : assert.fail())
+const codeOf = ({ body }: { body: unknown }) => (body as { error?: { code: string } }).error?.code
+
+async function bench() {
+  const timed: (() => unknown)[] = []
+  const s = await setupBuilds({}, { every: (ms, run) => { if (ms === MINUTE) timed.push(run) } })
+  const laptop = await s.computer(s.person, 'Laptop')
+  await s.desk.claim([], LENT)
+  const move = async (requestId = 'move', n = 1, to: Record<string, unknown> = {}, who = s.person) => {
+    const { machine, account, ...rest } = { machine: laptop.machineId, account: laptop.account, ...to }
+    const moved = await s.call(who, 'POST', `/factory/attempts/${s.id}:${n}/move`, { requestId, pick: { source: `${String(account)}/1`, machine, model: 'haiku' }, ...rest })
+    await s.platform.outbox.drain()
+    return moved
+  }
+  const fresh = async () => {
+    const pressed = await s.call(s.person, 'POST', `/factory/attempts/${s.id}:1/move/fresh`, { requestId: 'fresh' })
+    await s.platform.outbox.drain()
+    return pressed
+  }
+  const tell = async (spec: RunSpec, facts: Record<string, unknown> = {}) => {
+    const res = await s.request(`/api/runner/runs/${spec.id}/unfinished`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.desk.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken, ...facts }) })
+    await s.platform.outbox.drain()
+    return res.status
+  }
+  const minute = async () => {
+    for (const run of timed) await run()
+    await s.platform.outbox.drain()
+  }
+  const working = async () => {
+    await s.press('one')
+    const spec = only(await s.desk.claim([], LENT))
+    await s.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-1' }])
+    return spec
+  }
+  const stops = (spec: RunSpec, last: Record<string, unknown> = { type: 'stopped' }) => s.desk.report(spec, [{ seq: 2, ...last }])
+  const inbox = async () => (await s.records.list(s.person.accountId, 'inbox')).flatMap(({ data }) => data?.line?.startsWith('This build') ? [data.line] : [])
+  const states = async () => {
+    const { attempts } = await s.order()
+    return Promise.all(Array.from({ length: attempts }, async (_, i) => {
+      const { state, moving } = await s.attempt(i + 1)
+      return [state, moving?.state ?? null]
+    }))
+  }
+  return { ...s, laptop, move, fresh, tell, minute, working, stops, inbox, states }
+}
+
+test('a build that works moves: it stops, its code is kept, and the next attempt starts from that code on the other computer', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  const asked = await s.move()
+  assert.equal(asked.status, 200, JSON.stringify(asked.body))
+  assert.deepEqual(await s.states(), [['stopping', 'stopping']])
+  await s.stops(spec)
+  assert.deepEqual(await s.states(), [['stopping', 'starting']])
+  assert.equal((await s.order()).stage, 'running')
+  assert.equal(codeOf(await s.press('beside')), 'work_order_building')
+  assert.deepEqual(await s.laptop.claim(), [])
+  assert.equal(await s.tell(spec), 200)
+  assert.equal((await s.order()).attempts, 1)
+  assert.equal(await s.tell(spec, { commit: LEFT }), 200)
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  const second = await s.attempt(2)
+  assert.deepEqual([second.target.machine, second.builtOn, (await s.attempt(1)).moving?.next], [s.laptop.machineId, { attempt: 1, how: 'summary', computer: 'Desk', coming: true, unfinished: true }, second.run])
+  assert.deepEqual(await s.desk.claim(), [])
+  const next = only(await s.laptop.claim())
+  assert.equal(buildOf(next).code?.commit, LEFT)
+  assert.notEqual(await s.desk.report(spec, [{ seq: 3, type: 'done', text: 'Late.', evidence: evidence() }]), 200)
+  await s.laptop.report(next, [{ seq: 1, type: 'code', how: 'commit', from: 'computer' }, { seq: 2, type: 'done', text: 'Done.', evidence: evidence({ branch: buildOf(next).branch ?? '' }) }])
+  assert.equal((await s.order()).stage, 'review')
+  assert.deepEqual(await s.inbox(), [])
+})
+
+test('a build whose agent works on another computer moves only when the person knows that its files stay behind', async () => {
+  const s = await bench()
+  await s.laptop.claim([], LENT)
+  assert.equal((await s.press('one', { account: s.laptop.account })).status, 200)
+  const spec = only(await s.desk.claim([], LENT))
+  await s.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-1' }])
+  assert.equal(codeOf(await s.move()), 'code_stays')
+  assert.deepEqual(await s.states(), [['running', null]])
+  assert.equal((await s.move('known', 1, { withoutCode: true })).status, 200)
+  await s.stops(spec)
+  await s.tell(spec, { why: 'nothing' })
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+})
+
+test('the same press twice, two pages and two looks give one next attempt', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  const [a, b, c] = await Promise.all([s.move('one-page'), s.move('one-page'), s.move('other-page')])
+  assert.deepEqual([a.status, b.status, c.status], [200, 200, 200])
+  assert.equal(codeOf(await s.move('elsewhere', 1, { machine: s.desk.machineId, account: s.desk.account })), 'already_moving')
+  await s.stops(spec)
+  await s.tell(spec, { commit: LEFT })
+  await Promise.all([s.minute(), s.minute()])
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  assert.equal(codeOf(await s.move('late')), 'newer_attempt')
+})
+
+test('a build that waits for its turn ends, and the next one starts there at once', async () => {
+  const s = await bench()
+  await s.press('one')
+  assert.equal((await s.move()).status, 200)
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  assert.equal((await s.attempt(2)).builtOn, null)
+  assert.deepEqual(await s.desk.claim(), [])
+  assert.equal(buildOf(only(await s.laptop.claim())).attempt, 2)
+})
+
+test('a build that waits for its turn keeps the unfinished code it was to start from', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {})
+  await s.stops(spec)
+  await s.tell(spec, { commit: LEFT })
+  await s.press('two', { from: 'unfinished' })
+  assert.equal((await s.move('move', 2)).status, 200)
+  assert.deepEqual((await s.attempt(3)).builtOn, { attempt: 1, how: 'summary', computer: 'Desk', coming: true, unfinished: true })
+  assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, LEFT)
+})
+
+test('when the first computer is off, the move waits for it, says so once, and goes on when it is back with the code', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.lose()
+  await s.laptop.claim()
+  const asked = await s.move()
+  assert.equal(asked.status, 200, JSON.stringify(asked.body))
+  assert.deepEqual(await s.states(), [['stopping', 'starting']])
+  await s.minute()
+  assert.deepEqual(await s.inbox(), [])
+  s.platform.clock.advance(5 * MINUTE)
+  await s.minute()
+  await s.minute()
+  assert.deepEqual(await s.inbox(), ['This build waits to move to Laptop'])
+  assert.equal((await s.order()).attempts, 1)
+  await s.desk.claim([], LENT)
+  await s.laptop.claim()
+  assert.equal(await s.tell(spec, { commit: LEFT }), 200)
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, LEFT)
+})
+
+test('a way that is closed stops nothing; one that closes later makes the move wait until it is open', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.desk.claim([spec.id], { proxy: null })
+  assert.equal(codeOf(await s.move('early')), 'unfinished_out_of_reach')
+  assert.deepEqual(await s.states(), [['running', null]])
+  await s.desk.claim([spec.id], LENT)
+  assert.equal((await s.move()).status, 200)
+  await s.stops(spec)
+  await s.desk.claim([], { proxy: null })
+  await s.tell(spec, { commit: LEFT })
+  const { moving } = await s.attempt(1)
+  assert.deepEqual([moving?.state, moving?.waits?.why], ['starting', 'out_of_reach'])
+  assert.match(moving?.waits?.text ?? '', /proxy is off on Desk/)
+  await s.desk.claim([], LENT)
+  await s.minute()
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+})
+
+test('code that couldn’t be kept never starts fresh by itself, and does when the person says so', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  await s.tell(spec, { why: 'change_holds_key' })
+  await s.minute()
+  assert.deepEqual([(await s.attempt(1)).moving?.waits?.why, (await s.order()).attempts], ['not_kept', 1])
+  assert.equal((await s.fresh()).status, 200)
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  assert.equal((await s.attempt(2)).builtOn, null)
+})
+
+test('an agent that had changed nothing goes on there at once', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  await s.tell(spec, { why: 'nothing' })
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+})
+
+test('a build that finishes before the stop keeps its result, and nothing moves', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec, { type: 'done', text: 'Done.', evidence: evidence({ branch: buildOf(spec).branch ?? '' }) })
+  await s.minute()
+  assert.deepEqual([await s.states(), (await s.order()).stage], [[['done', 'finished']], 'review'])
+})
+
+for (const [how, end] of Object.entries({
+  'the person stops it': (s, spec) => s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {}),
+  'everything in the project is stopped': s => s.call(s.person, 'POST', '/factory/projects/portal/stop-all', { requestId: 'all' }),
+  'the work order is canceled': s => s.call(s.person, 'POST', `/factory/work-orders/${s.id}/cancel`, { requestId: 'cancel' }),
+} satisfies Record<string, (s: Awaited<ReturnType<typeof bench>>, spec: RunSpec) => Promise<{ status: number }>>)) test(`a move that waits ends when ${how}, and the code that comes later starts nothing`, async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  assert.equal((await end(s, spec)).status, 200)
+  await s.platform.outbox.drain()
+  await s.tell(spec, { commit: LEFT })
+  await s.minute()
+  assert.deepEqual(await s.states(), [['stopped', 'canceled']])
+  assert.deepEqual(await s.laptop.claim(), [])
+})
+
+test('a move is canceled until the first computer heard of the stop, and the build goes on', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  const canceled = await s.call(s.person, 'POST', `/runs/${spec.id}/move/cancel`, {})
+  assert.equal(canceled.status, 200, JSON.stringify(canceled.body))
+  await s.platform.outbox.drain()
+  assert.deepEqual(await s.states(), [['running', 'canceled']])
+})
+
+test('a move that can’t start its next attempt ends, says so once, and leaves the code to go on from', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  await s.settle(s.machines.revoke(s.person.accountId, s.laptop.machineId))
+  await s.tell(spec, { commit: LEFT })
+  await s.minute()
+  assert.deepEqual(await s.states(), [['stopped', 'refused']])
+  assert.deepEqual(await s.inbox(), ['This build didn’t move to Laptop'])
+  assert.equal((await s.press('two', { from: 'unfinished' })).status, 200)
+})
+
+test('after seven days without the code the move ends and nothing starts', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  await s.move()
+  await s.stops(spec)
+  s.platform.clock.advance(7 * DAY + MINUTE)
+  await s.minute()
+  assert.deepEqual(await s.states(), [['stopped', 'refused']])
+  assert.match((await s.attempt(1)).moving?.text ?? '', /within seven days/)
+})
+
+test('a question, the same place, an ended build and another person are refused, and nothing stops', async () => {
+  const s = await bench()
+  const spec = await s.working()
+  assert.equal(codeOf(await s.move('here', 1, { machine: s.desk.machineId, account: s.desk.account })), 'works_there')
+  const other = await s.someone('bo@example.com')
+  assert.ok((await s.move('other', 1, {}, other)).status >= 400)
+  assert.deepEqual(await s.states(), [['running', null]])
+  await s.stops(spec, { type: 'question', text: 'Which one?' })
+  assert.equal(codeOf(await s.move('asks')), 'answer_first')
+  await s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {})
+  await s.platform.outbox.drain()
+  assert.equal(codeOf(await s.move('ended')), 'already_ended')
+  assert.equal((await s.order()).attempts, 1)
+})
+
+test('what comes next follows from what the first computer said', () => {
+  const at = new Date('2026-12-31T00:00:00Z')
+  const attempt = { builtOn: null, target: { machineName: 'Desk' } } as Parameters<typeof nextOf>[1]
+  const move = { taken: true, began: true, unfinished: null, endedAt: at } satisfies Parameters<typeof nextOf>[0]
+  const later = new Date(at.getTime() + 4 * MINUTE)
+  assert.deepEqual(nextOf(move, attempt, later), { waits: { why: 'no_word', text: 'Desk hasn’t handed over the unfinished code yet. Check that it’s on and connected.' } })
+  assert.deepEqual(nextOf({ ...move, began: false }, attempt, at), { waits: null })
+  assert.deepEqual(nextOf({ ...move, began: false }, attempt, later), { from: undefined })
+  assert.equal((nextOf({ ...move, began: false, cut: true }, attempt, at) as { waits: { why: string } }).waits.why, 'no_word')
+  assert.deepEqual(nextOf({ ...move, unfinished: { why: 'nothing' } }, { ...attempt, builtOn: { attempt: 1, how: 'summary' } }, at), { from: 'default_branch' })
+})

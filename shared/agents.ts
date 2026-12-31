@@ -251,6 +251,7 @@ export type AgentRun = {
 }
 
 export type RunMove = {
+  waits?: { why: 'no_word' | 'out_of_reach' | 'not_kept'; text: string }
   state: 'stopping' | 'starting' | 'moved' | 'finished' | 'canceled' | 'refused'
   machine: string
   computer: string
