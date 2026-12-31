@@ -15,6 +15,7 @@ const ROUTES: Array<[string, string, object?]> = [
   ['GET', '/on-times'],
   ['GET', '/hub/hours?zone=UTC'],
   ['GET', '/hub/requests'],
+  ['GET', '/hub/accounts'],
   ['POST', '/hub/requests', { action: 'hub_on' }],
 ]
 const TABLES = [

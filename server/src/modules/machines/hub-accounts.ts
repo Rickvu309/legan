@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import type { AgentAccount, AgentId, HeldAccount, HeldState, HeldWindow, HubAccount, HubHolds, HubReport, PlansLeft } from '../../../../shared/index.ts'
 import { AGENT_IDS, AGENTS, isAgent } from '../../platform/agents/agentList.ts'
-import { parseId, type AccountId, type Env, type MachineId } from '../../platform/index.ts'
+import { parseId, type Env, type MachineId } from '../../platform/index.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { FORM_OF } from './hubPlaces.ts'
 import { closed, notFound, type Hubs } from './hubs.ts'
@@ -10,6 +10,7 @@ import type { Part, PartContext } from './parts.ts'
 import { PLAN_SIGN_INS } from './sources.ts'
 import type { Computer } from './store.ts'
 
+type Reader = Awaited<ReturnType<PartContext['requireReader']>>
 type SignIn = Omit<AgentAccount, 'id'>
 type Row = { id: string; machine_id: MachineId; shown: SignIn }
 
@@ -58,21 +59,21 @@ const fromHub = (computer: Computer, { id, label, kind, form, on }: HubAccount):
   state: !on ? 'off' : computer.status === 'online' ? 'ready' : 'unknown',
 })
 
-export function createHubAccounts({ platform, computer: find, requireAccount }: PartContext, { open }: Pick<Hubs, 'open'>, plansLeft: ReturnType<typeof createPlansLeft>, pageFor: (c: Context<Env>, accountId: AccountId) => Promise<PageAgents>): Part {
+export function createHubAccounts({ platform, computer: find, requireReader }: PartContext, { open }: Pick<Hubs, 'open'>, plansLeft: ReturnType<typeof createPlansLeft>, pageFor: (c: Context<Env>, reader: Reader) => Promise<PageAgents>): Part {
   const { db, clock } = platform
 
-  async function holds(accountId: AccountId, asked: string, page: PageAgents): Promise<HubHolds> {
+  async function holds({ workspace: accountId, person }: Reader, asked: string, page: PageAgents): Promise<HubHolds> {
     const machineId = parseId('mach', asked)
     const computer = machineId && await find(accountId, machineId)
-    if (!computer || computer.owner !== accountId) throw notFound()
+    if (!computer || computer.owner !== person) throw notFound()
     const [{ rows: [hub] }, { rows }, left] = await Promise.all([
       db.query<{ report: HubReport | null }>('select report from machines_hubs where machine_id = $1', [machineId]),
       db.query<Row>(
         `select a.id, a.machine_id, a.shown from machines_accounts a join machines_computers c on c.id = a.machine_id
-         where a.account_id = $1 and coalesce(c.owner_id, c.account_id) = $1 and c.revoked_at is null and a.shown is not null order by a.machine_id`,
-        [accountId],
+         where a.account_id = $1 and coalesce(c.owner_id, c.account_id) = $2 and c.revoked_at is null and a.shown is not null order by a.machine_id`,
+        [accountId, person],
       ),
-      plansLeft(accountId, accountId, page.knows),
+      plansLeft(accountId, person, page.knows),
     ])
     const now = clock.now()
     const known = rows.filter(({ shown }) => isAgent(shown.agent) && page.knows(shown.agent))
@@ -88,9 +89,9 @@ export function createHubAccounts({ platform, computer: find, requireAccount }: 
   return {
     routes(app) {
       app.get('/machines/:id/hub/accounts', async c => {
-        const accountId = await requireAccount(c)
-        if (!open(accountId)) throw closed()
-        return c.json(await holds(accountId, c.req.param('id'), await pageFor(c, accountId)))
+        const reader = await requireReader(c)
+        if (!open(reader.workspace)) throw closed()
+        return c.json(await holds(reader, c.req.param('id'), await pageFor(c, reader)))
       })
     },
   }
