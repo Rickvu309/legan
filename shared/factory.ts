@@ -152,7 +152,7 @@ export type LineReason =
   | { kind: 'reviews'; count: number }
   | { kind: 'refused'; reason: string; text: string }
 
-export type WorkLine = { press: string; at: string; why: LineReason }
+export type WorkLine = { press: string; at: string; why: LineReason; left?: true }
 
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
