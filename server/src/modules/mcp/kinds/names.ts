@@ -19,7 +19,7 @@ export function createNames(records: Parts['records']) {
     (await records.list(workspace, collection, { ...options, tx })).flatMap(({ id, rev, data }) => (data ? [{ id, rev, data: data as T }] : []))
 
   async function namesIn(tx: Tx, reader: Pick<Actor, 'workspace' | 'person'>, collection: 'people' | 'labels'): Promise<Names> {
-    const rows = await records.list<string>(reader, collection, { fields: ['name', ...OUTSIDE_FIELDS], tx })
+    const rows = await records.forAgents.openRows<string>(tx, reader, collection, { fields: ['name', ...OUTSIDE_FIELDS] })
     return new Map(rows.map(({ id, data }) => [id, { id, name: oneLine(String(data?.['name'] ?? id)), outside: collection === 'people' || isOutside(data ?? {}) }]))
   }
 
