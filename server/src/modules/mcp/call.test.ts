@@ -224,7 +224,7 @@ test('a known refusal keeps its sentence, and any other fault becomes one senten
     return use('fail')
   }
   assert.deepEqual(await failing(new ToolRefused('The due date is a Sunday.')), refused('The due date is a Sunday.'))
-  assert.deepEqual(await failing(new HttpError(409, 'changed', 'Somebody changed it first.')), refused('Somebody changed it first.'))
+  assert.deepEqual(await failing(new HttpError(409, 'changed', 'Somebody changed it first.')), { ...refused('Somebody changed it first.'), structuredContent: { code: 'changed' } })
   assert.deepEqual(await failing(new HttpError(404, 'not_found', 'There is no such page.')), refused('There is nothing like that here, or this connection can’t open it.'))
   assert.deepEqual(notes, [])
   const inner = z.object({ hiddenField: z.string() }).safeParse({}).error

@@ -183,7 +183,7 @@ test('making ready is refused in the sentence and with the code of the page, for
   const whole = { title: data.title, body: data.body, outOfScope: data.outOfScope, criteria: data.criteria, repository: data.repository, pins: data.pins, canceledAt: null }
   const cases: [code: string, fields: Data][] = [
     ['title_required', { title: ' ' }], ['invalid_body', { body: 'words' }], ['body_required', { body: [] }], ['body_required', { body: words(' ') }], ['invalid_out_of_scope', { outOfScope: 7 }],
-    ['invalid_criteria', { criteria: 'one' }], ['criteria_required', { criteria: [] }], ['repository_required', { repository: null }], ['pins_required', { pins: null }], ['work_order_canceled', { canceledAt: '2026-12-10T08:00:00.000Z' }],
+    ['invalid_criteria', { criteria: 'one' }], ['criteria_required', { criteria: [] }], ['repository_required', { repository: null }], ['pins_required', { pins: null }], ['work_order_canceled', { canceledAt: '2026-12-10T08:00:00.000Z', stage: 'canceled' }],
   ]
   for (const [code, fields] of cases) {
     await d.save('patch', 'workOrders', order.id, { ...whole, ...fields })

@@ -184,7 +184,7 @@ test('a step is found in a table, in a list and behind Markdown marks, and a tex
     ['a list item', phrase, `2. ${phrase}`],
     ['marks in the step', phrase, phrase.replace('seventh', '**seventh**')],
     ['marks in the text', phrase.replace('seventh invoice', '`seventh` _invoice_'), phrase],
-    ['two paragraphs', wordsOf({ body: [{ id: 'a', type: 'p', text: phrase.slice(0, 20) }, { id: 'b', type: 'p', text: phrase.slice(21) }] }), phrase],
+    ['two paragraphs', wordsOf({ body: [{ id: 'a', type: 'p', text: phrase.slice(0, 16) }, { id: 'b', type: 'p', text: phrase.slice(17) }] }), phrase],
   ] as const) {
     assert.equal(copiedFrom([`Before. ${text} After.`], inCase(action), [])?.name, 'TC-1', what)
     assert.equal(copiedFrom([`Before. ${text} After.`], inCase(action), [`Known: ${phrase}`]), null, what)
