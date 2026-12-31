@@ -429,7 +429,7 @@ export const TheHubFailedForIt: Story = {
   play: async ({ canvasElement }) => {
     own.now = found('ended')
     window.dispatchEvent(new Event('focus'))
-    const top = within(canvasElement.querySelector<HTMLElement>('.hubt-top')!)
+    const top = within(await waitFor(() => canvasElement.querySelector<HTMLElement>('.hubt-top') ?? Promise.reject(new Error('no hub yet'))))
     await expect(await top.findByRole('button', { name: 'See what to do' })).toBeVisible()
     await expect(top.queryByRole('button', { name: 'Try again' })).toBeNull()
     own.now = FINE
