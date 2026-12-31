@@ -7,7 +7,7 @@
   "GET /bot/facts": "d1f7073e4130cab7",
   "GET /bot/history": "a650648eb346919d",
   "GET /bot/notices": "559ec8615b471b67",
-  "GET /bot/state": "08c6d5bfabe3b06f",
+  "GET /bot/state": "067c9dab55ef75c9",
   "GET /channels": "e8cae1441f1ea121",
   "GET /channels/email/held": "ea45cf2cddbcf736",
   "GET /channels/telegram/bot/points": "ba8a8458afa820da",
