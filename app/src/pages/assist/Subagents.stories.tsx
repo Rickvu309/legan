@@ -79,8 +79,8 @@ export const Waiting: Story = {
   play: async ({ canvasElement }) => {
     const c = await block(canvasElement)
     await expect(await c.findByText('Waiting for 2 sub-agents.', { selector: 'strong' })).toBeVisible()
-    await expect(c.getByText(/Codex.* · Studio · Working$/)).toBeVisible()
-    await expect(c.getByText(/ · Waiting for its turn$/)).toBeVisible()
+    for (const fact of [/^Codex, /, 'Working', 'Waiting for its turn']) await expect(c.getByText(fact)).toBeVisible()
+    await expect(c.getAllByText('Studio')).toHaveLength(3)
     await expect(c.getByText('This request used 1,240,000 tokens so far, 900,000 of them from the cache.')).toBeVisible()
     await expect(c.getByRole('link', { name: 'Compare the hotel offers' })).toHaveAttribute('href', expect.stringContaining('/work/sub-hotels'))
     await expect(c.queryByRole('button', { name: 'Stop “Compare the hotel offers”' })).toBeNull()
@@ -126,7 +126,7 @@ export const EachState: Story = {
   name: 'Each state has its own words',
   play: async ({ canvasElement }) => {
     const c = await block(canvasElement)
-    for (const words of [/ · Needs your answer$/, /Waiting for its computer to come online\. “Studio” is offline\./, /Waiting for the AI account\. Its plan limit starts again/, / · Lost contact\. Legan stopped hearing from this computer\./, / · Failed\. The weather site did not answer\.$/, / · Stopped$/]) await expect(await c.findByText(words)).toBeVisible()
+    for (const words of [/^Needs your answer$/, /Waiting for its computer to come online\. “Studio” is offline\./, /Waiting for the AI account\. Its plan limit starts again/, /^Lost contact\. Legan stopped hearing from this computer\./, /^Failed\. The weather site did not answer\.$/, /^Stopped$/]) await expect(await c.findByText(words)).toBeVisible()
     await expect(c.getByText('This request used 84,000 tokens so far. Not all are counted.')).toBeVisible()
     await expect(c.getByRole('status')).toHaveTextContent('“Choose the seats” needs your answer.')
     await expect(c.getByText('Legan goes on when that one and 2 others are done.')).toBeVisible()

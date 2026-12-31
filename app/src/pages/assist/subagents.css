@@ -7,4 +7,5 @@
 .ses-sub-name { font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-medium); color: var(--body); overflow-wrap: anywhere; }
 .ses-sub-name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .ses-sub-facts { font-size: var(--text-xs); line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.ses-sub-facts > span:not(:last-child) { margin-right: var(--space-2); }
 @media (pointer: coarse) { .ses-sub-name { padding-block: var(--space-2); } }

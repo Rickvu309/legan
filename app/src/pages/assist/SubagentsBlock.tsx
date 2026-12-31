@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { AgentSession, SubagentWaiting } from '../../../../shared/index.ts'
 import { Button, WorkSessionMark } from '../../design-system/index.ts'
 import { hrefTo } from '../../lib/router.ts'
@@ -41,7 +41,7 @@ function Row({ session: stored, read, canStop }: { session: AgentSession; read: 
       <span className="ses-sub-mark"><WorkSessionMark status={status as Parameters<typeof WorkSessionMark>[0]['status']} done={state === 'complete'} icon="server" /></span>
       <span className="ses-sub-text">
         <a className="ses-sub-name" href={hrefTo('/work/' + session.id)}>{name}</a>
-        <span className="ses-sub-facts">{[agent, computer, stateWords(session, waiting, read)].filter(Boolean).join(' · ')}</span>
+        <span className="ses-sub-facts">{[agent, computer, stateWords(session, waiting, read)].map((fact, i) => fact && <Fragment key={i}><span>{fact}</span> </Fragment>)}</span>
       </span>
       {canStop && goesOn(session) && <Button key={run?.id} size="sm" aria-label={`Stop “${name}”`} {...stop}>Stop</Button>}
     </li>
