@@ -1,3 +1,5 @@
+lock table machines_computers in exclusive mode;
+
 create table machines_on_times (
   machine_id text not null references machines_computers (id) on delete cascade,
   account_id text not null,
