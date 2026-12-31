@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
 import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
-import type { Actor } from './actor.ts'
+import type { Builder } from './actor.ts'
 import { stepOf } from './agentSteps.ts'
 import { attemptId as idOfAttempt } from './attempts.ts'
 import { requestId } from './content.ts'
@@ -64,8 +64,8 @@ const factIn = ({ records }: Pick<Factory, 'records'>) => async <C extends keyof
 export type DeliverySteps = {
   prepare(accountId: AccountId, attemptId: string): Promise<Prepared>
   prepareToDeliver(accountId: AccountId, attemptId: string): Promise<Prepared>
-  deliver(tx: Tx, actor: Actor, ready: Prepared): Promise<WorkDelivery>
-  check(tx: Tx, accountId: AccountId, person: AccountId, deliveryId: string, request: string, quiet?: boolean): Promise<RunView>
+  deliver(tx: Tx, by: Builder, ready: Prepared): Promise<WorkDelivery>
+  check(tx: Tx, by: Builder, deliveryId: string, request: string, quiet?: boolean): Promise<RunView>
 }
 
 export function createDeliverySteps(factory: Factory): DeliverySteps {
@@ -120,11 +120,13 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     return ready
   }
 
-  const deliver: DeliverySteps['deliver'] = async (tx, actor, ready) => {
-    const accountId = actor.workspace
+  const deliver: DeliverySteps['deliver'] = async (tx, by, ready) => {
+    const accountId = by.workspace
     const attemptId = ready.attempt.id
-    const startedBy = stepOf(records, actor)
+    const startedBy = stepOf(records, by)
+    await store.askFor(tx, by, ready.attempt.order)
     const order = await orders.lock(tx, accountId, ready.attempt.order)
+    await store.tellOrders(tx, accountId, [order.id])
     const attempt = await attempts.content(accountId, attemptId, tx)
     if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
     if (order.stage === 'closed') throw new HttpError(409, 'pull_request_closed', `The pull request of ${order.key} was closed without a merge. Open it again on GitHub and check GitHub here, or build again.`)
@@ -136,20 +138,23 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
       id: newId('dlv', now.getTime()), order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
       branch: ready.branch, head: ready.head, pullRequest: null, error: null, reason: null, ...(startedBy && { startedBy }), startedAt: now.toISOString(), endedAt: null,
     }
-    const run = await startRun(tx, accountId, actor.person, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
+    const run = await startRun(tx, accountId, by.person, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
     const queued = { ...delivery, run: run.id }
     await orders.record(tx, accountId, { delivery: queued })
     return queued
   }
 
-  const check: DeliverySteps['check'] = async (tx, accountId, person, deliveryId, request, quiet = false) => {
+  const check: DeliverySteps['check'] = async (tx, by, deliveryId, request, quiet = false) => {
+    const accountId = by.workspace
     const delivery = await fact(accountId, 'workDeliveries', deliveryId, tx)
     if (!delivery) throw notFound()
+    await store.askFor(tx, by, delivery.order)
     const order = await orders.lock(tx, accountId, delivery.order)
+    await store.tellOrders(tx, accountId, [order.id])
     const attempt = await attempts.content(accountId, delivery.attempt, tx)
     if (!attempt?.evidence || !delivery.pullRequest || order.latestDelivery !== deliveryId) throw new HttpError(409, 'not_delivered', `${order.key} has no pull request to check yet.`)
     const { number, title } = delivery.pullRequest
-    const run = await startRun(tx, accountId, person, request, `Check pull request #${number}`, { attempt, order, delivery, title, body: '', base: attempt.evidence.base }, quiet)
+    const run = await startRun(tx, accountId, by.person, request, `Check pull request #${number}`, { attempt, order, delivery, title, body: '', base: attempt.evidence.base }, quiet)
     await orders.record(tx, accountId, { delivery })
     return run
   }
@@ -162,7 +167,7 @@ export function createDeliveries(factory: WithActions): Lane {
   const { prepare, check } = createDeliverySteps(factory)
   const fact = factIn(factory)
 
-  const pulls = createFreshPulls(factory, (tx, accountId, person, deliveryId, request) => check(tx, accountId, person, deliveryId, request, true))
+  const pulls = createFreshPulls(factory, (tx, accountId, person, deliveryId, request) => check(tx, { workspace: accountId, person }, deliveryId, request, true))
 
   const settle = async (accountId: AccountId, run: RunView): Promise<void> => {
     const { work } = run

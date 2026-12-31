@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
 import type { AgentStep, GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
-import type { Actor } from './actor.ts'
+import type { Actor, Builder } from './actor.ts'
 import { stepOf, versionTextOf } from './agentSteps.ts'
 import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
@@ -43,7 +43,7 @@ const CLOSED: Partial<Record<WorkOrderStage, (key: string) => string>> = {
   delivered: key => `${key} is already delivered. Make a new work order for more changes.`,
 }
 
-const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints' } as const
+export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints' } as const
 
 const findingsOf = ({ decision, note, criteria: verdicts, change: proposed, lesson }: ReviewInput): ReviewFinding[] => [
   ...(decision === 'changes_requested' && (note || verdicts.some(item => item.verdict !== 'met')) ? ['defect' as const] : []),
@@ -52,7 +52,7 @@ const findingsOf = ({ decision, note, criteria: verdicts, change: proposed, less
 ]
 
 export type ReviewSteps = {
-  review(tx: Tx, actor: Actor, attemptId: string, input: ReviewInput): Promise<WorkReview>
+  review(tx: Tx, by: Builder, attemptId: string, input: ReviewInput): Promise<WorkReview>
   acceptProposal(tx: Tx, actor: Actor, id: string, mark: string): Promise<SpecProposal>
   dismissProposal(tx: Tx, accountId: AccountId, id: string): Promise<SpecProposal>
   decideLesson(tx: Tx, accountId: AccountId, id: string, state: 'kept' | 'dismissed'): Promise<GuidanceNote>
@@ -84,10 +84,12 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     return proposal
   }
 
-  const review: ReviewSteps['review'] = async (tx, actor, attemptId, input) => {
-    const accountId = actor.workspace
+  const review: ReviewSteps['review'] = async (tx, by, attemptId, input) => {
+    const accountId = by.workspace
     const { order: orderId } = await need(tx, accountId, 'workAttempts', attemptId)
+    await store.askFor(tx, by, orderId)
     const order = await orders.lock(tx, accountId, orderId)
+    await store.tellOrders(tx, accountId, [orderId])
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
     const closed = CLOSED[order.stage]
     if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
@@ -103,7 +105,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     if (input.decision === 'accepted' && unproved.length && !input.acceptUnproved) throw new HttpError(422, 'unproved', 'Some of this was not proved. Read what is missing, then accept it anyway or ask for changes.')
 
     const at = now()
-    const agent = stepOf(records, actor)?.agent
+    const agent = stepOf(records, by)?.agent
     const reviewId = id('rvw')
     const n = (await listed(records, tx, accountId, 'workReviews', { fields: ['order'] })).filter(item => item.order === order.id).length + 1
     const proposal = input.change ? await propose(tx, accountId, attempt, input.change) : null
@@ -115,7 +117,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     const written: WorkReview = {
       id: reviewId, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
-      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: actor.person, ...(agent && { agent }),
+      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: by.person, ...(agent && { agent }),
     }
     await orders.record(tx, accountId, { review: written })
     return written
@@ -144,6 +146,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
 
   const decide = async (tx: Tx, accountId: AccountId, key: string, state: 'accepted' | 'dismissed', make: (proposal: SpecProposal) => Promise<SpecProposal>): Promise<SpecProposal> => {
     const proposal = await need(tx, accountId, 'specProposals', key)
+    await store.tellOrders(tx, accountId, [proposal.order])
     if (proposal.state === state) return proposal
     if (proposal.state !== 'proposed') throw new HttpError(409, 'already_decided', `This proposal was already ${proposal.state}.`)
     const decided = await make(proposal)
@@ -157,6 +160,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     dismissProposal: (tx, accountId, given) => decide(tx, accountId, given, 'dismissed', async proposal => ({ ...proposal, state: 'dismissed', decidedAt: now() })),
     async decideLesson(tx, accountId, given, state) {
       const current = await need(tx, accountId, 'guidanceNotes', given)
+      await store.tellOrders(tx, accountId, [current.order])
       if (current.state === state) return current
       const next: GuidanceNote = { ...current, state, decidedAt: now() }
       await store.put(tx, accountId, 'guidanceNotes', given, next)
