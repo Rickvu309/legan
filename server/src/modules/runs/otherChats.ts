@@ -5,7 +5,7 @@ import { holdOutside, type Writer } from './carried.ts'
 import { cleaned, outsideBlock } from './outsideText.ts'
 import { OUTSIDE } from './prompt.ts'
 import { CHATS, IN_A_CHAT, OWN_CHATS, SAID_IN, answerOf, askedInChat, chatName, nameWord, ownerWord, titleIn, type Said as Stored } from './search.ts'
-import { agreementOf, basedOn, type RunRow, type Store } from './store.ts'
+import { agreementOf, basedOn, shownFiles, type RunRow, type Store } from './store.ts'
 import { placesOf, wordsOf } from './words.ts'
 
 type Said = { message: string; answer: string; writer: Writer | null; quotes: boolean }
@@ -170,7 +170,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
           const own = texts.get(run.id)
           left -= AROUND_TURN + (own ? own.message.length + own.answer.length : 0)
           if (left < 0 && picked.length) break
-          picked.push({ ...(own ?? NOTHING), runId: run.id, number: (isBack ? at - i : at + i) + 1, at: run.at.toISOString(), agent: run.agent, state: run.state, leftOut: !own, files: own ? run.result_files.flatMap(file => (file.aside || file.document ? [] : [file.path])) : [] })
+          picked.push({ ...(own ?? NOTHING), runId: run.id, number: (isBack ? at - i : at + i) + 1, at: run.at.toISOString(), agent: run.agent, state: run.state, leftOut: !own, files: own ? shownFiles(run).map(file => file.path) : [] })
         }
         at += isBack ? -batch.length : batch.length
       }

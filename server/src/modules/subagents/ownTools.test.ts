@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { AGENT_IDS, can } from '../../platform/agents/agentList.ts'
 import { newId, type RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { createKeys } from './keys.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 
 const READING = ['find_chats', 'read_chat']
@@ -98,4 +99,16 @@ test('the key opens nothing from a browser, with a cookie, when it is wrong, or 
   for (const method of ['initialize', 'tools/list', 'tools/call']) assert.deepEqual(await codeOf(await send(s, main, method, { name: 'check_subagents' })), [401, 'tools_closed'])
   const { rows } = await s.platform.db.query<{ token_hash: string }>('select token_hash from subagents_runs')
   assert.ok(rows.length && !JSON.stringify(rows).includes(main.tools!.token))
+})
+
+test('a run that is given its key again keeps only what the newest key allows', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const keys = createKeys(s.platform)
+  const key = { runId: main.id as RunId, workspace: s.me, person: s.me, session: main.sessionId, outside: false }
+  for (const starts of [true, false]) {
+    await s.platform.db.tx(tx => keys.keep(tx, { ...key, starts }, `hash-${starts}`))
+    assert.equal((await keys.holding(`hash-${starts}`))?.starts, starts)
+  }
+  assert.equal(await keys.holding('hash-true'), null)
 })

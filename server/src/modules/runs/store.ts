@@ -597,8 +597,8 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   return refused.includes(null) ? null : refused[0] ?? null
 }
 
-const templateFile = ({ result_files: files }: RunRow): RunFile | null => (files.some(file => file.path === 'report.md') && files.find(file => file.path === 'template.json')) || null
-const shownFiles = (row: RunRow): RunFile[] => {
+const templateFile = ({ result_files: files }: Pick<RunRow, 'result_files'>): RunFile | null => (files.some(file => file.path === 'report.md') && files.find(file => file.path === 'template.json')) || null
+export const shownFiles = (row: Pick<RunRow, 'result_files'>): RunFile[] => {
   const template = templateFile(row)
   return row.result_files.filter(file => !file.aside && !file.textLater && file !== template)
 }
