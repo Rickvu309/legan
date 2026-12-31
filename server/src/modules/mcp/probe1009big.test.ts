@@ -4,6 +4,7 @@ import { evidence, factoryDesk } from './testing/factoryDesk.ts'
 import { factOf } from './testing/office.ts'
 
 type Any = any
+const say = (...words: unknown[]) => void process.stdout.write(`${words.join(' ')}\n`)
 const timed = async (name: string, work: () => Promise<Any>) => {
   let last = performance.now()
   let worst = 0
@@ -13,7 +14,7 @@ const timed = async (name: string, work: () => Promise<Any>) => {
   const ms = Math.round(performance.now() - start)
   await new Promise(done => setTimeout(done, 15))
   clearInterval(tick)
-  console.log(`BIG ${name}: ${ms} ms, longest stop of the server ${Math.round(worst)} ms`)
+  say(`BIG ${name}: ${ms} ms, longest stop of the server ${Math.round(worst)} ms`)
   return made
 }
 
@@ -29,7 +30,7 @@ test('B1 patches of 5 MB', { timeout: 600_000 }, async t => {
     await s.save('patch', 'workAttempts', attempt, { evidence: evidence({ patch }) })
     let sent = await timed(`${name} page 1`, () => s.full.use('read', { ids: ['WO-1:1'], from: `patch.1.${patch}` }))
     const pages = Number((factOf(sent)['records'] as Any)[0].pages)
-    console.log(`BIG ${name} pages ${pages}`)
+    say(`BIG ${name} pages ${pages}`)
     sent = await timed(`${name} last page`, () => s.full.use('read', { ids: ['WO-1:1'], from: `patch.${pages}.${patch}` }))
     let at = 0
     for (let n = 1; n <= Math.min(pages, 4); n++) {
@@ -68,7 +69,7 @@ test('B2 5,000 work orders', { timeout: 600_000 }, async t => {
   }
   for (const [name, given] of [['orders', { kind: 'work_order' }], ['orders by word', { kind: 'work_order', words: 'order 4321' }], ['requirements', { kind: 'requirement' }], ['blueprints', { kind: 'blueprint' }], ['everything', {}], ['everything by word', { words: 'nowhere' }], ['waiting', { kind: 'waiting' }]] as const) {
     const sent = await timed(name, () => s.full.use('find', given))
-    console.log(`BIG ${name}: ${sent.content[0].text.split('\n')[0]} queries ${await count(() => s.full.use('find', given))}`)
+    say(`BIG ${name}: ${sent.content[0].text.split('\n')[0]} queries ${await count(() => s.full.use('find', given))}`)
     await timed(`${name}, one project`, () => s.near.use('find', given))
   }
   await timed('read by key', () => s.full.use('read', { ids: ['WO-4321'] }))
