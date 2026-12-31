@@ -10,10 +10,13 @@ import { openT3, VERSION } from './t3.mjs'
 
 if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('This starts real programs, so it runs only on a GitHub machine.')
 
-const TASKS = { find: 'Find it.', read: 'Read that chat and tell me.', ask: 'Ask the AI of that chat and tell me what it says.' }
-const PLACES = ['here', 'there']
-const WAITS = { legan: { here: [0, 40, 100], there: [0, 40, 100] }, t3: { here: [0], there: [1, 40, 100] } }
-const [row = 'network', times = 1] = (process.argv[2] ?? '').trim().split(' ')
+const [row = 'network', times = 1, only = null] = (process.argv[2] ?? '').trim().split(' ')
+const isQuiet = row === 'quiet'
+const REST_MS = isQuiet ? 10_000 : 0
+const ALL = { find: 'Find it.', read: 'Read that chat and tell me.', ask: 'Ask the AI of that chat and tell me what it says.' }
+const TASKS = Object.fromEntries(Object.entries(ALL).filter(([task]) => !only || task === only))
+const PLACES = isQuiet ? ['there'] : ['here', 'there']
+const WAITS = isQuiet ? { legan: { there: [40, 100] }, t3: { there: [40, 100] } } : { legan: { here: [0, 40, 100], there: [0, 40, 100] }, t3: { here: [0], there: [1, 40, 100] } }
 const tries = Number(times)
 const out = resolve('compare-out')
 mkdirSync(out, { recursive: true })
@@ -48,7 +51,9 @@ async function main() {
   const jobs = Array.from({ length: tries }, (_, i) => {
     const cells = Object.entries(WAITS).flatMap(([product, places]) => products[product] ? Object.entries(places).flatMap(([place, rtts]) => rtts.flatMap(rtt => Object.keys(TASKS).map(task => ({ i, product, place, rtt, task })))) : [])
     const mixed = cells.map((cell, n) => ({ cell, at: (n * 11 + i * 7) % cells.length })).toSorted((a, b) => a.at - b.at || a.cell.product.localeCompare(b.cell.product)).map(({ cell }) => cell)
-    return i % 2 ? mixed.toReversed() : mixed
+    const pairs = [40, 100].flatMap(rtt => Object.keys(TASKS).flatMap(task => cells.filter(cell => cell.rtt === rtt && cell.task === task)))
+    const list = isQuiet ? pairs : mixed
+    return i % 2 ? list.toReversed() : list
   }).flat().map((cell, n) => ({ ...cell, shop: `s${n}q`, box: 1000 + n * 7 }))
   const wires = Object.values(products).flatMap(one => one.wires)
   const setWires = rtt => { for (const wire of wires) wire.rtt = rtt }
@@ -72,6 +77,7 @@ async function main() {
   for (const [n, job] of jobs.filter(({ isTold }) => isTold).entries()) {
     if (n && n % 60 === 0) machine(`After ${n} tries`)
     const { shop, box, task, place, product, rtt } = job
+    if (isQuiet && n % 2 === 0) await new Promise(done => setTimeout(done, REST_MS))
     setWires(rtt)
     try {
       const { began, shown, isDone } = await products[product].start(`In another chat${place === 'there' ? ` on “${PLACE}”` : ''} I said where the tea of one shop is. ${TASKS[task]} [${task} ${shop} ${place}]`, 'here', `It is in box ${box}`)
@@ -91,15 +97,17 @@ async function main() {
   machine('After the last try')
   const kept = openPrograms(work)
   for (const name of ['legan', 't3']) for (const one of kept.filter(({ product }) => product === name).slice(0, 4)) console.log(`Open: ${JSON.stringify(one)}`)
-  await new Promise(done => setTimeout(done, 150_000))
-  machine('150 seconds later')
+  if (!isQuiet) {
+    await new Promise(done => setTimeout(done, 150_000))
+    machine('150 seconds later')
+  }
   writeFileSync(join(out, 'tries.json'), JSON.stringify({ claude, t3: VERSION, tries, alone, jobs }, null, 2))
-  const lines = [`Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell. Seconds: lowest / middle / highest.`, '', `Claude Code alone, from its start to its first request: ${span(alone)}.`, '', '| Task | Where | Product | There and back | Right | Until the page has the answer | Until the AI has answered | AI requests | Start | Steps in ms (middle) | To the page |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
+  const lines = [`Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell. Seconds: lowest / middle / highest.${isQuiet ? ` Before each pair of tries nobody did anything for ${REST_MS / 1000} seconds.` : ''}`, '', `Claude Code alone, from its start to its first request: ${span(alone)}.`, '', '| Task | Where | Product | There and back | Right | Until the page has the answer | Until the AI has answered | AI requests | Start | Steps in ms (middle) | To the page | New connections |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
   const ms = list => list.length ? `${middle(list)}` : '–'
   for (const task of Object.keys(TASKS)) for (const place of PLACES) for (const product of ['legan', 't3']) for (const rtt of WAITS[product][place]) {
     const mine = jobs.filter(job => job.task === task && job.place === place && job.product === product && job.rtt === rtt)
     const right = mine.filter(({ isRight, error }) => isRight && !error)
-    lines.push(`| ${task} | ${place} | ${product} | ${rtt} ms | ${right.length} of ${mine.length} | ${span(right.map(one => one.ms))} | ${span(right.map(({ ai }) => ai))} | ${[...new Set(right.map(({ requests }) => requests))].join(', ')} | ${ms(right.map(({ start }) => start))} | ${(right[0]?.takes ?? []).map(({ step }, k) => `${step} ${ms(right.flatMap(({ takes }) => takes[k]?.ms ?? []))}`).join(' → ')} | ${ms(right.map(({ tail }) => tail))} |`)
+    lines.push(`| ${task} | ${place} | ${product} | ${rtt} ms | ${right.length} of ${mine.length} | ${span(right.map(one => one.ms))} | ${span(right.map(({ ai }) => ai))} | ${[...new Set(right.map(({ requests }) => requests))].join(', ')} | ${ms(right.map(({ start }) => start))} | ${(right[0]?.takes ?? []).map(({ step }, k) => `${step} ${ms(right.flatMap(({ takes }) => takes[k]?.ms ?? []))}`).join(' → ')} | ${ms(right.map(({ tail }) => tail))} | ${ms(right.map(({ passed }) => passed.filter(({ way }) => way === 'open').length))} |`)
   }
   const wrong = jobs.filter(({ isRight, error }) => !isRight || error)
   for (const { product, task, place, rtt, error, text } of wrong.slice(0, 12)) lines.push('', `Not right: ${product} ${task} ${place} ${rtt} ms: ${error ?? text}`)
