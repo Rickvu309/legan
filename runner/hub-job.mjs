@@ -33,7 +33,7 @@ export async function openHub(run, { home, network, limits, loads, onLimit, log 
   const { form, path, refusals, env, brokeOff, unpaid } = WAYS[run.agent]
   const guest = join.startsWith('guest_')
   const hub = hubNamed({ name }, guest)
-  if (hubUse(home).read()?.join !== join) throw Object.assign(new Error(`This computer no longer uses ${hub}.`), { reason: 'hub_left' })
+  if (!hubUse(home).of(join)) throw Object.assign(new Error(`This computer no longer uses ${hub}.`), { reason: 'hub_left' })
   const door = await openNear({ home, join, kind: KIND.test(kind ?? '') ? kind : null, chosen: account, network, limits, onLimit, log })
   let source
   let named = null

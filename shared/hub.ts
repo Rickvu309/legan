@@ -14,6 +14,8 @@ export type HubJoinState = 'asked' | 'offered' | 'joined' | 'refused'
 
 export type HubCaller = { join: string; machine: string; name: string; state: HubJoinState; refusal: HubRefusal | null; lastUsedAt: string | null }
 
+export type HubAllowed = { id: string; name: string }
+
 export type HubLimit = { tokens: { max: number; per: 'day' | 'week' } | null; requests: number | null }
 
 export type HubGuest = {
@@ -29,13 +31,14 @@ export type HubGuest = {
 
 export type HubUse = { id: string; machine: string; mark: string; name: string | null; state: 'answers' | 'refused' | 'silent'; forms: HubServes[]; limited: { until: string } | null }
 
-export type Hub = { id: string; machine: string; on: boolean; address: string; version: string | null; accounts: HubAccount[]; callers: HubCaller[]; leftOut?: string[]; guests?: (HubGuest & { removed: boolean; wanted?: { limit: HubLimit | null } })[]; guestsEnd?: true }
+export type Hub = { id: string; machine: string; on: boolean; address: string; version: string | null; accounts: HubAccount[]; callers: HubCaller[]; allowed?: HubAllowed[]; leftOut?: string[]; guests?: (HubGuest & { removed: boolean; wanted?: { limit: HubLimit | null } })[]; guestsEnd?: true }
 
 export type HubReport = {
   address: string
   version: string | null
   accounts: HubAccount[]
   callers: { join: string; lastUsedAt: string | null; refused: HubRefusalReason | null }[]
+  allowed?: HubAllowed[]
   guests?: (HubGuest & { change: string | null; before?: string[] })[]
 }
 

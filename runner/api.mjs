@@ -217,6 +217,7 @@ export function createApi({ server, token, log = () => {} }) {
       wanted: () => send('GET', '/api/runner/hub', answer => word(answer?.rev)),
       offer: json => send('POST', '/api/runner/hub/offer', answer => word(answer?.state), { json }),
       answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
+      moved: json => send('POST', '/api/runner/hub/moved', answer => word(answer?.state), { json }),
       usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
       used: json => send('POST', '/api/runner/hub/used', fine, { json }),
       requests: {

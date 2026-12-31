@@ -422,19 +422,20 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 
 - The hub's Tailscale address and port, its version of Legan, and when it last turned on or off.
 - When you turn the hub on or off, or restart it, in Router: what you asked for, when, whether it worked and, if not, one of a fixed list of reasons.
-- Whether the hub is turned on. The computer also says this while the hub isn't running, so that Legan can tell a hub that you turned off from one that stopped.
+- Whether the hub is turned on. The computer also says this while the hub isn't running, so that Legan can tell a hub that you turned off from one that stopped. It also says how many times you turned the hub on, made a code for a teammate or allowed a device, with a command on that computer.
 - When you choose a hub and the computers that should join it: your choice, how far each computer is and, if it can't join, one of a fixed list of reasons. It goes when no computer is still to join, when you cancel it, or 30 days after your last press.
 - That you took a computer out of a hub, or left it out when you chose the others, so that it isn't added again by itself.
 - The name and the form of each account, whether it is a key or a local model, and whether it is on.
 - For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
 - A fingerprint of that computer's hub key. The key can't be worked out from it.
+- The names of devices that you allowed with a command, as Tailscale has them, each with a random mark that the hub made for it. With them, Legan can name a device before it loses the hub. When you end its access, the name and the mark leave the hub's entry as soon as the hub, while it's on, has told Legan. They also leave it when you remove the hub's computer. Earlier versions of that entry keep them until your account is deleted.
 - For each teammate: whether they joined with a code or you let them in with a command, a random mark that the hub made for them, up to five earlier marks of theirs if they joined again, the name you wrote for them, their computer's name in Tailscale, and when they last used the hub, rounded down to 15 minutes. Also the limit you set for them, how many tokens of it they have used and when it starts again, whether it is reached, and the mark of the last change of it that you made in Legan. Their token counts are among those below. If you let somebody in with a command, Legan keeps their mark, and that there was no code, after their access has ended, at most until you remove the hub's computer from Legan. That way you can remove their name.
 - The token counts of each day, sent every five minutes when they changed: the tokens and the number of requests by computer, account, model and kind of work, with the names of those computers and accounts.
 - The tokens and the number of requests of each quarter of an hour of today and yesterday, sent together with those counts, for the whole hub and without a name. Legan deletes them after 8 days.
 
 When this computer uses a teammate's hub, Legan receives the mark that the hub gave it, the name of the hub's owner, whether the hub answers, the forms and kinds of accounts it offers you, when your limit there starts again, if it is reached, and your own token counts of each day, by model and kind of work. They are in your Legan account only. The owner's account has what the owner's hub sends.
 
-Legan's server never receives a code. For a computer of your own that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
+Legan's server never receives a code. For a computer of your own that you allow with `hub allow`, Legan receives nothing more than its entry in this list and, once it has used the hub, its token counts.
 
 The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day. A hub that is off removes nothing until it is on again. A line without a readable time stays, and the oldest lines go sooner when the log grows too large. All of it goes when you remove Legan from this computer or another Legan account connects it.
 

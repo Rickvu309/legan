@@ -87,9 +87,11 @@ export const pollReport = record({}, {
   hub: record({}, {
     rev: orNull(exact(LINE)),
     on: orNull(flag),
+    turn: orNull(number),
     state: orNull(record({ address: exact(PLACE) }, {
       version: orNull(exact(VERSION)), accounts: list(record({ id: exact(ID), label: text(80), kind: exact(WORD), form: exact(WORD), on: flag })),
       callers: list(record({ join: exact(ID) }, { lastUsedAt: orNull(exact(DATE)), refused: orNull(exact(WORD)) })),
+      allowed: list(record({ id: exact(ID), name: text(80) })),
       guests: list(record({ id: exact(ID) }, { name: text(80), computer: orNull(text(100)), lastUsedAt: orNull(exact(DATE)), by: exact(WORD), limit, used: unlessNull(record({ tokens: number, until: exact(DATE) })), reached: flag, change: unlessNull(exact(ID)), before: few(exact(GUEST), MOST_BEFORE) })),
     })),
     uses: unlessNull(record({ mark: exact(ID), state: exact(WORD) }, { name: text(60), forms: list(record({ form: exact(WORD), kind: exact(WORD) })), limited: record({ until: exact(DATE) }) })),

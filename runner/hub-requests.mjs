@@ -20,12 +20,12 @@ function actionsHere({ home, network, api, log }) {
   return createHubActions({ home, config: home.readConfig(), store, service: hubServiceOf(home, store), network, api, command: line => `${leganHere()} hub ${line}`, tell: line => log(`hub: ${line}`) })
 }
 
-export function createHubRequests({ home, network, api, log, signal, change, platform = process.platform, actions = () => actionsHere({ home, network, api, log }), unfinished = () => hubStore(home).asked(), retryMs = RETRY_MS, answerForMs = ANSWER_FOR_MS, onNetwork, signIn = null }) {
+export function createHubRequests({ home, network, api, log, signal, change, platform = process.platform, actions = () => actionsHere({ home, network, api, log }), unfinished = () => hubStore(home).asked(), turn = () => hubStore(home).settings().turn, retryMs = RETRY_MS, answerForMs = ANSWER_FOR_MS, onNetwork, signIn = null }) {
   const running = new Set()
   let acting = false
   const tailscale = signIn ?? createTailscaleSignIn({ network, tell: (json, counts) => heard(() => api.hub.requests.signIn(json), counts), onChange: onNetwork, log, signal })
 
-  async function act(action, request) {
+  async function act(action, request, since) {
     const does = ACTIONS.get(action)
     if (!does && action !== SIGN_IN) return { failed: 'not_known' }
     if (platform === 'win32') return { failed: 'windows' }
@@ -33,6 +33,7 @@ export function createHubRequests({ home, network, api, log, signal, change, pla
       tailscale.begin(request)
       return { done: true }
     }
+    if (action === 'hub_off' && Number.isInteger(since) && turn() > since) return { failed: 'turned_on_since' }
     if (acting) return { failed: 'busy' }
     return doing(() => does({ actions, change, request }))
   }
@@ -87,8 +88,8 @@ export function createHubRequests({ home, network, api, log, signal, change, pla
       if (running.has(request)) return
       running.add(request)
       try {
-        const { action } = await api.hub.requests.start({ request })
-        await tell(request, action, 'was asked for in Legan', await act(action, request))
+        const { action, turn: since } = await api.hub.requests.start({ request })
+        await tell(request, action, 'was asked for in Legan', await act(action, request, since))
       } finally {
         running.delete(request)
       }

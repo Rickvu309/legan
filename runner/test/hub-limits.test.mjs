@@ -700,7 +700,9 @@ test('the hub tells its owner’s account each limit and what is used of it', LI
   await w.run('allow', 'nan2', '--for', 'Dora')
   await eventually(() => joins.facts().state.guests.length === 3, 'the computer that was let in with a command')
   assert.deepEqual(joins.facts().state.guests.map(({ name, by }) => [name, by]).sort(), [['An', 'code'], ['Bo', 'code'], ['Dora', 'command']])
-  assert.equal(JSON.stringify(joins.facts()).includes('nown'), false)
+  assert.deepEqual(joins.facts().state.allowed, [{ id: 'c1', name: 'nown' }])
+  const told = JSON.stringify(joins.facts())
+  for (const kept of ['nOWN', w.store.callers()[0].hash]) assert.equal(told.includes(kept), false)
 
   w.write('2026-12-23', [record('guest_an', 300)])
   await sleep(150)
