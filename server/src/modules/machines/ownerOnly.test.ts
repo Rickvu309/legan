@@ -14,10 +14,13 @@ const TOTAL = { caller: 'by-hand-1', account: 'acc-1', model: 'claude-opus-5-6',
 const ROUTES: Array<[string, string, object?]> = [
   ['GET', '/on-times'],
   ['GET', '/hub/hours?zone=UTC'],
+  ['GET', '/hub/requests'],
+  ['POST', '/hub/requests', { action: 'hub_on' }],
 ]
 const TABLES = [
   ['machines_hub_hours', 'hub_id'],
   ['machines_on_times', 'machine_id'],
+  ['machines_hub_requests', 'machine_id'],
 ] as const
 
 test('a hub lives in a person’s own workspace: for a computer in a joined one Legan keeps nothing of it and answers nobody', async t => {
@@ -61,4 +64,6 @@ test('a hub lives in a person’s own workspace: for a computer in a joined one 
     for (const [path, status] of await asked(owner, desktop)) assert.ok(Number(status) < 300, `${path} ${status}`)
   }
   assert.deepEqual([await kept(desktop), await kept(laptop)], [stored, nothing])
+  const { rows: turned } = await platform.db.query<{ machine_id: MachineId }>('select machine_id from machines_hubs where turned_at is not null')
+  assert.deepEqual(turned, [{ machine_id: desktop.machineId }])
 })

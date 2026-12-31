@@ -424,8 +424,9 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
       const letIn = new Set(state?.guests?.flatMap(({ id, by }) => (by === 'command' && !now.let_in.includes(id) ? [id] : [])))
       if (!letIn.size && now.answering === (state !== null) && isDeepStrictEqual(now.report, report) && (now.listed || !state)) return
       await tx.query(
-        `insert into machines_hubs (machine_id, account_id, answering, report, let_in) values ($1, $2, $3, $4, $7)
+        `insert into machines_hubs (machine_id, account_id, answering, report, let_in, turned_at) values ($1, $2, $3, $4, $7, (select $9::timestamptz from machines_computers where id = $1 and coalesce(owner_id, account_id) = $2))
          on conflict (machine_id) do update set answering = excluded.answering, report = excluded.report,
+           turned_at = case when machines_hubs.answering = excluded.answering then machines_hubs.turned_at else excluded.turned_at end,
            removed = case when $5 then ${removedNow("excluded.report->'guests'", '$6')} else machines_hubs.removed end,
            limits = case when $5 then (select coalesce(jsonb_agg(one order by n), '[]') from (
              select distinct on (guest) jsonb_set(one, '{guest}', to_jsonb(guest)) as one, n
@@ -435,7 +436,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
                and not excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', one->'guest', 'change', one->'change'))) else machines_hubs.limits end,
            let_in = case when cardinality(excluded.let_in) = 0 then machines_hubs.let_in else array(select id from (
              select id, min(n) as n from unnest(machines_hubs.let_in || excluded.let_in) with ordinality each(id, n) group by id order by n desc limit $8) kept order by n) end`,
-        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests, JSON.stringify(heirs), [...letIn], MAX_LET_IN],
+        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests, JSON.stringify(heirs), [...letIn], MAX_LET_IN, clock.now()],
       )
       await reconcile(tx, machineId)
       if (now.report?.address !== report?.address) await touch(tx, now.links.flatMap(link => (link.hub_id === machineId ? [link.caller_id] : [])))

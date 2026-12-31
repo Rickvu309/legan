@@ -52,6 +52,8 @@ const WAYS = [
   way('GET /api/machines/:id/hub/hours', at => ({ path: `/machines/${at('attic')}/hub/hours?zone=UTC` })),
   way('GET /api/machines/:id/hub/used', at => ({ path: `/machines/${at('desk')}/hub/used?from=2026-12-14` })),
   way('GET /api/machines/:id/hub/former', at => ({ path: `/machines/${at('attic')}/hub/former` })),
+  way('GET /api/machines/:id/hub/requests', at => ({ path: `/machines/${at('attic')}/hub/requests` })),
+  way('POST /api/machines/:id/hub/requests', at => ({ path: `/machines/${at('attic')}/hub/requests`, body: { action: 'hub_on' } })),
   way('POST /api/machines/:id/look', at => ({ path: `/machines/${at('desk')}/look` })),
   way('PUT /api/machines/:id/at-once', at => ({ path: `/machines/${at('desk')}/at-once`, body: { atOnce: 3 } })),
   way('POST /api/machines/:id/sources/:sourceId/check', at => ({ path: `/machines/${at('desk')}/sources/${at('source')}/check` })),
