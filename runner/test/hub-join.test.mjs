@@ -16,7 +16,7 @@ import { secretFiles } from '../reach.mjs'
 import { splitAddress } from '../tailscale.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { eventually, setup as runnerSetup, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, standInProvider, startOnFreePort } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
 const WINDOWS = { skip: process.platform !== 'win32' && 'only on Windows' }
@@ -85,10 +85,9 @@ async function world(t, { answer, ...options } = {}) {
   }
   const laptop = await computer('Laptop', LAPTOP_AT)
   const desk = await computer('Desktop', DESK_AT)
-  desk.store.saveSettings({ on: true, port: 24_000 + Math.floor(Math.random() * 8000) })
   desk.store.saveAccounts([{ id: 'a1', kind: 'key', label: 'Work key', form: 'anthropic', address: provider.address, key: PROVIDER_KEY, models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z' }])
   const door = createHub({ home: desk.home, network: desk.network, log: line => lines.push(line), lookMs: 30, seenMs: 20, fresh: { askMs: 0, keepMs: 1 } })
-  const opened = await door.start()
+  const address = await startOnFreePort(door, port => desk.store.saveSettings({ on: true, port }))
   t.after(async () => {
     for (const one of open) one.stop()
     await door.close({ waitMs: 0 })
@@ -110,7 +109,7 @@ async function world(t, { answer, ...options } = {}) {
     await state(row, 'joined')
     return row
   }
-  return { dir, backend, provider, net, lines, laptop, desk, computer, door, address: opened.address, press, state, steps, both, joined }
+  return { dir, backend, provider, net, lines, laptop, desk, computer, door, address, press, state, steps, both, joined }
 }
 
 const begin = (w, key) => new Promise((ok, no) => {
