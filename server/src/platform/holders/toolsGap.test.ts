@@ -19,6 +19,20 @@ test('every agent on the list says from which versions and systems it gets Legan
   }
 })
 
+test('on macOS an agent needs the oldest version that Legan starts there', () => {
+  const mac = { ...LINUX, os: 'macOS 15.2' }
+  assert.deepEqual(toolsGapAt('codex', { ...mac, version: '0.140.0' }), { needs: 'agent', version: '0.156.0', has: '0.140.0' })
+  assert.equal(toolsGapAt('codex', { ...mac, version: '0.156.0' }), null)
+  assert.equal(toolsGapAt('codex', { ...LINUX, version: '0.140.0' }), null)
+})
+
+test('a system that Legan does not know gets no tools, and every Linux by its own name is known', () => {
+  for (const agent of ['claude', 'codex']) {
+    for (const os of [null, '', ' ', 'freebsd', 'FreeBSD 14', 'openbsd', 'sunos', 'aix', 'android']) assert.equal(toolsGapAt(agent, { ...LINUX, os })?.needs, 'system', `${agent} ${os}`)
+    for (const os of ['Linux', 'Arch Linux', 'Debian GNU/Linux 12 (bookworm)', 'NixOS 24.05 (Uakari)', 'Pop!_OS 22.04 LTS', 'Void']) assert.equal(toolsGapAt(agent, { ...LINUX, os }), null, `${agent} ${os}`)
+  }
+})
+
 test('Codex gets no tools on Windows, and an unknown computer or agent gets none', () => {
   assert.deepEqual(toolsGapAt('codex', { ...LINUX, os: 'Windows 11' }), { needs: 'system', has: 'Windows', systems: ['Linux', 'macOS'] })
   assert.equal(toolsGapAt('claude', { ...LINUX, os: 'Windows 11' }), null)

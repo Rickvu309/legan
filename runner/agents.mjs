@@ -175,7 +175,7 @@ export function toolsFor(run, server, reach) {
 const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']
 const OLDEST_IN_FOLDER = { claude: '2.1.319', codex: '0.139.0', grok: OLDEST_GROK }
 const OLDEST_CODEX_ON_MAC = '0.156.0'
-const oldestOf = agent => agent === 'codex' && process.platform === 'darwin' ? OLDEST_CODEX_ON_MAC : OLDEST_IN_FOLDER[agent]
+export const oldestOf = (agent, system = process.platform) => agent === 'codex' && system === 'darwin' ? OLDEST_CODEX_ON_MAC : OLDEST_IN_FOLDER[agent]
 const OLDEST_BUILDER = '2.1.341'
 const REPOSITORY_RULES = 'You are working in a Git repository for Legan. Read its AGENTS.md or CLAUDE.md first if it has one, and follow it. Leave your changes as files: Legan commits them after you finish, so do not commit, push or make branches. '
 const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in this folder and have no network. Legan runs the checks of this repository after you finish.'

@@ -26,6 +26,7 @@ import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, 
 import { aboveQuestion, lastPart } from './question.ts'
 import { saysGap } from './gaps.ts'
 import { gapAt, holdsFor, isAtLeast, type Gap, type Holds } from '../../platform/holders/holders.ts'
+import { toolsGapAt, type ToolsGap } from '../../platform/holders/toolsGap.ts'
 import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import type { Search } from './search.ts'
@@ -1178,6 +1179,7 @@ export type Agreement = { id: RunId; agreed: boolean }
 export type DeletedMessages = (tx: Tx, accountId: AccountId, runs: readonly RunId[]) => Promise<ReadonlySet<RunId>>
 export type Standing = (tx: Tx, accountId: AccountId, runs: readonly Agreement[]) => Promise<boolean>
 export type ToolsProvider = (tx: Tx, run: ToolsRun) => Promise<RunTools | null>
+export type ToolsMissing = (tx: Tx, run: ToolsRun, gap: ToolsGap) => Promise<void>
 
 export type BuildGate = (tx: Tx, accountId: AccountId) => Promise<{ reason: WorkFailure; error: string } | null>
 
@@ -1842,7 +1844,7 @@ async function holdWeb(tx: Tx, row: RunRow): Promise<void> {
   await tx.query('update runs_runs set web = false, note = $2 where id = $1', [row.id, row.note])
 }
 
-export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null }, search: Pick<Search, 'put'>): Store {
+export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: readonly ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null }, search: Pick<Search, 'put'>): Store {
   const door: Door = accounts
   const mayUseWeb = (reader: Reader, now: Place, earlier: readonly Place[], record: WorkspaceRecord | null | undefined): boolean => records.allowedWeb(reader, webFor(now, earlier, record, records.isOutside))
   const isAllowedInNewChat = (reader: Reader, record: WorkspaceRecord | null | undefined): boolean => mayUseWeb(reader, { issue_id: null, document_id: record?.id ?? null, project_id: null }, [], record)
@@ -3559,7 +3561,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         row.prompt += `\n\n${text}`
       },
     }
-    return firstOf(run.mode === 'chat' ? rules.chatTools : rules.tools, provider => provider(tx, run))
+    const gap = toolsGapAt(run.agent, { os, runnerVersion: run.runnerVersion, version: run.agentVersion })
+    if (!gap) return firstOf(run.mode === 'chat' ? rules.chatTools : rules.tools, provider => provider(tx, run))
+    if (run.mode !== 'chat') for (const without of rules.toolsMissing) await without(tx, run, gap)
+    return null
   }
 
   type Agreed = { text: string | null; given: string[] }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { AGENTS as RUNNERS } from '../runner/agents.mjs'
+import { AGENTS as RUNNERS, oldestOf } from '../runner/agents.mjs'
 import { newer } from '../runner/update.mjs'
 
 const RUNNER = 'runner/agents.mjs'
@@ -36,5 +36,18 @@ test('the server and the runner agree on which systems each agent gets the tools
     const gets = Object.entries({ linux: 'Linux', darwin: 'macOS', win32: 'Windows' }).filter(([system]) => !RUNNERS[id].tools(given, { servers: [], system, env: {} }).off).map(([, name]) => `'${name}'`)
     assert.equal(gets.join(', '), systems, id)
     assert.ok(!legan || !newer(legan, version), `${id} needs ${legan}, and the runner is ${version}`)
+  }
+})
+
+test('the server gives the tools of Legan to no agent that is older than the runner starts, on Linux and on macOS', () => {
+  const text = readFileSync(join(import.meta.dirname, '..', SERVER), 'utf8')
+  const lines = [...text.matchAll(/^ {2}(\w+): \{$|^ {4}(oldest|oldestOnMac): '([\d.]+)',$|^ {4}(toolsFrom): (?:null|\{ agent: '([\d.]+)'.*)$/gm)]
+  const known = {}
+  let agent
+  for (const [, id, name, version, tools, from] of lines) id ? known[agent = id] = {} : known[agent][name ?? tools] = version ?? from
+  assert.deepEqual(Object.keys(known), Object.keys(RUNNERS))
+  for (const [id, { oldest, oldestOnMac, toolsFrom }] of Object.entries(known)) {
+    assert.deepEqual([oldest, oldestOnMac], [oldestOf(id, 'linux'), oldestOf(id, 'darwin')], id)
+    assert.ok(!toolsFrom || !newer(oldest, toolsFrom), id)
   }
 })

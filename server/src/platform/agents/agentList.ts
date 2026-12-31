@@ -78,7 +78,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     modesFrom: '0.2.40',
     buildsFrom: null,
     outsideFrom: { agent: '0.177.3', legan: '0.2.218', systems: ['Linux', 'macOS'] },
-    toolsFrom: { agent: '0.139.0', legan: '0.2.220', systems: ['Linux', 'macOS'] },
+    toolsFrom: { agent: '0.139.0', legan: '0.2.221', systems: ['Linux', 'macOS'] },
     updateCommand: 'npm install -g @openai/codex@latest',
     planSignIn: { method: 'chatgpt', label: 'ChatGPT account' },
     models: 'reported',

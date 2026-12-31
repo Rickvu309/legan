@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId, type AccountId } from '../../platform/index.ts'
-import { AGENT_IDS, can } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { desk, type Desk } from './testing/desk.ts'
 import { namesIn } from './tools.ts'
@@ -101,6 +101,19 @@ for (const agent of AGENT_IDS) {
     }
   })
 }
+
+test('on a computer that is too old for the tools a named chat still comes along, and the work gets no key', async t => {
+  const { toolsFrom } = AGENTS.claude
+  t.after(() => Object.assign(AGENTS.claude, { toolsFrom }))
+  const s = await desk()
+  await s.chat('ses-aaaaaaaa', PRICES)
+  Object.assign(AGENTS.claude, { toolsFrom: { ...toolsFrom, agent: '99.0.0' } })
+  const spec = await s.begin('ses-bbbbbbbb', 'Use @chat-aaaaaaaa')
+  assert.equal(spec.tools, undefined)
+  assert.match(spec.prompt, /40 euro/)
+  assert.doesNotMatch(spec.prompt, /read_chat/)
+  assert.deepEqual(await chatsOf(s, 'ses-bbbbbbbb'), [['ses-aaaaaaaa']])
+})
 
 test('a chat that holds outside text and has seen other chats keeps the web closed, also after the person allows it', async () => {
   const s = await desk()
