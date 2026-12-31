@@ -365,7 +365,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         id: spec.id ?? id('run'), leaseToken: randomBytes(16).toString('hex'), status: 'queued',
         events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, givenOut: 0, onEvent: [], onPost: [], target,
       }
-      run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], ...spec }
+      run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], noSkills: false, ...spec }
       runs.set(run.id, run)
       commands.push({ type: 'run', run: run.spec })
       wake()

@@ -24,6 +24,7 @@ import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { CLAUDE_OPEN } from './open-input.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
+import { skillsOff } from './turn-skills.mjs'
 import { claudeTools as toolsInClaude, codexTools, givenTools, grokTools } from './tools.mjs'
 import { newer } from './update.mjs'
 
@@ -69,13 +70,13 @@ export const shellTemp = temp => temp && process.platform === 'darwin' ? [`shell
 
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null, tools, fork = false }) {
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null, tools, fork = false, skills = [] }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   return [
     'exec', ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
     ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
-    ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(tools?.args ?? []), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
+    ...settings([distrust(task), ...CODEX_ALONE, ...skills, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(tools?.args ?? []), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
 
@@ -88,10 +89,11 @@ function serverNames(listed) {
   }
 }
 
-async function codexReach({ command, cwd, signal }) {
+async function codexReach({ command, cwd, signal, prompt, noSkills = null }) {
   const task = await realpath(cwd)
+  const without = noSkills && await skillsOff(task, prompt, { named: noSkills, signal })
   const { failed, stdout } = await quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000, signal)
-  return { task, reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tempForRuns(), 'legan-run-'))) }
+  return { task, ...(without && { skills: [...CODEX_NO_SKILLS, ...without.settings], request: without.prompt + without.note, missedSkills: without.missed }), reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tempForRuns(), 'legan-run-'))) }
 }
 
 const claudeEnv = () => ({
@@ -170,7 +172,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -318,7 +320,7 @@ export const codexBuild = ({ model, folder, profile, own }) => [
   ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_SKILLS, ...CODEX_NO_WEB, WITHOUT_OWN_GIT, ...own]), ...(model ? ['-m', model] : []), '-',
 ]
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder, temp = null }) {
+export function buildArgs({ agent, model, skills = [], commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder, temp = null }) {
   const open = [...names, ...Object.keys(packageEnv(packages)), ...(shellTemp(temp).length ? ['TMPPREFIX'] : [])]
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
@@ -326,7 +328,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
       model, folder, profile: codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }),
       own: [
         'shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open, 'GIT_CONFIG_GLOBAL'])])}`, ...(source?.codex() ?? []), ...shellTemp(temp),
-        ...Object.entries(packageEnv(packages)).map(([name, home]) => `shell_environment_policy.set.${name}=${JSON.stringify(home)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : []),
+        ...skills, ...Object.entries(packageEnv(packages)).map(([name, home]) => `shell_environment_policy.set.${name}=${JSON.stringify(home)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : []),
       ],
     })
   }
@@ -347,7 +349,9 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     signal.throwIfAborted()
     const found = resolveCommand(commands[agent])
     if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder, temp })
+    const { settings: skills = [], prompt: request = prompt, missed } = await AGENTS[agent].leaveSkills?.(folder, prompt, { signal }) ?? {}
+    if (missed) onStderr(`Not every folder with Codex skills could be read: ${missed}\n`)
+    const args = buildArgs({ agent, model, skills, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder, temp })
     const kept = keep({ file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
     let stderr = ''
     signal.addEventListener('abort', kept.stop, { once: true })
@@ -363,7 +367,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
       stderr = hiding(kept.child, secrets).tail(chunk, 2000)
       onStderr(String(chunk))
     })
-    kept.child.stdin.end(prompt)
+    kept.child.stdin.end(request)
     const { code, signal: killedBy, error, left } = await drained(kept)
     signal.removeEventListener('abort', kept.stop)
     if (refused) throw Object.assign(new Error(refused.error), { reason: refused.reason })
