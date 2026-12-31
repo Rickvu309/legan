@@ -1,7 +1,7 @@
 import { runTools } from './chat.mjs'
 
 const TEAM = /\[stand-in:team:([a-z]+)\\?\]/
-const PART = /\[stand-in:part:([a-z]+)(,stays)?\\?\]/
+export const PART = /\[stand-in:part:([a-z]+)(,stays)?\\?\]/
 const WOKEN = 'About your sub-agents. Legan wrote these lines'
 const LINE = /^(A\d+) [^\n]+$(?:\n<<<TEXT_FROM_OUTSIDE id="([^"]+)">>>\n([\s\S]*?)\n<<<END_TEXT_FROM_OUTSIDE id="\2">>>)?/gm
 
@@ -10,10 +10,12 @@ const [HERE, THERE] = COMPUTERS
 const PARTS = [
   { key: 'milk', title: 'Count the milk', agent: 'Claude Code', computer: HERE },
   { key: 'beans', title: 'Count the beans', agent: 'Codex', computer: THERE },
-  { key: 'cups', title: 'Count the cups', agent: 'Claude Code', computer: THERE },
+  { key: 'cups', title: 'Count the cups', agent: 'Grok Build', computer: THERE },
 ]
 
-export const TEAMS = { all: [], lost: ['beans'], held: PARTS.map(({ key }) => key) }
+export const TEAMS = { all: [], open: [], lost: ['beans'], held: PARTS.map(({ key }) => key) }
+
+const agentIn = (step, { agent }) => step === 'open' && agent === 'Grok Build' ? 'Claude Code' : agent
 
 export const FOUND = {
   milk: 'The last carton is empty on Tuesday.',
@@ -37,7 +39,7 @@ const forever = () => new Promise(() => setInterval(() => {}, 1000))
 async function lead(step, use, prompt, log) {
   if (step === 'woken') return `Together: ${heard(prompt).join(' ')}`
   if (!Object.hasOwn(TEAMS, step)) throw new Error(`it has no team "${step}", only ${Object.keys(TEAMS).join(', ')}`)
-  const subagents = PARTS.map(part => ({ title: part.title, agent: part.agent, computer: part.computer, ...taskOf(part, TEAMS[step].includes(part.key)) }))
+  const subagents = PARTS.map(part => ({ title: part.title, agent: agentIn(step, part), computer: part.computer, ...taskOf(part, TEAMS[step].includes(part.key)) }))
   log({ team: 'calls' })
   const answer = await use('start_subagent', { subagents })
   if (!answer.startsWith(`Started ${PARTS.length} of ${PARTS.length}.`)) throw new Error(answer)
