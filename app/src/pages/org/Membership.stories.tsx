@@ -315,8 +315,8 @@ export const MixedAnswersRetry: Story = {
     await userEvent.click(screen.getByRole('button', { name: 'Create 3 invitations' }))
     await waitFor(() => expect(screen.getAllByText('Invitation created')).toHaveLength(5))
     await expect(calls).toEqual([...sent, remaining[0], ...remaining])
-    await expect(field).toHaveValue('')
-    await expect(screen.queryByText('Wait 2 minutes.')).toBeNull()
+    await expect(screen.queryByLabelText('Email addresses')).toBeNull()
+    await expect(screen.queryByText('Try again in 2 minutes.')).toBeNull()
   },
 }
 
