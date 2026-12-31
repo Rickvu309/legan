@@ -248,7 +248,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
       kind, id: asked, title: loaded.title, status: loaded.status, rev: loaded.rev, outside: true,
       facts: { record: { own: id }, ...(project && { project }), ...loaded.facts, ...(note && { note: { own: note } }), ...(kind === 'attempt' && { change: { own: first ? `Read ${asked} with from ${JSON.stringify(first)}` : 'none' } }) },
       parts: [...said('text', body), ...loaded.parts, ...links],
-      ...(shown && !note && { served: span => served.note(actor, [{ ...shown, ...span }]) }),
+      ...(shown && { served: span => served.note(actor, [{ ...shown, ...span }]) }),
     }, from)
   }
 

@@ -49,7 +49,7 @@ function spanOf({ title, parts }: Whole, start: { at: number; offset: number }, 
   const ends = parts.reduce<number[]>((sums, { text }) => [...sums, (sums.at(-1) ?? 0) + text.length + 1], [1])
   const placed = ({ at, offset }: { at: number; offset: number }) => (at || offset ? ends[at]! + offset : 0)
   const total = ends.at(-1)!
-  return { sign: signOf(JSON.stringify([title, ...parts.map(({ key, text }) => [key, text])])), starts: placed(start), ends: end ? placed(end) : total, total }
+  return { sign: signOf(JSON.stringify([title, ...parts.map(({ key, text }) => [key, text])])), starts: 0, ends: end ? placed(end) : total, total }
 }
 
 export function pieceOf(whole: Whole, from: string | null): Piece {

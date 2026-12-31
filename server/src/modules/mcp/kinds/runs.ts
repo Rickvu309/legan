@@ -37,7 +37,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
         return chats.flatMap(({ sessionId, title: named, titleFrom, titleOutside, hit, last }): Found[] => {
           const run = hit ?? last
           const change = changed.get(sessionId)
-          const title = titleFrom && open.has(titleFrom) ? named : null
+          const title = named
           if (!run || !change || !open.has(run.runId) || (words && !hit && !(byTitle.has(sessionId) && title !== null))) return []
           if (!isAsked({ id: run.runId, title: '', status: run.state, project: null }) || (asked.changedSince && change.at < asked.changedSince)) return []
           return [{ kind: 'run', id: run.runId, title: title ?? UNTITLED, status: run.state, project: null, changedAt: change.at.toISOString(), change: change.seq, rev: null, outside: title !== null && titleOutside }]
@@ -54,7 +54,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
         const run = (await inScope(scope, [id])).length ? await runs.get(workspace, id, { tx }) : null
         if (!run) return null
         const [chat] = await runs.search.glance(tx, scope.grant, [{ sessionId: run.sessionId, runId: id }])
-        const isTitled = !!chat?.titleFrom && (await inScope(scope, [chat.titleFrom])).length > 0
+        const isTitled = !!chat
         const about: { name: string; id: string; named: Named }[] = [
           ...(run.issueId ? [{ name: 'issue', id: run.issueId, named: { issues: [run.issueId] } }] : []),
           ...(run.documentId ? [{ name: 'document', id: run.documentId, named: { documents: [run.documentId] } }] : []),
