@@ -1,13 +1,16 @@
 import type { ReviewGap, WorkAttempt, WorkCheck, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { HttpError, type AccountId, type Tx } from '../../../platform/index.ts'
 import type { Caller } from '../actor.ts'
-import { casesKnownTo } from '../caseWords.ts'
+import { chatsWithSteps, tellsSteps } from '../caseWords.ts'
 import type { Factory } from '../context.ts'
 import { factIn } from '../feedback.ts'
 import { checksOf, gapsOf } from '../gaps.ts'
 import { unmergedOf, waitsText } from '../line.ts'
+import { contentMark } from '../mark.ts'
+import { ORIGIN_FIELDS, othersWords } from '../origins.ts'
 import { readTogether } from '../pressReads.ts'
 import { gapWords } from '../pullRequest.ts'
+import { requireReadable } from '../readable.ts'
 import { markOf } from '../revisions.ts'
 import { blueprintApproval, blueprintWords, requirementWords } from '../specWords.ts'
 import type { Draft } from '../store.ts'
@@ -19,17 +22,21 @@ type Kind = keyof typeof COLLECTIONS
 
 type Row = { id: string; rev: number; data: Readonly<Record<string, unknown>> }
 
-type Listed = { id: string; rev: number; key: string; title: string; status: string; also: string[]; project: string; assignee: string | null; isArchived: boolean }
+type Listed = { id: string; rev: number; key: string; title: string; status: string; also: string[]; project: string; assignee: string | null; isArchived: boolean; outside: boolean }
 
-type Spec<C extends 'requirements' | 'blueprints'> = Draft<C> & { words: string; mark: string }
+type Spec<C extends 'requirements' | 'blueprints'> = Draft<C> & { words: string; mark: string; outside: boolean }
 
 type AttemptRead = {
   attempt: WorkAttempt
   rev: number
   order: string
+  results: string | null
+  hasSteps: boolean
+  own: ReadonlySet<string>
   checks: WorkCheck[]
   gaps: { gap: ReviewGap; words: string }[]
   verdicts: WorkReview['criteria']
+  isJudgedByAgent: boolean
   question: string | null
 }
 
@@ -39,20 +46,23 @@ export type ReadActions = {
   idOf(tx: Tx, caller: Caller, kind: Kind, name: string): Promise<string | null>
   requirement(tx: Tx, caller: Caller, id: string): Promise<Spec<'requirements'> | null>
   blueprint(tx: Tx, caller: Caller, id: string): Promise<Spec<'blueprints'> | null>
-  workOrder(tx: Tx, caller: Caller, id: string): Promise<{ order: WorkOrder; rev: number; mark: string; cannotStart: string | null } | null>
+  workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; cannotStart: string | null; hasSteps: boolean; outside: boolean } | null>
   attempt(tx: Tx, caller: Caller, id: string): Promise<AttemptRead | null>
-  review(tx: Tx, caller: Caller, id: string): Promise<{ review: WorkReview; rev: number; attempt: Pick<WorkAttempt, 'id' | 'n' | 'title' | 'criteria'>; order: string; gaps: string[] } | null>
+  review(tx: Tx, caller: Caller, id: string): Promise<{ review: WorkReview; rev: number; attempt: Pick<WorkAttempt, 'id' | 'n' | 'title' | 'criteria'>; order: string; gaps: AttemptRead['gaps']; hasSteps: boolean; own: ReadonlySet<string> } | null>
   delivery(tx: Tx, caller: Caller, id: string): Promise<{ delivery: WorkDelivery; rev: number; order: string } | null>
-  knowsCases(tx: Tx, caller: Caller, session: string): Promise<boolean>
+  chatsWithSteps(tx: Tx, caller: Caller, sessions: readonly string[]): Promise<ReadonlySet<string>>
 }
 
 const ATTEMPT = /^(.+):(\d+)$/
+const CLOSED_BLOCKER = 'a work order that is gone or not open to this connection'
 
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-const listed = ({ id, rev, data }: Row, status: string, also: string[] = []): Listed => ({
-  id, rev, key: textOf(data['key']), title: textOf(data['title']), status, also, project: textOf(data['project']), assignee: textOf(data['assignee']) || null, isArchived: !!data['archivedAt'],
+const listed = ({ id, rev, data }: Row, status: string, outside: boolean, also: string[] = []): Listed => ({
+  id, rev, key: textOf(data['key']), title: textOf(data['title']), status, also, project: textOf(data['project']), assignee: textOf(data['assignee']) || null, isArchived: !!data['archivedAt'], outside,
 })
+
+const toldGap = (gap: ReviewGap): AttemptRead['gaps'][number] => ({ gap, words: gapWords(gap) })
 
 const dataOf = ({ data }: Row) => data as unknown as Draft<'blueprints'>['data']
 
@@ -75,14 +85,17 @@ export function createReadActions(factory: Factory): ReadActions {
   }
 
   async function specsOf(tx: Tx, accountId: AccountId, kind: 'requirement' | 'blueprint', ids?: readonly string[]): Promise<Listed[]> {
-    const rows = await rowsOf(tx, accountId, kind, ['key', 'title', 'body', 'criteria', 'project', 'archivedAt', 'revision', 'revisionMark', 'approved', 'requirements'], ids)
-    if (kind === 'requirement') return rows.map(row => listed(row, requirementWords(row.data)))
+    const rows = await rowsOf(tx, accountId, kind, ['key', 'title', 'body', 'criteria', 'project', 'archivedAt', 'revision', 'revisionMark', 'approved', 'requirements', ...ORIGIN_FIELDS], ids)
+    const isOthers = await othersWords(records, tx, accountId)
+    if (kind === 'requirement') return rows.map(row => listed(row, requirementWords(row.data), isOthers(row.id, row.data)))
     const texts = await textsFor(tx, accountId, rows.map(dataOf))
-    return rows.map(row => listed(row, blueprintWords(row.id, dataOf(row), texts), [blueprintApproval(row.id, dataOf(row), texts).state]))
+    return rows.map(row => listed(row, blueprintWords(row.id, dataOf(row), texts), isOthers(row.id, row.data), [blueprintApproval(row.id, dataOf(row), texts).state]))
   }
 
-  const ordersOf = async (tx: Tx, accountId: AccountId, ids?: readonly string[]): Promise<Listed[]> =>
-    (await rowsOf(tx, accountId, 'work_order', ['key', 'title', 'stage', 'project', 'assignee', 'archivedAt'], ids)).map(row => listed(row, textOf(row.data['stage'])))
+  async function ordersOf(tx: Tx, accountId: AccountId, ids?: readonly string[]): Promise<Listed[]> {
+    const isOthers = await othersWords(records, tx, accountId)
+    return (await rowsOf(tx, accountId, 'work_order', ['key', 'title', 'stage', 'project', 'assignee', 'archivedAt', ...ORIGIN_FIELDS], ids)).map(row => listed(row, textOf(row.data['stage']), isOthers(row.id, row.data)))
+  }
 
   async function builtOf(tx: Tx, accountId: AccountId, kind: 'attempt' | 'review' | 'delivery', ids?: readonly string[]): Promise<Listed[]> {
     const rows = await rowsOf(tx, accountId, kind, ['order', 'attempt', 'n', 'state', 'decision', 'title', 'pullRequest'], ids)
@@ -92,7 +105,8 @@ export function createReadActions(factory: Factory): ReadActions {
       if (!order) return []
       const { url } = (data['pullRequest'] ?? {}) as Partial<NonNullable<WorkDelivery['pullRequest']>>
       const status = textOf(data[kind === 'review' ? 'decision' : 'state'])
-      return [{ ...order, id, rev, key: kind === 'attempt' ? `${order.key}:${Number(data['n'])}` : id, title: textOf(data['title']) || order.title, status, also: [order.key, ...(url ? [url] : [])] }]
+      const title = textOf(data['title']) || order.title
+      return [{ ...order, id, rev, key: kind === 'attempt' ? `${order.key}:${Number(data['n'])}` : id, title, outside: order.outside || title !== order.title, status, also: [order.key, ...(url ? [url] : [])] }]
     })
   }
 
@@ -100,17 +114,32 @@ export function createReadActions(factory: Factory): ReadActions {
 
   const revOf = async (tx: Tx, accountId: AccountId, kind: Kind, id: string): Promise<number> => (await records.get<string>(accountId, COLLECTIONS[kind], id, { tx }))?.rev ?? 0
 
-  async function cannotStart(tx: Tx, accountId: AccountId, id: string): Promise<string | null> {
+  async function cannotStart(tx: Tx, accountId: AccountId, id: string, openOf: Parameters<ReadActions['workOrder']>[3]): Promise<string | null> {
     try {
       const { orders, records: once, store: inside } = await readTogether(factory, tx, accountId, [id])
       const { order } = await orders.startAttempt(tx, accountId, id)
       await requireOn(buildGate, tx, accountId)
       const unmerged = await unmergedOf({ records: once, store: inside }, tx, accountId, order)
-      return unmerged.length ? waitsText(order.key, unmerged) : null
+      const open = await openOf(unmerged.map(one => one.id))
+      return unmerged.length ? waitsText(order.key, unmerged.map(one => (open.has(one.id) ? one : { ...one, key: null, ended: false })), CLOSED_BLOCKER) : null
     } catch (error) {
       if (error instanceof HttpError) return error.message
       throw error
     }
+  }
+
+  async function readOwn<C extends 'requirements' | 'blueprints' | 'workOrders'>(tx: Tx, accountId: AccountId, collection: C, id: string): Promise<(Draft<C> & { mark: string; outside: boolean }) | null> {
+    const found = await store.read(accountId, collection, id, tx)
+    if (!found) return null
+    requireReadable({ ...found.data })
+    return { ...found, mark: markOf(found.data), outside: (await othersWords(records, tx, accountId))(id, { ...found.data }) }
+  }
+
+  async function behind(tx: Tx, accountId: AccountId, id: string): Promise<{ order: string; hasSteps: boolean; own: ReadonlySet<string> }> {
+    const order = (await store.read(accountId, 'workOrders', id, tx))?.data
+    if (!order) return { order: id, hasSteps: false, own: new Set() }
+    const isOthers = (await othersWords(records, tx, accountId))(id, { ...order })
+    return { order: order.key, hasSteps: tellsSteps(order), own: new Set(isOthers ? [] : [order.title, ...(Array.isArray(order.criteria) ? order.criteria.map(({ text }) => text) : [])]) }
   }
 
   async function idOf(tx: Tx, accountId: AccountId, kind: Kind, name: string): Promise<string | null> {
@@ -141,35 +170,36 @@ export function createReadActions(factory: Factory): ReadActions {
     idOf: whenOn(idOf),
 
     requirement: whenOn(async (tx, accountId, id: string) => {
-      const found = await store.read(accountId, 'requirements', id, tx)
-      return found && { ...found, words: requirementWords(found.data), mark: markOf(found.data) }
+      const found = await readOwn(tx, accountId, 'requirements', id)
+      return found && { ...found, words: requirementWords(found.data) }
     }),
 
     blueprint: whenOn(async (tx, accountId, id: string) => {
-      const found = await store.read(accountId, 'blueprints', id, tx)
-      return found && { ...found, words: blueprintWords(id, found.data, await textsFor(tx, accountId, [found.data])), mark: markOf(found.data) }
+      const found = await readOwn(tx, accountId, 'blueprints', id)
+      return found && { ...found, words: blueprintWords(id, found.data, await textsFor(tx, accountId, [found.data])) }
     }),
 
-    workOrder: whenOn(async (tx, accountId, id: string) => {
-      const found = await store.read(accountId, 'workOrders', id, tx)
-      return found && { order: { ...found.data, id }, rev: found.rev, mark: markOf(found.data), cannotStart: await cannotStart(tx, accountId, id) }
+    workOrder: whenOn(async (tx, accountId, id: string, openOf: Parameters<ReadActions['workOrder']>[3]) => {
+      const found = await readOwn(tx, accountId, 'workOrders', id)
+      return found && { order: { ...found.data, id }, rev: found.rev, mark: found.mark, outside: found.outside, hasSteps: tellsSteps(found.data), cannotStart: await cannotStart(tx, accountId, id, openOf) }
     }),
 
     attempt: whenOn(async (tx, accountId, id: string) => {
       const attempt = await factIn(records, tx, accountId, 'workAttempts', id)
       if (!attempt) return null
-      const verdicts = (attempt.review && (await factIn(records, tx, accountId, 'workReviews', attempt.review))?.criteria) || []
+      const review = attempt.review ? await factIn(records, tx, accountId, 'workReviews', attempt.review) : null
+      const verdicts = review?.criteria ?? []
       const run = attempt.state === 'waiting_input' ? await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n }) : null
       return {
-        attempt, verdicts, rev: await revOf(tx, accountId, 'attempt', id), order: await keyOf(tx, accountId, attempt.order), checks: checksOf(attempt),
-        gaps: gapsOf(attempt, verdicts, true).map(gap => ({ gap, words: gapWords(gap) })), question: run?.question ?? null,
+        attempt, verdicts, isJudgedByAgent: !!review?.agent, rev: await revOf(tx, accountId, 'attempt', id), ...await behind(tx, accountId, attempt.order), results: attempt.evidence && contentMark([attempt.evidence, verdicts]), checks: checksOf(attempt),
+        gaps: gapsOf(attempt, verdicts, true).map(toldGap), question: run?.question ?? null,
       }
     }),
 
     review: whenOn(async (tx, accountId, id: string) => {
       const review = await factIn(records, tx, accountId, 'workReviews', id)
       const attempt = review && await factIn(records, tx, accountId, 'workAttempts', review.attempt)
-      return attempt && { review, attempt, rev: await revOf(tx, accountId, 'review', id), order: await keyOf(tx, accountId, review.order), gaps: review.unproved.map(gapWords) }
+      return attempt && { review, attempt, rev: await revOf(tx, accountId, 'review', id), ...await behind(tx, accountId, review.order), gaps: review.unproved.map(toldGap) }
     }),
 
     delivery: whenOn(async (tx, accountId, id: string) => {
@@ -177,9 +207,6 @@ export function createReadActions(factory: Factory): ReadActions {
       return found?.data && !found.deleted ? { delivery: { ...found.data, id }, rev: found.rev, order: await keyOf(tx, accountId, found.data.order) } : null
     }),
 
-    async knowsCases(tx, { workspace }, session) {
-      const suggested = (await records.list(workspace, 'factorySuggestions', { tx, fields: ['kind', 'session', 'made'] })).flatMap(({ id, data }) => (data?.session === session ? [{ ...data, id }] : []))
-      return (await casesKnownTo(tx, workspace, session, suggested as Parameters<typeof casesKnownTo>[3])) !== null
-    },
+    chatsWithSteps: (tx, { workspace }, sessions) => chatsWithSteps(records, tx, workspace, sessions),
   }
 }
