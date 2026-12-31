@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Button, Icon, Input } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
+import { useKeepsAwake } from '../hubAsking.ts'
+import { STAYS_AWAKE } from '../hubRequests.ts'
 import { useMyComputers, useMyHubUses } from '../mine.ts'
 import { hubPath } from '../moved.ts'
 import { PLAN } from '../tailscaleSignIn.ts'
@@ -41,6 +43,7 @@ function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: 
   const { busy, failed: refused, ask } = useAsking()
   const keeps = useKeepsFocus<HTMLDivElement>()
   const name = shortName(hub.name)
+  const awake = useKeepsAwake(computers.find(({ id }) => id === hub.id), false)
   const joiners = before && joinersOf(before, computers, uses, changed)
   const make = async () => {
     if (joiners && await ask(() => startWith(hub.id, listFrom(joiners)), `Legan couldn’t make ${name} the hub. Try again.`)) {
@@ -58,7 +61,7 @@ function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: 
           <p role={failed ? 'alert' : 'status'} data-plain><Icon name="connection" size={16} /><span>{failed ?? says ?? 'Checking your other computers…'}</span></p>
           {failed ? <Button size="sm" onClick={again}>Try again</Button> : joiners?.length ? <Button size="sm" onClick={() => setOpen(true)}>Choose computers</Button> : null}
         </div>
-        <p className="hubt-trust">Whoever controls {name} can read every prompt sent through it. {PLAN}</p>
+        <p className="hubt-trust">Whoever controls {name} can read every prompt sent through it. {awake && `${STAYS_AWAKE} `}{PLAN}</p>
         {refused && <p role="alert" className="hubt-failed">{refused}</p>}
       </div>
       <Button kind="primary" size="lg" data-small={small || undefined} disabledReason={busy ? 'Setting up…' : before ? undefined : failed ? 'Try the check again first.' : 'Checking your other computers…'} onClick={() => { void make() }}>{busy ? 'Setting up…' : `Make ${name} the hub`}</Button>
