@@ -15,12 +15,12 @@ const refresh = () => listeners.forEach(load => load())
 
 const copyLink = () => copyWithToast(location.origin, 'Link copied')
 
-function SignIn({ copy = true }: { copy?: boolean }) {
+function SignIn({ copy }: { copy?: 'primary' | 'secondary' | undefined }) {
   const allowed = useStore(canInvite)
   if (!allowed) return null
   return <div className="invitation-signin">
     <p>Send them this link. They must sign in with the invited email.</p>
-    {copy && <Button onClick={copyLink}>Copy link</Button>}
+    {copy && <Button kind={copy} onClick={copyLink}>Copy link</Button>}
   </div>
 }
 
@@ -90,7 +90,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
         {results.map(r => <p key={r.address}><strong>{r.address}</strong> <span className={r.sent ? 'mem-muted' : 'operr'}>{r.message}</span></p>)}
         {!allowed && <p>You can no longer invite people here.</p>}
       </div>
-      {sent && <SignIn copy={!done} />}
+      {sent && <SignIn copy={done ? undefined : 'secondary'} />}
       {!done && <>
         <div className="invitation-role">
           <div>
@@ -177,16 +177,18 @@ const InvitationRow = memo(function InvitationRow({ item, detail }: { item: Pend
 })
 
 export function PendingInvitations({ list, retry, id, search = '', role = 'all' }: ReturnType<typeof usePendingInvitations> & { id?: string; search?: string; role?: string }) {
+  const [open, setOpen] = useState(true)
   const detail = id !== undefined
   const query = search.toLowerCase()
   const items = Array.isArray(list) ? list.filter(i => detail ? id === i.id : (role === 'all' || role === 'Pending' || role === i.role) && (!query || i.address.toLowerCase().includes(query))) : []
+  if (!detail && !items.length && list !== 'failed' && role === 'all' && !query) return null
   const content = <section className={detail ? 'invitation-list' : 'invitation-list grouped'} aria-label={detail ? 'Invitation' : 'Pending'}>
-    {!detail && <div role="heading" aria-level={2} aria-label="Pending"><GroupHead label="Pending" count={items.length || undefined} /></div>}
-    {list === 'loading' ? <p role="status">Loading invitations…</p>
+    {!detail && <div role="heading" aria-level={2} aria-label="Pending"><GroupHead label="Pending" count={items.length} open={open} onToggle={() => setOpen(!open)} /></div>}
+    {!open ? null : list === 'loading' ? <p role="status">Loading invitations…</p>
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
       : !items.length ? <p>{detail ? 'This invitation is closed.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
       : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} />)}
-    {detail && items.length > 0 && <SignIn />}
+    {detail && items.length > 0 && <SignIn copy="primary" />}
   </section>
   return detail ? <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Invitation' }]} />}><div className="ocol">{content}</div></Panel> : content
 }

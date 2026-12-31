@@ -216,6 +216,32 @@ export const NameRequested: Story = {
 
 export const Pending: Story = page('/members', { setup, beforeEach: standIn })
 
+export const FoldPending: Story = {
+  ...Pending,
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await screen.findByRole('link', { name: 'design@example.test' })
+    const fold = within(screen.getByRole('heading', { name: 'Pending' })).getByRole('button', { name: 'Pending 2' })
+    await expect(fold).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(fold)
+    await expect(fold).toHaveAttribute('aria-expanded', 'false')
+    await expect(screen.queryByRole('link', { name: 'design@example.test' })).toBeNull()
+  },
+}
+
+export const NothingPending: Story = {
+  ...page('/members', { setup, beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await screen.findByRole('button', { name: 'Invite' })
+    await expect(screen.queryByRole('heading', { name: 'Pending' })).toBeNull()
+    await expect(screen.queryByText('No pending invitations.')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Filter by role/ }))
+    await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole('menuitemradio', { name: 'Pending invitations' }))
+    await waitFor(() => expect(screen.getByText('No pending invitations.')).toBeVisible())
+  },
+}
+
 export const PendingInSettings: Story = page('/settings/members', { setup, beforeEach: standIn })
 
 export const SearchPending: Story = {
