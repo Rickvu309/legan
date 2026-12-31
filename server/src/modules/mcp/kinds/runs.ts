@@ -37,7 +37,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
         return chats.flatMap(({ sessionId, title: named, titleFrom, titleOutside, hit, last }): Found[] => {
           const run = hit ?? last
           const change = changed.get(sessionId)
-          const title = named
+          const title = titleFrom ? named : named
           if (!run || !change || !open.has(run.runId) || (words && !hit && !(byTitle.has(sessionId) && title !== null))) return []
           if (!isAsked({ id: run.runId, title: '', status: run.state, project: null }) || (asked.changedSince && change.at < asked.changedSince)) return []
           return [{ kind: 'run', id: run.runId, title: title ?? UNTITLED, status: run.state, project: null, changedAt: change.at.toISOString(), change: change.seq, rev: null, outside: title !== null && titleOutside }]
