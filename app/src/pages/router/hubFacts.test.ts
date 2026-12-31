@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubCaller, HubRefusal, HubRefusalReason, HubUse } from '../../../../shared/index.ts'
-import { STOPPING, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, servesText, signInsOn, usedRows, usedView } from './hubFacts.ts'
+import { callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, removeEnding, servesText, signInsOn, stopEnding, usedRows, usedView } from './hubFacts.ts'
 
 const NOW = new Date('2026-12-24T13:20:00.000Z')
 const before = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -102,7 +102,7 @@ test('a long hub name leaves the top bar', () => {
 
 test('removing a computer says what ends for its hub', () => {
   assert.equal(removalText('studio', [hub([caller()])]), null)
-  assert.equal(removalText('laptop', [hub([caller()])]), 'Its key for the hub ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.')
+  assert.equal(removalText('laptop', [hub([caller()])]), 'Its access ends as soon as the hub hears from Legan. The hub finishes any answer already in progress. To end it at once, run ~/.legan/bin/legan hub forget with its name on the hub.')
   assert.equal(removalText('desktop', [hub([caller()])]), 'Computers that use its hub can’t use it any more.')
 })
 
@@ -212,8 +212,26 @@ test('removing the computer of a hub says that teammates keep their access and h
   assert.equal(removalText('laptop', [hub([guest])]), null)
 })
 
-test('the question before a computer stops using a hub says what happens to work that waits for it', () => {
-  assert.match(STOPPING, /Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account\.$/)
+test('the question before a computer stops using a hub says when its access ends, how to end it at once and what happens to work that waits', () => {
+  const lent = hub([caller()])
+  const online = stopEnding(lent, { name: 'Desktop', state: 'online' }, 'laptop', 'Laptop')
+  assert.equal(online.ends, 'Its access ends as soon as the hub hears from Legan. The hub finishes any answer already in progress.')
+  assert.deepEqual([online.forget, stopEnding(hub([caller({ name: 'Mira’s "$HOME" d\'or' })]), { name: 'Desktop', state: 'online' }, 'laptop', 'Laptop').forget], ['forget "Laptop"', `forget 'Mira’s "$HOME" d'\\''or'`])
+  assert.match(online.after, /Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account\.$/)
+})
+
+test('while the hub’s computer is offline the question says that its access has no last moment', () => {
+  const away = { name: 'Desktop', state: 'offline' } as const
+  assert.match(stopEnding(hub([caller()]), away, 'laptop', 'Laptop').ends, /^Desktop is offline in Legan\. If its hub still runs, Laptop can go on using it until the hub hears from Legan again, with no time limit\./)
+  assert.match(stopEnding(hub([caller({ machine: 'desktop', name: 'Desktop' })]), away, 'desktop', 'Desktop').ends, /^Desktop is offline\. Its access ends as soon as/)
+})
+
+test('a teammate’s access ends after 60 minutes at the latest, but only where the hub keeps that limit', () => {
+  const [online, away] = [{ name: 'Desktop', state: 'online' }, { name: 'Desktop', state: 'offline' }] as const
+  assert.match(removeEnding({ name: 'An', limit: null }, online).ends, /^Their access ends as soon as the hub hears from Legan, and after 60 minutes at the latest\./)
+  assert.match(removeEnding({ name: 'An', limit: null }, away).ends, /An can go on using it for up to 60 minutes after it last heard from Legan\./)
+  for (const view of [online, away]) assert.doesNotMatch(removeEnding({ name: 'An' }, view).ends, /60/)
+  assert.deepEqual([removeEnding({ name: 'An' }, online).forget, removeEnding({ name: null }, online).forget], ['forget "An"', null])
 })
 
 test('a hub that may need its next version says how its computer gets it', () => {

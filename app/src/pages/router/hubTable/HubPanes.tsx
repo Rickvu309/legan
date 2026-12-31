@@ -219,7 +219,7 @@ function CallerActs({ id, name, at, act, children }: { id: string; name: string;
       {(uses || cancels || stops) && <div className="hubt-pane-acts">
         {uses && <Button size="sm" kind="primary" disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act({ id })}>{uses}</Button>}
         {cancels && <Button size="sm" disabledReason={row?.actions.includes('cancel') ? undefined : 'Joining…'} aria-label={`Cancel: ${name}`} onClick={cancel}>Cancel</Button>}
-        {stops && <Button size="sm" aria-label={`Stop using: ${name}`} onClick={() => stopUsing(id, name)}>Stop using the hub</Button>}
+        {stops && <Button size="sm" aria-label={`Stop using: ${name}`} onClick={() => stopUsing(at.hub, at.view, id, name)}>Stop using the hub</Button>}
       </div>}
     </div>
   )

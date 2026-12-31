@@ -3,14 +3,14 @@ import type { Hub } from '../../../../shared/index.ts'
 import { Button, SettingsCard, SettingsRow, SettingsSection, confirmDialog, toast } from '../../design-system/index.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { failedText, hubCalls, type Former } from './hubCalls.ts'
-import { REMOVING, UNNAMING, guestRows, type GuestRow, type HubView } from './hubFacts.ts'
+import { UNNAMING, guestRows, removeEnding, type GuestRow, type HubView } from './hubFacts.ts'
 import { LimitForm } from './hubLimit.tsx'
-import { State } from './hubParts.tsx'
+import { State, endingBody } from './hubParts.tsx'
 import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 
 export const GUEST_TRUST = 'They can use every API key and local model here that is on. You can read their prompts, and you pay for what they use.'
 
-function GuestLine({ hub, row: { id, name, lines, mark, removable, limit } }: { hub: Hub; row: GuestRow }) {
+function GuestLine({ hub, view, row: { id, name, lines, mark, removable, limit } }: { hub: Hub; view: HubView; row: GuestRow }) {
   const time = useTime()
   const [editing, setEditing] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
@@ -18,8 +18,9 @@ function GuestLine({ hub, row: { id, name, lines, mark, removable, limit } }: { 
     setEditing(false)
     opener.current?.focus()
   }
+  const guest = hub.guests?.find(one => one.id === id)
   const remove = () => confirmDialog({
-    title: `Remove ${name} from this hub?`, body: REMOVING, tone: 'danger', confirm: 'Remove',
+    title: `Remove ${name} from this hub?`, body: guest && endingBody(removeEnding(guest, view), view.name), tone: 'danger', confirm: 'Remove',
     onConfirm: async () => {
       try {
         await hubCalls.remove(hub.machine, id)
@@ -96,7 +97,7 @@ export function Guests({ hub, view, unnamed, invite }: { hub: Hub; view: HubView
     <SettingsSection className="s-section" data-part="teammates" title="Teammates" description={GUEST_TRUST} actions={<Button size="sm" onClick={invite}>Invite teammate</Button>}>
       <SettingsCard flush>
         {!rows.length && <SettingsRow label="No teammate yet" description="Invite one, and they use this hub from their own computer." />}
-        {rows.map(row => <GuestLine key={row.id} hub={hub} row={row} />)}
+        {rows.map(row => <GuestLine key={row.id} hub={hub} view={view} row={row} />)}
         {hub.guests?.some(({ limit, removed }) => limit === undefined && !removed) && <SettingsRow className="pc-row" label="Limits aren’t available now" description={`Legan on ${view.name} hasn’t said which limits it has. ${view.next} If this stays, check the hub on that computer.`} />}
       </SettingsCard>
       {(former.guests.length > 0 || former.error) && <SettingsCard flush>
