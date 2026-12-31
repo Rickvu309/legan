@@ -468,3 +468,22 @@ test('what changes between two parts of one call counts for the later part, and 
   assert.match(said, /^Started 2 of 3\./)
   assert.match(said, /Not started, “Part 1”: .*turned off for sub-agents/)
 })
+
+test('Stop between two parts of one call: the later parts start nothing, and the first is stopped with its chat', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { use } = await toolsOf(s, main.id)
+  const { start } = s.runs
+  s.runs.start = async (...given) => {
+    s.runs.start = start
+    const run = await start(...given)
+    await s.runs.stop(s.me, main.id as RunId)
+    return run
+  }
+  const parts = ['one', 'two', 'three'].map(key => ({ key, title: key, task: 'Read it' }))
+  await assert.rejects(use('start_subagent', { subagents: parts }), /the run that used them has ended/)
+  await s.drain()
+  const all = await subs(s, main.id)
+  assert.deepEqual(all.map(({ title }) => title), ['one'])
+  assert.equal((await s.run(all[0]!.run)).state, 'stopped')
+})
