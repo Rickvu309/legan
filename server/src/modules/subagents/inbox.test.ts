@@ -47,6 +47,29 @@ test('a chat with sub-agents reports that it finished once, after the turn that 
   assert.deepEqual(await after(), ['done'])
 })
 
+test('of three sub-agents only the one that needs an answer is in the Inbox, and the main chat comes once at the end', async () => {
+  const s = await bench()
+  const { main, session, specs, subs, wakes } = await family(s, 3)
+  const shown = async () => (await s.records.list(s.me, 'inbox')).map(record => [record.data?.['session'], record.data?.['outcome']])
+  await s.done(main)
+  await s.report(specs[0]!, [{ type: 'question', text: 'May I use the web for this?' }])
+  await s.done(specs[1]!)
+  await s.report(specs[2]!, [{ type: 'failed', error: 'No such file' }])
+  await s.drain()
+  const asks = [subs[0]!.session, 'waiting_input']
+  assert.deepEqual(await shown(), [asks])
+  const answered = await s.runs.answer(s.me, specs[0]!.id, { text: 'No', requestId: 'answer-1', startedBy: s.me })
+  await s.done(await s.works(answered.id))
+  await s.drain()
+  const hears = await told(s, session)
+  for (let pass = 0; pass < 3; pass++) {
+    const next = (await wakes()).find(({ state }) => state === 'queued' || state === 'running')
+    await hears(async () => { if (next) await s.done(await s.works(next.id)) })
+  }
+  assert.deepEqual(await hears(), ['done'])
+  assert.deepEqual((await shown()).map(([of]) => of).toSorted(), [session, subs[0]!.session].toSorted(), 'the others never came')
+})
+
 test('a chat whose sub-agents ended before its own turn did reports only after the turn that reads them', async () => {
   const { s, main, specs, wakes, after, fresh } = await chat(1)
   await after(() => s.done(specs[0]!))

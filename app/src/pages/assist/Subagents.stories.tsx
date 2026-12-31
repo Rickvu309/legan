@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentId, AgentRun, AgentSession, Computer, MessageWriter, RunState, SessionActivity, SubagentWaiting, SubagentsChat, SubagentsOfChat } from '../../../../shared/index.ts'
+import type { AppState } from '../../lib/store.ts'
 import { getState, update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { subagentCalls } from './subagentsRead.ts'
@@ -52,7 +53,7 @@ const HOTELS = sub('sub-hotels', 'Compare the hotel offers', 'done', 'ended')
 const FLIGHTS = sub('sub-flights', 'Find flights that arrive before noon', 'running', 'works', { agent: 'codex', model: 'gpt-5.6-sol' })
 const VISA = sub('sub-visa', 'So sánh quy định thị thực và bảo hiểm du lịch cho cả đoàn trước cuối tháng Giêng', 'queued', 'waits_for_place', { record: { queuedCause: 'computer_full', queuedReason: 'Waiting for “Studio”. This is next.' } })
 
-function open(chats: readonly Made[], about: Partial<SubagentsOfChat> = {}, { at: opened = MAIN, stopped = {} }: { at?: string; stopped?: Partial<Record<string, SubagentsChat>> } = {}) {
+function open(chats: readonly Made[], about: Partial<SubagentsOfChat> = {}, { at: opened = MAIN, stopped = {}, inbox }: { at?: string; inbox?: AppState['inbox']; stopped?: Partial<Record<string, SubagentsChat>> } = {}) {
   const answer: SubagentsChat = { main: { subagents: chats.flatMap(({ read }) => read ?? []), ready: 0, goesOn: null, until: null, used: { all: 1_240_000, cached: 900_000, notCounted: 0 }, webEnded: null, ...about } }
   return page('/work', {
     beforeEach: () => {
@@ -62,10 +63,10 @@ function open(chats: readonly Made[], about: Partial<SubagentsOfChat> = {}, { at
     },
     setup: () => {
       update(s => ({
-        subagentsHere: true, computers: [STUDIO], agentRuns: chats.flatMap(({ records }) => records),
+        ...(inbox && { inbox }), subagentsHere: true, computers: [STUDIO], agentRuns: chats.flatMap(({ records }) => records),
         agentSessions: chats.map(({ session }) => ({ ...session, creator: s.session.me })),
       }))
-      return '/work/' + opened
+      return opened.startsWith('/') ? opened : '/work/' + opened
     },
   })
 }
@@ -93,6 +94,32 @@ export const Waiting: Story = {
       await userEvent.click(c.getByRole('button', { name: 'Stop “Find flights that arrive before noon”' }))
       await expect(asked).toEqual(['sub-flights'])
       await expect(c.getByRole('button', { name: 'Stop “Find flights that arrive before noon”' })).toHaveAttribute('aria-disabled', 'true')
+    } finally {
+      subagentCalls.stop = stop
+    }
+  },
+}
+
+export const StopByKeyboard: Story = {
+  ...open([main(), FLIGHTS, VISA], { goesOn: 'when_done' }),
+  name: 'Stop works by keyboard, and the keyboard goes on from the reply box',
+  play: async ({ canvasElement }) => {
+    const c = await block(canvasElement)
+    const { stop } = subagentCalls
+    subagentCalls.stop = async id => {
+      update(s => ({ agentSessions: s.agentSessions.map(one => one.id === id ? { ...one, runs: one.runs.map(run => ({ ...run, state: 'stopped' as const })), activities: [...one.activities, { id: 'stop', runId: one.runs[0]!.id, at: at(9), type: 'response' as const, signal: 'stop' as const, body: 'Stopped.' }] } : one) }))
+      return { stopped: 1 }
+    }
+    try {
+      const all = await c.findByRole('button', { name: 'Stop all sub-agents' })
+      all.focus()
+      for (const next of [c.getByRole('link', { name: 'Find flights that arrive before noon' }), c.getByRole('button', { name: 'Stop “Find flights that arrive before noon”' })]) {
+        await userEvent.tab()
+        await expect(next).toHaveFocus()
+      }
+      await userEvent.keyboard('{Enter}')
+      await waitFor(() => expect(c.queryByRole('button', { name: 'Stop “Find flights that arrive before noon”' })).toBeNull())
+      await waitFor(() => expect(within(canvasElement).getByRole('textbox', { name: 'Reply' })).toHaveFocus())
     } finally {
       subagentCalls.stop = stop
     }
@@ -237,5 +264,41 @@ export const ListAndArchive: Story = {
     await expect(getState().agentSessions.every(one => one.archivedAt)).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(getState().agentSessions.some(one => one.archivedAt)).toBe(false))
+  },
+}
+
+export const StillWorks: Story = {
+  ...open([main(), HOTELS, FLIGHTS], { goesOn: 'when_done', ready: 1 }),
+  name: 'Mark as done and Archive say that a sub-agent still works',
+  play: async ({ canvasElement }) => {
+    const list = within(await within(canvasElement).findByRole('navigation', { name: 'Chats' }))
+    const row = (await list.findByRole('link', { name: new RegExp(`^${TITLE}`) })).closest<HTMLElement>('.wsess-item')!
+    await userEvent.hover(row)
+    await userEvent.click(within(row).getByRole('button', { name: 'Mark as done' }))
+    await waitFor(() => expect(screen.getByText('Marked as done. 1 sub-agent still works.')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.queryByText(/^Marked as done/)).toBeNull())
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Chat options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+    await waitFor(() => expect(screen.getByText('Archived with 2 sub-agents. 1 still works.')).toBeVisible())
+  },
+}
+
+const ASKS = sub('sub-asks', 'Choose the seats', 'waiting_input', 'asks_you', { says: 'Aisle or window?' })
+
+export const InTheInbox: Story = {
+  ...open([main(), HOTELS, FLIGHTS, ASKS], {}, {
+    at: '/inbox',
+    inbox: [{ id: 'n-asks', issue: null, session: 'sub-asks', who: 'legan', kind: 'agent', at: at(4), read: false, archived: false, snoozed: null, outcome: 'waiting_input', line: 'Aisle or window?' }],
+  }),
+  name: 'The Inbox shows only the sub-agent that needs an answer, and opens its chat',
+  play: async ({ canvasElement }) => {
+    const list = await within(canvasElement).findByRole('listbox', { name: 'Notifications' })
+    const rows = await within(list).findAllByRole('option')
+    await expect(rows).toHaveLength(1)
+    await expect(rows[0]!).toHaveTextContent('Choose the seats')
+    await userEvent.click(rows[0]!)
+    await expect(await within(canvasElement).findByText('Legan needs your input')).toBeVisible()
+    await expect(within(canvasElement).getByRole('textbox', { name: 'Reply' })).toBeEnabled()
   },
 }
