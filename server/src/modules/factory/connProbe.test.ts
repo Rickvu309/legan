@@ -7,7 +7,6 @@ import { setupConnection } from './testing/connection.ts'
 const outcome = (work: Promise<unknown>) => work.then(answer => ['ok', answer], (error: { status?: number; code?: string; message: string }) => ['refused', error.constructor.name, error.status, error.code, error.message])
 const heard: string[] = []
 const say = (...parts: unknown[]) => void heard.push(parts.map(part => typeof part === 'string' ? part : JSON.stringify(part)).join(' | '))
-`).join('')))
 
 test('A one barred order with a refusal meant for an agent', async t => {
   const s = await setupConnection(t)
