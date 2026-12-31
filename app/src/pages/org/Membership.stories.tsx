@@ -324,6 +324,16 @@ export const ColleagueProfile: Story = {
   },
 }
 
+export const RoleChoice: Story = {
+  ...page('/members', { beforeEach: standIn, setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await userEvent.click(await screen.findByRole('button', { name: 'Member, change role for Mai' }))
+    await expect(await screen.findByRole('menuitemcheckbox', { name: 'Member' })).toBeChecked()
+    await waitFor(() => expect(screen.getByText('As an Admin, they can invite people, change roles and remove members.')).toBeVisible())
+  },
+}
+
 export const OwnerProfile: Story = {
   ...page('/settings/account', { setup: withColleague }),
   play: async ({ canvasElement }) => {
