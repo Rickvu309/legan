@@ -13,24 +13,29 @@ test('cases', { timeout: 900_000 }, async () => {
   const browser = await testSignIn(s.app, s.platform)
   const reader = { workspace: browser.accountId, person: browser.accountId }
   const { forAgents } = s.documents
-  const out = []
+  const out = { push: (...l) => l.forEach(x => console.log(`CASE ${x}`)), join: () => '' }
   let n = 0
   const run = async (name, body, change, brief) => {
     const id = `d${++n}`
     await s.newDocument(browser, id, { title: 'T', body })
     const { rev } = await s.doc(browser.accountId, id)
+    const parts = []; let last = performance.now(); const step = n => { parts.push(`${n} ${Math.round(performance.now() - last)}`); last = performance.now() }
     const began = performance.now()
     let text
     try {
       const seen = await s.platform.db.tx(tx => forAgents.open(tx, reader, id, rev, async links => links.filter(({ ref }) => !/shut/i.test(ref))))
       text = (await markdownOf(reader.workspace, [seen.shown])).join('')
+      step('read')
       const asked = change(text)
+      step('edit')
       const draft = await forAgents.draft(reader, seen, typeof asked === 'string' ? { text: asked } : asked)
+      step('draft')
       const saved = await s.platform.db.tx(async tx => { await forAgents.hold(tx, reader, id); return forAgents.change(tx, reader, { id: 'g', name: 'Codex' }, seen, draft) })
+      step('save')
       const now = (await s.doc(browser.accountId, id)).data.body
       const ms = Math.round(performance.now() - began)
-      const lost = body.filter(b => !now.some(o => JSON.stringify(o) === JSON.stringify(b)))
-      out.push(`${name}: ${saved.change} ${ms}ms dropped=${JSON.stringify(draft.dropped)} ` + (brief ? `was ${body.length} now ${now.length} gone ${lost.length} ${JSON.stringify(lost.slice(0, 3)).slice(0, 300)} ${brief(now, body)}` : `read=${JSON.stringify(text)}\n   ${JSON.stringify(now)}`))
+      const lost = (set => body.filter(b => !set.has(JSON.stringify(b))))(new Set(now.map(b => JSON.stringify(b))))
+      out.push(`${name}: ${saved.change} ${ms}ms [${parts}] dropped=${JSON.stringify(draft.dropped)} ` + (brief ? `was ${body.length} now ${now.length} gone ${lost.length} ${JSON.stringify(lost.slice(0, 3)).slice(0, 300)} ${brief(now, body)}` : `read=${JSON.stringify(text)}\n   ${JSON.stringify(now)}`))
     } catch (error) { out.push(`${name}: REFUSED ${Math.round(performance.now() - began)}ms ${String(error).slice(0, 400)}`) }
   }
   const one = (find, replace) => () => ({ edits: [{ find, replace }] })
@@ -90,10 +95,12 @@ test('cases', { timeout: 900_000 }, async () => {
   await run('mixed, backwards', mixed, t => parts(t).toReversed().join('\n\n'), now => `hidden ${now.filter(b => b.type === 'issue').map(b => b.id)} ${at(now)} first ${now.slice(0, 12).map(b => b.id)}`)
   await run('mixed, first third', mixed, t => parts(t).slice(0, 17).join('\n\n'), now => `hidden ${now.filter(b => b.type === 'issue').length} ${at(now)}`)
   await run('mixed, first third and new words', mixed, t => `${parts(t).slice(0, 17).join('\n\n')}\n\nMới`, now => `hidden ${now.filter(b => b.type === 'issue').length} ${at(now)}`)
+  await run('empty step trimmed', [para('a', 'Một'), { id: 'o', type: 'ol', text: '' }, { id: 'h', type: 'h', level: 2, text: '' }, { id: 'l', type: 'li', text: '' }, para('z', 'Cuối')], t => t.replace(/[ \t]+$/gm, ''))
+  await run('empty step trimmed 2', [para('a', 'Một'), { id: 'o', type: 'ol', text: 'x' }, { id: 'o2', type: 'ol', text: '' }, para('z', 'Cuối')], t => t.replace(/[ \t]+$/gm, ''))
   const long = (k, words) => li(k, i => (i % 100 === 50 ? shut(`${i}`) : i % 100 === 20 ? col(`g${i}`, words ? `đỏ ${i}` : 'đỏ', colours[(i / 20) % 5]) : para(`g${i}`, words ? `d ${i}` : 'd')))
   const hidden = (now, body) => { const before = l => new Map(l.map((b, i) => [b.id, l[i - 1]?.id])); const [x, y] = [before(body), before(now)]; const ids = body.filter(b => b.type === 'issue').map(b => b.id); return `hidden ${now.filter(b => b.type === 'issue').length}, after the same block ${ids.filter(i => x.get(i) === y.get(i)).length} of ${ids.length}; places ${now.flatMap((b, i) => (b.type === 'issue' ? [i] : [])).slice(0, 8)}` }
   const ends = t => { const l = t.trimEnd().split('\n'); l[0] += ' đầu'; l[l.length - 1] += ' cuối'; return l.join('\n') }
-  for (const k of [3_000, 5_000, 12_000, 19_900]) {
+  for (const k of [3_000, 5_000, 8_000]) {
     await run(`${k} different lines, both ends`, long(k, true), ends, hidden)
     await run(`${k} equal lines, both ends`, long(k, false), ends, hidden)
     await run(`${k} different lines, one word`, long(k, true), t => t.replace('d 77', 'd 77 mới'), hidden)
