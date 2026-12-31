@@ -1,17 +1,18 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import type { AgentStep, Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import { HttpError, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import type { AgentStep, Block, Criterion, DataOf, KnownCases, OrderSource, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Actor } from './actor.ts'
+import { tellAttempt, tellLine } from './buildEnded.ts'
 import { stepOf } from './agentSteps.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
 import { revisionId, type Revisions } from './revisions.ts'
-import { stopDelivery, stopPresses } from './unwanted.ts'
+import { askToStop, stopUnwanted, UNWANTED_TOPIC, type UnwantedAsked } from './unwanted.ts'
 import { stageOf } from './stage.ts'
 import { idIn, type Draft, type FactoryStore } from './store.ts'
 
@@ -158,6 +159,8 @@ function createFacts({ platform, records, store, look = askToLook }: Stores) {
       if (written) await store.put(tx, accountId, 'workAttempts', written.id, written)
       return order
     }
+    if (order.line && 'line' in patch) await tellLine(platform, tx, accountId, order.id, order.line, (patch['line'] ?? null) as WorkLine | null, change.latestAttempt ?? null)
+    if (change.canceledAt) await askToStop(platform, tx, accountId, order.id)
     if ('stage' in patch || 'blockedBy' in patch) await look(platform, tx, accountId)
     if (attempt && startsToWait(order.stage, stage, delivery?.attempt === current ? delivery : null)) await askForPairs(platform, tx, accountId, attempt)
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() }, written ? [{ collection: 'workAttempts', id: written.id, data: written }] : [])).data as WorkOrder
@@ -203,6 +206,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         const order = await lock(tx, accountId, attempt.order)
         const before = await read(tx, accountId, 'workAttempts', attempt.id)
         const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
+        if (before) await tellAttempt(platform, tx, accountId, before, next)
         return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {
@@ -213,6 +217,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         if (await read(tx, accountId, 'workReviews', review.id)) return order
         await save(tx, accountId, 'workReviews', review.id, review)
         await save(tx, accountId, 'workAttempts', review.attempt, { ...attempt, review: review.id })
+        await askToStop(platform, tx, accountId, order.id)
         return settle(tx, accountId, order, { acceptedAttempt: review.decision === 'accepted' ? review.attempt : null })
       }
       const { delivery } = fact
@@ -273,8 +278,6 @@ export const workOrderInput = z.object({
   from: z.object({ attempt: recordId, finding: z.number().int().min(0) }).optional(),
   ...place,
 })
-
-const LIVE: ReadonlySet<RunState> = new Set(['queued', 'running', 'waiting_input'])
 
 export const moveInput = z.object({ requestId })
 export const linksInput = z.object({ requestId, parent: recordId.nullable().optional(), blockedBy: links.optional() })
@@ -388,16 +391,10 @@ export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: stri
   return settle(tx, actor.workspace, order, MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor)))
 }
 
-export async function stopWork(factory: Factory, accountId: AccountId, order: WorkOrder): Promise<void> {
-  const { read } = createFacts(factory)
-  const attempt = await factory.platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
-  const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
-  if (run) await factory.runs.stop(accountId, run)
-  await stopDelivery(factory, accountId, order.id)
-  await stopPresses(factory, accountId, order.id)
-}
+export function createWorkOrders(factory: WithActions): Lane {
+  const { requireReader, platform, actions: { plan } } = factory
+  platform.outbox.on<UnwantedAsked>(UNWANTED_TOPIC, ({ payload }) => stopUnwanted(factory, payload.accountId, payload.workOrder))
 
-export function createWorkOrders({ requireReader, actions: { plan } }: WithActions): Lane {
   return {
     routes(app) {
       app.post('/factory/work-orders', oneRecord, async c => c.json({ workOrder: await plan.createWorkOrder(await requireReader(c), await c.req.json()) }))

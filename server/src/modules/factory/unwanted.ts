@@ -1,9 +1,16 @@
-import { parseId, type AccountId } from '../../platform/index.ts'
+import { HttpError, newId, parseId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { WorkAttempt } from '../../../../shared/index.ts'
 import type { Factory } from './context.ts'
 import { attemptsOf } from './feedback.ts'
 
 type Stops = Pick<Factory, 'platform' | 'records' | 'runs' | 'orders'>
+
+export const UNWANTED_TOPIC = 'factory.unwanted'
+
+export type UnwantedAsked = { accountId: AccountId; workOrder: string }
+
+export const askToStop = ({ outbox, clock }: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, workOrder: string): Promise<void> =>
+  outbox.add(tx, UNWANTED_TOPIC, newId('unw', clock.now().getTime()), { accountId, workOrder } satisfies UnwantedAsked)
 
 const ENDED_EMPTY: ReadonlySet<WorkAttempt['state']> = new Set(['failed', 'stopped', 'lost'])
 
@@ -15,6 +22,23 @@ const MAY_RETURN: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'runnin
 
 const stopRuns = async ({ runs }: Stops, accountId: AccountId, ids: readonly string[]): Promise<void> => {
   for (const run of ids.flatMap(id => parseId('run', id) ?? [])) await runs.stop(accountId, run)
+}
+
+type Built = Pick<WorkAttempt, 'order' | 'n'>
+
+export async function stopBuilds<One extends Built>({ runs }: Pick<Factory, 'runs'>, tx: Tx, accountId: AccountId, attempts: readonly One[]): Promise<One[]> {
+  const now = async () => {
+    const found = []
+    for (const attempt of attempts) {
+      const run = await runs.buildOf(tx, accountId, { order: attempt.order, attempt: attempt.n })
+      if (run) found.push({ attempt, run: run.id })
+    }
+    return found
+  }
+  await runs.stopTogether(tx, accountId, (await now()).map(one => one.run), () => false)
+  const held = await now()
+  const stopped = new Set((await runs.stopTogether(tx, accountId, held.map(one => one.run), () => true)).map(one => one.asked))
+  return held.flatMap(one => (stopped.has(one.run) ? [one.attempt] : []))
 }
 
 export const stopDelivery = async (factory: Stops, accountId: AccountId, orderId: string): Promise<void> => stopRuns(factory, accountId, await factory.platform.db.tx(async tx => {
@@ -37,3 +61,19 @@ export const stopLater = async (factory: Stops, accountId: AccountId, attempt: P
   const accepted = all.find(one => one.id === attempt.id)
   return accepted ? laterThan(accepted, all).filter(one => MAY_RETURN.has(one.state)).map(one => one.run) : []
 }))
+
+export async function stopUnwanted(factory: Stops, accountId: AccountId, orderId: string): Promise<void> {
+  try {
+    const accepted = await factory.platform.db.tx(async tx => {
+      const { canceledAt, latestAttempt, acceptedAttempt } = await factory.orders.lock(tx, accountId, orderId)
+      const latest = latestAttempt ? (await factory.records.get(accountId, 'workAttempts', latestAttempt, { tx }))?.data : null
+      if (canceledAt && latest && MAY_RETURN.has(latest.state)) await stopBuilds(factory, tx, accountId, [latest])
+      return acceptedAttempt
+    })
+    if (accepted) await stopLater(factory, accountId, { id: accepted, order: orderId })
+    await stopDelivery(factory, accountId, orderId)
+    await stopPresses(factory, accountId, orderId)
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error
+  }
+}

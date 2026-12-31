@@ -6,7 +6,8 @@ import { approvalInput, approveBlueprintIn, blueprintInput, createBlueprintIn } 
 import type { Factory } from '../context.ts'
 import { createRequirementIn, requirementInput } from '../requirements.ts'
 import { idFrom } from '../store.ts'
-import { createWorkOrderIn, linkOrder, linksInput, moveInput, moveOrder, orderMove, pinOrder, pinsInput, stopWork, workOrderInput, type OrderMove } from '../workOrders.ts'
+import { stopUnwanted } from '../unwanted.ts'
+import { createWorkOrderIn, linkOrder, linksInput, moveInput, moveOrder, orderMove, pinOrder, pinsInput, workOrderInput, type OrderMove } from '../workOrders.ts'
 
 export type PlanActions = {
   createRequirement(actor: Actor, input: z.input<typeof requirementInput>): Promise<Requirement>
@@ -56,7 +57,7 @@ export function createPlanActions(factory: Factory): PlanActions {
       const move = orderMove.parse(asked)
       const { requestId } = moveInput.parse(input)
       const order = await store.once(actor, `${move}:${id}:${records.replayKey(actor, requestId)}`, tx => moveOrder(factory, tx, actor, id, move))
-      if (move === 'cancel') await stopWork(factory, actor.workspace, order)
+      if (move === 'cancel') await stopUnwanted(factory, actor.workspace, order.id)
       return order
     },
   }
