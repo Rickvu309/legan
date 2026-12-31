@@ -9,4 +9,5 @@ const { calls, at } = serverOn(await testPlatform({ database, start: new Date(no
 at.reached = async reached => {
   if (reached === point) process.kill(process.pid, 'SIGKILL')
 }
-process.stdout.write(JSON.stringify(await calls.use(grant, tool, given, new AbortController().signal)))
+const answer = await calls.use(grant, tool, given, new AbortController().signal)
+process.stdout.write(JSON.stringify(answer), () => process.exit())
