@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { takesMessages } from '../agents.mjs'
-import { CLAUDE_OPEN, MIDWAY, openInput } from '../open-input.mjs'
+import { CLAUDE_OPEN, MIDWAY, byWhatWasRead, openInput, whatWasRead } from '../open-input.mjs'
+import { wholeOf } from '../tokens.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { eventually, setup, types } from './harness.mjs'
+import { eventually, setup, types, withEnv } from './harness.mjs'
 
 const SESSION = 'b5a0c2d4-0000-4000-8000-000000000001'
 const midway = text => `${MIDWAY}\n\n${text}`
@@ -111,8 +112,57 @@ test('when the last message that waits after a turn is taken back, the work is o
   failed.input.unsay('a')
   failed.input.close()
   failed.answers(failed.lines[2], true)
-  failed.reads(failed.lines[1])
-  assert.deepEqual([failed.overs(), failed.states], [0, []], 'an input that was closed says nothing more')
+  assert.deepEqual([failed.overs(), failed.states], [0, [['a', 'back']]], 'an input that was closed says nothing more about the end')
+})
+
+test('an input that was closed still hears what the program read, and waits for its turn', () => {
+  const { input, stdin, lines, states, reads } = opened()
+  input.first('Go')
+  input.say({ id: 'a', text: 'More' })
+  input.close()
+  assert.deepEqual([input.ended(), input.say({ id: 'b', text: 'Late' })], ['more', 'late'])
+  reads(lines[1])
+  assert.deepEqual([states, input.ended(), stdin.ends], [[['a', 'read']], 'over', 1])
+})
+
+test('each message is known by its id before it goes into the program', () => {
+  const order = []
+  const stdin = Object.assign(new EventEmitter(), { write: line => { order.push(JSON.parse(line).uuid) }, end() {} })
+  const input = openInput({ stdin, words: CLAUDE_OPEN, onWrite: (uuid, id) => order.push([uuid, id]) })
+  input.first('Go')
+  input.say({ id: 'a', text: 'More' })
+  assert.deepEqual([order[0][0], order[0][1], order[2][0], order[2][1]], [order[1], undefined, order[3], 'a'])
+})
+
+test('the file of the chat decides what was read, and without it nothing counts as unread', async t => {
+  const settings = join((await setup(t)).dir, 'claude')
+  withEnv(t, { CLAUDE_CONFIG_DIR: settings })
+  mkdirSync(join(settings, 'projects/folder'), { recursive: true })
+  const put = lines => writeFileSync(join(settings, 'projects/folder/talk.jsonl'), lines.map(line => typeof line === 'string' ? line : JSON.stringify(line)).join('\n'))
+  const messages = [['turn', { state: 'taken', uuid: 'u-turn' }], ['tool', { state: 'read', uuid: 'u-tool' }], ['lost', { state: 'read', uuid: 'u-lost' }], ['left', { state: 'taken', uuid: 'u-left' }], ['queued', { state: 'taken' }], ['late', { state: 'late' }], ['back', { state: 'back', uuid: 'u-back' }]]
+  const told = async sessionId => {
+    const all = new Map(messages)
+    for (const [id, message] of await whatWasRead({ messages, opening: 'u-first', sessionId, kept: CLAUDE_OPEN.kept })) all.set(id, message)
+    return byWhatWasRead(all)
+  }
+  const first = { type: 'user', uuid: 'u-first' }
+  const others = [{ type: 'user', uuid: 'u-turn' }, { type: 'attachment', uuid: 'x', attachment: { type: 'queued_command', source_uuid: 'u-tool' } }, { type: 'queue-operation', operation: 'enqueue', commandUuid: 'u-left' }, { type: 'assistant', parentUuid: 'u-left' }, '{"broken u-left']
+  const never = ['queued', 'late', 'back']
+  put([first, ...others])
+  assert.deepEqual(await told('talk'), { read: ['turn', 'tool'], unread: ['left', ...never], unclear: ['lost'] })
+  const unknown = { read: ['tool', 'lost'], unread: never, unclear: ['turn', 'left'] }
+  for (const id of ['other', undefined]) assert.deepEqual(await told(id), unknown)
+  put(others)
+  assert.deepEqual(await told('talk'), unknown, 'a file that doesn’t name the first message proves nothing')
+  assert.deepEqual(byWhatWasRead(messages), unknown, 'the same without a look')
+})
+
+test('of several results the last total counts, and the time and the last turns are added', () => {
+  const four = output => ({ fresh: 1, cached: 0, written: 0, output })
+  const result = (total, turn, more) => ({ type: 'done', costUsd: total / 100, durationMs: 5, tokens: { total: { haiku: four(total) }, turn: four(turn) }, ...more })
+  const [first, last] = [result(2, 2), result(3, 1)]
+  assert.deepEqual({ ...last, ...wholeOf([first, last]) }, { type: 'done', costUsd: 0.03, durationMs: 10, tokens: { total: { haiku: four(3) }, turn: { fresh: 2, cached: 0, written: 0, output: 3 } } })
+  assert.deepEqual(wholeOf([first, { type: 'failed', error: 'x' }]), {})
 })
 
 test('only the program’s own words about a message count as a receipt', () => {
@@ -133,6 +183,7 @@ const reader = log => `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv.includes('auth')) { console.log(JSON.stringify({ loggedIn: true })); process.exit(0) }
 const out = m => console.log(JSON.stringify(m))
+process.on('SIGINT', () => {})
 const args = process.argv.slice(2)
 const after = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
 const pause = ms => new Promise(ok => setTimeout(ok, ms))
@@ -161,9 +212,17 @@ process.stdin.setEncoding('utf8').on('data', text => {
   if (!isOpen) inbox.push({ message: { content: [{ text: left }] } })
   ended = true
 })
-function take() {
+const session = after('--session-id') ?? after('--resume') ?? '${SESSION}'
+const talks = require('node:path').join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'folder')
+function take(isInTurn) {
   return inbox.splice(0).map(message => {
-    if (isOpen) out({ ...message, isReplay: true })
+    if (isOpen) {
+      if (!message.message.content[0].text.includes('[unsaved]')) {
+        fs.mkdirSync(talks, { recursive: true })
+        fs.appendFileSync(talks + '/' + session + '.jsonl', JSON.stringify(isInTurn ? { type: 'attachment', attachment: { source_uuid: message.uuid } } : { type: 'user', uuid: message.uuid }) + '\\n')
+      }
+      out({ ...message, isReplay: true })
+    }
     return message.message.content[0].text
   })
 }
@@ -174,20 +233,21 @@ async function gate(text, name) {
   while (!fs.existsSync(file)) await pause(20)
 }
 async function work() {
-  while (!inbox.length) { if (ended) return; await pause(10) }
+  while (!inbox.length) { if (ended) return process.exit(0); await pause(10) }
+  if (turns) await pause(300)
   const read = take()
   const [text] = read
   turns++
-  out({ type: 'system', subtype: 'init', session_id: after('--session-id') ?? after('--resume') ?? '${SESSION}', model: 'haiku' })
+  out({ type: 'system', subtype: 'init', session_id: session, model: 'haiku' })
   await gate(text, 'tool')
-  read.push(...take())
+  read.push(...take(true))
   await gate(text, 'answer')
   if (text.includes('[dies]')) process.exit(3)
   const usage = { inputTokens: turns, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, outputTokens: turns }
   const spent = { total_cost_usd: turns / 100, duration_ms: 5, modelUsage: { haiku: usage }, usage: { input_tokens: 1, output_tokens: 1 } }
   if (text.includes('[fails]')) out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'It went wrong.', ...spent })
   else {
-    const said = JSON.stringify({ read, args })
+    const said = text.includes('[asks]') ? 'LEGAN_QUESTION: Which one?' : JSON.stringify({ read, args })
     out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text: said }] } })
     out({ type: 'result', subtype: 'success', is_error: false, result: said, ...spent })
   }
@@ -245,6 +305,7 @@ test('a message that comes while a tool works is read in the same work, once', a
   assert.deepEqual(answerOf(last).read.slice(1), [midway('/clear'), midway(midway('/compact'))])
   assert.deepEqual(messages(run), ['msg_1 taken', 'msg_2 taken', 'msg_1 read', 'msg_2 read'])
   assert.deepEqual([count(events, 'started'), count(events, 'done'), last.durationMs], [1, 1, 5])
+  assert.deepEqual(last.messages, { read: ['msg_1', 'msg_2'], unread: [], unclear: [] })
   assert.equal(events.find(({ type }) => type === 'started').opens, true)
   assert.equal(heard().trim().split('\n').length, 3, 'the first message and each of the two once')
 })
@@ -259,7 +320,47 @@ test('a message that comes during the last answer gets a turn of its own, and th
   assert.deepEqual(answerOf(last).read, [midway('And in English')])
   assert.deepEqual(messages(run), ['msg_1 taken', 'msg_1 read'])
   assert.deepEqual(['started', 'done', 'text'].map(type => count(events, type)), [1, 1, 2])
-  assert.deepEqual([last.durationMs, last.costUsd, last.tokens.total.haiku.output], [10, 0.02, 2])
+  assert.deepEqual([last.durationMs, last.costUsd, last.tokens.total.haiku.output, last.tokens.turn.output], [10, 0.02, 2, 2])
+  assert.deepEqual(last.messages.read, ['msg_1'])
+})
+
+test('a question ends the work also while a message waits, and the message was not read', async t => {
+  const { held, say, over, messages, runner } = await working(t)
+  const { run, open } = await held('answer', { prompt: '[asks]' })
+  await say(run, 'msg_1', 'This is not the answer')
+  assert.equal(runner.busy().length, 1)
+  open()
+  const { events, last } = await over(run)
+  assert.deepEqual([last.type, last.text, messages(run)], ['question', 'Which one?', ['msg_1 taken']])
+  assert.deepEqual([last.messages, count(events, 'text')], [{ read: [], unread: ['msg_1'], unclear: [] }, 1])
+  await eventually(() => !runner.busy().length, 'the runner is free for a new version')
+})
+
+test('a server that refuses the news of a message gets the rest of the work, with no number missing', async t => {
+  const { backend, runner, held, heard, over, messages } = await working(t)
+  const { run, open } = await held('tool')
+  run.onPost.push(events => events.some(({ type }) => type === 'message') && { status: 400, code: 'invalid_request' })
+  backend.send({ type: 'say', runId: run.id, message: 'msg_1', text: 'More' })
+  await backend.until(() => backend.events(run.id).some(({ id }) => id === 'message'), undefined, 'the harmless event in its place')
+  await eventually(() => heard().includes('More'), 'the message arrives')
+  backend.send({ type: 'say', runId: run.id, message: 'msg_2', text: 'Not any more' })
+  await backend.until(() => backend.given.filter(([, type]) => type === 'say').length === 2, undefined, 'the second message is given')
+  open()
+  const { events, last } = await over(run)
+  assert.deepEqual([last.type, messages(run)], ['done', []], JSON.stringify(last))
+  assert.deepEqual(events.map(({ seq }) => seq), events.map((_, i) => i + 1))
+  assert.deepEqual(last.messages.read, ['msg_1'])
+  assert.ok(!heard().includes('Not any more'))
+  await eventually(() => !runner.busy().length, 'the end of the work')
+})
+
+test('a message is unclear when the chat’s own file doesn’t say what the agent read', async t => {
+  const { backend, held, say, over } = await working(t)
+  const { run } = await held('tool', { prompt: '[unsaved]' })
+  await say(run, 'msg_1', 'More')
+  backend.askStop(run.id)
+  const { last } = await over(run)
+  assert.deepEqual([last.type, last.messages], ['stopped', { read: [], unread: [], unclear: ['msg_1'] }])
 })
 
 test('a message that is taken back during the last answer leaves that answer as the end', async t => {
@@ -309,7 +410,7 @@ for (const [how, words, reason] of [['fails', '[fails]', /It went wrong/], ['end
     const { last } = await over(run)
     assert.equal(last.type, 'failed')
     assert.match(last.error, reason)
-    assert.deepEqual(messages(run), ['msg_1 taken'])
+    assert.deepEqual([messages(run), last.messages], [['msg_1 taken'], { read: [], unread: ['msg_1'], unclear: [] }])
   })
 }
 
@@ -319,7 +420,7 @@ test('a stop ends the work also while a message waits', async t => {
   await say(run, 'msg_1', 'More')
   backend.askStop(run.id)
   const { last } = await over(run)
-  assert.deepEqual([last.type, messages(run)], ['stopped', ['msg_1 taken']])
+  assert.deepEqual([last.type, messages(run), last.messages.unread], ['stopped', ['msg_1 taken'], ['msg_1']])
 })
 
 test('after a restart of the runner, a message that was not read is told as taken, once', async t => {
@@ -329,7 +430,7 @@ test('after a restart of the runner, a message that was not read is told as take
   await runner.close()
   start()
   const { last } = await over(run)
-  assert.deepEqual([last.type, last.reason, messages(run)], ['failed', 'runner_restarted', ['msg_1 taken']])
+  assert.deepEqual([last.type, last.reason, messages(run), last.messages], ['failed', 'runner_restarted', ['msg_1 taken'], { read: [], unread: ['msg_1'], unclear: [] }])
 })
 
 test('only a run that the server opened takes messages, and never a question to a copy', async t => {
@@ -340,7 +441,8 @@ test('only a run that the server opened takes messages, and never a question to 
   plain.open()
   const { events, last } = await over(plain.run)
   const { read, args } = answerOf(last)
-  assert.deepEqual([last.type, read.length, args.includes('--input-format'), messages(plain.run)], ['done', 1, false, []])
+  assert.deepEqual([last.type, read, args.includes('--input-format'), messages(plain.run)], ['done', [plain.run.spec.prompt], false, []])
+  assert.equal('messages' in last, false)
   assert.equal('opens' in events.find(({ type }) => type === 'started'), false)
   const copy = await over(queue({ prompt: 'What was it?', ask: 'fork', resumeSessionId: SESSION }))
   assert.equal(copy.last.type, 'done', JSON.stringify(copy.last))

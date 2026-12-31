@@ -24,7 +24,7 @@ import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
-import { openInput } from './open-input.mjs'
+import { byWhatWasRead, openInput, whatWasRead } from './open-input.mjs'
 import { removeReal } from './real-files.mjs'
 import { errorLine, hiding, redact, redactAll, shownError } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
@@ -43,7 +43,7 @@ import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
-import { hiddenNames, spentAt } from './tokens.mjs'
+import { hiddenNames, spentAt, wholeOf } from './tokens.mjs'
 import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
@@ -154,7 +154,7 @@ export function createRunner({
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.names && { names: r.names }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.names && { names: r.names }), ...(r.messages?.size && { messages: [...r.messages], opening: r.opening, sessionId: r.sessionId }) })
 
   let snapshotted = null
 
@@ -236,13 +236,34 @@ export function createRunner({
 
   function tellMessage(run, id, state) {
     if (!TELLS_MESSAGES.has(run.state)) return
-    queue(run, { type: 'message', id, state })
-    save(run)
+    run.messages.set(id, { ...run.messages.get(id), state })
+    if (!run.isUnheard) queue(run, { type: 'message', id, state })
+    save(run, true)
     send(run)
   }
 
   function say(run, id, text) {
+    run.messages.set(id, { state: 'taken' })
     tellMessage(run, id, run.input.say({ id, text }))
+  }
+
+  function wrote(run, uuid, id) {
+    if (id) run.messages.set(id, { ...run.messages.get(id), uuid })
+    else run.opening = uuid
+    save(run, true)
+  }
+
+  async function learnRead(run) {
+    if (!run.messages?.size) return
+    for (const [id, message] of await whatWasRead({ messages: [...run.messages], opening: run.opening, sessionId: run.sessionId, kept: AGENTS[run.agent].open.kept })) run.messages.set(id, message)
+  }
+
+  function withoutMessages(run) {
+    run.isUnheard = true
+    run.pending = run.pending.map(event => event.type === 'message' ? { seq: event.seq, type: 'stepDone', id: 'message', ok: true } : event)
+    run.input?.close()
+    compact(run)
+    log(`run ${run.id}: this server doesn’t take messages for work that goes on, so the agent gets no more of them.`)
   }
 
   function heardMessage({ type, runId, message: id, text }) {
@@ -288,7 +309,7 @@ export function createRunner({
 
   function queue(run, event) {
     run.seq += 1
-    const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent) }
+    const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent), ...(ENDINGS.has(event.type) && run.messages?.size && { messages: byWhatWasRead(run.messages) }) }
     run.pending.push(fitting(run, withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })))
   }
 
@@ -349,6 +370,10 @@ export function createRunner({
         } catch (error) {
           const refused = batch.length > 0 && refusesEvents(error)
           if (refused || (error instanceof Unreachable && (batch.length || run.pending.length || !run.confirmed))) {
+            if (refused && REFUSALS.has(error.status) && batch.some(({ type }) => type === 'message')) {
+              withoutMessages(run)
+              continue
+            }
             if (tries.attempt === 0) log(`run ${run.id}: couldn't send events (${error.message}). Trying again.`)
             Object.assign(tries, { refused: !refused ? 0 : alone ? tries.refused : tries.refused + 1, between: refused && alone && tries.well && counts(run, batch[0], error), well: false })
             await pause(retryMs[Math.min(tries.attempt++, retryMs.length - 1)])
@@ -399,6 +424,7 @@ export function createRunner({
   function shrink(run) {
     const [event, ...rest] = run.pending
     if (!event) return
+    if (event.type === 'message') return withoutMessages(run)
     const place = home.unsent.place(run.id)
     const small = smaller(event, { computer: computerName(), place, job: !!run.job })
     if (!small) return log(`run ${run.id}: the server refuses event ${event.seq} (${event.type}) also in its smallest form. Trying on.`)
@@ -457,7 +483,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS), opens: spec.opens === true && spec.ask == null && !spec.work && !!AGENTS[spec.agent]?.open, input: null, toSay: new Map(), heardOf: new Set(),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS), opens: spec.opens === true && spec.ask == null && !spec.work && !!AGENTS[spec.agent]?.open, input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
     }
@@ -940,7 +966,7 @@ export function createRunner({
     let cut = null
     let silent = 0
     let halfway = null
-    let answeredMs = 0
+    const results = []
     let isNamed = false
     const quietMs = mostSilentMs && (silentMs ?? mostSilentMs)
     const everyMs = quietMs / 60
@@ -985,14 +1011,14 @@ export function createRunner({
     hearEnded = signInEnded
     if (ended) signInEnded()
     function took(event) {
-      if (event.type === 'done' && answeredMs) event.durationMs = answeredMs + (event === halfway ? 0 : event.durationMs ?? 0)
+      if (results.length) Object.assign(event, wholeOf(event === halfway ? results : [...results, event]))
       if (!ending.take(event)) return false
       const { outcome } = ending
       if (event === outcome) {
         run.spent = spentAt(event)
         if (event.type === 'done') account.hold()
         if (endsAfterFailure && event.type === 'failed') lingering = setTimeout(kill, failedEndsMs, run)
-        if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
+        if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking && !run.messages.size) {
           saving.add(run)
           run.work.abort()
           dispatch(run, { type: 'closed' })
@@ -1004,18 +1030,18 @@ export function createRunner({
     }
     function goesOnAfter(event) {
       if (!run.input || run.state !== 'running' || (event.type !== 'done' && event.type !== 'failed') || run.input.ended() === 'over') return false
-      if (event.type === 'failed') {
+      if (event.type === 'failed' || questionOf(event.text)) {
         run.input.close()
-        kill(run)
+        kill(run, { hard: true })
         return false
       }
       halfway = event
-      answeredMs += event.durationMs ?? 0
+      results.push(event)
       return true
     }
     if (run.opens) {
       run.input = openInput({
-        stdin: child.stdin, words: open, onOver: () => took(halfway),
+        stdin: child.stdin, words: open, onOver: () => took(halfway), onWrite: (uuid, id) => wrote(run, uuid, id),
         onState(id, state) {
           if (state === 'read') halfway = null
           tellMessage(run, id, state)
@@ -1051,6 +1077,7 @@ export function createRunner({
             return kill(run)
           }
           run.sessionId = event.sessionId
+          if (run.messages.size) save(run, true)
           if (run.ask) {
             talkCopies.use(run.agent, run.sessionId)
             snapshot()
@@ -1088,6 +1115,7 @@ export function createRunner({
         snapshot()
       }
       if (halfway && !ending.outcome && !differs) took(halfway)
+      if (run.opens) await learnRead(run)
       if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
       if (request === 'unclear') differs = goesOn.unclear
@@ -1308,10 +1336,10 @@ export function createRunner({
     }
   }
 
-  function kill(run) {
+  function kill(run, how) {
     if (run.job) return run.work.abort()
     run.asking?.abort()
-    run.stop?.()
+    run.stop?.(how)
   }
 
   async function killOrphan(pid, command) {
@@ -1334,7 +1362,7 @@ export function createRunner({
   function adopt() {
     const saved = Object.values(state.runs ?? {}).filter(r => UNSETTLED.has(r.state))
     for (const s of saved) {
-      const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0, confirmed: true }
+      const run = { ...s, pending: s.pending ?? [], ...(s.messages && { messages: new Map(s.messages) }), sent: {}, work: new AbortController(), acked: 0, confirmed: true }
       run.unordered = run.pending.some(({ seq }, i, events) => !Number.isSafeInteger(seq) || seq <= (i ? events[i - 1].seq : 0))
       run.seq = Math.max(run.seq ?? 0, run.pending.at(-1)?.seq ?? 0)
       runs.set(run.id, run)
@@ -1364,6 +1392,7 @@ export function createRunner({
         continue
       }
       await killOrphan(run.pid, run.command)
+      await learnRead(run)
       log(`run ${run.id}: it was working when the runner stopped, so it is reported as failed (runner_restarted).`)
       dispatch(run, { type: 'restarted' })
     }

@@ -21,6 +21,16 @@ export function codexTokens(usage, model) {
   return counts ? { tokens: { total: { [model ?? '']: { ...counts, fresh: Math.max(0, counts.fresh - counts.cached - counts.written) } } } } : {}
 }
 
+export function wholeOf(results) {
+  const last = results.at(-1)
+  const turns = results.map(({ tokens }) => tokens?.turn)
+  const add = (sum, turn) => Object.fromEntries(Object.entries(sum).map(([key, value]) => [key, value + turn[key]]))
+  return {
+    ...(last.type === 'done' && { durationMs: results.reduce((sum, { durationMs }) => sum + (durationMs ?? 0), 0) }),
+    ...(last.tokens && turns.every(Boolean) && { tokens: { ...last.tokens, turn: turns.reduce(add) } }),
+  }
+}
+
 export const spentOf = ({ costUsd, tokens }) => ({ ...(costUsd !== undefined && { costUsd }), ...(tokens && { tokens }) })
 
 export function spentAt(event) {
