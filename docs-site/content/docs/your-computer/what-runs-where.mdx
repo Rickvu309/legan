@@ -40,6 +40,7 @@ From the runner:
 | While the runner is on | What the tool last said about the limits of your Claude or ChatGPT plan: [the name of each limit, how much of it is used, and when it resets](#what-the-computer-tells-legan-about-your-accounts) |
 | While the runner is on | Whether GitHub's command line tool is installed and signed in to `github.com` |
 | While the runner is on | Whether Tailscale works on the computer, when its Tailscale key expires, whether it blocks incoming connections, whether it shares its accounts, and a scrambled mark of your Tailscale network. Never the network's name, or another device |
+| The computer was silent for a while and is back | [Why Legan didn't hear from it](#when-a-computer-was-on), as one word, and how long ago the runner started or last heard from Legan |
 | You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, the names of the variables you added with `--env`, never their values, and any problem the runner found with it |
 | You run `legan source add` | The computer asks Legan whether your workspace may use AI addresses of your own. If not, nothing is saved |
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
@@ -74,6 +75,16 @@ From the runner:
 These make up what you see live on the issue in Legan, and the files you review and export.
 
 Legan's server also keeps what you send it directly: your requests, the files you upload or attach, and the emails and Telegram messages you send to Legan. When you sign in, it keeps the time and a short name for your browser and system, such as “Chrome on Linux”. When work starts, the server sends your computer the request, its files and the documents you added to it. They go into the task folder.
+
+### When a computer was on
+
+While the runner is on, Legan's server hears from the computer at least about every 25 seconds. From this it keeps when the computer was on: the start and the end of each stretch of time. If the computer is a hub, the server keeps the same for the hub. A silence shorter than 45 seconds doesn't end a stretch.
+
+After a longer silence, the runner says why: the computer was asleep, it was restarted or switched off, the runner wasn't running, or it couldn't reach Legan. If it couldn't reach Legan, it still counts as on, but a hub only if it is on again when Legan hears from the computer. If the computer also slept for 45 seconds or longer in that silence, the runner says that it was asleep. If the runner gives no reason, Legan keeps "not heard".
+
+These times show when somebody uses the computer. In Legan, only the person who connected the computer can read them. The record starts on the day this came to Legan, or when you connect the computer. If you connect the same computer again, it keeps its record.
+
+Once a day, Legan deletes each stretch that ended more than 90 days ago, also for a computer you removed. When your account is deleted, all of them are deleted with it.
 
 ### What the computer tells Legan about your accounts
 

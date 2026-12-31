@@ -27,6 +27,7 @@ import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
+import { createOnTimes } from './on-times.ts'
 import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
@@ -215,7 +216,7 @@ export const machines: Module<MachinesHandle> = {
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
     const plansLeft = createPlansLeft(platform)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -225,8 +226,8 @@ export const machines: Module<MachinesHandle> = {
         for (const handler of changeHandlers) await handler(tx, machine, change)
         for (const part of parts) await part.changed?.(tx, machine, change)
       },
-      async (tx, machine, report) => {
-        for (const part of parts) await part.reported?.(tx, machine, report)
+      async (tx, machine, report, seenBefore) => {
+        for (const part of parts) await part.reported?.(tx, machine, report, seenBefore)
       },
       async (tx, before, after) => {
         await hubs.lock(tx, before.machineId)
