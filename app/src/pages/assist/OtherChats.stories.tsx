@@ -224,6 +224,15 @@ export const NamedWhileOff: Story = {
   },
 }
 
+export const NamedInTheList: Story = {
+  ...page('/work', { now, setup: saying('Compare the two.', 'The price is in @chat-7f3k2a9b. The date is in @chat-1m2n3p4q.') }),
+  name: 'The list of chats shows the title of a named chat',
+  play: async ({ canvasElement }) => {
+    const list = within(await within(canvasElement).findByRole('navigation', { name: 'Chats' }))
+    await expect(await list.findByText('The price is in Prices for the yearly plan. The date is in another chat.')).toBeVisible()
+  },
+}
+
 export const NamedInTextOnAPhone: Story = {
   ...inFrame('pages-other-chats--named-in-text', 320, 'A chat with a long title in a message on a phone'),
   play: async ({ canvasElement }) => {
@@ -231,6 +240,9 @@ export const NamedInTextOnAPhone: Story = {
     for (const link of doc.querySelectorAll('.as-record.is-chat')) {
       const lines = [...link.getClientRects()]
       await expect(Math.max(...lines.map(line => line.right))).toBeLessThanOrEqual(320)
+      const words = link.querySelector('span')!.getClientRects()[0]!
+      const icon = link.querySelector('.ico')!.getBoundingClientRect()
+      await expect(icon.top >= words.top && icon.bottom <= words.bottom && icon.right <= words.left + 17).toBe(true)
       if (!/^[,.]/.test(link.nextSibling?.textContent ?? '')) continue
       const after = doc.createRange()
       after.setStart(link.nextSibling!, 0)

@@ -12,6 +12,7 @@ import { available } from '../../../lib/available.ts'
 import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.ts'
 import { openNewChat } from './newChat.ts'
+import { useTitledText } from '../kit/RecordText.tsx'
 import { chatCount, foldOf, holdOrder, ownSessions, projectLabel, visibleIds, workList } from '../workList.ts'
 import { runFacts } from '../../../lib/waiting/waiting.ts'
 import { computerList } from '../waiting.ts'
@@ -164,12 +165,13 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const doneShown = (doneOpen || (visit.done && inDone)) as boolean
   useEffect(() => { if (inRunning) setRunningOpen(true) }, [inRunning])
   useRowKeys(list, selectedId, { closedGroups: closed, runningOpen, doneOpen: doneShown })
+  const titled = useTitledText()
   const closeFind = () => { setFinding(false); setQ('') }
   const row = (i: WorkItem): TreeItem => ({
     ...i,
     status: i.done ? 'done' : i.status as Status,
     statusLabel: (i.done ? null : i.statusLabel) ?? undefined,
-    subtitle: hidden.includes('summary') ? undefined : i.subtitle,
+    subtitle: hidden.includes('summary') ? undefined : titled(i.subtitle),
     icon: (hidden.includes('where') ? null : i.icon) ?? undefined,
     iconLabel: i.icon ? ICON_LABEL[i.icon] : undefined,
     badge: i.issueStatus && <StatusIcon status={i.issueStatus} size={14} />,

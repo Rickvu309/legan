@@ -3,7 +3,7 @@ import { Icon } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore, type AppState } from '../../../lib/store.ts'
 import { useSubagentsHere } from '../../../lib/subagents/subagents.ts'
-import { chatNamed, splitChats, type NamedChat } from './namedChats.ts'
+import { chatNamed, splitChats, withTitles, type NamedChat } from './namedChats.ts'
 
 type Link = { title: string; icon: string; to: string }
 
@@ -25,6 +25,12 @@ function ChatChip({ name }: { name: string }) {
   if (!here || !chat) return `@${name}`
   if (chat === 'another') return <span title={`@${name}`}>another chat</span>
   return <a className="as-record is-chat" href={hrefTo(`/work/${chat.id}`)} title={chat.title}><Icon name="asChat" size={12} /><span>{chat.title}</span></a>
+}
+
+export function useTitledText(): (text: string) => string {
+  const here = useSubagentsHere()
+  const chats = useStore(s => s.agentSessions)
+  return text => (here ? withTitles(text, chats) : text)
 }
 
 export function RecordText({ text }: { text: string }) {

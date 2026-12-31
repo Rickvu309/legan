@@ -7,6 +7,7 @@ import { firstLine, isLive, latestRun, sessionState, statusLine } from '../../..
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useSessionDocuments } from '../sessionDocuments.ts'
 import { subagentsOf, waitsFor, waitsLabel } from '../subagents.ts'
+import { useTitledText } from '../kit/RecordText.tsx'
 import { itemOf, kindOf } from './triage.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -24,6 +25,7 @@ export function WorkPreview({ id }: { id: string }) {
   const run = record && kind !== 'chat' ? latestRun(record as AgentSession) : null
   const agentRuns = useStore(s => s.agentRuns)
   const waits = useStore(s => { const now = record && kind === 'session' ? waitsFor(record as AgentSession, subagentsOf(s.agentSessions, id)) : null; return now && waitsLabel(now) })
+  const titled = useTitledText()
   if (!record) return null
   if (kind === 'chat') {
     const chat = record as AgentChat
@@ -40,7 +42,7 @@ export function WorkPreview({ id }: { id: string }) {
   const state = ENDED[sessionState(session)] ?? 'Finished'
   if (waiting) return <WorkSessionPreview state={waiting.label} summary={waiting.reason} artifacts={artifacts(issue, docs)} />
   return <WorkSessionPreview working={live} state={waits ?? (live ? 'Working' : last ? state + ' ' + ago(last.at) : state)}
-    summary={live ? statusLine(session) : plain(said?.body)} artifacts={artifacts(issue, docs)} />
+    summary={titled(live ? statusLine(session) : plain(said?.body))} artifacts={artifacts(issue, docs)} />
 }
 
 function artifacts(issue: Issue | null | undefined, docs: Doc[]): Artifact[] {
