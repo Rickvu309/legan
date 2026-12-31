@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { AgentStep, Block, Criterion, DataOf, KnownCases, OrderSource, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title, version } from './content.ts'
+import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title, versionInput } from './content.ts'
 import type { Actor } from './actor.ts'
 import { buildNow } from './attempts.ts'
 import { tellAttempt, tellLine } from './buildEnded.ts'
@@ -280,9 +280,9 @@ export const workOrderInput = z.object({
   ...place,
 })
 
-export const moveInput = z.object({ requestId, version: version.optional() })
-export const linksInput = z.object({ requestId, version: version.optional(), parent: recordId.nullable().optional(), blockedBy: links.optional() })
-export const pinsInput = z.object({ requestId, version: version.optional(), blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
+export const moveInput = z.object({ requestId, version: versionInput.optional() })
+export const linksInput = z.object({ requestId, version: versionInput.optional(), parent: recordId.nullable().optional(), blockedBy: links.optional() })
+export const pinsInput = z.object({ requestId, version: versionInput.optional(), blueprint: recordId.optional(), revision: z.number().int().min(1), criteria: criteria.optional() })
 
 const approvedPins = ({ id, data: { key, approved } }: Draft<'blueprints'>, at: string): WorkPins => {
   if (!approved) throw new HttpError(422, 'blueprint_not_approved', `Approve ${key} before you make a work order from it.`)

@@ -119,6 +119,13 @@ const DONE: Record<OrderAsked['action'], string> = {
 const isAction = (value: unknown): value is OrderAsked['action'] => ACTIONS.some(one => one === value)
 const isKind = (kind: string): kind is Kind => kind in PLACES
 
+const withHidden = async (scope: WriteScope, kind: Kind, before: readonly string[], sent: readonly string[]): Promise<string[]> => {
+  const open = new Set(await scope.keep(before, one => ({ [PLACES[kind]]: [one] })))
+  return [...new Set([...sent, ...before.filter(one => !open.has(one))])]
+}
+
+const criteriaOf = ({ criteria }: RecordAsked) => criteria && { criteria: criteria.map(one => ({ id: one.id ?? newId('crt'), text: one.text })) }
+
 export function planTools({ platform: { db }, documents: { forAgents }, factory: { plan, read: reads } }: Pick<ToolParts, 'platform' | 'documents' | 'factory'>): readonly AgentTool[] {
   async function idsFor(tx: Tx, call: WriteCall, scope: WriteScope, kind: Kind, names: readonly string[]): Promise<string[]> {
     if (!names.length) return []
@@ -144,11 +151,6 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
     return { id: known, rev: found.rev, hasSteps: found.hasSteps, links: found.links, blocks: { body, shown: body.filter(block => !closed.has(block)) } }
   }
 
-  const withHidden = async (scope: WriteScope, kind: Kind, before: readonly string[], sent: readonly string[]): Promise<string[]> => {
-    const open = new Set(await scope.keep(before, one => ({ [PLACES[kind]]: [one] })))
-    return [...new Set([...sent, ...before.filter(one => !open.has(one))])]
-  }
-
   type Words = Pick<Awaited<ReturnType<typeof forAgents.text>>, 'links'> & { body?: unknown; facts: Facts }
 
   async function wordsOf({ kind, text, edits, revision: seen }: RecordAsked, { workspace, person }: WriteCall['actor'], present: Present | null): Promise<Words> {
@@ -158,8 +160,6 @@ export function planTools({ platform: { db }, documents: { forAgents }, factory:
     const { body, links, dropped } = await forAgents.text({ workspace, person }, present?.blocks ?? null, { text, edits, as: 'record' })
     return { body, links, facts: factsOf(dropped) }
   }
-
-  const criteriaOf = ({ criteria }: RecordAsked) => criteria && { criteria: criteria.map(one => ({ id: one.id ?? newId('crt'), text: one.text })) }
 
   async function make(asked: RecordAsked, call: WriteCall): Promise<void> {
     const { kind, project = '', title = '', section, repository, out_of_scope: outOfScope } = asked
