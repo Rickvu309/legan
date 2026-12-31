@@ -238,6 +238,19 @@ export const Messages: Story = {
 }
 export const MessagesView: Story = { ...opened('hub', { calls: { usage, ...MESSAGES } }), name: 'The hub’s details with the switch for messages' }
 export const TheHubView: Story = { ...opened('hub', { calls: { usage } }), name: 'The hub’s details' }
+export const TheHubFocused: Story = {
+  ...opened('hub', { calls: { usage } }),
+  name: 'The hub that is open and has the keyboard focus shows both',
+  play: async ({ canvasElement }) => {
+    await pane(canvasElement, 'Desktop')
+    const hub = within(canvasElement).getByRole('button', { name: 'Open Desktop, the hub' })
+    await userEvent.keyboard('{Tab}')
+    hub.focus()
+    await expect(hub).toHaveFocus()
+    await expect(hub).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => expect(getComputedStyle(hub).outlineOffset).toBe('3px'))
+  },
+}
 export const TheHubDark: Story = { ...opened('hub', { calls: { usage } }), globals: { theme: 'dark' } }
 
 const SILENT: Shows = { computers: [{ ...DESKTOP, ...AWAY }, LAPTOP, STUDIO, MINI], runs: [], calls: { usage, onTimes: async () => GONE } }
