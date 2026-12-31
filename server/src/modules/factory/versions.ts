@@ -63,14 +63,14 @@ export async function writeVersions({ platform, revisions }: Pick<Factory, 'plat
 }
 
 export function savedVersions(factory: Pick<Factory, 'platform' | 'revisions'>, kind: SpecKind): NonNullable<Policy['written']> {
-  return async (tx, { workspace, person }, records) => {
+  return async (tx, { workspace, person, agent }, records) => {
     for (const { id, before, after } of records) {
       if (!before) continue
       const previous = versionTextOf(before)
       const next = versionTextOf(after)
       if (isDeepStrictEqual(previous, next)) continue
       await writeVersions(factory, tx, workspace, {
-        id, kind, before: previous, after: next, reason: 'saved', by: person, session: null, restoredFrom: null,
+        id, kind, before: previous, after: next, reason: 'saved', by: person, agent, session: null, restoredFrom: null,
         textBefore: before['textBy'] as TextAuthor | undefined, textBy: after['textBy'] as TextAuthor | undefined,
         revision: typeof after['revision'] === 'number' ? after['revision'] : null,
       })
