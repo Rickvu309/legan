@@ -201,6 +201,9 @@
     "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then build again.",
     "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or stop this build, then build again.",
     "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or choose an account, then build again.",
-    "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or choose an account, then build again."
+    "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order, and the work begins, or choose an account, then build again.",
+    "“My gateway” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there or choose an account, then build again.",
+    "The account for Codex on “Desk” costs money, and your order of accounts has no yes to it that counts now. Say yes to the cost in your order or choose an account, then build again.",
+    "No account in your order for Codex can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order or choose an account, then build again."
   ]
 }
