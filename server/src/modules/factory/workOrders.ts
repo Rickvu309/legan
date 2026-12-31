@@ -12,7 +12,7 @@ import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
 import { revisionId, type Revisions } from './revisions.ts'
-import { askToStop, stopUnwanted, UNWANTED_TOPIC, type UnwantedAsked } from './unwanted.ts'
+import { askToStop, stopLatest, stopUnwanted, UNWANTED_TOPIC, type UnwantedAsked } from './unwanted.ts'
 import { stageOf } from './stage.ts'
 import { idIn, type Draft, type FactoryStore } from './store.ts'
 
@@ -388,7 +388,9 @@ const MOVED: Record<OrderMove, (order: WorkOrder, now: () => string, by?: AgentS
 export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: string, move: OrderMove): Promise<WorkOrder> {
   const { lock, settle } = createFacts(factory)
   const order = await lock(tx, actor.workspace, id)
-  return settle(tx, actor.workspace, order, MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor)))
+  const change = MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor))
+  if (move === 'cancel') await stopLatest(factory, tx, actor.workspace, order)
+  return settle(tx, actor.workspace, order, change)
 }
 
 export function createWorkOrders(factory: WithActions): Lane {
