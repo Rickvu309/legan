@@ -5,6 +5,7 @@ import { HttpError, type AccountId, type Module, type Queryable, type Tx } from 
 import { identity, type IdentityHandle } from '../identity/index.ts'
 import { noteLinked, type LinkedFiles } from './attaching.ts'
 import { fileHoldersIn, type FileHolder } from './fileHolders.ts'
+import { filesOf } from './recordFiles.ts'
 import { WorkspaceError } from './grammar.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, CHANNEL, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
@@ -112,6 +113,7 @@ export type WorkspaceHandle = {
   replayKey(reader: Reader, id: string): string
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
+  openTeam(tx: Tx, reader: Reader, id: string): Promise<WorkspaceRecord<'teams'> | null>
   allowedWeb(reader: Reader, web: unknown, carried?: readonly { id: string; outside?: unknown; agentWords?: unknown }[]): boolean
   storedPerson(reader: Reader): string
   documentWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<DocAccessRole | null>
@@ -166,6 +168,7 @@ export type WorkspaceHandle = {
   openTo(reader: Reader, documentIds: readonly string[], options?: Options): Promise<ReadonlySet<string>>
   openBeside(tx: Tx, accountId: AccountId, issueId: string, documentIds: readonly string[]): Promise<ReadonlySet<string>>
   fileHolders(tx: Tx, reader: Reader, fileIds: readonly string[]): Promise<ReadonlyMap<string, FileHolder[]>>
+  filesIn(collection: string, data: Readonly<Record<string, unknown>> | null): readonly string[]
   onFilesLinked(files: LinkedFiles): void
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
@@ -263,6 +266,10 @@ export const workspace: Module<WorkspaceHandle> = {
       }) : () => false,
       sourceKinds: (accountId, sources, options = {}) => readSourceKinds(options.tx ?? platform.db, accountId, sources),
       projectSource,
+      async openTeam(tx, reader, id) {
+        const rows = await readList(tx, reader.workspace, 'teams', { ids: [id] })
+        return (await visibleIn(tx, reader, signedIn.membershipIn, rows)).length ? rows[0] ?? null : null
+      },
       async openIssues(tx, reader, ids) {
         const rows = await readList(tx, reader.workspace, ISSUES_COLLECTION, { ids })
         const visible = await visibleIn(tx, reader, signedIn.membershipIn, rows)
@@ -395,6 +402,7 @@ export const workspace: Module<WorkspaceHandle> = {
         })
       },
       openBeside: (tx, accountId, issueId, documentIds) => openBeside(tx, accountId, signedIn, issueId, documentIds),
+      filesIn: (collection, data) => filesOf(collection, data).ids,
       fileHolders: (tx, reader, fileIds) => fileHoldersIn(tx, reader, signedIn, fileIds),
       onFilesLinked: files => void linkedFiles.push(files),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),

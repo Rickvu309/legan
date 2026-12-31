@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
 import type { Grant, Level } from '../grants/index.ts'
-import { filesIn, linksIn, shown, strangeFieldIn, type Collection, type Link, type Shown } from './links.ts'
+import { linksIn, shown, strangeFieldIn, type Collection, type Link, type Shown } from './links.ts'
 import type { AgentTool, Parts } from './types.ts'
 
 const FACTORY_KINDS = [
@@ -200,6 +200,9 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
     if (names.length && (await keep(names, one => one)).length < names.length) throw new ToolRefused(MISSING)
   }
 
+  const filesIn = (collection: string, data: Readonly<Record<string, unknown>> | null) =>
+    [...records.filesIn(collection, data), ...(collection === 'projects' ? records.filesIn('documents', { body: data?.['descriptionBody'] }) : [])]
+
   function refuse(tries: readonly Tried[]) {
     for (const one of tries) {
       const refusal = refusalOf(one)
@@ -212,7 +215,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
   }
 
   async function numberIn(team: string | null): Promise<string> {
-    const [place] = team === null ? [] : await records.list<string>(grant, 'teams', { ids: [team], tx })
+    const place = team === null ? null : await records.openTeam(tx, grant, team)
     const isOpen = team === null || (!!place?.data && !place.data['archived'] && await records.canReadProposedIssue(tx, grant, { team, project: null }))
     if (!isOpen) throw new ToolRefused(MISSING)
     const id = await records.nextIssueId(tx, workspace, team, numbered)
@@ -242,8 +245,8 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
       const isWork = isCollection(collection)
       const strange = isWork || byPerson ? strangeFieldIn(collection, data, before) : undefined
       if (strange) throw new Error(`A change of an agent wrote the field ${strange} of ${collection}, about which a connection can’t be asked.`)
-      const held = new Set(filesIn(before))
-      if ((isWork || collection === 'activity') && filesIn(data).some(file => !held.has(file) && !allNamed.has(keyOf('files', file)))) throw new Error(`A change of an agent put a file into ${collection} without naming that file first.`)
+      const held = new Set(filesIn(collection, before))
+      if ((isWork || collection === 'activity') && filesIn(collection, data).some(file => !held.has(file) && !allNamed.has(keyOf('files', file)))) throw new Error(`A change of an agent put a file into ${collection} without naming that file first.`)
       const isNamed = allNamed.has(keyOf(collection, id))
       if (isWork && !isNamed && (byPerson || !isNew)) throw unnamedWrite(collection)
       if (isWork) {

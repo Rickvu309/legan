@@ -98,14 +98,6 @@ export function strangeFieldIn(collection: string, data: Data, before: Data): st
   return items(data['replies']).filter(reply => !earlier.has(JSON.stringify(reply))).flatMap(reply => Object.keys(objectOf(reply))).find(name => !REPLY.includes(name))
 }
 
-export function filesIn(data: Data): string[] {
-  if (!data) return []
-  const attached = [data, ...items(data['replies'])].flatMap(said => items(objectOf(said)['attach']))
-  const pictures = [...items(data['body']), ...items(data['descriptionBody'])].map(objectOf).filter(({ type }) => type === 'picture')
-  const ids = [...[...items(data['files']), ...attached].map(objectOf).map(({ fileId, id }) => fileId ?? id), ...pictures.map(({ file }) => file)]
-  return ids.filter(id => typeof id === 'string')
-}
-
 export function linksIn(collection: Collection, data: Readonly<Record<string, unknown>> | null): Link[] {
   return data ? Object.entries<Rule>(FIELDS[collection]).flatMap(([field, rule]) => [...rule.links(data[field])]) : []
 }
