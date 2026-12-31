@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -31,6 +31,10 @@ process.stdin.on('data', d => prompt += d).on('end', async () => {
   const hold = /\\[until (\\S+)\\]/.exec(prompt)?.[1]
   if (hold) { fs.writeFileSync(hold + '.waits', ''); while (!fs.existsSync(hold)) await new Promise(ok => setTimeout(ok, 20)) }
   if (prompt.includes('[write]')) fs.writeFileSync('made.md', '# Made')
+  if (prompt.includes('[reads-check]')) {
+    out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'tool_use', id: 'c1', name: 'Read', input: { file_path: process.cwd() + '/${CHECK_FILE}' } }] } })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'read' }] } })
+  }
   const text = prompt.includes('[ask]') ? 'LEGAN_QUESTION: Which one?' : JSON.stringify({ prompt, args, cwd: process.cwd(), files: fs.readdirSync('.').sort() })
   out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text }] } })
   out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 1 })
@@ -54,7 +58,7 @@ async function talking(t) {
 }
 
 test('a question is answered from a copy while the chat itself works, and only the chat sends its files', async t => {
-  const { ask, over, held, folder } = await talking(t)
+  const { backend, ask, over, held, folder } = await talking(t)
   const chat = await held('chat', { prompt: '[write]' })
   writeFileSync(join(folder, 'half.md'), 'Half of a file')
   const events = await ask()
@@ -66,6 +70,7 @@ test('a question is answered from a copy while the chat itself works, and only t
   chat.open()
   const own = last(await over(chat.run))
   assert.deepEqual([own.type, own.files.length], ['done', 2])
+  assert.deepEqual([...new Set(backend.log.filter(({ route }) => route === 'artifact').map(({ runId }) => runId))], [chat.run.id], 'the question sends no file of the chat')
 })
 
 test('whatever comes with a question, its copy only reads, and what lies in the folder stays', async t => {
@@ -132,6 +137,28 @@ test('a copy counts for 30 days after its last question', () => {
   now += 10 * day
   assert.deepEqual([copies.has('claude', FIRST), copies.has('claude', OTHER)], [false, true])
   assert.deepEqual(rememberCopies(copies.saved(), () => now).saved(), { [`claude/${FIRST}`]: 75 * day, [`claude/${OTHER}`]: 100 * day })
+})
+
+test('the chat takes its next message while a question is answered from a copy of it', async t => {
+  const { ask, over, queue, held } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  const asked = await held('asked', { prompt: 'What was it?', ask: 'fork', resumeSessionId: FIRST })
+  assert.equal(last(await over(queue({ prompt: 'Go on', resumeSessionId: FIRST }))).type, 'done')
+  assert.equal(last(await ask({ ask: 'again', resumeSessionId: OTHER })).reason, 'folder_busy', 'the copy itself is at work')
+  asked.open()
+  assert.equal(last(await over(asked.run)).type, 'done')
+})
+
+test('a question whose copy reads the check of the chat starts no check', async t => {
+  const { backend, ask, folder, queue, over } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  writeFileSync(join(folder, CHECK_FILE), 'stays')
+  const sent = () => backend.log.filter(({ route }) => route === 'artifact').length
+  const before = sent()
+  const events = await ask({ prompt: '[reads-check]' })
+  const steps = events.filter(({ type }) => type === 'step')
+  assert.deepEqual([last(events).type, last(events).unchecked, steps.length, steps[0]?.tool, sent()], ['done', undefined, 1, 'Read', before], JSON.stringify(events))
+  assert.match(steps[0].label, /\.legan-check\.md$/)
 })
 
 test('a question that is stopped leaves the chat at work', async t => {
@@ -236,6 +263,7 @@ test('a question never opens the conversation of a chat with Grok Build itself',
 
 async function grokTalk(t) {
   const ctx = await withGrok(t)
+  ctx.commands.claude = fakeAgent(ctx.dir, 'talker', TALKER)
   const { runner } = ctx.start()
   const first = (await ctx.run({ prompt: 'Say hello', folder: 'one' })).events.find(({ type }) => type === 'started').sessionId
   const [talks, runs, used] = ['conversations', 'runs', 'used'].map(name => join(grokHome(), name))
@@ -249,12 +277,13 @@ test('a copy with Grok Build that fails half-way leaves nothing behind', UNIX, a
   const { runner, lying, copy } = await grokTalk(t)
   await runner.close()
   const before = lying()
-  const write = fs.writeFileSync
+  const real = fs.promises.open
   let written = 0
-  t.mock.method(fs, 'writeFileSync', (path, ...rest) => {
-    write(path, ...rest)
-    if (!String(path).includes('/sessions/')) return
+  t.mock.method(fs.promises, 'open', async (path, ...rest) => {
+    const file = await real(path, ...rest)
+    if (!String(path).includes('/sessions/')) return file
     written++
+    await file.close()
     throw Object.assign(new Error('The disk is full.'), { code: 'ENOSPC' })
   })
   syncBuiltinESMExports()
@@ -270,8 +299,8 @@ test('a copy with Grok Build whose runner is killed half-way is removed later, a
   const { signal, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 const { openGrokHome } = await import(${JSON.stringify(new URL('../grok-home.mjs', import.meta.url).href)})
-const write = fs.writeFileSync
-fs.writeFileSync = (path, ...rest) => { write(path, ...rest); if (String(path).includes('/sessions/')) process.kill(process.pid, 'SIGKILL') }
+const real = fs.promises.open
+fs.promises.open = async (path, ...rest) => { const file = await real(path, ...rest); if (String(path).includes('/sessions/')) process.kill(process.pid, 'SIGKILL'); return file }
 syncBuiltinESMExports()
 await openGrokHome(${JSON.stringify(copy)})`], { encoding: 'utf8' })
   assert.equal(signal, 'SIGKILL', stderr)
@@ -280,6 +309,98 @@ await openGrokHome(${JSON.stringify(copy)})`], { encoding: 'utf8' })
   assert.ok(left.some(name => existsSync(join(runs, name, 'sessions'))), 'half of the copy lies there')
   await clearLeft()
   assert.deepEqual(lying(), before)
+})
+
+test('a copy with Grok Build whose settings can’t be written leaves nothing behind', UNIX, async t => {
+  const { runner, lying, copy } = await grokTalk(t)
+  await runner.close()
+  const before = lying()
+  const write = fs.writeFileSync
+  t.mock.method(fs, 'writeFileSync', (path, ...rest) => {
+    if (String(path).endsWith('config.toml')) throw Object.assign(new Error('The disk is full.'), { code: 'ENOSPC' })
+    return write(path, ...rest)
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  await assert.rejects(openGrokHome(copy), { code: 'ENOSPC' })
+  assert.deepEqual(lying(), before)
+})
+
+test('a conversation with Grok Build that has a link or a special file in it is not copied, and the sentence says so', UNIX, async t => {
+  const { run, first, talk, lying } = await grokTalk(t)
+  const before = lying()
+  const extra = join(talk, 'also.jsonl')
+  const puts = {
+    'a hard link': () => linkSync(join(talk, 'chat_history.jsonl'), extra),
+    'a link': () => symlinkSync(join(talk, 'chat_history.jsonl'), extra),
+    'a pipe': () => assert.equal(spawnSync('/usr/bin/mkfifo', [extra]).status, 0),
+  }
+  for (const [name, put] of Object.entries(puts)) {
+    put()
+    const { type, reason, error } = last((await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })).events)
+    assert.deepEqual([type, reason, lying()], ['failed', 'conversation_not_copied', before], name)
+    assert.match(error, /^Grok Build’s saved conversation of this chat has a link/, name)
+    rmSync(extra)
+  }
+  assert.equal(last((await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })).events).type, 'done')
+})
+
+test('a saved conversation without any message has no copy', UNIX, async t => {
+  const { run, first, talk, lying } = await grokTalk(t)
+  const before = lying()
+  const gone = async () => { const { type, reason } = last((await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })).events); return [type, reason, lying()] }
+  for (const files of [{ 'summary.json': '{}', 'chat_history.jsonl': '' }, { 'summary.json': '{}' }, {}]) {
+    rmSync(talk, { recursive: true })
+    mkdirSync(talk)
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(talk, name), text)
+    assert.deepEqual(await gone(), ['failed', 'conversation_gone', before], Object.keys(files).join())
+  }
+})
+
+test('while a conversation is copied, other work goes on from its start to its end', UNIX, async t => {
+  const { backend, run, first } = await grokTalk(t)
+  const real = fs.promises.open
+  let other = null
+  t.mock.method(fs.promises, 'open', async (path, ...rest) => {
+    const file = await real(path, ...rest)
+    if (String(path).includes('/sessions/')) await (other ??= run({ agent: 'claude', model: 'haiku', prompt: 'Hello', folder: 'two' }))
+    return file
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  const { queued, events } = await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })
+  assert.equal(last(events).type, 'done')
+  assert.equal(last((await other).events).type, 'done')
+  const at = id => backend.log.findIndex(({ route, runId }) => route === 'event' && runId === id)
+  assert.ok(at((await other).queued.id) < at(queued.id), 'the other work spoke while the copy was made')
+})
+
+test('a large conversation is copied in pieces, and other work gets its turn between them', UNIX, async t => {
+  const { dir } = await setup(t)
+  const [from, to] = [join(dir, 'from'), join(dir, 'to')]
+  const talk = join(from, 'sessions/%2Fone', FIRST)
+  mkdirSync(talk, { recursive: true })
+  const text = `${JSON.stringify({ text: 'x'.repeat(300 * 1024) })}\n`.repeat(100)
+  writeFileSync(join(talk, 'chat_history.jsonl'), `${text}{"half`)
+  let turns = 0
+  let going = true
+  const turn = () => { turns++; if (going) setImmediate(turn) }
+  setImmediate(turn)
+  assert.equal(await copyConversation(from, to, FIRST), true)
+  going = false
+  assert.ok(turns > 100, `${turns} turns`)
+  assert.ok(readFileSync(join(to, 'sessions/%2Fone', FIRST, 'chat_history.jsonl'), 'utf8') === text)
+  const over = new AbortController()
+  setImmediate(() => over.abort())
+  await assert.rejects(copyConversation(from, join(dir, 'stopped'), FIRST, { signal: over.signal }), { name: 'AbortError' })
+})
+
+test('a question with a refused sign-in ends, and is never asked in the chat itself', UNIX, async t => {
+  const { dir, run, first, talk } = await grokTalk(t)
+  const [before, asked] = [readFileSync(join(talk, 'chat_history.jsonl'), 'utf8'), calls(dir, 'grok').length]
+  const { events } = await run({ prompt: '[early-401]', folder: 'one', ask: 'fork', resumeSessionId: first })
+  assert.deepEqual([last(events).type, last(events).reason, calls(dir, 'grok').length - asked], ['failed', 'account_expired', 1])
+  assert.equal(readFileSync(join(talk, 'chat_history.jsonl'), 'utf8'), before)
 })
 
 test('a chat that is too long for a copy is said so, and nothing is copied', UNIX, async t => {
@@ -302,14 +423,14 @@ test('a conversation that is copied while it is written loses only its half last
   const lines = '{"type":"user"}\n{"type":"assistant"}\n'
   const files = { 'chat_history.jsonl': `${lines}{"type":"us`, 'updates.jsonl': `${lines}{"whole":true}`, 'summary.json': '{}', 'summary.json.lock': '', 'summary.json.01a2.tmp': '{' }
   for (const [name, text] of Object.entries(files)) writeFileSync(join(talk, name), text)
-  symlinkSync(join(dir, 'home'), join(talk, 'link'))
+  symlinkSync(join(dir, 'home'), join(talk, 'passing.tmp'))
   writeFileSync(join(from, 'sessions/session_search.sqlite'), 'x')
-  assert.equal(copyConversation(from, to, FIRST), true)
+  assert.equal(await copyConversation(from, to, FIRST), true)
   const copied = join(to, 'sessions/%2Fone', FIRST)
   assert.deepEqual(readdirSync(copied).sort(), ['chat_history.jsonl', 'summary.json', 'updates.jsonl'])
   assert.deepEqual([readFileSync(join(copied, 'chat_history.jsonl'), 'utf8'), readFileSync(join(copied, 'updates.jsonl'), 'utf8')], [lines, files['updates.jsonl']])
   assert.equal(readFileSync(join(talk, 'chat_history.jsonl'), 'utf8'), files['chat_history.jsonl'])
-  assert.equal(copyConversation(from, to, OTHER), false)
+  assert.equal(await copyConversation(from, to, OTHER), false)
 })
 
 test('a file or folder that goes away while its conversation is copied is left out, and the rest is copied', UNIX, async t => {
@@ -326,7 +447,7 @@ test('a file or folder that goes away while its conversation is copied is left o
   })
   syncBuiltinESMExports()
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
-  assert.equal(copyConversation(from, to, FIRST), true)
+  assert.equal(await copyConversation(from, to, FIRST), true)
   const copied = join(to, 'sessions/%2Fone', FIRST)
   assert.deepEqual(list(copied, { withFileTypes: true }).filter(entry => entry.isFile()).map(({ name }) => name).sort(), ['chat_history.jsonl', 'summary.json'])
   assert.equal(readFileSync(join(copied, 'summary.json'), 'utf8'), '{}\n')
