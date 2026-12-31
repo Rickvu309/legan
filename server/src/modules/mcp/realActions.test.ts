@@ -87,7 +87,7 @@ async function studio(t: TestContext) {
   })
   await s.sync(s.person, { mutationId: 'project-later', collection: 'projects', id: 'later', op: 'put', data: { id: 'later', name: 'Later' } })
   const connect = (repositories: 'all' | string[] = 'all') => b.connect({ workspace: accountId, person: accountId }, { level: 'act', projects: ['portal'], repositories })
-  const { use, id: connection } = await connect()
+  const { use, narrow, end } = await connect()
   let n = 0
   const twice = async (name: string, id: string, named: Named, more: More = {}) => {
     const given = { id, named, more, request_id: `twice-${++n}` }
@@ -117,7 +117,7 @@ async function studio(t: TestContext) {
     const ends = async () => assert.equal(await s.desk.report(run, [{ seq: 1, type: 'stopped' }]), 200)
     return { running, queued, ends }
   }
-  return { ...s, use, connect, connection, twice, runOf, stage, revOf, revisions, going }
+  return { ...s, use, connect, narrow, end, twice, runOf, stage, revOf, revisions, going }
 }
 
 test('an agent cancels, stops and stops all of a queued and of a running build, and a repeat of each does nothing more', async t => {
@@ -237,13 +237,13 @@ test('a cancel through set_order stops the build as on the page, and the answer 
   assert.deepEqual([factOf(await cancel(idle))['stopped'], await s.stage(idle)], [undefined, 'canceled'])
 })
 
-for (const [what, narrow, reason] of [
+for (const [what, less, reason] of [
   ['stays in line while its connection may build it', null, null],
-  ['leaves the line when its connection lost the repository', "update grants_grants set repositories = '{}' where id = $1", 'connection_not_allowed'],
-  ['leaves the line when its connection lost the project', "update grants_grants set projects = array['later'] where id = $1", 'connection_not_allowed'],
-  ['leaves the line when its connection may only read', "update grants_grants set level = 'read' where id = $1", 'connection_not_allowed'],
-  ['leaves the line when its connection ended', 'update grants_grants set ended_at = now() where id = $1', 'connection_ended'],
-] as const) {
+  ['leaves the line when its connection lost the repository', { repositories: [] }, 'connection_not_allowed'],
+  ['leaves the line when its connection lost the project', { projects: ['later'] }, 'connection_not_allowed'],
+  ['leaves the line when its connection may only read', { level: 'read' }, 'connection_not_allowed'],
+  ['leaves the line when its connection ended', 'end', 'connection_ended'],
+] satisfies [string, Parameters<Awaited<ReturnType<typeof studio>>['narrow']>[0] | 'end' | null, string | null][]) {
   test(`an order that an agent pressed and that waits for another one ${what}`, async t => {
     const s = await studio(t)
     const [first, second] = [await s.add(), await s.add()]
@@ -252,7 +252,8 @@ for (const [what, narrow, reason] of [
     const line = async () => (await s.orderOf(second)).data.line
     assert.equal((await line())?.why.kind, 'merge')
     const [other, { use: another }] = [await s.add(), await s.connect()]
-    if (narrow) await s.platform.db.query(narrow, [s.connection])
+    if (less === 'end') await s.end()
+    else if (less) await s.narrow(less)
     factOf(await another('link', { id: other, named: { workOrders: [other, first] }, more: { blockedBy: [first] } }))
     await s.platform.outbox.drain()
     const why = (await line())?.why
