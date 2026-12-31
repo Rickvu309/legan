@@ -9,7 +9,7 @@ export type ItemChange<T> = { before: T | null; after: T | null; follows: string
 const ALIKE = 0.35
 
 const textOf = (item: Item): string =>
-  'text' in item && typeof item.text === 'string' && item.text ? item.text : 'rows' in item ? item.rows.flat().join(' ') : 'alt' in item ? item.alt : 'ref' in item ? item.ref : ''
+  'text' in item && typeof item.text === 'string' && item.text ? item.text : 'rows' in item && Array.isArray(item.rows) ? item.rows.flat().join(' ') : 'alt' in item ? item.alt : 'ref' in item ? item.ref : ''
 
 const wordsOf = (item: Item): Set<string> => new Set(textOf(item).toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu))
 
