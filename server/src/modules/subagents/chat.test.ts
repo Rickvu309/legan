@@ -29,6 +29,8 @@ test('the page reads what each sub-agent does and what the main chat waits for',
   const seen = await mainOf(s, session)
   assert.deepEqual(seen.subagents.map(({ session: id, state }) => [id, state]), [[subs[0]!.session, 'ended'], [subs[1]!.session, 'works']])
   assert.deepEqual([seen.ready, seen.goesOn, seen.until], [1, 'when_done', null])
+  assert.deepEqual(Object.keys(seen).toSorted(), ['goesOn', 'ready', 'subagents', 'until', 'used', 'webEnded'])
+  assert.deepEqual(seen.subagents.map(one => Object.keys(one)), [['session', 'state'], ['session', 'state']])
   assert.deepEqual(await (await read(s, subs[1]!.session)).json(), { subagent: { of: session, stoppedBy: null } })
 })
 

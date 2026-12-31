@@ -49,8 +49,9 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     }
     const seen = await waits(workspace, person, session)
     if (!seen) return null
+    const { ready, goesOn, until } = seen
     const subagents = seen.subagents.map(({ session: id, state, stoppedBy }) => ({ session: id, state, ...(stoppedBy && { stoppedBy }) }))
-    return { main: { ...seen, subagents, ...await factsOf(workspace, session, subagents.map(one => one.session)) } }
+    return { main: { subagents, ready, goesOn, until, ...await factsOf(workspace, session, subagents.map(one => one.session)) } }
   }
 
   return (app: Hono<Env>): void => {
