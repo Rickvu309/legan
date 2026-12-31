@@ -16,6 +16,8 @@ import type { Answer, Page } from './answers.ts'
 import type { Calls } from './call.ts'
 import type { ActionLog } from './log.ts'
 import type { Named, Scope, WriteScope } from './scope.ts'
+import type { Served } from './served.ts'
+import type { Fact } from './kinds/facts.ts'
 
 export type Parts = {
   platform: Platform
@@ -31,6 +33,7 @@ export type Parts = {
   needs: NeedsHandle
   bot: BotHandle
   log: ActionLog
+  served: Served
 }
 
 export type Actor = {
@@ -91,6 +94,7 @@ export type WriteTool<S extends z.ZodRawShape = z.ZodRawShape> = Listed<S> & {
 export type AgentTool = ReadTool | WriteTool
 
 export type Find = {
+  kind: string | null
   words: string
   status: string | null
   project: string | null
@@ -99,13 +103,13 @@ export type Find = {
   archived: boolean
 }
 
-export type Found = { kind: string; id: string; title: string; status: string | null; project: string | null; changedAt: string; change: number; rev: number | null; outside: boolean }
+export type Found = { kind: string; id: string; title: string; status: string | null; project: string | null; changedAt: string; change: number; rev: number | null; outside: boolean; facts?: Readonly<Record<string, Fact>> }
 
 export type RecordKind = {
   kind: string
   app: App
-  find?(asked: Find, scope: Scope, tx: Tx): Promise<readonly Found[]>
-  read(id: string, call: Call, from: string | null): Promise<(ReadAnswer & { rev: number | null; outside: boolean }) | null>
+  find?(asked: Find, actor: Actor): Promise<(scope: Scope, tx: Tx) => Promise<readonly Found[]>>
+  read?(id: string, call: Call, from: string | null): Promise<(ReadAnswer & { rev: number | null; outside: boolean }) | null>
 }
 
 export type WorkTarget = {

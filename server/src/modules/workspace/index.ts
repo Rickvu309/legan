@@ -162,7 +162,7 @@ export type WorkspaceHandle = {
   readonly unknownOrigin: string
   withOrigins(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<string[]>
   oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[], options?: Reading): Promise<ReadonlySet<L>>
-  lastChanges(tx: Tx, accountId: AccountId, collection: 'issues' | 'documents' | 'projects', ids: readonly string[]): Promise<ReadonlyMap<string, { at: Date; seq: number }>>
+  lastChanges(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<ReadonlyMap<string, { at: Date; seq: number }>>
   madeAgainAt(accountId: AccountId, issueIds: readonly string[], options?: Reading): Promise<ReadonlyMap<string, Date>>
   known(reader: AccountId | Reader, ids: readonly string[], options?: { tx?: Queryable }): Promise<string[]>
   past(reader: AccountId | Reader, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null; lastOnly?: boolean }): Promise<Readonly<Record<string, unknown>>[]>

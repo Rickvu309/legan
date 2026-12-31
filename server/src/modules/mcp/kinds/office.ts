@@ -1,21 +1,18 @@
-import { HttpError, parseId, type AccountId, type FileId, type Tx } from '../../../platform/index.ts'
+import { parseId, type AccountId, type FileId, type Tx } from '../../../platform/index.ts'
 import type { ActivityItem, Block, Doc, Issue, Project } from '../../../../../shared/index.ts'
 import type { DecksHandle } from '../../decks/index.ts'
 import type { Named, Scope } from '../scope.ts'
-import type { Call, Find, Found, Parts, RecordKind } from '../types.ts'
-import { isNamed, matcher } from './matching.ts'
+import type { Call, Found, Parts, RecordKind } from '../types.ts'
 import { oneLine } from '../names.ts'
 import { isFree, lineOf, printed, shownFact, type Fact, type Marked } from './facts.ts'
-import { pieceOf, type Part, type Whole } from './pieces.ts'
+import { createNames, OUTSIDE_FIELDS, type Names, type Row } from './names.ts'
+import { linkPart, pieceOf, textIn, type Part, type Whole } from './pieces.ts'
 
 type Collection = 'issues' | 'documents' | 'projects'
-type Row<T> = { id: string; rev: number; data: T }
-type Names = ReadonlyMap<string, Marked>
 type File = { id: string; name: string }
 
 const LEGAN = 'legan'
 const LONGEST_TITLE = 2_000
-const OUTSIDE_FIELDS = ['outside', 'source']
 
 const filesOf = (given: readonly unknown[] | undefined): File[] =>
   (given ?? []).flatMap(file => (typeof file === 'object' && file !== null && 'fileId' in file && typeof file.fileId === 'string' ? [{ id: file.fileId, name: 'name' in file ? String(file.name) : '' }] : []))
@@ -39,33 +36,8 @@ const fileParts = (listed: readonly (File & { on?: string; outside: boolean })[]
 
 const attachedTo = ({ data }: Row<ActivityItem>): File[] => [...filesOf(data.attach), ...(data.replies ?? []).flatMap(({ attach }) => filesOf(attach))]
 
-const linkPart = (part: string, { id, status, title, outside }: { id: string; status: string | null; title: string; outside: boolean }): Part =>
-  ({ key: `${part} ${id}`, line: lineOf(`${part[0]?.toUpperCase()}${part.slice(1)} ${id}`, status), text: oneLine(title, LONGEST_TITLE), outside, data: { part, id, status: shownFact(status) } })
-
-async function textIn<T>(make: () => Promise<T>, none: T): Promise<{ made: T; note?: string }> {
-  try {
-    return { made: await make() }
-  } catch (error) {
-    if (error instanceof HttpError) return { made: none, note: error.message }
-    throw error
-  }
-}
-
 export function officeKinds({ platform: { db }, records, files, documents, runs, decks }: Pick<Parts, 'platform' | 'records' | 'files' | 'documents' | 'runs' | 'decks'>): readonly RecordKind[] {
-  const rowsIn = async <T>(tx: Tx, workspace: AccountId, collection: string, options: { ids?: readonly string[]; fields?: readonly string[]; issue?: string } = {}): Promise<Row<T>[]> =>
-    (await records.list(workspace, collection, { ...options, tx })).flatMap(({ id, rev, data }) => (data ? [{ id, rev, data: data as T }] : []))
-
-  const isOutside = (data: object): boolean => records.isOutside(data as Record<string, unknown>)
-
-  async function namesIn(tx: Tx, { grant }: Scope, collection: 'people' | 'labels'): Promise<Names> {
-    const rows = await records.list<string>(grant, collection, { fields: ['name', ...OUTSIDE_FIELDS], tx })
-    return new Map(rows.map(({ id, data }) => [id, { id, name: oneLine(String(data?.['name'] ?? id)), outside: collection === 'people' || isOutside(data ?? {}) }]))
-  }
-
-  async function openProjects(tx: Tx, scope: Scope): Promise<Names> {
-    const rows = await rowsIn<Pick<Project, 'name'>>(tx, scope.grant.workspace, 'projects', { fields: ['name', ...OUTSIDE_FIELDS] })
-    return new Map((await scope.keep(rows, ({ id }) => ({ projects: [id] }))).map(({ id, data }) => [id, { id, name: oneLine(data.name), outside: isOutside(data) }]))
-  }
+  const { isOutside, rowsIn, namesIn, openProjects, filterFor } = createNames(records)
 
   async function openFiles(tx: Tx, { grant }: Scope, listed: readonly File[]): Promise<ReadonlySet<string>> {
     return listed.length ? files.openIn(tx, grant, [...new Set(listed.map(({ id }) => id as FileId))]) : new Set<string>()
@@ -80,20 +52,13 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
   type Seen = Pick<Found, 'title' | 'status' | 'outside'> & { project: string | null; assignee?: string | null; texts?: readonly string[] }
   type Fields<T> = { fields: readonly string[]; seen(row: Row<T>, about: { labels: Names }): Seen; unjudged?(tx: Tx, workspace: AccountId, ids: readonly string[]): Promise<string[]> }
 
-  const finder = <T>(kind: string, collection: Collection, { fields, seen, unjudged }: Fields<T>) => async (asked: Find, scope: Scope, tx: Tx): Promise<Found[]> => {
+  const finder = <T>(kind: string, collection: Collection, { fields, seen, unjudged }: Fields<T>): RecordKind['find'] => async asked => async (scope, tx) => {
     const { workspace } = scope.grant
     const projects = await openProjects(tx, scope)
-    const about = { labels: await namesIn(tx, scope, 'labels') }
-    const people = asked.assignee === null ? new Map<string, Marked>() : await namesIn(tx, scope, 'people')
-    const me = records.storedPerson(scope.grant)
-    const matches = matcher(asked.words)
-    const { status, project, assignee, changedSince } = asked
-    const rows = (await rowsIn<T>(tx, workspace, collection, { fields: [...fields, ...OUTSIDE_FIELDS] })).map(row => ({ ...row, ...seen(row, about) }))
-    const matched = rows.filter(row =>
-      matches(row.id, [row.title, ...(row.texts ?? [])]) &&
-      (status === null || isNamed(status, row.status)) &&
-      (project === null || (row.project !== null && projects.has(row.project) && isNamed(project, row.project, projects.get(row.project)?.name))) &&
-      (assignee === null || (!!row.assignee && (assignee === 'me' ? row.assignee === me : isNamed(assignee, row.assignee, people.get(row.assignee)?.name)))))
+    const about = { labels: await namesIn(tx, scope.grant, 'labels') }
+    const isAsked = await filterFor(tx, scope, asked, projects)
+    const { changedSince } = asked
+    const matched = (await rowsIn<T>(tx, workspace, collection, { fields: [...fields, ...OUTSIDE_FIELDS] })).map(row => ({ ...row, ...seen(row, about) })).filter(isAsked)
     const kept = await scope.keep(matched, ({ id }) => ({ [collection]: [id] }))
     const ids = kept.map(({ id }) => id)
     const changed = await records.lastChanges(tx, workspace, collection, ids)
@@ -149,7 +114,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
         const [row] = await scope.list('issues', { ids: [id] })
         if (!row?.data) return null
         const data = row.data
-        const [people, labels, projects] = [await namesIn(tx, scope, 'people'), await namesIn(tx, scope, 'labels'), await openProjects(tx, scope)]
+        const [people, labels, projects] = [await namesIn(tx, scope.grant, 'people'), await namesIn(tx, scope.grant, 'labels'), await openProjects(tx, scope)]
         const near = (await rowsIn<Issue>(tx, workspace, 'issues', { fields: ['parent', 'title', 'status', ...OUTSIDE_FIELDS] })).filter(other => other.id !== id && (other.id === data.parent || other.data.parent === id))
         const pages = (await rowsIn<Doc>(tx, workspace, 'documents', { fields: ['title', 'issue', 'sample', ...OUTSIDE_FIELDS] })).filter(page => page.id === data.document || (page.data.issue === id && !page.data.sample))
         const linked = await scope.keep([
@@ -202,7 +167,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
         const inside = (await rowsIn<Issue>(tx, workspace, 'issues', { fields: ['project', 'status'] })).filter(other => other.data.project === id)
         const issues = Object.fromEntries([...Map.groupBy(await scope.keep(inside, other => ({ issues: [other.id] })), ({ data: { status } }) => (isFree(textOf(status) ?? '') ? 'other' : status))].map(([status, all]) => [status, all.length]))
         const listed = projectFiles(data)
-        return { workspace, data, rev: row.rev, issues, listed, open: await openFiles(tx, scope, listed), people: await namesIn(tx, scope, 'people') }
+        return { workspace, data, rev: row.rev, issues, listed, open: await openFiles(tx, scope, listed), people: await namesIn(tx, scope.grant, 'people') }
       })
       if (!found) return null
       const { workspace, data, rev, issues, listed, open, people } = found

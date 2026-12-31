@@ -143,7 +143,7 @@ test('what is closed to the connection is neither found, nor counted, nor named'
 
 test('records of a kind that this connection is not offered are not counted', async t => {
   const hit: Found = { kind: 'order', id: 'WO-1', title: 'Bolt order', status: null, project: null, changedAt: '2026-01-01T00:00:00.000Z', change: 1, rev: 1, outside: false }
-  const order: RecordKind = { kind: 'order', app: 'factory', find: async () => [hit], read: async () => ({ text: 'Bolt order', data: {}, rev: 1, outside: false }) }
+  const order: RecordKind = { kind: 'order', app: 'factory', find: async () => async () => [hit], read: async () => ({ text: 'Bolt order', data: {}, rev: 1, outside: false }) }
   const { c, owner, connect } = await desk(t, [order])
   const member = await c.join(owner, await c.person('Workshop'))
   const [own, other] = [await connect(owner), await connect(member)]
