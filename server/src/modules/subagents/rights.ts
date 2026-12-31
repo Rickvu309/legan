@@ -1,9 +1,5 @@
 export type Holder = { outside: boolean; web: boolean }
 
-export type Reach = 'any' | 'named'
-
-export const reachIn = (settings: Readonly<Record<string, unknown>> | null | undefined): Reach => (settings?.['otherChats'] === undefined ? 'any' : 'named')
-
 export const ONLY_NAMED = 'The person lets you find and read only the chats that they name with @ in this chat, and your own sub-agents; they can change this in Settings, under AI & agents, “Your other chats”.'
 
 export const isShut = ({ outside, web }: Holder): boolean => outside && web

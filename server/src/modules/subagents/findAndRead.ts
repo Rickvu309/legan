@@ -34,7 +34,7 @@ export function findAndRead({ platform, records, work, store, subagents, questio
   const keys = createKeys(platform)
   const isOpen = (workspace: AccountId, person: AccountId): boolean => person === workspace && store.on(workspace)
 
-  const allowed = (tx: Tx, holding: Holding): Promise<Allowed | null> => namedOnly(tx, { records, runs: work, store }, holding)
+  const allowed = (tx: Tx, holding: Holding): Promise<Allowed | null> => namedOnly(tx, { runs: work, store }, holding)
 
   async function subagentAt(tx: Tx, { workspace, person, session }: Holding, name: string): Promise<string> {
     const rows = (await store.latest(tx, workspace, session)).filter(row => row.startedBy === person)
