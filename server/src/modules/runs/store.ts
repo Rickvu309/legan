@@ -43,7 +43,7 @@ import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
-import { agentFor, defaultAgent, defaultComputer, movedRoutes, savedFor, settingFor } from './setting.ts'
+import { agentFor, defaultAgent, movedComputer, movedRoutes, savedFor, settingFor } from './setting.ts'
 import { filesBehind, type ClosedFor } from './reader.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
@@ -3357,7 +3357,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const kind = kindOf(row)
       const project = row.factory && row.project_id ? await records.get(accountId, 'projects', row.project_id, { tx }) : null
       await notClosed(tx, { accountId, person }, namedAgent({ kind, starter: person, pick }, settings.settings, known.places))
-      const chosen = choose({ kind, starter: row.started_by, repository: repositoryOf(project?.data), pick, earlier: { ...earlierOf(row), machine: row.bound?.prefer ?? null }, modes: needsModes(row), outside: needsClaude(row), byHand: true }, known)
+      const chosen = choose({ kind, starter: row.started_by, repository: repositoryOf(project?.data), pick, earlier: { ...earlierOf(row), machine: row.bound?.set ? null : row.bound?.prefer ?? null }, modes: needsModes(row), outside: needsClaude(row), byHand: true }, known)
       const agent = chosen.agent ?? row.agent
       if (refusesOutside({ ...row, agent }, known.holds)) throw notHeld(known.holds)
       const unasked = await asksFirst(tx, { accountId, person, settings: settings.settings, door }, chosen.agent, pick)
@@ -4864,7 +4864,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function hubMoved({ accountId, from, to }: HubMoved): Promise<void> {
     if ((await platform.outbox.waiting<HubMoved>([HUB_MOVED_TOPIC])).some(earlier => earlier.to === from)) throw hubMoveLater('An earlier move of this hub is not done yet.')
-    await moveSettings(accountId, `machine:${to}`, settings => (defaultComputer(settings) === from ? { machine: to } : null))
+    await moveSettings(accountId, `machine:${to}`, settings => movedComputer(settings, from, to))
     await renameSources(accountId, from, to, AGENT_IDS.map(agent => `${agent}/hub/${from}`))
   }
 
