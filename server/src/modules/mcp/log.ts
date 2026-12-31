@@ -36,6 +36,7 @@ export class PartlyDone extends Error {
 }
 
 const RENEW_EVERY_MS = 10_000
+const LET_GO_MS = 2000
 const HELD = "interval '30 seconds'"
 const LONGEST = "interval '10 minutes'"
 const KEPT = "interval '90 days'"
@@ -109,10 +110,10 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
 
   async function letGo({ grant, requestId, attempt }: Hold): Promise<Outcome | 'open' | 'taken'> {
     try {
-      const { rows: [row] } = await db.query<Pick<Row, 'outcome'>>(
+      const { rows: [row] } = await db.endingAt(performance.now() + LET_GO_MS, () => db.query<Pick<Row, 'outcome'>>(
         'update mcp_actions set held_until = null where grant_id = $1 and request_id = $2 and (done_at is not null or attempt = $3) returning outcome',
         [grant, requestId, attempt],
-      )
+      ))
       return row ? row.outcome ?? 'open' : 'taken'
     } catch (error) {
       notes.warn('mcp.hold_not_ended', { connection: grant, error })

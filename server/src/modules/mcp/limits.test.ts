@@ -29,11 +29,11 @@ type Ask = { id: ReturnType<typeof newId<'grant'>>; person: ReturnType<typeof ne
 
 const settled = () => new Promise(resolve => setImmediate(resolve))
 
-test('a connection runs two changes and six reads at once, a person eight calls over all connections, and the next in line starts when one ends', async () => {
+test('a connection runs four calls at once and one change among them, a person eight over all connections, and the next in line starts when one ends', async () => {
   const enter = createPlaces({ connections: 100 })
   const { signal } = new AbortController()
   const [person, other] = [newId('acct'), newId('acct')]
-  const [one, two] = [newId('grant'), newId('grant')]
+  const [one, two, three] = [newId('grant'), newId('grant'), newId('grant')]
   const started: { ask: Ask; leave: () => void }[] = []
   const ask = (id: Ask['id'], writes: boolean, who = person, count = 10) => {
     const all = { id, person: who, writes }
@@ -45,25 +45,23 @@ test('a connection runs two changes and six reads at once, a person eight calls 
     }
   }
   const now = (id: Ask['id'], writes: boolean) => started.filter(({ ask: said }) => said.id === id && said.writes === writes).length
-  ask(one, true, person, 3)
+  ask(one, true, person, 2)
   await settled()
-  assert.equal(now(one, true), 2)
-  ask(one, false, person, 7)
+  assert.equal(now(one, true), 1)
+  ask(one, false, person, 4)
   await settled()
-  assert.deepEqual([now(one, true), now(one, false)], [2, 6])
-  ask(two, false, person, 1)
+  assert.deepEqual([now(one, true), now(one, false)], [1, 3])
+  ask(two, false, person, 4)
+  ask(three, false, person, 1)
   ask(newId('grant'), true, other, 1)
   await settled()
-  assert.deepEqual([now(two, false), started.length], [0, 9])
-  started.find(({ ask: said }) => said.id === one && !said.writes)?.leave()
-  await settled()
-  assert.deepEqual([now(one, false), now(two, false)], [7, 0])
+  assert.deepEqual([now(two, false), now(three, false), started.length], [4, 0, 9])
   started.find(({ ask: said }) => said.id === one && said.writes)?.leave()
   await settled()
-  assert.deepEqual([now(one, true), now(two, false)], [3, 0])
-  started.findLast(({ ask: said }) => said.id === one && !said.writes)?.leave()
+  assert.equal(now(one, true) + now(one, false) + now(three, false), 5)
+  for (const { leave } of started) leave()
   await settled()
-  assert.equal(now(two, false), 1)
+  assert.deepEqual([now(one, true), now(one, false), now(three, false)], [2, 4, 1])
 })
 
 test('a call waits three seconds for its turn and no longer, and one whose caller goes away leaves the line', async t => {
@@ -71,7 +69,7 @@ test('a call waits three seconds for its turn and no longer, and one whose calle
   const enter = createPlaces({ connections: 100 })
   const { signal } = new AbortController()
   const asked: Omit<Ask, 'writes'> = { id: newId('grant'), person: newId('acct') }
-  const [first] = [await enter(asked, true, signal), await enter(asked, true, signal)]
+  const first = await enter(asked, true, signal)
   assert.ok(first)
   const gone = new AbortController()
   const [late, left] = [enter(asked, true, signal), enter(asked, true, gone.signal)]
@@ -92,30 +90,52 @@ test('a call waits three seconds for its turn and no longer, and one whose calle
   assert.ok(await enter(asked, true, signal), 'nobody who gave up holds a place')
 })
 
-test('all agents together hold half of the connections to the database, and the people in line take turns', async () => {
-  const enter = createPlaces({ connections: 20 })
+const entering = (enter: ReturnType<typeof createPlaces>, signal: AbortSignal) => async (person: Ask['person'], id = newId('grant')) => {
+  const place = await enter({ id, person }, false, signal)
+  assert.ok(place)
+  return () => place.inDatabase(signal)
+}
+
+test('all agents together hold half of the connections to the database, and the people in line take turns', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const { signal } = new AbortController()
+  const enter = entering(createPlaces({ connections: 20 }), signal)
   const got: { who: string; ended: () => void }[] = []
-  const ask = (who: string, count: number) => {
+  const ask = async (who: string, count: number) => {
     const person = newId('acct')
     for (let n = 0; n < count; n++) {
-      void enter({ id: newId('grant'), person }, false, signal).then(place => {
-        if (place) got.push({ who, ended: place.ended })
-        return place
-      })
+      const work = await enter(person)
+      void work().then(ended => got.push({ who, ended }))
     }
   }
-  ask('first', 8)
-  ask('second', 5)
-  ask('third', 3)
-  ask('fourth', 1)
+  const people = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth']
+  for (const who of people) await ask(who, 4)
   await settled()
   const names = () => got.map(({ who }) => who)
-  assert.deepEqual(names(), [...Array<string>(8).fill('first'), 'second', 'second'])
-  for (let n = 0; n < 5; n++) got[n]?.ended()
+  assert.deepEqual(names(), [...['first', 'second', 'third'].flatMap(who => [who, who, who]), 'fourth'])
+  for (let n = 0; n < 6; n++) got[n]?.ended()
   await settled()
-  assert.deepEqual(names().slice(10), ['second', 'third', 'fourth', 'second', 'third'])
-  assert.ok(await createPlaces({ connections: 1 })({ id: newId('grant'), person: newId('acct') }, false, signal), 'one connection still serves one call')
+  assert.equal(names().length, 16)
+  assert.deepEqual([...new Set(names())], people)
+  const last = await entering(createPlaces({ connections: 1 }), signal)(newId('acct'))
+  assert.ok(await last(), 'one connection still serves one call')
+})
+
+test('one app leaves its person room in the database, and work that waits three seconds for it is told so', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { signal } = new AbortController()
+  const enter = entering(createPlaces({ connections: 20 }), signal)
+  const [person, id] = [newId('acct'), newId('grant')]
+  const work = await enter(person, id)
+  const first = await work()
+  await work()
+  const third = work()
+  const other = await enter(person)
+  assert.ok(await other())
+  t.mock.timers.tick(3000)
+  await assert.rejects(third, /Send it again in 5 seconds/)
+  first()
+  assert.ok(await work())
 })
 
 test('a line is 100 long for one caller and 1,000 for all, and past it a caller is refused at once', async t => {

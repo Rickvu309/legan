@@ -1,9 +1,12 @@
-import { createLimit, createTurns, type Platform } from '../../platform/index.ts'
+import { createLimit, createTurns, ToolRefused, type Platform } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 
 const FIVE_MINUTES_MS = 5 * 60_000
 const WAIT_MS = 3000
-const AT_ONCE = { writes: 2, reads: 6, ofPerson: 8, unfinished: 16 }
+const AT_ONCE = { writes: 1, ofConnection: 4, ofPerson: 8 }
+const UNFINISHED = { ofConnection: 8, ofPerson: 16 }
+const IN_DATABASE = { ofConnection: 2, ofPerson: 3 }
+const BUSY = 'Legan is busy with other calls, so this one was stopped before it ended. Send it again in 5 seconds.'
 
 type Caller = Pick<Grant, 'id' | 'person'>
 
@@ -13,14 +16,28 @@ export function createLimits({ clock }: Pick<Platform, 'clock'>): (caller: Calle
   return ({ id, person }) => ofConnection(id) || ofPerson(person)
 }
 
-type Place = { answered: () => void; closed: () => void; ended: () => void }
+type Place = { inDatabase: (stopped: AbortSignal) => Promise<() => void>; answered: () => void; closed: () => void; ended: () => void }
 
 export function createPlaces({ connections }: Pick<Platform['db'], 'connections'>): (caller: Caller, isWrite: boolean, stopped: AbortSignal) => Promise<Place | null> {
-  const enter = createTurns(WAIT_MS)
+  const [calls, work] = [createTurns(WAIT_MS), createTurns(WAIT_MS)]
   const ofAgents = Math.max(1, Math.floor(connections / 2))
   return async ({ id, person }, isWrite, stopped) => {
-    const [own, unfinished] = [`${isWrite ? 'writes' : 'reads'} of ${id}`, `unfinished of ${person}`]
-    const leave = await enter(person, [[own, isWrite ? AT_ONCE.writes : AT_ONCE.reads], [person, AT_ONCE.ofPerson], [unfinished, AT_ONCE.unfinished], ['database', ofAgents]], stopped)
-    return leave && { answered: () => leave(own), closed: () => leave(person, 'database'), ended: () => leave() }
+    const writes = `writes of ${id}`
+    const leave = await calls(person, [
+      ...(isWrite ? [[writes, AT_ONCE.writes] as const] : []),
+      [id, AT_ONCE.ofConnection], [person, AT_ONCE.ofPerson],
+      [`unfinished of ${id}`, UNFINISHED.ofConnection], [`unfinished of ${person}`, UNFINISHED.ofPerson],
+    ], stopped)
+    return leave && {
+      async inDatabase(late) {
+        const out = await work(person, [[id, IN_DATABASE.ofConnection], [person, IN_DATABASE.ofPerson], ['agents', ofAgents]], late)
+        late.throwIfAborted()
+        if (!out) throw new ToolRefused(BUSY)
+        return out
+      },
+      answered: () => leave(writes, id),
+      closed: () => leave(person),
+      ended: () => leave(),
+    }
   }
 }
