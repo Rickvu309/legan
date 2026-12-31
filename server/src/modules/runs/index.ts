@@ -152,6 +152,7 @@ export type RunsHandle = {
   filesBehind(tx: Tx, accountId: AccountId, runId: RunId): Promise<FileId[]>
   askedBy(tx: Tx, accountId: AccountId, runId: RunId): Promise<Reader | null>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
+  outsideFiles(accountId: AccountId, files: readonly RunFile[]): Promise<ReadonlySet<FileId>>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
   openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[], within?: OpenSources): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -719,6 +720,7 @@ export const runs: Module<RunsHandle> = {
       askedBy: (tx, accountId, runId) => runReader(tx, accountId, runId),
       issueOf: store.issueOf,
       closedRuns: store.closedRuns,
+      outsideFiles: store.outsideFiles,
       openRuns: store.openRuns,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
