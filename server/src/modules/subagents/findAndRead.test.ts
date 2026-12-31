@@ -23,7 +23,7 @@ for (const mode of ['off', 'list'] as const) {
     const spec = await s.begin('ses-bbbbbbbb', `Use @${nameOf(s, 'ses-aaaaaaaa')}`)
     assert.equal(spec.tools, undefined)
     assert.doesNotMatch(spec.prompt, /40 euro/)
-    assert.deepEqual(await s.runs.search.newest({ workspace: s.me, person: s.me }), [])
+    assert.deepEqual(await s.runs.search.look({ workspace: s.me, person: s.me }, '', null, 10), [])
   })
 }
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { setTimeout } from 'node:timers/promises'
-import { startModules, type AccountId, type RunId } from '../../platform/index.ts'
+import { startModules, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
@@ -38,7 +39,7 @@ async function desk(open: 'all' | ReadonlySet<string> = 'all') {
     await s.pair(me, 'Their laptop', 'Ubuntu 24.04', other)
     return other
   }
-  const find = (text: string, by: AccountId = me, workspace: AccountId = me) => s.runs.search.find({ workspace, person: by }, text)
+  const find = (text: string, by: AccountId = me, workspace: AccountId = me) => s.runs.search.look({ workspace, person: by }, text, null, 10)
   const chats = async (text: string) => (await find(text)).map(hit => hit.sessionId)
   const word = async (text: string) => (await s.platform.db.query<{ session_id: string; kind: string }>('select session_id, kind from runs_search where words @@ $1::tsquery order by session_id, kind', [text])).rows.map(row => `${row.session_id} ${row.kind}`)
   const fill = async () => {
@@ -58,9 +59,9 @@ test('words are found with and without accents and capitals, in the title, the m
     ['quyet dinh', 'answer'], ['Giá 40', 'answer'], ['leg-1037', 'answer'],
     ['don hang', 'title'], ['ĐƠN HÀNG', 'title'], ['hà nội', 'title'],
   ] as const) {
-    assert.deepEqual((await s.find(text)).map(({ sessionId, title, runId, kind: where }) => [sessionId, title, runId, where]), [['ses-1', 'Đơn hàng Hà Nội', kind === 'title' ? null : run.id, kind]], text)
+    assert.deepEqual((await s.find(text)).map(({ sessionId, runId, kind: where }) => [sessionId, runId, where]), [['ses-1', kind === 'title' ? null : run.id, kind]], text)
   }
-  for (const text of ['hoa sen', '', '  ', `' | '`, `=${s.me}=${s.me}`, '\0']) assert.deepEqual(await s.find(text), [], text)
+  for (const text of ['hoa sen', `' | '`, `=${s.me}=${s.me}`, '\0']) assert.deepEqual(await s.find(text), [], text)
 })
 
 test('a chat whose title has the words comes first, then newer chats before older ones', async () => {
@@ -149,7 +150,7 @@ test('a late answer is found', async () => {
   await s.runs.sweep()
   await s.runs.rerun(me, run.id, { requestId: 'again', startedBy: me, pick: { source: SHARED, model: null, machine: laptop.machineId } })
   assert.equal((await s.report(laptop.token, run.id, spec!.leaseToken, [{ seq: 2, type: 'done', text: 'Seven invoices are missing.' }])).status, 200)
-  assert.deepEqual((await s.runs.search.find({ workspace: me, person: me }, 'seven invoices')).map(hit => hit.runId), [run.id])
+  assert.deepEqual((await s.runs.search.look({ workspace: me, person: me }, 'seven invoices', null, 10)).map(hit => hit.runId), [run.id])
 })
 
 test('a new title is found at once, the old one no longer', async () => {
@@ -245,6 +246,48 @@ test('a search counts only as many texts of the person as it needs, however many
   const plans = await Promise.all(asked.filter(([sql]) => sql.includes('runs_search')).map(async ([sql, values]) => (await query<{ 'QUERY PLAN': string }>(`explain ${sql}`, values)).rows.map(row => row['QUERY PLAN']).join('\n')))
   assert.ok(plans.length > 5)
   for (const plan of plans) assert.doesNotMatch(plan, /Seq Scan on runs_search|Bitmap Index Scan on runs_search_newest/)
+})
+
+test('short names are looked up in one pass, however many they are', async () => {
+  const s = await desk()
+  for (let n = 1; n <= 4; n++) await s.ask(`ses-${n}`, 'Prices')
+  await s.platform.db.tx(async tx => {
+    const plans: string[] = []
+    const query: Tx['query'] = async (sql, values) => {
+      plans.push((await tx.query<{ 'QUERY PLAN': string }>(`explain (analyze) ${sql}`, values)).rows.map(row => row['QUERY PLAN']).join('\n'))
+      return tx.query(sql, values)
+    }
+    const named = await s.runs.search.named({ ...tx, query }, { workspace: s.me, person: s.me }, ['chat-ses1', 'chat-ses2', 'chat-ses3', 'chat-none'])
+    assert.deepEqual([...named], [['chat-ses1', ['ses-1']], ['chat-ses2', ['ses-2']], ['chat-ses3', ['ses-3']]])
+    assert.equal(plans.length, 1)
+    assert.doesNotMatch(plans[0]!, /loops=(?!1\b)/)
+  })
+})
+
+test('the ids of a long text stay in its row, and moving them there changes no answer', async () => {
+  const s = await desk()
+  const { query } = s.platform.db
+  const ids = ['account_id', 'person_id', 'session_id', 'run_id', 'kind']
+  const outside = async () => (await query<{ texts: number }>(`select count(*)::int as texts from runs_search where ${ids.map(id => `pg_column_toast_chunk_id(${id}) is not null`).join(' or ')}`)).rows[0]!.texts
+  const fillTable = () => query(`insert into runs_search (account_id, person_id, session_id, run_id, kind, at, size, words)
+    select $1, $1, 'ses-' || lpad((n % 90)::text, 26, '0'), 'run-' || lpad(n::text, 28, '0'), case n % 7 when 0 then 'title' when 1 then 'message' else 'answer' end, now() + (n * 37 % 300) * interval '1 minute', 10 + n % 400,
+      array_to_tsvector(array(select distinct word from (select '=' || $1 || '=' || $1 as word union all select 'w' || floor(80 * power((n * 7919 + k * 104729) % 1009 / 1009.0, 3)) from generate_series(1, 12) k union all select n || repeat('x', 2000)) all_words))
+    from generate_series(1, 300) n`, [s.me])
+  const next = ((seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647)(7)
+  const questions = Array.from({ length: 300 }, () => Array.from({ length: 1 + Math.floor(next() * 6) }, () => `w${Math.floor(80 * next() ** 2)}`).join(' '))
+  const answers = () => Promise.all(questions.map(question => s.find(question)))
+  await query(`alter table runs_search ${ids.map(id => `alter column ${id} set storage extended`).join(', ')}`)
+  await fillTable()
+  await query('analyze runs_search')
+  assert.ok((await outside()) >= 300)
+  const before = await answers()
+  assert.ok(before.filter(found => found.length === 10).length > 150)
+  await query(await readFile(new URL('migrations/053_search_ids_in_row.sql', import.meta.url), 'utf8'))
+  assert.equal(await outside(), 0)
+  assert.deepEqual(await answers(), before)
+  await query('delete from runs_search')
+  await fillTable()
+  assert.equal(await outside(), 0)
 })
 
 test('checks, tests, comparisons, deliveries and turns are not in the search', async () => {
@@ -410,7 +453,7 @@ test('a run that is tried again adds its message only once', async () => {
   await s.finish(laptop, first.id, spec.leaseToken, { type: 'failed', error: 'It broke.' })
   s.platform.clock.advance(1000)
   await s.runs.rerun(me, first.id, { requestId: 'again', startedBy: me })
-  assert.deepEqual((await s.runs.search.find({ workspace: me, person: me }, 'prices')).map(hit => hit.runId), [first.id])
+  assert.deepEqual((await s.runs.search.look({ workspace: me, person: me }, 'prices', null, 10)).map(hit => hit.runId), [first.id])
 })
 
 test('the longest message with every word different is stored and found', async () => {
