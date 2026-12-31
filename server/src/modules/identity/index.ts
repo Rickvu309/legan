@@ -53,7 +53,7 @@ function claimOf(c: Context<Env>): { name: AccountId | '' | null; conflict: bool
 const noWorkspace = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
 const ownOnly = [
-  /^\/api\/machines\/:id\/hub(?:\/|$)/,
+  /^\/api\/machines\/:id\/(?:hub|tailscale)(?:\/|$)/,
   /^\/api\/factory(?:\/|$)/,
   /^\/api\/channels(?:\/|$)/,
   /^\/api\/needs$/,
@@ -88,6 +88,7 @@ export type IdentityHandle = {
   hasAutomaticName(q: Queryable, person: AccountId, name: string): Promise<boolean>
   isShared(tx: Queryable, accountId: AccountId): Promise<boolean>
   requireAccount(c: Context<Env>): Promise<AccountId>
+  signedInAt(c: Context<Env>): Promise<Date>
   openAgents(reader: Reader, q?: Queryable): Promise<(agent: string) => boolean>
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
   requireReader(c: Context<Env>): Promise<Reader>
@@ -697,6 +698,13 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return { accountId, hash: sha256(token) }
   }
 
+  async function signedInAt(c: Context<Env>): Promise<Date> {
+    const { hash } = await signedInAs(c)
+    const row = (await db.query<MadeRow>(`select ${MADE} from identity_sessions s where s.token_hash = $1`, [hash])).rows[0]
+    if (!row) throw unauthenticated()
+    return row.signed_in_at
+  }
+
   async function listSessions(c: Context<Env>) {
     const { accountId, hash } = await signedInAs(c)
     const rule = await rules.of(c)
@@ -769,6 +777,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
+    signedInAt,
     async hasAutomaticName(q, person, name) {
       const [account] = (await q.query<{ email: string }>('select email from identity_accounts where id = $1', [person])).rows
       return !!account && automaticName(name, account.email)

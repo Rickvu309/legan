@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { HubAction, HubNotAsked, HubReason, HubRequest, HubRequests, HubRunnerReason } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type MachineId, type Queryable } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { isCheckId, newCheckId } from './checkIds.ts'
 import { freshness } from './freshness.ts'
@@ -32,6 +32,8 @@ const answerBody = z.union([
   z.object({ request: z.string(), failed: z.string().transform((word): HubRunnerReason => REASONS.find(reason => reason === word) ?? 'failed') }),
 ])
 
+export type AskedAction = HubAction | 'tailscale_sign_in'
+
 export type RequestRow = { id: string; machine_id: MachineId; action: HubAction; asked_at: Date; started_at: Date | null; answered_at: Date | null; reason: HubReason | null; answering: boolean; turned_at: Date | null }
 export type HubAsk = { type: 'hub_request'; request: string }
 
@@ -53,14 +55,14 @@ export const requestOf = (row: RequestRow, now: Date): HubRequest => ({ id: row.
 
 const isOpen = ({ state }: HubRequest): boolean => state === 'asked' || state === 'working'
 
-function whyNot(open: boolean, { os, lastSeenAt, runnerVersion }: Known, now: Date): HubNotAsked | null {
+export function whyNot(open: boolean, { os, lastSeenAt, runnerVersion }: Known, now: Date, from = HUB_REQUESTS_FROM): HubNotAsked | null {
   if (!open) return 'not_open'
   if (/^windows\b/i.test(os)) return 'windows'
-  if (isBehind(runnerVersion, HUB_REQUESTS_FROM)) return 'too_old'
+  if (isBehind(runnerVersion, from)) return 'too_old'
   return freshness(lastSeenAt === null ? null : new Date(lastSeenAt), now).status === 'offline' ? 'offline' : null
 }
 
-function refusalOf(not: HubNotAsked, { name, runnerVersion, notTaken }: Known): HttpError {
+export function refusalOf(not: HubNotAsked, { name, runnerVersion, notTaken }: Known): HttpError {
   if (not === 'not_open') return closed()
   if (not === 'windows') return new HttpError(409, 'windows_hub', `${name} runs Windows. It can use a hub, but it can’t be one.`)
   if (not === 'offline') return new HttpError(409, 'computer_offline', `${name} is offline. Turn it on and check that it’s connected to the internet, then try again.`)
@@ -71,13 +73,29 @@ async function rowsOf(q: Queryable, machineId: MachineId, now: Date): Promise<Re
   const { rows } = await q.query<RequestRow>(
     `select r.id, r.machine_id, r.action, r.asked_at, r.started_at, r.answered_at, r.reason, coalesce(h.answering, false) as answering, h.turned_at
      from machines_hub_requests r left join machines_hubs h on h.machine_id = r.machine_id
-     where r.machine_id = $1 and coalesce(r.answered_at, r.asked_at) > $2 order by r.asked_at desc, r.id`,
-    [machineId, ago(now, SHOWN_FOR_MS)],
+     where r.machine_id = $1 and coalesce(r.answered_at, r.asked_at) > $2 and r.action = any($3) order by r.asked_at desc, r.id`,
+    [machineId, ago(now, SHOWN_FOR_MS), ACTIONS],
   )
   return rows
 }
 
-export type HubRequesting = { part: Part; asks(machineId: MachineId, working: readonly string[]): Promise<HubAsk[]> }
+export async function holdComputer(tx: Tx, machineId: MachineId): Promise<void> {
+  const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and revoked_at is null for no key update', [machineId])
+  if (!rowCount) throw notFound()
+}
+
+export async function askComputer(tx: Tx, { machineId, accountId }: { machineId: MachineId; accountId: AccountId }, action: AskedAction, now: Date): Promise<string> {
+  const id = newCheckId('hrq')
+  await tx.query(
+    `insert into machines_hub_requests (machine_id, account_id, action, id, asked_at) values ($1, $2, $3, $4, $5)
+     on conflict (machine_id, action) do update set id = excluded.id, asked_at = excluded.asked_at, started_at = null, answered_at = null, reason = null`,
+    [machineId, accountId, action, id, now],
+  )
+  await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, `${CHECK}${machineId}`])
+  return id
+}
+
+export type HubRequesting = { part: Part; known(accountId: AccountId, person: AccountId, asked: string): Promise<{ machineId: MachineId; found: Computer }>; asks(machineId: MachineId, working: readonly string[]): Promise<HubAsk[]> }
 
 export function createHubRequests({ platform, requireReader, requireMachine, computer }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): HubRequesting {
   const { db, clock } = platform
@@ -94,25 +112,19 @@ export function createHubRequests({ platform, requireReader, requireMachine, com
     const not = whyNot(open(accountId), found, clock.now())
     if (not) throw refusalOf(not, found)
     return db.tx(async tx => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and revoked_at is null for no key update', [machineId])
-      if (!rowCount) throw notFound()
+      await holdComputer(tx, machineId)
       const now = clock.now()
       const [newest] = await rowsOf(tx, machineId, now)
       const running = newest && isOpen(requestOf(newest, now)) ? newest : null
       if (running?.action === action) return requestOf(running, now)
       if (running && !running.answered_at) throw new HttpError(409, 'hub_request_open', `${found.name} is still busy with the last press. Wait until that has ended, then try again.`)
-      const id = newCheckId('hrq')
-      await tx.query(
-        `insert into machines_hub_requests (machine_id, account_id, action, id, asked_at) values ($1, $2, $3, $4, $5)
-         on conflict (machine_id, action) do update set id = excluded.id, asked_at = excluded.asked_at, started_at = null, answered_at = null, reason = null`,
-        [machineId, accountId, action, id, now],
-      )
-      await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, `${CHECK}${machineId}`])
+      const id = await askComputer(tx, { machineId, accountId }, action, now)
       return { id, machineId, action, state: 'asked', reason: null, askedAt: now.toISOString() }
     })
   }
 
   return {
+    known,
     async asks(machineId, working) {
       const { rows } = await db.query<{ id: string }>(
         'select id from machines_hub_requests where machine_id = $1 and started_at is null and asked_at > $2 and id <> all($3) order by asked_at, id',
@@ -141,7 +153,7 @@ export function createHubRequests({ platform, requireReader, requireMachine, com
           const { machineId, accountId } = await requireMachine(c)
           const { request } = startBody.parse(await c.req.json())
           const now = clock.now()
-          const { rows: [started] } = open(accountId) && isCheckId('hrq', request) ? await db.query<{ action: HubAction }>(
+          const { rows: [started] } = open(accountId) && isCheckId('hrq', request) ? await db.query<{ action: AskedAction }>(
             'update machines_hub_requests set started_at = $3 where id = $1 and machine_id = $2 and started_at is null and asked_at > $4 returning action',
             [request, machineId, now, ago(now, START_WITHIN_MS)],
           ) : { rows: [] }

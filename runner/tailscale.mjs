@@ -5,7 +5,7 @@ import { networkInterfaces } from 'node:os'
 import { resolveCommand } from './launch.mjs'
 
 const STAND_IN = process.env.LEGAN_TAILSCALE || null
-const APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 
 const EVERYWHERE = new Set(['0.0.0.0/0', '::/0'])
 const ASK_MS = 5000
@@ -36,10 +36,10 @@ export function tailnetOf(server, standIn = STAND_IN) {
   const allowed = address => onTailnet(address) || (local && loopback.check(plainAddress(address)))
   const held = local ? () => true : heldHere
   const command = standIn ? { command: standIn } : {}
-  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), funnel: () => funnel(command), state: () => tailscaleState(command), ping: address => ping(address, command) }
+  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), funnel: () => funnel(command), state: () => tailscaleState(command), program: () => command.command ?? installed(), ping: address => ping(address, command) }
 }
 
-const installed = () => (process.platform === 'darwin' && existsSync(APP) ? APP : 'tailscale')
+const installed = () => (process.platform === 'darwin' && existsSync(TAILSCALE_APP) ? TAILSCALE_APP : 'tailscale')
 
 export const heldHere = address => Object.values(networkInterfaces()).flat().some(own => plainAddress(own?.address) === address)
 
