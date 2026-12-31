@@ -1,3 +1,5 @@
+lock table machines_computers in exclusive mode;
+
 create sequence machines_hub_order as integer;
 
 alter table machines_hub_requests add column asked integer, add column answered integer;
