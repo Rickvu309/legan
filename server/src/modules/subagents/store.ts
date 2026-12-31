@@ -9,7 +9,7 @@ export type EveryStart = StartRow & { each: boolean; stoppedBy: StoppedBy | null
 export type NewStart = Omit<StartRow, 'number'> & { each: boolean; mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
 export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 
-export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null }
+export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date }
 export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy'> & { kind?: 'ask' | 'work'; mainSession: string; requestRun: string; at: Date }
 
 export type Store = {
@@ -60,7 +60,7 @@ export const requestOf = ({ runId, requestId }: { runId: RunId; requestId: strin
   (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : requestId?.startsWith(MOVED) ? requestId.slice(MOVED.length) : runId) as RunId
 
 const rowsOf = async (q: Queryable, accountId: AccountId, mainSession: string, kind: 'ask' | 'work'): Promise<AskRow[]> => (await q.query<AskRow>(
-  `select * from (select n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", started_by as "startedBy", tries, stopped_by as "stoppedBy"
+  `select * from (select n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at
      from subagents_asks where account_id = $1 and main_session = $2 and kind = $3 order by n desc limit ${ASKS_SHOWN}) newest order by n`,
   [accountId, mainSession, kind],
 )).rows
