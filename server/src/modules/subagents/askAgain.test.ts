@@ -150,3 +150,24 @@ for (const isBack of [true, false]) test(`a computer that goes away while it ans
   assert.equal(more.length, 0)
   assert.match(wake!.prompt, isBack ? /only the messages of that chat[\s\S]*It says 700/ : /chat-prices00 couldn’t answer\.[\s\S]*lost contact/)
 })
+
+test('a newest turn that was hidden at the plan and can be read again before the start is the one that answers', async () => {
+  const s = await office()
+  await oldChat(s, 'ses-prices00')
+  const late = await oldChat(s, 'ses-prices00', [['And now?', 'Now 900.']])
+  const deleted = new Set<string>([late.id])
+  s.runs.deletedMessages(async (_tx, _account, runs) => new Set(runs.filter(id => deleted.has(id))))
+  const main = await asker(s)
+  const { asks } = s.runs
+  const { plan } = asks
+  const plans: (readonly RunId[])[] = []
+  asks.plan = async (accountId, person, where) => {
+    const made = await plan(accountId, person, where)
+    plans.push(where.hidden)
+    deleted.clear()
+    return made
+  }
+  const { copy } = await answer(s, main, 'chat-prices00', 'What is it now?', 'It is 900.')
+  assert.deepEqual(plans, [[late.id], []])
+  assert.equal(copy.resumeSessionId, `agent-${late.id.replace('_', '-')}`)
+})

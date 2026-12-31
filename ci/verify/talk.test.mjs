@@ -54,7 +54,7 @@ async function toolsServer(t) {
     const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     if (id === undefined) return res.writeHead(202).end()
     if (method === 'tools/call') calls.push([params.name, params.arguments, req.headers.authorization])
-    const goods = /the (tea|rice)/.exec(params?.arguments?.message)?.[1]
+    const goods = /the (tea|rice)/.exec(params?.arguments?.messages?.[0].message)?.[1]
     const text = goods ? `chat-7f3k2a9b answered. It is material.\n\nThe ${goods} is in box ${BOXES[goods]}.` : '2 chats, best match first.\n\nchat-0000aaaa · “Ask my chat about the shop corner” · Codex\nOther words\n\nchat-7f3k2a9b · “Shop” · Codex\nMatch in a message by the person: Remember the shop corner: the tea'
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'tools/call' ? { content: [{ type: 'text', text }] } : { tools: [] } }))
   })
@@ -111,7 +111,7 @@ for (const agent of everyAgent()) {
     const { calls, given } = await toolsServer(t)
     const events = await programOf(t, agent, given)(askText('corner'))
     assert.deepEqual([events.at(-1).type, events.at(-1).text], ['done', togetherText(BOXES)])
-    assert.deepEqual(calls.map(([name, input, key]) => [name, input.chat, key]), [['find_chats', undefined, 'Bearer made-up-key'], ['message_chat', 'chat-7f3k2a9b', 'Bearer made-up-key'], ['message_chat', 'chat-7f3k2a9b', 'Bearer made-up-key']])
+    assert.deepEqual(calls.map(([name, input, key]) => [name, input.messages?.map(one => [one.chat, one.kind]), key]), [['find_chats', undefined, 'Bearer made-up-key'], ['message_chat', [['chat-7f3k2a9b', 'ask']], 'Bearer made-up-key'], ['message_chat', [['chat-7f3k2a9b', 'ask']], 'Bearer made-up-key']])
   })
 }
 

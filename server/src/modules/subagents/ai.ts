@@ -106,17 +106,21 @@ export function createAi({ platform, machines, runs }: Deps) {
 
   async function checkAsked(q: Queryable, accountId: AccountId, { source, model, bound }: { source: string | null; model: string | null; bound: { account?: string } | null }, { main, usual, isNamed: named }: Pick<About, 'main' | 'usual'> & { isNamed: boolean }): Promise<void> {
     if (!source) return
+    await checkCosts(q, accountId, { source, account: bound?.account ?? null }, { main, usual, isNamed: named })
+    const now = platform.clock.now()
+    const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, now))?.resetsAt
+    if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `The AI of that chat is at its plan limit until ${until}, so it can’t answer now. Read the chat with read_chat instead.` })
+  }
+
+  async function checkCosts(q: Queryable, accountId: AccountId, { source, account }: { source: string | null; account: string | null }, { main, usual, isNamed: named }: Pick<About, 'main' | 'usual'> & { isNamed: boolean }): Promise<void> {
+    if (!source) return
     const facts = await known(q, accountId)
-    const account = bound?.account
     const found = (account ? facts.named.filter(place => place.account === account) : facts.places).filter(place => at(place, source))
     const [first] = found
     if (first && found.some(place => place.costs) && !named && !found.some(place => isAllowed({ main, usual }, place))) {
       const why = first.guest ? 'belongs to another person' : 'may cost money for each use'
-      throw new NotStarted({ ok: false, reason: 'costs', text: `That chat runs on “${first.label}”, which ${why}, so you can ask it only when the person names that chat with @ in this request. Read it with read_chat instead.` })
+      throw new NotStarted({ ok: false, reason: 'costs', text: `That chat runs on “${first.label}”, which ${why}, so you can write to it only when the person names that chat with @ in this request. Read it with read_chat instead.` })
     }
-    const now = platform.clock.now()
-    const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, now))?.resetsAt
-    if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `The AI of that chat is at its plan limit until ${until}, so it can’t answer now. Read the chat with read_chat instead.` })
   }
 
   async function insteadOf(accountId: AccountId, { agent, source, model }: { agent: AgentId; source: string | null; model: string | null }, asked: AskedAi, about: For, facts: Known): Promise<ChosenAi | null> {
@@ -208,5 +212,5 @@ export function createAi({ platform, machines, runs }: Deps) {
     }
   }
 
-  return { choose, check, checkAsked }
+  return { choose, check, checkAsked, checkCosts }
 }

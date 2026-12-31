@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { AccountId, Db, Queryable, RunId } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type Db, type Queryable, type RunId } from '../../../platform/index.ts'
 
 export const LINE_ENDS = JSON.parse(readFileSync(new URL('../lineEnds.json', import.meta.url), 'utf8')) as readonly string[]
 
@@ -60,6 +60,27 @@ export async function markUsedWeb(db: Db, run: RunId): Promise<void> {
   await db.query('update runs_runs set used_web = true where id = $1', [run])
 }
 
+export function startSays(db: Db, code: string, text = ''): () => void {
+  const { tx } = db
+  db.tx = async <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(async held => {
+    const query = held.query.bind(held)
+    held.query = ((sql: string, values?: unknown[]) => {
+      if (String(sql).includes('insert into runs_runs') && values?.some(value => typeof value === 'string' && value.includes(text))) throw new HttpError(409, code, 'No.')
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  return () => { db.tx = tx }
+}
+
 export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
   await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
+}
+
+export const WRITES_LINE = /^\s*(?:update|insert into|delete from) runs_waiting\b/
+
+export const messagesKept = async (q: Queryable): Promise<string[]> => (await q.query<{ message: string }>('select message from runs_waiting order by n')).rows.map(({ message }) => message)
+
+export async function waitsStill(q: Queryable, message: string): Promise<void> {
+  await q.query("update runs_waiting set state = 'waiting', message = $1, reason = null, ended_at = null", [message])
 }

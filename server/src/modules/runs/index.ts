@@ -15,6 +15,7 @@ import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
 import { filesBehind, runReader } from './reader.ts'
+import { createLine, forgetLine, NEXT_TOPIC, type Line, type StartNext } from './waiting.ts'
 import { LOOK_TOPIC, type Brings, type SubagentsLook } from './brings.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
@@ -35,6 +36,7 @@ import {
   requireStarter,
   ACCOUNT_ENDED_TOPIC,
   createStore,
+  lockSession,
   FILES_LOOKED_TOPIC,
   HUB_MOVED_TOPIC,
   ISSUES_GONE_TOPIC,
@@ -157,6 +159,7 @@ export type RunsHandle = {
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   brings(provider: Brings): void
   asks: Asks
+  line: Line
   askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
   reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string): Promise<void>
   promptRules(provider: PromptRules): void
@@ -365,6 +368,7 @@ export const runs: Module<RunsHandle> = {
       written: search.changed,
       async removed(tx, accountId, ids) {
         await search.removed(tx, accountId, ids)
+        await forgetLine(tx, platform, accountId, ids)
         for (const sessionId of ids) await platform.outbox.add(tx, CHAT_REMOVED_TOPIC, newId('req'), { accountId, sessionId })
       },
       owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
@@ -500,6 +504,9 @@ export const runs: Module<RunsHandle> = {
         startedFrom: input.startedFrom ?? null,
       })
     }
+
+    const line = createLine({ platform, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), hasChat: async (tx, accountId, id) => !!(await records.get(accountId, SESSIONS_COLLECTION, id, { tx }))?.data, start })
+    platform.outbox.on<StartNext>(NEXT_TOPIC, ({ payload }) => line.begin(payload))
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still }: { still?: Still } = {}): Promise<RunView> => {
       const person = input.startedBy
@@ -703,6 +710,7 @@ export const runs: Module<RunsHandle> = {
         lock: 'select 1 from runs_runs where account_id = (select id from erasing) order by n for update',
         personal: {
           runs_search: { person: 'person_id' },
+          runs_waiting: { person: 'person_id' },
         },
         rows: {
           runs_events: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
@@ -757,6 +765,7 @@ export const runs: Module<RunsHandle> = {
         platform.outbox.on<SubagentsLook>(LOOK_TOPIC, ({ payload }) => provider.looks(payload))
       },
       asks: store.asks,
+      line,
       askPerson: store.askPerson,
       reportEnd: store.reportEnd,
       promptRules(provider) {

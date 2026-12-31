@@ -16,7 +16,7 @@ export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
 export const CHAT_REMOVED_TOPIC = 'runs.removed.subagents'
 export type RunStopped = { runId: RunId; accountId: AccountId; sessionId: string }
 
-export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; account: string | null; mark: Mark; chosen: string[]; works: boolean; byHand: boolean; writtenBy: Writer | null }
+export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; account: string | null; mark: Mark; chosen: string[]; works: boolean; byHand: boolean; writtenBy: Writer | null; writerRun: RunId | null }
 export type NewestRun = { sessionId: string; runId: RunId; person: AccountId; state: RunState; goesOn: boolean }
 
 const GOES_ON = `(state in ('queued', 'running', 'stopping', 'waiting_input') or ${isMovingIn('moving')} or (state = 'lost' and lease_hash is not null and stop_requested_at is null))`
@@ -46,15 +46,15 @@ export type Chats = {
 export const chats: Omit<Chats, 'outsideNow' | 'closedFor' | 'showWishes'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
-    const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null }>(
+    const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'writerRun' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null; writer_run: RunId | null }>(
       `select coalesce(r.started_by, r.account_id) as person, r.session_id, r.request_id, r.project_id, r.message, r.source, r.bound, r.work, r.picked_account, coalesce(r.chosen, '[]') as chosen,
-         r.state = 'running' as works, jsonb_path_query_first(r.quote, '$[*].wrote') as written_by,
+         r.state = 'running' as works, jsonb_path_query_first(r.quote, '$[*].wrote') as written_by, jsonb_path_query_first(r.quote, '$[*] ? (exists(@.wrote)).run') #>> '{}' as writer_run,
          not exists (select 1 from runs_runs e where e.account_id = r.account_id and e.session_id = r.session_id
            and (e.kind is null or e.kind not in ('chat', 'document') or e.work is not null or e.factory is not null or e.mode = 'chat')) as by_hand
        from runs_runs r where r.account_id = $1 and r.id = $2 and r.turn is null`,
       [accountId, runId],
     )
-    return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, account: accountOf(row).account ?? null, mark: markOf(row), chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by } : null
+    return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, account: accountOf(row).account ?? null, mark: markOf(row), chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by, writerRun: row.writer_run } : null
   },
   ownWords,
   async newest(q, accountId, sessionIds) {
