@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
 import type { ActivityNote, Milestone } from '../../../../../shared/index.ts'
 import type { Sent } from '../answers.ts'
@@ -21,7 +22,8 @@ const OPENED: ActivityNote = { id: 'act-1', who: 'mv', text: 'Ann created the pr
 
 async function studio(t: TestContext) {
   const during: { converting?: () => Promise<unknown> } = {}
-  const desk = await deskOf(t, { converting: async () => during.converting?.() })
+  const asPerson = AsyncLocalStorage.snapshot()
+  const desk = await deskOf(t, { converting: () => asPerson(async () => during.converting?.()) })
   const { c, owner, place, put, records } = desk
   await put(place, [
     ['teams', 'crew', { name: 'Crew', access: 'open', members: ['mv'], joined: true }],
