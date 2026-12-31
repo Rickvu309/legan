@@ -8,7 +8,7 @@ dependencies:
   - shared
 public:
   runtime: [index.ts]
-  testing: [testing/queries.ts]
+  testing: [testing/queries.ts, testing/sharedTables.ts]
 enforce_public_types: true
 max_public_names: 18
 owns_tables: [workspace_records, workspace_changes, workspace_mutations]

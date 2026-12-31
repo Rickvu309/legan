@@ -13,6 +13,7 @@ import { ownId, plainId } from './own.ts'
 import { PERSON_KEYS, replayKey } from './replay.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { applyInParts } from './parts.ts'
+import { nextIssueId } from './issueNumbers.ts'
 import { countVersions, idsFor, isTransaction, pastFor, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readProposalVersions, readSnapshot, readTrueSince, readValue, type ChangesSince, type ProposalSource, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
 import { placeRolesIn, readingIn, soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
@@ -21,6 +22,7 @@ import { allowedWeb, withOwnWeb, PLACE_FIELDS } from './recordAccess.ts'
 import { activitySources, fieldsSql, gateIn, openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
 import { openTo } from './openTo.ts'
 import { projectSource, readSourceKinds, rowsNamed, rowsThen, sourceId, type SourceKind } from './sources.ts'
+import { readIsFree, watchWrites } from './watched.ts'
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { agentWrites, type AgentWrites } from './agent/index.ts'
@@ -124,6 +126,9 @@ export type WorkspaceHandle = {
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; closed: ReadonlySet<string | undefined>; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
   wakeReaders(tx: Tx, accountId: AccountId): Promise<void>
+  watchWrites(tx: Tx, accountId: AccountId): Promise<() => Promise<(WorkspaceRecord & { before: WorkspaceRecord['data']; isNew: boolean; byPerson: boolean })[]>>
+  isFree(tx: Tx, accountId: AccountId, collection: string, id: string): Promise<boolean>
+  nextIssueId(tx: Tx, accountId: AccountId, team: string | null, besides?: readonly string[]): Promise<string>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   forLegan(workspace: AccountId, reason: Reason): {
     get<C extends string>(collection: C, id: string, options?: Reading): Promise<WorkspaceRecord<C> | null>
@@ -307,6 +312,9 @@ export const workspace: Module<WorkspaceHandle> = {
       async wakeReaders(tx, accountId) {
         await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
       },
+      watchWrites,
+      isFree: readIsFree,
+      nextIssueId,
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
       forLegan(accountId, reason) {
