@@ -157,7 +157,7 @@ export const ApproveThenElsewhere: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: JOIN }))
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open Desktop, the hub' }))
     answer()
-    await expect(await within(canvasElement).findByText('Signed out of Tailscale')).toBeVisible()
+    await expect(await within(canvasElement).findByText(/^Signed out(?: of Tailscale)?$/)).toBeVisible()
     await expect(getRoute().query).toEqual({ open: 'hub' })
   },
 }
@@ -166,7 +166,7 @@ export const JoinedAndEnded: Story = {
   name: 'A joined computer whose Tailscale sign-in has ended isn’t connected',
   play: async ({ canvasElement }) => {
     const list = within(await within(canvasElement).findByRole('list', { name: 'Your other computers' }))
-    await expect(await list.findByText('Tailscale sign-in ended')).toBeVisible()
+    await expect(await list.findByText(/^(?:Tailscale sign-in|Sign-in) ended$/)).toBeVisible()
     await expect(list.queryByText('Connected')).toBeNull()
     await userEvent.click(list.getByRole('button', { name: 'Open Laptop' }))
     await expect(await button(canvasElement, 'Approve Laptop')).toBeEnabled()

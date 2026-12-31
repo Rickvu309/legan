@@ -9,7 +9,7 @@ export type Need = { label: string; line: string; short: Mark }
 
 type Asked = TailscaleOnComputer | null | undefined
 
-const SHORT: Partial<Record<NonNullable<TailscaleOnComputer['tailscale']>, string>> = {
+export const SHORT: Partial<Record<NonNullable<TailscaleOnComputer['tailscale']>, string>> = {
   missing: 'Tailscale isn’t installed', stopped: 'Tailscale is off', signed_out: 'Signed out of Tailscale', ended: 'Tailscale sign-in ended', needs_approval: 'Waits for an admin',
 }
 

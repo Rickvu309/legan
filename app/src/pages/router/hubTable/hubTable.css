@@ -117,6 +117,7 @@
 .hubt-steps .cblock { margin-block-start: var(--space-2); }
 .hubt-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block-start: var(--space-2); font-size: var(--text-sm); }
 .hubt-acts:has(> .primary) { justify-content: flex-start; }
+.hubt-acts > .btn.ghost:only-child { margin-inline-start: calc(-1 * var(--space-2-5)); }
 .hubt-failed { color: var(--error-text); }
 
 .hubt-parts { display: grid; grid-template-columns: 1.12fr 1fr 1fr; border-block-start: 1px solid var(--separator); }
