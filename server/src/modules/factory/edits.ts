@@ -72,12 +72,12 @@ async function read<C extends Collection>({ records, store }: Parts, tx: Tx, { w
 
 async function open<C extends Collection>(factory: Parts, tx: Tx, actor: Actor, collection: C, id: string, version: number): Promise<Draft<C>> {
   const draft = await read(factory, tx, actor, collection, id, version)
-  if (draft.data.archivedAt) throw new HttpError(409, 'record_archived', `${draft.data.key} is archived. Restore it first.`)
+  if (draft.rev < 0) throw new HttpError(409, 'record_archived', `${draft.data.key} is archived. Restore it first.`)
   return draft
 }
 
 async function save<C extends Collection>({ platform, store }: Parts, tx: Tx, actor: Actor, collection: C, { id, data }: Draft<C>, fields: Partial<DataOf<C>>): Promise<Kept[C]> {
-  const changed = Object.entries(fields).filter(([field, value]) => value !== undefined && !isDeepStrictEqual(value, data[field as keyof DataOf<C>]))
+  const changed = Object.entries(fields).filter(([field, value]) => value !== undefined && (!!field || !isDeepStrictEqual(value, data)))
   if (!changed.length) return data as Kept[C]
   return (await store.edit(tx, actor, collection, id, { ...Object.fromEntries(changed), updatedAt: platform.clock.now().toISOString() } as Partial<DataOf<C>>)).data as Kept[C]
 }

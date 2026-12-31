@@ -59,7 +59,7 @@ const changedKeys = (current: Data | null, next: Data) => Object.keys(next).filt
 export const fittedTitle = <T>(title: T, stored?: unknown): T | string => (typeof title === 'string' && title.length > LIMITS.titleChars && title !== stored ? cut(title, LIMITS.titleChars) : title)
 
 function madeOverIn(m: Mutation): [string, (value: unknown) => boolean][] {
-  const { from = {}, fromLong = {} } = m
+  const { from = {}, fromLong = {} } = { ...m, from: {} }
   return [
     ...Object.keys(from).map((field): [string, (value: unknown) => boolean] => [field, value => sameValue(value, from[field])]),
     ...Object.keys(fromLong).map((field): [string, (value: unknown) => boolean] => [field, value => typeof value === 'string' && fingerprint(value) === fromLong[field]]),

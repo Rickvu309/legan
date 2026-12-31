@@ -114,7 +114,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
 
   const write = async <C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, op: 'put' | 'patch', data: DataOf<C> | Partial<DataOf<C>>, first: readonly Put[] = []) => {
     const changes = [...first.map(put => ({ ...put, op: 'put' as const })), { collection, id, op, data: data as Record<string, unknown> }]
-    const results = await records.mutate<string>(accountId, ORIGIN, changes.map(change => ({ mutationId: `factory:${newId('req', clock.now().getTime())}`, ...change })), { tx, ...agentIn(tx) })
+    const results = await records.mutate<string>(accountId, ORIGIN, changes.map(change => ({ mutationId: `factory:${newId('req', clock.now().getTime())}`, ...change })), { tx })
     const now = changes.map((change, i) => written(change.collection, results[i]))
     for (const record of now) touch(tx, record)
     return now.at(-1) as WorkspaceRecord<C>
@@ -136,11 +136,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       const first = still ? null : await remembered<Awaited<ReturnType<typeof make>>>(db, accountId, key)
       if (first) return first.response
       const look = async (tx: Tx) => {
-        if (actor.agent) await store.letIn(tx, actor)
+        if (actor.agent && !tx) await store.letIn(tx, actor)
       }
       return db.tx(async tx => {
         await still?.(tx)
         await look(tx)
+        await records.mutate(accountId, ORIGIN, [], { tx })
         await store.lock(tx, accountId)
         let answer = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (!answer) {
