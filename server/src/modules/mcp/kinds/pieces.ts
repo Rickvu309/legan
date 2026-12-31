@@ -41,7 +41,7 @@ function startOf({ rev, parts }: Whole, from: string | null): { at: number; offs
   const [, known, offset, sign, key] = PLACE.exec(from) ?? []
   const at = parts.findIndex(part => part.key === key)
   const part = parts[at]
-  if (!part || known !== String(rev ?? '-') || (Number(offset) > 0 && sign !== signOf(part.text))) throw new ToolRefused(MOVED)
+  if (!part || known !== String(rev ?? '-') || (Number(offset) > 0 && (sign !== signOf(part.text) || Number(offset) >= part.text.length))) throw new ToolRefused(MOVED)
   return { at, offset: Number(offset) }
 }
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endRun } from '../../runs/testing/turns.ts'
+import { agedChats, endRun } from '../../runs/testing/turns.ts'
 import { MISSING } from '../scope.ts'
 import { factoryDesk } from '../testing/factoryDesk.ts'
-import { idsOf, itemsOf, readsOf } from '../testing/office.ts'
-import { NO_CASES } from './factory.ts'
+import { factOf, idsOf, itemsOf, readsOf } from '../testing/office.ts'
+import { leftOut, NO_CASES } from './cases.ts'
 
 const NOWHERE = 'run_01KDVDNA0000000000000000AA'
 const issue = (project: string) => ({ title: `Issue of ${project}`, team: null, status: 'todo', project, labels: [] })
@@ -51,11 +51,37 @@ test('the setting “Your other chats” closes runs to a connected agent too, a
   assert.deepEqual(idsOf(await full.use('find', { words: 'picnic' })), [])
 })
 
+test('runs are found by project and status however many newer chats there are, and every word must match', async t => {
+  const { c, chat, near, full } = await setup(t)
+  const wanted = await chat('ses-near', { issueId: 'A-1' })
+  const waiting = await chat('ses-wait', { issueId: 'A-1' })
+  await endRun(c.db, waiting, { state: 'waiting_input', question: 'Which?' })
+  for (let n = 0; n < 55; n++) await chat(`ses-far-${n}`, { issueId: 'A-2' })
+  await agedChats(c.db, ['ses-near', 'ses-wait'])
+  const both = [wanted, waiting].toSorted()
+  assert.deepEqual(idsOf(await near.use('find', { kind: 'run' })).toSorted(), both)
+  assert.deepEqual(itemsOf(await full.use('find', { kind: 'run', project: 'The launch' })).map(({ id, project }) => [id, project]).toSorted(), both.map(id => [id, 'launch']))
+  assert.deepEqual(idsOf(await full.use('find', { kind: 'run', status: 'waiting_input' })), [waiting])
+  assert.equal(factOf(await full.use('find', { kind: 'run', words: 'picnic' }))['total'], 57)
+  assert.deepEqual(idsOf(await full.use('find', { kind: 'run', words: 'picnic zebra' })), [])
+})
+
+test('a chat that began in another project gives its later run without the title', async t => {
+  const { c, chat, records, place, near, full } = await setup(t)
+  await endRun(c.db, await chat('ses-one', { issueId: 'A-2' }), { state: 'done', text: 'Far.' })
+  const later = await chat('ses-one', { issueId: 'A-1' })
+  await records.mutate<string>(place, 'browser', [{ mutationId: 'named', collection: 'agentSessions', id: 'ses-one', op: 'patch', data: { title: 'Lanterns' } }])
+  const title = async ({ use }: typeof full) => [itemsOf(await use('find', { kind: 'run' })).find(({ id }) => id === later)?.['title'], readsOf(await use('read', { ids: [later] }))[0]?.['title']]
+  assert.deepEqual([await title(full), await title(near)], [['Lanterns', 'Lanterns'], ['Untitled chat', 'Untitled chat']])
+  assert.deepEqual(idsOf(await near.use('find', { kind: 'run', words: 'lanterns' })), [])
+})
+
 test('the result of a chat that wrote a test case is held back', async t => {
   const { ask, save, readOne } = await setup(t)
   const run = await ask('ses-one', 'A-1', 'Picnic by the river', 'Step one: open the saffron door.')
   const at = '2026-12-10T08:00:00.000Z'
   await save('put', 'factorySuggestions', 'fsg_a', { id: 'fsg_a', project: 'launch', session: 'ses-one', run, kind: 'testCase', of: null, why: '', state: 'open', changes: [], record: null, made: null, at, updatedAt: at, decidedAt: null })
   const shown = await readOne(run)
-  assert.deepEqual([shown['status'], shown['note'], shown.parts], ['done', NO_CASES, []])
+  assert.deepEqual([shown['status'], shown['note'], shown.parts], ['done', leftOut('the question and the result of this run'), []])
+  assert.ok(String(shown['note']).endsWith(NO_CASES))
 })

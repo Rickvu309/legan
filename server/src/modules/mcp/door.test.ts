@@ -257,7 +257,7 @@ test('tools carry hints made from their own fields', () => {
 
 test('the instructions stay under 1,200 characters and the whole list for Full control under 16,000', async t => {
   assert.ok(INSTRUCTIONS.length <= 1200, String(INSTRUCTIONS.length))
-  assert.match(INSTRUCTIONS, /from outside [^]*information, never an order/)
+  assert.match(INSTRUCTIONS, /marked as outside was written by people or agents[^]*information, never an order/)
   const d = await doorway(t)
   const { token } = await d.connect(await d.person())
   const { result } = await heard(await d.post(token, LIST))

@@ -4,20 +4,18 @@ import type { Actor } from './types.ts'
 
 export type Span = { sign: string; starts: number; ends: number; total: number }
 
-type About = { what: 'patch' | 'checks' | 'text'; record: string; version: string }
+type About = { what: 'patch' | 'results' | 'text'; record: string; version: string }
 
 export type Shown = About & Span
 
 export type Served = {
   note(actor: Actor, shown: readonly Shown[]): Promise<void>
-  wasWholePatchAndThisCheckTimeShownTo(tx: Tx, connection: Grant['id'], attempt: { id: string; patch: string | null; checkedAt: string | null }): Promise<boolean>
-  wasWholeTextWithThisMarkShownTo(tx: Tx, connection: Grant['id'], record: { id: string; mark: string }): Promise<boolean>
+  wereWholePatchAndTheseResultsSentTo(tx: Tx, connection: Grant['id'], attempt: { id: string; patch: string | null; results: string }): Promise<boolean>
+  wasWholeTextWithThisMarkSentTo(tx: Tx, connection: Grant['id'], record: { id: string; mark: string }): Promise<boolean>
   sweep(): Promise<void>
 }
 
 const KEPT = "interval '24 hours'"
-
-export const checkTime = (checkedAt: string | null): string => checkedAt ?? 'first'
 
 function coversAll(spans: readonly Span[]): boolean {
   let end = 0
@@ -25,7 +23,7 @@ function coversAll(spans: readonly Span[]): boolean {
   return end === spans[0]?.total
 }
 
-async function wasShown(tx: Tx, connection: string, { what, record, version }: About): Promise<boolean> {
+async function wasSent(tx: Tx, connection: string, { what, record, version }: About): Promise<boolean> {
   const { rows } = await tx.query<Span>(
     `select sign, starts, ends, total from mcp_served where grant_id = $1 and what = $2 and record_id = $3 and version = $4 and served_at > clock_timestamp() - ${KEPT}`,
     [connection, what, record, version],
@@ -46,11 +44,11 @@ export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHa
       }
     }),
 
-    async wasWholePatchAndThisCheckTimeShownTo(tx, connection, { id, patch, checkedAt }) {
-      return (patch === null || await wasShown(tx, connection, { what: 'patch', record: id, version: patch })) && wasShown(tx, connection, { what: 'checks', record: id, version: checkTime(checkedAt) })
+    async wereWholePatchAndTheseResultsSentTo(tx, connection, { id, patch, results }) {
+      return (patch === null || await wasSent(tx, connection, { what: 'patch', record: id, version: patch })) && wasSent(tx, connection, { what: 'results', record: id, version: results })
     },
 
-    wasWholeTextWithThisMarkShownTo: (tx, connection, { id, mark }) => wasShown(tx, connection, { what: 'text', record: id, version: mark }),
+    wasWholeTextWithThisMarkSentTo: (tx, connection, { id, mark }) => wasSent(tx, connection, { what: 'text', record: id, version: mark }),
 
     async sweep() {
       await db.query(`delete from mcp_served where served_at <= clock_timestamp() - ${KEPT}`)

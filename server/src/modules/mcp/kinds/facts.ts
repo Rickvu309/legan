@@ -20,8 +20,9 @@ const NEEDS = Object.keys({ waiting: true, finished: true, failed: true, due: tr
 const CLOSED: ReadonlySet<string> = new Set([...ISSUE_STATUSES, ...PROJECT_STATUSES, ...PRIORITIES, ...STAGES, ...RUN_STATES, ...DECISIONS, ...DELIVERY_STATES, ...NEEDS, 'duplicate', 'draft', 'sample'])
 const DATE = /^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:\d\d))?$/
 const REVISION = /^(?:approved, |edited since )?revision \d+$/
+const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
-export const isFree = (value: string): boolean => !CLOSED.has(value) && !DATE.test(value) && !REVISION.test(value)
+export const isFree = (value: string): boolean => !CLOSED.has(value) && !COMMIT.test(value) && !DATE.test(value) && !REVISION.test(value)
 
 export function fenced(text: string, outside: boolean, joint = '\n'): string {
   if (!outside) return text

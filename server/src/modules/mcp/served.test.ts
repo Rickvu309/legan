@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Grant } from '../grants/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
+import { HttpError } from '../../platform/index.ts'
 import { rehearseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { connections } from '../grants/testing/connections.ts'
 import { EVERY_MODULE, LATER } from './testing/writes.ts'
@@ -10,43 +11,103 @@ import type { Shown } from './testing/office.ts'
 import { createServed } from './served.ts'
 
 const LONG = Array.from({ length: 600 }, (_, n) => ({ id: `b${n}`, type: 'p', text: `Line ${n} of a long requirement, with words that take room.` }))
-const [FIRST, AGAIN] = ['2026-12-12T08:00:00.000Z', '2026-12-13T08:00:00.000Z']
 
-async function setup(t: Parameters<typeof factoryDesk>[0]) {
-  const s = await factoryDesk(t)
+async function setup(...given: Parameters<typeof factoryDesk>) {
+  const s = await factoryDesk(...given)
   const rows = async () => (await s.c.db.query<Record<string, unknown>>('select * from mcp_served order by served_at')).rows
   const age = (hours: number) => s.c.db.query("update mcp_served set served_at = served_at - make_interval(hours => $1)", [hours])
-  const sawText = (id: string, mark: unknown, { id: connection }: { id: Grant['id'] } = s.full) => s.c.db.tx(tx => s.served.wasWholeTextWithThisMarkShownTo(tx, connection, { id, mark: String(mark) }))
-  const sawAttempt = (id: string, patch: string | null, checkedAt: string | null, { id: connection }: { id: Grant['id'] } = s.full) =>
-    s.c.db.tx(tx => s.served.wasWholePatchAndThisCheckTimeShownTo(tx, connection, { id, patch, checkedAt }))
-  return { ...s, rows, age, sawText, sawAttempt }
+  const sawText = (id: string, mark: unknown, { id: connection }: { id: Grant['id'] } = s.full) => s.c.db.tx(tx => s.served.wasWholeTextWithThisMarkSentTo(tx, connection, { id, mark: String(mark) }))
+  const sawAttempt = (id: string, patch: string | null, results: string | null, { id: connection }: { id: Grant['id'] } = s.full) =>
+    s.c.db.tx(tx => s.served.wereWholePatchAndTheseResultsSentTo(tx, connection, { id, patch, results: String(results) }))
+  const resultsOf = (id: string) => s.c.db.tx(async tx => (await s.reads.attempt(tx, { ...s.owner, agent: { id: s.full.id, name: 'Stand-in' } }, id))!.results)
+  return { ...s, resultsOf, rows, age, sawText, sawAttempt }
 }
 
-test('a patch counts as shown only when each of its pages was, with the check time, to this connection and for this change', async t => {
-  const { plan, build, upload, readOne, near, sawAttempt } = await setup(t)
+test('a patch counts as sent only when each of its pages was, with the results, to this connection and for this change', async t => {
+  const { plan, build, upload, readOne, near, resultsOf, sawAttempt } = await setup(t)
   const { order } = await plan('launch')
-  const patch = await upload('+const reminder = later(client)\n'.repeat(3_000))
-  const attempt = await build('launch', order, { shown: evidence({ patch, again: { at: FIRST, install: null } }) })
+  const patch = await upload('+const reminder = later(client)\n'.repeat(2_000))
+  const attempt = await build('launch', order, { shown: evidence({ patch }) })
+  const results = await resultsOf(attempt)
   const page = (n: number) => readOne('WO-1:1', `patch.${n}.${patch}`)
   const pages = Number((await page(1))['pages'])
   assert.ok(pages > 2)
   for (let n = 3; n <= pages; n++) await page(n)
   await readOne('WO-1:1')
-  assert.equal(await sawAttempt(attempt, patch, FIRST), false)
+  assert.equal(await sawAttempt(attempt, patch, results), false)
   await page(2)
-  assert.equal(await sawAttempt(attempt, patch, FIRST), true)
-  assert.deepEqual([await sawAttempt(attempt, patch, AGAIN), await sawAttempt(attempt, patch, null), await sawAttempt(attempt, await upload('+other\n'), FIRST), await sawAttempt(attempt, patch, FIRST, near)], [false, false, false, false])
+  assert.equal(await sawAttempt(attempt, patch, results), true)
+  assert.deepEqual([await sawAttempt(attempt, patch, 'others'), await sawAttempt(attempt, await upload('+other\n'), results), await sawAttempt(attempt, patch, results, near)], [false, false, false])
 })
 
-test('the check time counts only once the attempt was read, also when its checks ran once and it has no patch', async t => {
-  const { plan, build, upload, readOne, sawAttempt } = await setup(t)
+test('an attempt that was read while it was building does not count for the results it got later', async t => {
+  const { plan, build, upload, save, readOne, rows, resultsOf, sawAttempt } = await setup(t)
   const { order } = await plan('launch')
-  const patch = await upload('+one\n')
-  const attempt = await build('launch', order, { shown: evidence({ patch }) })
-  await readOne('WO-1:1', `patch.1.${patch}`)
-  assert.equal(await sawAttempt(attempt, patch, null), false)
+  const attempt = await build('launch', order, { state: 'running', shown: null })
   await readOne('WO-1:1')
-  assert.deepEqual([await sawAttempt(attempt, patch, null), await sawAttempt(attempt, null, null)], [true, true])
+  assert.deepEqual([await resultsOf(attempt), (await rows()).filter(row => row['what'] === 'results')], [null, []])
+  const patch = await upload('+one\n')
+  const failed = { name: 'Unit tests', command: 'npm test', status: 'failed' as const, exitCode: 1, durationMs: 1, log: null }
+  const files = Array.from({ length: 900 }, (_, n) => ({ path: `src/some/longer/folder/file-number-${n}.ts`, change: 'added' as const, added: 1, removed: 0 }))
+  await save('patch', 'workAttempts', attempt, { state: 'done', evidence: evidence({ patch, files, checks: [failed] }) })
+  await readOne('WO-1:1', `patch.1.${patch}`)
+  const saw = async () => sawAttempt(attempt, patch, await resultsOf(attempt))
+  assert.equal(await saw(), false)
+  let { from } = await readOne('WO-1:1')
+  assert.ok(from)
+  assert.equal(await saw(), false)
+  while (from) from = (await readOne('WO-1:1', from)).from
+  assert.equal(await saw(), true)
+})
+
+test('results count until the commit, the patch, a check or a verdict is another one', async t => {
+  const { plan, build, finish, save, readOne, resultsOf, sawAttempt } = await setup(t)
+  const { order } = await plan('launch')
+  const attempt = await build('launch', order)
+  const saw = async () => sawAttempt(attempt, null, await resultsOf(attempt))
+  const again = async (name: string) => {
+    assert.equal(await saw(), false, name)
+    await readOne('WO-1:1')
+    assert.equal(await saw(), true, name)
+  }
+  await again('first read')
+  const [check] = evidence().checks
+  for (const [name, more] of Object.entries({ commit: { head: 'c'.repeat(40) }, patch: { patchTruncated: true }, check: { checks: [{ ...check!, status: 'failed' as const }] }, 'second run': { again: { at: '2026-12-13T08:00:00.000Z', install: null } } })) {
+    await save('patch', 'workAttempts', attempt, { evidence: evidence(more) })
+    await again(name)
+  }
+  await finish(order, 'launch')
+  await again('verdict')
+})
+
+test('an answer that is cut by its size notes nothing', async t => {
+  const { plan, build, full, rows, c } = await setup(t)
+  const { order } = await plan('launch')
+  await build('launch', order, { shown: evidence({ branch: 'b'.repeat(50_000) }) })
+  await c.db.query('delete from mcp_served')
+  const sent = await full.use('read', { ids: ['WO-1:1'] })
+  assert.ok(sent.content[0].text.length < 50_000)
+  assert.deepEqual(await rows(), [])
+})
+
+test('a text that could not be opened does not count', async t => {
+  const { page, readOne, sawText } = await setup(t, { markdown: async () => { throw new HttpError(503, 'closed', 'The text can’t be opened now.') } })
+  const { requirement } = await page('/requirements', { project: 'launch', title: 'One', body: LONG.slice(0, 1) })
+  const { note, mark } = await readOne('REQ-1')
+  assert.equal(note, 'The text can’t be opened now.')
+  assert.equal(await sawText(requirement.id, mark), false)
+})
+
+test('reading only the later pieces of a text does not count', async t => {
+  const { plan, page, readOne, sawText, c } = await setup(t)
+  await plan('launch')
+  const { requirement } = await page('/requirements', { project: 'launch', title: 'Another', body: LONG })
+  const { from: second, mark } = await readOne(requirement.key)
+  await c.db.query('delete from mcp_served')
+  for (let from = second; from;) from = (await readOne(requirement.key, from)).from
+  assert.equal(await sawText(requirement.id, mark), false)
+  await readOne(requirement.key)
+  assert.equal(await sawText(requirement.id, mark), true)
 })
 
 test('a mark counts only when the whole text was served, and not for a text that changed since', async t => {
@@ -99,7 +160,7 @@ test('what was served to a person leaves with their account and takes no row of 
   const served = createServed(c.platform, c.grants)
   for (const reader of [owner, guest, shared]) {
     const { id } = await c.connect(reader)
-    await served.note({ ...reader, agent: { id, name: 'Stand-in' } }, [{ what: 'checks', record: 'wor_a:1', version: 'first', sign: 's', starts: 0, ends: 1, total: 1 }])
+    await served.note({ ...reader, agent: { id, name: 'Stand-in' } }, [{ what: 'results', record: 'wor_a:1', version: 'one', sign: 's', starts: 0, ends: 1, total: 1 }])
   }
   const whose = async () => (await c.db.query<{ who: string }>("select account_id || ',' || person_id as who from mcp_served order by 1")).rows.map(({ who }) => who)
   assert.equal((await whose()).length, 3)
