@@ -11,13 +11,14 @@ export async function runReader(q: Queryable, workspace: AccountId, run: RunId):
   return rows[0] ?? null
 }
 
-export async function filesBehind(q: Queryable, workspace: AccountId, run: RunId): Promise<FileId[]> {
-  const { rows } = await q.query<{ id: FileId }>(
-    `select distinct input ->> 'fileId' as id from runs_runs asked
+export async function filesBehind(q: Queryable, workspace: AccountId, runs: readonly RunId[]): Promise<ReadonlyMap<RunId, FileId[]>> {
+  if (!runs.length) return new Map()
+  const { rows } = await q.query<{ run: RunId; id: FileId }>(
+    `select distinct asked.id as run, input ->> 'fileId' as id from runs_runs asked
      join runs_runs given on given.account_id = asked.account_id and given.session_id = asked.session_id and given.n <= asked.n and given.id <> all(asked.without)
      cross join lateral jsonb_array_elements(given.inputs) as input
-     where asked.account_id = $1 and asked.id = $2 and not input ? 'document'`,
-    [workspace, run],
+     where asked.account_id = $1 and asked.id = any($2) and not input ? 'document'`,
+    [workspace, runs],
   )
-  return rows.map(({ id }) => id)
+  return new Map([...Map.groupBy(rows, ({ run }) => run)].map(([run, files]) => [run, files.map(({ id }) => id)]))
 }

@@ -11,7 +11,7 @@ import { notesOn } from './askText.ts'
 import { hears, QUESTION_RULES } from './questions.ts'
 import { requestOf, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
-import { leaveOut, tell, toldOf, type Brought, type ToldRow } from './told.ts'
+import { broughtTo, leaveOut, tell, toldOf, type Brought, type ToldRow } from './told.ts'
 import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, type Part } from './words.ts'
 
 type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks'>; askAgain: (chat: Chat) => Promise<void> }
@@ -209,7 +209,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       }
     },
     mayGoOn: (q, accountId, main, person) => isOpen(q, { accountId, main }, person),
-    broughtTo: async (q, accountId, main, run) => (await toldOf(q, accountId, main)).filter(row => row.toldIn === run && row.hasWords).map(row => row.run),
+    broughtTo,
     leftOut: leaveOut,
     async concerns(q, accountId, sessionId) {
       return store.kinOf(q, accountId, sessionId)

@@ -13,7 +13,7 @@ export type Brings = {
   hold(tx: Tx, to: BringTo): Promise<void>
   told(tx: Tx, to: BringTo, run: RunId, rows: Brought['rows']): Promise<void>
   again(to: BringTo, run: RunId): Promise<Pick<Brought, 'parts' | 'before' | 'carries' | 'notes'> & { withheld: RunId[] } | null>
-  broughtTo(q: Queryable, accountId: AccountId, sessionId: string, run: RunId): Promise<RunId[]>
+  broughtTo(q: Queryable, accountId: AccountId, toldIn: readonly RunId[]): Promise<{ run: RunId; toldIn: RunId }[]>
   leftOut(tx: Tx, accountId: AccountId, sessionId: string, run: RunId, gone: readonly string[]): Promise<void>
   concerns(q: Queryable, accountId: AccountId, sessionId: string): Promise<'main' | 'subagent' | null>
   mayGoOn(q: Queryable, accountId: AccountId, sessionId: string, person: AccountId): Promise<boolean>

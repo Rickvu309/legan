@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { waitFor } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
@@ -74,6 +74,24 @@ test('a refused build leaves nothing, in its own transaction and in the one it w
     assert.deepEqual(seen, [tx])
   })
   assert.equal((await s.claim()).length, 1)
+})
+
+const kept = async (q: Queryable) => (await q.query<{ run: string }>('select run from beside')).rows.map(({ run }) => run)
+const writeBeside = async (tx: Tx, { id }: { id: string }) => void (await tx.query('insert into beside values ($1)', [id]))
+
+test('what is asked for beside a start is written in its transaction, for a chat and for a build, and is there to be looked at before the commit', async () => {
+  const s = await bench()
+  const { db } = s.platform
+  await db.query('create table beside (run text not null)')
+  const started: string[] = []
+  const looked: string[][] = []
+  for (const input of [{ sessionId: 'talk', startedBy: s.accountId, message: 'Go' }, build(s.accountId, s.desk.machineId, s.account)] satisfies StartInput[]) {
+    const before = started.length
+    await s.leavesNothing(() => db.during(async tx => { if ((await kept(tx)).length > before) await ended() }, () => s.runs.start(s.accountId, input, { also: writeBeside })))
+    started.push((await db.during(async tx => void looked.push(await kept(tx)), () => s.runs.start(s.accountId, input, { also: writeBeside }))).id)
+    assert.deepEqual([looked.at(-1), await kept(db)], [started, started])
+    await s.claim()
+  }
 })
 
 test('a refused answer leaves the question as it was, for a chat and for a build', async () => {
@@ -189,4 +207,41 @@ test('the check comes before every other statement of its transaction, so its lo
     assert.ok(writes[0]!.length > 1, name)
     for (const statements of said.filter(one => one.includes(CHECK) || writes.includes(one))) assert.equal(statements.indexOf(CHECK), 0, name)
   }
+})
+
+test('what a start, an answer and a stop touched is told in the transaction that wrote it, also when the request came before, and a refusal there leaves nothing', async () => {
+  const s = await bench()
+  const told: unknown[] = []
+  const refuses = { done: ended }
+  const tells = {
+    async done(tx: Tx, touched: readonly { kind: 'run'; id: RunId; before: number | null; after: number }[]) {
+      const [run] = touched
+      assert.ok(run)
+      assert.ok(await s.runs.get(s.accountId, run.id, { tx }))
+      told.push([touched.length, run.kind, run.id, run.before === null ? 'new' : run.after > run.before ? 'changed' : 'same'])
+    },
+  }
+  const take = () => told.splice(0)
+  const work = build(s.accountId, s.desk.machineId, s.account)
+  for (const [name, input] of Object.entries({ chat: { sessionId: 'talk', requestId: 'one', startedBy: s.accountId, message: 'Go' }, build: work } satisfies Record<string, StartInput>)) {
+    await s.leavesNothing(() => s.runs.start(s.accountId, input, refuses))
+    const run = await s.runs.start(s.accountId, input, tells)
+    assert.deepEqual(take(), [[1, 'run', run.id, 'new']], name)
+    assert.equal((await s.runs.start(s.accountId, input, tells)).id, run.id)
+    assert.deepEqual(take(), [[1, 'run', run.id, 'same']], name)
+    const [spec] = await s.claim()
+    assert.equal((await s.report(s.desk.token, run.id, spec!.leaseToken, [{ seq: 1, type: 'question', text: 'Which floor?' }])).status, 200)
+    const answer = { startedBy: s.accountId, text: 'The third', requestId: `answer-${name}` }
+    await s.leavesNothing(() => s.runs.answer(s.accountId, run.id, answer, refuses))
+    const next = await s.runs.answer(s.accountId, run.id, answer, tells)
+    assert.deepEqual(take(), [[1, 'run', next.id, 'new']], name)
+    await assert.rejects(s.runs.stop(s.accountId, next.id, refuses), REFUSED)
+    assert.equal((await s.runs.get(s.accountId, next.id))?.state, 'queued', name)
+    await s.runs.stop(s.accountId, next.id, tells)
+    assert.deepEqual(take(), [[1, 'run', next.id, 'changed']], name)
+    await s.runs.stop(s.accountId, next.id, tells)
+    assert.deepEqual(take(), [[1, 'run', next.id, 'same']], name)
+  }
+  assert.equal(await s.runs.stop(s.accountId, 'run_nowhere' as RunId, tells), null)
+  assert.deepEqual(take(), [])
 })

@@ -9,6 +9,11 @@ export async function toldOf(q: Queryable, accountId: AccountId, mainSession: st
   return rows
 }
 
+export async function broughtTo(q: Queryable, accountId: AccountId, toldIn: readonly RunId[]): Promise<{ run: RunId; toldIn: RunId }[]> {
+  const { rows } = await q.query<{ run: RunId; toldIn: RunId }>('select sub_run as run, told_in as "toldIn" from subagents_told where account_id = $1 and told_in = any($2) and has_words', [accountId, toldIn])
+  return rows
+}
+
 export async function leaveOut(tx: Tx, accountId: AccountId, mainSession: string, toldIn: RunId, runs: readonly string[]): Promise<void> {
   await tx.query('update subagents_told set has_words = false where account_id = $1 and main_session = $2 and told_in = $3 and sub_run = any($4)', [accountId, mainSession, toldIn, runs])
 }
