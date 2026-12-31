@@ -12,6 +12,7 @@ export type Allowed = { names: ReadonlySet<string>; own: ReadonlySet<string>; ch
 
 const FOUND = 10
 const NAMED = 5
+const TITLES_KEPT = 3
 const ROOM = 24_000
 const NAME = /^@?(chat-[a-z0-9]{1,8})$/i
 const SUBAGENT = /^a[1-9]\d{0,3}$/i
@@ -73,14 +74,18 @@ export function toolsOf(chats: Chats, db: Pick<Db, 'tx'>, allowed: (tx: Tx, hold
         const wanted = words.trim()
         const name = NAME.exec(wanted)?.[1]?.toLowerCase()
         const named = async () => [...(await db.tx(tx => chats.named(tx, reader, [name!]))).values()].flat().map(sessionId => ({ sessionId, runId: null, kind: 'title' as const }))
+        const inAll = name ? named() : chats.look(reader, wanted, null, FOUND + 2)
+        inAll.catch(() => {})
         const only = await db.tx(tx => allowed(tx, holding))
         const free = only && [...new Set([...only.chats, ...only.agreed])]
         const isFree = (id: string) => !free || free.includes(id)
         const inTitles = async () => {
-          const [open, titled] = await Promise.all([chats.look(reader, wanted, free, FOUND + 2), chats.look(reader, wanted, null, FOUND + 2, { inTitles: true })])
-          return [...open, ...titled.filter(hit => !isFree(hit.sessionId))]
+          const [open, titled] = await Promise.all([chats.look(reader, wanted, free, FOUND + 2), chats.look(reader, wanted, null, FOUND + 2 + free!.length, { inTitles: true })])
+          const [own, others] = [open, titled.filter(hit => !isFree(hit.sessionId))].map(hits => hits.filter(hit => hit.sessionId !== holding.session)) as [typeof open, typeof open]
+          const kept = Math.min(others.length, TITLES_KEPT)
+          return [...own.slice(0, FOUND - kept), ...others.slice(0, kept), ...own.slice(FOUND - kept), ...others.slice(kept)]
         }
-        const found = name ? (await named()).filter(hit => only?.asks || isFree(hit.sessionId)) : only?.asks ? await inTitles() : await chats.look(reader, wanted, free, FOUND + 2)
+        const found = !only || name ? (await inAll).filter(hit => only?.asks || isFree(hit.sessionId)) : only.asks ? await inTitles() : await chats.look(reader, wanted, free, FOUND + 2)
         const hits = found.filter(hit => hit.sessionId !== holding.session).slice(0, FOUND + 1)
         return db.tx(async tx => {
           const byTitle = new Set(hits.flatMap(hit => (hit.kind === 'title' ? hit.sessionId : [])))

@@ -137,3 +137,20 @@ test('one call to several chats sends what needs no yes, and asks the person onc
   assert.deepEqual((await t.open()).map(({ chat, text: shown }) => [chat, shown]).toSorted(), [['ses-other000', SAYS.ask], ['ses-third000', 'Why eleven?']])
   assert.deepEqual([await t.there(), await t.copies()], [['How much is it?', SAYS.work], 1])
 })
+
+test('many chats that need no yes leave room for the titles of others', async () => {
+  const names = Array.from({ length: 11 }, (_, i) => `named${String(i).padStart(3, '0')}`)
+  const t = await agreeing(names.map(name => `@chat-${name}`).join(' '))
+  const others = ['other000', 'third000', 'fourth00', 'fifth000']
+  for (const name of [...others, ...names]) {
+    await oldChat(t.s, `ses-${name}`, [['Zebra', 'Eleven.']])
+    await t.s.write('agentSessions', `ses-${name}`, { ...(await t.s.records.get(t.s.me, 'agentSessions', `ses-${name}`))!.data, title: `Zebra ${name}` })
+  }
+  for (const words of ['zebra', '']) {
+    const { text } = await t.tell(t.main, 'find_chats', { words })
+    const shown = [...text.matchAll(/^(chat-\w+) · /gm)].map(([, name]) => name!)
+    assert.equal(shown.length, 10, text)
+    assert.equal(shown.filter(name => others.includes(name.slice(5)) || name === PRICES).length, 3, text)
+    assert.match(text, /and there are more/)
+  }
+})
