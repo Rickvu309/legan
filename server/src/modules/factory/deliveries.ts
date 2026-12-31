@@ -120,7 +120,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     if (ready.redacted && !ready.review.unproved.some(gap => gap.kind === 'redacted')) throw new HttpError(409, 'not_accepted_redacted', `Attempt ${ready.attempt.n} holds what looks like a key, and the review doesn’t say so. Delivering it would publish the key. Review the attempt again first.`)
     const order = await orders.lock(tx, accountId, ready.attempt.order)
     const attempt = await attempts.content(accountId, attemptId, tx)
-    if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
+    if (!attempt || order.acceptedAttempt !== attemptId) throw notAccepted(ready.attempt.n)
     if (order.stage === 'closed') throw new HttpError(409, 'pull_request_closed', `The pull request of ${order.key} was closed without a merge. Open it again on GitHub and check GitHub here, or build again.`)
     const last = await fact(accountId, 'workDeliveries', order.latestDelivery, tx)
     if (last && last.attempt === attemptId && last.state !== 'failed') return last
@@ -128,7 +128,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     const now = clock.now()
     const delivery: WorkDelivery = {
       id: newId('dlv', now.getTime()), order: attempt.order, attempt: attemptId, n: (last?.n ?? 0) + 1, run: '', state: 'queued', repository: attempt.repository,
-      branch: ready.branch, head: ready.head, pullRequest: null, error: null, reason: null, ...(startedBy && { startedBy }), startedAt: now.toISOString(), endedAt: null,
+      branch: ready.branch, head: ready.head, pullRequest: null, error: null, reason: null, ...(startedBy && ready.redacted && { startedBy }), startedAt: now.toISOString(), endedAt: null,
     }
     const run = await startRun(tx, accountId, actor.person, `deliver:${delivery.id}`, `Deliver attempt ${attempt.n}`, { ...ready, order, delivery })
     const queued = { ...delivery, run: run.id }

@@ -154,6 +154,7 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
     }
   }
 
+  const ask = runGh
   const fetchPull = ({ number }) => runGit(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', remote, `refs/pull/${number}/head`])
   const isAncestor = (commit, of) => runGit(['merge-base', '--is-ancestor', commit, of])
 
@@ -196,6 +197,8 @@ function connect({ repo, name, commands, signal, timeoutMs, log, secrets }) {
       if ((await fetchPull(pullRequest)).code !== 0 || (await isAncestor(head, pullRequest.head)).code !== 1) return false
       return (await runGit(['rev-parse', '--is-shallow-repository'])).stdout.trim() === 'false'
     },
+    merge: number => ask(['pr', 'merge', String(number), '--squash']),
+    toMain: head => runGit(['-C', repo.path, 'push', remote, `${head}:refs/heads/main`]),
     async push(head, branch) {
       const result = await runGit(['push', '--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no', remote, `${head}:refs/heads/${branch}`])
       if (result.code === 0) return

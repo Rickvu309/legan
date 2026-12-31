@@ -32,7 +32,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
   const review = async (actor: Actor, given: string, { requestId, ...input }: Parameters<typeof steps.review>[3]): Promise<WorkReview> => {
     const id = idFrom(given)
     const written = await store.once(actor, `review:${id}:${records.replayKey(actor, requestId)}`, tx => steps.review(tx, actor, id, { requestId, ...input }))
-    await stopAtOnce(factory, actor, written.order)
+    if (actor.agent) await stopAtOnce(factory, actor, written.order)
     return written
   }
 
@@ -60,7 +60,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
     async deliver(actor, given, input) {
       const id = idFrom(given)
       const { requestId } = deliveryInput.parse(input)
-      const ready = await deliveries.prepare(actor.workspace, id).catch(refusalOf)
+      const ready = await deliveries.prepare(actor.workspace, id).catch((error: unknown) => { throw refusalOf(error) })
       return store.once(actor, `delivery:${id}:${records.replayKey(actor, requestId)}`, async tx => {
         if (ready instanceof HttpError) throw ready
         return deliveries.deliver(tx, actor, ready)
