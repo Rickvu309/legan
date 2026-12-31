@@ -26,3 +26,19 @@
 .account-bar { display: flex; align-items: center; gap: var(--space-0-5); padding-bottom: var(--space-2); }
 .account-me { flex: 1; justify-content: flex-start; min-width: 0; padding-inline: var(--space-2); font-weight: var(--weight-regular); }
 .account-mark { display: inline-flex; }
+.office-workspace.btn.ghost { display: flex; align-items: center; gap: 6px; height: auto; border: 0; border-radius: 0; background: none; box-shadow: none; padding: 0; font: inherit; color: var(--heading); white-space: nowrap; text-align: start; cursor: pointer; }
+.office-workspace.btn.ghost:hover { background: var(--hover-control); color: var(--heading); }
+.office-mark { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: 8px; font-weight: var(--weight-semibold); letter-spacing: 0; }
+.office-workspace-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.office-workspace .ico { flex: none; color: var(--muted); }
+.office-workspace:hover { color: var(--heading); }
+.office-workspace:hover .ico { color: var(--heading); }
+.office-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--caption) 74%, var(--raised)); transform: translateY(calc(var(--space-0-5) * -1)); }
+.side.office-side { --side-head-height: calc(var(--space-12) + var(--space-8)); --control-md: calc(var(--space-10) - 1px); --nav-gap: 0px; --nav: color-mix(in srgb, var(--body) 48%, var(--muted)); }
+.side.office-side .home-team-row { margin-bottom: 0; }
+.office-news-gap { flex: none; height: calc(var(--space-4) - var(--space-1)); margin-top: auto; }
+.office-news { margin-left: var(--space-0-5); margin-right: calc(var(--space-2) + var(--space-0-5)); margin-bottom: calc(var(--space-3) + var(--space-1)); padding: var(--space-3) var(--space-3) 14px; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--raised); flex: none; min-height: calc(var(--space-12) * 4 + var(--space-9)); }
+.office-news-art { display: block; width: 100%; height: calc(var(--space-12) * 2 + var(--space-8) + var(--space-1)); margin-bottom: var(--space-1); color: color-mix(in srgb, var(--caption) 70%, var(--raised)); }
+.office-news-stripes { stroke: color-mix(in srgb, var(--body) 40%, var(--muted)); }
+.office-news p { margin: 0; font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
+.office-news .office-news-title { margin-bottom: var(--space-3); font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--heading); }

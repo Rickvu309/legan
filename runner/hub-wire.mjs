@@ -13,6 +13,7 @@ const MODEL_BYTES = 1000
 const MARK = '[redacted]'
 
 export const OWN = 'x-legan-hub'
+export const WAITS = 'waits'
 export const MODEL_PATH = '/legan/model'
 export const NOT_A_PATH = 'The hub doesn’t answer this address.'
 
@@ -182,8 +183,10 @@ async function askHub({ host, port, key, signal }, read) {
   }
 }
 
+export const isWaiting = ({ statusCode, headers }) => statusCode === 503 && headers[OWN] === WAITS
+
 export const askModel = hub => askHub(hub, answer => {
-  if (answer.statusCode === 503) throw new Error('The hub can’t answer now.')
+  if (answer.statusCode === 503) throw Object.assign(new Error('The hub can’t answer now.'), { waits: isWaiting(answer) })
   return answer.statusCode === 200 ? readBody(answer, MODEL_BYTES).then(JSON.parse).catch(() => null) : null
 })
 
@@ -220,7 +223,7 @@ function wordsFor(answer, { label }) {
   return null
 }
 
-export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, judge = ofProvider, again = () => false, count = null, heard = null, guest = false }) {
+export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, judge = ofProvider, again = () => false, count = null, heard = null, guest = false, patienceMs = 0 }) {
   const { label, key } = account
   const fail = async ({ status, outcome, message, headers = {} }) => {
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
@@ -236,18 +239,27 @@ export async function forward({ req, res, prompt, route, search = '', account, c
     waiting.abort()
     far?.destroy()
   }
-  const until = performance.now() + connectMs
+  const patient = performance.now() + patienceMs
+  let until = performance.now() + connectMs
   async function reach() {
     while (true) {
       const asked = ask({ req, body: prompt.body, route, search, account, connectMs: until - performance.now(), guest })
       far = asked.far
       try {
-        return await asked.answered
+        const answer = await asked.answered
+        if (!patienceMs || !isWaiting(answer) || performance.now() >= patient) return answer
+        answer.on('error', () => {})
+        heard?.()
+        far.destroy()
       } catch (error) {
         if (ended || asked.connected() || performance.now() + AGAIN_MS >= until || !await again() || ended) throw error
         await sleep(AGAIN_MS, null, { signal: waiting.signal })
         if (!await again() || ended) throw error
+        continue
       }
+      await sleep(AGAIN_MS, null, { signal: waiting.signal })
+      if (!await again() || ended) throw new Error('The hub is no longer used.')
+      until = performance.now() + connectMs
     }
   }
   res.once('close', leave)

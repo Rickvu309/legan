@@ -42,7 +42,7 @@ export type Side = {
 type Verdict = Pick<OtherComputer, 'reason' | 'on' | 'text' | 'warning'>
 type Found = { reason: OtherReason; text: string }
 
-function tailscaleReason({ name, version, command = false, facts }: Side, now: Date): Found | null {
+export function tailscaleReason({ name, version, command = false, facts }: Side, now: Date): Found | null {
   if (!facts) return isBehind(version)
     ? { reason: 'runner_outdated', text: `Legan on ${name} is too old to say. ${howItUpdates('online', command)}` }
     : { reason: 'not_reported', text: `${name} hasn’t said yet if Tailscale works there. Look again in a minute.` }
@@ -172,6 +172,7 @@ export function createNetworks({ platform, requireReader, mayBuild }: PartContex
     return {
       others: rows.filter(row => row !== own).map(row => lineOf(row, reachOf(sideOf(own), sideOf(row), open, now), 'accounts')),
       hub: join && holder ? lineOf(holder, hubReachOf(sideOf(own), sideOf(holder), join, hubsOpen(accountId), now), 'hub') : null,
+      signIn: own.facts?.tailscale === 'running' ? { endsAt: own.facts.keyExpiresAt } : null,
     }
   }
 

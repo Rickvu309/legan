@@ -18,7 +18,7 @@ import { isBusy } from './in-use.mjs'
 import { WALL_PROBLEMS, grokWallProblem, openGrokWall } from './grok-wall.mjs'
 import { createVisit } from './hub-guest.mjs'
 import { createHubJoin } from './hub-join.mjs'
-import { hubProblem, openHub } from './hub-job.mjs'
+import { goesThroughHub, hubProblem, openHub } from './hub-job.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
@@ -30,11 +30,14 @@ import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { createConnections } from './connection.mjs'
 import { getCommit } from './code-get.mjs'
+import { createHubRequests } from './hub-requests.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
+import { createSilence } from './silence.mjs'
+import { changeStaysOn, hubMark, staysOnOf, watchStaysOn } from './stays-on.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
@@ -93,12 +96,13 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, quickAnswerMs = 1000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sweepLeftMs = 30_000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sweepLeftMs = 30_000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), lookAtStaysOn = () => staysOnOf({ home }), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
   state.folders ??= {}
   const talkCopies = rememberCopies(state.copies, clock)
+  const silence = createSilence({ before: state.began, sleptFromMs: wakeCheckMs + wokeAfterMs, clock })
   const runs = new Map()
   const jobs = new Set()
   const saving = new Set()
@@ -119,6 +123,8 @@ export function createRunner({
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
   const connections = createConnections({ home, network, api })
+  const stays = watchStaysOn({ look: lookAtStaysOn, onChange: () => refreshPoll(), open: async () => (await api.me())?.hub === true, hub: () => hubMark(home) })
+  const hubRequests = createHubRequests({ home, network, api, log, signal: lifetime.signal, onNetwork: async () => { await around.again(); refreshPoll() }, change: action => changeStaysOn(action, { look: lookAtStaysOn }) })
   let visit = null
   let gitHub = null
   let probing = null
@@ -149,7 +155,7 @@ export function createRunner({
 
   function snapshot() {
     const made = talkCopies.saved()
-    const next = { folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }) }
+    const next = { began: silence.began, folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }) }
     const text = JSON.stringify(next)
     if (text === snapshotted) return
     home.writeState(next)
@@ -434,7 +440,7 @@ export function createRunner({
     const problem = hubProblem(run) ?? askProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     if (run.ask === 'again' && !talkCopies.has(run.agent, run.resumeSessionId)) return dispatch(run, { type: 'fail', ...NOT_A_COPY })
-    if (run.hub && run.agent !== 'claude') return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code, then start it again.`, reason: 'source_unsupported' })
+    if (run.hub && !goesThroughHub(run.agent)) return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code or Codex, then start it again.`, reason: 'source_unsupported' })
     const waiting = [...saving].filter(r => (!run.ask && !r.ask && r.folder === run.folder) || (run.resumeSessionId && talksOf(r).includes(run.resumeSessionId)))
     if (waiting.length) run.after = Promise.all([run.after, ...waiting.map(r => r.over)])
     const busy = [...runs.values()].some(r => r !== run && inTheWay(run, r) && UNSETTLED.has(r.state) && r.state !== 'settling')
@@ -492,7 +498,7 @@ export function createRunner({
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     const { wall } = AGENTS[run.agent]
     if (wall && !askedWall && agents.some(a => a.id === run.agent && WALL_PROBLEMS.includes(a.problem))) return void failWithoutWall(run)
-    if (!wall && agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return void failWithoutSandbox(run)
+    if (!wall && agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || ((run.source || run.hub) && a.noSandbox)))) return void failWithoutSandbox(run)
     if (run.ask && agents.some(a => a.id === run.agent && !forks(a))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} on this computer can’t answer from a copy of a chat. Update it there, then try again.`, reason: 'agent_outdated' })
     if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
@@ -674,7 +680,7 @@ export function createRunner({
 
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
-    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(leftovers.doing().filter(([id]) => !runs.has(id)).map(([id, does]) => `${id} (${does})`), host.doing())
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(leftovers.doing().filter(([id]) => !runs.has(id)).map(([id, does]) => `${id} (${does})`), host.doing(), hubRequests.working().length ? 'a change of the hub that was asked for in Legan' : [], hubRequests.signingIn() ? 'a sign-in to Tailscale that was asked for in Legan' : [])
   }
 
   function jobEnded(run, event) {
@@ -1480,7 +1486,7 @@ export function createRunner({
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
 
-  const newest = () => JSON.stringify([facts(), accounts.left()])
+  const newest = () => JSON.stringify([facts(), accounts.left(), stays.latest()])
 
   let looking = null
 
@@ -1515,11 +1521,14 @@ export function createRunner({
 
   function watchForWake() {
     let last = clock()
+    silence.look()
     setInterval(() => {
+      silence.look()
       const passed = clock() - last
       last += passed
       if (passed < wakeCheckMs + wokeAfterMs) return
       log('This computer was asleep. Polling again.')
+      stays.again()
       woke.abort()
       for (const run of runs.values()) beat(run)
     }, wakeCheckMs).unref()
@@ -1537,6 +1546,7 @@ export function createRunner({
     else if (command?.type === 'look') void lookNow({ answer: true })
     else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'connect') connections.check(command).catch(error => log(`Couldn't check a connection: ${error.message}`))
+    else if (command?.type === 'hub_request') hubRequests.take(command).catch(error => log(`hub: couldn’t do what was asked in Legan: ${error.message}`)).finally(() => stays.refresh())
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
       if (run) heardStop(run)
@@ -1576,8 +1586,8 @@ export function createRunner({
         const passed = notTaken()
         const left = accounts.left().filter(isKnown).map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
-        const checking = [...(near.checking ?? []), ...connections.checking()]
-        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
+        const checking = [...(near.checking ?? []), ...connections.checking(), ...hubRequests.working()]
+        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...stays.report(), ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
         told = report.agents
         named = { held: !!report.agentsHeld, later: !!report.agentsHeld || !!report.agents?.some(({ id }) => !KNOWN_EVERYWHERE.includes(id)) }
@@ -1597,6 +1607,7 @@ export function createRunner({
       } finally {
         polling = null
       }
+      silence.answered()
       wellSince ??= steady()
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
@@ -1628,6 +1639,7 @@ export function createRunner({
       openCodex(commands.codex)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()
+      hubRequests.resume().catch(error => log(`hub: couldn’t finish what was asked in Legan: ${error.message}`))
       const began = clock()
       const first = probeNow()
       if (agents) probing = first.finally(() => { probing = null })

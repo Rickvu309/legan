@@ -89,7 +89,7 @@ import {
 import { createOtherChats, type OtherChats } from './otherChats.ts'
 import { chatName, createSearch, type Search } from './search.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
-import { tokenWeek } from './tokens.ts'
+import { jobHours, tokenWeek } from './tokens.ts'
 import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { BuildHold, HeldFor } from './holds.ts'
@@ -125,6 +125,7 @@ export type RunsHandle = {
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target' | 'owns'> & { start(input: StartInput): Promise<RunView> }>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
+  waitingForHub(accountId: AccountId, hub: string): Promise<number>
   buildStarters(tx: Tx, accountId: AccountId, attempts: readonly string[]): Promise<ReadonlyMap<string, AccountId>>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   buildSessions(tx: Tx, accountId: AccountId, person: AccountId, orders: string[]): Promise<Map<string, BuildSession>>
@@ -370,6 +371,7 @@ export const runs: Module<RunsHandle> = {
       const { rows } = await tx.query<{ source: string | null }>('select source from runs_runs where id = $1 and account_id = $2', [run, owner])
       return rows[0]?.source
     })
+    computers.jobHours((accountId, ask) => jobHours(platform.db, accountId, ask))
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
     computers.onJoining((tx, joining) => store.computersJoin(tx, joining))
@@ -667,6 +669,7 @@ export const runs: Module<RunsHandle> = {
       },
       going: store.going,
       mayReadSharedIssue: async (accountId, runId) => await store.accessFor({ workspace: accountId, person: accountId }, runId, true) === 'source',
+      waitingForHub: store.waitingForHub,
       startedBy: async (accountId, runId, person) => (await store.ownRuns(accountId, person, [runId])).has(runId),
       openToStarter: async (accountId, runId, person) => await store.accessFor({ workspace: accountId, person }, runId) === 'starter',
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),

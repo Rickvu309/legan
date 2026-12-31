@@ -1,16 +1,16 @@
 import type { Context, Hono } from 'hono'
-import type { AccountId, Env, MachineId, Platform, Tx } from '../../platform/index.ts'
-import type { WorkFailure } from '../../../../shared/index.ts'
+import type { AccountId, Env, MachineId, Platform, Queryable, Tx } from '../../platform/index.ts'
+import type { HubAction, WorkFailure } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Report } from './poll.ts'
 import type { Computer } from './store.ts'
 
-export type MachineRef = { accountId: AccountId; machineId: MachineId; name: string }
+export type MachineRef = { accountId: AccountId; machineId: MachineId; name: string; planned?: boolean }
 export type MachineChange = 'revoked' | 'paused' | 'resumed' | 'limit'
 export type ChangeHandler = (tx: Tx, machine: MachineRef, change: MachineChange) => Promise<void>
 
 export type Part = {
-  reported?(tx: Tx, machine: MachineRef, report: Report): Promise<void>
+  reported?(tx: Tx, machine: MachineRef, report: Report, seenBefore: Date | null): Promise<void>
   replaced?(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
   returned?(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
   changed?: ChangeHandler
@@ -56,11 +56,16 @@ export type WorkSwitch = (tx: Tx, accountId: AccountId) => Promise<{ reason: Wor
 
 export const neverOn: WorkSwitch = async () => ({ reason: 'factory_off', error: 'Nothing here can build work orders.' })
 
+export type HubPress = { hub: MachineId; action: HubAction } | { computer: MachineId; hub: MachineId | null }
+
+export type HubPressing = <T>(tx: Tx, accountId: AccountId, person: AccountId, computers: readonly MachineId[], run: () => Promise<{ result: T; press: HubPress | null }>) => Promise<T>
+
 export type PartContext = {
   mayBuild: WorkSwitch
   platform: Platform
   records: WorkspaceHandle
   requireReader(c: Context<Env>): Promise<{ workspace: AccountId; person: AccountId }>
+  confirmedLately(c: Context<Env>): Promise<boolean>
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
-  computer(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
+  computer(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
 }

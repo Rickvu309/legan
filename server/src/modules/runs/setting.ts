@@ -6,7 +6,7 @@ import type { Holds } from '../../platform/holders/holders.ts'
 import { NEEDS } from './rule.ts'
 
 const agent = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).transform(id => id as AgentId)
-const route = z.object({ agent, source: z.string().min(1).max(200).nullable(), model: modelName.nullable().catch(null) })
+const route = z.object({ agent, source: z.string().min(1).max(200).nullable(), model: modelName.nullable().catch(null), machine: z.string().optional().catch(undefined) })
 
 const SET_BY: Partial<Record<WorkKind, AiKind>> = { test: 'build' }
 
@@ -42,6 +42,16 @@ export function movedRoutes(settings: unknown, from: string, to: string, name = 
   const named = (set: unknown) => part(set, 'source') === name(part(set, 'agent'), from)
   if (!routes.some(([, set]) => named(set))) return null
   return Object.fromEntries(routes.map(([kind, set]) => [kind, named(set) ? { ...(set as SourceSetting), source: name(part(set, 'agent'), to) } : set]))
+}
+
+export function movedComputer(settings: unknown, from: string, to: string): { machine?: string; routes?: SourceRoutes } | null {
+  const routes = Object.entries((part(settings, 'routes') ?? {}) as Record<string, unknown>)
+  const names = (set: unknown) => part(set, 'machine') === from
+  const moved = {
+    ...(defaultComputer(settings) === from && { machine: to }),
+    ...(routes.some(([, set]) => names(set)) && { routes: Object.fromEntries(routes.map(([kind, set]) => [kind, names(set) ? { ...(set as SourceSetting), machine: to } : set])) }),
+  }
+  return Object.keys(moved).length ? moved : null
 }
 
 export function defaultComputer(settings: unknown): string | null {

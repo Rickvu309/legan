@@ -1,3 +1,4 @@
+import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { AccountId, MachineId, Tx } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import { isMovingIn } from './moves.ts'
@@ -24,7 +25,7 @@ async function scope(tx: Tx, machines: Machines, workspace: AccountId, person: A
   const { accounts, sources, grants } = await machines.local(tx, workspace, ids)
   const marks = accounts.flatMap(({ agent, detected_mark, connected_mark }) => [detected_mark, connected_mark].flatMap(mark => mark ? [`${agent}/mark/${mark}`] : []))
   const shared = new Set(await machines.sharedMarks(tx, workspace, person, marks))
-  const keys = [...ids.map(id => `claude/hub/${id}`), ...marks.filter(mark => !shared.has(mark))]
+  const keys = [...ids.flatMap(id => AGENT_IDS.map(agent => `${agent}/hub/${id}`)), ...marks.filter(mark => !shared.has(mark))]
   const args = [workspace, person, ids, grants.map(row => row.run_id), [...accounts, ...sources].map(row => row.id), keys]
   const { rows } = await tx.query<Placement>(`select session_id, claimed_by, machine_id, bound->>'only' as only from runs_runs r where ${affected}`, args)
   return { args, computers: [...ids, ...rows.flatMap(targets)], sessions: new Set(rows.map(row => row.session_id)) }

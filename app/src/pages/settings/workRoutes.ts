@@ -1,6 +1,7 @@
 import type { AgentId, Computer, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
 import { AGENTS, AGENT_IDS, NEEDS, can, firstAble, isWindows } from '../../lib/agent/computer.ts'
 import { WORK_ROWS, accountOf, inUse, routeOf, type WorkRow } from '../../lib/defaultAgent/workRows.ts'
+import type { AppState } from '../../lib/store.ts'
 import { choicesFor, isAddress, type Account } from '../../lib/accounts/accounts.ts'
 
 export { WORK_ROWS, accountOf, inUse, routeOf, type WorkRow }
@@ -39,6 +40,16 @@ export function optionsFor(row: WorkRow, route: SourceSetting | null, accounts: 
     ...choicesFor(row.kind, accounts, route?.source),
     ...(missing ? [{ value: valueOf(route), label: !route.source ? AGENTS[route.agent].label : goneName(route) === 'address' ? 'Address not found' : 'Account not found', disabled: true }] : []),
   ]
+}
+
+export function computerFor({ machine }: Pick<SourceSetting, 'machine'>, { source, hub }: Pick<Account, 'source' | 'hub'>, { computers, agentAccounts, aiSources }: Partial<Pick<AppState, 'computers' | 'agentAccounts' | 'aiSources'>>): Computer | null {
+  const holds = hub ? hub.users.includes(machine ?? '') : [...agentAccounts?.filter(one => one.state !== 'disconnected') ?? [], ...aiSources ?? []].some(one => one.source === source && one.machine === machine)
+  return holds ? computers?.find(({ id }) => id === machine) ?? null : null
+}
+
+export function setToLine({ status, pausedAt }: Pick<Computer, 'status' | 'pausedAt'>, name: string): string {
+  const missing = [status !== 'online' && 'on', pausedAt && 'no longer paused'].filter(Boolean).join(' and ')
+  return `Set to run on ${name}${missing && ` when it’s ${missing}`}.`
 }
 
 export function lineOf(row: WorkRow, route: SourceSetting | null, accounts: readonly Account[]): string | null {

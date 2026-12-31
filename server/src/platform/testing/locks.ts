@@ -38,7 +38,7 @@ export function recordLocks(db: Db, order: readonly LockKind[]): () => LocksTake
       const isHeld = ids.length > 0 ? ids.every(id => held.has(id)) : !result.rowCount || held.has(String(params[0]))
       const key = JSON.stringify(params)
       if (found && (found.rows ? !isHeld : !locks.some(lock => lock.kind === found.kind && (lock.key === key || !found.each)))) locks.push({ kind: found.kind, key })
-      if (tables.some(table => sql.includes(table)) && /for (share|update)|^\s*(insert|update)/.test(sql)) for (const id of ids) held.add(id)
+      if (tables.some(table => sql.includes(table)) && /for (no key )?(share|update)|^\s*(insert|update)/.test(sql)) for (const id of ids) held.add(id)
       return result
     }
     return fn({ ...tx, query: query as typeof tx.query })

@@ -34,14 +34,16 @@ test('a hub is one choice, however many computers use it, and is saved under its
   assert.deepEqual(settingOf(choices[1]!, null), ROUTE)
 })
 
-test('a hub is offered only when a Mac or a Linux computer uses it and it has an account Claude Code can use', () => {
+test('a hub is offered only when a Mac or a Linux computer uses it and it has an account that an agent can use', () => {
   const away: Partial<Hub>[] = [
     { callers: [] }, { callers: [joined('laptop', { state: 'offered' })] }, { callers: [joined('laptop', { refusal: { by: 'hub', reason: 'tagged' } })] },
-    { accounts: [] }, { accounts: [{ ...KEY, on: false }] }, { accounts: [{ ...KEY, form: 'responses' }] },
+    { accounts: [] }, { accounts: [{ ...KEY, on: false }] }, { accounts: [{ ...KEY, form: 'chat' }] },
   ]
   for (const more of away) assert.deepEqual(listOf(ALL, [], [hub(more)]).filter(one => one.offered), [], JSON.stringify(more))
   assert.deepEqual(listOf([{ ...LAPTOP, os: 'Windows 11' }, DESKTOP], [], [hub()]).filter(one => one.offered), [])
   assert.deepEqual(names([]), ['Claude Code, t•••@k•••.com'])
+  assert.deepEqual(names([hub({ accounts: [{ ...KEY, form: 'responses' }] })]).slice(1), ['Codex, through the hub on Desktop'])
+  assert.deepEqual(names([hub({ accounts: [KEY, { ...LOCAL, form: 'responses' }] })]).slice(1), ['Claude Code, through the hub on Desktop', 'Codex, through the hub on Desktop'])
 })
 
 test('two hubs on computers with one name are told apart by a computer that uses each', () => {
@@ -88,11 +90,13 @@ test('in the list a hub that can’t work says so in two or three words, and sti
 const used = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }], ...more })
 const OF_MIRA: SourceSetting = { agent: 'claude', source: 'claude/hub/guest_1', model: null }
 
-test('the hub of another person is a choice for Claude Code only, and says that its owner pays', () => {
-  const at = (more: Partial<HubUse> = {}) => optionsFor(CHAT, null, listOf(ALL, [], [], [used(more)]), 'claude').slice(1).map(({ label, description }) => [label, description])
+test('the hub of another person is a choice for the agent that it has an account for, and says that its owner pays', () => {
+  const CODEX = { ...LAPTOP, agents: [...LAPTOP.agents, { id: 'codex' as const, name: 'Codex', version: '0.156.0', model: null }] }
+  const at = (more: Partial<HubUse> = {}) => optionsFor(CHAT, null, listOf([CODEX, DESKTOP, STUDIO], [], [], [used(more)]), 'claude').slice(1).map(({ label, description }) => [label, description])
   assert.deepEqual(at(), [['Claude Code, through Mira’s hub', 'Its owner pays']])
   assert.deepEqual(at({ forms: [{ form: 'anthropic', kind: 'local' }] }), [['Claude Code, through Mira’s hub', undefined]])
-  assert.deepEqual([at({ forms: [{ form: 'responses', kind: 'key' }, { form: 'chat', kind: 'local' }] }), at({ state: 'refused' })], [[], []])
+  assert.deepEqual(at({ forms: [{ form: 'responses', kind: 'key' }, { form: 'chat', kind: 'local' }] }), [['Codex, through Mira’s hub', 'Its owner pays']])
+  assert.deepEqual([at({ forms: [{ form: 'chat', kind: 'local' }] }), at({ state: 'refused' })], [[], []])
 })
 
 test('a chosen hub of another person that can’t work says why', () => {
