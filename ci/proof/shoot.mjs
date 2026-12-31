@@ -79,6 +79,25 @@ export function startAtWords(words) {
     const { width, height, right } = el.getBoundingClientRect()
     return width > 1 && height > 1 && right > 0 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
   }
+  const lineOfWords = el => {
+    const walker = document.createTreeWalker(el, 4)
+    const places = []
+    let text = ''
+    while (walker.nextNode()) {
+      const node = walker.currentNode
+      for (let i = 0; i < node.data.length; i++) {
+        const letter = node.data[i].replace(/\s/, ' ')
+        if (letter === ' ' && (!text || text.endsWith(' '))) continue
+        text += letter
+        places.push([node, i])
+      }
+    }
+    const [node, i] = places[text.indexOf(flat(words))]
+    const range = document.createRange()
+    range.setStart(node, i)
+    range.setEnd(node, i + 1)
+    return range.getBoundingClientRect()
+  }
   const inPinned = el => Boolean(el) && (pinned(el) || inPinned(el.parentElement))
   const all = [...document.querySelectorAll('body *')]
   const holding = all.filter(el => !['SCRIPT', 'STYLE'].includes(el.tagName) && flat(el.textContent).includes(flat(words)) && block(el))
@@ -88,13 +107,16 @@ export function startAtWords(words) {
   if (!found.length) return 0
   const [first] = found
   first.scrollIntoView({ block: 'start', behavior: 'instant' })
-  const { top, left, right } = (first.closest('tr') ?? first).getBoundingClientRect()
+  const { top, left, right, height } = (first.closest('tr') ?? first).getBoundingClientRect()
   let clear = 0
   const covers = all.filter(el => pinned(el) && !el.contains(first) && shown(el)).map(el => el.getBoundingClientRect()).sort((a, b) => a.top - b.top)
   for (const box of covers) {
     if (box.left < right && box.right > left && box.top <= clear + 1 && box.height < innerHeight / 2) clear = Math.max(clear, box.bottom)
   }
-  scrollBy({ top: top - clear - 16, behavior: 'instant' })
+  const room = innerHeight - clear - 16
+  const line = height > room ? lineOfWords(first) : null
+  const start = line && line.bottom - top > room / 2 ? line.top - room / 3 : top
+  scrollBy({ top: start - clear - 16, behavior: 'instant' })
   return found.length
 }
 

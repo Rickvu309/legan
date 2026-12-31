@@ -582,6 +582,28 @@ test('words in a table start the picture at their whole row', t => {
   assert.deepEqual(startOn(t, [element('TABLE', { display: 'table' }, [row])], 'on all day'), { spots: 1, moved: [400 - 16] })
 })
 
+test('words far down in a block that is taller than the window start the picture a few lines above them', t => {
+  const nodes = [{ data: 'A long text. ' }, { data: '\n  and the new\n words' }]
+  const long = element('P', { text: nodes.map(node => node.data).join(''), rect: box(116, 1600) })
+  const ranges = []
+  const lineAt = lineTop => {
+    let at = -1
+    document.createTreeWalker = () => ({ nextNode() { return nodes[++at] ?? null }, get currentNode() { return nodes[at] } })
+    document.createRange = () => ({ setStart: (node, i) => ranges.push([node, i]), setEnd() {}, getBoundingClientRect: () => box(lineTop, 24) })
+  }
+  const scrolls = []
+  startOn(t, [], 'nothing')
+  document.querySelectorAll = () => [long]
+  globalThis.scrollBy = ({ top }) => scrolls.push(top)
+  lineAt(1300)
+  startAtWords('the new words')
+  assert.deepEqual(scrolls.splice(0), [1300 - (900 - 16) / 3 - 16])
+  assert.deepEqual(ranges.at(-1), [nodes[1], 7])
+  lineAt(300)
+  startAtWords('the new words')
+  assert.deepEqual(scrolls, [116 - 16], 'words near the top of the block keep the start of the block')
+})
+
 test('the picture server answers a malformed path with 400 and still serves the next page', { timeout: 10_000 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-proof-page-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
