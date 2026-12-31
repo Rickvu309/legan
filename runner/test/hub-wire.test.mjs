@@ -612,7 +612,7 @@ test('the hub takes only an account’s id and its own addresses after the choic
   const { provider, port } = await setup(t, { accounts: address => [account(address, { id: 'first', key: 'made-up-first-key' }), account(address, { id: 'second', key: 'made-up-second-key' })] })
   const at = (path, method = 'POST') => ask(port, { method, path: `/legan/use/${path}`, body: method === 'POST' ? '{"model":"m"}' : '' })
   for (const odd of ['', 'second', 'second/', 'sec%6Fnd/v1/messages', 'a b/v1/messages', `${'a'.repeat(65)}/v1/messages`, '../v1/messages', 'second//v1/messages', 'second/legan/model', 'second/legan/use/first/v1/messages', 'second/v1/files']) {
-    const { status, headers } = await at(encodeURI(odd).replace('%25', '%'))
+    const { status, headers } = await at(odd.replaceAll(' ', '%20'))
     assert.deepEqual([status, headers['x-legan-named'], provider.requests.length], [404, '1', 0], odd)
   }
   const model = await at('second/model', 'GET')
