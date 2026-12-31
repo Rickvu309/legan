@@ -357,6 +357,17 @@ for (const [why, fault, words] of [
   })
 }
 
+test('when the log can’t tell how a later part ended, the answer does not say that it was not done', async t => {
+  const s = await setup(t)
+  const platform = await s.platformOf()
+  const on = serverOn({ ...platform, db: { ...platform.db, endingAt: async () => { throw new Error('The database is away.') } } })
+  on.at.reached = async point => {
+    if (point === 'refusing') throw new Error('The connection to the database was lost.')
+  }
+  const answer = await s.ask(on, 'halfway', { title: 'Saffron' })
+  assert.match(answer.content[0].text, /^Part of this work was done and stays: requirement \S+\. The rest may not be done\. To try the rest again, send the same call/)
+})
+
 async function stoppedAfterOne(s: Awaited<ReturnType<typeof setup>>, tool: 'several' | 'papers', parts: readonly string[]) {
   let begun = 0
   s.first.at.parts = parts
