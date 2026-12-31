@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SourcePick } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
+import { inThisOrder } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { setupConnection } from './testing/connection.ts'
 import { orderIn } from './testing/presses.ts'
@@ -89,6 +90,21 @@ test('a build that was answered has a new run, and the read, the stop and the ev
   assert.equal((await s.runs.get(s.accountId, next.id))?.state, 'stopping')
   await s.desk.report(next, [{ seq: 2, type: 'stopped' }])
   assert.deepEqual([await read(), await s.events()], [['stopped', 0], [{ workOrder: id, attempt: `${id}:1`, askedBy, state: 'stopped', reason: null }]])
+})
+
+test('a stop at the moment a build is answered stops the run that the answer started', async t => {
+  const s = await setupConnection(t)
+  const id = await s.add()
+  await s.builds.start(s.agent, id, { requestId: 'go', pick: s.pick })
+  const spec = await claimOf(s, id)
+  await s.desk.report(spec, [{ seq: 1, type: 'question', text: 'Which one?' }])
+  const [answered, stopped] = await inThisOrder(s.platform, tx => s.runs.stopTogether(tx, s.accountId, [spec.id as RunId], () => false), [
+    () => s.runs.answer(s.accountId, spec.id as RunId, { startedBy: s.accountId, text: 'The first.', requestId: 'answer' }),
+    () => s.builds.stop(s.agent, `${id}:1`, { requestId: 'stop' }),
+  ])
+  assert.deepEqual(stopped, { stopped: true, isNew: true })
+  assert.equal((await s.runs.get(s.accountId, (answered as { id: RunId }).id))?.state, 'stopped')
+  assert.deepEqual(await s.desk.claim(), [])
 })
 
 test('a chat that moved to another computer keeps the builds it asked for before and after the move', async t => {

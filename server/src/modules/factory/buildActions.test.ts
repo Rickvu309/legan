@@ -162,6 +162,32 @@ test('an order that goes into the line is asked about too, and a no in words ref
   assert.deepEqual((await s.desk.claim()).map(orderIn), [free])
 })
 
+test('a try of the checks asks whether the connection may use that repository, and its no starts nothing', async t => {
+  const s = await setupConnection(t)
+  const asked: object[] = []
+  const by = { ...s.agent, mayBuild: async (tx: Tx, place: BuildPlace) => {
+    asked.push(place)
+    await s.agent.mayBuild(tx, place)
+  } }
+  const ask = (requestId: string) => s.builds.tryChecks(by, { requestId, machine: s.desk.machineId, repository: REPO })
+  await s.bar(REPO)
+  await assert.rejects(ask('no'), { code: 'not_in_scope' })
+  assert.deepEqual([asked, await s.desk.claim()], [[{ order: null, project: null, repository: REPO }], []])
+  await s.bar('github.com/kestrel/other')
+  const first = await ask('yes')
+  assert.deepEqual([first.isNew, first.tried.state, (await ask('yes')).isNew], [true, 'running', false])
+  assert.deepEqual((await s.desk.claim()).map(run => run.id), [first.tried.run])
+})
+
+test('a build that another person started is not there for a stop, and goes on', async t => {
+  const s = await setupConnection(t)
+  const id = await s.add()
+  await s.builds.start(s.page, id, { requestId: 'go', pick: s.pick })
+  const other = await s.someone('binh@example.com')
+  await assert.rejects(s.builds.stop({ ...s.page, person: other.accountId }, `${id}:1`, { requestId: 'stop' }), { status: 404, code: 'not_found' })
+  assert.deepEqual((await s.desk.claim()).map(orderIn), [id])
+})
+
 test('Go on with the same request id is done once', async t => {
   const limitHold = new Set([newId('acct')])
   const s = await setupConnection(t, { limitHold })
@@ -283,6 +309,54 @@ test('a cancel by an agent stops the checks that wait as work of its own, also w
   await s.platform.outbox.drain()
   assert.equal((await s.runs.get(s.accountId, run))?.state, 'stopped')
 })
+
+const LOST_ENDS = {
+  ...ENDS,
+  'a cancel on the page': (s: Bench, id: string, requestId: string) => s.handle.plan.moveWorkOrder(s.page, id, 'cancel', { requestId }),
+  'a stop of a chat': (s: Bench, _id: string, requestId: string) => s.builds.stopChat(s.agent, 'chat', { requestId }),
+}
+
+for (const [name, end] of Object.entries(LOST_ENDS)) {
+  test(`${name} also asks a build whose computer went away to stop, for when it comes back`, async t => {
+    const s = await setupConnection(t)
+    const id = await s.add()
+    await s.builds.start({ ...s.agent, askedBy: await s.chat('chat') }, id, { requestId: 'go', pick: s.pick })
+    const [spec] = await s.desk.claim()
+    await s.desk.report(spec!, [{ seq: 1, type: 'started' }])
+    await s.lose()
+    const now = async () => {
+      const run = await s.runOf(id)
+      return [run?.state, run?.stopRequested]
+    }
+    assert.deepEqual(await now(), ['lost', false])
+    await end(s, id, 'end')
+    assert.deepEqual(await now(), ['lost', true])
+    await s.desk.report(spec!, [{ seq: 2, type: 'text', text: 'Back.' }])
+    assert.deepEqual(await now(), ['stopping', true])
+  })
+}
+
+for (const by of ['agent', 'page'] as const) {
+  test(`an order that the ${by} cancels and reopens can be built again at once, unless its build still works on a computer`, async t => {
+    const s = await setupConnection(t)
+    const askedBy = await s.chat('chat')
+    const [waits, works] = [await s.add(), await s.add()]
+    const start = (id: string, requestId: string) => s.builds.start({ ...s[by], askedBy }, id, { requestId, pick: s.pick })
+    const again = async (id: string) => {
+      for (const move of ['cancel', 'reopen'] as const) await s.handle.plan.moveWorkOrder(s[by], id, move, { requestId: `${move}-${id}` })
+      return start(id, `again-${id}`)
+    }
+    await start(works, 'works')
+    const [spec] = await s.desk.claim()
+    await start(waits, 'waits')
+    assert.equal((await again(waits)).attempt.n, 2)
+    await assert.rejects(again(works), { status: 409, code: 'work_order_building' })
+    assert.deepEqual((await s.events()).map(one => [one.attempt, one.state]), [[`${waits}:1`, 'stopped']])
+    assert.deepEqual([(await s.runOf(waits, 2))?.state, (await s.runOf(works))?.state], ['queued', 'stopping'])
+    await s.desk.report(spec!, [{ seq: 1, type: 'stopped' }])
+    assert.equal((await start(works, 'after')).attempt.n, 2)
+  })
+}
 
 test('the answer to a cancel on the page comes when the build and its checks are stopped', async t => {
   const s = await setupConnection(t)
