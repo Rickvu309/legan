@@ -208,7 +208,7 @@ test('another computer gets the permission for the unfinished commit, and an old
   assert.equal(res.status, 200)
 })
 
-for (const where of ['the same computer', 'another computer'] as const) for (const why of ['proxy_unreachable', 'commit_missing'] as const) test(`on ${where}, a build that went on from unfinished code ends when the code doesn’t come (${why})`, async () => {
+for (const where of ['the same computer', 'another computer'] as const) for (const why of ['proxy_unreachable', 'commit_missing', 'repo_missing', 'commit_gone'] as const) test(`on ${where}, a build that went on from unfinished code ends when the code doesn’t come (${why})`, async () => {
   const s = await bench()
   await s.tell(await s.stopped(), { commit: LEFT })
   await s.lend()
@@ -221,7 +221,7 @@ for (const where of ['the same computer', 'another computer'] as const) for (con
   assert.deepEqual([state, reason, builtOn, shown], ['failed', 'unfinished_not_here', { attempt: 1, how: 'summary', computer: 'Desk', why, unfinished: true }, null])
   assert.equal(await s.tell(spec, { commit: OTHER }, taker.token), '409 unfinished_refused')
   const again = await s.press('three', { from: 'unfinished' })
-  if (why === 'commit_missing') return assert.equal(codeOf(again), 'unfinished_gone')
+  if (why === 'commit_gone') return assert.equal(codeOf(again), 'unfinished_gone')
   assert.equal(buildOf(only(await s.desk.claim())).code?.commit, LEFT)
 })
 
