@@ -43,7 +43,7 @@ export const chats: Omit<Chats, 'outsideNow' | 'closedFor'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null }>(
-      `select coalesce(r.started_by, r.account_id) as person, r.session_id, r.request_id, r.project_id, r.message, r.source, r.bound, r.work, r.source_reason, coalesce(r.chosen, '[]') as chosen,
+      `select coalesce(r.started_by, r.account_id) as person, r.session_id, r.request_id, r.project_id, r.message, r.source, r.bound, r.work, r.picked_account, coalesce(r.chosen, '[]') as chosen,
          r.state = 'running' as works, jsonb_path_query_first(r.quote, '$[*].wrote') as written_by,
          not exists (select 1 from runs_runs e where e.account_id = r.account_id and e.session_id = r.session_id
            and (e.kind is null or e.kind not in ('chat', 'document') or e.work is not null or e.factory is not null or e.mode = 'chat')) as by_hand

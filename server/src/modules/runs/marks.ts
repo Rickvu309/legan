@@ -1,14 +1,12 @@
 import { isHubKey } from '../machines/index.ts'
-import type { SourceReason, WorkSpec } from '../../../../shared/index.ts'
-import type { Mark } from './accountOrder.ts'
+import type { WorkSpec } from '../../../../shared/index.ts'
+import type { Mark, PickedAccount } from './accountOrder.ts'
 import type { Bound } from './rule.ts'
 
-export type Marked = { bound?: Bound | null; work?: WorkSpec | null; source_reason?: SourceReason | null }
+export type Marked = { bound?: Bound | null; work?: WorkSpec | null; picked_account: PickedAccount | null }
 
-export const isBrought = ({ bound, work }: Marked): boolean => !!bound?.brought || (work?.action === 'build' && !!work.byOrder)
+export const isBrought = ({ bound, work }: Pick<Marked, 'bound' | 'work'>): boolean => !!bound?.brought || (work?.action === 'build' && !!work.byOrder)
 
-export const isUsual = ({ bound, source_reason: reason }: Marked): boolean => !!bound?.usual || reason === 'default_agent' || !!bound?.hubBecause
+export const markOf = (row: Marked): Mark => ({ ...(isBrought(row) && { brought: true }), ...(row.picked_account && { picked: row.picked_account }) })
 
-export const markOf = (row: Marked): Mark => (isBrought(row) ? { brought: true } : isUsual(row) ? { usual: true } : {})
-
-export const accountOf = ({ source, bound }: Marked & { source: string | null }): { account?: string } => (isHubKey(source) && bound?.account !== undefined ? { account: bound.account } : {})
+export const accountOf = ({ source, bound }: Pick<Marked, 'bound'> & { source: string | null }): { account?: string } => (isHubKey(source) && bound?.account !== undefined ? { account: bound.account } : {})

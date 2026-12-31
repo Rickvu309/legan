@@ -185,7 +185,7 @@ test('work that goes on with the account that was set, and has no computer yet, 
   assert.equal(choose({ kind: 'chat', starter: 'me', earlier: { agent: 'claude', source: 'mine', model: null, machine: null } }, facts('chat', 'Desktop')).machine, 'Desktop')
 })
 
-const afterItsAccount = (set?: true) => placeAgain('thread', { agent: 'claude', source: 'gone', only: null, prefer: 'Desktop', set, repository: null, lent: false }, 'me', facts('thread', 'Desktop', { ended: true })).bound.prefer
+const afterItsAccount = (set?: true) => placeAgain('thread', { bound: { agent: 'claude', source: 'gone', only: null, prefer: 'Desktop', set, repository: null, lent: false }, picked_account: null }, 'me', facts('thread', 'Desktop', { ended: true })).bound.prefer
 
 test('a bot whose account is gone leaves the computer that was set for that account, and keeps the one that has its conversation', () => {
   assert.deepEqual([afterItsAccount(true), afterItsAccount()], [null, 'Desktop'])
