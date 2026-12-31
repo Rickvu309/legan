@@ -12,7 +12,7 @@ type Choice = Computer['agents'][number]
 
 const now = new Date('2026-12-31T08:00:00.000Z')
 const LATER = '2026-12-31T14:30:00.000Z'
-const choice = (agent: AgentId, over: Partial<Choice> = {}): Choice => ({ agent, source: `${agent}/mark/1`, kind: 'account', name: null, costs: false, models: [], state: 'ready', windows: [], ...over })
+const choice = (agent: AgentId, over: Partial<Choice> = {}): Choice => ({ agent, source: `${agent}/mark/1`, own: 'agac_1/1', kind: 'account', name: null, costs: false, models: [], state: 'ready', windows: [], fullUntil: null, ...over })
 const computer = (name: string, agents: Choice[] = [], over: Partial<Computer> = {}): Computer => ({ id: `mach_${name}`, name, state: 'ready', places: 2, load: { taken: 0, waiting: 0 }, agents, ...over })
 const used = (percent: number, window = 'five_hour', resetsAt: string | null = LATER) => ({ window, used: percent, resetsAt, reportedAt: now.toISOString() })
 const notCodex = (agent: string) => agent !== 'codex'
@@ -45,11 +45,11 @@ Other computers: “Old Mac” (offline). Name one to see its agents.`)
 })
 
 test('what costs money or belongs to another person is open only as the default for sub-agents or when the main chat runs on it', () => {
-  const all = [computer('Desk', [choice('claude', { source: 'asrc_1/1', kind: 'key', costs: true, name: 'Gateway', models: ['big'] }), choice('claude', { source: 'claude/hub/guest_a', kind: 'guest_hub', costs: true }), choice('codex', { source: 'agac_1/1', costs: true })])]
+  const all = [computer('Desk', [choice('claude', { source: 'asrc_1/1', kind: 'key', costs: true, name: 'Gateway', models: ['big'] }), choice('claude', { source: 'claude/hub/guest_a', kind: 'guest_hub', costs: true }), choice('codex', { source: 'codex/mark/2', own: 'agac_2/1', costs: true })])]
   assert.match(text(all), /^0 of 1 computer can/)
   assert.equal(text(all).match(/because the person has not allowed it for sub-agents/g)?.length, 3)
-  assert.match(text(all, { usual: 'agac_1/1' }), /- Codex with an account that may cost money per use: /)
-  assert.match(text(all, { ownSource: 'agac_1/1' }), /- Codex with an account that may cost money per use: /)
+  assert.match(text(all, { usual: 'agac_2/1' }), /- Codex with an account that may cost money per use: /)
+  assert.match(text(all, { ownSource: 'agac_2/1' }), /- Codex with an account that may cost money per use: /)
   assert.match(text(all, { ownSource: 'asrc_1/1' }), /- Claude Code with “Gateway”, an own key that costs money per use: big\./)
   assert.match(text(all, { ownSource: 'claude/hub/guest_a' }), /- Claude Code through a hub of another person: /)
 })
@@ -60,14 +60,13 @@ test('an account that the person turned off for sub-agents says when one may use
   assert.match(said, /- Claude Code: /)
 })
 
-const line = (...windows: Choice['windows']) => text([computer('Desk', [choice('claude', { windows })])])
+const line = (windows: Choice['windows'], fullUntil: string | null = null) => text([computer('Desk', [choice('claude', { windows, fullUntil })])])
 
-test('a full plan is not offered until it starts again, and a full window of one model or one that has ended does not close the rest', () => {
-  assert.match(line(used(100), used(100, 'seven_day', '2027-01-03T00:00:00.000Z')), /Not now: Claude Code, because its plan limit is reached until 2027-01-03 00:00 UTC\./)
-  assert.match(line(used(100, 'seven_day', null)), /because its plan limit is reached\./)
-  assert.match(line(used(100, 'five_hour', '2026-12-31T07:00:00.000Z')), /- Claude Code: opus/)
-  assert.match(line(used(100, 'seven_day_opus')), /- Claude Code: opus.*100% of its weekly Opus limit is used/)
-  assert.doesNotMatch(line(used(49)), /limit/)
+test('a full plan is not offered until it starts again, and otherwise its largest windows that still run are shown', () => {
+  assert.match(line([used(100)], '2027-01-03T00:00:00.000Z'), /Not now: Claude Code, because its plan limit is reached until 2027-01-03 00:00 UTC\./)
+  assert.doesNotMatch(line([used(100, 'five_hour', '2026-12-31T07:00:00.000Z')]), /limit/)
+  assert.match(line([used(100, 'seven_day_opus')]), /- Claude Code: opus.*100% of its weekly Opus limit is used/)
+  assert.doesNotMatch(line([used(49)]), /limit/)
 })
 
 test('no email, address or folder is in the answer, whatever a name says', () => {

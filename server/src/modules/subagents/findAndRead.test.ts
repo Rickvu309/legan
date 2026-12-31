@@ -106,11 +106,11 @@ test('on a computer that is too old for the tools a named chat still comes along
   const { toolsFrom } = AGENTS.claude
   t.after(() => Object.assign(AGENTS.claude, { toolsFrom }))
   const s = await desk()
-  await s.chat('ses-aaaaaaaa', PRICES)
+  await s.chat('ses-aaaaaaaa', [...PRICES, ['And in full?', `The small plan is 40 euro. ${'text '.repeat(1300)}`]])
   Object.assign(AGENTS.claude, { toolsFrom: { ...toolsFrom, agent: '99.0.0' } })
   const spec = await s.begin('ses-bbbbbbbb', 'Use @chat-aaaaaaaa')
   assert.equal(spec.tools, undefined)
-  assert.match(spec.prompt, /40 euro/)
+  assert.match(spec.prompt, /40 euro[^]* …$/)
   assert.doesNotMatch(spec.prompt, /read_chat/)
   assert.deepEqual(await chatsOf(s, 'ses-bbbbbbbb'), [['ses-aaaaaaaa']])
 })
@@ -298,7 +298,7 @@ test('a chat that another chat started or wrote to says so when it is found, rea
 
 test('a message of an agent or of Legan is never shown as the person’s', async () => {
   const { wordsIn } = (await desk()).runs.search
-  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Zebra', answer: 'Yes.', writer: null, quotes: false, leftOut: false }
+  const turn: Reading['turns'][number] = { runId: newId('run') as never, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Zebra', answer: 'Yes.', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files: [] }
   for (const [writer, name] of [[null, 'the person'], [{ by: 'agent', chat: 'chat-main0000' }, 'an AI agent in chat-main0000, not the person'], [{ by: 'legan' }, 'Legan itself, not the person']] as const) {
     const said = { ...turn, writer }
     assert.ok(readText({ turns: [said], total: 1, isBack: true }, { room: 24_000 }, () => 'Claude Code', wordsIn).text.includes(`Message by ${name}: Zebra`))

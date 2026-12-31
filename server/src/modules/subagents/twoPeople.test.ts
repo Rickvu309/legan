@@ -77,6 +77,7 @@ test('a name that someone else wrote in a chat of the person does not count', as
 
 test('an invited person has no tools, no text of a named chat and no sub-agent, and no chat of the owner', async () => {
   const s = await studio()
+  await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
   await s.chat('ses-mine0000', [['Zebra salary', 'It is 900.']], { title: 'Zebra title' })
   await s.chatTheirs('ses-own00000', 'Zebra lunch', 'Soup.')
   const plain = await s.beginTheirs('ses-asks0000', 'Go')
@@ -91,12 +92,20 @@ test('an invited person has no tools, no text of a named chat and no sub-agent, 
   const mine = await s.begin('ses-reader00', 'Go')
   assert.ok(mine.tools)
   const token = 'subs_made'
-  await s.platform.db.tx(tx => createKeys(s.platform).keep(tx, { runId: spec.id as never, workspace: s.me, person: s.member.accountId, session: spec.sessionId, outside: false }, createHash('sha256').update(token).digest('hex')))
-  const ask = async (key: string) => {
-    const res = await s.app.request(mine.tools!.path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) })
+  await s.platform.db.tx(tx => createKeys(s.platform).keep(tx, { runId: spec.id as never, workspace: s.me, person: s.member.accountId, session: spec.sessionId, outside: false, starts: true }, createHash('sha256').update(token).digest('hex')))
+  const ask = async (key: string, method = 'tools/list', params: object = {}) => {
+    const res = await s.app.request(mine.tools!.path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
     return [res.status, await res.text()]
   }
   assert.deepEqual(await ask(token), await ask('subs_never'))
+  const calls = {
+    start_subagent: { subagents: [{ key: 'one', title: 'Part', task: 'Read it' }] }, check_subagents: {}, stop_subagent: { chat: 'A1' }, message_chat: { chat: 'A1', message: 'Go on' }, list_computers: {},
+  }
+  for (const [name, input] of Object.entries(calls)) {
+    assert.ok(mine.tools.allow.includes(`mcp__legan__${name}`), name)
+    const [status, text] = await ask(token, 'tools/call', { name, arguments: input })
+    assert.deepEqual([status, /tools_closed/.test(String(text))], [401, true], name)
+  }
   assert.equal((await ask(mine.tools.token))[0], 200)
 })
 

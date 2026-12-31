@@ -11,7 +11,7 @@ import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { carriedBy, passOnChats, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
-import { RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
+import { chats as chatStore, RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
 import { compactEvents } from './compact.ts'
@@ -19,7 +19,7 @@ import { countedCode, permitCode, startAtClaim, startedFrom, usesEarlier, withCo
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
-import { choicesOf, unaskedAgents, type Choices } from './choices.ts'
+import { choicesOf, fullPlans, unaskedAgents, type Choices } from './choices.ts'
 import { lineUp, loadOf, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
@@ -598,8 +598,8 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   return refused.includes(null) ? null : refused[0] ?? null
 }
 
-const templateFile = ({ result_files: files }: RunRow): RunFile | null => (files.some(file => file.path === 'report.md') && files.find(file => file.path === 'template.json')) || null
-const shownFiles = (row: RunRow): RunFile[] => {
+const templateFile = ({ result_files: files }: Pick<RunRow, 'result_files'>): RunFile | null => (files.some(file => file.path === 'report.md') && files.find(file => file.path === 'template.json')) || null
+export const shownFiles = (row: Pick<RunRow, 'result_files'>): RunFile[] => {
   const template = templateFile(row)
   return row.result_files.filter(file => !file.aside && !file.textLater && file !== template)
 }
@@ -1966,8 +1966,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const [computers, signIns, settings, left] = await Promise.all([machines.list(accountId), machines.signIns(db, accountId), settingsOf(accountId), machines.left(accountId, person)])
     const known = await chooserFacts(db, accountId, computers, settings, signIns)
     const who = { accountId, person, settings: settings.settings, door }
-    const [jobs, unasked] = await Promise.all([jobsNow(db, accountId, known, unreadSince), unaskedAgents(agent => asksFirst(db, who, agent, null))])
-    return choicesOf({ known, computers, signIns, person, outside, left, unasked, load: loadOf(...jobs) })
+    const now = clock.now()
+    const [jobs, unasked, full] = await Promise.all([
+      jobsNow(db, accountId, known, unreadSince),
+      unaskedAgents(agent => asksFirst(db, who, agent, null)),
+      fullPlans(known, async source => (await machines.fullUntil(db, accountId, { source, model: null }, now))?.toISOString() ?? (await chatStore.limit(db, accountId, source, now))?.resetsAt),
+    ])
+    return choicesOf({ known, computers, costs: place => machines.costsMoney(place, signIns), full, person, outside, left, unasked, load: loadOf(...jobs) })
   }
 
   async function computerName(tx: Tx, row: RunRow): Promise<string | null> {
@@ -3531,7 +3536,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row?.state !== 'running') return false
     const all = [...new Set([...row.chats, ...chats])]
     const { rows: [now] } = await tx.query<Pick<RunRow, 'used_web'>>(
-      `update runs_runs set chats = $2, saw_chats = saw_chats or $6, read_runs = array(
+      `update runs_runs set chats = $2, saw_chats = saw_chats or $6 or exists (select 1 from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n where f.account_id = $5 and f.id = any($4) and e.saw_chats), read_runs = array(
            select unnest(read_runs) union select unnest($4::text[]) union select f.repeats from runs_runs f where f.account_id = $5 and f.id = any($4) and f.repeats is not null
            union select one from runs_runs f join runs_runs e on e.account_id = f.account_id and e.session_id = f.session_id and e.n <= f.n cross join unnest(e.read_runs) as one where f.account_id = $5 and f.id = any($4)
          ), given = case when given is not null then array(select distinct unnest(given || $3::text[])) end,

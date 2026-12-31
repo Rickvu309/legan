@@ -1,7 +1,7 @@
 import type { AgentId, PlansLeft, PlanWindow, SourcePlace } from '../../../../shared/index.ts'
-import { AGENT_IDS, AGENTS, listed } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, listed } from '../../platform/agents/agentList.ts'
 import type { AccountId } from '../../platform/index.ts'
-import type { Computer, MachinesHandle } from '../machines/index.ts'
+import type { Computer } from '../machines/index.ts'
 import { placeAgain, type Known } from './choose.ts'
 import type { Load } from './line.ts'
 import type { asksFirst } from './ownChoice.ts'
@@ -12,19 +12,9 @@ import { defaultComputer } from './setting.ts'
 type Unasked = NonNullable<Awaited<ReturnType<typeof asksFirst>>>['reason']
 
 export type ChoiceKind = 'account' | 'key' | 'local' | 'hub' | 'guest_hub'
-export type AgentChoice = { agent: AgentId; source: string | null; kind: ChoiceKind; name: string | null; costs: boolean; models: readonly string[]; state: WaitsFor['state'] | Unasked | 'outside_text'; windows: readonly PlanWindow[] }
+export type AgentChoice = { agent: AgentId; source: string | null; own: string | null; kind: ChoiceKind; name: string | null; costs: boolean; models: readonly string[]; state: WaitsFor['state'] | Unasked | 'outside_text'; windows: readonly PlanWindow[]; fullUntil: string | null }
 export type ComputerChoices = { id: string; name: string; state: 'ready' | 'offline' | 'paused'; places: number; load: Load; agents: readonly AgentChoice[] }
 export type Choices = readonly ComputerChoices[]
-
-type SignIns = Awaited<ReturnType<MachinesHandle['signIns']>>
-
-const WITH_A_PLAN: ReadonlySet<string> = new Set(['oauth_token', ...AGENT_IDS.map(id => AGENTS[id].planSignIn.method)])
-
-function costs(place: SourcePlace, signIns: SignIns): boolean {
-  if (place.custom || place.hub !== undefined) return place.custom?.kind === 'key' || place.guest === true
-  const method = signIns.find(({ id, version }) => `${id}/${version}` === place.own)?.expects?.method
-  return !method || !WITH_A_PLAN.has(method)
-}
 
 const kindOf = ({ custom, hub, guest }: SourcePlace): ChoiceKind => custom?.kind ?? (guest ? 'guest_hub' : hub === undefined ? 'account' : 'hub')
 
@@ -33,7 +23,13 @@ export async function unaskedAgents(ask: (agent: AgentId) => ReturnType<typeof a
   return new Map(asked.flatMap(([agent, reason]) => (reason ? [[agent, reason] as const] : [])))
 }
 
-export function choicesOf({ known, computers, signIns, person, outside, left, unasked, load }: { known: Known; computers: readonly Computer[]; signIns: SignIns; person: AccountId; outside: boolean; left: PlansLeft; unasked: ReadonlyMap<AgentId, Unasked>; load: (machine: string) => Load }): Choices {
+export async function fullPlans({ places }: Known, until: (source: string) => Promise<string | null | undefined>): Promise<ReadonlyMap<string, string>> {
+  const sources = [...new Set(places.map(({ source }) => source))]
+  const ends = await Promise.all(sources.map(async source => [source, await until(source)] as const))
+  return new Map(ends.flatMap(([source, end]) => (end ? [[source, end] as const] : [])))
+}
+
+export function choicesOf({ known, computers, costs, full, person, outside, left, unasked, load }: { known: Known; computers: readonly Computer[]; costs: (place: SourcePlace) => boolean; full: ReadonlyMap<string, string>; person: AccountId; outside: boolean; left: PlansLeft; unasked: ReadonlyMap<AgentId, Unasked>; load: (machine: string) => Load }): Choices {
   const run = { work: null, mode: outside ? 'outside' : 'work' } as const
   const home = defaultComputer(known.settings)
 
@@ -56,15 +52,17 @@ export function choicesOf({ known, computers, signIns, person, outside, left, un
         ...places.map((place): AgentChoice => ({
           agent: place.agent,
           source: place.source,
+          own: place.own,
           kind: kindOf(place),
           name: place.custom ? place.label : place.guest ? null : place.hub ?? null,
-          costs: costs(place, signIns),
+          costs: costs(place),
           models: place.custom ? [place.custom.model].filter(model => model !== null) : programs.find(program => program.id === place.agent)?.models ?? [],
           state: stateOf(place),
           windows: left.plans.find(plan => plan.source === place.source)?.windows ?? [],
+          fullUntil: full.get(place.source) ?? null,
         })),
         ...without.map((agent): AgentChoice => ({
-          agent, source: null, kind: 'account', name: null, costs: false, models: [], windows: [],
+          agent, source: null, own: null, kind: 'account', name: null, costs: false, models: [], windows: [], fullUntil: null,
           state: signedOut?.includes(agent) ? 'signed_out' : checking?.includes(agent) || programs.some(program => program.id === agent) ? 'agent_not_ready' : 'agent_missing',
         })),
       ],

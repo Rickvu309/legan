@@ -11,6 +11,7 @@ export type Store = {
   hold(tx: Tx, accountId: AccountId, mainSession: string): Promise<void>
   byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<KeptStart | null>
   latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<StartRow[]>
+  given(q: Queryable, accountId: AccountId, mainSession: string): Promise<number>
   ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean): Promise<number>
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
   stopped(tx: Tx, accountId: AccountId, runs: readonly RunId[], by: StoppedBy): Promise<void>
@@ -53,6 +54,10 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
       [accountId, mainSession],
     )
     return rows
+  },
+  async given(q, accountId, mainSession) {
+    const { rows } = await q.query<{ given: number }>('select given from subagents_counts where account_id = $1 and main_session = $2', [accountId, mainSession])
+    return rows[0]?.given ?? 0
   },
   async ofRequest(q, accountId, requestRun, isNext) {
     const { rows } = await q.query<{ n: number }>('select count(*)::int as n from subagents_starts where account_id = $1 and request_run = $2 and is_next = $3', [accountId, requestRun, isNext])
