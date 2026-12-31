@@ -1,5 +1,5 @@
 import { parseId, type AccountId, type FileId, type Tx } from '../../../platform/index.ts'
-import type { ActivityItem, Block, Doc, Issue, Project } from '../../../../../shared/index.ts'
+import type { ActivityItem, Block, Doc, HealthLabel, Issue, Project, Update } from '../../../../../shared/index.ts'
 import type { DecksHandle } from '../../decks/index.ts'
 import type { Named, Scope } from '../scope.ts'
 import type { Call, Found, Parts, RecordKind } from '../types.ts'
@@ -19,15 +19,18 @@ const filesOf = (given: readonly unknown[] | undefined): File[] =>
 
 const linesOf = (lines: readonly (string | false | null | undefined)[], between = '\n'): string => lines.filter(Boolean).join(between)
 
-const LABELS_ROOM = 4_000
+const NAMES_ROOM = 4_000
 const FENCE_ROOM = 100
 
-function labelsOf(labels: readonly Marked[]): { facts: { labels: readonly Marked[]; labels_left?: number }; parts: Part[] } {
-  let room = LABELS_ROOM
-  const end = labels.findIndex(label => (room -= JSON.stringify(label).length + (label.outside ? FENCE_ROOM : 0)) < 0)
-  if (end < 0) return { facts: { labels }, parts: [] }
-  return { facts: { labels: labels.slice(0, end), labels_left: labels.length - end }, parts: [{ key: 'labels', line: 'All labels', text: labels.map(({ name }) => oneLine(name)).join('\n'), outside: labels.some(({ outside }) => outside), data: { part: 'labels' } }] }
+function namesOf(what: 'labels' | 'members', all: readonly Marked[]): { facts: Record<string, readonly Marked[] | number>; parts: Part[] } {
+  let room = NAMES_ROOM
+  const end = all.findIndex(one => (room -= JSON.stringify(one).length + (one.outside ? FENCE_ROOM : 0)) < 0)
+  if (end < 0) return { facts: { [what]: all }, parts: [] }
+  return { facts: { [what]: all.slice(0, end), [`${what}_left`]: all.length - end }, parts: [{ key: what, line: `All ${what}`, text: all.map(({ name }) => oneLine(name)).join('\n'), outside: all.some(({ outside }) => outside), data: { part: what } }] }
 }
+
+const HEALTHS: ReadonlySet<string> = new Set(Object.keys({ 'On track': true, 'At risk': true, 'Off track': true } satisfies Record<HealthLabel, true>))
+const healthOf = (health: string): Fact => (HEALTHS.has(health) ? { own: health } : health)
 
 const textOf = (value: unknown): string | null => (value === null || value === undefined || value === '' ? null : typeof value === 'string' ? value : JSON.stringify(value))
 
@@ -126,7 +129,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
         const open = await openFiles(tx, scope, [...filesOf(data.files), ...comments.flatMap(attachedTo)])
         const outside = isOutside(data)
         const inProject = projects.get(data.project ?? '')
-        const labelled = labelsOf((data.labels ?? []).flatMap(label => labels.get(label) ?? []))
+        const labelled = namesOf('labels', (data.labels ?? []).flatMap(label => labels.get(label) ?? []))
         return { workspace, whole: {
           kind: 'issue', id, title: data.title, status: textOf(data.status), rev: row.rev, outside,
           facts: {
@@ -167,18 +170,39 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
         const inside = (await rowsIn<Issue>(tx, workspace, 'issues', { fields: ['project', 'status'] })).filter(other => other.data.project === id)
         const issues = Object.fromEntries([...Map.groupBy(await scope.keep(inside, other => ({ issues: [other.id] })), ({ data: { status } }) => (isFree(textOf(status) ?? '') ? 'other' : status))].map(([status, all]) => [status, all.length]))
         const listed = projectFiles(data)
-        return { workspace, data, rev: row.rev, issues, listed, open: await openFiles(tx, scope, listed), people: await namesIn(tx, scope.grant, 'people') }
+        const posted = (await records.list(scope.grant, 'updates', { fields: ['kind', 'target'], tx })).flatMap(({ id: update, data: about }) => (about?.kind === 'project' && about.target === id ? [update] : []))
+        const updates = posted.length ? await rowsIn<Update>(tx, workspace, 'updates', { ids: posted }) : []
+        const [people, labels] = [await namesIn(tx, scope.grant, 'people'), await namesIn(tx, scope.grant, 'labels')]
+        return { workspace, data, rev: row.rev, issues, listed, updates, people, labels, open: await openFiles(tx, scope, listed) }
       })
       if (!found) return null
-      const { workspace, data, rev, issues, listed, open, people } = found
+      const { workspace, data, rev, issues, listed, updates, open, people, labels } = found
+      const personOf = (person: string): Marked => people.get(person) ?? { id: person, name: '', outside: true }
       const outside = isOutside(data)
       const { made: [body = ''], note } = await textIn(async () => (data.descriptionBody?.length ? documents.markdown(workspace, [data.descriptionBody as Block[]]) : [data.description ?? '']), [data.description ?? ''])
       const said = (part: string, text: string, isLabelled = outside): Part[] => (text.trim() ? [{ key: part, line: `${part[0]?.toUpperCase()}${part.slice(1)}`, text, outside: isLabelled, data: { part } }] : [])
       const dated = (part: string, value: unknown) => said(part, textOf(value) ?? '', outside || isFree(textOf(value) ?? ''))
+      const membership = namesOf('members', (data.members ?? []).map(personOf))
+      const labelled = namesOf('labels', (data.labels ?? []).flatMap(label => labels.get(label) ?? []))
+      const milestones = (data.milestones ?? []).map(({ id: milestone, name, date, done }): Part => {
+        const day = records.forAgents.dayOf(date)
+        return { key: `milestone ${milestone}`, line: lineOf(`Milestone ${milestone}`, day, done ? { own: 'done' } : null), text: name, outside, data: { part: 'milestone', id: milestone, done: !!done, ...(day && { date: day }) } }
+      })
+      const news = updates.toSorted((one, other) => other.data.date.localeCompare(one.data.date)).map(({ id: update, data: { who, agent, date, health, lines, outside: isMarked } }): Part => {
+        const by = personOf(who)
+        const app = agent && { name: oneLine(agent.name), outside: true }
+        return {
+          key: `update ${update}`, line: `${lineOf(`Update ${update}`, date, healthOf(health))} | by ${app ? `${printed(app)} for ` : ''}${printed(by)}`, text: lines.join('\n'), outside: !!isMarked,
+          data: { part: 'update', id: update, by, ...(app && { app }), at: shownFact(date), health: shownFact(healthOf(health)) },
+        }
+      })
       return pieceOf({
         kind: 'project', id, title: data.name, status: textOf(data.status), rev, outside,
-        facts: { ...(data.lead && { lead: people.get(data.lead) ?? data.lead }), issues: { counts: issues }, ...(note && { note: { own: note } }) },
-        parts: [...dated('start', data.start), ...dated('target', data.target), ...said('summary', data.summary ?? ''), ...said('description', body), ...fileParts(listed.map(file => ({ ...file, outside: true })), open)],
+        facts: {
+          priority: textOf(data.priority) ?? 'none', team: { own: data.team }, ...(data.health && { health: healthOf(data.health) }), ...(data.lead && { lead: people.get(data.lead) ?? data.lead }),
+          ...membership.facts, ...labelled.facts, issues: { counts: issues }, ...(note && { note: { own: note } }),
+        },
+        parts: [...dated('start', data.start), ...dated('target', data.target), ...said('summary', data.summary ?? ''), ...said('description', body), ...membership.parts, ...labelled.parts, ...milestones, ...news, ...fileParts(listed.map(file => ({ ...file, outside: true })), open)],
       }, from)
     },
   }

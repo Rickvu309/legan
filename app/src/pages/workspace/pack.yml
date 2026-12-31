@@ -4,6 +4,7 @@ layer: feature
 public: [data.ts, demo.ts, index.tsx]
 dependencies:
   - app/src/lib/activity
+  - app/src/lib/byline
   - app/src/data
   - app/src/design-system#runtime
   - app/src/leaving

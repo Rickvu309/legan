@@ -8,21 +8,16 @@ import { getState, patch, update } from '../../lib/store.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
-import { addActivity } from './Updates.tsx'
+import { addActivity, projectChange, setProject } from './projectRules.ts'
 import { documentRole } from './documents/index.ts'
 import { detachProject } from './projectDelete.ts'
-import { ALT, PRIORITY_LABEL, projectStatusItems } from './common.tsx'
+import { ALT, projectStatusItems } from './common.tsx'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
 type PickerLists = { people: Person[]; teams: Team[]; labels: Label[]; initiatives: Initiative[] }
 
 export const teamIcon = (t: Pick<Team, 'id' | 'icon'> | null | undefined) => (t?.id === 'fin' ? 'finance' : t?.icon)
-
-export function setProject(id: string, changes: Partial<Project>, note?: string | null) {
-  patch('projects', id, changes)
-  if (note) addActivity('projects', id, note)
-}
 
 const myFirst = () => {
   const s = getState()
@@ -67,35 +62,35 @@ function setInitiative(p: Pick<Project, 'id'>, id: string | null) {
 
 export function projectPickers(p: Project, { people, teams, labels, initiatives }: PickerLists) {
   const who = myFirst()
-  const set = (changes: Partial<Project>, note?: string) => setProject(p.id, changes, note)
+  const set = ([changes, note]: readonly [Partial<Project>, string?]) => setProject(p.id, changes, note)
   const members = p.members ?? []
   const { session, workspace, workspaceInvites } = getState()
   const inside = workspaceInvites === undefined || !!p.team || p.lead === session.me || members.includes(session.me)
   const canAddSelf = workspace.role === 'Owner'
   return {
-    status: projectStatusItems(p.status, s => set({ status: s.id }, `${who} changed status to ${s.label}`)),
+    status: projectStatusItems(p.status, s => set(projectChange.status(who, s))),
     priority: PRIORITIES.map(({ id, label, icon }, i) => ({
       id, label, icon, checked: (p.priority || 'none') === id, shortcut: String(i),
-      onSelect: () => set({ priority: id }, `${who} changed priority to ${PRIORITY_LABEL[id]}`),
+      onSelect: () => set(projectChange.priority(who, { id, label })),
     })),
     lead: [
-      { id: 'nolead', disabled: !inside, label: 'No lead', icon: 'person', checked: !p.lead, onSelect: () => set({ lead: null }, `${who} removed the lead`) },
+      { id: 'nolead', disabled: !inside, label: 'No lead', icon: 'person', checked: !p.lead, onSelect: () => set(projectChange.noLead(who)) },
       ...people.map(x => ({
         id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: p.lead === x.id, disabled: !inside,
-        onSelect: () => set({ lead: x.id, members: [...new Set([x.id, ...members])] }, `${who} changed the lead to ${x.first}`),
+        onSelect: () => set(projectChange.lead(who, x, members)),
       })),
     ],
     members: people.map(x => ({
       id: x.id, label: x.name, iconNode: <Avatar person={x} size={16} />, checked: members.includes(x.id), keepOpen: true, disabled: x.id === p.lead || (!inside && !(canAddSelf && x.id === session.me)),
-      onSelect: () => set({ members: members.includes(x.id) ? members.filter(m => m !== x.id) : [...members, x.id] }),
+      onSelect: () => set(projectChange.member(x.id, members)),
     })),
     teams: teams.filter(availableTeam).map(t => ({
       id: t.id, label: t.name, icon: teamIcon(t), checked: p.team === t.id,
-      onSelect: () => set({ team: t.id }, `${who} moved the project to ${t.name}`),
+      onSelect: () => set(projectChange.team(who, t)),
     })),
     labels: labels.map(l => ({
       id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: (p.labels || []).includes(l.id), keepOpen: true,
-      onSelect: () => set({ labels: (p.labels || []).includes(l.id) ? (p.labels || []).filter(x => x !== l.id) : [...(p.labels || []), l.id] }),
+      onSelect: () => set(projectChange.label(l, p.labels || [])),
     })),
     initiatives: !may('initiatives') ? [] : [
       { id: 'none', label: 'No initiative', icon: 'initiatives', checked: !p.initiative, onSelect: () => setInitiative(p, null) },

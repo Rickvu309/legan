@@ -1,0 +1,82 @@
+{
+  "now": "2026-06-15T12:00:00.000Z",
+  "people": [
+    {"id": "mv", "name": "Ana Vale", "first": "Ana"},
+    {"id": "linh", "name": "Linh Tran", "first": "Linh"},
+    {"id": "tom", "name": "Tom Reed", "first": "Tom"}
+  ],
+  "teams": [
+    {"id": "crew", "name": "Crew"},
+    {"id": "shop", "name": "Shop"}
+  ],
+  "usual": {
+    "name": "Plan", "team": "crew", "health": "On track", "priority": "none", "lead": null, "creator": "mv", "start": "", "target": "", "issues": 0, "progress": 0, "status": "backlog", "initiative": null,
+    "summary": "", "description": "", "members": [], "labels": [], "color": null, "resources": [], "milestones": [], "counts": {"done": 0, "active": 0, "todo": 0}
+  },
+  "created": [
+    {"name": "only a name and a team", "asked": {"name": "Plan", "team": "crew"}, "record": {}},
+    {"name": "spaces around the name and the summary go", "asked": {"name": "  Plan the move ", "team": "crew", "summary": " One new page  "}, "record": {"name": "Plan the move", "summary": "One new page"}},
+    {"name": "text that looks like code of a page is kept as it is", "asked": {"name": "<b>Plan</b>", "team": "crew", "summary": "[here](javascript:go())"}, "record": {"name": "<b>Plan</b>", "summary": "[here](javascript:go())"}},
+    {"name": "a description", "asked": {"name": "Plan", "team": "crew", "body": [{"id": "b-1", "type": "p", "text": "Open the page before the fair."}]}, "record": {"description": "Open the page before the fair."}},
+    {"name": "a team, a status and a priority", "asked": {"name": "Plan", "team": "shop", "status": "active", "priority": "high"}, "record": {"team": "shop", "status": "active", "priority": "high"}},
+    {"name": "the lead is a member too, before the others", "asked": {"name": "Plan", "team": "crew", "lead": "linh", "members": ["mv", "tom"]}, "record": {"lead": "linh", "members": ["linh", "mv", "tom"]}},
+    {"name": "a lead who is named as a member too is there once", "asked": {"name": "Plan", "team": "crew", "lead": "linh", "members": ["tom", "linh"]}, "record": {"lead": "linh", "members": ["linh", "tom"]}},
+    {"name": "members without a lead stay in their order", "asked": {"name": "Plan", "team": "crew", "members": ["tom", "mv"]}, "record": {"members": ["tom", "mv"]}},
+    {"name": "dates without the year that is usual for their month", "asked": {"name": "Plan", "team": "crew", "start": "2026-12-01", "target": "2027-01-15"}, "record": {"start": "Dec 1", "target": "Jan 15"}},
+    {"name": "dates with their year when it is another one", "asked": {"name": "Plan", "team": "crew", "start": "2026-11-09", "target": "2028-02-29"}, "record": {"start": "Nov 9, 2026", "target": "Feb 29, 2028"}},
+    {"name": "labels", "asked": {"name": "Plan", "team": "crew", "labels": ["report", "email"]}, "record": {"labels": ["report", "email"]}},
+    {"name": "milestones with and without a date", "asked": {"name": "Plan", "team": "crew", "milestones": [{"name": " Draft "}, {"name": "Launch", "date": "2027-01-15"}]}, "record": {"milestones": [{"id": "new", "name": "Draft", "date": "", "done": false, "count": 0, "total": 0}, {"id": "new", "name": "Launch", "date": "Jan 15", "done": false, "count": 0, "total": 0}]}}
+  ],
+  "createdLine": "Ana created the project",
+  "before": {
+    "status": "planned", "priority": "low", "lead": "linh", "members": ["linh", "tom"], "labels": ["email", "report"], "start": "Dec 1", "target": "Jan 15",
+    "milestones": [{"id": "m-1", "name": "Draft", "date": "Dec 20", "done": false, "count": 2, "total": 5}, {"id": "m-2", "name": "Launch", "date": "", "done": true, "count": 4, "total": 4}, {"id": "m-3", "name": "Review", "date": "", "done": false, "count": 0, "total": 0}]
+  },
+  "changed": [
+    {"name": "a name leaves no line", "asked": {"name": "Plan B"}, "record": {"name": "Plan B"}, "lines": []},
+    {"name": "a summary leaves no line", "asked": {"summary": "One new page"}, "record": {"summary": "One new page"}, "lines": []},
+    {"name": "a description is kept as blocks and as plain lines, without the empty ones", "asked": {"body": [{"id": "b-1", "type": "h", "level": 1, "text": "Why"}, {"id": "b-2", "type": "p", "text": ""}, {"id": "b-3", "type": "p", "text": "Open before the fair."}]}, "record": {"descriptionBody": [{"id": "b-1", "type": "h", "level": 1, "text": "Why"}, {"id": "b-2", "type": "p", "text": ""}, {"id": "b-3", "type": "p", "text": "Open before the fair."}], "description": "Why\nOpen before the fair."}, "lines": []},
+    {"name": "status backlog", "asked": {"status": "backlog"}, "record": {"status": "backlog"}, "lines": ["Ana changed status to Backlog"]},
+    {"name": "status planned", "before": {"status": "backlog"}, "asked": {"status": "planned"}, "record": {"status": "planned"}, "lines": ["Ana changed status to Planned"]},
+    {"name": "status active", "asked": {"status": "active"}, "record": {"status": "active"}, "lines": ["Ana changed status to In Progress"]},
+    {"name": "status completed", "asked": {"status": "completed"}, "record": {"status": "completed"}, "lines": ["Ana changed status to Completed"]},
+    {"name": "status canceled", "asked": {"status": "canceled"}, "record": {"status": "canceled"}, "lines": ["Ana changed status to Canceled"]},
+    {"name": "no priority", "asked": {"priority": "none"}, "record": {"priority": "none"}, "lines": ["Ana changed priority to No priority"]},
+    {"name": "priority urgent", "asked": {"priority": "urgent"}, "record": {"priority": "urgent"}, "lines": ["Ana changed priority to Urgent"]},
+    {"name": "priority high", "asked": {"priority": "high"}, "record": {"priority": "high"}, "lines": ["Ana changed priority to High"]},
+    {"name": "priority medium", "asked": {"priority": "medium"}, "record": {"priority": "medium"}, "lines": ["Ana changed priority to Medium"]},
+    {"name": "priority low", "before": {"priority": "none"}, "asked": {"priority": "low"}, "record": {"priority": "low"}, "lines": ["Ana changed priority to Low"]},
+    {"name": "another lead becomes the first member, and the lead before stays a member", "asked": {"lead": "mv"}, "record": {"lead": "mv", "members": ["mv", "linh", "tom"]}, "lines": ["Ana changed the lead to Ana"]},
+    {"name": "a lead who is a member already comes first", "asked": {"lead": "tom"}, "record": {"lead": "tom", "members": ["tom", "linh"]}, "lines": ["Ana changed the lead to Tom"]},
+    {"name": "no lead leaves the members as they are", "asked": {"lead": null}, "record": {"lead": null}, "lines": ["Ana removed the lead"]},
+    {"name": "members that stay keep their place and a new one comes last, without a line", "asked": {"members": ["mv", "linh"]}, "record": {"members": ["linh", "mv"]}, "lines": []},
+    {"name": "a start date", "asked": {"start": "2027-01-04"}, "record": {"start": "Jan 4"}, "lines": ["Ana set the start date to Jan 4"]},
+    {"name": "no start date", "asked": {"start": null}, "record": {"start": ""}, "lines": ["Ana cleared the start date"]},
+    {"name": "a target date in another year", "asked": {"target": "2028-03-01"}, "record": {"target": "Mar 1, 2028"}, "lines": ["Ana set the target to Mar 1, 2028"]},
+    {"name": "no target date", "asked": {"target": null}, "record": {"target": ""}, "lines": ["Ana cleared the target"]},
+    {"name": "another team", "asked": {"team": "shop"}, "record": {"team": "shop"}, "lines": ["Ana moved the project to Shop"]},
+    {"name": "labels that stay keep their place and a new one comes last, without a line", "asked": {"labels": ["client", "report"]}, "record": {"labels": ["report", "client"]}, "lines": []},
+    {"name": "a new milestone comes last and the others keep their counts", "asked": {"milestones": [{"name": "Fair", "date": "2027-02-01"}]}, "milestones": {"m-1": {}, "m-2": {}, "m-3": {}, "new": {"name": "Fair", "date": "Feb 1", "done": false, "count": 0, "total": 0}}, "lines": []},
+    {"name": "a date of a milestone", "asked": {"milestones": [{"id": "m-2", "date": "2027-01-15"}]}, "milestones": {"m-1": {}, "m-2": {"date": "Jan 15"}, "m-3": {}}, "lines": []},
+    {"name": "no date of a milestone", "asked": {"milestones": [{"id": "m-1", "date": null}]}, "milestones": {"m-1": {"date": ""}, "m-2": {}, "m-3": {}}, "lines": []},
+    {"name": "a milestone that is done counts all its issues", "asked": {"milestones": [{"id": "m-1", "done": true}]}, "milestones": {"m-1": {"done": true, "count": 5}, "m-2": {}, "m-3": {}}, "lines": []},
+    {"name": "a milestone that is not done after all keeps its count", "asked": {"milestones": [{"id": "m-2", "done": false}]}, "milestones": {"m-1": {}, "m-2": {"done": false}, "m-3": {}}, "lines": []},
+    {"name": "a milestone without issues is removed", "asked": {"milestones": [{"id": "m-3", "remove": true}]}, "milestones": {"m-1": {}, "m-2": {}}, "lines": []},
+    {"name": "several fields leave one line each, the last one on top", "asked": {"status": "active", "lead": "mv", "target": null}, "record": {"status": "active", "lead": "mv", "members": ["mv", "linh", "tom"], "target": ""}, "lines": ["Ana cleared the target", "Ana changed the lead to Ana", "Ana changed status to In Progress"]}
+  ],
+  "updated": [
+    {"name": "with its own health, which the project gets too", "asked": {"lines": ["The page is ready.", "Two issues are left."], "health": "At risk"}, "record": {"health": "At risk", "lines": ["The page is ready.", "Two issues are left."], "summary": "The page is ready.", "pct": 0}},
+    {"name": "with the health of the project, and without the empty lines", "before": {"health": "Off track"}, "asked": {"lines": ["  ", " The page is late. "]}, "record": {"health": "Off track", "lines": ["The page is late."], "summary": "The page is late.", "pct": 0}},
+    {"name": "with the share of the issues that are done, without the canceled ones", "issues": ["done", "in-progress", "todo", "canceled"], "asked": {"lines": ["One is done."]}, "record": {"health": "On track", "lines": ["One is done."], "summary": "One is done.", "pct": 33}}
+  ],
+  "updatedLine": "Ana posted a project update",
+  "ids": [
+    {"name": "small letters and dashes", "project": "Plan the Move!", "taken": [], "next": "plan-the-move"},
+    {"name": "letters with marks lose them", "project": "Đường mới", "taken": [], "next": "duong-moi"},
+    {"name": "the second one with that name gets the next free number", "project": "Plan", "taken": ["plan"], "next": "plan-2"},
+    {"name": "a number that is free in between is taken", "project": "Plan", "taken": ["plan", "plan-3"], "next": "plan-2"},
+    {"name": "a longer name with the same start takes nothing", "project": "Plan", "taken": ["planning", "plan-b"], "next": "plan"},
+    {"name": "a name without such letters", "project": "発売", "taken": ["item"], "next": "item-2"},
+    {"name": "a long name is cut, without a dash at the end", "project": "aaaaaaaaa aaaaaaaaa aaaaaaaaa aaaaaaaaa aaaaaaaaa aaaaaaaaa aaaaaaaaa aaaaaaaaa aaaaaaaaa aaaaaaaaa bbb", "taken": [], "next": "aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa"}
+  ]
+}
