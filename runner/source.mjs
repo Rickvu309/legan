@@ -104,7 +104,7 @@ function statusOf(event) {
   return Number(status)
 }
 
-export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false }) {
+export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false, refusals = REFUSALS }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
   if ((source?.agent ?? agent) !== agent || !speaks(agent, source ?? {})) throw refused('Legan can’t use this AI address for this work.', 'source_unsupported')
   const { address, key } = checkedSource(source)
@@ -125,7 +125,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
       if (!line.includes(agent === 'codex' ? 'unexpected status' : '"api_retry"')) return false
       let event
       try { event = JSON.parse(line) } catch { return false }
-      if (!REFUSALS.has(statusOf(event))) return false
+      if (!refusals.has(statusOf(event))) return false
       return refusal = true
     },
     usedBy(pid) { try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
