@@ -425,7 +425,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     : [{ id: 'none', label: 'No other chats', disabled: true }]
   if (welcome) return (
     <Panel className="office-panel" title={<>
-      <Button ref={chatMenu.ref} kind="ghost" className="office-chat" aria-haspopup="menu" aria-expanded={chatMenu.open} onClick={chatMenu.toggle}>
+      <Button ref={chatMenu.ref} kind="ghost" icon="asChat" aria-haspopup="menu" aria-expanded={chatMenu.open} onClick={chatMenu.toggle}>
         New chat
         <Icon name="chevronDown" />
       </Button>
@@ -434,7 +434,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
       )}
     </>} bodyClassName="office-body" bodyRef={zone}>
       <div className="office-col" ref={wrap} data-drop={dropping || undefined}>
-        <div className="office-watermark" aria-hidden="true"><LeganLogo size={360} color="currentColor" /></div>
+        <div className="office-watermark" aria-hidden="true"><LeganLogo size={288} color="currentColor" /></div>
         <h1 className="office-title">Welcome to Legan</h1>
         <Composer className="as-hero-composer office-composer" label="Message Legan" inputRef={field} assist={mention} rows={1} value={text} onChange={setText} onSubmit={send}
           attachments={attachments} submitReason={reason?.text}
@@ -447,22 +447,19 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
             <span ref={modelSlot} className="as-model-slot" style={{ minWidth }}>{modelChip}</span>
           </>}
           footerRight={tools} />
-        {!welcomeComputer && <Button kind="ghost" size="sm" className="office-setup" onClick={addComputer}>
-          <svg className="ico" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          Set up a computer
-        </Button>}
+        {!welcomeComputer && <Button kind="secondary" size="sm" className="office-setup" icon="computer" onClick={addComputer}>Set up a computer</Button>}
         {!text && showExamples && (
           <section className="office-examples" aria-labelledby="office-examples-heading">
             <div className="office-examples-head">
               <h2 id="office-examples-heading">Get started with some examples</h2>
               <IconButton icon="close" label="Dismiss examples" size="sm" onClick={() => setShowExamples(false)} />
             </div>
-            <div className="office-cards">
+            <div className="cards office-cards">
               {OFFICE_CARDS.map(card => (
-                <Button key={card.title} kind="ghost" className="office-card" onClick={() => start(card.prompt)}>
-                  <Icon name={card.icon} />
-                  <span className="office-card-title">{card.title}</span>
-                  <span className="office-card-text">{card.text}</span>
+                <Button key={card.title} kind="ghost" className="cards-item office-card" onClick={() => start(card.prompt)}>
+                  <span className="cards-icon"><Icon name={card.icon} /></span>
+                  <span className="cards-title">{card.title}</span>
+                  <span className="cards-text">{card.text}</span>
                 </Button>
               ))}
             </div>
@@ -480,10 +477,8 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
         </Inline>}
       </div>
       <div className="office-dock">
-        <Button kind="ghost" size="sm" icon="agent" className="office-agent" onClick={() => actions.askLegan?.()}>Agent</Button>
-        <IconButton ref={historyMenu.ref} label="History" className="office-history" aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle}>
-          <svg className="ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /><path d="M3 3v5h5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /><path d="M12 7v5l4 2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        </IconButton>
+        <Button kind="ghost" size="sm" icon="agent" onClick={() => actions.askLegan?.()}>Agent</Button>
+        <IconButton ref={historyMenu.ref} icon="clock" label="History" aria-haspopup="menu" aria-expanded={historyMenu.open} onClick={historyMenu.toggle} />
         {historyMenu.open && <Menu anchor={historyMenu.anchor} onClose={historyMenu.close} label="History" items={chatItems} />}
       </div>
     </Panel>

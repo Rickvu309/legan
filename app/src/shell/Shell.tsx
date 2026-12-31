@@ -277,7 +277,7 @@ function OfficeSidebar() {
     return item ? [item] : []
   })
   return (
-    <Sidebar id={SIDEBARS.home.id} label={label('Home')} className="office-side" initial={314} navigation>
+    <Sidebar id={SIDEBARS.home.id} label={label('Home')} navigation>
       <div className="side-head">
         <Button ref={workspaceMenu.ref} kind="ghost" className="side-title office-workspace" aria-haspopup="menu" aria-expanded={workspaceMenu.open} onClick={workspaceMenu.toggle}>
           <span className="office-mark" aria-hidden="true">{name.replace(/\s/g, '').slice(0, 2).toUpperCase()}</span>
