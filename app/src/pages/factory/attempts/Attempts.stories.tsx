@@ -662,6 +662,14 @@ export const UnfinishedCodeDidNotCome: Story = {
   },
 }
 
+export const UnfinishedCodeNotFound: Story = {
+  ...scene({ ...NOT_HERE, attempts: NOT_HERE.attempts!.map(one => one.n === 2 ? { ...one, builtOn: { ...one.builtOn!, why: 'repo_missing' } } : one) }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 2)).getByText(/^So this build didn’t start: Workstation couldn’t open the repository\. Check that .+ The code may still be there\. Go on from it to try again, or start fresh\.$/)).toBeVisible()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Go on from the unfinished code' })).toBeVisible()
+  },
+}
+
 export const StoppedStartsFresh: Story = {
   ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: { ...LEFT, left: 1 } })] }),
   play: async ({ canvasElement }) => {

@@ -30,7 +30,7 @@ export function goesOnFrom({ id }: Pick<WorkOrder, 'id'>, attempts: readonly Wor
   const gone = new Set<number>()
   for (const one of attempts.filter(({ order }) => order === id).toSorted((a, b) => b.n - a.n)) {
     if (one.evidence) return null
-    if (one.builtOn?.unfinished && one.builtOn.why === 'commit_missing') gone.add(one.builtOn.attempt)
+    if (one.builtOn?.unfinished && one.builtOn.why === 'commit_gone') gone.add(one.builtOn.attempt)
     if (isKept(one) && !gone.has(one.n)) return computers.some(computer => computer.id === one.target.machine) ? one : null
   }
   return null
