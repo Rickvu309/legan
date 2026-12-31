@@ -1629,8 +1629,8 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run); if (run.state === 'preparing') run.work.abort() }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), ...leftovers.working(), host.close(), closeCodex(commands.codex, codexEndsMs)])
-      await Promise.all(copies.values())
+      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all([...copies.values(), ...leftovers.working()])
       if (saveTimer) saveAll()
       journals.closeAll()
       clearOwnRuns()
