@@ -91,7 +91,8 @@ async function main() {
   }
   const wrong = []
   for (const [mode, more] of Object.entries(modes)) {
-    const home = join(dir, `home-${Object.keys(modes).indexOf(mode)}`)
+    const turn = Object.keys(modes).indexOf(mode)
+    const home = join(dir, `home-${turn}`)
     const work = join(home, 'work')
     mkdirSync(work, { recursive: true })
     const own = { ...withoutOwn(), HOME: home, DISABLE_AUTOUPDATER: '1' }
@@ -118,12 +119,14 @@ async function main() {
     const sessionId = /"session_id":"([^"]+)"/.exec(first.out)?.[1]
     console.log(`\n== ${mode}: the first turn ended with ${over.code}, ${asked.filter(({ isMessage }) => isMessage).length} questions to the AI service`)
     if (over.code !== 0 || !sessionId) { console.log(first.out.slice(-1500), first.wrong.slice(-1500)); wrong.push(`${mode}: first turn`); continue }
+    const linesIn = () => { const path = readdirSync(join(home, '.claude/projects'), { recursive: true }).find(name => name.endsWith(`${sessionId}.jsonl`)); return read(join(home, '.claude/projects', path)).split('\n').filter(Boolean) }
     const talk = before => Object.entries(before).find(([path]) => path.endsWith(`${sessionId}.jsonl`))?.[1]
     for (const [name, run, end] of [
       ['goes on, input closed', { sessionId }, 'close'], ['goes on, stopped', { sessionId }, 'SIGINT'], ['goes on, killed', { sessionId }, 'SIGKILL'],
       ['goes on in a copy', { sessionId, fork: true, newSession: randomUUID() }, 'close'], ['new conversation', {}, 'close'],
     ]) {
       const before = files(home)
+      const lines = linesIn()
       const from = performance.now()
       const one = await start(run, true)
       await sleep(REST_MS)
@@ -144,6 +147,7 @@ async function main() {
       console.log(`  connections through the proxy: ${tunnels.filter(entry => entry.at >= from).map(({ at: when, host }) => `${Math.round(when - one.at)} ms ${host}`).join('; ') || 'none'}`)
       console.log(`  files while it waits: ${changed(before, during).join('; ') || 'none'}`)
       console.log(`  files after its end: ${changed(during, after).join('; ') || 'none'}`)
+      console.log(`  lines added to the conversation: ${linesIn().slice(lines.length).map(line => line.slice(0, 260)).join(' ') || 'none'}; the lines before them are ${linesIn().slice(0, lines.length).join() === lines.join() ? 'the same' : 'OTHERS'}`)
       console.log(`  its output: ${one.out.slice(0, 300) || 'none'} ${one.wrong.slice(0, 300)}`)
       if (questions || !isKept || isOver || left.length || at - endAt > 1000) wrong.push(`${mode}: ${name}`)
     }
@@ -151,14 +155,14 @@ async function main() {
     for (let i = 0; i < TRIES * 2; i++) {
       const kind = i % 2 ? 'early' : 'usual'
       const one = await start({ sessionId }, kind === 'early')
-      const mark = `MESSAGE-${i}-`
+      const mark = `MESSAGE-${turn}-${i}-`
       if (kind === 'early') { await sleep(2500); one.say(mark) } else { one.saidAt = one.at; one.child.stdin.end(mark) }
       for (const limit = performance.now() + 30_000; performance.now() < limit && !asked.some(({ text }) => text.includes(mark)); await sleep(2)) if (one.child.exitCode !== null) break
       for (const limit = performance.now() + 10_000; performance.now() < limit && !one.out.includes('"type":"result"'); await sleep(5)) if (one.child.exitCode !== null) break
       one.child.stdin.end()
       const { code } = await one.closed
       const request = asked.find(({ text }) => text.includes(mark))
-      const isWhole = !!request?.text.includes('FIRST-MESSAGE') && (i === 0 || request.text.includes(`MESSAGE-${i - 1}-`)) && request.text.includes('mcp__legan__find_chats')
+      const isWhole = !!request?.text.includes('FIRST-MESSAGE') && (i === 0 || request.text.includes(`MESSAGE-${turn}-${i - 1}-`)) && request.text.includes('mcp__legan__find_chats')
       if (code !== 0 || !isWhole) { wrong.push(`${mode}: ${kind} ${i}`); console.log(`${kind} ${i}: code ${code}, whole ${isWhole}`, one.out.slice(-600), one.wrong.slice(-600)) }
       if (request) took[kind].push(Math.round(request.at - one.saidAt))
     }

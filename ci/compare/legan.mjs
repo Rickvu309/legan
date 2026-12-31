@@ -80,7 +80,10 @@ export async function openLegan({ work, real, service, stops }) {
       return computers.find(({ id: one }) => one === at.there).status === 'offline'
     },
     async start(message, place, words = null) {
-      if (words) await pageAsk('GET', '/auth/session')
+      if (words) {
+        await pageAsk('GET', '/auth/session')
+        await new Promise(done => setTimeout(done, 50))
+      }
       const began = Date.now()
       const sessionId = id()
       const send = (ask, text) => ask('POST', '/runs', { requestId: id(), sessionId, message: text, pick: { agent: 'claude', machine: at[place], chosen: true } })
