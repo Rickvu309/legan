@@ -58,7 +58,7 @@ export function findAndRead({ platform, records, work, store, subagents, questio
     return ids[0]
   })
   const toChats = (signal: AbortSignal): ToChat => ({
-    ask: async (holding, name, question) => asking.ask(holding, await chatNamed(holding, name), question, signal),
+    ask: async (holding, name, question, asksInCall) => asking.ask(holding, await chatNamed(holding, name), question, signal, asksInCall),
     work: async (holding, name, message) => giving.send(holding, await chatNamed(holding, name), message),
     takeBack: async (holding, name) => giving.takeBack(holding, await chatNamed(holding, name, true)),
   })

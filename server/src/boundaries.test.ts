@@ -57,6 +57,7 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/modules/machines/machines.test.ts': 'runner/package.json',
   'server/src/modules/machines/hubCosts.test.ts': 'runner/hub.mjs',
   'server/src/modules/decks/demoDecks.test.ts': 'app/src/pages/workspace/documents/demoDecks.json',
+  'server/src/modules/runs/skills.test.ts': 'runner/fixtures/skill-names.json',
   'server/src/modules/runs/tokens.test.ts': 'runner/fixtures/events.json',
   'server/src/modules/runs/work.test.ts': 'runner/fixtures/short-results.json',
 }

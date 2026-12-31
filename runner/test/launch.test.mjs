@@ -5,10 +5,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { launch, resolveCommand } from '../launch.mjs'
+import { launch, resolveCommand, startKept } from '../launch.mjs'
 import { within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { WIDE } from './harness.mjs'
+import { WIDE, alive, eventually, hasPid, pidIn } from './harness.mjs'
 import { REMOVE } from './remove.mjs'
 
 const WINDOWS = process.platform === 'win32'
@@ -71,3 +71,35 @@ test('a batch file that is not an npm shim is never run, since that would need a
   assert.equal(resolveCommand(join(dir, 'agent')), null)
   assert.equal(launch(join(dir, 'agent'), ['x']), null)
 })
+
+const LIVES_ON = `require('node:fs').writeFileSync(process.argv[2], String(process.pid)); setInterval(() => console.log('still here'), 200)`
+const STARTS = {
+  directly: "spawn(process.execPath, rest, { stdio: 'inherit' })",
+  'through a shell': "spawn([process.execPath, ...rest].map(part => JSON.stringify(part)).join(' '), { stdio: 'inherit', shell: true })",
+  'on its own': "spawn(process.execPath, rest, { stdio: 'inherit', detached: true })",
+}
+
+for (const [how, start] of Object.entries(STARTS)) {
+  for (const hard of [false, true]) {
+    test(`${hard ? 'a hard end' : 'the usual end'} of an agent also ends what it started ${how}, and is told soon`, async t => {
+      const dir = folder(t)
+      const [script, file, beside] = ['lives-on.cjs', 'pid', 'beside'].map(name => join(dir, name))
+      writeFileSync(script, LIVES_ON)
+      const other = launch(process.execPath, [script, beside], { stdio: 'ignore' }).child
+      t.after(() => other.kill('SIGKILL'))
+      const agent = fakeAgent(dir, 'agent', `const { spawn } = require('node:child_process'); const rest = process.argv.slice(2); ${start}; setInterval(() => {}, 1000)`)
+      const kept = startKept(agent, [script, file], { cwd: dir, env: process.env, graceMs: 500 })
+      kept.child.stdout.resume()
+      t.after(() => { if (hasPid(file) && alive(pidIn(file))) process.kill(pidIn(file), 'SIGKILL') })
+      await eventually(() => hasPid(file) && hasPid(beside), 'both programs')
+      const left = pidIn(file)
+      const began = performance.now()
+      kept.stop({ hard })
+      await within(20000, kept.closed, 'the end of the agent')
+      t.diagnostic(`told after ${Math.round(performance.now() - began)} ms`)
+      await eventually(() => !alive(left), 'the end of what the agent started', 10000)
+      t.diagnostic(`all gone after ${Math.round(performance.now() - began)} ms`)
+      assert.ok(alive(other.pid), 'a program that the agent did not start stays')
+    })
+  }
+}

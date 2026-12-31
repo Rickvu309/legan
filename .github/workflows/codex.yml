@@ -12,6 +12,7 @@ on:
       - runner/agents.mjs
       - runner/codex-*.mjs
       - runner/grok-*.mjs
+      - runner/open-input.mjs
       - runner/own-setup.mjs
       - runner/reach.mjs
       - runner/runner.mjs
@@ -22,6 +23,7 @@ on:
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
       - runner/install/copy-check.mjs
+      - runner/install/open-check.mjs
       - runner/install/setup-check.mjs
       - runner/install/skills-check.mjs
       - runner/test/grok-cases.test.mjs
@@ -195,9 +197,35 @@ jobs:
           mkdir claude-program && npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$VERSION"
           LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude node runner/install/setup-check.mjs
 
+  open-input:
+    name: Claude Code ${{ matrix.version }} reads messages while it works (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        version: ['2.1.319', latest]
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - shell: bash
+        run: |
+          mkdir claude-program && npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$VERSION"
+          program=claude-program/node_modules/.bin/claude
+          if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
+          echo "LEGAN_CLAUDE=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
+      - run: node runner/install/open-check.mjs
+
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools, skills, grok-tools, setup]
+    needs: [stays-inside, tools, skills, grok-tools, setup, open-input]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8

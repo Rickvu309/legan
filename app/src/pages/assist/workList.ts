@@ -9,7 +9,8 @@ import { plainLabel } from './resultDraft.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { Start } from './pendingWork.ts'
-import { countOf, stillWorks, subagentsOf, waitsFor, waitsLabel } from './subagents.ts'
+import { waitsHere } from './askFirst.ts'
+import { countOf, stillWorks, subagentsOf } from './subagents.ts'
 import { firstAsked, startedByChat } from './writer.ts'
 import type { AgentChat, AgentSession, Issue, Project, Team } from '../../../../shared/index.ts'
 
@@ -128,13 +129,13 @@ function sessionItem(s: AgentSession, subagents: readonly AgentSession[], issueF
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
   const issue = s.issue ? issueFor(s.issue) : null
   const state = sessionState(s)
-  const waits = waitsFor(s, subagents)
+  const waits = waitsHere(s, subagents)
   const isSubagent = startedByChat(s) !== null
   const status = waiting || checking ? 'waiting' : waits ? waits.asks ? 'needs-review' : 'waiting' : sessionMark(s)
   const line = statusLine(s, waiting)
   return {
-    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: waits ? waitsLabel(waits) : checking ? waitingForComputer(checking, { short: true }) : live ? plainLabel(line) : line, status,
-    statusLabel: waits ? waitsLabel(waits) : status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
+    id: s.id, kind: 'session', title: sessionName(s, issue), subtitle: waits ? waits.label : checking ? waitingForComputer(checking, { short: true }) : live ? plainLabel(line) : line, status,
+    statusLabel: waits ? waits.label : status === MARK[state] && status !== 'idle' ? STATE_LABEL[state] : null, state,
     unread: isOwnChat(s) && (!!s.markedUnread || (isUnread(s) && (!isSubagent || state === 'awaitingInput'))), icon: named ? documentMark(decks?.get(named)) : 'server', issue: s.issue ?? null, issueStatus: issue?.status ?? null,
     time: activityAt(s), createdAt: s.createdAt, live, done: !!s.doneAt && !after(asked, s.doneAt),
     doneAt: s.doneAt ?? null, pinned: !!s.pinned, snooze: s.snooze ?? null, archivedAt: s.archivedAt ?? null,

@@ -41,10 +41,14 @@ async function finish(result) {
   runner.end(() => process.exit(0))
 }
 
-function stop() {
+function stop({ hard = false } = {}) {
   if (stopping || over) return
   stopping = true
   if (!child?.pid) return finish({ signal: 'SIGKILL' })
+  if (hard) {
+    child.kill('SIGKILL')
+    return finish({ signal: 'SIGKILL' })
+  }
   if (order.stopSignal && !WINDOWS) child.kill(order.stopSignal)
   if (order.stopSignal && !WINDOWS && order.graceMs) setTimeout(() => finish({ signal: 'SIGKILL' }), order.graceMs)
   else finish({ signal: 'SIGKILL' })
@@ -103,7 +107,7 @@ async function begin(asked) {
   if (kept) void look()
 }
 
-for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, stop)
+for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, () => stop())
 runner.on('error', () => {}).on('close', () => { if (!order?.alone || !child) stop() })
 let heard = ''
 runner.setEncoding('utf8').on('data', text => {
@@ -113,6 +117,6 @@ runner.setEncoding('utf8').on('data', text => {
     const message = JSON.parse(line)
     if (message.start) void begin(message.start)
     else if (message.leave) { if (!child) void finish({ busy: 'leaving' }) }
-    else stop()
+    else stop(message)
   }
 })
