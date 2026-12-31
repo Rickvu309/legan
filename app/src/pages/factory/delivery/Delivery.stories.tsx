@@ -317,7 +317,7 @@ export const ComputerRemoved: Story = {
     setup({ stage: 'delivery_failed', delivery: { state: 'failed', reason: 'machine_revoked', error: '“Studio Mac” is no longer linked to Legan.', endedAt: ago(2) } })()
     update(s => ({
       computers: s.computers!.map(one => ({ ...one, id: 'mach-desk', name: 'Workstation', agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
-      agentAccounts: [{ id: 'acc-2', machine: 'mach-desk', agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+      agentAccounts: [{ id: 'acc-2', machine: 'mach-desk', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
       workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
     }))
   } }),
@@ -345,7 +345,7 @@ export const BuildAgainWaits: Story = {
     const arrive = slowAnswers()
     update(s => ({
       computers: s.computers!.map(one => ({ ...one, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
-      agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+      agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
       workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
     }))
     await new Promise(resolve => setTimeout(resolve, 300))

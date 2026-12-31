@@ -201,6 +201,21 @@ export const PressHeldThenClosed: Story = {
   },
 }
 
+const withKey = () => {
+  fill(READY)()
+  const { computers, accounts } = fleet()
+  update({ computers: [...computers], agentAccounts: accounts.map(one => one.id === DEMO_TARGET.account ? { ...one, method: 'api_key', plan: null, label: 'API key' } : one) })
+}
+
+export const AccountCosts: Story = {
+  ...page(LIST, { setup: withKey }),
+  name: 'Build several with an account that costs money: the dialog names it and says so',
+  play: async context => {
+    await openBuild('Build', 'Build 3 work orders')(context)
+    await waitFor(() => expect(within(screen.getByRole('dialog', { name: 'Build 3 work orders' })).getByText('Claude Code, API key costs money for each use.')).toBeVisible())
+  },
+}
+
 export const Hint: Story = {
   ...list([['ready', { body: naming('Change src/export.ts.') }], ['ready', { body: naming('Add a column in src/export.ts.') }], ['ready']]),
   name: 'Two name the same file',
