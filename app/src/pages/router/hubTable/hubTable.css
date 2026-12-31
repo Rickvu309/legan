@@ -206,6 +206,7 @@
 .hubt-top[data-small] .hubt-intro { position: relative; inset: auto; max-width: none; padding: 18px var(--space-4) 0; }
 .hubt-top[data-small] .hubt-intro h1 { font-size: 26px; line-height: 32px; }
 .hubt-top[data-small] .hubt-under b { font-size: var(--text-sm); }
+.hubt-top[data-small] .hubt-under .hubt-dot { gap: 5px; }
 .hubt-decide[data-small] { position: relative; inset: auto; flex-direction: column; align-items: stretch; padding: 0 var(--space-4) var(--space-6); }
 @media (max-width: 719px) {
   .hubt-head > .btn { display: none; }
