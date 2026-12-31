@@ -204,7 +204,7 @@ export function waitTools(parts: WaitParts): readonly ReadTool[] {
             await rested
           }
         } finally {
-          free()
+          void free
         }
       } finally {
         clearTimeout(timer)
