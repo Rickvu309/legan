@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs'
 import { z } from 'zod'
 import { HttpError, newId, ToolRefused, whole, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
@@ -112,6 +113,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
 
   function noted(grant: Grant, tool: AgentTool, error: unknown): string {
     const request = newId('req')
+    if (process.env['REMOTE_OUT']) appendFileSync(`${process.env['REMOTE_OUT']}/see.txt`, `SEE ${tool.name} ${(error as Error).stack?.split('\n').slice(0, 5).join(' | ')}\n`)
     notes.error('mcp.failed', { requestId: request, connection: grant.id, tool: tool.name, error })
     return request
   }
