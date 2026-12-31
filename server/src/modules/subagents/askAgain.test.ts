@@ -95,6 +95,7 @@ test('a deleted chat that asked leaves nothing of its questions', async () => {
   await s.drain()
   await s.drain()
   assert.deepEqual(await asksOf(s, main), [])
+  await s.done(copy, { text: 'The SECRETWORD costs 700.' })
   assert.doesNotMatch((await askRowOf(s.platform.db, copy.id as RunId)).all, /SECRETWORD/)
 })
 

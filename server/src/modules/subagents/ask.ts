@@ -25,6 +25,7 @@ type Deps = {
   machines: MachinesHandle
   runs: RunsHandle
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
+  waitMs?: number
 }
 type Chat = { accountId: AccountId; main: string }
 type About = { chat: Chat; person: AccountId; asked: string; talk: string; by: RunId; question: string; main: Asker; requestRun: RunId }
@@ -45,7 +46,7 @@ export type Asking = {
   removed(accountId: AccountId, session: string): Promise<void>
 }
 
-export function createAsking({ platform, store, records, machines, runs, lookLater }: Deps): Asking {
+export function createAsking({ platform, store, records, machines, runs, lookLater, waitMs = ANSWER_WAIT_MS }: Deps): Asking {
   const { db, clock } = platform
   const { search, asks, chats } = runs
   const ai = createAi({ platform, machines, runs })
@@ -174,7 +175,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const name = search.nameOf(asked)
       if (question.length > chats.messageLimit) throw no(`The question is longer than ${chats.messageLimit.toLocaleString('en-US')} characters. Shorten it.`)
       const key = createHash('sha256').update(JSON.stringify([runId, asked, question])).digest('hex')
-      const until = AbortSignal.any([signal, platform.shutdown, AbortSignal.timeout(ANSWER_WAIT_MS)])
+      const until = AbortSignal.any([signal, platform.shutdown, AbortSignal.timeout(waitMs)])
       try {
         await first(held, asked, key, question)
         for (;;) {
@@ -210,9 +211,12 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     },
 
     async removed(accountId, session) {
-      const own = await store.asks(db, accountId, session)
       await this.stop(accountId, session, () => true)
-      if (own.length) await db.tx(tx => asks.forget(tx, accountId, [...new Set(own.map(row => row.talk))]))
+      await db.tx(async tx => {
+        await store.hold(tx, accountId, session)
+        const talks = await store.talksOf(tx, accountId, session)
+        if (talks.length) await asks.forget(tx, accountId, talks)
+      })
       const askers = new Set((await store.askersOf(db, accountId, session)).map(({ main }) => main))
       for (const main of askers) await this.stop(accountId, main, row => row.asked === session)
     },

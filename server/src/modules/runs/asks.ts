@@ -59,6 +59,7 @@ export const askSpec = (row: Pick<RunRow, 'ask' | 'mode'>): Partial<RunSpec> =>
   !row.ask ? {} : row.ask.way === 'saved' ? { mode: 'chat', web: false, streams: [] } : { mode: row.mode ?? 'outside', web: false, ask: row.ask.way, streams: [] }
 
 export function endedAsk(row: RunRow): void {
+  if (row.stop_requested_at) Object.assign(row, { state: 'stopped', result_text: null, error: null, reason: null })
   if (row.state === 'waiting_input') Object.assign(row, { state: 'done', result_text: row.question })
   if (row.state === 'lost') Object.assign(row, { state: 'failed', ...LOST })
   Object.assign(row, { question: null, prompt: '', streamed: false, shown_seq: row.last_seq, result_files: [], lost_while: null, lease_expires_at: null, queued_reason: null, queued_cause: null, held_since: null })

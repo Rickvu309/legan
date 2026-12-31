@@ -25,6 +25,7 @@ export type Store = {
   stopped(tx: Tx, accountId: AccountId, runs: readonly RunId[], by: StoppedBy): Promise<void>
   add(tx: Tx, accountId: AccountId, start: NewStart): Promise<number>
   asks(q: Queryable, accountId: AccountId, mainSession: string): Promise<AskRow[]>
+  talksOf(q: Queryable, accountId: AccountId, mainSession: string): Promise<string[]>
   addAsk(tx: Tx, accountId: AccountId, ask: NewAskRow): Promise<void>
   askedAgain(tx: Tx, accountId: AccountId, before: RunId, run: RunId | null): Promise<void>
   askersOf(q: Queryable, accountId: AccountId, asked: string): Promise<{ main: string; run: RunId }[]>
@@ -115,6 +116,10 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
   },
   async askedAgain(tx, accountId, before, run) {
     await tx.query('update subagents_asks set run_id = coalesce($3, run_id), tries = case when $3::text is null then $4 else tries + 1 end where account_id = $1 and run_id = $2', [accountId, before, run, MOST_TRIES])
+  },
+  async talksOf(q, accountId, mainSession) {
+    const { rows } = await q.query<{ talk: string }>('select distinct talk from subagents_asks where account_id = $1 and main_session = $2 order by talk', [accountId, mainSession])
+    return rows.map(({ talk }) => talk)
   },
   async askersOf(q, accountId, asked) {
     const { rows } = await q.query<{ main: string; run: RunId }>('select main_session as main, run_id as run from subagents_asks where account_id = $1 and asked_session = $2 order by main_session, n', [accountId, asked])
