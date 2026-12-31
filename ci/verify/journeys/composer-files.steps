@@ -35,7 +35,7 @@ see-no The file is empty.
 click button Create issue
 find-no dialog New issue
 server new issues has Composer replaces a failed file
-go /work
+go /work?home=work
 drawn
 click textbox Message Legan
 type Read the kiosk notes

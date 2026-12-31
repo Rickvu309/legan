@@ -19,7 +19,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   workspace: ['/issues', '/sync'],
   grants: ['/grants'],
   files: ['/files'],
-  machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/code', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
+  machines: ['/hub-plan', '/machines', '/runner/accounts', '/runner/checks', '/runner/code', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
   decks: ['/decks'],
   documents: ['/documents'],
@@ -47,8 +47,10 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/modules/documents/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/accounts-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/heldAgents.test.ts': 'runner/cli.mjs',
+  'server/src/modules/machines/hub-requests-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/network-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/real-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/machines/tailscale-sign-in-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/channels/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/factory/proxied-build.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/machines.test.ts': 'runner/package.json',
@@ -207,7 +209,7 @@ test('module start() performs no I/O', () => {
   assert.doesNotThrow(() => startModules(modules, noIoPlatform))
 })
 
-const CONTEXT_ALLOWED = new Set(['identity:connection', 'identity:requireAccount', 'identity:requireReader', 'machines:requireMachine'])
+const CONTEXT_ALLOWED = new Set(['identity:confirmedLately', 'identity:connection', 'identity:requireAccount', 'identity:requireReader', 'machines:requireMachine'])
 
 function handleContextViolations(modName: string, fileLabel: string, text: string): string[] {
   const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)

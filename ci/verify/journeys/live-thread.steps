@@ -1,11 +1,11 @@
 sign-in
-go /work
+go /work?home=work
 click button Add computer
 find dialog Add computer
 connect-computer
 in dialog Add computer: find listitem Claude Code: Ready
 click button Done
-go /work
+go /work?home=work
 drawn
 click textbox Message Legan
 type [stand-in:slow] Count the stock slowly
@@ -20,7 +20,7 @@ server new agentRuns has "state":"running"
 wait run settled
 see Finished after
 shot settled
-go /work
+go /work?home=work
 find textbox Message Legan
 offline
 click textbox Message Legan
@@ -39,7 +39,7 @@ wait run settled done
 see-no Not sent
 note Replies that were not sent from two tabs all stay, and each is sent or discarded alone
 tab B
-go /work
+go /work?home=work
 click link ~List what runs out first
 find textbox Reply
 offline

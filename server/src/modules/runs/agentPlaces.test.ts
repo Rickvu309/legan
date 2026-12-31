@@ -60,10 +60,10 @@ test('the tokens of a conversation that goes on are counted the way its agent te
   assert.deepEqual(answers(agent => fresh(agent, { ...total(400), one: { fresh: 400, cached: 0, written: 0, output: 9 } })), [400, 250, null, null])
 })
 
-test('a run that waits for a hub says that its agent can’t use one', () => {
+test('a run that waits for a hub says when its agent can’t use one', () => {
   assert.deepEqual([said('claude'), said('codex'), said('third' as AgentId)], [
     'The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again.',
-    'Codex can’t use a hub yet. Choose another account for it, then send this again.',
+    'The hub this work was sent to can’t be used for Codex now. Choose where it runs, then send it again.',
     'third can’t use a hub yet. Choose another account for it, then send this again.',
   ])
 })

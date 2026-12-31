@@ -579,11 +579,15 @@ test('the model of the hub is told to a computer that may use it, to nobody else
   store.saveAccounts([account(provider.address, { models: ['qwen3:30b'] })])
   const its = { method: 'GET', path: '/legan/model', body: '' }
   const told = await ask(hub.address(), { ...its, key: keys.laptop })
-  assert.deepEqual([told.status, JSON.parse(told.body)], [200, { model: 'qwen3:30b' }])
+  assert.deepEqual([told.status, JSON.parse(told.body)], [200, { model: 'qwen3:30b', responses: null }])
   for (const [what, more] of Object.entries({ 'no key': {}, 'a wrong key': { key: newKey().key }, 'the key of another device': { key: keys.mini }, 'a web page': { key: keys.laptop, headers: { origin: 'https://example.com' } } })) {
     const { status, body } = await ask(hub.address(), { ...its, ...more })
     assert.deepEqual([status, body.includes('qwen3')], [401, false], what)
   }
+  store.saveAccounts([account(provider.address, { models: ['qwen3:30b'] }), account(provider.address, { id: 'a2', form: 'responses', models: ['gpt-made-up'] })])
+  assert.deepEqual(JSON.parse((await ask(hub.address(), { ...its, key: keys.laptop })).body), { model: 'qwen3:30b', responses: 'gpt-made-up' })
+  store.saveAccounts([account(provider.address, { also: ['responses'], models: ['speaks-both'] }), account(provider.address, { id: 'a2', form: 'responses', models: ['gpt-made-up'] })])
+  assert.deepEqual(JSON.parse((await ask(hub.address(), { ...its, key: keys.laptop })).body), { model: 'speaks-both', responses: 'speaks-both' }, 'an account that speaks both forms')
   assert.equal(provider.requests.length, 0)
   await hub.close({ waitMs: 0 })
   assert.equal(await readTotals(home), null)

@@ -148,6 +148,9 @@
   "machines/accounts.ts": {
     "`machines:account:${row.id}:${randomUUID()}`": []
   },
+  "machines/hub-plan.ts": {
+    "`machines:hub-plan:${id}:${randomUUID()}`": []
+  },
   "machines/hub-uses.ts": {
     "`machines:hub-use:${machineId}:${randomUUID()}`": []
   },

@@ -575,7 +575,9 @@ export type ConnectionCheck = { state: 'checking' | 'reachable' | 'fails' | 'uns
 
 export type OtherConnection = { mayCheck: boolean; text: string | null; check: ConnectionCheck | null }
 
-export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
+export type TailscaleSignInEnd = { endsAt: string | null }
+
+export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null; signIn?: TailscaleSignInEnd | null }
 
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 

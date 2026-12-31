@@ -5,6 +5,7 @@ import { useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { canAssign } from './access.ts'
 import { canStartWork, caughtUp, clearPending, pendingOf, pendingSession, sessionById, startWork } from './sessions.ts'
+import { officeHome } from './officeHome.ts'
 import { WorkSidebar } from './work/WorkSidebar.tsx'
 import { NewSession } from './work/NewSession.tsx'
 import { openNewChat } from './work/newChat.ts'
@@ -15,7 +16,7 @@ type StartInput = { issueId: string | null; projectId: string | null }
 
 type Props = {
   params: { id?: string }
-  query: { prompt?: string; issue?: string; project?: string }
+  query: { prompt?: string; issue?: string; project?: string; home?: string }
 }
 
 export function Work({ params, query }: Props) {
@@ -49,7 +50,7 @@ export function Work({ params, query }: Props) {
 
   return (
     <>
-      <WorkSidebar runs={runs} selectedId={params.id || null} />
+      {(params.id || !officeHome(query)) && <WorkSidebar runs={runs} selectedId={params.id || null} />}
       {!enabled || !teamAccess ? (
         <Panel>
           <EmptyState illustration="work" variant="compact" title={!enabled ? 'Legan is paused' : 'Legan doesn’t have access to this team'}>
