@@ -1,0 +1,97 @@
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { mailbox } from '../acceptance/local.mjs'
+import { startLegan } from '../verify/core/legan.mjs'
+import { client, cookieHeader } from '../verify/core/session.mjs'
+import { makeComputer } from '../verify/factory/bench.mjs'
+import { PLACE } from './service.mjs'
+import { putClaude, until, withoutOwn } from './shared.mjs'
+import { openWire } from './wire.mjs'
+
+const NAMES = { here: 'First computer', there: PLACE }
+const id = () => `compare-${randomBytes(6).toString('hex')}`
+
+export async function openLegan({ work, real, service, stops }) {
+  const { site, server } = await startLegan({ work, stops, assets: { fetch: async () => new Response('') }, switches: ['subagents'] })
+  const api = client(site.origin)
+  const wires = {}
+  for (const name of ['page', ...Object.keys(NAMES)]) wires[name] = await openWire({ name, to: site.port, opening: 2, stops })
+  const pageAsk = async (method, path, body, signal = AbortSignal.timeout(60_000)) => {
+    const res = await fetch(`http://localhost:${wires.page.port}/api${path}`, { method, headers: { origin: site.origin, cookie: cookieHeader(api.session()), ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body), redirect: 'manual', signal })
+    const text = await res.text()
+    if (res.status >= 300) throw new Error(`The page: ${method} ${path} answered ${res.status} ${text.slice(0, 500)}`)
+    return JSON.parse(text)
+  }
+  const call = async (method, path, body) => {
+    const { status, data } = await api.json(method, path, body)
+    if (status >= 300) throw new Error(`${method} ${path} answered ${status} ${JSON.stringify(data)}`)
+    return data
+  }
+  const mail = mailbox(server.mailLog)
+  const email = 'person@compare.test'
+  await call('POST', '/auth/start', { email })
+  const code = await until(() => mail.to(email).map(({ body }) => /\b(\d{6})\b/.exec(body.text ?? '')?.[1]).findLast(Boolean), 'the sign-in mail')
+  const { workspace } = await call('POST', '/auth/verify', { email, code })
+  if (!workspace?.slug) await call('POST', '/auth/workspace', { name: 'Compare' })
+  const runners = {}
+  for (const [i, [place, name]] of Object.entries(NAMES).entries()) {
+    const computer = makeComputer(join(work, `computer-${i}`), { remotes: join(work, 'remotes') })
+    mkdirSync(computer.env.LEGAN_HOME, { recursive: true })
+    const env = { ...withoutOwn(), HOME: computer.home, ...computer.env, LEGAN_CLAUDE: putClaude(join(computer.home, 'own'), { real, service, email }) }
+    const legan = args => spawn(process.execPath, ['runner/cli.mjs', ...args], { env, stdio: ['ignore', 'ignore', 'inherit'], detached: true })
+    const { code: pairing } = await call('POST', '/machines/pairing', {})
+    const [exit] = await once(legan(['pair', pairing, '--server', `http://localhost:${wires[place].port}`, '--name', name]), 'exit')
+    if (exit !== 0) throw new Error(`Pairing ${name} exited ${exit}.`)
+    const child = legan(['start'])
+    runners[place] = child
+    stops.push(() => child.kill('SIGTERM'))
+  }
+  const machines = await until(async () => {
+    const { computers: seen = [] } = await call('GET', '/machines')
+    return seen.length === 2 && seen.every(({ status, agents = [] }) => status === 'online' && agents.length) && seen
+  }, 'both computers')
+  console.log(JSON.stringify(machines.map(({ name, agents }) => [name, agents])))
+  const accounts = await until(async () => {
+    const { records } = await call('GET', '/sync/snapshot')
+    const read = records.filter(({ collection, deleted, data }) => collection === 'agentAccounts' && !deleted && data.method !== 'unread')
+    return read.length >= 2 && read
+  }, 'both accounts')
+  for (const { data: { machine, agent, method, label, person = null } } of accounts) await call('POST', `/machines/${machine}/accounts`, { agent, method, label, person })
+  const at = Object.fromEntries(Object.entries(NAMES).map(([place, name]) => [place, machines.find(one => one.name === name).id]))
+  await call('POST', '/sync/mutations', { mutations: [{ mutationId: id(), collection: 'settings', id: 'computer', op: 'put', data: { machine: at.here, subagents: { on: true } } }] })
+  const answerOf = async (run, words) => {
+    for (let after = 0; ;) {
+      const { events, lastSeq } = await pageAsk('GET', `/runs/${run}/events?after=${after}&wait=1`)
+      if (JSON.stringify(events).includes(words)) return Date.now()
+      after = lastSeq
+    }
+  }
+  return {
+    wires: Object.values(wires),
+    turnOff() {
+      wires.there.isDead = true
+      process.kill(-runners.there.pid, 'SIGKILL')
+    },
+    async isOff() {
+      const { computers } = await call('GET', '/machines')
+      return computers.find(({ id: one }) => one === at.there).status === 'offline'
+    },
+    async start(message, place, words = null) {
+      if (words) await pageAsk('GET', '/auth/session')
+      const began = Date.now()
+      const sessionId = id()
+      const send = (ask, text) => ask('POST', '/runs', { requestId: id(), sessionId, message: text, pick: { agent: 'claude', machine: at[place], chosen: true } })
+      const { run } = await send(words ? pageAsk : call, message)
+      const shown = words && answerOf(run.id, words)
+      shown?.catch(() => {})
+      return { began, shown, more: text => send(call, text), async isDone() {
+        const { run: now } = await call('GET', `/runs/${run.id}`)
+        if (['failed', 'stopped', 'lost', 'waiting_input'].includes(now.state)) throw new Error(`Legan: ${now.state} ${now.error}`)
+        return now.state === 'done'
+      } }
+    },
+  }
+}
