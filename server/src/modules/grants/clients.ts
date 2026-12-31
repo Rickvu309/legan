@@ -6,10 +6,12 @@ import type { Documents } from './cimd.ts'
 import { appOf, returnsTo, type App, type CanBeSeen } from './metadata.ts'
 import type { Lane } from './parts.ts'
 
-const HOUR = 60 * 60_000
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 const UNUSED_MS = 30 * DAY
 const EACH_HOUR = 10
+const ALL_MINUTE = 60
 const ALL_DAY = 1000
 
 export type Apps = {
@@ -43,12 +45,13 @@ export function createApps({ db, clock }: Pick<Platform, 'db' | 'clock'>, docume
       const source = caller ? createHash('sha256').update(caller).digest() : null
       return db.tx(async tx => {
         await tx.query("select pg_advisory_xact_lock(hashtextextended('grants:register', 0))")
-        const { rows: [counted] } = await tx.query<{ all: number; each: number }>(
-          `select count(*)::int as all, count(*) filter (where source_hash = $1 and created_at > $2)::int as each
-           from grants_clients where created_at > $3`,
-          [source, ago(HOUR), ago(DAY)],
+        const { rows: [counted] } = await tx.query<{ all: number; each: number; minute: number }>(
+          `select count(*)::int as all, count(*) filter (where source_hash = $1 and created_at > $2)::int as each,
+             count(*) filter (where created_at > $3)::int as minute
+           from grants_clients where created_at > $4`,
+          [source, ago(HOUR), ago(MINUTE), ago(DAY)],
         )
-        if (!counted || counted.all >= ALL_DAY || counted.each >= EACH_HOUR) return null
+        if (!counted || counted.all >= ALL_DAY || counted.minute >= ALL_MINUTE || counted.each >= EACH_HOUR) return null
         const at = clock.now()
         const id = newId('app', at.getTime())
         await tx.query('insert into grants_clients (id, name, redirect_uris, source_hash, created_at) values ($1, $2, $3, $4, $5)', [id, app.name, app.redirectUris, source, at])
