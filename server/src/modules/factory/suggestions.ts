@@ -3,12 +3,13 @@ import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
 import { HttpError, newId, takesUpTo, type AccountId, type Tx } from '../../platform/index.ts'
 import type { AgentStep, Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SpecKind, SpecVersion, SuggestedChange, SuggestedRecord, SuggestionState, TextAuthor } from '../../../../shared/index.ts'
-import { versionTextOf } from './agentSteps.ts'
+import type { Actor } from './actor.ts'
+import { stepOf, versionTextOf } from './agentSteps.ts'
 import { createBlueprintIn } from './blueprints.ts'
 import { outdated, type Checked } from './caseLinks.ts'
 import { applyChange } from './changes.ts'
 import { body, criteria, recordId, requestId, title } from './content.ts'
-import type { Factory, Lane } from './context.ts'
+import type { Factory, Lane, WithActions } from './context.ts'
 import { diffItems, fewestChanges, isReplaced, type ItemChange } from './diff.ts'
 import { lastingId, type CriterionSource } from './lasting.ts'
 import { contentMark } from './mark.ts'
@@ -46,16 +47,17 @@ export type Suggestions = {
   heardFiles(tx: Tx, accountId: AccountId, run: string, read: FilesRead): Promise<void>
 }
 
-const decideBody = z.object({
+export const decideInput = z.object({
   requestId,
-  decision: z.enum(['accept', 'reject']),
   items: z.array(z.object({ suggestion: recordId, changes: z.array(z.string().min(1).max(64)).max(MAX_OPEN_CHANGES * 2).optional(), seen: z.string().min(1).max(64).optional() })).min(1).max(200),
 })
 
 const requirementSection = z.enum(['overview', 'features']).catch('features')
 const blueprintSection = z.enum(['containers', 'components', 'features']).catch('features')
 
-const undoBody = z.object({ requestId, decision: requestId })
+const choice = z.object({ decision: z.enum(['accept', 'reject']) })
+
+export const undoInput = z.object({ requestId, decision: requestId })
 
 const UNREAD = { read: undefined }
 
@@ -263,8 +265,13 @@ const isSpecKind = (kind: FactoryKind): kind is SpecKind => kind === 'requiremen
 
 const sameConnection = (a: AgentStep | undefined, b: AgentStep | undefined): boolean => a?.agent.id === b?.agent.id && a?.by === b?.by
 
-export function createSuggestionLane(factory: Factory): Lane {
-  const { requireReader, platform, records, store, revisions } = factory
+type SuggestionSteps = {
+  decide(tx: Tx, actor: Actor, decision: 'accept' | 'reject', asked: Pick<z.infer<typeof decideInput>, 'requestId' | 'items'>): Promise<DecideResult[]>
+  undo(tx: Tx, actor: Actor, decision: string): Promise<void>
+}
+
+export function createSuggestionSteps(factory: Factory): SuggestionSteps {
+  const { platform, records, store, revisions } = factory
   const now = () => platform.clock.now().toISOString()
 
   const read = async (tx: Tx, accountId: AccountId, id: string): Promise<FactorySuggestion | null> => {
@@ -437,7 +444,10 @@ export function createSuggestionLane(factory: Factory): Lane {
     }
   }
 
-  const decide = async (tx: Tx, accountId: AccountId, person: AccountId, decision: 'accept' | 'reject', items: readonly DecideAsk[], id: string): Promise<DecideResult[]> => {
+  const decide: SuggestionSteps['decide'] = async (tx, actor, decision, asked) => {
+    const accountId = actor.workspace
+    const id = actor.agent ? newId('dcs', platform.clock.now().getTime()) : asked.requestId
+    const items = asked.items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }), ...(item.seen && { seen: item.seen }) }))
     const done: Done = { texts: [], made: [], settled: [] }
     await records.mutate(accountId, ORIGIN, [], { tx })
     const { rowCount } = await tx.query('select 1 from factory_decisions where account_id = $1 and id = $2', [accountId, id])
@@ -459,7 +469,7 @@ export function createSuggestionLane(factory: Factory): Lane {
       if (blocked.length === left.length) break
       left = blocked
     }
-    for (const { from, ...change } of kept.accepted) await writeVersions(factory, tx, accountId, { ...change, reason: 'suggestion', by: from?.by ?? 'legan', agent: from?.agent, acceptedBy: person, restoredFrom: null })
+    for (const { from, ...change } of kept.accepted) await writeVersions(factory, tx, accountId, { ...change, reason: 'suggestion', by: from?.by ?? 'legan', agent: from?.agent, acceptedBy: actor.person, restoredFrom: null })
     for (const item of done.made) item.rev = (await store.require(accountId, COLLECTION[item.kind], item.id, tx)).rev
     if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at) values ($1, $2, $3, $4)', [accountId, id, JSON.stringify(done), platform.clock.now()])
     return items.flatMap(item => results.get(item) ?? []).map(result => ({ decision: id, ...result }))
@@ -479,7 +489,9 @@ export function createSuggestionLane(factory: Factory): Lane {
     return false
   }
 
-  const undo = async (tx: Tx, accountId: AccountId, person: AccountId, id: string): Promise<void> => {
+  const undo: SuggestionSteps['undo'] = async (tx, actor, id) => {
+    const accountId = actor.workspace
+    const agent = stepOf(records, actor)?.agent
     await records.mutate(accountId, ORIGIN, [], { tx })
     const { rows } = await tx.query<{ undo: Done; undone_at: Date | null }>('select undo, undone_at from factory_decisions where account_id = $1 and id = $2', [accountId, id])
     const [row] = rows
@@ -514,7 +526,7 @@ export function createSuggestionLane(factory: Factory): Lane {
       const textAfter = isSpec ? textByOf((await store.require(accountId, COLLECTION[kind], of, tx)).data) : undefined
       const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), ...(isSpec && { textBy: textBefore }), updatedAt: now() })
       if (isSpec) {
-        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: person, textBefore: textAfter, textBy: textBefore, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
+        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: actor.person, agent, textBefore: textAfter, textBy: textBefore, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
       }
     }
     for (const { kind, id: one } of made) await store.remove(tx, accountId, COLLECTION[kind], one)
@@ -522,28 +534,23 @@ export function createSuggestionLane(factory: Factory): Lane {
     await tx.query('update factory_decisions set undone_at = $3 where account_id = $1 and id = $2', [accountId, id, platform.clock.now()])
   }
 
+  return { decide, undo }
+}
+
+export function createSuggestionLane({ requireReader, actions: { suggest } }: WithActions): Lane {
   return {
     routes(app) {
       app.post('/factory/suggestions/decide', takesUpTo(MAX_DECIDE_REQUEST), async c => {
         const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const { requestId: request, decision, items } = decideBody.parse(await c.req.json())
-        const asked = items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }), ...(item.seen && { seen: item.seen }) }))
-        const results = await store.once(accountId, `suggestions:${records.replayKey(reader, request)}`, tx => decide(tx, accountId, reader.person, decision, asked, request))
-        return c.json({ results })
+        const input = await c.req.json<z.input<typeof decideInput>>()
+        const { decision } = choice.parse(input)
+        return c.json({ results: await suggest[decision](reader, input) })
       })
 
       app.post('/factory/suggestions/undo', async c => {
-        const reader = await requireReader(c)
-        const accountId = reader.workspace
-        const { requestId: request, decision } = undoBody.parse(await c.req.json())
-        await store.once(accountId, `suggestions-undo:${records.replayKey(reader, request)}`, async tx => {
-          await undo(tx, accountId, reader.person, decision)
-          return {}
-        })
+        await suggest.undo(await requireReader(c), await c.req.json())
         return c.json({})
       })
     },
   }
 }
-
