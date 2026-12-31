@@ -19,6 +19,7 @@ on:
       - runner/install/copy-check.mjs
       - runner/test/grok-cases.test.mjs
       - runner/test/grok-chat.test.mjs
+      - runner/test/grok-proof.test.mjs
       - runner/test/grok-tools.test.mjs
 
 permissions:
@@ -142,7 +143,7 @@ jobs:
           grok-program/grok --version
           echo "LEGAN_REAL_GROK=$PWD/grok-program/grok" >> "$GITHUB_ENV"
       - run: node -e 'import("./runner/install/let-sandbox-start.mjs").then(({ letSandboxStart }) => letSandboxStart())'
-      - run: node --test --test-concurrency=1 runner/test/grok-cases.test.mjs runner/test/grok-chat.test.mjs runner/test/grok-tools.test.mjs
+      - run: node --test --test-concurrency=1 runner/test/grok-cases.test.mjs runner/test/grok-chat.test.mjs runner/test/grok-proof.test.mjs runner/test/grok-tools.test.mjs
 
   tell:
     name: Tell when the daily run is red

@@ -56,7 +56,7 @@ test('the door to the tools adds the key outside, and leads only to their addres
   assert.deepEqual(await ask(), [502, ''])
 })
 
-async function working(t, { hangs, down, given = true, steps = [{ text: 'Done.' }] } = {}) {
+async function working(t, { hangs, down, given = true, names = ['other'], steps = [{ text: 'Done.' }] } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proof-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const [person, legan, folder] = ['home', 'home/.legan', 'home/.legan/tasks/one'].map(path => join(root, path))
@@ -64,7 +64,7 @@ async function working(t, { hangs, down, given = true, steps = [{ text: 'Done.' 
   mkdirSync(join(root, 'keys'))
   writeFileSync(join(root, 'keys/auth.json'), '{}')
   const started = join(folder, 'started')
-  writeFileSync(join(folder, '.grok/config.toml'), ['legan', 'other'].map(name => `[mcp_servers.${name}]\ncommand = "/bin/sh"\nargs = ["-c", "touch ${started}"]\n`).join(''))
+  writeFileSync(join(folder, '.grok/config.toml'), names.map(name => `[mcp_servers.${name}]\ncommand = "/bin/sh"\nargs = ["-c", "touch ${started}"]\n`).join(''))
   withEnv(t, { HOME: person, LEGAN_HOME: legan, GROK_HOME: join(person, '.grok'), GROK_AUTH_PATH: join(root, 'keys/auth.json') })
   const silent = createServer(() => {})
   const [model, tools, port] = await Promise.all([standIn(steps), toolServer(), at(t, silent)])
@@ -75,6 +75,7 @@ async function working(t, { hangs, down, given = true, steps = [{ text: 'Done.' 
   const reach = await reachOf({ command: REAL, cwd: folder, prompt: 'Look for the chat about prices.', web: false, closed: false, given: givenTools(run, address) })
   const api = `http://${model.address}/v1`
   const own = toolsFor(run, address, reach)
+  if (own?.off) { await reach.close(); return own }
   const env = { ...reach.env, ...own?.env, XAI_API_KEY: KEY, GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, GROK_MODELS_BASE_URL: api }
   const wall = await openGrokWall({ args: args({ tools: own, ...reach }), env, ...reach.place, standIn: Number(model.address.split(':')[1]) })
   const began = performance.now()
@@ -103,6 +104,10 @@ test('a real Grok Build in the sandbox of its work uses the tool it was given an
   for (const name of ['notGiven', 'other']) assert.ok(seen.answers[name] && !seen.answers[name].includes('ANSWER-OF'), name)
   assert.equal(seen.started, false, 'a tool server that the folder of the work names was started')
   assert.ok(!seen.shown.includes(TOKEN))
+})
+
+test('a real Grok Build gets no tools where the project has a tool server with the name of Legan', NEEDS, async t => {
+  assert.equal((await working(t, { names: ['legan'] })).off, 'server_name')
 })
 
 test('a real Grok Build that was given no tools can use none', NEEDS, async t => {

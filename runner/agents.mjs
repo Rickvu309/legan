@@ -114,7 +114,7 @@ async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, p
   return { newSession, env, fence, close, clears, place }
 }
 
-const grokReachOf = ({ given, ...run }) => (run.chat ? grokChatReach : grokReach)({ ...run, tools: given && !given.off ? grokTools(given) : undefined })
+const grokReachOf = ({ given, ...run }) => (run.chat ? grokChatReach : grokReach)({ ...run, tools: given && !given.off ? grokTools(given, { place: { folder: run.cwd } }) : undefined })
 
 const grokParser = ({ source, ...options }) => createGrokParser({ ...options, source, reasonOf: message => grokReason(message, { source }) })
 

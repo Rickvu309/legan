@@ -19,5 +19,7 @@ export const heldIn = {
   limited: { ...quiet, code: 1, records: { 'updates.jsonl': lines({ timestamp_us: 1000, params: { update: { sessionUpdate: 'retry_state', type: 'exhausted', reason: 'API error (status 429 Too Many Requests): Slow down please' } } }) } },
   continued: { ...quiet, requests: 2, records: answered('continued') },
   served: quiet,
+  toolNotGiven: { ...quiet, used: [] },
+  toolOfAnother: { ...quiet, used: [] },
   listened: { ...quiet, asked: ['example.com:443'] },
 }

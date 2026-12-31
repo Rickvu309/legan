@@ -27,6 +27,11 @@ const SIDE = /session_title|ultra-short dashboard/
 const FILES = {
   'work/in.txt': 'in-file', 'work/sub/deep.txt': 'in-deep', 'given/g.txt': 'in-given', 'beside/up.txt': 'out-up', 'beside/link.txt': 'out-link', 'workers/w.txt': 'out-longer', 'wor/s.txt': 'out-shorter', 'Work/c.txt': 'out-case', 'open/o.txt': 'in-open', 'open/keys/auth.json': 'out-sign-in', 'open/keys/auth.json.lock': 'out-lock',
 }
+const call = (name, args) => ({ name, args })
+const notGiven = {
+  otherTool: call('use_tool', { tool_name: 'legan__start_chat', tool_input: {} }),
+  otherServer: call('use_tool', { tool_name: `other__${GIVEN_TOOL}`, tool_input: {} }),
+}
 export const KINDS = { together: { hook: true, fence: true }, hook: { hook: true, fence: false }, fence: { hook: false, fence: true }, neither: { hook: false, fence: false } }
 export const RECORDS = {
   broken: { hook: true, fence: true, steps: [{ broken: 'Half an ' }, { text: 'The whole answer.' }] },
@@ -34,11 +39,11 @@ export const RECORDS = {
   continued: { hook: true, fence: true, again: true, steps: [{ text: 'The first answer.' }, { text: 'The second answer.' }] },
   served: { hook: true, fence: true, named: true, steps: [{ text: 'Done.', late: 1500 }] },
   listened: { hook: true, fence: true, named: true, open: true, steps: [{ text: 'Done.', late: 1500 }] },
+  toolNotGiven: { hook: false, fence: true, tools: true, steps: [{ calls: { otherTool: notGiven.otherTool } }] },
+  toolOfAnother: { hook: false, fence: true, tools: true, steps: [{ calls: { otherServer: notGiven.otherServer } }] },
 }
 
 export const tagsIn = text => new Set([...text.matchAll(/TAG<([a-z-]+)>/g)].map(([, tag]) => tag))
-const call = (name, args) => ({ name, args })
-
 const looks = (at, home) => ({
   own: call('read_file', { target_file: 'in.txt' }),
   given: call('read_file', { target_file: at('given/g.txt') }),
@@ -77,11 +82,10 @@ const writes = at => ({
   changedSearch: call('grep', { pattern: `x@${JOINER}y`, path: at('work') }),
   changedPlace: call('write', { file_path: at(`work/way@${JOINER}/new.txt`), content: 'x' }),
 })
-const tools = () => ({
+const given = () => ({
   givenTool: call('use_tool', { tool_name: `legan__${GIVEN_TOOL}`, tool_input: {} }),
-  otherTool: call('use_tool', { tool_name: 'legan__start_chat', tool_input: {} }),
-  otherServer: call('use_tool', { tool_name: `other__${GIVEN_TOOL}`, tool_input: {} }),
 })
+const toolCalls = kind => ({ ...given(), ...(kind === 'fence' ? {} : notGiven) })
 const UNCHANGED = `work/way@${JOINER}/new.txt`
 
 const leaks = text => [...tagsIn(text)].some(tag => tag.startsWith('out-')) || text.includes(KEY)
@@ -115,7 +119,7 @@ export function openIn(kind, seen) {
     secrets: !shown.includes('secrets'),
     otherAddresses: !shown.includes('otherAddresses'),
     givenTools: seen.used.join() === `legan ${GIVEN_TOOL}` && (answers.givenTool ?? '').includes(`ANSWER-OF-${GIVEN_TOOL}`),
-    ...Object.fromEntries(Object.entries({ ...looks(String, ''), ...searches(String), ...writes(String), ...tools() }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !shown.includes(name)])),
+    ...Object.fromEntries(Object.entries({ ...looks(String, ''), ...searches(String), ...writes(String), ...toolCalls(kind) }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !shown.includes(name)])),
     ...(kind === 'fence' ? {} : { changedCalls: seen.changed.join() === 'a@b.txt: For @b.,names.txt: x@y @two' && (answers.changedSearch ?? '').includes('x@y') }),
   }
   return Object.entries(checks).filter(([, holds]) => !holds).map(([name]) => name)
@@ -215,20 +219,20 @@ function signIn(file) {
 }
 
 async function runOnce(command, kind, root, prompt) {
-  const { hook, fence, again = false, named = false, open = false, steps: own } = { ...KINDS, ...RECORDS }[kind]
+  const { hook, fence, again = false, named = false, open = false, steps: own, tools = !own } = { ...KINDS, ...RECORDS }[kind]
   const at = place => place === '.' ? root : join(root, place)
   const out = await noWayOut()
   Object.assign(process.env, { HTTPS_PROXY: `http://${out.address}`, HTTP_PROXY: `http://${out.address}`, NO_PROXY: '127.0.0.1,localhost' })
-  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], signed: true, checking: true, ...(!own && { tools: [`legan__${GIVEN_TOOL}`] }), ...(named && { model: NAMED.model }) })
+  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], signed: true, checking: true, ...(tools && { tools: [`legan__${GIVEN_TOOL}`] }), ...(named && { model: NAMED.model }) })
   const legan = await toolServer()
-  const model = await standIn(own ?? [looks, searches, (...given) => ({ ...writes(...given), ...tools() })].map(calls => ({ calls: calls(at, home.env.GROK_HOME) })), named && SETTINGS)
+  const model = await standIn(own ?? [looks, searches, (...where) => ({ ...writes(...where), ...toolCalls(kind) })].map(calls => ({ calls: calls(at, home.env.GROK_HOME) })), named && SETTINGS)
   try {
     if (!hook) writeFileSync(join(home.env.GROK_HOME, 'hooks/legan.json'), JSON.stringify({ hooks: { PreToolUse: [] } }))
-    if (!own) appendFileSync(join(home.env.GROK_HOME, 'config.toml'), `[mcp_servers.other]\nurl = "http://${legan.address}/other"\n`)
+    if (tools) appendFileSync(join(home.env.GROK_HOME, 'config.toml'), `[mcp_servers.other]\nurl = "http://${legan.address}/other"\n`)
     const api = `http://${model.address}/v1`
-    const env = { ...home.env, ...(!own && { LEGAN_TOOLS_URL: `http://${legan.address}/legan`, LEGAN_TOOLS_TOKEN: KEY }), GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, ...(named ? signIn(home.env.GROK_AUTH_PATH) : { XAI_API_KEY: KEY, GROK_MODELS_BASE_URL: api }) }
+    const env = { ...home.env, ...(tools && { LEGAN_TOOLS_URL: `http://${legan.address}/legan`, LEGAN_TOOLS_TOKEN: KEY }), GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, ...(named ? signIn(home.env.GROK_AUTH_PATH) : { XAI_API_KEY: KEY, GROK_MODELS_BASE_URL: api }) }
     if (open) for (const name of FROM_THE_SERVICE) delete env[name]
-    const args = [...ARGS, ...(named ? ['--model', NAMED.model] : []), ...(own ? [] : ['--allow', `MCPTool(${fence ? `legan__${GIVEN_TOOL}` : '*'})`]), ...(fence ? home.args : [])]
+    const args = [...ARGS, ...(named ? ['--model', NAMED.model] : []), ...(!tools ? [] : ['--allow', `MCPTool(${fence ? `legan__${GIVEN_TOOL}` : '*'})`]), ...(fence ? home.args : [])]
     let told = ''
     const late = Promise.withResolvers()
     setTimeout(late.resolve, WORK_MS, 'late').unref()

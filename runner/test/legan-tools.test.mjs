@@ -1,12 +1,13 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { AGENTS, worksOn } from '../agents.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
-import { WHY_NOT, claudeTools, codexTools, givenTools, promptWith } from '../tools.mjs'
+import { WHY_NOT, claudeTools, codexTools, givenTools, grokTools, promptWith } from '../tools.mjs'
 import { setup, withEnv } from './harness.mjs'
 import { fakeGrok } from './fake-agents.mjs'
 import { fakeToolUser } from './fake-tool-users.mjs'
@@ -145,6 +146,13 @@ test('Codex works without the tools when it can’t have them, and is told why',
 test('Codex keeps the tools when the person has other tool servers, also one named legan', () => {
   assert.equal(codexTools(GIVEN, { ...HERE, system: 'linux', servers: ['legan', 'notes'] }).off, undefined)
   assert.equal(codexTools(GIVEN, { ...HERE, system: 'win32' }).off, 'windows')
+})
+
+test('Grok Build gets no tools where the project has a tool server named legan, because that one takes the place of ours', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'legan-project-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const off = text => { mkdirSync(join(folder, '.grok'), { recursive: true }); writeFileSync(join(folder, '.grok/config.toml'), text); return grokTools(GIVEN, { place: { folder } }).off }
+  for (const [text, why] of [['[mcp_servers.legan]\nurl = "x"\n', 'server_name'], ['[mcp_servers]\n"legan" = { url = "x" }\n', 'server_name'], ['[mcp_servers.notes]\nurl = "x"\n', undefined], ['', undefined]]) assert.equal(off(text), why, text)
 })
 
 test('Claude Code in safe mode by the person’s own choice gets no tools', () => {

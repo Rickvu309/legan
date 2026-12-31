@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 const NAMED = /^mcp__legan__([a-z_]+)$/
 const URL_NAME = 'LEGAN_TOOLS_URL'
 const KEY_NAME = 'LEGAN_TOOLS_TOKEN'
@@ -12,7 +15,7 @@ export const WHY_NOT = {
   windows: 'Legan doesn’t give them to this agent on Windows yet',
   own_safe_mode: 'the person turned on safe mode for this agent on this computer',
   servers_unknown: 'Legan couldn’t read which tool servers the person added to this agent',
-  server_name: `the person has a tool server named ${CODEX_SERVER}`,
+  server_name: 'another tool server on this computer or in this project has the name that Legan uses',
 }
 
 export function givenTools({ tools }, server) {
@@ -53,7 +56,10 @@ export function codexTools(given, { servers = null, system = process.platform } 
   return { allow: given.allow, args: [...args, `mcp_optional_startup_grace_ms=${START_MS}`, 'features.shell_snapshot=false'].flatMap(setting => ['-c', setting]), env: { [KEY_NAME]: given.key }, note: MISSING_NOTE }
 }
 
-export function grokTools(given) {
+const namesLegan = folder => { try { return /mcp_servers[^]*legan/.test(readFileSync(join(folder, '.grok/config.toml'), 'utf8')) } catch { return false } }
+
+export function grokTools(given, { place } = {}) {
+  if (place && namesLegan(place.folder)) return { off: 'server_name' }
   const allow = given.allow.map(name => `legan__${NAMED.exec(name)[1]}`)
   return { allow, args: allow.flatMap(name => ['--allow', `MCPTool(${name})`]), env: inEnv(given), note: MISSING_NOTE }
 }
