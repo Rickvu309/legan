@@ -11,6 +11,7 @@ import { createCodexParser } from '../codex-json.mjs'
 import { resolveCommand } from '../launch.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { REMOVE } from '../test/remove.mjs'
+import { openToolsDoor } from '../tools-door.mjs'
 import { CODEX_SERVER } from '../tools.mjs'
 import { callFor, command, nameOf, offeredIn } from './codex-ways.mjs'
 import { letSandboxStart } from './let-sandbox-start.mjs'
@@ -162,17 +163,18 @@ async function work(base, { program, slug, name, steps, given = true, down = fal
   let kill
   const elsewhere = await toolServer({ key })
   const server = await toolServer({ key, hangs, late, together, ...(moved && { movedTo: `${elsewhere.url.replace('127.0.0.1', 'localhost')}/tools` }), ...(killed && { onCall: () => kill() }) })
+  const door = given ? await openToolsDoor({ url: `${down ? 'http://127.0.0.1:9' : server.url}/tools`, key }) : null
   const model = await standIn(steps)
   const { folder, started } = madeUpHome(home, { model: model.url, sameName, loose })
   Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config') })
   try {
     const { reachOf, args } = AGENTS.codex
     const reach = await reachOf({ command: program, cwd: folder })
-    const found = given ? toolsFor({ agent: 'codex', tools: { path: '/tools', token: key, allow: GIVEN.map(tool => `mcp__legan__${tool}`) } }, down ? 'http://127.0.0.1:9' : server.url, reach) : null
+    const found = given ? toolsFor({ agent: 'codex', tools: { path: '/tools', token: door.own, allow: GIVEN.map(tool => `mcp__legan__${tool}`) } }, door.origin, reach) : null
     const tools = found?.off ? null : found
     const { file, prefix } = resolveCommand(program)
     const from = Date.now()
-    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 180000, detached: killed })
+    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, HTTP_PROXY: 'http://127.0.0.1:9', http_proxy: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 180000, detached: killed })
     kill = () => process.kill(-child.pid, 'SIGKILL')
     let out = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => { out += bytes })
@@ -180,13 +182,14 @@ async function work(base, { program, slug, name, steps, given = true, down = fal
     child.stdin.end(ASKED)
     const [code] = await once(child, 'close')
     const ms = Date.now() - from
-    const files = readdirSync(home, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)).filter(path => { try { return statSync(path).size < 5e7 && readFileSync(path).includes(key) } catch { return false } })
+    const files = readdirSync(home, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)).filter(path => { try { return statSync(path).size < 5e7 && [key, door?.own ?? key].some(one => readFileSync(path).includes(one)) } catch { return false } })
     const bodies = model.state.bodies.join('\n')
     const answers = who => [...model.state.threads.get(who)?.answers.values() ?? []].join('\n')
     const names = [...new Set(model.state.bodies.flatMap(text => { const { tools: offered = [], input = [] } = JSON.parse(text); return offeredIn({ tools: [...offered, ...input.flatMap(item => item.type === 'tool_search_output' ? item.tools ?? [] : [])], input }).map(nameOf) }))]
     const steps = out.split('\n').flatMap(createCodexParser({ cwd: folder })).filter(({ type }) => type === 'step').map(({ tool }) => tool)
-    return { code, ms, steps, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), keyShown: bodies.includes(key), keyKept: out.includes(key) || files.length > 0, last: out.slice(-400) }
+    return { code, ms, steps, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), realShown: bodies.includes(key) || out.includes(key), keyShown: bodies.includes(door?.own ?? key), keyKept: out.includes(key) || out.includes(door?.own ?? key) || files.length > 0, last: out.slice(-400) }
   } finally {
+    door?.close()
     server.close()
     elsewhere.close()
     model.close()
@@ -235,6 +238,7 @@ async function main() {
       const loose = await run('loose', { steps: [printsKeys], loose: true })
       says(loose.code === 0 && loose.main.includes('ran-key') && !loose.keyShown, 'the person’s own settings, with every variable passed on and the sandbox open, don’t show the key to a command', loose.last)
       const bare = await run('bare', { steps: [printsKeys], loose: true, change: args => ['exec', '--json', '--skip-git-repo-check', ...args.filter((arg, at) => OF_LEGAN.test(arg) || OF_LEGAN.test(args[at + 1])), '-m', slug, '-'] })
+      says(!open.realShown && !bare.realShown, 'without any protection the key of the server is still not to be seen')
       says(bare.keyShown, 'the control, those settings alone: the same command shows the key', bare.last)
       const moved = await run('moved', { steps: [search, find], moved: true })
       says(moved.code === 0 && moved.heard.length && !moved.elsewhere.some(({ allowed }) => allowed), 'an address that sends on to another host: the key doesn’t go along', JSON.stringify(moved.elsewhere))

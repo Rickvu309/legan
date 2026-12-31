@@ -31,3 +31,75 @@ jobs:
           name: compare
           path: compare-out
           retention-days: 7
+
+  claude:
+    name: Claude Code ${{ matrix.version }} and a door
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['2.1.319', latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" "@anthropic-ai/claude-code@${{ matrix.version }}"
+      - run: REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node ci/compare/door-claude.mjs
+
+  codex:
+    name: Codex ${{ matrix.version }} and a door (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      LEGAN_CHECK_SUDO: '1'
+      LEGAN_DOOR_LOG: ${{ github.workspace }}/door.jsonl
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+        version: ['0.139.0', latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: |
+          mkdir codex-program && npm install --silent --no-audit --no-fund --prefix codex-program "@openai/codex@${{ matrix.version }}"
+          echo "LEGAN_CODEX=$PWD/codex-program/node_modules/.bin/codex" >> "$GITHUB_ENV"
+      - run: node runner/install/codex-tools-check.mjs
+      - if: always()
+        run: cat door.jsonl | head -60
+
+  grok:
+    name: Grok Build ${{ matrix.version }} and a door
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEGAN_CHECK_SUDO: '1'
+      LEGAN_DOOR_LOG: ${{ github.workspace }}/door.jsonl
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.0.121', latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: |
+          mkdir grok-program && npm install --silent --ignore-scripts --no-audit --no-fund --prefix grok-program "@xai-official/grok@${{ matrix.version }}"
+          node -e 'const fs = require("node:fs"); fs.writeFileSync("grok-program/grok", require("node:zlib").brotliDecompressSync(fs.readFileSync(process.argv[1])), { mode: 0o755 })' "$(find grok-program/node_modules/@xai-official/grok-linux-x64*/ -name '*.br' | head -1)"
+          echo "LEGAN_REAL_GROK=$PWD/grok-program/grok" >> "$GITHUB_ENV"
+      - run: node -e 'import("./runner/install/let-sandbox-start.mjs").then(({ letSandboxStart }) => letSandboxStart())'
+      - run: node --test --test-concurrency=1 --test-name-pattern='real Grok Build' runner/test/grok-tools.test.mjs
+      - if: always()
+        run: cat door.jsonl | head -80
