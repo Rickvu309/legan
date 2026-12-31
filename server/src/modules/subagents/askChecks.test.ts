@@ -13,7 +13,7 @@ const fails = (s: Bench, spec: RunSpec, error: string, reason?: string) => s.rep
 const turnedOff = (s: Bench) => s.write('settings', 'computer', { agent: 'claude', models: {}, subagents: { on: false } })
 
 async function raw(s: Bench, { tools }: RunSpec, chat: string) {
-  const res = await s.call(tools!.path, tools!.token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'message_chat', arguments: { chat, message: 'Hello' } } })
+  const res = await s.call(tools!.path, tools!.token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'message_chat', arguments: { messages: [{ chat, message: 'Hello', kind: 'ask' }] } } })
   return [res.status, (await res.text()).replaceAll(chat, 'X')]
 }
 

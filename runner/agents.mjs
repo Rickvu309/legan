@@ -50,7 +50,7 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits',
     '--tools', own.join(','), '--strict-mcp-config', '--setting-sources', 'user', '--allowedTools', [...own, ...(tools?.allow ?? [])].join(' '),
     ...(tools?.args ?? []),
-    '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), ...(tools && hasProxies(files) && { env: aroundProxies(['127.0.0.1'], files) }), permissions: inFolder(grants.added) }, source),
+    '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), ...tools?.settings, ...(tools && hasProxies(files) && { env: aroundProxies(['127.0.0.1'], files) }), permissions: inFolder(grants.added) }, source),
     ...(ownSetupOff ? ['--disable-slash-commands'] : []), ...(chat ? ['--no-session-persistence'] : []),
     '--model', model, ...(sessionId ? ['--resume', sessionId] : []), ...(fork ? ['--fork-session', '--session-id', newSession] : []),
   ]

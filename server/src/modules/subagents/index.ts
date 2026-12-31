@@ -6,6 +6,7 @@ import { workspace } from '../workspace/index.ts'
 import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
+import { createWorking } from './work.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
@@ -35,9 +36,10 @@ export const subagents: Module<SubagentsHandle> = {
     const records = use(workspace)
     const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat) })
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
+    const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater: wakeUp.later.add })
     work.brings(wakeUp.brings)
     wakeUp.listen()
-    const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, asking })
+    const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
     const wishes = createWishes({ platform, store, records, runs: work, async send() { throw new WishRefused({ reason: 'not_yet', text: 'Legan can’t send this yet.' }, { stays: true }) } })
     const stopAll: SubagentsHandle['stopAll'] = async (accountId, person, mainSession) => {
       const count = await stopEvery(accountId, person, mainSession)
@@ -74,7 +76,7 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ platform, records, work, store, asking, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const tools = findAndRead({ platform, records, work, store, asking, giving, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
     const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, stops: { stop, stopAll } })
     return {
       ...handle,

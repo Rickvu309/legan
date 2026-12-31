@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { ownPlugins } from './own-setup.mjs'
 import { readReal } from './real-files.mjs'
 import { firstNames } from './toml-keys.mjs'
 
@@ -15,6 +16,7 @@ export const WHY_NOT = {
   own_safe_mode: 'the person turned on safe mode for this agent on this computer',
   servers_unknown: 'Legan couldn’t read which other tool servers this agent has here',
   server_name: 'another tool server on this computer or in this project has the name that Legan uses',
+  setup_unknown: 'Legan couldn’t read the settings of this agent on this computer',
 }
 
 export function givenTools({ tools }) {
@@ -42,7 +44,14 @@ const claudeSettings = ({ url, secret }) => ({ mcpServers: { legan: { type: 'htt
 
 export function claudeTools(given, { env = process.env } = {}) {
   if (isOn(env.CLAUDE_CODE_SAFE_MODE)) return { off: 'own_safe_mode' }
-  return { allow: given.allow, args: ['--mcp-config', given.file], env: { CLAUDE_CODE_SAFE_MODE: env.CLAUDE_CODE_SAFE_MODE, CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }, opens: { settings: claudeSettings, once: true } }
+  const plugins = ownPlugins(env)
+  if (!plugins) return { off: 'setup_unknown' }
+  return {
+    allow: given.allow, args: ['--mcp-config', given.file],
+    settings: { outputStyle: 'default', ...(plugins.length && { enabledPlugins: Object.fromEntries(plugins.map(name => [name, false])) }) },
+    env: { CLAUDE_CODE_SAFE_MODE: env.CLAUDE_CODE_SAFE_MODE, CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', ...(env.CLAUDE_CODE_PLUGIN_DIRS && { CLAUDE_CODE_PLUGIN_DIRS: '' }) },
+    opens: { settings: claudeSettings, once: true },
+  }
 }
 
 const BRIDGE = join(import.meta.dirname, 'tools-bridge.mjs')

@@ -48,7 +48,7 @@ export async function askRun(s: Bench, not: readonly string[] = []): Promise<Run
   throw new Error('No question came to the computer.')
 }
 
-export const question = (s: Bench, main: RunSpec, chat: string, message = 'What did you find?') => send(s, main, 'message_chat', { chat, message })
+export const question = (s: Bench, main: RunSpec, chat: string, message = 'What did you find?') => send(s, main, 'message_chat', { messages: [{ chat, message, kind: 'ask' }] })
 
 export async function leaves(sent: ReturnType<typeof question>): Promise<void> {
   await (await sent.response).body!.cancel()

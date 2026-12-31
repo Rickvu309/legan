@@ -68,6 +68,43 @@ export async function firstThen<A, B>({ platform }: Pick<Other, 'platform'>, isI
   }
 }
 
+export async function meetAtWrite<A, B>({ platform }: Pick<Other, 'platform'>, writes: RegExp, first: () => Promise<A>, second: () => Promise<B>): Promise<[A, B]> {
+  const { db } = platform
+  const { tx } = db
+  const seconds: Promise<B>[] = []
+  db.tx = async <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(async held => {
+    const query = held.query.bind(held)
+    held.query = (async (sql: string, values?: unknown[]) => {
+      const result = await query(sql, values)
+      if (!seconds.length && writes.test(String(sql))) {
+        seconds.push(second())
+        await Promise.race([Promise.allSettled(seconds), untilWaiting(platform, 1)])
+      }
+      return result
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  try {
+    const answer = await first()
+    assert.ok(seconds[0], `the first one never wrote what ${writes} finds`)
+    return [answer, await seconds[0]]
+  } finally {
+    db.tx = tx
+  }
+}
+
+export function deadlocksIn(...servers: readonly Pick<Other, 'platform'>[]): string[] {
+  const seen: string[] = []
+  for (const { platform: { db } } of servers) {
+    const { tx } = db
+    db.tx = <R>(...asked: Parameters<typeof tx<R>>) => tx<R>(...asked).catch((error: unknown) => {
+      if ((error as { code?: string }).code === '40P01') seen.push(String(error))
+      throw error
+    })
+  }
+  return seen
+}
+
 export async function sideBySide<Want extends string>(t: TestContext, wants: readonly Want[], round: (s: Bench, other: Other, want: Want) => Promise<Want>) {
   await Promise.all(Array.from({ length: LANES }, async () => {
     const s = await bench()

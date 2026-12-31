@@ -8,7 +8,7 @@ export type BringTo = { accountId: AccountId; sessionId: string; person: Account
 export type BroughtPart = { says: string; words: string | null; isAsked?: true }
 export type Brought = { rows: { run: RunId; what: string; hasWords: boolean; times?: number }[]; carries: RunId[]; files: RunFile[]; parts: BroughtPart[]; before: BroughtPart[]; notes: string[]; heldBack: boolean }
 export type Brings = {
-  rules: string
+  rules(sessionId: string): string
   ready(to: BringTo, how: BringHow, tx?: Tx): Promise<Brought | null>
   hold(tx: Tx, to: BringTo): Promise<void>
   told(tx: Tx, to: BringTo, run: RunId, rows: Brought['rows']): Promise<void>

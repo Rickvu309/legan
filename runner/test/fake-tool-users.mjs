@@ -114,6 +114,6 @@ export function fakeToolUser(ctx, id) {
   if (!user) return false
   const { dir, programs, commands } = ctx
   const own = [join(programs, `${id}.js`), join(dir, `${id}.js`)].find(existsSync) ?? commands[id]
-  commands[id] = fakeAgent(dir, `${id}-with-tools`, `if (!(${user.run})) require(${JSON.stringify(own)})\nelse {\n  require('node:fs').appendFileSync(${JSON.stringify(join(dir, 'tool-users.calls'))}, JSON.stringify(process.argv) + '\\n')\n  require('node:fs').writeFileSync(${JSON.stringify(join(dir, 'tool-users.env'))}, JSON.stringify(process.env))\n${TALK}${user.script}}`)
+  commands[id] = fakeAgent(dir, `${id}-with-tools`, `if (!(${user.run})) require(${JSON.stringify(own)})\nelse {\n  require('node:fs').appendFileSync(${JSON.stringify(join(dir, 'tool-users.calls'))}, JSON.stringify(process.argv) + '\\n')\n  require('node:fs').appendFileSync(${JSON.stringify(join(dir, 'tool-users.env'))}, JSON.stringify(process.env) + '\\n')\n${TALK}${user.script}}`)
   return commands[id]
 }

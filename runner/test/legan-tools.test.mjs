@@ -129,6 +129,39 @@ for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
   })
 }
 
+const linesOf = (dir, file) => readFileSync(join(dir, file), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+const sameIds = args => args.map(arg => arg.replace(/[^"]*tools\.json/, FILE).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID').replace(/legan-run-\w+/g, 'TEMP'))
+const minus = (list, taken) => {
+  const at = list.findIndex((_, from) => taken.every((one, i) => list[from + i] === one))
+  assert.ok(at >= 0, `${taken.join(' ')} is not in ${list.join(' ')}`)
+  return list.toSpliced(at, taken.length)
+}
+const CLAUDE_OWN_SETUP_OFF = args => {
+  const left = minus(args, ['--disable-slash-commands'])
+  const at = name => left.indexOf(name) + 1
+  const { disableAllHooks, outputStyle, ...settings } = JSON.parse(left[at('--settings')])
+  assert.deepEqual([disableAllHooks, outputStyle], [true, 'default'])
+  left[at('--settings')] = JSON.stringify(settings)
+  left[at('--allowedTools')] = minus(left[at('--allowedTools')].split(' '), TOOLS.allow).join(' ')
+  return left
+}
+const WITH_TOOLS = {
+  claude: { rest: CLAUDE_OWN_SETUP_OFF, env: { more: ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_CLAUDE_MDS'], less: ['CLAUDE_CODE_SAFE_MODE'] } },
+}
+
+for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) test(`${id} starts a chat with the tools as it starts the same chat without them`, async t => {
+  const { answersTools } = toolServer()
+  const { run, dir } = await computer(t, id, answersTools)
+  await run({ tools: undefined })
+  await run()
+  const [plain, given] = linesOf(dir, 'tool-users.calls').map(argv => sameIds(argv.slice(2)))
+  const [before, after] = linesOf(dir, 'tool-users.env').map(env => Object.keys(env).filter(name => env[name]).sort())
+  const { rest = args => args, env = { more: Object.keys(answer.env), less: [] } } = WITH_TOOLS[id] ?? {}
+  const added = AGENTS[id].tools(GIVEN, HERE).args
+  assert.deepEqual(rest(minus(given, added)), plain)
+  assert.deepEqual([after.filter(name => !before.includes(name)), before.filter(name => !after.includes(name))], [[...env.more].sort(), env.less])
+})
+
 const OFF = process.platform === 'win32' ? [['[]', 'windows']] : [['fail', 'servers_unknown'], [JSON.stringify([{ name: 'legan_work' }]), 'server_name']]
 
 test('Codex works without the tools when it can’t have them, and is told why', async t => {
@@ -229,7 +262,7 @@ test('tools change nothing else about how Claude Code starts, also when the pers
   const option = (args, name) => args[args.indexOf(name) + 1]
   assert.equal(option(tools, '--setting-sources'), 'user')
   assert.equal(option(tools, '--setting-sources'), option(plain, '--setting-sources'))
-  assert.deepEqual(JSON.parse(option(tools, '--settings')), { ...JSON.parse(option(plain, '--settings')), disableAllHooks: true })
+  assert.deepEqual(JSON.parse(option(tools, '--settings')), { ...JSON.parse(option(plain, '--settings')), disableAllHooks: true, outputStyle: 'default' })
   assert.ok(tools.includes('--disable-slash-commands'))
   assert.deepEqual([given.env.CLAUDE_CODE_SAFE_MODE, given.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS], ['0', '1'])
 })

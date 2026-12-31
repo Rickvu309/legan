@@ -19,9 +19,9 @@ import { isKnownEnd } from './whyEnded.ts'
 export const START_RULES = `You can start sub-agents: other chats of this person that do a part of the work for you, also with another AI and on another computer. Use them when parts can be done side by side, when the person asks for another AI, or for a second look at your work. Do small things yourself.
 After you start sub-agents, finish what you can do without them, say in one or two sentences what you started, and end your turn. Do not wait, sleep or check again and again. Legan starts your next turn when they are done, or earlier when one fails or asks something, and gives you their answers.`
 
-export type AskChat = (holder: Holding, name: string, question: string) => Promise<string>
+export type ToChat = { ask(holder: Holding, name: string, question: string): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
-type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; ask: AskChat }
+type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
 
 type Begun = { session: string; isNew: boolean; note: string | null }
 
@@ -41,6 +41,12 @@ const partSchema = z.strictObject({
 type Part = z.output<typeof partSchema>
 
 const chatField = z.string().trim().min(1).max(60)
+const otherChat = (chat: string): string | null => (/^@?chat-/i.test(chat) ? chat.replace('@', '').toLowerCase() : null)
+const messageSchema = z.strictObject({
+  chat: chatField.describe('A1 for a sub-agent of this chat, or the short name from find_chats, such as chat-7f3k2a9b.'),
+  message: z.string().trim().min(1).describe('For a sub-agent: its next task, or the answer to its question. For another chat: your question or the work, with all that it has to know.'),
+  kind: z.enum(['ask', 'work']).optional().describe('For a chat-… only, and needed there: “ask” for a question, “work” when that chat should do something.'),
+})
 
 function filesNamed(names: readonly string[], all: readonly RunFile[]): { files: string[] } | { refused: string } {
   const files: string[] = []
@@ -70,7 +76,7 @@ function waitsOf({ state, queuedCause }: RunView): string | null {
 const saidOf = ({ state, reason, error }: RunView): string | null => (state === 'failed' && !isKnownEnd({ reason }) ? error : null)
 const whoOf = (one: ListedSubagent) => ({ name: shortName(one), title: one.clean ? one.title : null })
 
-export function runTools({ work, subagents, db, clock, questionFor, given: everGiven, ask }: Deps, holder: () => Holding): readonly Tool[] {
+export function runTools({ work, subagents, db, clock, questionFor, given: everGiven, toChat }: Deps, holder: () => Holding): readonly Tool[] {
   async function working({ workspace, runId }: Holding): Promise<void> {
     if ((await work.get(workspace, runId))?.state !== 'running') throw closed()
   }
@@ -184,26 +190,28 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
         return checkedText(checked, all.length - checked.length)
       },
     }),
-    tool('stop_subagent', 'Stop one sub-agent of this chat, by its short name. What it has done so far stays in its chat.', {
+    tool('stop_subagent', 'Stop one sub-agent of this chat, by its short name. What it has done so far stays in its chat. With the short name of another chat, such as chat-7f3k2a9b, take back the work that you gave it and that still waits there.', {
       reads: false,
-      input: z.strictObject({ chat: chatField.describe('Its short name in this chat, such as A1.') }),
+      input: z.strictObject({ chat: chatField.describe('Its short name in this chat, such as A1, or chat-… to take back work that waits.') }),
       async use({ chat }) {
         const held = holder()
         await working(held)
+        const other = otherChat(chat)
+        if (other) return toChat.takeBack(held, other)
         const found = await named(held, chat)
         return stoppedText(whoOf(found), await subagents.stop(held.workspace, held.person, held.session, found.session, 'main_agent'))
       },
     }),
-    tool('message_chat', 'Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question, when it has ended or asks something. Then end your turn: Legan starts your next turn with its answer. With the short name of any other chat, such as chat-7f3k2a9b, you ask it a question. It answers from what it knows and may read its files, but it does no work and changes nothing. Its answer mostly comes back from this call; if it takes longer, it comes with your next turn. Ask only what you can’t find with read_chat.', {
+    tool('message_chat', 'Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question, when it has ended or asks something. With the short name of any other chat, such as chat-7f3k2a9b, say what you want with kind. “ask” is a question: a copy of that chat answers from what it knows and may read its files, but it does no work and changes nothing; its answer mostly comes back from this call. “work” is a task: that chat itself does it as its next turn, in its own folder and with its own AI, and the person sees it there. If it is busy, the work waits until its turn is done. After a task, end your turn when you have nothing else to do: Legan starts your next turn when it is done. Ask only what you can’t find with read_chat.', {
       reads: false,
-      input: z.strictObject({
-        chat: chatField.describe('A1 for a sub-agent of this chat, or the short name from find_chats, such as chat-7f3k2a9b.'),
-        message: z.string().trim().min(1).describe('For a sub-agent: its next task, or the answer to its question. For another chat: your question, with all that it has to know to answer it.'),
-      }),
-      async use({ chat, message }) {
+      input: z.strictObject({ messages: z.array(messageSchema).min(1).max(1, 'Send one message with each call.').describe('One message.') }),
+      async use({ messages: [first] }) {
+        const { chat, message, kind } = first!
         const held = holder()
         await working(held)
-        if (/^@?chat-/i.test(chat)) return ask(held, chat.replace('@', '').toLowerCase(), message)
+        const other = otherChat(chat)
+        if (other && !kind) throw new ToolRefused(`Say what you want from ${other} with kind: “ask” for a question that a copy of the chat answers without doing any work, or “work” for a task that the chat itself does as its next turn. Nothing was sent.`)
+        if (other) return kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message)
         const found = await named(held, chat)
         const who = whoOf(found)
         if (found.state === 'waiting_input' && await questionFor(held, found.session) !== 'main') throw new ToolRefused(forThePerson(who))
