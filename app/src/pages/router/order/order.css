@@ -16,7 +16,7 @@
 .order > .order-foot { font-size: var(--text-xs); line-height: 17px; color: var(--caption); }
 @media (pointer: coarse), (max-width: 480px) {
   .order-row { flex-wrap: wrap; }
-  .order-text { flex: 1 0 calc(100% - 40px); }
+  .order-text { flex: 1 0 calc(100% - var(--control-touch) - var(--space-2)); }
   .order-acts { margin-inline-start: auto; }
   .order :is(.icon-btn, .btn) { min-width: var(--control-touch); min-height: var(--control-touch); }
 }
