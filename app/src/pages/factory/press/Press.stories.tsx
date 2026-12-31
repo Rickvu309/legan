@@ -8,7 +8,7 @@ import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
 import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
 import { DEMO_TARGET, fleet } from '../kit/fleet.ts'
-import { editRecord } from '../kit/useEdits.ts'
+import { editRecord, recordSaved } from '../kit/useEdits.ts'
 import { addOrder, startOver } from '../work-orders/samples.ts'
 import { DEFAULT_VIEW } from '../work-orders/view.ts'
 
@@ -283,6 +283,7 @@ export const StartedWithoutChoice: Story = {
     await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(build)
     await waitFor(() => expect(screen.getByText('2 builds started')).toBeVisible())
+    await Promise.all(['WO-1', 'WO-2'].map(key => recordSaved('workOrders', orderOf(key).id)))
     await expect([orderOf('WO-1').target, orderOf('WO-2').target]).toEqual([DEMO_TARGET, null])
   },
 }
