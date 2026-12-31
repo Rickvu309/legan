@@ -63,6 +63,8 @@ const WRITES: readonly (readonly [name: string, collection: string, before: Data
   ['the name of a project', 'projects', { name: 'Launch', team: 'open' }, { name: 'Launch day' }, true],
   ['the summary of a project', 'projects', { name: 'Launch', team: 'open' }, { summary: 'All of it' }, true],
   ['the description of a project', 'projects', { name: 'Launch', team: 'open' }, { description: 'All of it' }, true],
+  ['the name of a label', 'labels', { name: 'Paid' }, { name: 'Paid twice' }, true],
+  ['the colour of a label', 'labels', { name: 'Paid', color: 'red' }, { color: 'blue' }, false],
   ['the status of a project', 'projects', { name: 'Launch', team: 'open', status: 'planned' }, { status: 'active' }, false],
 ]
 

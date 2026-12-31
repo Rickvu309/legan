@@ -1,5 +1,5 @@
 import { can, namesOf } from '../../platform/agents/agentList.ts'
-import type { RunId } from '../../platform/index.ts'
+import type { FileId, RunId } from '../../platform/index.ts'
 import type { FileMeta } from '../files/index.ts'
 import type { RunFile } from './context.ts'
 
@@ -50,6 +50,11 @@ export function isOutsideFile(file: RunFile, files: readonly RunFile[], origins:
     if (read) return isOutsideFile(read, files, origins, kept)
   }
   return true
+}
+
+export function outsideAmong(files: readonly RunFile[], origins: ReadonlyMap<string, FileOrigin>): Set<FileId> {
+  const own = new Set<string>(files.map(file => file.fileId))
+  return new Set(files.filter(file => isOutsideFile(file, files, origins, own)).map(file => file.fileId))
 }
 
 const NAMED = 5
