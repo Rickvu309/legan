@@ -1,4 +1,4 @@
-import type { BotNotices, BotNoticesChange, HubAction, HubHolds, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, TokenWeek } from '../../../../shared/index.ts'
+import type { BotNotices, BotNoticesChange, HubAction, HubHolds, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, StaysOn, TokenWeek } from '../../../../shared/index.ts'
 import { api, remote, type ApiError } from '../../lib/remote/index.ts'
 
 export type Former = { id: string; name: string }
@@ -6,7 +6,8 @@ export type HubMessages = { on: boolean; byMail: boolean }
 
 const messagesOf = ({ hubOff, carries }: BotNotices): HubMessages => ({ on: hubOff, byMail: !!carries['email'] })
 
-const at = (machine: string): string => `/machines/${encodeURIComponent(machine)}/hub`
+const one = (machine: string): string => `/machines/${encodeURIComponent(machine)}`
+const at = (machine: string): string => `${one(machine)}/hub`
 
 export function nothingThere(error: unknown): null {
   if ((error as Partial<ApiError>).status === 404) return null
@@ -16,6 +17,7 @@ export function nothingThere(error: unknown): null {
 export const hubCalls = {
   countsAfterMs: 6 * 60_000,
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,
+  staysOn: async (machine: string): Promise<StaysOn | null> => remote() ? api().request<StaysOn>('GET', `${one(machine)}/stays-on`).catch(nothingThere) : null,
   asking: async (machine: string): Promise<HubRequests | null> => remote() ? api().request<HubRequests>('GET', `${at(machine)}/requests`).catch(nothingThere) : null,
   ask: async (machine: string, action: HubAction): Promise<HubRequest> => (await api().request<{ request: HubRequest }>('POST', `${at(machine)}/requests`, { json: { action } })).request,
   accounts: async (hub: string): Promise<HubHolds | null> => remote() ? api().request<HubHolds>('GET', `${at(hub)}/accounts`).catch(nothingThere) : null,

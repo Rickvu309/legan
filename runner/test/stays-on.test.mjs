@@ -7,11 +7,12 @@ import { test } from 'node:test'
 import { legan } from '../home.mjs'
 import { hubServiceOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
-import { hubMark, isEncrypted, staysOnOf, watchStaysOn } from '../stays-on.mjs'
+import { changeStaysOn, hubMark, isEncrypted, staysOnOf, watchStaysOn } from '../stays-on.mjs'
 import { eventually, setup } from './harness.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
 const [YES, NO, UNKNOWN] = ['yes', 'no', 'unknown']
+const OWN = 'yes own_desktop stop_sleep'
 const brief = ({ state, why, fix }) => [state, why, fix].filter(Boolean).join(' ')
 
 const PMSET = `System-wide power settings:
@@ -42,7 +43,7 @@ const SERVER = { targets: LOADED, idle: 'IdleAction=ignore', screen: 'ActiveStat
 const DESKTOP = { ...SERVER, screen: 'ActiveState=active', display: 'Display=2', type: 'Type=wayland\nDesktop=ubuntu', environment: 'LANG=en_US.UTF-8\nXDG_CURRENT_DESKTOP=ubuntu:GNOME\nXDG_SESSION_TYPE=wayland', acType: "'suspend'", acTimeout: '1200', batteryType: "'suspend'", batteryTimeout: '900' }
 
 const MAC = [
-  [/^pmset -g$/, 'settings'], [/^pmset -g ps$/, 'power'], [/^fdesetup status$/, 'vault'], [/^defaults read \/Library\/Preferences\/com\.apple\.loginwindow autoLoginUser$/, 'enters'],
+  [/^pmset -g$/, 'settings'], [/^pmset -g ps$/, 'power'], [/^fdesetup status$/, 'vault'], [/^defaults read \/Library\/Preferences\/com\.apple\.loginwindow autoLoginUser$/, 'enters'], [/^ps -axww -o args=$/, 'programs'],
 ]
 const LINUX = [
   [/^systemctl show sleep\.target suspend\.target hibernate\.target hybrid-sleep\.target --property=LoadState$/, 'targets'], [/^loginctl show-session --property=IdleAction$/, 'idle'],
@@ -57,7 +58,7 @@ const saying = (table, says) => async (command, args) => {
   return says[name] === undefined ? { failed: true, stdout: '', stderr: 'no' } : { failed: false, stdout: `${says[name]}\n`, stderr: '' }
 }
 
-const mac = (says, comes = 'at_sign_in') => staysOnOf({ platform: 'darwin', run: saying(MAC, { settings: PMSET, power: NO_BATTERY, vault: 'FileVault is Off.', ...says }), service: { comesBack: async () => comes }, uid: 501, user: 'an', on: () => true })
+const mac = (says, comes = 'at_sign_in', live = { pid: 5_000_812 }) => staysOnOf({ platform: 'darwin', run: saying(MAC, { settings: PMSET, power: NO_BATTERY, vault: 'FileVault is Off.', ...says }), service: { comesBack: async () => comes }, uid: 501, user: 'an', on: () => true, hub: async () => live })
 
 function supplies(t, devices) {
   const folder = mkdtempSync(join(tmpdir(), 'legan-supply-'))
@@ -82,6 +83,17 @@ test('a Mac says whether it sleeps when idle: never, after some minutes, or not 
     [NEVER, PLUGGED, YES], [DISABLED, PLUGGED, YES], [PMSET, PLUGGED, 'no idle mac_never_sleeps'], [PMSET, UNPLUGGED, 'no on_battery'], [PMSET, undefined, 'no idle mac_never_sleeps'],
     [undefined, PLUGGED, 'unknown unreadable'], ['Something new', PLUGGED, 'unknown unreadable'], [PMSET.replace(/^ sleep .*\n/m, ''), PLUGGED, 'unknown unreadable'],
   ]) assert.equal(brief((await mac({ settings, power })).sleep), expected)
+})
+
+test('a Mac that its hub keeps awake stays on while it has mains power, and one without a hub goes by its setting', async () => {
+  const programs = '/sbin/launchd\n/usr/bin/caffeinate -s -w 5000812'
+  const sleep = async (says, live) => brief((await mac({ settings: PMSET, power: PLUGGED, programs, ...says }, 'at_sign_in', live)).sleep)
+  assert.equal(await sleep({}), 'yes kept_by_hub')
+  assert.equal(await sleep({ settings: NEVER }), YES)
+  assert.equal(await sleep({ power: UNPLUGGED }), 'no on_battery')
+  assert.equal(await sleep({ power: undefined }), 'unknown unreadable')
+  assert.equal(await sleep({ programs: '/usr/bin/caffeinate -s -w 9' }), 'no idle mac_never_sleeps')
+  assert.equal(await sleep({}, null), 'no without_hub')
 })
 
 test('a Mac says where its power comes from, and whether it has a battery', async () => {
@@ -113,9 +125,9 @@ test('a Linux computer without a desktop never sleeps, unless its system was tol
 test('a Linux desktop says what its own setting says, and nothing about one it can’t read', async t => {
   const sleep = async (says, more) => brief((await linux(t, { ...DESKTOP, ...says }, more)).sleep)
   assert.equal(await sleep({}), 'no idle keep_awake')
-  assert.equal(await sleep({ acType: "'nothing'" }), YES)
-  assert.equal(await sleep({ acTimeout: '0' }), YES)
-  assert.equal(await sleep({ acTimeout: 'int32 0' }), YES)
+  assert.equal(await sleep({ acType: "'nothing'" }), OWN)
+  assert.equal(await sleep({ acTimeout: '0' }), OWN)
+  assert.equal(await sleep({ acTimeout: 'int32 0' }), OWN)
   assert.equal(await sleep({ targets: MASKED }), YES)
   assert.equal(await sleep({ targets: MASKED.replace('masked', 'loaded') }), 'no idle keep_awake')
   assert.equal(await sleep({ acType: undefined }), 'unknown unreadable stop_sleep')
@@ -132,7 +144,7 @@ test('a desktop answers for its sleep only while the session itself names it', a
   const awake = { ...DESKTOP, acType: "'nothing'" }
   const sleep = async says => brief((await linux(t, { ...awake, ...says })).sleep)
   const named = (type, desktop, current) => sleep({ type: `Type=${type}\nDesktop=${desktop}`, environment: `XDG_CURRENT_DESKTOP=${current}` })
-  for (const [desktop, current] of [['gnome', 'GNOME'], ['ubuntu', 'ubuntu:GNOME'], ['ubuntu-xorg', 'ubuntu:GNOME'], ['gnome-wayland', 'GNOME'], ['gnome-classic', 'GNOME-Classic:GNOME']]) assert.equal(await named('wayland', desktop, current), YES, desktop)
+  for (const [desktop, current] of [['gnome', 'GNOME'], ['ubuntu', 'ubuntu:GNOME'], ['ubuntu-xorg', 'ubuntu:GNOME'], ['gnome-wayland', 'GNOME'], ['gnome-classic', 'GNOME-Classic:GNOME']]) assert.equal(await named('wayland', desktop, current), OWN, desktop)
   for (const [desktop, current] of [['sway', 'GNOME'], ['', 'GNOME'], ['plasma', 'ubuntu:GNOME'], ['gnome', 'KDE'], ['gnome', '']]) assert.equal(await named('wayland', desktop, current), 'unknown other_desktop stop_sleep', desktop)
   assert.equal(await sleep({ type: 'Type=wayland' }), 'unknown other_desktop stop_sleep')
 })
@@ -152,7 +164,7 @@ test('no desktop is known only when nothing hints at one', async t => {
 test('a GNOME desktop whose power isn’t known stays awake only if both of its settings say so', async t => {
   const sleep = async says => brief((await linux(t, { ...DESKTOP, ...says }, { devices: { BAT0: { type: 'Battery', status: 'Unknown' } } })).sleep)
   const [ac, battery] = [{ acType: "'nothing'" }, { batteryType: "'nothing'" }]
-  assert.equal(await sleep({ ...ac, ...battery }), YES)
+  assert.equal(await sleep({ ...ac, ...battery }), OWN)
   assert.equal(await sleep(ac), 'unknown unreadable stop_sleep')
   assert.equal(await sleep(battery), 'unknown unreadable stop_sleep')
   assert.equal(await sleep({ ...ac, batteryType: undefined }), 'unknown unreadable stop_sleep')
@@ -223,7 +235,7 @@ test('a Linux computer says whether its hub comes back after a restart', POSIX, 
 test('the line about a restart never says that a hub comes back that is off, or whose disk may wait for a passphrase', async t => {
   const restart = async (comes, more) => brief((await linux(t, SERVER, { comes, ...more })).restart)
   for (const comes of ['yes', 'at_sign_in', 'unknown', 'by_hand']) assert.equal(await restart(comes, { on: false }), 'no hub_off')
-  assert.equal(brief((await staysOnOf({ platform: 'darwin', run: saying(MAC, { settings: PMSET, power: NO_BATTERY, vault: 'FileVault is Off.', enters: 'an' }), service: { comesBack: async () => 'at_sign_in' }, uid: 501, user: 'an', on: () => false })).restart), 'no hub_off')
+  assert.equal(brief((await staysOnOf({ platform: 'darwin', run: saying(MAC, { settings: PMSET, power: NO_BATTERY, vault: 'FileVault is Off.', enters: 'an' }), service: { comesBack: async () => 'at_sign_in' }, uid: 501, user: 'an', on: () => false, hub: async () => null })).restart), 'no hub_off')
   assert.equal(await restart('yes', { encrypted: true }), 'unknown encrypted')
   assert.equal(await restart('yes', { encrypted: null }), 'unknown unreadable')
   assert.equal(await restart('at_sign_in', { encrypted: true }), 'no at_sign_in start_after_restart')
@@ -277,6 +289,27 @@ test('the disk under the system is encrypted if any layer below it is, and unkno
   chmodSync(join(block, 'dm-0', 'dm/uuid'), 0)
   assert.equal(await ask('252:1'), null)
   assert.equal(await isEncrypted({ folders: ['/'], mounts: join(dir, 'none'), sys: dir }), null)
+})
+
+test('a change is one fixed command, only where it is needed, and done only when the computer says so afterwards', async () => {
+  const change = async (action, line, { first, later = first, failed = false }) => {
+    const ran = []
+    let looks = 0
+    const look = async () => first && ({ [line]: looks++ ? later : first })
+    const result = await changeStaysOn(action, { look, uid: 1000, run: async (command, args) => { ran.push([command, ...args].join(' ')); return { failed, stdout: '' } } })
+    return [result.ok || result.reason, ...ran]
+  }
+  const [fine, sleeps, waits] = [{ state: YES, why: null, fix: null }, { state: NO, why: 'idle', fix: 'keep_awake' }, { state: NO, why: 'at_sign_in', fix: 'start_after_restart' }]
+  const [awake, lingers] = ['gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing', 'loginctl --no-ask-password enable-linger 1000']
+  assert.deepEqual(await change('keep_awake', 'sleep', { first: sleeps, later: fine }), [true, awake])
+  assert.deepEqual(await change('keep_awake', 'sleep', { first: sleeps }), ['not_changed', awake])
+  assert.deepEqual(await change('keep_awake', 'sleep', { first: { state: UNKNOWN, why: 'other_desktop', fix: 'stop_sleep' } }), ['not_changed'])
+  assert.deepEqual(await change('keep_awake', 'sleep', { first: fine }), [true])
+  assert.deepEqual(await change('keep_awake', 'sleep', { first: null }), ['not_changed'])
+  assert.deepEqual(await change('start_after_restart', 'restart', { first: waits, later: fine }), [true, lingers])
+  assert.deepEqual(await change('start_after_restart', 'restart', { first: waits, later: { state: UNKNOWN, why: 'encrypted', fix: null } }), [true, lingers])
+  assert.deepEqual(await change('start_after_restart', 'restart', { first: waits, failed: true }), ['needs_password', lingers])
+  assert.deepEqual(await change('start_after_restart', 'restart', { first: waits }), ['not_changed', lingers])
 })
 
 test('a computer with Windows says nothing', async () => {
@@ -354,6 +387,17 @@ test('where hubs aren’t open the computer is never looked at, and an earlier a
   assert.deepEqual(await next(), [{ staysOn: 1 }, 1])
   open = false
   assert.deepEqual(await next(), [{}, 1])
+})
+
+test('a look that is asked for waits for the one before it, and only a new answer is told', async () => {
+  const answers = ['one', 'one', 'two']
+  let told = 0
+  const stays = watchStaysOn({ look: async () => answers.shift(), onChange: () => { told++ } })
+  stays.report()
+  await stays.refresh()
+  assert.deepEqual([stays.latest(), told, stays.looking()], ['one', 1, null])
+  await stays.refresh()
+  assert.deepEqual([stays.report(), told], [{ staysOn: 'two' }, 2])
 })
 
 test('the answer reaches Legan with a poll, and a wake asks again', async t => {

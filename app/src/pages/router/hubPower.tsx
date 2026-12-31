@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
-import type { Computer, Hub, HubAction, HubRequests } from '../../../../shared/index.ts'
+import type { Computer, Hub, HubPowerAction, HubRequests } from '../../../../shared/index.ts'
 import { Button, SettingsCard, SettingsRow, confirmDialog } from '../../design-system/index.ts'
 import { getState } from '../../lib/store.ts'
 import { howItUpdates } from '../../lib/updates/updates.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { Command, State } from './hubParts.tsx'
-import { HUB_ACTIONS, isGoing, powerOf, turnOffLines } from './hubRequests.ts'
+import { HUB_ACTIONS, aboutTurningOn, isGoing, isMac, powerOf, turnOffLines } from './hubRequests.ts'
 
 const AGAIN_MS = 1000
 
@@ -13,16 +13,16 @@ export type Asking = {
   answer: HubRequests | null | undefined
   unread: string | null
   held: RefObject<boolean>
-  pressed: HubAction | null
+  pressed: HubPowerAction | null
   refused: string | null
   read: () => Promise<void>
-  ask: (action: HubAction) => Promise<void>
+  ask: (action: HubPowerAction) => Promise<void>
 }
 
 export function useHubRequests(machine: string, changed: string): Asking {
   const [answer, setAnswer] = useState<HubRequests | null | undefined>(undefined)
   const [unread, setUnread] = useState<string | null>(null)
-  const [pressed, setPressed] = useState<HubAction | null>(null)
+  const [pressed, setPressed] = useState<HubPowerAction | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
   const held = useRef(false)
   const [turn] = useState(() => ({ now: 0 }))
@@ -50,7 +50,7 @@ export function useHubRequests(machine: string, changed: string): Asking {
       document.removeEventListener('visibilitychange', look)
     }
   }, [read, going])
-  const ask = async (action: HubAction) => {
+  const ask = async (action: HubPowerAction) => {
     setRefused(null)
     setPressed(action)
     try {
@@ -64,6 +64,19 @@ export function useHubRequests(machine: string, changed: string): Asking {
     setPressed(null)
   }
   return { answer, unread, held, pressed, refused, read, ask }
+}
+
+function useKeepsAwake(computer: Computer | undefined, isOn: boolean): boolean {
+  const [answer, setAnswer] = useState<{ asked: string; keeps: boolean } | null>(null)
+  const id = computer && isMac(computer.os) && !isOn ? computer.id : null
+  const asked = `${id} ${computer?.runnerVersion}`
+  useEffect(() => {
+    if (id === null) return
+    let left = false
+    void hubCalls.staysOn(id).then(now => { if (!left) setAnswer({ asked, keeps: now?.changes === true }) }, () => {})
+    return () => { left = true }
+  }, [id, asked])
+  return id !== null && answer?.asked === asked && answer.keeps
 }
 
 type PowerProps = { asking: Asking; name: string; computer: Computer | undefined; hub: Hub | undefined }
@@ -83,6 +96,7 @@ function PowerRow({ held, state, label, description, children }: { held: RefObje
 
 export function HubPower({ asking: { answer, unread, held, pressed, refused, read, ask }, name, computer, hub }: PowerProps) {
   const on = hub?.on === true
+  const keepsAwake = useKeepsAwake(computer, on)
   if (unread && !answer) return (
     <SettingsCard flush>
       <SettingsRow className="pc-row" label="Couldn’t load the buttons for this hub" description={<span role="alert">{unread}</span>}><Button size="sm" onClick={() => { void read() }}>Try again</Button></SettingsRow>
@@ -117,11 +131,11 @@ export function HubPower({ asking: { answer, unread, held, pressed, refused, rea
       onConfirm: () => { void ask('hub_off') },
     })
   }
-  const about = on ? 'Open answers get up to 30 seconds to finish when you restart it or turn it off.' : 'Your other computers can use its accounts once it’s on.'
+  const about = on ? ['Open answers get up to 30 seconds to finish when you restart it or turn it off.'] : aboutTurningOn(computer?.os ?? '', keepsAwake)
   return (
     <SettingsCard flush>
       <PowerRow held={held} state={offers.join()} label={going ? `${HUB_ACTIONS[going].going} on ${name}` : on ? 'The hub is on' : hub ? 'Turn the hub back on' : 'Turn on the hub'} description={<>
-        <span className="pc-line">{offline && !going ? hub ? `${name} is offline, so Legan can’t change its hub now.` : `${name} is offline. Wake it, or start Legan on it again.` : about}</span>
+        {(offline && !going ? [hub ? `${name} is offline, so Legan can’t change its hub now.` : `${name} is offline. Wake it, or start Legan on it again.`] : about).map(line => <span key={line} className="pc-line">{line}</span>)}
         {!going && (refused ?? problem) && <span className="pc-line pc-problem" role="alert">{refused ?? problem}</span>}
       </>}>
         {going && <State tone="pending" label={HUB_ACTIONS[going].mark} live />}

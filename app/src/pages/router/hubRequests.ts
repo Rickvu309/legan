@@ -1,9 +1,11 @@
-import type { AgentRun, AgentSession, Computer, Hub, HubAction, HubReason, HubRequest, HubRequests } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Computer, Hub, HubAction, HubPowerAction, HubReason, HubRequest, HubRequests } from '../../../../shared/index.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { jobTitle } from './jobs.ts'
 
-export const HUB_ACTIONS: Record<HubAction, { button: string; going: string; mark: string; failed: string; wants: boolean }> = {
+export const isMac = (os: string): boolean => /^macos\b/i.test(os)
+
+export const HUB_ACTIONS: Record<HubPowerAction, { button: string; going: string; mark: string; failed: string; wants: boolean }> = {
   hub_on: { button: 'Turn on', going: 'Turning on the hub', mark: 'Turning on…', failed: 'Legan couldn’t turn on the hub. Try again.', wants: true },
   hub_restart: { button: 'Restart', going: 'Restarting the hub', mark: 'Restarting…', failed: 'Legan couldn’t restart the hub. Try again.', wants: true },
   hub_off: { button: 'Turn off', going: 'Turning off the hub', mark: 'Turning off…', failed: 'Legan couldn’t turn off the hub, so it’s still on. Try again.', wants: false },
@@ -36,6 +38,8 @@ export const REASON_TEXT: Record<HubReason, (name: string, action: HubAction) =>
   is_off: () => 'The hub was off, so it didn’t restart. Turn it on instead.',
   turned_off: name => `The hub was turned off on ${name} in the meantime, so it stays off.`,
   busy: name => `${name} was still busy with an earlier press. Try again.`,
+  needs_password: name => `${name} asks for its password for this, so Legan changed nothing. Run the command below there.`,
+  not_changed: name => `The setting on ${name} didn’t change. Run the command below there.`,
   not_known: name => `Legan on ${name} doesn’t know how to do this. Update it there, then try again.`,
   no_answer: name => `${name} didn’t answer. Check that it’s awake and connected to the internet, then try again.`,
   failed: name => `Something went wrong on ${name}. To see how the hub is, ${inTerminal('status', name)}.`,
@@ -44,14 +48,20 @@ export const REASON_TEXT: Record<HubReason, (name: string, action: HubAction) =>
 const OFF_ONLY: ReadonlySet<HubReason> = new Set(['waits_for_tailscale', 'tailscale_off', 'port_taken', 'service_refused', 'stuck', 'earlier_ending', 'not_listening', 'not_running', 'is_off', 'turned_off'])
 const NOT_AGAIN: ReadonlySet<HubReason> = new Set(['is_off', 'turned_off'])
 
-export type Power = { going: HubAction | null; failed: HubAction | null; problem: string | null; offers: HubAction[] }
+export type Power = { going: HubPowerAction | null; failed: HubPowerAction | null; problem: string | null; offers: HubPowerAction[] }
 
 export const isGoing = (request: Pick<HubRequest, 'state'> | undefined): boolean => request?.state === 'asked' || request?.state === 'working'
 
+const isPower = (action: HubAction): action is HubPowerAction => action in HUB_ACTIONS
+
+const ASKS_THE_MAC = 'Legan asks the Mac to stay awake on mains power.'
+
+export const aboutTurningOn = (os: string, keepsAwake: boolean): string[] => ['Your other computers can use its accounts once it’s on.', ...(isMac(os) && keepsAwake ? [`While it’s on, ${ASKS_THE_MAC}`] : [])]
+
 export function powerOf({ requests }: Pick<HubRequests, 'requests'>, on: boolean, name: string, pressed: HubAction | null = null): Power {
-  const offers: HubAction[] = on ? ['hub_restart', 'hub_off'] : ['hub_on']
-  const [newest] = requests
-  const going = pressed ?? (newest && isGoing(newest) ? newest.action : null)
+  const offers: HubPowerAction[] = on ? ['hub_restart', 'hub_off'] : ['hub_on']
+  const newest = requests.find((request): request is HubRequest & { action: HubPowerAction } => isPower(request.action))
+  const going = pressed && isPower(pressed) ? pressed : (newest && isGoing(newest) ? newest.action : null)
   if (going) return { going, failed: null, problem: null, offers }
   if (!newest?.reason) return { going, failed: null, problem: null, offers }
   const { action, reason } = newest

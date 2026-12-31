@@ -12,7 +12,7 @@ const NOW = new Date('2026-12-30T12:00:00.000Z')
 const YES: StaysOnLine = { state: 'yes', why: null, fix: null }
 const FACTS: StaysOnFacts = { sleep: { state: 'no', why: 'idle', fix: 'keep_awake' }, restart: YES, power: YES, battery: false }
 const NETWORK: NetworkFacts = { tailscale: 'running', keyExpiresAt: null, blocksIncoming: false, mark: null, sharing: false }
-const KNOWN = { version: LATEST_RUNNER_VERSION, lastSeenAt: NOW, facts: FACTS, network: NETWORK }
+const KNOWN = { version: LATEST_RUNNER_VERSION, lastSeenAt: NOW, facts: FACTS, network: NETWORK, sleptAt: null }
 const brief = ({ state, why, fix }: StaysOnLine) => [state, why, fix].filter(Boolean).join(' ')
 
 const said = (network: Partial<NetworkFacts> | null) => {
@@ -44,12 +44,25 @@ test('a computer that has said nothing is not known, and a Legan that is too old
 test('an offline computer keeps its settings, and nobody knows its power now', () => {
   const { sleep, restart, power, battery } = staysOn({ ...KNOWN, lastSeenAt: new Date(NOW.getTime() - 60_000) }, NOW)
   assert.deepEqual([sleep, restart, brief(power), battery], [FACTS.sleep, YES, 'unknown offline', false])
+  const kept = (more: object) => staysOn({ ...KNOWN, facts: { ...FACTS, sleep: { state: 'yes', why: 'kept_by_hub', fix: null } }, ...more }, NOW).sleep
+  assert.deepEqual([kept({}), kept({ lastSeenAt: new Date(NOW.getTime() - 60_000) })].map(brief), ['yes kept_by_hub', 'unknown offline'])
+})
+
+test('a sleep that happened wins over the settings, and only a new enough Legan can change them', () => {
+  const sleptAt = new Date('2026-12-28T02:00:00.000Z')
+  const slept = (sleep: StaysOnLine) => staysOn({ ...KNOWN, facts: { ...FACTS, sleep }, sleptAt }, NOW)
+  assert.deepEqual([brief(slept(YES).sleep), slept(YES).sleptAt], ['no', sleptAt.toISOString()])
+  assert.equal(brief(slept(FACTS.sleep).sleep), 'no idle keep_awake')
+  assert.equal(brief(slept({ state: 'yes', why: 'kept_by_hub', fix: null }).sleep), 'no kept_by_hub')
+  assert.deepEqual(['0.2.238', '0.2.237', null].map(version => staysOn({ ...KNOWN, version }, NOW).changes), [true, false, false])
 })
 
 test('a report that can’t be read is never a yes, and one odd line costs only itself', () => {
   for (const odd of [undefined, null, 'yes', 7, []]) assert.equal(readableStaysOn(odd), null)
   assert.deepEqual(readableStaysOn(FACTS), FACTS)
   const read = readableStaysOn({ ...FACTS, sleep: { state: 'fine' }, power: { state: 'no', why: 'aliens', fix: 'rm -rf' }, restart: { state: 'yes', why: 'idle', fix: 'keep_awake' }, battery: 'big', name: 'kestrel' })
+  assert.equal(brief(readableStaysOn({ ...FACTS, sleep: { state: 'yes', why: 'kept_by_hub', fix: 'keep_awake' } })!.sleep), 'yes kept_by_hub')
+  assert.equal(brief(readableStaysOn({ ...FACTS, sleep: { state: 'yes', why: 'own_desktop', fix: null } })!.sleep), 'yes own_desktop stop_sleep')
   assert.deepEqual(read, { sleep: { state: 'unknown', why: 'unreadable', fix: null }, power: { state: 'no', why: 'unreadable', fix: null }, restart: YES, battery: null })
 })
 
@@ -86,7 +99,7 @@ test('the owner reads what the computer said last, the same answer is kept once,
   await ctx.poll(desktop, { staysOn: FACTS })
   assert.deepEqual(await ctx.rows(), [first])
   const res = await ctx.read(desktop.machineId)
-  assert.deepEqual([res.status, res.headers.get('cache-control'), await res.json()], [200, 'no-store', { ...FACTS, signIn: YES, signInEndsAt: null }])
+  assert.deepEqual([res.status, res.headers.get('cache-control'), await res.json()], [200, 'no-store', { ...FACTS, signIn: YES, signInEndsAt: null, sleptAt: null, changes: true }])
   await ctx.poll(desktop, { staysOn: { ...FACTS, sleep: YES } })
   assert.deepEqual(((await (await ctx.read(desktop.machineId)).json()) as StaysOn).sleep, YES)
   const stranger = await testSignIn(ctx.app, ctx.platform)
@@ -105,6 +118,24 @@ test('a computer that no longer says it, or went back to an older Legan, is not 
     await ctx.poll(desktop, more)
     assert.deepEqual([await sleep(), await ctx.rows()], [expected, []])
   }
+})
+
+test('a sleep counts for seven days after the computer woke, and other silences don’t', async t => {
+  const ctx = await setup(t)
+  const desktop = await ctx.pair('Desktop')
+  await ctx.poll(desktop, { staysOn: { ...FACTS, sleep: YES } })
+  const now = ctx.platform.clock.now().getTime()
+  const at = (hours: number) => new Date(now - hours * 60 * 60_000)
+  const times = async (...rows: [kind: string, from: number, to: number, ended: string][]) => {
+    await ctx.platform.db.query('delete from machines_on_times where ended_at is not null')
+    for (const [kind, from, to, ended] of rows) await ctx.platform.db.query('insert into machines_on_times (machine_id, account_id, kind, started_at, ended_at, ended) values ($1, $2, $3, $4, $5, $6)', [desktop.machineId, ctx.person.accountId, kind, at(from), at(to), ended])
+    const { sleep, sleptAt } = (await (await ctx.read(desktop.machineId)).json()) as StaysOn
+    return [sleep.state, sleptAt]
+  }
+  assert.deepEqual(await times(['computer', 60, 50, 'asleep'], ['computer', 40, 30, 'asleep'], ['computer', 20, 10, 'restarted']), ['no', at(30).toISOString()])
+  assert.deepEqual(await times(['computer', 300, 200, 'asleep'], ['computer', 167, 10, 'not_heard']), ['no', at(200).toISOString()])
+  assert.deepEqual(await times(['computer', 300, 200, 'asleep'], ['computer', 169, 10, 'not_heard']), ['yes', null])
+  assert.deepEqual(await times(['computer', 60, 50, 'restarted'], ['computer', 40, 30, 'no_internet'], ['hub', 60, 50, 'asleep']), ['yes', null])
 })
 
 test('where hubs aren’t open, nothing is kept and nothing is shown', async t => {
