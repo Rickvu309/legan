@@ -14,7 +14,7 @@ const allNamed = () => {
 subscribe('legan.report.unnamed', path => unnamed.add(path))
 process.on('exit', allNamed)
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000, knownAgents = null, refusesAgent = null, answersHeld = false, onArtifact = () => {} } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000, knownAgents = null, refusesAgent = null, answersHeld = false, onArtifact = () => {}, onSending = () => {} } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
@@ -68,6 +68,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     const url = new URL(req.url, 'http://x')
     const parts = url.pathname.split('/').filter(Boolean)
     const route = `${req.method} /${parts.map((p, i) => (i === 3 && parts[2] === 'runs') || (i === 5 && parts[4] === 'inputs') ? ':' : p).join('/')}`
+    if (route === 'POST /api/runner/runs/:/artifacts') onSending()
     const raw = await read(req)
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
 

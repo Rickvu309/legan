@@ -110,6 +110,20 @@ test('the state says if the conversation is on and what an answer waits for', as
   assert.deepEqual(await (await off.app.request('/api/bot/state', { headers: off.headers })).json(), { account: off.accountId, on: false, until: null, answering: null })
 })
 
+test('the state says that a workspace has sub-agents only where they and Router are on', async t => {
+  const s = await chat(t)
+  const { config } = s.platform
+  const told = async () => ((await (await s.app.request('/api/bot/state', { headers: s.headers })).json()) as { subagents?: boolean }).subagents
+  assert.equal(await told(), undefined)
+  config.subagents = { ...config.subagents, on: id => id === s.accountId }
+  const before = config.router
+  t.after(() => { config.router = before })
+  config.router = true
+  assert.equal(await told(), true)
+  config.router = false
+  assert.equal(await told(), undefined)
+})
+
 test('an open page hears a line of Legan without the ids of documents', async t => {
   const s = await chat(t)
   await s.records.mutate(s.accountId, 'browser', [{ mutationId: 'd', op: 'put', collection: 'documents', id: 'doc-adss7zcu88o0n4', data: { title: 'Office rules', issue: null, owner: null, body: [] } }])

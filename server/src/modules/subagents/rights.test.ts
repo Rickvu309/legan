@@ -151,6 +151,14 @@ const CLOSES: { name: string; close: (s: Bench) => Promise<unknown> }[] = [
   { name: 'was deleted', close: s => s.write('documents', 'DOC', null) },
   { name: 'became private', close: async s => { await setData(s, 'browser', 'issues', 'PRIV', { importedPrivate: true, document: 'DOC' }); await setData(s, 'browser', 'documents', 'DOC', { origin: 'PRIV' }) } },
 ]
+const inBetween = (s: Bench, act: () => Promise<unknown>) => {
+  const { limit } = s.runs.chats
+  s.runs.chats.limit = async (...given) => {
+    s.runs.chats.limit = limit
+    await act()
+    return limit(...given)
+  }
+}
 const withCopy = async () => {
   const s = await bench()
   await s.write('issues', 'PRIV', { title: 'Mine', description: 'Own words', project: null })
@@ -173,6 +181,34 @@ for (const { name, close } of CLOSES) test(`a document that ${name} is not given
   }
 })
 
+test('the same key again names only what the first start asked for', async () => {
+  const { s, main, copy, plain } = await withCopy()
+  await s.write('documents', 'DOC', null)
+  const more = { documents: ['NOT-MINE'], files: ['file_x'] }
+  await s.started(main.id, { key: 'none' })
+  const none = await s.start(main.id, { key: 'none', ...more })
+  assert.deepEqual([none.ok, none.ok && none.note], [true, undefined])
+  await s.start(main.id, { key: 'some', documents: ['DOC'], files: [copy.fileId, plain.fileId, copy.fileId] })
+  for (const again of [more, {}]) {
+    const answer = await s.start(main.id, { key: 'some', ...again })
+    assert.equal(answer.ok && answer.note, `Not given to the sub-agent, because it was deleted or is private now: DOC, ${copy.fileId}.`)
+  }
+})
+
+test('a yes of the person that ends between the look and the start is not handed on, and the same start works after it', async () => {
+  const s = await bench()
+  await s.write('documents', 'DOC', document('DOC'))
+  const first = await s.main({ sessionId: 'talk', sources: ['DOC'], chosen: ['DOC'] })
+  await s.report(first, [{ type: 'failed', error: 'No.' }])
+  const main = await s.main({ sessionId: 'talk', sources: ['DOC'], chosen: ['DOC'] })
+  inBetween(s, () => s.platform.db.tx(tx => s.runs.stopTogether(tx, s.me, [first.id], () => true)))
+  const answer = await s.refused(main.id, { key: 'one', documents: ['DOC'] })
+  assert.deepEqual((await s.run(main.id)).chosen, [])
+  assert.equal(answer.reason, 'changed')
+  assert.match(answer.text, /Send the same start again/)
+  assert.deepEqual((await s.run((await s.started(main.id, { key: 'one', documents: ['DOC'] })).run)).chosen, [])
+})
+
 test('what is given has no note, and its copy is known as the copy of its document', async () => {
   const { s, main, copy } = await withCopy()
   const answer = await s.start(main.id, { documents: ['DOC'], files: [copy.fileId] })
@@ -184,12 +220,7 @@ test('what is given has no note, and its copy is known as the copy of its docume
 
 test('a document that is deleted between the choice and the start keeps its copy back', async () => {
   const { s, main, copy } = await withCopy()
-  const { limit } = s.runs.chats
-  s.runs.chats.limit = async (...given) => {
-    s.runs.chats.limit = limit
-    await s.write('documents', 'DOC', null)
-    return limit(...given)
-  }
+  inBetween(s, () => s.write('documents', 'DOC', null))
   const answer = await s.refused(main.id, { files: [copy.fileId] })
   assert.equal(answer.reason, 'not_given')
   assert.match(answer.text, /deleted or became private just now/)

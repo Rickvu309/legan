@@ -1,35 +1,27 @@
-import { z } from 'zod'
-import { AGENT_IDS } from '../../platform/agents/agentList.ts'
-import { HttpError, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunFile, RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi, type AskedAi } from './ai.ts'
 import { AT_ONCE, KEY_LIMIT, MESSAGES_PER_REQUEST, PER_REQUEST, TITLE_LIMIT } from './limits.ts'
 import { NotStarted, refused, type RefusedStart } from './refused.ts'
-import { requestOf, startIds, type StartRow, type Store } from './store.ts'
+import { settingOf } from './setting.ts'
+import { requestOf, startIds, type KeptStart, type Store } from './store.ts'
 
 export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string }
-export type Subagent = { session: string; run: RunId; title: string }
+export type Subagent = { session: string; run: RunId; title: string; number: number }
 export type StartAnswer = { ok: true; subagent: Subagent; note?: string } | RefusedStart
 type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle }
 
-const settingSchema = z.object({
-  on: z.literal(true),
-  agent: z.enum(AGENT_IDS).optional().catch(undefined),
-  source: z.string().min(1).max(200).optional().catch(undefined),
-  model: z.string().min(1).max(200).optional().catch(undefined),
-})
-
 class Before extends Error {
-  readonly row: StartRow
-  constructor(row: StartRow) {
+  readonly row: KeptStart
+  constructor(row: KeptStart) {
     super('This request came before.')
     this.row = row
   }
 }
 
-const subagentOf = ({ session, run, title }: Subagent): Subagent => ({ session, run, title })
+const subagentOf = ({ session, run, title, number }: Subagent): Subagent => ({ session, run, title, number })
 
 function checkAsk(ask: StartAsk, longest: number): void {
   const title = ask.title.trim()
@@ -66,12 +58,13 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
     const isKnown = to === undefined ? (await runs.chats.newest(tx, accountId, [session])).size > 0 : rows.some(row => row.session === to)
     if (isKnown && !(await records.get(accountId, 'agentSessions', session, { tx }))) throw refused('deleted', 'The person deleted the chat of this sub-agent. If this work is still needed, start a new sub-agent with a new key.')
     if (before) throw new Before(before)
+    if (to === undefined && isKnown) throw refused('deleted', 'The sub-agent with that key no longer belongs to this chat, because one of the two chats was deleted before. If this work is still needed, start a new sub-agent with a new key.')
     const now = await runs.chats.asker(tx, accountId, run)
     if (!now?.works) throw refused('stopped', 'This chat no longer works on this request, so it starts nothing more.')
     if (await store.isSubagent(tx, accountId, main.sessionId)) throw refused('is_subagent', 'A sub-agent can’t start another sub-agent. Do this part of the work yourself.')
     if (!now.byHand) throw refused('not_here', 'Only a chat that a person started in the app can start a sub-agent. Do this work yourself.')
-    const setting = settingSchema.safeParse(((await records.get(accountId, 'settings', 'computer', { tx }))?.data as Record<string, unknown> | undefined)?.['subagents'])
-    if (!store.on(accountId) || !setting.success) throw refused('off', 'Sub-agents are turned off. The person can turn them on in Settings. Do this work yourself.')
+    const setting = await settingOf(records, accountId, { tx })
+    if (!store.on(accountId) || !setting) throw refused('off', 'Sub-agents are turned off. The person can turn them on in Settings. Do this work yourself.')
     const chat = await records.get(accountId, 'agentSessions', main.sessionId, { tx })
     if (!chat?.data) throw refused('not_here', 'This chat was deleted, so it starts nothing more.')
     const newest = await runs.chats.newest(tx, accountId, rows.map(row => row.session))
@@ -86,7 +79,7 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
     const sent = await store.ofRequest(tx, accountId, requestRun, to !== undefined)
     if (to !== undefined && sent >= MESSAGES_PER_REQUEST) throw refused('too_many_messages', `This request of the person already sent ${MESSAGES_PER_REQUEST} next messages to its sub-agents, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
     if (to === undefined && sent >= PER_REQUEST) throw refused('too_many_for_request', `This request of the person already started ${PER_REQUEST} sub-agents, and that is the most for one request. Do the rest yourself, or ask the person to go on with a new message.`)
-    return { main: now, chat: chat.data as Record<string, unknown>, requestRun, usual: setting.data satisfies AskedAi & { on: true } }
+    return { main: now, chat: chat.data as Record<string, unknown>, requestRun, usual: setting }
   }
 
   async function openFiles(accountId: AccountId, files: readonly RunFile[], options: { tx?: Tx } = {}): Promise<RunFile[]> {
@@ -106,28 +99,31 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
     return { sources: [...new Set(documents)], inputs: inputsOf(await openFiles(accountId, inputs)) }
   }
 
-  async function answered(accountId: AccountId, { documents = [], files = [] }: StartAsk, subagent: Subagent, note?: string): Promise<StartAnswer> {
-    const got = new Set<string>([
-      ...(documents.length ? await runs.givenTo(accountId, subagent.run, { currentOnly: true }) : []),
-      ...(files.length ? (await runs.get(accountId, subagent.run))?.inputs ?? [] : []).map(file => file.fileId),
-    ])
-    const left = [...new Set([...documents, ...files])].filter(id => !got.has(id))
+  async function answered(accountId: AccountId, asked: readonly string[], subagent: Subagent, note?: string): Promise<StartAnswer> {
+    const got = new Set<string>(asked.length ? [
+      ...await runs.givenTo(accountId, subagent.run, { currentOnly: true }),
+      ...((await runs.get(accountId, subagent.run))?.inputs ?? []).map(file => file.fileId),
+    ] : [])
+    const left = asked.filter(id => !got.has(id))
     const said = [note, left.length > 0 && `Not given to the sub-agent, because it was deleted or is private now: ${left.join(', ')}.`].filter(Boolean).join(' ')
     return { ok: true, subagent: subagentOf(subagent), ...(said && { note: said }) }
   }
 
-  return async function start(accountId: AccountId, ask: StartAsk): Promise<StartAnswer> {
+  return async function start(accountId: AccountId, sent: StartAsk): Promise<StartAnswer> {
     try {
-      checkAsk(ask, runs.chats.messageLimit)
+      checkAsk(sent, runs.chats.messageLimit)
+      const ask = whole(sent)
       const { main, chat, requestRun, usual } = await platform.db.tx(tx => allowed(tx, accountId, ask))
       const { sources, inputs } = await given(accountId, ask, chat)
       const asked = requestRun === ask.run ? main : await runs.chats.asker(platform.db, accountId, requestRun)
       const message = asked?.person === main.person && asked.sessionId === main.sessionId && !asked.writtenBy ? asked.message : ''
-      const about = { carries: [ask.run], mainSource: main.source, session: ask.to ?? null, person: main.person }
-      const chosen = await ai.choose(accountId, ask.pick ?? null, message, { ...about, usual })
+      const about = { carries: [ask.run], mainSource: main.source, session: ask.to ?? null, message, person: main.person }
+      const chosen = await ai.choose(accountId, ask.pick ?? null, { ...about, usual })
       const ids = startIds(main.sessionId, ask.key)
       const session = ask.to ?? ids.session
       const title = ask.title.trim()
+      const named = [...new Set([...ask.documents ?? [], ...ask.files ?? []])]
+      let number = 0
       const view = await runs.start(accountId, {
         sessionId: session, requestId: ids.request, parent: main.sessionId, writtenBy: { by: 'agent', run: ask.run }, kind: 'chat',
         title, message: ask.task, projectId: main.projectId, startedBy: main.person,
@@ -136,14 +132,15 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
       }, {
         still: async tx => {
           const now = await allowed(tx, accountId, ask)
+          if (main.chosen.some(id => !now.main.chosen.includes(id))) throw refused('changed', 'What the person allowed this chat to change became less just now. Send the same start again.')
           if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
-          await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual })
+          await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual, message })
         },
-        also: (tx, run) => store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, at: platform.clock.now() }),
+        also: async (tx, run) => { number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, at: platform.clock.now() }) },
       })
-      return await answered(accountId, ask, { session, run: view.id, title }, chosen.note)
+      return await answered(accountId, named, { session, run: view.id, title, number }, chosen.note)
     } catch (error) {
-      if (error instanceof Before) return answered(accountId, ask, error.row)
+      if (error instanceof Before) return answered(accountId, error.row.asked, error.row)
       if (error instanceof NotStarted) return error.answer
       if (error instanceof HttpError && error.status < 500) return { ok: false, reason: error.code, text: error.message }
       throw error

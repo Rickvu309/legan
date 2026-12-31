@@ -12,6 +12,7 @@ const HOST = /^[\p{L}\p{N}._\-:[\]]{1,260}$/u
 const PLACE = /^(?:[\d.]+|\[[\da-f:]+\]):\d{1,5}$/i
 const DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z)?$/
 const VERSION = /^\d+\.\d+\.\d+$/
+const AGENT_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,20})?$/
 const MOST_BEFORE = 5
 const LINE = /^\P{C}{1,200}$/u
 const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
@@ -70,7 +71,7 @@ export const repository = record({ key: exact(REPOSITORY), name: text(100) }, {
 })
 
 export const pollReport = record({}, {
-  agents: list(record({ id: exact(WORD), name: text(80), version: exact(VERSION) }, { model: orNull(exact(MODEL)), problem: exact(WORD), settings: exact(WORD), models: list(exact(MODEL)) })),
+  agents: list(record({ id: exact(WORD), name: text(80), version: exact(AGENT_VERSION) }, { model: orNull(exact(MODEL)), problem: exact(WORD), settings: exact(WORD), models: list(exact(MODEL)) })),
   agentsHeld: list(exact(WORD)),
   accounts: unlessNull(list(record({ agent: exact(WORD), method: exact(WORD) }, {
     plan: orNull(exact(WORD)), label: exact(LINE), fingerprint: orNull(exact(HEX)), mark: orNull(exact(HEX)), address: unlessNull(record({ host: exact(HOST), custom: flag })), expiresAt: orNull(exact(DATE)), refused: flag, whose: exact(/^(?:team|organization|unclear)$/),

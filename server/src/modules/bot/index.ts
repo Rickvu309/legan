@@ -258,7 +258,7 @@ export const bot: Module<BotHandle> = {
           const accountId = await signedIn.requireAccount(ctx)
           const on = isOn(accountId)
           const until = on ? answersWhen(await chatTurns.waits(accountId), await computers.list(accountId), config.windowsTries.has(accountId))?.until ?? null : null
-          return ctx.json({ account: accountId, on, until, answering: await answering(accountId) } satisfies BotState, 200, { 'cache-control': 'no-store' })
+          return ctx.json({ account: accountId, on, until, answering: await answering(accountId), ...(config.router && config.subagents.on(accountId) && { subagents: true }) } satisfies BotState, 200, { 'cache-control': 'no-store' })
         })
         stored.readingRoutes(app, '/bot/entries/:entry/files/:id', (accountId, entry, file) => attachments.allows(readerOf(accountId), entry, file))
         app.get('/bot/history', async ctx => {

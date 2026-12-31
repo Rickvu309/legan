@@ -10,8 +10,8 @@ let reading: Promise<boolean | null> | null = null
 
 export function readConversation(): Promise<boolean | null> {
   if (!available('personalWorkspace', getState())) return Promise.resolve(false)
-  reading ??= api().request<BotState>('GET', '/bot/state').then(({ on }) => {
-    if (getState().conversation !== on) update({ conversation: on })
+  reading ??= api().request<BotState>('GET', '/bot/state').then(({ on, subagents = false }) => {
+    if (getState().conversation !== on || getState().subagentsHere !== subagents) update({ conversation: on, subagentsHere: subagents })
     return on
   }, () => null).finally(() => { reading = null })
   return reading

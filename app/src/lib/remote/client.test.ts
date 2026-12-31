@@ -885,6 +885,7 @@ test('a page from before the settings per kind of work keeps them on the server 
   const { fields } = mirror
   t.after(() => Object.assign(mirror, { fields }))
   const routes = { build: { agent: 'codex', source: 'codex/mark/1', model: null } }
+  const subagents = { on: true, not: ['codex/mark/1'] }
   const first = { agent: 'claude', models: { claude: 'sonnet' } }
   const server = fakeServer()
   const put = (mutationId: string, collection: string, data: Data) => server.mutate([{ mutationId, op: 'put', collection, id: 'computer', data }])
@@ -900,15 +901,15 @@ test('a page from before the settings per kind of work keeps them on the server 
   const fresh = open(server)
   await fresh.client.start()
   await settled(fresh.client)
-  fresh.store.update(s => ({ computer: { ...s.computer, machine: 'mach_1', routes } }))
+  fresh.store.update(s => ({ computer: { ...s.computer, machine: 'mach_1', routes, subagents } }))
   await settled(fresh.client)
-  assert.deepEqual(read(), [{ ...first, machine: 'mach_1', routes }, { ...first, machine: 'mach_1', routes }])
+  assert.deepEqual(read(), [{ ...first, machine: 'mach_1', routes, subagents }, { ...first, machine: 'mach_1', routes, subagents }])
   await waitFor(() => old.store.getState().computer.machine === 'mach_1')
 
   Object.assign(mirror, { fields: ['agent', 'models'] })
   old.store.update(s => ({ computer: { ...s.computer, agent: 'codex' } }))
   await settled(old.client)
-  const kept = { agent: 'codex', models: { claude: 'sonnet' }, machine: 'mach_1', routes }
+  const kept = { agent: 'codex', models: { claude: 'sonnet' }, machine: 'mach_1', routes, subagents }
   assert.deepEqual(read(), [kept, kept])
   old.client.stop()
 

@@ -132,6 +132,7 @@ type LaterState = {
   remote?: { status: string }
   conversation?: boolean
   workspaceInvites?: boolean
+  subagentsHere?: boolean
 }
 
 export type AppState = Synced & AreaState & LaterState & { workspace: { isShared?: boolean; role?: 'Owner' | 'Admin' | 'Member' } }

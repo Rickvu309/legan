@@ -345,7 +345,7 @@ test('work of a program that can’t be held to its folder, kept without its mod
   for (let look = 0; look < 5; look++) await s.runs.sweep()
   const waiting = await s.runs.get(accountId, id)
   assert.deepEqual([waiting?.state, waiting?.agent, waiting?.mode, waiting?.queuedCause], ['queued', 'codex', null, 'agent_not_ready'])
-  assert.equal(waiting?.queuedReason, 'No online computer has Codex ready. Codex can’t do this work now, because it includes a file or text from someone else. Send it again with Claude Code.')
+  assert.equal(waiting?.queuedReason, 'No online computer has Codex ready. Codex can’t do this work now, because it includes a file or text from someone else. Stop this work, then send it again with Claude Code.')
 })
 
 async function besideCodex() {

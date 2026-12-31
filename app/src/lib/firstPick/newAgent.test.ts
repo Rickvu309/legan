@@ -22,6 +22,8 @@ test('the question comes before the first choice of an agent that only a person 
 test('the question is gone once the person’s default, a saved route, a choice for the next work or work on their own computer names the agent', () => {
   assert.equal(asks({ computer: computer({ agent: QUILL }) }), null)
   assert.equal(asks({ computer: computer({ routes: { document: { agent: QUILL, source: ACCOUNT.source!, model: null } } }) }), null)
+  assert.equal(asks({ computer: computer({ subagents: { on: true, agent: QUILL, source: ACCOUNT.source! } }) }), null)
+  assert.deepEqual(asks({ computer: computer({ subagents: { on: true, not: [] } }) }), QUESTION)
   assert.equal(asks({ workView: { runWith: { agent: QUILL } } as Facts['workView'] }), null)
   assert.equal(asks({ agentRuns: [run({})] }), null)
 })

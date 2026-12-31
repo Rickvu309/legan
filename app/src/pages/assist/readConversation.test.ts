@@ -32,3 +32,15 @@ test('a joined workspace does not request the Owner’s conversation', async t =
   }
   assert.equal(request.mock.callCount(), 0)
 })
+
+test('the same answer says whether the workspace has sub-agents, and an answer without it means no', async t => {
+  startStore([])
+  const answers = [{ on: true, subagents: true }, { on: true }]
+  t.mock.method(api(), 'request', async () => answers.shift())
+  const seen: unknown[] = []
+  for (let i = 0; i < 2; i++) {
+    await readConversation()
+    seen.push(getState().subagentsHere)
+  }
+  assert.deepEqual(seen, [true, false])
+})

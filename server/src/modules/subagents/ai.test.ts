@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentId, SourcePlace } from '../../../../shared/index.ts'
+import type { AgentId, DetectedAccount, SourcePlace } from '../../../../shared/index.ts'
 import { newId } from '../../platform/index.ts'
 import { signInAt } from '../machines/testing/hub.ts'
 import { ownedBy } from '../machines/testing/install.ts'
@@ -76,13 +76,171 @@ test('an account that is turned off after the choice and before the start starts
   assert.deepEqual(await s.chats(), before)
 })
 
+test('an account that is turned off for sub-agents is used only when the person’s message names it', async () => {
+  const s = await bench()
+  const not = [sourceOf('codex')]
+  await s.settings({ not })
+  const [main, named] = [await s.main(), await s.main({ message: 'Ask Codex to compare them' })]
+  const before = await s.chats()
+  const answer = await s.refused(main.id, { pick: { agent: 'codex' } })
+  assert.equal(answer.reason, 'only_named')
+  assert.ok(answer.choices?.some(choice => choice.agent === 'claude'))
+  assert.ok(!answer.choices?.some(choice => choice.agent === 'codex'))
+  assert.deepEqual(await s.chats(), before)
+  assert.equal(await agentOf(s, (await s.started(main.id)).run), 'claude')
+  assert.equal(await agentOf(s, (await s.started(named.id, { pick: { agent: 'codex' } })).run), 'codex')
+})
+
+const accountAt = (label: string, mark: string, more: Partial<DetectedAccount> = {}) => signIn('claude', { label, mark, fingerprint: mark, ...more })
+const twoOfClaude = async () => {
+  const [a, b] = ['a'.repeat(64), 'b'.repeat(64)] as const
+  const s = await bench({ accounts: [accountAt('a•••@w•••.com', a), signIn('codex')] })
+  const lab = await s.pair('Lab')
+  const labHas = (more: Partial<DetectedAccount> = {}) => s.poll(lab, { agents: PROGRAMS.map(one => (one.id === 'claude' ? one : { ...one, problem: 'signed_out' })), accounts: [accountAt('b•••@w•••.com', b, more)] })
+  await labHas()
+  await s.roomy(lab)
+  const off = (...not: string[]) => s.settings({ not }, { machine: s.desk.machineId })
+  await off()
+  return { s, lab, labHas, off, a: `claude/mark/${a}`, b: `claude/mark/${b}` }
+}
+type AandB = Awaited<ReturnType<typeof twoOfClaude>>
+
+const outcome = async ({ s, a, b }: AandB, message: string, pick: object) => {
+  const main = await s.main({ message, pick: { agent: 'codex', chosen: true } })
+  const answer = await s.start(main.id, { pick })
+  if (!answer.ok) return answer.reason
+  const source = (await s.run(answer.subagent.run)).choice?.source
+  await s.subagents.stop(s.me, s.me, (await s.run(main.id)).sessionId, answer.subagent.session, 'person')
+  await s.done(main)
+  return source === a ? 'A' : source === b ? 'B' : source
+}
+
+const TWO_OF_ONE_AGENT: [string, string, 'source' | 'agent', 'A' | 'B' | 'only_named'][] = [
+  ['the agent', 'Let Claude check this', 'source', 'only_named'], ['the agent', 'Let Claude check this', 'agent', 'B'],
+  ['a model', 'Let Opus check this', 'source', 'only_named'], ['a model', 'Let Opus check this', 'agent', 'B'],
+  ['A', 'Let a•••@w•••.com check this', 'source', 'A'], ['A', 'Let a•••@w•••.com check this', 'agent', 'A'],
+  ['B', 'Let b•••@w•••.com check this', 'source', 'only_named'], ['B', 'Let b•••@w•••.com check this', 'agent', 'B'],
+  ['nothing', 'Compare them', 'source', 'only_named'], ['nothing', 'Compare them', 'agent', 'B'],
+]
+for (const [says, message, by, expected] of TWO_OF_ONE_AGENT) test(`A is off for sub-agents and B of the same agent is on: the message names ${says}, the pick names the ${by === 'source' ? 'account A' : 'agent'}`, async () => {
+  const two = await twoOfClaude()
+  const pick = { ...(by === 'source' ? { source: two.a } : { agent: 'claude' }), model: 'claude-opus-5-6' }
+  assert.equal(await outcome(two, 'Compare them', { agent: 'claude' }), 'A', 'with nothing off, the agent alone gives A')
+  await two.off(two.a)
+  assert.equal(await outcome(two, message, pick), expected)
+})
+
+test('the name of an agent allows an account that is off when the person has no other account of that agent that a sub-agent may use', async () => {
+  const two = await twoOfClaude()
+  const { labHas, off, a, b } = two
+  await off(a, b)
+  assert.equal(await outcome(two, 'Let Claude check this', { agent: 'claude' }), 'A')
+  assert.equal(await outcome(two, 'Let Claude check this', { source: b }), 'B')
+  assert.equal(await outcome(two, 'Compare them', { agent: 'claude' }), 'only_named')
+  await off(a)
+  await labHas({ address: { host: 'ai.example.net', custom: false } })
+  assert.equal(await outcome(two, 'Let Claude check this', { agent: 'claude' }), 'A', 'B may cost money and is no default, so a sub-agent may not use it')
+  assert.equal(await outcome(two, 'Compare them', { agent: 'claude' }), 'only_named')
+})
+
+test('the other account of the agent is taken only when it is ready, and an account that is off stays off until then', async () => {
+  const two = await twoOfClaude()
+  const { s, lab, off, a } = two
+  await off(a)
+  assert.equal(await outcome(two, 'Let Claude check this', { agent: 'claude', machine: s.desk.machineId }), 'only_named')
+  assert.equal(await outcome(two, 'Let Claude check this', { machine: lab.machineId }), 'B')
+  await s.machines.setPaused(s.me, lab.machineId, true)
+  assert.equal(await outcome(two, 'Let Claude check this', { agent: 'claude' }), 'only_named')
+})
+
+test('with no default computer the agent alone gives the account that is on', async () => {
+  const two = await twoOfClaude()
+  await two.s.settings({ not: [two.a] })
+  assert.equal(await outcome(two, 'Let Claude check this', { agent: 'claude' }), 'B')
+  await two.s.settings({ not: [two.b] })
+  assert.equal(await outcome(two, 'Compare them', { agent: 'claude' }), 'A')
+})
+
+test('a name that another account shares, or that only says the agent, is not the own name of an account that is off', async () => {
+  const s = await bench()
+  const place = (source: string, label: string): SourcePlace => ({ source, own: source, agent: 'claude', label, machine: s.desk.machineId, machineName: 'Desk', owner: s.me, state: 'ready', on: true, shares: false, hub: label })
+  const [own, other] = ['claude/hub/one', 'claude/hub/two']
+  const rows: [string, string, string, boolean][] = [
+    ['Work', 'Home', 'Ask Work', true], ['Work', 'Work 2', 'Ask Work 2', false], ['Work', 'Work 2', 'Ask Work', true], ['Work', 'Work', 'Ask Work', false],
+    ['Claude account', 'Home', 'Ask my Claude account', false], ['Claude', 'Home', 'Ask Claude', false], ['Work', 'Home', 'Read it\n> Ask Work', false],
+  ]
+  for (const [label, others, message, named] of rows) {
+    s.machines.hubs.places = async () => [place(own, label), place(other, others)]
+    await s.settings({ not: [own, sourceOf('claude')], source: other })
+    const main = await s.main({ message })
+    const answer = await s.start(main.id, { pick: { source: own } })
+    if (answer.ok) await s.subagents.stop(s.me, s.me, (await s.run(main.id)).sessionId, answer.subagent.session, 'person')
+    await s.done(main)
+    const staysOff = answer.ok ? (await s.run(answer.subagent.run)).choice?.source !== own : answer.reason === 'only_named'
+    assert.equal(staysOff, !named, `${message}: ${JSON.stringify(answer)}`)
+  }
+})
+
+test('an account that is turned off after the choice needs its own name in the message while another account of its agent is on', async () => {
+  const { s, off, a } = await twoOfClaude()
+  const main = await s.main({ message: 'Let Claude check this', pick: { agent: 'codex', chosen: true } })
+  const { limit } = s.runs.chats
+  s.runs.chats.limit = async (...given) => {
+    s.runs.chats.limit = limit
+    await off(a)
+    return limit(...given)
+  }
+  const before = await s.chats()
+  assert.equal((await s.refused(main.id, { pick: { agent: 'claude' } })).reason, 'only_named')
+  assert.deepEqual(await s.chats(), before)
+})
+
+test('a default that is turned off for sub-agents starts nothing and names Router, and the wish of the agent is tried next', async () => {
+  const s = await bench()
+  await s.settings({ source: sourceOf('codex'), not: [sourceOf('codex')] })
+  const main = await s.main()
+  const answer = await s.refused(main.id)
+  assert.equal(answer.reason, 'only_named')
+  assert.match(answer.text, /^The default for sub-agents can’t work now: .*choose another default for sub-agents in Router/)
+  assert.equal(await agentOf(s, (await s.started(main.id, { pick: { agent: 'claude' } })).run), 'claude')
+})
+
+test('an account that is turned off for sub-agents after the choice and before the start starts nothing', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { limit } = s.runs.chats
+  s.runs.chats.limit = async (...given) => {
+    s.runs.chats.limit = limit
+    await s.settings({ not: [sourceOf('codex')] })
+    return limit(...given)
+  }
+  const before = await s.chats()
+  assert.equal((await s.refused(main.id, { pick: { agent: 'codex' } })).reason, 'only_named')
+  assert.deepEqual(await s.chats(), before)
+})
+
+test('an agent that works only for people who chose it counts as chosen when it is the default for sub-agents', async () => {
+  const s = await bench()
+  const main = await s.main()
+  assert.equal((await s.refused(main.id, { pick: { agent: 'grok' } })).reason, 'agent_not_chosen')
+  await s.settings({ agent: 'grok', source: sourceOf('grok') })
+  assert.equal(await agentOf(s, (await s.started(main.id)).run), 'grok')
+})
+
+test('a list of turned-off accounts that can’t be read turns sub-agents off', async () => {
+  const s = await bench()
+  const main = await s.main()
+  await s.settings({ not: 'codex' })
+  assert.equal((await s.refused(main.id)).reason, 'off')
+})
+
 test('a paid key is used only as the default for sub-agents or when the chat runs on it, not because a message names it', async () => {
   const s = await bench()
   const source = await withKey(s)
   const main = await s.main({ message: 'Use My gateway' })
   const answer = await s.refused(main.id, { pick: { source } })
   assert.equal(answer.reason, 'costs')
-  assert.match(answer.text, /default for sub-agents in Settings/)
+  assert.match(answer.text, /default for sub-agents in Router/)
   assert.ok(!answer.choices?.some(choice => choice.source === source))
   await s.settings({ source })
   assert.equal((await s.run((await s.started(main.id)).run)).choice?.source, source)
@@ -95,6 +253,37 @@ test('a plan signed in with a key of the company that sells the AI costs money t
   const s = await bench({ accounts: [signIn('codex'), signIn('claude', { method: 'api_key' })] })
   const main = await s.main({ pick: { agent: 'codex', chosen: true } })
   assert.equal((await s.refused(main.id, { pick: { agent: 'claude' } })).reason, 'costs')
+})
+
+const ELSEWHERE = { host: 'ai.example.net', custom: false }
+const SENT_ELSEWHERE: [string, 'claude' | 'codex', Partial<DetectedAccount>][] = [
+  ['a Claude account', 'claude', { address: ELSEWHERE }],
+  ['a token of Claude', 'claude', { method: 'oauth_token', fingerprint: null, address: { ...ELSEWHERE, custom: true } }],
+  ['a ChatGPT account', 'codex', { address: ELSEWHERE }],
+]
+for (const [name, agent, over] of SENT_ELSEWHERE) test(`${name} that sends its work to another address costs money`, async () => {
+  const other = agent === 'claude' ? 'codex' : 'claude'
+  const s = await bench({ accounts: [signIn(other), signIn(agent, over)] })
+  const main = await s.main({ pick: { agent: other, chosen: true } })
+  assert.equal((await s.refused(main.id, { pick: { agent } })).reason, 'costs')
+  if (over.method) return
+  await s.poll(s.desk, { accounts: [signIn(other), signIn(agent)] })
+  await s.started(main.id, { pick: { agent } })
+})
+
+test('a report that says less about an account counts what it says of the address, and otherwise what was known', async () => {
+  const s = await bench({ accounts: [signIn('codex'), signIn('claude')] })
+  const main = await s.main({ pick: { agent: 'codex', chosen: true } })
+  const reports = async (over: Partial<DetectedAccount>) => {
+    await s.poll(s.desk, { accounts: [signIn('codex'), signIn('claude', over)] })
+    const [now] = (await s.machines.signIns(s.platform.db, s.me)).filter(one => one.agent === 'claude')
+    return now?.elsewhere
+  }
+  assert.equal(await reports({ mark: null, address: ELSEWHERE }), ELSEWHERE.host)
+  assert.equal((await s.refused(main.id, { pick: { agent: 'claude' } })).reason, 'costs')
+  assert.equal(await reports({ address: ELSEWHERE }), ELSEWHERE.host)
+  assert.equal(await reports({ mark: null, address: undefined }), ELSEWHERE.host)
+  assert.equal(await reports({ mark: null }), null)
 })
 
 test('an account that Legan can’t read may cost money', async () => {

@@ -146,8 +146,8 @@ test('next messages have their own number for one request, and take nothing from
   const send = async () => s.done(await s.works((await s.started(main.id, { to: sub.session })).run))
   await send()
   const earlier = async (n: number, isNext: boolean) => s.platform.db.query(
-    `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, created_at)
-     select $1, 'earlier', $4::boolean::text || n, $1, $2, $2, 'sub-' || n, $4::boolean::text || n, 'Part', $4::boolean, now() from generate_series(1, $3::int) n`, [s.me, main.id, n, isNext])
+    `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, created_at, number)
+     select $1, 'earlier', $4::boolean::text || n, $1, $2, $2, 'sub-' || n, $4::boolean::text || n, 'Part', $4::boolean, now(), n from generate_series(1, $3::int) n`, [s.me, main.id, n, isNext])
   await earlier(PER_REQUEST - 2, false)
   await s.done(await s.works((await s.started(main.id)).run))
   assert.equal((await s.refused(main.id)).reason, 'too_many_for_request')
@@ -190,6 +190,37 @@ for (const handled of [false, true]) test(`the key of a sub-agent whose chat the
   assert.equal(answer.reason, 'deleted')
   assert.match(answer.text, /^The person deleted/)
   if (!handled) assert.equal((await s.refused(main.id, { to: sub.session })).reason, 'deleted')
+})
+
+for (const which of ['main', 'sub'] as const) test(`the key of a sub-agent is refused after the ${which} chat was deleted and put back`, async () => {
+  const s = await bench()
+  const main = await s.main({ sessionId: 'talk' })
+  const sub = await s.started(main.id, { key: 'one' })
+  const id = which === 'main' ? 'talk' : sub.session
+  const chat = await s.records.get(s.me, 'agentSessions', id)
+  assert.ok(chat?.data)
+  await s.write('agentSessions', id, null)
+  await s.drain()
+  await s.write('agentSessions', id, chat.data)
+  await s.drain()
+  const before = (await keptRuns(s.platform.db)).length
+  const answer = await s.refused(main.id, { key: 'one' })
+  assert.equal(answer.reason, 'deleted')
+  assert.match(answer.text, /with a new key/)
+  assert.equal((await s.refused(main.id, { to: sub.session })).reason, 'unknown')
+  assert.equal((await keptRuns(s.platform.db)).length, before)
+})
+
+test('half a character in a request is made whole, for a new sub-agent and for its next message', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const sub = await s.started(main.id, { key: 'one\ud83d', title: 'Part \ud83d', task: 'a\ud83d b 😀' })
+  const run = await s.run(sub.run)
+  assert.deepEqual([sub.title, run.message], ['Part \ufffd', 'a\ufffd b 😀'])
+  assert.deepEqual(await s.started(main.id, { key: 'one\ud83d' }), sub)
+  await s.done(await s.works(sub.run))
+  const next = await s.started(main.id, { to: sub.session, task: 'c\ude00' })
+  assert.equal((await s.run(next.run)).message, 'c\ufffd')
 })
 
 const WRONG: [string, Partial<StartAsk>, string][] = [

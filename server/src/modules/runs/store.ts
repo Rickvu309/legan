@@ -1843,7 +1843,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         [`${c.id}/${agent}`, startsWork(c, triesWindows(accountId)) ? 'runner_outdated' : 'windows'] as const))),
       knowModes: new Set(computers.flatMap(c => AGENT_IDS.filter(agent => knowsModes(agent, c)).map(agent => `${c.id}/${agent}`))),
       holds,
-      gaps: new Map(computers.flatMap(c => AGENT_IDS.filter(holds).flatMap(agent => { const gap = c.agents.some(a => a.id === agent) ? gapOn(agent, c) : null; return gap ? [[`${c.id}/${agent}`, gap] as const] : [] }))),
+      gaps: new Map(computers.flatMap(c => AGENT_IDS.filter(holds).flatMap(agent => { const gap = gapOn(agent, c); return gap ? [[`${c.id}/${agent}`, gap] as const] : [] }))),
       limits: new Map(computers.map(c => [c.id, c.atOnce])),
       builders: new Set(computers.filter(canBuild).map(c => c.id)),
       held: (machine, asked) => heldBy(computers.find(c => c.id === machine), asked, computers, signIns),

@@ -1,7 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import files from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
@@ -10,8 +10,8 @@ import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { createApi, Unreachable } from '../api.mjs'
-import { changedFiles, checkReply, holds, readDraft, sha256, withResult, writeInput } from '../files.mjs'
+import { createApi } from '../api.mjs'
+import { FileChanged, changedFiles, checkReply, holds, readDraft, sha256, withResult, writeInput } from '../files.mjs'
 import { keptLastAsked } from '../grok-session.mjs'
 import { readReal, removeReal } from '../real-files.mjs'
 import { fakeAgent } from './fake-agents.mjs'
@@ -206,7 +206,7 @@ test('a result can’t be read any more once its sending has ended', async t => 
   await assert.rejects(async () => { for (let i = 0; i < 3; i++) await chunks.next() }, /already closed/)
 })
 
-test('a result goes out in pieces, with its own name and every byte, and one that becomes shorter is not taken', async t => {
+test('a result goes out in pieces, with its own name and every byte, and one that changes meanwhile is not taken', async t => {
   const p = place(t)
   const got = []
   const server = createServer(async (request, response) => {
@@ -234,12 +234,43 @@ test('a result goes out in pieces, with its own name and every byte, and one tha
     assert.deepEqual(pieces, [path, sha256(bytes), null, path.split('/').at(-1), sha256(bytes)])
     assert.deepEqual(pieces, whole)
   }
-  writeFileSync(p.at('short.md'), Buffer.alloc(3_000_000))
-  await assert.rejects(withResult(p.task, 'short.md', file => {
-    truncateSync(p.at('short.md'), 1000)
-    return api.artifact('run_1', 'made-up', 'short.md', file, null, AbortSignal.timeout(30_000))
-  }), Unreachable)
+  const path = p.at('changed.md')
+  const changes = { shorter: () => truncateSync(path, 1000), 'written again': () => writeFileSync(path, Buffer.alloc(3_000_000, 'b')), longer: () => appendFileSync(path, 'more') }
+  for (const [name, change] of Object.entries(changes)) {
+    writeFileSync(path, Buffer.alloc(3_000_000, 'a'))
+    utimesSync(path, 1, 1)
+    await assert.rejects(withResult(p.task, 'changed.md', file => {
+      change()
+      return api.artifact('run_1', 'made-up', 'changed.md', file, null, AbortSignal.timeout(30_000))
+    }), error => error instanceof FileChanged && error.message.startsWith('“changed.md” kept changing while it was sent.'), name)
+  }
   assert.deepEqual(got, [])
+})
+
+const LAST_WORDS = {
+  'keeps changing': [path => appendFileSync(path, 'more'), "Couldn't send the result files: “big.bin” kept changing while it was sent. Wait until nothing writes to it, then try again."],
+  'is deleted': [(path, sends) => sends === 1 ? appendFileSync(path, 'more') : rmSync(path, { force: true }), "Couldn't send the result files: “big.bin” was deleted before all of it was sent."],
+}
+
+for (const [name, [change, words]] of Object.entries(LAST_WORDS)) test(`a result that ${name} while it is sent ends the work with a sentence that names it`, UNIX, async t => {
+  let path
+  let sends = 0
+  const { start, backend, dir, home, commands } = await setup(t, { backend: { onSending: () => change(path, ++sends) } })
+  path = join(home.tasks, 'big/big.bin')
+  const claude = fakeAgent(dir, 'claude-with-a-result', `
+if (process.argv.includes('--version')) return console.log('2.1.347 (Claude Code)')
+if (process.argv.includes('auth')) return console.log('{"loggedIn":true}')
+process.stdin.resume().on('end', () => {
+  require('node:fs').writeFileSync('big.bin', Buffer.alloc(30_000_000, 'a'))
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'The file is ready.' }))
+})`)
+  const { lines } = start({ commands: { ...commands, claude } })
+  const run = backend.queueRun({ prompt: 'Make it.', folder: 'big' })
+  await backend.settled(run.id)
+  const { type, error } = backend.events(run.id).at(-1)
+  assert.deepEqual([type, error], ['failed', words], lines.join('\n'))
+  assert.ok(sends > 0 && sends < 8, String(sends))
+  assert.deepEqual(run.uploads, [])
 })
 
 test('the record of a Grok conversation is read only from a plain file of its own', UNIX, t => {
