@@ -248,6 +248,15 @@ test('a work order in line asks for nothing, unless only the person can end its 
   assert.deepEqual(steps({ kind: 'refused', reason: 'r', text: 'No.' }), ['See why it can’t start'])
 })
 
+test('a work order that left the line asks for its own next step, also while it waits for another one', () => {
+  const line: WorkOrder['line'] = { press: 'p', at: '', why: { kind: 'refused', reason: 'connection_ended', text: 'No.' }, left: true }
+  const before = demo.workOrders[0]!
+  const step = (extra: Partial<WorkOrder>) => needsYou(facts({ orders: [before, { ...order, ...extra }], blueprints: [] })).filter(one => one.id === order.id).map(one => one.step)
+  assert.deepEqual(step({ stage: 'ready', line }), ['Build it'])
+  assert.deepEqual([step({ stage: 'ready', blockedBy: [before.id] }), step({ stage: 'ready', blockedBy: [before.id], line })], [[], ['Build it']])
+  assert.deepEqual(step({ stage: 'delivery_failed', repository: 'github.com/k/p', line }), ['Deliver it again'])
+})
+
 test('accepted work that only a new build can deliver asks for a build', () => {
   const step = (reason: string) => needsYou(facts({ orders: [{ ...order, stage: 'delivery_failed', repository: 'github.com/k/p', latestDelivery: 'd1' }], blueprints: [], deliveries: [{ id: 'd1', order: order.id, state: 'failed', reason, pullRequest: null } as WorkDelivery] })).map(one => one.step)
   assert.deepEqual(step('gh_signed_out'), ['Deliver it again'])
