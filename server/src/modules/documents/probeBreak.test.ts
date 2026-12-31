@@ -30,4 +30,5 @@ test('last', async () => {
     const was = new Map(body.map((b, i) => [b.id, body[i - 1]?.id]))
     say('long', how, Math.round(performance.now() - began), 'ms hidden in place', next.body.filter((b, i) => isShut(b) && was.get(b.id) === next.body[i - 1]?.id).length, 'of', body.filter(isShut).length)
   }
+  throw new Error('end')
 })
