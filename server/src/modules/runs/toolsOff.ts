@@ -8,7 +8,7 @@ export type ToolsOff = { lacks: Lacks[]; computer: string; command?: true; gap?:
 const REASON = /^[a-z][a-z0-9_]{0,31}$/
 
 export function heardToolsOff(kept: ToolsOff | null, told: unknown): ToolsOff | null {
-  if (!kept?.lacks.length || typeof told !== 'string') return kept
+  if (!kept || typeof told !== 'string') return kept
   return { ...kept, reason: REASON.test(told) ? told : 'unknown' }
 }
 
