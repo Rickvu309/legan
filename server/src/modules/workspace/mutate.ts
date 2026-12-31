@@ -13,7 +13,7 @@ import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
 import { repeatOf } from './replay.ts'
-import { AGENT_WORDS, signatureOf, signed, wroteWords, type Agent } from './agent/signing.ts'
+import { AGENT_WORDS, signatureOf, signed, signedIn, wroteWords, type Agent } from './agent/signing.ts'
 import { advanceRights, noteRights, type Rights, type Touched } from './rights.ts'
 import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
 
@@ -148,7 +148,8 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
-  const written = browser && rules?.signs ? signed(next, remembered, rules.signs, agent) : next
+  const line = browser && rules?.signs ? signed(next, remembered, rules.signs, agent) : next
+  const written = line && browser && rules?.signsIn ? signedIn(rules.signsIn.list, line, remembered, rules.signsIn.text, agent) : line
   if (!written) return { outcome: refused('server_owned') }
   if (agent && rules?.words && wroteWords(rules.words(written), remembered && rules.words(remembered))) Object.assign(written, { outside: true }, written['web'] ? { web: null } : null, serverOwned.includes(AGENT_WORDS) ? { [AGENT_WORDS]: now.toISOString() } : null)
   const data = shared ? ownSettings(written, shared) : written
