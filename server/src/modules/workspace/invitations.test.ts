@@ -6,7 +6,7 @@ import { membersFor } from '../identity/testing/members.ts'
 import { workspace, WORKSPACE_LIMITS } from './index.ts'
 import { connectInvitations } from './invitations.ts'
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, { limitToOne = false } = {}) {
   let changes: ReturnType<IdentityHandle['memberships']> | undefined
   const start = identity.start
   const people = t.mock.method(identity, 'start', (...args: Parameters<typeof start>) => {
@@ -24,6 +24,7 @@ async function setup(t: TestContext) {
   const service = people.mock.calls[0]!.result!
   const ws = records.mock.calls[0]!.result!
   const { db, clock } = platform
+  if (limitToOne) await db.query('alter table identity_members add constraint identity_members_one_per_workspace unique (account_id)')
   assert.throws(() => connectInvitations(service, ws, clock, new Map()), /already connected/)
   const owner = await testSignIn(app, platform, 'owner@example.test')
   const address = 'alex@example.test'
@@ -54,7 +55,7 @@ async function setup(t: TestContext) {
 }
 
 test('a workspace limited to one member refuses an invitee without a workspace of their own', async t => {
-  const { send, members, accept, list, profile, role } = await setup(t)
+  const { send, members, accept, list, profile, role } = await setup(t, { limitToOne: true })
   const invite = await send()
   const before = await members.revisions()
   const refused = await accept(invite)
@@ -69,7 +70,7 @@ test('a workspace limited to one member refuses an invitee without a workspace o
 })
 
 test('the single membership constraint keeps an invitation open and the workspace unchanged', async t => {
-  const { create, colleague, send, members, accept, list, profile, role } = await setup(t)
+  const { create, colleague, send, members, accept, list, profile, role } = await setup(t, { limitToOne: true })
   assert.equal((await create(colleague, 'Other')).status, 201)
   const invite = await send()
   const before = await members.revisions()
