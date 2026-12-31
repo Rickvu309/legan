@@ -291,7 +291,7 @@ export const Empty: Story = {
   ...shows([hubOn('desktop', [], { accounts: [] })], { computers: [DESKTOP] }),
   name: 'A new hub without an account or another computer',
   play: async ({ canvasElement }) => {
-    await expect((await rows(canvasElement, 'Accounts'))[0]).toContain('No account yet')
+    await waitFor(async () => expect((await rows(canvasElement, 'Accounts'))[0] ?? '').toContain('No account yet'))
     await expect((await rows(canvasElement, 'Computers'))[0]).toContain('No other computer yet')
   },
 }
