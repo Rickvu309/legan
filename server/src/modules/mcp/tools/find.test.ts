@@ -200,6 +200,16 @@ test('burst', async t => {
   await fill({ records, owner }, 0, 5_000)
   const { use } = await connect(owner)
   const { db } = c.platform
+  const inside = { now: 0 }
+  const tx = db.tx.bind(db)
+  db.tx = (run, ...rest) => tx(async one => {
+    inside.now += 1
+    try {
+      return await run(one)
+    } finally {
+      inside.now -= 1
+    }
+  }, ...rest)
   const alone: number[] = []
   const beside: number[] = []
   const ask = async (into: number[]) => {
@@ -216,7 +226,7 @@ test('burst', async t => {
     const all = Promise.all(Array.from({ length: size }, () => use('find', { words: 'viec so hop dong' }))).finally(() => { over.yet = true })
     const watch = (async () => {
       while (!over.yet) {
-        most = Math.max(most, (db as unknown as { counts(): { inUse: number } }).counts().inUse)
+        most = Math.max(most, inside.now)
         await ask(beside)
         await new Promise(done => setTimeout(done, 5))
       }
