@@ -32,6 +32,7 @@ import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type Com
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
 import { createOnTimes } from './on-times.ts'
+import { createStaysOn } from './stays-on.ts'
 import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
@@ -224,7 +225,7 @@ export const machines: Module<MachinesHandle> = {
     const plansLeft = createPlansLeft(platform)
     const hubRequests = createHubRequests(context, hubs)
     const tailscaleSignIns = createTailscaleSignIns(context, hubs, hubRequests)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part, hubRequests.part, tailscaleSignIns.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, createStaysOn(context, hubs.open), addressing.part, connecting.part, hubRequests.part, tailscaleSignIns.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep()) + (await tailscaleSignIns.sweep())
     const store = createStore(
       platform,
@@ -450,6 +451,7 @@ export const machines: Module<MachinesHandle> = {
         },
         rows: {
           machines_networks: 'machine_id in (select id from machines_computers where account_id = (select id from erasing))',
+          machines_stays_on: 'machine_id in (select id from machines_computers where account_id = (select id from erasing))',
           machines_address_checks: 'source_id in (select id from machines_sources where account_id = (select id from erasing))',
         },
         keeps: { machines_pair_failures: 'network addresses that gave a wrong code, without an account, deleted after ten minutes' },

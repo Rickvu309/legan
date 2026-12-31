@@ -308,16 +308,24 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
       await canTurnOff()
       await clear()
     },
-    async lasts() {
+    async comesBack() {
       const name = await kind()
+      if (name === 'detached') return 'by_hand'
+      if (name === 'launchd') return 'at_sign_in'
+      if (name === 'background') return written() === null ? 'no_service' : 'unknown'
+      if (written() === null ? store.settings().on : !await systemctl('is-enabled', UNIT)) return 'not_enabled'
+      const { failed, stdout } = await run('loginctl', ['show-user', String(uid), '--property=Linger'])
+      const linger = failed ? null : /^Linger=(yes|no)$/m.exec(stdout)?.[1]
+      return { yes: 'yes', no: 'at_sign_in' }[linger] ?? 'unknown'
+    },
+    async lasts() {
+      const comes = await this.comesBack()
       const again = `turn on the hub again with: ${leganHere()} hub on`
-      if (name === 'detached') return `This copy of Legan isn’t installed, so the hub doesn’t come back by itself. After a restart of this computer, ${again}`
-      if (name === 'background' && written() === null) return `This Linux has no user service manager (systemd --user), so after a restart of this computer, ${again}`
-      if (name !== 'launchd') {
-        const { failed, stdout } = await run('loginctl', ['show-user', String(uid), '--property=Linger'])
-        if (!failed && /^Linger=no$/m.test(stdout)) return `The hub starts when you log in to this computer and stops when you log out. To keep it on without you, run: sudo loginctl enable-linger ${userName() ?? uid}`
-        if (!failed && /^Linger=yes$/m.test(stdout)) return 'It starts by itself after a restart of this computer, and again if it ever stops by accident.'
-      }
+      if (comes === 'by_hand') return `This copy of Legan isn’t installed, so the hub doesn’t come back by itself. After a restart of this computer, ${again}`
+      if (comes === 'no_service') return `This Linux has no user service manager (systemd --user), so after a restart of this computer, ${again}`
+      if (comes === 'not_enabled') return `Its background service is set not to start by itself, so after a restart of this computer, ${again}`
+      if (comes === 'at_sign_in' && !mac) return `The hub starts when you log in to this computer and stops when you log out. To keep it on without you, run: sudo loginctl enable-linger ${userName() ?? uid}`
+      if (comes === 'yes') return 'It starts by itself after a restart of this computer, and again if it ever stops by accident.'
       return 'It starts by itself when you log in to this computer, and again if it ever stops by accident.'
     },
   }
