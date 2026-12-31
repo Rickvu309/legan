@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { TestContext } from 'node:test'
 import type { WorkEvidence } from '../../../../../shared/index.ts'
 import type { AccountId, FileId } from '../../../platform/index.ts'
@@ -39,6 +40,7 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
   let line: FactoryHandle | undefined
   let served: Served | undefined
   let stored: FilesHandle | undefined
+  const outside = AsyncLocalStorage.snapshot()
   const halfway = { reached: async () => {} }
   const b = await bench(t, {
     modules: [needs],
@@ -47,7 +49,7 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
       stored = use(files)
       line = use(factory)
       const plan = Object.fromEntries(Object.entries(line.plan).map(([name, act]) => [name, async (...given: never[]) => {
-        await halfway.reached()
+        await outside(() => halfway.reached())
         return (act as (...asked: never[]) => Promise<unknown>)(...given)
       }])) as FactoryHandle['plan']
       const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, plan }, needs: use(needs), served } as unknown as Parts)
