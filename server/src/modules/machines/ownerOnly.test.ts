@@ -17,6 +17,9 @@ const ROUTES: Array<[string, string, object?]> = [
   ['GET', '/hub/requests'],
   ['GET', '/hub/accounts'],
   ['POST', '/hub/requests', { action: 'hub_on' }],
+  ['GET', '/tailscale'],
+  ['POST', '/tailscale/sign-in'],
+  ['POST', '/tailscale/link'],
 ]
 const TABLES = [
   ['machines_hubs', 'machine_id'],
@@ -24,6 +27,7 @@ const TABLES = [
   ['machines_hub_hours', 'hub_id'],
   ['machines_on_times', 'machine_id'],
   ['machines_hub_requests', 'machine_id'],
+  ['machines_tailscale_sign_ins', 'machine_id'],
 ] as const
 
 test('a hub lives in a person’s own workspace: for a computer in a joined one Legan keeps nothing of it and answers nobody', async t => {
@@ -56,6 +60,13 @@ test('a hub lives in a person’s own workspace: for a computer in a joined one 
     const at = new Date(Math.floor(platform.clock.now().getTime() / 900_000) * 900_000).toISOString()
     assert.equal((await send(by, 'POST', '/runner/poll', { agents: [], running: [], version: LATEST_RUNNER_VERSION, hub: { rev: null, on: true, state: { address: '100.64.0.9:47820', version: null, accounts: [], callers: [] } } })).status, 200)
     assert.equal((await send(by, 'POST', '/runner/hub/usage', { ledger: 'ledger-one', days: [{ day: at.slice(0, 10), totals: [TOTAL] }], hours: [{ at, tokens: 5, requests: 1 }] })).status, 200)
+  }
+  assert.equal((await call(owner, 'POST', `/machines/${desktop.machineId}/tailscale/sign-in`)).status, 202)
+  const { rows: [request] } = await platform.db.query<{ id: string }>("select id from machines_hub_requests where machine_id = $1 and action = 'tailscale_sign_in'", [desktop.machineId])
+  for (const [{ token }, status] of [[desktop, 204], [laptop, 409]] as const) {
+    const by = { authorization: `Bearer ${token}` }
+    if (status === 204) assert.equal((await send(by, 'POST', '/runner/hub/requests/start', { request: request!.id })).status, 200)
+    assert.equal((await send(by, 'POST', '/runner/hub/tailscale', { request: request!.id, step: 'link', link: 'https://login.tailscale.com/a/madeup0000001' })).status, status)
   }
   const kept = async ({ machineId }: Paired) => Promise.all(TABLES.map(async ([table, column]) => [table, (await platform.db.query(`select 1 from ${table} where ${column} = $1`, [machineId])).rowCount > 0]))
   const [stored, nothing] = [true, false].map(is => TABLES.map(([table]) => [table, is]))

@@ -122,7 +122,7 @@ export function createRunner({
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
   const connections = createConnections({ home, network, api })
-  const hubRequests = createHubRequests({ home, network, api, log, signal: lifetime.signal })
+  const hubRequests = createHubRequests({ home, network, api, log, signal: lifetime.signal, onNetwork: async () => { await around.again(); refreshPoll() } })
   let visit = null
   let gitHub = null
   let probing = null
@@ -678,7 +678,7 @@ export function createRunner({
 
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
-    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(leftovers.doing().filter(([id]) => !runs.has(id)).map(([id, does]) => `${id} (${does})`), host.doing(), hubRequests.working().length ? 'a change of the hub that was asked for in Legan' : [])
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(leftovers.doing().filter(([id]) => !runs.has(id)).map(([id, does]) => `${id} (${does})`), host.doing(), hubRequests.working().length ? 'a change of the hub that was asked for in Legan' : [], hubRequests.signingIn() ? 'a sign-in to Tailscale that was asked for in Legan' : [])
   }
 
   function jobEnded(run, event) {

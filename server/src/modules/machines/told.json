@@ -90,6 +90,15 @@
       "failed": "one of a fixed list of reasons"
     }
   },
+  "tailscale-sign-in.ts signInBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "request": "What you asked for",
+      "step": "how far the sign-in is",
+      "reason": "one of a fixed list of reasons",
+      "link": "the link to Tailscale's own sign-in page"
+    }
+  },
   "connections.ts startBody": {
     "page": "your-computer/what-runs-where",
     "says": {
