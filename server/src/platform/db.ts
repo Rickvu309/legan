@@ -46,6 +46,7 @@ export type Db = Queryable & {
   tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
   during<T>(beforeCommit: (tx: Tx) => Promise<void>, work: () => Promise<T>): Promise<T>
   endingAt<T>(endsAt: number, work: () => Promise<T>, enter?: () => Promise<() => void>): Promise<T>
+  apart<T>(work: () => T): T
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
   ping(): Promise<boolean>
   close(): Promise<void>
@@ -243,7 +244,8 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   const handle: Db = {
     connections: pool.options.max,
     query: (sql, params) => (around.getStore()?.endsAt === undefined ? ordinaryQuery(sql, params) : handle.tx(tx => tx.query(sql, params))),
-    listen: (channel, onNotify) => around.exit(() => listen(channel, onNotify)),
+    listen: (channel, onNotify) => handle.apart(() => listen(channel, onNotify)),
+    apart: work => around.exit(work),
     during: (beforeCommit, work) => around.run({ ...around.getStore(), beforeCommit }, work),
     endingAt: (endsAt, work, enter) => around.run({ ...around.getStore(), endsAt, enter }, work),
     async tx(fn, limits = {}) {

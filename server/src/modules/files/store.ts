@@ -210,7 +210,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (row.text_status !== 'pending' || waits(row)) return Promise.resolve(row)
     const joined = reading.get(row.id)
     if (joined) return joined
-    const read = readText(row).finally(() => reading.delete(row.id))
+    const read = db.apart(() => readText(row)).finally(() => reading.delete(row.id))
     reading.set(row.id, read)
     return read
   }
