@@ -2475,7 +2475,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       row.given.every(id => sourceOpen(row, id) || (row.document_id === editing && origins?.has(id)))
     const isWholeOpen = (id: string) => {
       const turns = upTo(rows, id)
-      return turns.length > 0 && turns.every(sourcesOpen)
+      return turns.length > 0 && turns.filter(turn => turn.id === id).every(sourcesOpen)
     }
     const allowed = new Map<string, Given>()
     for (const row of rows) {
