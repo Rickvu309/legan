@@ -102,9 +102,9 @@ const CALL = {
   codex: { id: 'chat', tool: new RegExp(`${CODEX_SERVER}(?:__|\\.)+${TOOL}$`), guess: { namespace: `mcp__${CODEX_SERVER}`, name: TOOL }, args: {} },
 }
 
-const provider = url => ['model_provider="stand"', ...Object.entries({ name: 'stand', base_url: `${url}/v1`, wire_api: 'responses', env_key: 'STAND_KEY' }).map(([key, value]) => `model_providers.stand.${key}=${JSON.stringify(value)}`)].flatMap(one => ['-c', one])
+export const provider = url => ['model_provider="stand"', ...Object.entries({ name: 'stand', base_url: `${url}/v1`, wire_api: 'responses', env_key: 'STAND_KEY' }).map(([key, value]) => `model_providers.stand.${key}=${JSON.stringify(value)}`)].flatMap(one => ['-c', one])
 
-const serviceOf = {
+export const serviceOf = {
   claude: url => ({ ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'stand-in', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }),
   codex: () => ({ STAND_KEY: 'stand-in' }),
   grok: url => ({ XAI_API_KEY: KEY, GROK_XAI_API_BASE_URL: `${url}/v1`, GROK_CLI_CHAT_PROXY_BASE_URL: `${url}/v1`, GROK_MODELS_BASE_URL: `${url}/v1` }),
