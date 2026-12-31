@@ -103,8 +103,8 @@ test('a long hub name leaves the top bar', () => {
 test('removing a computer says what ends for its hub', () => {
   assert.equal(removalText('studio', [hub([caller()])]), null)
   const leaves = 'Its access ends as soon as the hub hears from Legan. The hub finishes any answer already in progress. To end it at once, run ~/.legan/bin/legan hub forget with its name on the hub.'
-  assert.equal(removalText('laptop', [hub([caller()], { guests: [guest()] })]), leaves)
-  assert.equal(removalText('laptop', [hub([caller()], { guests: [guest({ computer: 'laptop' })] })]), `${leaves} This also ends the access of your teammate An (laptop).`)
+  assert.equal(removalText('laptop', [hub([caller()], { guests: [guest()], allowed: [] })]), leaves)
+  assert.equal(removalText('laptop', [hub([caller()], { guests: [guest({ computer: 'laptop' })], allowed: [] })]), `${leaves} This also ends the access of your teammate An (laptop).`)
   assert.equal(removalText('laptop', [hub([caller()])]), `${leaves} This ends the access of every computer and teammate with this name.`)
   assert.equal(removalText('desktop', [hub([caller()])]), 'Computers that use its hub can’t use it any more.')
 })
@@ -242,7 +242,7 @@ test('a teammate’s access ends after 60 minutes at the latest, but only where 
 test('the question names everybody else whom the command would end, because it goes by the name alone', () => {
   const minh = guest({ id: 'guest_2', name: 'Minh', computer: 'LAPTOP' })
   const twin = caller({ join: 'join-2', machine: 'old', name: 'laptop' })
-  const stopping = (callers: HubCaller[], guests?: Hub['guests']) => stopEnding(hub([caller(), ...callers], guests && { guests }), { name: 'Desktop', state: 'online' }, 'laptop', 'Laptop').also
+  const stopping = (callers: HubCaller[], guests?: Hub['guests']) => stopEnding(hub([caller(), ...callers], guests && { guests, allowed: [] }), { name: 'Desktop', state: 'online' }, 'laptop', 'Laptop').also
   assert.equal(stopping([caller({ join: 'join-3', machine: 'studio', name: 'Studio' })], [guest()]), null)
   assert.equal(stopping([twin], []), 'This also ends the access of your other computer laptop.')
   assert.equal(stopping([twin, { ...twin, machine: 'older', state: 'offered' }], []), 'This also ends the access of 2 other computers of yours with this name.')
@@ -254,11 +254,27 @@ test('the question names everybody else whom the command would end, because it g
 })
 
 test('removing a teammate names the computers and the other teammates with that name, never the teammate again', () => {
-  const removing = (one: ReturnType<typeof guest>, callers: HubCaller[], others: ReturnType<typeof guest>[] = []) => removeEnding(one, hub(callers, { guests: [one, ...others] }), { name: 'Desktop', state: 'online' }).also
+  const removing = (one: ReturnType<typeof guest>, callers: HubCaller[], others: ReturnType<typeof guest>[] = []) => removeEnding(one, hub(callers, { guests: [one, ...others], allowed: [] }), { name: 'Desktop', state: 'online' }).also
   assert.equal(removing(guest({ name: 'An', computer: 'an' }), [caller()]), null)
   assert.equal(removing(guest(), [caller({ name: 'an' })], [guest({ id: 'guest_2', computer: 'an-desktop' })]), 'This also ends the access of your computer an and your teammate An (an-desktop).')
   assert.equal(removing(guest({ name: null }), [caller()]), null)
   assert.equal(alsoEnded(hub([caller()]), 'An', { guest: 'guest_1' }), 'This ends the access of every computer and teammate with this name.')
+})
+
+test('the question names a device that a command let in under the same name', () => {
+  const stopping = (allowed: Hub['allowed'], guests: Hub['guests'] = []) => stopEnding(hub([caller()], { guests, allowed }), { name: 'Desktop', state: 'online' }, 'laptop', 'Laptop').also
+  const devices = [{ id: 'a', name: 'LAPTOP' }, { id: 'b', name: 'Tablet' }]
+  assert.equal(stopping(devices), 'This also ends the access of the device LAPTOP that you allowed with a command.')
+  assert.equal(stopping([devices[1]!]), null)
+  assert.equal(stopping(devices, [guest({ name: 'Minh', computer: 'laptop' })]), 'This also ends the access of the device LAPTOP that you allowed with a command and your teammate Minh (laptop).')
+  assert.equal(removeEnding(guest({ name: 'Tablet' }), hub([], { guests: [], allowed: devices }), { name: 'Desktop', state: 'online' }).also, 'This also ends the access of the device Tablet that you allowed with a command.')
+})
+
+test('while a hub does not say which devices a command let in, the question says it as a rule', () => {
+  const rule = 'This ends the access of every computer and teammate with this name.'
+  const known = hub([caller()], { guests: [guest({ computer: 'laptop' })] })
+  assert.equal(stopEnding(known, { name: 'Desktop', state: 'online' }, 'laptop', 'Laptop').also, rule)
+  assert.equal(alsoEnded(known, 'An', { guest: 'guest_1' }), rule)
 })
 
 test('a hub that may need its next version says how its computer gets it', () => {

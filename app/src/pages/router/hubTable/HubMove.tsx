@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Button, CodeBlock, Dialog, Icon } from '../../../design-system/index.ts'
+import { Button, CodeBlock, Dialog, Icon, Input } from '../../../design-system/index.ts'
 import { useKeepsFocus } from './keepsFocus.ts'
 import type { CostYes } from './costYes.ts'
 import { YesButton } from './YesButton.tsx'
@@ -45,7 +45,7 @@ export function OffersDialog({ had, to, trying: { busy, failed }, onUse, onClose
       <div className="dialog-body hubt-do">
         <fieldset className="hubt-offers">
           <legend>For work that used “{had.name}”</legend>
-          {had.offers.map(({ id, name }) => <label key={id}><input type="radio" name="hub-offer" checked={id === picked} onChange={() => setPicked(id)} /><span>{name}</span></label>)}
+          {had.offers.map(({ id, name }) => <label key={id}><Input bare type="radio" name="hub-offer" checked={id === picked} onChange={() => setPicked(id)} /><span>{name}</span></label>)}
         </fieldset>
         <div role="status">{offer && offerText(offer, had, to).map(line => <p key={line}>{line}</p>)}</div>
         <Failed text={failed} />
