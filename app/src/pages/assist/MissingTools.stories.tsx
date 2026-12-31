@@ -19,6 +19,7 @@ const now = atClock(STORY_NOW)
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
 const CHAT = 'ses_5d2f8g4m3c1p'
 const NO_ANSWER = 'Legan couldn’t start sub-agents or read your other chats in this turn. Claude Code on “Desk” couldn’t reach Legan’s tools when the work began. Send your message again to try once more.'
+const PLUGINS = 'Legan couldn’t start sub-agents or read your other chats in this turn. Claude Code on “Desk” has plugins that Legan can’t turn off, for example because a company set them. With those plugins it gets no tools of Legan. Choose another computer or agent.'
 const OUTSIDE = 'Agents in this chat can’t start sub-agents or read your other chats, because it holds text from someone else and can use the web.'
 
 const turnAt = (n: number, minutes: number, asked: string, answered: string, toolsOff?: string) => ({
@@ -52,6 +53,12 @@ export const NoAnswer: Story = {
 }
 
 export const NoAnswerDark: Story = { ...NoAnswer, name: 'A turn says why it had no tools, dark', globals: { theme: 'dark' } }
+
+export const PluginsStay: Story = {
+  ...page('/work', { now, setup: withLine(PLUGINS) }),
+  name: 'A turn says that plugins of the computer kept the tools away',
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText(PLUGINS)).toBeVisible() },
+}
 
 export const OutsideAndWeb: Story = {
   ...page('/work', { now, setup: withLine(OUTSIDE) }),
