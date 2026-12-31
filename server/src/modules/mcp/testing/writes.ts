@@ -111,7 +111,7 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
     await actor.still(tx)
     return makeIssue(tx, call, title, 'launch')
   }))
-  const named = (title: string) => (actor: PartActor, key: string) => plan(title)({ ...actor, done: (tx, touched) => actor.done(tx, touched && touched.map(one => ({ ...one, id: title }))) }, key)
+  const named = (title: string) => (actor: PartActor, key: string) => plan(title)({ ...actor, done: (tx, touched) => actor.done(tx, touched && touched.map(one => ({ ...one, kind: title }))) }, key)
   const acts = [
     acting('requirement', 'factory', (title, call) => call.act(plan(title))),
     acting('pair', 'factory', (title, call) => call.act(plan(title), plan(title))),
