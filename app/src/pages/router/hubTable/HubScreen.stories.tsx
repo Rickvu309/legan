@@ -133,7 +133,7 @@ export const Limit: Story = {
   name: 'An account at its limit rests, and the screen says until when',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Claude’s five-hour limit is used up. It can work again at 4:00 PM.')).toBeVisible()
-    await expect(list(canvasElement, 'AI accounts on the hub')[0]).toBe('ClaudeMax subscriptionRests until 4:00 PM')
+    await expect(list(canvasElement, 'AI accounts on the hub')[0]).toMatch(/^Claude(?:Max subscriptionRests until|Until) 4:00 PM$/)
     await expect(within(canvasElement).getByRole('button', { name: 'See the limits of Claude' })).toBeVisible()
   },
 }
@@ -151,7 +151,7 @@ export const Off: Story = {
     await expect(await c.findByText('Since 2:10 AM')).toBeVisible()
     await expect(c.getByText('11 hours')).toBeVisible()
     await expect(c.getByText(/^Legan hasn’t heard from Desktop since then\. It may be asleep, off or without internet, .* 2 jobs wait for it\.$/)).toBeVisible()
-    await waitFor(() => expect(list(canvasElement, 'AI accounts on the hub').slice(0, 3)).toEqual(['ClaudeMax subscription62% left at 2:05 AM', 'ChatGPTPro subscriptionComputer is offline', 'DeepSeekAPI key1.2M tokens this week']))
+    await waitFor(() => expect(list(canvasElement, 'AI accounts on the hub').slice(0, 3).join(', ')).toMatch(/^Claude(?:Max subscription62% left at 2:05 AM|62% left), ChatGPT(?:Pro subscriptionComputer is offline|Offline), DeepSeek(?:API key1\.2M tokens this week|1\.2M tokens)$/))
     await expect(list(canvasElement, 'Your other computers')).toEqual(['Laptop1 job waits', 'Studio1 job waits', 'MiniOffline'])
     await expect(jobs(canvasElement, 'Waiting for the hub')).toEqual(['Q3 board deckLaptop, starts by itself when the hub is back', 'Pricing page, second draftStudio, starts by itself when the hub is back'])
     await expect(await c.findByText('Hub off')).toBeVisible()

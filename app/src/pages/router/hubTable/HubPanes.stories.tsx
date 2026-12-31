@@ -40,10 +40,10 @@ export const Computer: Story = {
   name: 'A computer that uses the hub',
   play: async ({ canvasElement }) => {
     const laptop = await pane(canvasElement, 'Laptop')
-    await expect(laptop.getByText('Connected')).toBeVisible()
+    await expect(laptop.getByText('Uses DeepSeek')).toBeVisible()
     await expect(await factsOf(laptop, 'Access')).toEqual([['Approved', 'Dec 12']])
     await waitFor(async () => expect(await factsOf(laptop, 'This week')).toEqual([['Requests', '455'], ['Tokens', '1,240,000'], ['DeepSeek', '100%']]))
-    await userEvent.click(laptop.getByRole('button', { name: 'Stop using: Laptop' }))
+    await userEvent.click(laptop.getByRole('button', { name: 'Stop using the hub: Laptop' }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Stop Laptop from using this hub?' })).toBeVisible())
   },
 }
@@ -65,7 +65,7 @@ export const Asks: Story = {
     await waitFor(() => expect(studio.getByRole('button', { name: 'Cancel: Studio' })).toHaveFocus())
     await expect(sent).toEqual(['studio desktop'])
     update(({ hubs }) => ({ hubs: hubs!.map(hub => ({ ...hub, callers: [...hub.callers, hubOf('desktop', ['studio']).callers[0]!] })) }))
-    await waitFor(() => expect(studio.getByRole('button', { name: 'Stop using: Studio' })).toHaveFocus())
+    await waitFor(() => expect(studio.getByRole('button', { name: 'Stop using the hub: Studio' })).toHaveFocus())
   },
 }
 
@@ -98,12 +98,12 @@ export const NoStop: Story = {
   name: 'A stop that didn’t work leaves the computer where it is',
   play: async ({ canvasElement }) => {
     const laptop = await pane(canvasElement, 'Laptop')
-    await userEvent.click(laptop.getByRole('button', { name: 'Stop using: Laptop' }))
+    await userEvent.click(laptop.getByRole('button', { name: 'Stop using the hub: Laptop' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Stop using' }))
     await expect(await dialog.findByText(/so Laptop still uses the hub/)).toBeVisible()
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
-    await expect(laptop.getByText('Connected')).toBeVisible()
+    await expect(laptop.getByText('Uses DeepSeek')).toBeVisible()
   },
 }
 
@@ -117,7 +117,7 @@ export const SignIn: Story = {
     await expect([...limits.querySelectorAll('.hubt-limit b')].map(words)).toEqual(['62% left', '71% left'])
     await expect(await factsOf(claude, 'Access')).toEqual([['Signed in as', 'm•••@k•••.com'], ['Who can use it', 'Only you'], ['Also signed in on', 'Laptop']])
     await expect(claude.queryByRole('region', { name: 'This week' })).toBeNull()
-    await userEvent.click(claude.getByRole('button', { name: /^Remove Claude Max from the hub$/ }))
+    await userEvent.click(claude.getByRole('button', { name: 'Remove from the hub: Claude Max' }))
     await waitFor(() => expect(screen.getByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible())
   },
 }
@@ -191,7 +191,7 @@ export const ProgramKey: Story = {
     await expect(key.queryByRole('region', { name: 'Limits' })).toBeNull()
     await expect(within(canvasElement).queryByRole('heading', { name: /Finish setting up/ })).toBeNull()
     await expect(key.getByRole('button', { name: 'Choose work for Team key' })).toBeEnabled()
-    await userEvent.click(key.getByRole('button', { name: 'Remove Team key from the hub' }))
+    await userEvent.click(key.getByRole('button', { name: 'Remove from the hub: Team key' }))
     await waitFor(() => expect(screen.getByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible())
   },
 }
@@ -275,8 +275,7 @@ export const TurnedOffAsks: Story = {
   play: async ({ canvasElement }) => {
     const approve = (await pane(canvasElement, 'Studio')).getByRole('button', { name: 'Approve: Studio' })
     await expect(approve).toHaveAttribute('aria-disabled', 'true')
-    approve.focus()
-    await waitFor(() => expect(screen.getByText('Turn the hub on first.')).toBeVisible())
+    await expect(approve).toHaveAttribute('aria-description', 'Turn the hub on first.')
   },
 }
 
@@ -299,7 +298,7 @@ export const NotThere: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Desktop')
     await waitFor(() => expect(getRoute().raw).toBe(HUB))
-    await expect(within(canvasElement).queryByRole('complementary', { name: /./ })).toBeNull()
+    await waitFor(() => expect(canvasElement.querySelector('.side-pane')).toBeNull())
   },
 }
 

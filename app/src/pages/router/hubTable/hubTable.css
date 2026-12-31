@@ -49,7 +49,7 @@
 .hubt-under { position: absolute; inset-inline-start: 0; width: max-content; transform: translateX(-50%); display: grid; grid-template-columns: minmax(0, max-content); justify-content: center; justify-items: center; gap: var(--space-0-5); font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
 .hubt-under > *, .hubt-under [role=status] { max-width: 100%; }
 .hubt-under { pointer-events: none; }
-.hubt-under :is(.btn, [data-tells]) { pointer-events: auto; }
+.hubt-choice .hubt-under, .hubt-under :is(.btn, [data-tells]) { pointer-events: auto; }
 .hubt-under > .btn { margin-block-start: var(--space-0-5); }
 .hubt-under b { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; font: var(--weight-semibold) var(--text-md)/19px var(--font-sans); color: var(--heading); letter-spacing: -.006em; }
 .hubt-under > b:not(:has(> *)), .hubt-under > b > span:not(.hubt-tag) { display: block; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
@@ -153,7 +153,7 @@
 .hubt-hour { flex: 1; align-self: stretch; display: flex; align-items: flex-end; }
 .hubt-hour i { display: block; width: 100%; border-radius: var(--r-xs) var(--r-xs) 0 0; background: var(--accent-dot); opacity: .55; }
 .hubt-hour:hover i, .hubt-hour[data-now] i { opacity: 1; }
-.hubt-gone { position: absolute; inset-block: 0; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-md) var(--r-md) 0 0; background: color-mix(in srgb, var(--hub-late) 8%, transparent); font-size: var(--text-xs); line-height: 17px; color: var(--hub-late); white-space: nowrap; pointer-events: none; }
+.hubt-gone { position: absolute; inset-block: 0; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-md) var(--r-md) 0 0; background: color-mix(in srgb, var(--hub-late) 8%, transparent); font-size: var(--text-xs); line-height: 17px; color: var(--body); white-space: nowrap; pointer-events: none; }
 .hubt-axis { display: grid; grid-template-columns: repeat(4, 1fr); margin-block-start: var(--space-1-5); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; color: var(--caption); }
 .hubt-head { display: flex; align-items: center; gap: var(--space-1-5); }
 .hubt-counts .setlist-head { padding-inline: 0; }
