@@ -25,6 +25,7 @@ const refused = (sent: Sent, said: RegExp | string) => {
 
 const markFor = async ({ use }: Joined, id: string) => String(readsOf(await use('read', { ids: [id] }))[0]?.['mark'])
 const askNew = (by: Joined, kind: string, more: Data = {}) => by.use('suggest_record', { project: 'launch', kind, title: `A ${kind}`, text: 'Words.', why: WHY, ...more })
+const change = async (by: Joined, id: string, more: Data) => by.use('suggest_text', { id, mark: await markFor(by, id), why: WHY, ...more })
 
 async function desk(t: TestContext) {
   const d = await factoryDesk(t)
@@ -32,7 +33,6 @@ async function desk(t: TestContext) {
   const stored = async <T = Data>(collection: string, id: unknown) => (await records.get<string>(place, collection, String(id)))?.data as T
   const suggestions = async () => (await records.list(place, 'factorySuggestions')).map(({ id, data }) => ({ ...data, id }) as FactorySuggestion)
   const requirement = async (project = 'launch', body: Data[] = PARAGRAPHS): Promise<Requirement> => (await d.page('/requirements', { project, title: `Requirement of ${project}`, body, criteria: CRITERIA })).requirement
-  const change = async (by: Joined, id: string, more: Data) => by.use('suggest_text', { id, mark: await markFor(by, id), why: WHY, ...more })
   const decide = async (decision: 'accept' | 'reject', ...items: Data[]): Promise<DecideResult[]> => (await d.page('/suggestions/decide', { decision, items })).results
   const undo = (decision: string | undefined) => d.page('/suggestions/undo', { decision })
   const edit = async (id: string, data: Data) => d.save('patch', 'requirements', id, data)
@@ -40,7 +40,7 @@ async function desk(t: TestContext) {
     const { title, body, criteria } = await stored<Requirement>('requirements', id)
     return { title, body: body.map(block => ('text' in block ? block.text : '')), criteria: criteria.map(({ text }) => text) }
   }
-  return { ...d, stored, suggestions, requirement, change, decide, undo, edit, textOf }
+  return { ...d, stored, suggestions, requirement, decide, undo, edit, textOf }
 }
 
 test('a connection at Suggest suggests a change and new records, nothing changes until the person accepts, and then the text is signed and marked as text from outside', async t => {
@@ -50,7 +50,7 @@ test('a connection at Suggest suggests a change and new records, nothing changes
   assert.deepEqual((await reader.offered()).filter(name => TOOLS.includes(name)), [])
   assert.deepEqual((await agent.offered()).filter(name => TOOLS.includes(name)), TOOLS)
   const before = await d.records.get(d.place, 'requirements', id)
-  const text = factOf(await d.change(agent, 'REQ-1', { edits: [{ find: 'one email', replace: '**two** emails' }] }))
+  const text = factOf(await change(agent, 'REQ-1', { edits: [{ find: 'one email', replace: '**two** emails' }] }))
   assert.deepEqual([text['kind'], text['state'], text['of'], text['open_changes']], ['requirement', 'open', id, 1])
   const made = factOf(await agent.use('suggest_record', { project: 'launch', kind: 'requirement', title: 'Quiet hours', text: 'No mail at night.', criteria: ['Nothing leaves after ten.'], why: WHY }))
   assert.deepEqual([made['kind'], made['state'], made['of']], ['requirement', 'open', undefined])
@@ -92,15 +92,15 @@ test('a text that this connection has not read whole, or that changed since, get
   }
   refused(await ask(one, { mark: fresh }), CHANGED)
   assert.equal((await d.suggestions()).filter(({ of }) => of === id).length, 0)
-  refused(await d.change(one, id, { edits: [{ find: 'nowhere', replace: 'x' }] }), /^“nowhere” is not in the text/)
+  refused(await change(one, id, { edits: [{ find: 'nowhere', replace: 'x' }] }), /^“nowhere” is not in the text/)
 })
 
 test('a connection takes back only what it suggested itself, and after a disconnect its suggestion stays and can be accepted', async t => {
   const d = await desk(t)
   const { id } = await d.requirement()
   const [one, two] = [await d.connect(d.owner), await d.connect(d.owner)]
-  const own = factOf(await d.change(one, id, { title: 'One title' }))
-  const other = factOf(await d.change(two, id, { criteria: ['A client gets one reminder.'] }))
+  const own = factOf(await change(one, id, { title: 'One title' }))
+  const other = factOf(await change(two, id, { criteria: ['A client gets one reminder.'] }))
   await d.save('put', 'factorySuggestions', 'sug_chat', { ...await d.stored('factorySuggestions', own['id']), from: undefined, session: 'chat', run: 'run' })
   for (const [by, target] of [[two, own['id']], [one, 'sug_chat'], [one, 'sug_nowhere']] as const) refused(await by.use('take_back', { id: target }), MISSING)
   assert.deepEqual((await d.suggestions()).map(({ state }) => state), ['open', 'open', 'open'])
@@ -119,7 +119,7 @@ test('the person accepts a part of a suggestion, rejects the rest and undoes bot
   const d = await desk(t)
   const { id } = await d.requirement()
   const before = await d.textOf(id)
-  const made = factOf(await d.change(d.near, id, { title: 'Reminders', text: 'Remind the client.\n\nSend two emails.', criteria: ['A client gets one reminder.', 'It is polite.'] }))
+  const made = factOf(await change(d.near, id, { title: 'Reminders', text: 'Remind the client.\n\nSend two emails.', criteria: ['A client gets one reminder.', 'It is polite.'] }))
   const { changes } = await d.stored<FactorySuggestion>('factorySuggestions', made['id'])
   const only = (part: string) => ({ suggestion: made['id'], changes: changes.filter(change => change.part === part).map(change => change.id) })
   const [first] = await d.decide('accept', only('title'))
@@ -137,8 +137,8 @@ test('two connections suggest on one record, both stay open, and the second is h
   const d = await desk(t)
   const { id } = await d.requirement()
   const [one, two] = [await d.connect(d.owner), await d.connect(d.owner)]
-  const first = factOf(await d.change(one, id, { edits: [{ find: 'one email', replace: 'two emails' }] }))
-  const second = factOf(await d.change(two, id, { edits: [{ find: 'one email', replace: 'three emails' }], title: 'Reminders' }))
+  const first = factOf(await change(one, id, { edits: [{ find: 'one email', replace: 'two emails' }] }))
+  const second = factOf(await change(two, id, { edits: [{ find: 'one email', replace: 'three emails' }], title: 'Reminders' }))
   assert.deepEqual((await d.suggestions()).map(({ state, of }) => [state, of]), [['open', id], ['open', id]])
   await d.decide('accept', { suggestion: first['id'] })
   const results = await d.decide('accept', { suggestion: second['id'] })
@@ -149,13 +149,13 @@ test('two connections suggest on one record, both stay open, and the second is h
 test('a second suggestion of a connection replaces the parts it gives and keeps the others, and the text of the person is no suggestion', async t => {
   const d = await desk(t)
   const { id } = await d.requirement()
-  const first = factOf(await d.change(d.near, id, { title: 'Reminders', edits: [{ find: 'one email', replace: 'two emails' }] }))
-  const second = factOf(await d.change(d.near, id, { edits: [{ find: 'one email', replace: 'three emails' }] }))
+  const first = factOf(await change(d.near, id, { title: 'Reminders', edits: [{ find: 'one email', replace: 'two emails' }] }))
+  const second = factOf(await change(d.near, id, { edits: [{ find: 'one email', replace: 'three emails' }] }))
   assert.deepEqual([second['id'], second['open_changes']], [first['id'], 2])
   await d.decide('accept', { suggestion: first['id'] })
   assert.deepEqual([(await d.textOf(id)).title, (await d.textOf(id)).body[1]], ['Reminders', 'Send three emails.'])
   const held = await d.suggestions()
-  assert.equal(factOf(await d.change(d.near, id, { title: 'Reminders' }))['change'], 'unchanged')
+  assert.equal(factOf(await change(d.near, id, { title: 'Reminders' }))['change'], 'unchanged')
   assert.deepEqual(await d.suggestions(), held)
 })
 
@@ -232,8 +232,8 @@ test('steps and results of a test case are refused in every text, and the refusa
     ['the text of a requirement', () => d.near.use('suggest_record', { ...record, kind: 'requirement', text: `Before. ${STEP}` })],
     ['the criteria of a work order', () => d.near.use('suggest_record', { ...record, kind: 'work_order', blueprint: 'BP-1', criteria: [EXPECTED] })],
     ['what is out of scope', () => d.near.use('suggest_record', { ...record, kind: 'work_order', blueprint: 'BP-1', out_of_scope: STEP })],
-    ['a changed requirement', () => d.change(d.near, requirement.id, { criteria: [EXPECTED] })],
-    ['a changed blueprint', () => d.change(d.near, blueprint.id, { text: `**Mark** the seventh invoice as paid, then run the job by hand.` })],
+    ['a changed requirement', () => change(d.near, requirement.id, { criteria: [EXPECTED] })],
+    ['a changed blueprint', () => change(d.near, blueprint.id, { text: `**Mark** the seventh invoice as paid, then run the job by hand.` })],
   ] as const) {
     const answer = await sent()
     refused(answer, /^This repeats a test case of this project word for word, so nothing was suggested\./)
