@@ -181,7 +181,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
           ...said('files', evidence?.files.map(fileLine).join('\n'), true, 'Changed files'),
         ],
         links: [{ part: 'work order', kind: 'work_order', id: attempt.order }, ...(attempt.review ? [{ part: 'review', kind: 'review' as const, id: attempt.review }] : [])],
-        ...(results && { sent: { what: 'results', record: id, version: results } }), patch: hasSteps ? null : evidence?.patch ?? null,
+        ...(results && { sent: { what: 'results', record: id, version: results } }), patch: evidence?.patch ?? null,
       }
     },
 
@@ -234,13 +234,13 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
   async function patchPage(actor: Actor, asked: string, id: string, { rev, patch }: Pick<Loaded, 'rev' | 'patch'>, from: string): Promise<Piece> {
     const [, n, file] = PATCH_FROM.exec(from) ?? []
     const fileId = patch ? parseId('file', patch) : null
-    if (!fileId || fileId !== file) throw new ToolRefused(MOVED)
+    if (!fileId || !file) throw new ToolRefused(MOVED)
     const { pages, characters } = await pagesIn(actor.workspace, fileId)
     const page = Number(n)
     const text = pages[page - 1]
     if (text === undefined) throw new ToolRefused(MOVED)
     const next = page < pages.length ? `patch.${page + 1}.${fileId}` : null
-    const span: Shown = { what: 'patch', record: id, version: fileId, sign: String(pages.length), starts: page - 1, ends: page, total: pages.length }
+    const span: Shown = { what: 'patch', record: id, version: fileId, sign: String(pages.length), starts: 0, ends: page, total: pages.length }
     return {
       rev, outside: true,
       text: [`Change of ${asked}, page ${page} of ${pages.length}, ${characters} characters in all`, fenced(text, true), next && `There is more. Read ${asked} again with from ${JSON.stringify(next)}.`].filter(Boolean).join('\n\n'),
