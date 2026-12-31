@@ -20,6 +20,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
   const working = new Set()
   const keeping = new Map()
   const waited = new Set()
+  const ending = new Set()
 
   function readNote(id) {
     try {
@@ -128,13 +129,14 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
     saved,
     forget,
     take: ({ id, ended, release, contextOf }) => track((async () => {
+      ending.add(id)
       try {
         if (readNote(id)) {
           await ended
           if (!lifetime.aborted) await keep(id, contextOf)
         }
       } finally {
-        await release()
+        await release().finally(() => ending.delete(id))
       }
     })()),
     sweep: ({ active, contextOf }) => track((async () => {
@@ -153,6 +155,6 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
       }
     })()),
     working: () => [...working],
-    saving: () => [...keeping.keys()],
+    doing: () => [...new Set([...ending, ...keeping.keys()])].map(id => [id, keeping.has(id) ? 'saving' : 'ending']),
   }
 }
