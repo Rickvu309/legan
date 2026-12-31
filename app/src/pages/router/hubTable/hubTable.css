@@ -12,6 +12,7 @@
 .hubt-intro .hubt-status { display: flex; gap: var(--space-4); min-width: 0; }
 .hubt-news p { margin: var(--space-2-5) 0 var(--space-3); max-width: 430px; }
 .hubt-news .btn { pointer-events: auto; }
+.hubt-news > .btn:not(:last-child) { margin: 0 var(--space-2) var(--space-2) 0; }
 
 .hubt-stage { position: relative; min-width: 0; margin: 0; padding: 0; border: 0; }
 .hubt-slab { position: absolute; inset: 0; pointer-events: none; filter: var(--shadow-hub); }
@@ -137,7 +138,7 @@
 .hubt-parts[data-move] header { flex-wrap: wrap; row-gap: 0; }
 .hubt-checks { margin: 0; padding: 0; list-style: none; }
 .hubt-checks li { display: flex; align-items: center; gap: 11px; min-height: 35px; padding-block: 7px; }
-.hubt-checks li > span:not(.ico, .hubt-week) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
+.hubt-checks li > span:not(.ico, .hubt-week, .hubt-row-acts) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
 .hubt-checks b { font: var(--weight-medium) var(--text-sm)/18px var(--font-sans); color: var(--heading); }
 .hubt-checks .ico { flex: none; color: var(--muted); }
 .hubt-checks [data-ok] > .ico { color: var(--accent-text); }
@@ -145,7 +146,8 @@
 .hubt-row-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .hubt-checks [data-late] > .ico { color: var(--hub-late); }
 .hubt-parts .hubt-asof { margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--caption); }
-.hubt-checks [data-late] .hubt-row-acts { flex: none; max-width: 55%; }
+.hubt-checks .hubt-row-acts { flex: none; max-width: 55%; }
+.hubt-checks .hubt-row-acts .btn { max-width: 100%; }
 :is(.hubt-move-press, .hubt-move-end) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); font-size: var(--text-sm); line-height: 1.5; color: var(--body); overflow-wrap: anywhere; }
 :is(.hubt-move-press, .hubt-move-end, .hubt-move-codes) p { margin: 0; }
 .hubt-move-press .hubt-acts, .hubt-move-end .hubt-acts { justify-content: flex-start; }

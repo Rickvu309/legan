@@ -227,7 +227,9 @@ export const TurnedOff: Story = {
     await expect(await c.findByText('Since 12:40 PM')).toBeVisible()
     await expect(await c.findByText('Desktop was on all week')).toBeVisible()
     await expect(c.getByText('It was turned off. Until it’s on again, your other computers can’t use its AI accounts.')).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Turn the hub on' }))
+    const on = c.getByRole('button', { name: 'Turn the hub on' })
+    await expect(c.getByRole('button', { name: 'Use another computer' }).getBoundingClientRect().left - on.getBoundingClientRect().right).toBeGreaterThanOrEqual(8)
+    await userEvent.click(on)
     await expect(await c.findByText('Turning on…')).toBeVisible()
   },
 }

@@ -76,6 +76,22 @@ const others = async (canvasElement: HTMLElement) => [...(await within(canvasEle
 const part = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
 const dialog = async (name: string, role = 'dialog') => within(await screen.findByRole(role, { name }))
 
+const squeezed = (root: ParentNode) => [...root.querySelectorAll('.hubt-checks .btn, .hubt-acts .btn')].filter(button => button.scrollWidth > button.clientWidth + 1).map(words)
+const wholeButtons: Story['play'] = async ({ canvasElement }) => {
+  await waitFor(() => expect(canvasElement.querySelector('.hubt-checks .btn')).toBeVisible())
+  await expect(squeezed(canvasElement)).toEqual([])
+}
+
+const wholeOnPhone = (id: string, name: string, width = 360): Story => ({
+  ...inFrame(`pages-router-hub-move--${id}`, width, name),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `pages-router-hub-move--${id}`, found => found.querySelector(':is(.hubt-parts, .hubt-move-end) h2'))
+    const heads = [...doc.querySelectorAll('.hubt-parts[data-move] header')]
+    await waitFor(() => expect(heads.filter(head => head.scrollWidth > head.clientWidth + 1).map(words)).toEqual([]))
+    await expect(squeezed(doc)).toEqual([])
+  },
+})
+
 const BEFORE = { go: false } as const
 const NEW_KEY = 'For a new key, run ~/.legan/bin/legan hub allow with its name in Terminal on Studio.'
 
@@ -162,8 +178,8 @@ export const AccountsStep: Story = {
   },
 }
 const ACCOUNTS = moves({ from: { ...BEFORE, missing: [NEEDS_DEEP] }, hubs: [{ ...OLD, guests: TEAM }, { ...NEW, accounts: [SPARE, NEW_QWEN] }] })
-export const AccountsView: Story = { ...ACCOUNTS, name: 'Moving the hub: accounts are missing' }
-export const AccountsPhone: Story = inFrame('pages-router-hub-move--accounts-view', 390, 'Moving the hub: accounts are missing, on a phone')
+export const AccountsView: Story = { ...ACCOUNTS, name: 'Moving the hub: accounts are missing', play: wholeButtons }
+export const AccountsPhone: Story = wholeOnPhone('accounts-view', 'Moving the hub: accounts are missing, on a phone', 390)
 export const AccountsAllThere: Story = {
   ...moves({ from: { ...BEFORE, accounts: PAIRS }, hubs: [OLD, { ...NEW, accounts: [NEW_DEEP, NEW_QWEN] }] }),
   name: 'Moving the hub: every account is there',
@@ -208,7 +224,7 @@ const sayYes = async (canvasElement: HTMLElement, title: string) => {
   await waitFor(() => expect(within(canvasElement).queryByText(SAYS_COSTS)).toBeNull())
 }
 const COSTS_FIRST = moves({ from: { ...BEFORE, ...COSTING }, hubs: [OLD, { ...NEW, accounts: [NEW_DEEP] }] })
-export const CostsView: Story = { ...COSTS_FIRST, name: 'Moving the hub: free work can cost money' }
+export const CostsView: Story = { ...COSTS_FIRST, name: 'Moving the hub: free work can cost money', play: wholeButtons }
 export const CostsAdded: Story = {
   ...moves({ from: { ...BEFORE, missing: [{ ...NEEDS_DEEP, account: 'old-qwen', label: 'Qwen 3', pair: 'old-qwen' }] } }),
   name: 'Moving the hub: a key arrives where a free model was asked for',
@@ -239,7 +255,7 @@ export const CostsTwice: Story = {
     await expect(c.getByText('“DeepSeek” costs money for each use. This is for work that names no account, also when Legan sends it to the hub by itself. If you don’t want the cost, remove “DeepSeek” from the hub on Studio.')).toBeVisible()
   },
 }
-export const CostsPhone: Story = inFrame('pages-router-hub-move--costs-view', 390, 'Moving the hub: free work can cost money, on a phone')
+export const CostsPhone: Story = wholeOnPhone('costs-view', 'Moving the hub: free work can cost money, on a phone', 390)
 export const CostsBefore: Story = { ...COSTS_FIRST, name: 'Moving the hub: a yes to a cost before the move', play: ({ canvasElement }) => sayYes(canvasElement, 'What can cost money') }
 export const CostsMoving: Story = {
   ...moves({ from: { ...COSTING }, hubs: [OLD, { ...NEW, accounts: [NEW_DEEP] }] }),
@@ -291,24 +307,16 @@ export const EverythingOpen: Story = {
     await waitFor(() => expect(server.asked).toEqual([['again', 'desktop']]))
   },
 }
-export const EverythingOpenView: Story = { ...ALL_OPEN, name: 'Moving the hub: everything open' }
-export const EverythingOpenPhone: Story = inFrame('pages-router-hub-move--everything-open-view', 390, 'Moving the hub: everything open, on a phone')
+export const EverythingOpenView: Story = { ...ALL_OPEN, name: 'Moving the hub: everything open', play: wholeButtons }
+export const EverythingOpenPhone: Story = wholeOnPhone('everything-open-view', 'Moving the hub: everything open, on a phone', 390)
 export const LongNames: Story = { ...moves({ computers: LONG, from: { missing: [NEEDS_DEEP], jobs: ['board'] }, hubs: [{ ...OLD, guests: TEAM }, { ...NEW, accounts: [NEW_QWEN] }], runs: RUNS }), name: 'Moving the hub: long names' }
 
-const wholeHeadings = (id: string, name: string): Story => ({
-  ...inFrame(`pages-router-hub-move--${id}`, 360, name),
-  play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, `pages-router-hub-move--${id}`, found => found.querySelector('.hubt-parts[data-move] h2'))
-    const heads = [...doc.querySelectorAll('.hubt-parts[data-move] header')]
-    await waitFor(() => expect(heads.filter(head => head.scrollWidth > head.clientWidth + 1).map(words)).toEqual([]))
-  },
-})
-export const LongNamesPhone: Story = wholeHeadings('long-names', 'Moving the hub: long names on a phone, with whole headings')
+export const LongNamesPhone: Story = wholeOnPhone('long-names', 'Moving the hub: long names on a phone, with whole headings')
 export const LongNamesBack: Story = {
   ...moves({ computers: LONG, path: '/router/hub/desktop', from: { machine: 'studio', stays: true }, at: { machine: 'desktop' }, hubs: [{ ...OLD, callers: [] }, { ...NEW, callers: [caller('laptop')] }], entries: [entry('laptop', 'joining')] }),
   name: 'Moving the hub: long names on the way back',
 }
-export const LongNamesBackPhone: Story = wholeHeadings('long-names-back', 'Moving the hub: long names on the way back, on a phone with whole headings')
+export const LongNamesBackPhone: Story = wholeOnPhone('long-names-back', 'Moving the hub: long names on the way back, on a phone with whole headings')
 
 export const TurnOffNow: Story = {
   ...moves({ from: { ...MOVING, jobs: ['board', 'prices'], teammates: 1 }, hubs: READY, entries: [entry('laptop', 'joined'), entry('mini', 'joining')], runs: RUNS }),
@@ -525,8 +533,8 @@ export const KeptQuestion: Story = {
     await expect(server.asked).toEqual([['end'], ['costs', 'studio', 'claude', { to: 'new-deep', paid: true }]])
   },
 }
-export const KeptView: Story = { ...moves({ from: null, hubs: ASKING }), name: 'Moving the hub: a question about a cost with no move' }
-export const KeptPhone: Story = inFrame('pages-router-hub-move--kept-view', 390, 'Moving the hub: a question about a cost with no move, on a phone')
+export const KeptView: Story = { ...moves({ from: null, hubs: ASKING }), name: 'Moving the hub: a question about a cost with no move', play: wholeButtons }
+export const KeptPhone: Story = wholeOnPhone('kept-view', 'Moving the hub: a question about a cost with no move, on a phone', 390)
 export const KeptTwo: Story = {
   ...moves({ from: null, hubs: [AFTER[0]!, { ...ASKING[1]!, on: false, accounts: [NEW_DEEP, SPARE], asks: [{ ...ASKING[1]!.asks![0]!, accounts: [NEW_DEEP, SPARE].map(({ id, label }) => ({ account: id, label })) }] }] }),
   name: 'Moving the hub: the question names every account that costs, also while the hub is off',
