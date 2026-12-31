@@ -173,7 +173,7 @@ function notify(session: Pick<AgentSession, 'id' | 'issue'>, kind: Notice): void
   } satisfies NewInboxItem, ...list])
 }
 
-const feed = (issueId: string, ...entries: NewActivityItem[]): void => update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), ...entries] } }))
+const feed = (issueId: string, ...entries: Omit<NewActivityItem, 'issue'>[]): void => update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), ...entries.map(entry => ({ ...entry, issue: issueId }))] } }))
 
 const STARTED = 'in-progress'
 const UNSTARTED = ['triage', 'backlog', 'todo']
@@ -186,7 +186,7 @@ function delegate(issue: Issue, sessionId: string): void {
     ...(UNSTARTED.includes(issue.status) && { status: STARTED }),
   }
   if (Object.keys(changes).length) patch('issues', issue.id, changes)
-  const entries: NewActivityItem[] = (s.activity[issue.id] || []).some(a => a.kind === 'session' && a.session === sessionId) ? [] : [
+  const entries: Omit<NewActivityItem, 'issue'>[] = (s.activity[issue.id] || []).some(a => a.kind === 'session' && a.session === sessionId) ? [] : [
     ...(changes.status ? [{ id: uid('act'), kind: 'event' as const, who: 'legan', text: `changed status to ${statusLabel(STARTED)}`, time: clock(), at: nowIso() }] : []),
     { id: uid('act'), kind: 'session', who: 'legan', session: sessionId, time: clock(), at: nowIso() },
   ]

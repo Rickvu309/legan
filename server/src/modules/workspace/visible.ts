@@ -15,11 +15,19 @@ type SourcesIn = (tx: Tx, scope: Scope, batch: readonly WorkspaceRecord[]) => Pr
 export const activitySources: SourcesIn = async (_tx, _scope, batch) => {
   const bindings = new Map<WorkspaceRecord, Binding>()
   for (const row of batch) {
-    const issue = row.data?.['issue']
-    if (row.collection !== ACTIVITY_COLLECTION || !validId(issue)) continue
-    const document = row.data?.['document']
-    if (document === undefined || document === null) bindings.set(row, { documents: [], issue })
-    else if (validId(document)) bindings.set(row, { documents: [document], issue })
+    if (row.collection !== ACTIVITY_COLLECTION) continue
+    const { issue, document, value } = row.data ?? {}
+    if (Array.isArray(value)) {
+      if (issue !== undefined || document !== undefined || !validId(row.id)) continue
+      const documents = value.flatMap((item: unknown) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return [false]
+        const doc = (item as Record<string, unknown>)['document']
+        return doc === undefined || doc === null ? [] : [doc]
+      })
+      if (documents.every(validId)) bindings.set(row, { documents, issue: row.id })
+    } else if (validId(issue) && (document === undefined || document === null || validId(document))) {
+      bindings.set(row, { documents: validId(document) ? [document] : [], issue })
+    }
   }
   return bindings
 }

@@ -229,3 +229,15 @@ test('activity needs both a readable item and any document it names', t => fixtu
   const lines = ['open', null, 'private', 'gone', 'unknown', '', 7].map((document, i) => row('activity', String(i), { issue: 'item', document }))
   assert.deepEqual(await visibleIn(tx, reader, member, lines, activitySources), lines.slice(0, 2))
 }))
+
+test('older activity lists follow the issue and every document in the list', t => fixture(t, async tx => {
+  await tx.query('alter table workspace_records add column rev bigint default 1')
+  await tx.query(`insert into workspace_records (account_id, collection, id, data) values
+    ($1,'issues','item','{"team":null,"project":null}'),
+    ($1,'issues','closed','{"team":"private"}')`, [workspace])
+  const readable = row('activity', 'item', { value: [{ text: 'Comment' }, { document: 'open' }] })
+  const rows = [readable, row('activity', 'closed', { value: [{ text: 'Comment' }] }),
+    row('activity', 'item', { value: [{ document: 'private' }] }),
+    row('activity', 'item', { value: [{ document: 7 }] })]
+  assert.deepEqual(await visibleIn(tx, reader, member, rows, activitySources), [readable])
+}))

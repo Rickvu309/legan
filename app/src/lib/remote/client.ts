@@ -1155,7 +1155,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'applied') learnFrom(entry.m)
     if (outcome.status === 'refused') keeper?.withoutIt(entry)
-    if (entry.list && (outcome.status === 'conflict' || (outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))) return joinAgain(entry, entry.list, outcome)
+    const gone = outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')
+    if (entry.list && (outcome.status === 'conflict' || (gone && entry.tries < REBUILDS))) return joinAgain(entry, entry.list, outcome)
     if (entry.list && outcome.status === 'applied') heard(made => made.missed(entry, outcome.record))
     if (entry.again) return keeper!.settle(entry, outcome, result.status === 'duplicate' && checked)
     const isDelete = entry.back && result.status === 'duplicate' && (outcome.status === 'applied' ? outcome.record.deleted : outcome.status === 'refused' && GONE.includes(outcome.reason ?? ''))
@@ -1785,8 +1786,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     pendingCount: () => pending.length,
     waiting: () => pending.filter(e => !e.quiet || e.again).flatMap(e => {
       const did = e.list && stillDone(e, e.list)
-      const id = e.list?.part?.issue ?? e.m.id
-      return did ? waitingAs(e.m.collection, id, { value: did.added }, null, did.gone, did.changed) : waitingAs(e.m.collection, id, e.m.data, server.get(e.rk)?.data ?? null)
+      const before = server.get(e.rk)?.data ?? null
+      const issue = e.m.collection === 'activity' ? e.m.data?.['issue'] ?? before?.['issue'] : null
+      const id = e.list?.part?.issue ?? (typeof issue === 'string' ? issue : e.m.id)
+      if (!did && typeof issue === 'string') {
+        const line = { ...before, ...e.m.data, id: e.m.id }
+        const change = listChange(before ? [{ ...before, id: e.m.id }] : [], e.m.op === 'delete' ? [] : [line])
+        return waitingAs(e.m.collection, id, { value: change.added }, null, before?.['kind'] === 'comment' ? change.gone : [], change.changed)
+      }
+      return did ? waitingAs(e.m.collection, id, { value: did.added }, null, did.gone, did.changed) : waitingAs(e.m.collection, id, e.m.data, before)
     }),
     endsWithPage: (): boolean => pending.some(e => (!e.quiet || e.again) && e.m.collection !== ORDER) && !keeper?.keepsAll(),
     get unreachable() {
