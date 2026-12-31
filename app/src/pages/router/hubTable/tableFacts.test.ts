@@ -134,7 +134,7 @@ test('a computer on another hub says so before it is moved', () => {
   const refused = hub([caller('laptop', { state: 'refused', refusal: { by: 'hub', reason: 'too_old' } })], { id: 'studio', machine: 'studio', on: false })
   assert.equal(says({ hubs: [hub(), refused], plan })[0], 'Uses another hub')
   const paused = { ...plan, computers: [{ machine: 'laptop', state: 'left_out', reason: 'paused' }] } as unknown as HubPlan
-  assert.equal(says({ hubs: [hub(), off], plan: paused })[0], 'Joins when you resume it')
+  assert.equal(says({ hubs: [hub(), off], plan: paused })[0], 'Legan is paused')
 })
 
 test('an account says how much is left, and when that was read', () => {
