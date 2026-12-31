@@ -188,6 +188,12 @@ export const BeforeSending: Story = {
   },
 }
 
+export const WelcomeBeforeSending: Story = {
+  ...shows('/work?home=office', place, { order: paid(1), answer: WAITS }),
+  name: 'The welcome screen says before sending that new work waits for a yes, and offers the order and an account',
+  play: BeforeSending.play!,
+}
+
 export const PanelBeforeSending: Story = {
   ...shows('/issue/ADV-1', () => { place(); update({ agentPanel: { key: 'order', path: '/issue/ADV-1' } }) }, { order: paid(1), answer: WAITS }),
   name: 'The side panel says before sending that work waits for a yes, and offers the order and an account',
@@ -202,3 +208,4 @@ export const PanelBeforeSending: Story = {
 export const WentOnPhone: Story = { ...inFrame('pages-order-job--went-on', 390, 'A job that went on at another account, on a phone'), name: 'A job that went on at another account, on a phone' }
 export const GoOnPhone: Story = { ...inFrame('pages-order-job--go-on-with', 320, 'A job that can go on with the next account, on a phone'), name: 'A job that can go on with the next account, on a phone' }
 export const BeforeSendingPhone: Story = { ...inFrame('pages-order-job--before-sending', 320, 'New work that waits for a yes, on a phone'), name: 'New work that waits for a yes, on a phone' }
+export const WelcomeBeforeSendingPhone: Story = { ...inFrame('pages-order-job--welcome-before-sending', 320, 'The welcome screen with work that waits for a yes, on a phone'), name: 'The welcome screen with work that waits for a yes, on a phone' }
