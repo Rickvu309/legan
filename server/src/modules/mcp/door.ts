@@ -9,7 +9,7 @@ import { createLimits, createPlaces } from './limits.ts'
 import type { AgentTool, Lane } from './types.ts'
 
 const DOCS = 'https://docs.legan.app'
-const LOOK_EVERY_MS = 1000
+const LOOK_EVERY_MS = 4000
 const READS = { answerMs: 30_000, databaseMs: 30_250, late: LATE.read }
 const WRITES = { answerMs: 11_000, databaseMs: 8000, late: LATE.write }
 const FULL = {

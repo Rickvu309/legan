@@ -4,7 +4,7 @@ import type { Grant } from '../grants/index.ts'
 const FIVE_MINUTES_MS = 5 * 60_000
 const WAIT_MS = 3000
 const AT_ONCE = { writes: 1, ofConnection: 4, ofPerson: 8 }
-const WAITS = { ofConnection: 4, ofPerson: 12 }
+const WAITS = { ofConnection: 40, ofPerson: 120 }
 const UNFINISHED = { ofConnection: 8, ofPerson: 16 }
 const IN_DATABASE = { ofConnection: 2, ofPerson: 3 }
 const BUSY = 'Legan is busy with other calls, so this one was stopped before it ended. Send it again in 5 seconds.'

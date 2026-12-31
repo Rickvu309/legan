@@ -194,11 +194,11 @@ export function waitTools(parts: WaitParts): readonly ReadTool[] {
         try {
           for (;;) {
             signal.throwIfAborted()
-            changed = new AbortController()
             const rested = sleep(REST_MS)
             const isLast = late.signal.aborted
             const seen = await lookAt(id, call)
             if (isLast || digest(seen.mark) !== given) return answerOf(seen)
+            changed = new AbortController()
             const woken = AbortSignal.any([signal, late.signal, changed.signal])
             if (!woken.aborted) await once(woken, 'abort')
             await rested
