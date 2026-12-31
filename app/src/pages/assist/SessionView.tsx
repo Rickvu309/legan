@@ -65,6 +65,7 @@ import { isOwnChat } from '../../lib/rights/rights.ts'
 import { goesOnByItself } from './waitingReplies.ts'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
+import { usedAloud, usedHere } from './messagesUsed.ts'
 import { useSubagentsRead } from './subagentsRead.ts'
 import { firstAsked } from './writer.ts'
 import { toolSteps, unsavedLines } from './toolSummary.ts'
@@ -205,8 +206,10 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     return resultLine(made.byRun.get(run.id) ?? [], files, !!run.saving, draftOf(session.activities, run.id, null)?.kind === 'deck')
   }
   const savingStatus = useSavingStatus(last, made, result(last))
+  const brought = useSubagentsRead(session.id)
   const asks = useStore(() => asksFirst(session))
-  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : []], [session.activities, session.wishes, asks]) // eslint-disable-line react-hooks/exhaustive-deps
+  const usedUp = useStore(() => usedHere(session, brought))
+  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : [], ...usedUp ? usedAloud(usedUp) : []], [session.activities, session.wishes, asks, usedUp]) // eslint-disable-line react-hooks/exhaustive-deps
   const inFactory = useContext(RecordLinks) !== null
   const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
   const first = skipFirstPrompt && firstAsked(session.activities)
@@ -243,7 +246,6 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     const undo = discardReply(stored.id, requestId)
     if (undo) toast('Message discarded', { action: 'Undo', onAction: undo })
   }, [stored.id])
-  const brought = useSubagentsRead(session.id)
   const webEnded = brought && 'main' in brought ? brought.main.webEnded : null
   const refusal = useStore(s => s.refusedRuns?.[session.id])
   const refused = refusal && refusal.run === last?.id ? refusal.text : null

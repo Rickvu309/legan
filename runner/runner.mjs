@@ -8,7 +8,7 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, takesMessages, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
-import { codexChanged, dueFor, madeSince, rememberCopies } from './copies.mjs'
+import { codexChanged, dueFor, goneOnIn, madeSince, rememberCopies } from './copies.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
@@ -38,12 +38,14 @@ import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { createSilence } from './silence.mjs'
+import { skillsLeftOut } from './turn-skills.mjs'
 import { changeStaysOn, hubMark, staysOnOf, watchStaysOn } from './stays-on.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt, spentOf, wholeOf } from './tokens.mjs'
+import { toolsDoor } from './tools-door.mjs'
 import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
@@ -80,7 +82,7 @@ const MOST_AT_ONCE = 3
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
-const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
+const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, or someone went on in it since, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
 const NOT_COPIED = { error: 'The agent didn’t answer in the copy that Legan asked for, so Legan stopped it.', reason: 'not_a_copy' }
 const TELLS_MESSAGES = new Set(['claimed', 'preparing', 'running', 'stopping', 'uploading'])
 const WAITS_FOR_INPUT = new Set(['claimed', 'preparing'])
@@ -225,7 +227,7 @@ export function createRunner({
       run.settled?.resolve()
       clearInterval(run.beat)
       runs.delete(run.id)
-      if (secrets.includes(run.toolsKey)) secrets.splice(secrets.indexOf(run.toolsKey), 1)
+      for (const key of run.toolsKeys ?? []) if (secrets.includes(key)) secrets.splice(secrets.indexOf(key), 1)
       if (run.gone) polling?.cut.abort()
     }
     if (run.chat && CHAT_OVER.has(run.state)) removeChatFolder(run)
@@ -372,7 +374,7 @@ export function createRunner({
         if ((batch.at(-1)?.seq ?? 0) > run.savedSeq) save(run)
         let answer
         try {
-          answer = await api.events(run.id, run.leaseToken, batch, batch.length ? {} : { timeout: beatTimeoutMs })
+          answer = await api.events(run.id, run.leaseToken, batch, { line: run.line, ...(!batch.length && { timeout: beatTimeoutMs }) })
         } catch (error) {
           const refused = batch.length > 0 && refusesEvents(error)
           if (refused || (error instanceof Unreachable && (batch.length || run.pending.length || !run.confirmed))) {
@@ -489,9 +491,9 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS), opens: spec.opens === true && spec.ask == null && !spec.work && !!AGENTS[spec.agent]?.open, input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, noSkills: skillsLeftOut(spec), ...(spec.ask != null && ONLY_ANSWERS), opens: spec.opens === true && spec.ask == null && !spec.work && !!AGENTS[spec.agent]?.open, input: null, toSay: new Map(), heardOf: new Set(), messages: new Map(),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
-      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
+      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(), line: api.takeLine(),
     }
     run.work.signal.addEventListener('abort', run.heard.resolve, { once: true })
     runs.set(run.id, run)
@@ -872,22 +874,29 @@ export function createRunner({
     let usual = null
     let reach
     let kept
+    const door = openDoor(run)
     try {
       const { problem, kept: found } = await run.checked
       kept = found
       if (lifetime.signal.aborted) return
       if (problem && before) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
+      if (run.ask === 'again' && await goneOnIn(run.agent, sessionId, talkCopies.at(run.agent, sessionId))) {
+        talkCopies.forget(run.agent, sessionId)
+        snapshot()
+        return going() && dispatch(run, { type: 'fail', ...NOT_A_COPY })
+      }
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: givenTools(run, api.origin), signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, noSkills: run.noSkills, signal: run.work.signal })
+      if (reach.missedSkills) log(`run ${run.id}: not every folder with ${name} skills could be read (${reach.missedSkills}). The skills that the request names are off.`)
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
-    }
+    } finally { if (!reach) door?.close() }
     const { temp } = reach
-    const found = toolsFor(run, api.origin, reach)
+    const found = toolsFor(run, door, reach)
     const tools = found?.off ? null : found
-    if (found?.key) hide([run.toolsKey = found.key])
+    if (tools) door.ask()
     if (found?.off) log(`run ${run.id}: ${name} works without the tools of Legan, because ${WHY_NOT[found.off]}.`)
     let source = null
     let outer = null
@@ -896,6 +905,7 @@ export function createRunner({
     let hearEnded = () => {}
     const drop = () => {
       unwatch()
+      door?.close()
       source?.close()
       outer?.close()
       if (reach.close) return reach.close()
@@ -928,15 +938,17 @@ export function createRunner({
     const since = clock()
     const last = goesOn && !run.chat && !run.ask ? goesOn.lastAsked(reach.env?.GROK_HOME, sessionId) : null
     try {
+      if (tools?.opens) await door.open(tools.opens)
+      if (!going()) return drop()
       const given = [...args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach }), ...(run.opens ? open.args : [])]
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-        outer = await wall({ args: given, env, ...reach.place, onSignInEnded() { ended = true; hearEnded() } })
+        outer = await wall({ args: given, env, ...reach.place, ...(tools && { tools: door }), onSignInEnded() { ended = true; hearEnded() } })
         if (!going()) return drop()
       }
       const start = outer?.start ?? { file: commands[run.agent], args: given, cwd: run.cwd, env }
-      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(reach.clears && { clears: reach.clears }), ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
+      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); door?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(reach.clears && { clears: reach.clears }), ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
@@ -1109,7 +1121,7 @@ export function createRunner({
       }
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
-    const said = promptOf(promptWith(again ? goesOn.prompt : run.prompt + copyNote(run.seen), found, run.tools?.search))
+    const said = promptOf(promptWith(again ? goesOn.prompt : reach.request ?? run.prompt + copyNote(run.seen), found, run.tools?.search))
     const give = () => run.input ? run.input.first(said) : child.stdin.end(said)
     const hand = () => { if (!differs && !cut && run.state === 'running') give() }
     if (account.doubts()) void account.certain().then(hand)
@@ -1344,7 +1356,21 @@ export function createRunner({
     }
   }
 
+  function openDoor(run) {
+    const given = givenTools(run)
+    if (given?.key) hide([given.key])
+    if (given?.key) run.toolsKeys = [...run.toolsKeys ?? [], given.key]
+    if (!given?.path) return null
+    const door = toolsDoor({ ask: (body, options) => api.tools(given, body, options), folder: home.sources })
+    hide([door.secret])
+    run.toolsKeys.push(door.secret)
+    run.door = door
+    run.work.signal.addEventListener('abort', door.close, { once: true })
+    return door
+  }
+
   function kill(run) {
+    run.door?.close()
     if (run.job) return run.work.abort()
     run.asking?.abort()
     run.stop?.(run.input?.leave())

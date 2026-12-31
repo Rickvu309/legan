@@ -16,7 +16,7 @@ const REAL = process.env.LEGAN_REAL_GROK
 const NEEDS = { skip: (!REAL || process.platform === 'win32') && 'It needs a real Grok Build, named in LEGAN_REAL_GROK' }
 const ID = '11111111-2222-4333-8444-555555555555'
 const TOKEN = 'made-up-token-of-this-answer'
-const TOOLS = grokTools({ allow: ['mcp__legan__find_work', 'mcp__legan__read_work'], url: 'https://legan.example/tools', key: TOKEN })
+const TOOLS = grokTools({ allow: ['mcp__legan__find_work', 'mcp__legan__read_work'], })
 const valueOf = (args, flag) => args[args.indexOf(flag) + 1]
 const after = (args, flag) => args.filter((_, i) => args[i - 1] === flag)
 const NO_FILE = ['Read(**)', 'Read(/**)', 'Edit(**)', 'Edit(/**)']

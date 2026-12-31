@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto'
-import { HttpError, ToolRefused, type AccountId, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, ToolRefused, type AccountId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { nameOf } from '../../platform/agents/agentList.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi } from './ai.ts'
-import { answeredText, askPrompt, closedText, failedText, heldText, notesOn, stoppedText, waitsText, type Before } from './askText.ts'
+import { answeredText, askPrompt, askRefusal, closedText, failedText, heldText, notArrivedText, notesOn, stoppedText, waitsText, type Before } from './askText.ts'
 import { CANT_START_MS } from './decide.ts'
 import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
 import { ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES, NOT_TAKEN_MS } from './limits.ts'
 import { NotNow, NotStarted } from './refused.ts'
+import { isRefused } from './workText.ts'
 import { firstRequest, whyNot, type First, type WhyNot } from './mayWrite.ts'
 import { requestAt } from './request.ts'
 import { givesText, ONLY_NAMED } from './rights.ts'
@@ -95,12 +96,28 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     return { last: last?.run ?? null, before: done }
   }
 
+  const namesIt = async (q: Queryable, { accountId, person, asked, requestRun }: { accountId: AccountId; person: AccountId; asked: string; requestRun: RunId }): Promise<boolean> =>
+    (await chats.ownWords(q, accountId, person, { run: requestRun })).flatMap(namesIn).includes(search.nameOf(asked))
+
   async function costs({ chat: { accountId }, asked, requestRun, main, person }: About, plan: AskPlan): Promise<void> {
     const usual = await settingOf(records, accountId)
     if (!usual) throw no('Sub-agents are turned off, so you can’t ask another chat.')
-    const own = (await chats.ownWords(db, accountId, person, { run: requestRun })).flatMap(namesIn)
-    await ai.checkAsked(db, accountId, plan.chosen, { main, usual, isNamed: own.includes(search.nameOf(asked)) })
+    await ai.checkAsked(db, accountId, plan.chosen, { main, usual, isNamed: await namesIt(db, { accountId, person, asked, requestRun }) })
   }
+
+  asks.mayArrive(async (tx, accountId, { run, of: asked, by: main, person, source, account }) => {
+    const row = (await store.asks(tx, accountId, main)).find(one => one.run === run)
+    if (!row) return null
+    const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, to: { asked, kind: 'ask', run: row.mainRun } })
+    if (why) return askRefusal(why)
+    const [by, usual] = [await chats.asker(tx, accountId, row.mainRun), await settingOf(records, accountId, { tx })]
+    if (!by || !usual) return null
+    const isNamed = await namesIt(tx, { accountId, person, asked, requestRun: await requestAt(tx, chats, accountId, row.mainRun) })
+    return ai.checkCosts(tx, accountId, { source, account }, { main: by, usual, isNamed }).then(() => null, (error: unknown) => {
+      if (error instanceof NotStarted) return askRefusal(error.answer.reason)
+      throw error
+    })
+  })
 
   async function put(about: About, requestId: string, { onlySaved, replaces, notOn = null }: { onlySaved: boolean; replaces: RunId | null; notOn?: AskEnd['machine'] }, still: (tx: Tx) => Promise<boolean>, also: (tx: Tx, run: RunId) => Promise<void>): Promise<void> {
     const { chat, person, asked, talk, by, question, requestRun } = about
@@ -179,14 +196,14 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const end = (await asks.read(tx, accountId, [row.run])).get(row.run)
       if (!end || !OVER.has(end.state)) return null
       const isClosed = (await runs.closedRuns(accountId, [row.run], { tx })).size > 0 || (await chats.closedFor({ workspace: accountId, person }, [row.run], { tx })).size > 0
-      const words = end.state === 'done' ? end.text : end.state === 'failed' ? end.error : null
+      const words = end.state === 'done' ? end.text : end.state === 'failed' && !isRefused(end.reason) ? end.error : null
       const isHeld = !givesText({ outside, web }, { outside: end.outside })
       if (end.state === 'done' && !isClosed && isHeld) return heldText(name)
       const isGiven = !isClosed && (end.state === 'done' || (end.state === 'failed' && !isHeld))
       if (!(await search.saw(tx, accountId, runId, { shown: isGiven, texts: isGiven ? [row.run] : [], chats: isGiven ? [row.asked] : [] }))) throw closed()
       await tell(tx, accountId, main, runId, [{ run: row.run, what: end.state, hasWords: isGiven && !!words?.trim() }], clock.now())
       if (end.state === 'stopped') return stoppedText(name)
-      if (end.state === 'failed') return failedText(name, isGiven ? words : null)
+      if (end.state === 'failed') return isRefused(end.reason) ? notArrivedText(name, end.reason) : failedText(name, isGiven ? words : null)
       if (isClosed) return closedText(name)
       const rows = (await store.asks(tx, accountId, main)).filter(({ talk }) => talk === row.talk)
       const notes = notesOn(rows, await asks.read(tx, accountId, rows.map(({ run }) => run)))

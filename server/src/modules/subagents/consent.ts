@@ -2,6 +2,7 @@ import type { SubagentsWishKind } from '../../../../shared/index.ts'
 import { HttpError, ToolRefused, type Platform, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Asking } from './ask.ts'
+import { once, toldBefore } from './calls.ts'
 import { anotherText, fullText, NAME_IT, openedText, saidNoText, withdrawnText } from './consentText.ts'
 import type { Holding } from './keys.ts'
 import { NotNow, NotStarted } from './refused.ts'
@@ -46,14 +47,17 @@ export function createConsent({ db, runs, wishes, asking, giving }: Deps) {
     async write(held: Holding, asked: string, kind: 'ask' | 'work', message: string): Promise<string | null> {
       const { workspace: accountId, session: main, runId: run } = held
       if (!held.starts) throw new ToolRefused(NAME_IT)
-      if ((await agreedChats(db, chats, { accountId, main, run, kind })).has(asked)) return null
+      if ((await agreedChats(db, chats, { accountId, main, run, kind })).has(asked)) return toldBefore(db, held)
       await (kind === 'work' ? giving : asking).check(held, asked, message)
-      return db.tx(tx => wanted(tx, held, asked, kind, message))
+      return db.tx(async tx => {
+        await asking.allowed(tx, held)
+        return once(tx, held, () => wanted(tx, held, asked, kind, message))
+      })
     },
 
     withdraw: (held: Holding, asked: string): Promise<string | null> => db.tx(async tx => {
       await asking.allowed(tx, held)
-      return await wishes.withdraw(tx, held.workspace, held.session, asked) ? withdrawnText(search.nameOf(asked)) : null
+      return once(tx, held, async () => (await wishes.withdraw(tx, held.workspace, held.session, asked) ? withdrawnText(search.nameOf(asked)) : null))
     }),
   }
 }

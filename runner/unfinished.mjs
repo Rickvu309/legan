@@ -4,7 +4,7 @@ import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { TAKEN_PARTS, keepFiles } from './code-keep.mjs'
 import { filesIn, listFor } from './code.mjs'
-import { git } from './git.mjs'
+import { builtCommits, git } from './git.mjs'
 import { isFolder, removeTree } from './place.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 import { secretInRepository } from './reach.mjs'
@@ -19,12 +19,22 @@ const NOTHING = { why: 'nothing' }
 
 const refOf = branch => `${REFS}${branch.replace(/^legan\//, '')}`
 
-async function refsIn(folder, options) {
+async function readRefs(folder, options) {
   const { ok, stdout } = await git(['for-each-ref', '--format=%(objectname) %(committerdate:unix) %(refname)', REFS], { cwd: folder, ...options })
-  return ok ? stdout.split('\n').filter(Boolean).map(line => line.split(' ')).map(([commit, at, ref]) => ({ commit, at: Number(at) * 1000, ref })) : []
+  return ok ? stdout.split('\n').filter(Boolean).map(line => line.split(' ')).map(([commit, at, ref]) => ({ commit, at: Number(at) * 1000, ref })) : null
 }
 
+const refsIn = async (folder, options) => await readRefs(folder, options) ?? []
+
 export const unfinishedHere = async (folder, commit, options) => (await refsIn(folder, options)).some(one => one.commit === commit)
+
+export async function holdsCommit(folder, commit, options) {
+  const built = await builtCommits(folder, options)
+  if (built?.has(commit)) return true
+  const unfinished = await readRefs(folder, options)
+  if (unfinished?.some(one => one.commit === commit)) return true
+  return built && unfinished ? false : null
+}
 
 export async function keepUnfinished(folder, branch, commit) {
   const { ok, stderr } = await git(['update-ref', '--no-deref', refOf(branch), commit], { cwd: folder })

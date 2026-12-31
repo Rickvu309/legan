@@ -25,6 +25,20 @@ export async function codexChanged(id, home = process.env.CODEX_HOME || join(hom
   return last
 }
 
+async function claudeChanged(id, home = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')) {
+  const folders = await readdir(join(home, 'projects'))
+  const times = await Promise.all(folders.map(folder => stat(join(home, 'projects', folder, `${id}.jsonl`)).then(({ mtimeMs }) => mtimeMs, () => 0)))
+  return Math.max(0, ...times) || null
+}
+
+const CHANGED = { codex: codexChanged, claude: claudeChanged }
+
+export async function goneOnIn(agent, id, at) {
+  if (!CHANGED[agent]) return false
+  const changed = await CHANGED[agent](id).catch(error => error.code === 'ENOENT' ? null : Infinity)
+  return dueFor({ at, changed, now: at }) === 'theirs'
+}
+
 export function dueFor({ at, changed, now }) {
   if (changed === null) return 'keep'
   if (changed > at + AFTER_ITS_END_MS) return 'theirs'
@@ -37,6 +51,7 @@ export function rememberCopies(saved, clock = Date.now) {
   const used = new Map(Object.entries(saved ?? {}).filter(([name, at]) => Number.isFinite(at) && isKept(name, at)))
   return {
     has: (agent, id) => isRecent(used.get(nameOf(agent, id))),
+    at: (agent, id) => used.get(nameOf(agent, id)),
     use: (agent, id) => void used.set(nameOf(agent, id), clock()),
     old: () => [...used].filter(([name, at]) => name.startsWith(CODEX) && !isRecent(at)).map(([name, at]) => ({ id: name.slice(CODEX.length), at })).filter(({ id }) => TIMED.test(id)),
     forget: (agent, id) => void used.delete(nameOf(agent, id)),
