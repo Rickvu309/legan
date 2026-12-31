@@ -4,7 +4,7 @@ import type { AccountOrder, OrderAccount, OrderEntry } from '../../../../../shar
 import { atClock } from '../../../design-system/testing/clock.ts'
 import { orderServer } from '../../../lib/order/testing/orderServer.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { CHATGPT, CLAUDE, DEEPSEEK, NOW, at, dayOf, left, words, type Shows } from '../hubTable/testing/hubDay.ts'
+import { CHATGPT, CLAUDE, DEEPSEEK, NOW, at, dayOf, held, hubOf, left, words, type Shows } from '../hubTable/testing/hubDay.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-order', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -175,6 +175,20 @@ export const PaneAtLimit: Story = {
     await expect(await c.findByText('New work for Claude Code goes to DeepSeek until Claude is back.')).toBeVisible()
     await expect(await c.findByText('Claude’s five-hour limit is used up. New work for Claude Code goes to DeepSeek until 4:00 PM.')).toBeVisible()
     await opened(canvasElement)
+  },
+}
+const OPENAI = one('codex/hub/desktop', 'OpenAI key', { agent: 'codex', account: 'openai', costs: true, rev: 1 })
+export const PaneOfCodex: Story = {
+  ...shows({ accounts: [...ACCOUNTS, OPENAI], order: { codex: [{ source: CHATGPT.source! }, { source: OPENAI.source, account: 'openai', paid: { at: at(1), rev: 1 } }] } }, {
+    path: '/router/hub/desktop?open=account%3Aopenai', accounts: [CHATGPT, held('openai', 'OpenAI key', { kind: 'key', agent: null, who: null, plan: null, source: null })],
+    hubs: [hubOf('desktop', undefined, { accounts: [{ id: 'openai', label: 'OpenAI key', kind: 'key', form: 'responses', on: true }] })],
+  }),
+  name: 'A key of the hub that works with Codex says what happens at its limit, and opens the order for Codex',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('OpenAI key is used when the accounts before it in your order have reached their limits.')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Change order: Codex' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Order of accounts for Codex' })).toBeVisible())
   },
 }
 export const PaneNextAway: Story = {
