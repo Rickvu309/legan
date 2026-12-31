@@ -3,6 +3,7 @@ import { AGENT_IDS, isAgent, listed, nameOf } from '../../platform/agents/agentL
 import type { AccountId, Platform, Queryable, RunId } from '../../platform/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
+import { time } from './computersText.ts'
 import { NotStarted, type OtherAi } from './refused.ts'
 import type { Setting } from './setting.ts'
 
@@ -87,7 +88,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     }
     const now = platform.clock.now()
     const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, now))?.resetsAt
-    if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `${name} is at its plan limit until ${until}. Choose another AI, or ask again after that time.` })
+    if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `${name} is at its plan limit until ${time(until)}. Choose another AI, or ask again after that time.` })
   }
 
   async function insteadOf(accountId: AccountId, { agent, source, model }: { agent: AgentId; source: string | null; model: string | null }, asked: AskedAi, about: For, facts: Known): Promise<ChosenAi | null> {
