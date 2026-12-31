@@ -382,6 +382,109 @@ process.exitCode = ${code}`)
   assert.equal(await says(fakeAgent(hub.dir, 'slow-token', 'setInterval(() => {}, 1000)'), { timeoutMs: 1000 }), null)
 })
 
+test('an open pull request reports its draft, merge, review and checks, and a failed read still delivers', only, async t => {
+  const hub = fakeGitHub(t)
+  const token = 'ghp_' + 'a'.repeat(36)
+  const asGraph = (pullRequest, more = {}) => ({ data: { repository: { pullRequest } }, ...more })
+  const put = answer => hub.set(() => ({ trouble: {}, graphql: { 1: answer }, calls: [] }))
+  const read = async () => {
+    const event = await send(hub, { pullRequest: 1 })
+    assert.equal(event.type, 'done', JSON.stringify(event))
+    const { seenAt, ...pullRequest } = event.pullRequest
+    assert.ok(Date.parse(seenAt))
+    return pullRequest
+  }
+  hub.set(() => ({ trouble: { graphql: { fail: [1, 'nope'] } } }))
+  const opened = await send(hub)
+  assert.equal(opened.type, 'done', opened.error)
+  assert.equal(opened.pullRequest.state, 'open')
+  assert.equal(opened.pullRequest.checks, undefined)
+  assert.ok(hub.read().calls.some(call => call[0] === 'api' && call[1] === 'graphql'))
+  put(asGraph({
+    isDraft: false,
+    mergeable: 'CONFLICTING',
+    reviewDecision: 'CHANGES_REQUESTED',
+    statusCheckRollup: {
+      state: 'FAILURE',
+      contexts: {
+        checkRunCountsByState: [
+          { state: 'SUCCESS', count: 12 }, { state: 'FAILURE', count: 1 }, { state: 'SKIPPED', count: 4 }, { state: 'NEUTRAL', count: 2 }, { state: 'COMPLETED', count: 9 },
+        ],
+        statusContextCountsByState: [{ state: 'ERROR', count: 1 }, { state: 'PENDING', count: 0 }, { state: 'SUCCESS', count: 1 }],
+        nodes: [
+          { __typename: 'CheckRun', name: 'Lint\u0000', conclusion: 'FAILURE', detailsUrl: 'https://github.com/Acme/app/runs/1' },
+          { __typename: 'CheckRun', name: 'Tests', conclusion: 'SUCCESS', detailsUrl: 'https://github.com/Acme/app/runs/2' },
+          { __typename: 'CheckRun', name: 'Skipped', conclusion: 'SKIPPED', detailsUrl: 'https://github.com/Acme/app/runs/4' },
+          { __typename: 'StatusContext', context: 'ci/circleci', state: 'ERROR', targetUrl: 'http://example.com/ci' },
+          { __typename: 'CheckRun', name: token, conclusion: 'FAILURE', detailsUrl: `https://user:${token}@github.com/Acme/app/runs/3` },
+          { __typename: 'StatusContext', context: 'ci/neutral', state: 'SUCCESS', targetUrl: 'https://github.com/Acme/app/status/1' },
+        ],
+      },
+    },
+  }))
+  const failed = await read()
+  const asked = hub.read().calls.find(call => call[0] === 'api' && call[1] === 'graphql')
+  assert.ok(asked.includes('owner=acme') && asked.includes('name=app') && asked.includes('-F') && asked.includes('number=1'))
+  assert.match(asked.find(part => part.startsWith('query=')), /statusCheckRollup/)
+  assert.equal(failed.draft, undefined)
+  assert.equal(failed.merge, 'conflicts')
+  assert.equal(failed.review, 'changes_requested')
+  assert.deepEqual(failed.checks, {
+    state: 'failed', passed: 13, failed: 2, waiting: 0,
+    failing: [{ name: 'Lint', url: 'https://github.com/Acme/app/runs/1' }, { name: '[redacted]' }, { name: 'ci/circleci' }],
+  })
+  put(asGraph({
+    isDraft: false, mergeable: 'MERGEABLE', reviewDecision: null,
+    statusCheckRollup: {
+      state: 'FAILURE',
+      contexts: {
+        checkRunCountsByState: [{ state: 'SUCCESS', count: 150 }, { state: 'FAILURE', count: 2 }],
+        statusContextCountsByState: [],
+        nodes: Array.from({ length: 100 }, (_, i) => ({ __typename: 'CheckRun', name: `ok ${i}`, conclusion: 'SUCCESS', detailsUrl: `https://github.com/Acme/app/runs/${i}` })),
+      },
+    },
+  }))
+  const crowded = await read()
+  assert.equal(crowded.merge, 'clean')
+  assert.equal(crowded.review, 'none')
+  assert.deepEqual(crowded.checks, { state: 'failed', passed: 150, failed: 2, waiting: 0, failing: [] })
+  put(asGraph({ isDraft: true, mergeable: 'UNKNOWN', reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: null }))
+  const quiet = await read()
+  assert.equal(quiet.draft, true)
+  assert.equal(quiet.merge, 'unknown')
+  assert.equal(quiet.review, 'required')
+  assert.deepEqual(quiet.checks, { state: 'none' })
+  put(asGraph(
+    { isDraft: true, mergeable: 'MERGEABLE', reviewDecision: 'APPROVED', statusCheckRollup: null },
+    { exit: 1, errors: [{ path: ['repository', 'pullRequest', 'statusCheckRollup'], message: 'Resource not accessible by integration' }] },
+  ))
+  const hidden = await read()
+  assert.equal(hidden.draft, true)
+  assert.equal(hidden.merge, 'clean')
+  assert.equal(hidden.review, 'approved')
+  assert.deepEqual(hidden.checks, { state: 'unreadable' })
+  put('not-json')
+  const bare = await read()
+  assert.equal(bare.state, 'open')
+  assert.equal(bare.merge, undefined)
+  assert.equal(bare.review, undefined)
+  assert.equal(bare.checks, undefined)
+  hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state: 'MERGED' })), calls: [], graphql: { 1: asGraph({ isDraft: true, mergeable: 'CONFLICTING', reviewDecision: 'APPROVED', statusCheckRollup: { state: 'SUCCESS' } }) } }))
+  assert.equal((await read()).state, 'merged')
+  assert.deepEqual(hub.read().calls.map(call => call.slice(0, 2)), [['pr', 'view']])
+})
+
+test('a stop while an open pull request’s state is being read stops the delivery', only, async t => {
+  const hub = fakeGitHub(t)
+  assert.equal((await send(hub)).type, 'done')
+  hub.set(() => ({ graphql: { 1: 'hang' }, calls: [] }))
+  const stop = new AbortController()
+  const pending = send(hub, { pullRequest: 1 }, { signal: stop.signal })
+  await eventually(() => hub.read().calls.some(call => call[0] === 'api' && call[1] === 'graphql'), 'the state is asked for')
+  stop.abort()
+  assert.deepEqual(await pending, { type: 'stopped' })
+})
+
 test('the runner tells Legan the state with its other facts, and says nothing when it is unsure', only, async t => {
   const ctx = await setup(t)
   ctx.commands.gh = fakeAgent(ctx.dir, 'gh', "process.stdout.write('gho_secret')")

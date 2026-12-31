@@ -47,6 +47,20 @@ else if (verb === 'create') {
   if (trouble) fail(...trouble.fail)
   console.log(pr.url)
 }
+else if (args[0] === 'api' && verb === 'graphql') {
+  const fields = {}
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== '-f' && args[i] !== '-F') continue
+    const raw = String(args[i + 1] ?? '')
+    const cut = raw.indexOf('=')
+    if (cut > 0) fields[raw.slice(0, cut)] = raw.slice(cut + 1)
+  }
+  const answer = state.graphql && state.graphql[fields.number]
+  if (answer === 'hang') { setInterval(() => {}, 1000); return }
+  if (!answer) return
+  process.stdout.write((typeof answer === 'string' ? answer : JSON.stringify(answer)) + '\\n')
+  if (answer.exit) process.exitCode = answer.exit
+}
 `
 
 export function fakeGitHub(t) {
