@@ -9,7 +9,7 @@ import { planList } from './planList.ts'
 
 const minute = (n: number) => new Date(Date.UTC(2026, 11, 30, 10, n)).toISOString()
 const planned = (machines: readonly string[], at = 0, left: readonly string[] = [], id = 'plan'): HubPlan => ({
-  id, hub: { machine: 'desktop', state: 'on', reason: null }, askedAt: minute(at), endsAt: minute(59),
+  id, hub: { machine: 'desktop', state: 'on', reason: null }, press: at, askedAt: minute(at), endsAt: minute(59),
   computers: [...machines.map(machine => ({ machine, state: 'joining' as const, reason: null })), ...left.map(machine => ({ machine, state: 'left_out' as const, reason: 'removed' as const }))],
 })
 

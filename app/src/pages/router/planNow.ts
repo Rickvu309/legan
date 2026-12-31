@@ -5,9 +5,7 @@ export const FORGET_MS = 30_000
 
 export type PlanNews = { plan: HubPlan | null; ended: readonly string[]; elsewhere: boolean }
 
-const at = ({ askedAt }: HubPlan): number => Date.parse(askedAt)
-
-const isAsNew = (record: HubPlan | undefined, answer: HubPlan): boolean => !!record && at(record) >= at(answer)
+const isAsNew = (record: HubPlan | undefined, answer: HubPlan): boolean => !!record && record.press >= answer.press
 
 export function newestPlan(record: HubPlan | undefined, news: PlanNews | undefined): HubPlan | undefined {
   const live = record && news?.ended.includes(record.id) ? undefined : record
