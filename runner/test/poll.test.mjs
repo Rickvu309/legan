@@ -180,3 +180,22 @@ test('a run whose connection ends right behind the poll starts within a second',
   assert.ok(Date.now() - began < 1000, `the first report came after ${Date.now() - began} ms`)
   await backend.settled(run.id)
 })
+
+test('a poll that follows a cut one at once still hands its connection to the run it brings', async t => {
+  const { backend, config } = await setup(t, { backend: { holdMs: 60_000 } })
+  const api = createApi(config)
+  const report = { agents: [], running: [] }
+  for (let round = 1; round <= 5; round++) {
+    const cut = new AbortController()
+    const first = api.poll(report, cut.signal).catch(() => null)
+    await eventually(() => backend.pollTimes.length === 2 * round - 1, 'the poll that is cut')
+    cut.abort()
+    const next = api.poll(report)
+    await eventually(() => backend.pollTimes.length === 2 * round, 'the next poll')
+    await first
+    const run = backend.queueRun({ prompt: 'write a note', folder: `cut-${round}` })
+    const { commands: [{ run: { id, leaseToken } }] } = await next
+    await api.events(id, leaseToken, [{ seq: 1, type: 'started', sessionId: 'a' }], { line: api.takeLine() })
+    assert.equal(reportsOf(backend).at(-1), run.broughtOver, `round ${round}`)
+  }
+})

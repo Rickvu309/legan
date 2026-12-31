@@ -81,9 +81,10 @@ export function createApi({ server, token, log = () => {} }) {
   let quietMs = 0
   let unheard = 0
   let pollLine = null
+  const busyLines = new Set()
 
   const newLine = () => {
-    const usual = globalThis[Symbol.for('undici.globalDispatcher.1')]
+    const usual = globalThis.Headers && globalThis[Symbol.for('undici.globalDispatcher.1')]
     return usual ? new usual.constructor({ connections: 1 }) : null
   }
 
@@ -167,9 +168,11 @@ export function createApi({ server, token, log = () => {} }) {
     }
     const signals = [quiet.signal, AbortSignal.timeout(POLL_TIMEOUT), signal].filter(Boolean)
     listen()
-    pollLine ??= newLine()
+    if (!pollLine || busyLines.has(pollLine)) pollLine = newLine()
+    const line = pollLine
+    busyLines.add(line)
     try {
-      const res = await call('POST', '/api/runner/poll', { json: report, line: pollLine, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
+      const res = await call('POST', '/api/runner/poll', { json: report, line, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
       begun = true
       unheard = 0
       if (!res.ok) throw await refusal(res, signal)
@@ -190,6 +193,7 @@ export function createApi({ server, token, log = () => {} }) {
       if (!work(answer)) throw stranger(res)
       return answer
     } catch (error) {
+      if (pollLine === line) pollLine = null
       if (signal?.aborted) throw signal.reason
       if (!begun) unheard = quiet.signal.aborted ? unheard + 1 : 0
       if (quiet.signal.aborted) throw new Unreachable(`${origin} went quiet.`)
@@ -197,6 +201,7 @@ export function createApi({ server, token, log = () => {} }) {
       throw cutOff(error)
     } finally {
       clearTimeout(timer)
+      busyLines.delete(line)
     }
   }
 
