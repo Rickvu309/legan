@@ -30,7 +30,7 @@ type JoinRow = { id: JoinId; account_id: AccountId; caller_id: MachineId; hub_id
 type Guest = NonNullable<HubReport['guests']>[number]
 type Change = NonNullable<HubWanted['limits']>[number]
 type Link = Pick<JoinRow, 'id' | 'caller_id' | 'hub_id' | 'state' | 'hash' | 'address'> & { caller: string; hub: string; hub_address: string | null }
-type Standing = { answering: boolean | null; listed: boolean; report: HubReport | null; links: Link[]; removed: string[]; limits: Change[]; let_in: string[] }
+type Standing = { answering: boolean | null; listed: boolean; report: HubReport | null; links: Link[]; removed: string[]; limits: Change[]; let_in: string[]; own: boolean }
 
 const refusalReason = z.enum(['other_user', 'tagged', 'subnet_router', 'not_found', 'tailscale_off', 'other_device', 'removed_on_hub', 'too_old', 'windows_hub'])
 
@@ -139,7 +139,8 @@ const removedNow = (guests: string, heirs: string) => `array(select id from (
 
 async function standings(db: Queryable, machineIds: readonly MachineId[]): Promise<Map<MachineId, Standing>> {
   const { rows } = await db.query<Standing & { machine_id: MachineId }>(
-    `select m.id as machine_id, h.answering, h.shown is not null as listed, h.report, coalesce(h.removed, '{}') as removed, coalesce(h.limits, '[]') as limits, coalesce(h.let_in, '{}') as let_in, coalesce((
+    `select m.id as machine_id, h.answering, h.shown is not null as listed, h.report, coalesce(h.removed, '{}') as removed, coalesce(h.limits, '[]') as limits, coalesce(h.let_in, '{}') as let_in,
+       coalesce((select coalesce(c.owner_id, c.account_id) = c.account_id from machines_computers c where c.id = m.id), true) as own, coalesce((
        select jsonb_agg(jsonb_build_object('id', j.id, 'caller_id', j.caller_id, 'hub_id', j.hub_id, 'state', j.state, 'hash', j.hash, 'address', j.address,
          'caller', caller.name, 'hub', holder.name, 'hub_address', at.report->>'address') order by j.id)
        from machines_hub_joins j
@@ -153,7 +154,7 @@ async function standings(db: Queryable, machineIds: readonly MachineId[]): Promi
   return new Map(rows.map(({ machine_id, ...each }) => [machine_id, each]))
 }
 
-const NOTHING: Standing = { answering: null, listed: false, report: null, links: [], removed: [], limits: [], let_in: [] }
+const NOTHING: Standing = { answering: null, listed: false, report: null, links: [], removed: [], limits: [], let_in: [], own: true }
 
 const standing = async (db: Queryable, machineId: MachineId): Promise<Standing> => (await standings(db, [machineId])).get(machineId) ?? NOTHING
 
@@ -233,6 +234,12 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     const target = { mutationId: `machines:hub:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId } as const
     const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', person: await computerOwner(tx, accountId, machineId), data: next } : { ...target, op: 'delete' }], { tx })
     if (result && result.status !== 'applied' && result.status !== 'duplicate') log.warn('machines.hub_mirror_refused', { machineId, status: result.status })
+  }
+
+  async function forget(tx: Tx, accountId: AccountId, machineId: MachineId): Promise<string[]> {
+    const { rows: [kept] } = await tx.query<{ shown: Shown | null; removed: string[] }>('delete from machines_hubs where machine_id = $1 returning shown, removed', [machineId])
+    if (kept?.shown) await mirror(tx, accountId, machineId, null)
+    return kept?.removed ?? []
   }
 
   async function reconcile(tx: Tx, machineId: MachineId) {
@@ -413,6 +420,10 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
       const field = fieldSchema.safeParse(hub)
       if (!field.success) return
       const now = await standing(tx, machineId)
+      if (!now.own) {
+        if (now.answering !== null) await forget(tx, accountId, machineId)
+        return tell(machineId, wantedNow(accountId, machineId, { ...now, removed: [], limits: [] }).rev)
+      }
       const state = reported.parse(field.data['state'] ?? null)
       const guests = state?.guests ?? now.report?.guests
       const report = state ? { ...state, ...(guests && { guests }) } : now.report
@@ -459,9 +470,8 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     async changed(tx, { accountId, machineId }, change) {
       if (change !== 'revoked') return
       const { rows: joins } = await tx.query<JoinRow>('delete from machines_hub_joins where caller_id = $1 or hub_id = $1 returning *', [machineId])
-      const { rows: [own] } = await tx.query<{ shown: Shown | null; removed: string[] }>('delete from machines_hubs where machine_id = $1 returning shown, removed', [machineId])
-      if (own?.removed.length) await tx.query('insert into machines_hubs (machine_id, account_id, removed) values ($1, $2, $3)', [machineId, accountId, own.removed])
-      if (own?.shown) await mirror(tx, accountId, machineId, null)
+      const removed = await forget(tx, accountId, machineId)
+      if (removed.length) await tx.query('insert into machines_hubs (machine_id, account_id, removed) values ($1, $2, $3)', [machineId, accountId, removed])
       for (const join of joins) {
         if (join.hub_id === machineId) continue
         await remember(tx, join)
