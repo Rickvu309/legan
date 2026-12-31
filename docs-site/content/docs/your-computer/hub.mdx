@@ -214,6 +214,8 @@ To end their access, press **Remove** there, or run `hub forget "Their name"` on
 
 A hub that hasn't heard from Legan for 60 minutes answers no teammate until it has, and then goes on by itself. Your own computers aren't affected.
 
+When a hub has just started, or its computer slept, it first waits to hear from Legan, and answers nobody until then. That usually takes a few seconds. A request that comes in that time waits with it, for up to 15 seconds. After that, your own tools get a message that says so, and they can try again. If the hub can't reach Legan within 2 minutes, it answers your own computers without it.
+
 When the access of a teammate who used the hub has ended, Legan's counts still have their name. To take it out, press **Remove the name** next to the name under **Teammates**. The counts stay, under **A former teammate**, or **Former teammates** if there are several, and this can't be undone. If they join again, the counts can show their name again. Earlier versions of the hub's entry in your account still hold the name, and the hub's own files on its computer can hold it too. For somebody you let in with a command, the button is there only while Legan still knows that you let them in that way. It may not know, for example if their access ended before the hub told Legan about them.
 
 `hub forget "Their name"` also cancels a code that nobody has used. So does `hub off`, for all of them.

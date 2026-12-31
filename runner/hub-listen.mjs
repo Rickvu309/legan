@@ -18,14 +18,14 @@ const WAITING = {
   port: 'hub: another program uses the hub’s port on this computer. The hub keeps its address, so it tries again until the port is free.',
 }
 
-export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS, seenMs, wrong, fresh, now }) {
+export function createHub({ home, network, log, limits: chosen, wait = null, lookMs = LOOK_MS, seenMs, wrong, fresh, now }) {
   const limits = { ...LIMITS, ...chosen }
   const store = hubStore(home, log)
   const lists = store.lists(log)
   const seen = store.keepSeen({ callers: lists.callers, everyMs: seenMs, log })
   const usage = createUsage({ home, log, now })
   const guard = createGuard({ limits: lists.limits, spent: usage.spent, now })
-  const admit = createAdmission({ callers: lists.callers, unsure: lists.unsure, shared: lists.shared, heard: lists.heard, network, limits, log, seen, wrong, fresh })
+  const admit = createAdmission({ callers: lists.callers, unsure: lists.unsure, shared: lists.shared, heard: lists.heard, wait, network, limits, log, seen, wrong, fresh })
   const guests = createGuests({ store, unsure: lists.unsure, stranger: admit.stranger, accounts: lists.accounts, totals: options => readTotals(home, options), limited: guard.limited, log })
   const limitLog = createLogLimit({ home, log })
   const closing = new Set()
@@ -76,7 +76,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
     if (!host) return 'tailscale'
     own ??= await recordOf(process.pid)
     if (closed) return null
-    const door = createDoor({ admit, heard: lists.heard, accounts: lists.accounts, guests, guard, limits, usage, log, now })
+    const door = createDoor({ admit, again: admit.again, heard: lists.heard, accounts: lists.accounts, guests, guard, limits, usage, log, now })
     onlyTailnet(door.server)
     try {
       await new Promise((ok, no) => {
@@ -117,6 +117,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
   return {
     async start() {
       usage.start()
+      wait?.start()
       const waiting = await lookOnce()
       if (!closed) timer = setInterval(lookOnce, lookMs)
       return waiting ? { waiting } : { address: listening?.address ?? null }
@@ -127,6 +128,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
       closed ??= (async () => {
         clearInterval(timer)
         await looking
+        wait?.close()
         if (listening) shut(waitMs)
         await Promise.all(closing)
         seen.save()
