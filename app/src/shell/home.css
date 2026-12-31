@@ -26,13 +26,5 @@
 .account-bar { display: flex; align-items: center; gap: var(--space-0-5); padding-bottom: var(--space-2); }
 .account-me { flex: 1; justify-content: flex-start; min-width: 0; padding-inline: var(--space-2); font-weight: var(--weight-regular); }
 .account-mark { display: inline-flex; }
-.office-workspace.btn.ghost { justify-content: flex-start; height: auto; min-height: var(--control-md); max-width: 100%; padding: 0 var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
-.office-mark { display: grid; flex: none; place-items: center; width: var(--space-4); height: var(--space-4); border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: var(--text-2xs); font-weight: var(--weight-semibold); }
-.office-workspace-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
-.office-dot { margin-left: auto; width: var(--space-1-5); height: var(--space-1-5); border-radius: var(--r-pill); background: var(--caption); }
-.office-news-gap { flex: none; height: var(--space-3); margin-top: auto; }
-.office-news { margin: 0 var(--space-1) var(--space-3); padding: var(--space-3); border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--raised); flex: none; }
-.office-news-art { display: block; width: 100%; height: calc(var(--space-12) * 2 + var(--space-9)); margin-bottom: var(--space-2); color: var(--caption); }
-.office-news-stripes { stroke: var(--muted); }
-.office-news p { margin: 0; font: var(--type-caption); color: var(--muted); }
-.office-news .office-news-title { margin-bottom: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); line-height: var(--leading-tight); color: var(--heading); }
+.side-head .side-title.btn { justify-content: flex-start; min-width: 0; padding-inline: var(--space-1-5); color: var(--heading); }
+.office-news { flex: none; margin-top: auto; margin-bottom: var(--space-3); }

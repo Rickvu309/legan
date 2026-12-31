@@ -67,23 +67,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .as-greeting.arrived { animation: rise var(--duration-slow) var(--ease-out); }
 }
-.office-body { position: relative; display: flex; flex-direction: column; min-width: 0; }
-.office-watermark { position: absolute; left: 0; right: 0; top: 0; z-index: 0; display: flex; justify-content: center; color: var(--heading); opacity: 0.04; pointer-events: none; transform: translateY(-30%); }
-.office-watermark svg { width: min(var(--space-12) * 6, 100%); height: auto; }
-.office-col { position: relative; z-index: 1; width: min(740px, 100%); min-width: 0; margin: 0 auto; padding: var(--space-12) var(--space-6) var(--space-10); }
-.office-title { position: relative; z-index: 1; margin: 0 0 var(--space-6); font: var(--type-title); letter-spacing: var(--tracking-title); text-align: center; text-wrap: balance; color: var(--heading); }
-.office-composer.as-hero-composer { min-width: 0; max-width: 100%; }
-.office-composer .as-computer.btn > .as-computer-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.office-acts { display: flex; justify-content: center; margin-top: var(--space-4); }
+.office-examples-head { display: flex; align-items: center; gap: var(--space-1); }
+.office-examples-head .as-shelf-title { margin: 0; padding-right: 0; }
 .office-dashed { flex: none; width: var(--space-3); height: var(--space-3); border: 1.5px dashed var(--muted); border-radius: var(--r-pill); }
-.office-setup.btn { margin: var(--space-4) auto 0; }
-.office-examples { margin-top: var(--space-6); }
-.office-examples-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
-.office-examples h2 { margin: 0; font: var(--type-caption); font-weight: var(--weight-medium); color: var(--muted); }
-.office-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.office-card.cards-item { display: flex; flex-direction: column; align-items: flex-start; height: auto; min-height: calc(var(--space-12) * 3); padding: var(--space-4); text-align: start; white-space: normal; }
-.office-card .cards-text { white-space: pre-line; }
-.office-dock { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); margin: var(--space-6) var(--space-4) var(--space-3) auto; }
-@media (min-width: 900px) {
-  .office-dock { position: absolute; z-index: var(--z-base); right: var(--space-4); bottom: var(--space-3); margin: 0; }
-}
-@media (max-width: 640px) { .office-cards { grid-template-columns: minmax(0, 1fr); } }
