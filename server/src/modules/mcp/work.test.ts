@@ -93,7 +93,7 @@ test('an answer to a run outside, and a stop of it, get the answer of a missing 
   const { use } = await connect(owner, { projects: ['launch'] })
   for (const id of [outside, 'run_nowhere']) for (const name of ['answer', 'stop']) assert.deepEqual(await use(name, { id }), refusal(MISSING), `${name} ${id}`)
   assert.deepEqual([await stateOf(inside), await stateOf(outside)], ['queued', 'queued'])
-  assert.deepEqual(await use('answer', { id: inside }), refusal('This run is not waiting for an answer.'))
+  assert.deepEqual(await use('answer', { id: inside }), refusal('This run is not waiting for an answer.', 'not_waiting'))
   assert.equal((await use('stop', { id: inside })).isError, undefined)
   assert.deepEqual([await stateOf(inside), await stateOf(outside)], ['stopped', 'queued'])
 })
