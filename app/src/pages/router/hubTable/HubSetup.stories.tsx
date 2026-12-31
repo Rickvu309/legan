@@ -7,7 +7,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
-import { FINE } from './testing/hubDay.ts'
+import { FINE, linesWhole } from './testing/hubDay.ts'
 import { LEAD } from './HubChoose.tsx'
 import { HubTable } from './HubTable.tsx'
 import { entry, ownPlan, planMoves, planOf, planServer } from './planStory.ts'
@@ -215,6 +215,7 @@ export const TurnedAway: Story = {
     await heading(canvasElement, 'Desktop')
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Approve: Studio' }))
     await waitFor(async () => expect(await list(canvasElement, 'Your other computers')).toEqual(['LaptopOther Tailscale networkTry again', 'StudioLegan is too old', 'TravelRuns Windows']))
+    await linesWhole(document)
   },
 }
 export const Asleep: Story = { ...table([{ ...DESKTOP, ...AWAY }, LAPTOP, STUDIO], hubOn([caller('laptop'), caller('studio')], ONE_KEY)), name: 'The hub’s computer is asleep' }

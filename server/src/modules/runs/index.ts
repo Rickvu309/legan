@@ -376,7 +376,7 @@ export const runs: Module<RunsHandle> = {
         const shared = await accounts.isShared(tx, reader.workspace)
         return new Map(rows.flatMap(row => (row.data ? [[row, shared ? { ...row.data, mine: true } : row.data]] : [])))
       },
-      undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...('wishes' in last && { wishes: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
@@ -642,6 +642,10 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
+    const showWishes: Chats['showWishes'] = async (tx, accountId, sessionId, wishes, key) => {
+      if ((await records.get(accountId, SESSIONS_COLLECTION, sessionId, { tx }))?.data) await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:wishes:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { wishes: [...wishes] } }], { tx })
+    }
+
     const latestForIssue = async (accountId: AccountId, issueId: string, options?: LatestOptions): Promise<LatestRun | null> => {
       const named = await records.list(accountId, SESSIONS_COLLECTION, { ...options, issue: issueId })
       const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
@@ -664,7 +668,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor },
+      chats: { ...chats, outsideNow: store.outsideNow, closedFor: store.closedFor, showWishes },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {
