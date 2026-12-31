@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { openAsBlob } from 'node:fs'
 import { Readable } from 'node:stream'
-import { setImmediate as connectionFree } from 'node:timers/promises'
 
 export class Revoked extends Error {}
 export class LeaseLost extends Error {}
@@ -191,7 +190,6 @@ export function createApi({ server, token, log = () => {} }) {
       }
       const answer = await read(new Response(Buffer.concat(chunks)))
       if (!work(answer)) throw stranger(res)
-      await connectionFree()
       return answer
     } catch (error) {
       if (signal?.aborted) throw signal.reason
