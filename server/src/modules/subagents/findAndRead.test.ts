@@ -106,11 +106,11 @@ test('on a computer that is too old for the tools a named chat still comes along
   const { toolsFrom } = AGENTS.claude
   t.after(() => Object.assign(AGENTS.claude, { toolsFrom }))
   const s = await desk()
-  await s.chat('ses-aaaaaaaa', PRICES)
+  await s.chat('ses-aaaaaaaa', [...PRICES, ['And in full?', `The small plan is 40 euro. ${'text '.repeat(1300)}`]])
   Object.assign(AGENTS.claude, { toolsFrom: { ...toolsFrom, agent: '99.0.0' } })
   const spec = await s.begin('ses-bbbbbbbb', 'Use @chat-aaaaaaaa')
   assert.equal(spec.tools, undefined)
-  assert.match(spec.prompt, /40 euro/)
+  assert.match(spec.prompt, /40 euro[^]* …$/)
   assert.doesNotMatch(spec.prompt, /read_chat/)
   assert.deepEqual(await chatsOf(s, 'ses-bbbbbbbb'), [['ses-aaaaaaaa']])
 })
