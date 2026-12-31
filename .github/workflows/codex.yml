@@ -12,12 +12,14 @@ on:
       - runner/agents.mjs
       - runner/codex-*.mjs
       - runner/grok-*.mjs
+      - runner/own-setup.mjs
       - runner/reach.mjs
       - runner/runner.mjs
       - runner/tools.mjs
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
       - runner/install/copy-check.mjs
+      - runner/install/setup-check.mjs
       - runner/test/grok-cases.test.mjs
       - runner/test/grok-chat.test.mjs
       - runner/test/grok-proof.test.mjs
@@ -146,9 +148,30 @@ jobs:
       - run: node -e 'import("./runner/install/let-sandbox-start.mjs").then(({ letSandboxStart }) => letSandboxStart())'
       - run: node --test --test-concurrency=1 runner/test/grok-cases.test.mjs runner/test/grok-chat.test.mjs runner/test/grok-proof.test.mjs runner/test/grok-tools.test.mjs
 
+  setup:
+    name: Claude Code ${{ matrix.version }} starts the same with tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+      VERSION: ${{ matrix.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['2.1.319', latest]
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - run: |
+          mkdir claude-program && npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$VERSION"
+          LEGAN_CLAUDE=$PWD/claude-program/node_modules/.bin/claude node runner/install/setup-check.mjs
+
   tell:
     name: Tell when the daily run is red
-    needs: [stays-inside, tools, grok-tools]
+    needs: [stays-inside, tools, grok-tools, setup]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
