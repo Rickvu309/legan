@@ -48,6 +48,17 @@ for (const [who, save] of ways) {
     const two = [red('red', 'Tổng'), para('plain', 'Tổng')]
     assert.deepEqual((await save(two, text => text.replace('Tổng', 'Khác'))).map(({ id }) => id), ['md1', 'plain'])
     assert.deepEqual((await save(two, () => 'Tổng\n\nKhác')).map(({ id }) => id), ['red', 'md1'])
+    for (const three of [[para('plain', 'Tổng'), red('red', 'Tổng'), para('b', 'Cuối')], [...two, para('b', 'Cuối')]]) {
+      assert.deepEqual(await save(three, text => text.replace('Tổng\n\n', '')), three.filter(({ id }) => id !== 'plain'))
+      assert.deepEqual((await save(three, () => 'Tổng\n\nCuối mới')).map(({ id }) => id), ['red', 'md1'])
+    }
+    const more = [red('r1', 'Tổng'), para('p1', 'Tổng'), para('p2', 'Tổng'), red('r2', 'Tổng'), para('y', 'Giữa'), red('r3', 'Tổng')]
+    assert.deepEqual((await save(more, () => 'Tổng\n\nTổng\n\nGiữa')).map(({ id }) => id), ['r1', 'r2', 'y'])
+    assert.deepEqual((await save(more, () => 'Tổng\n\nGiữa\n\nTổng')).map(({ id }) => id), ['r1', 'y', 'r3'])
+    assert.deepEqual((await save([para('x', 'Đầu'), para('p1', 'Tổng'), para('p2', 'Tổng')], () => 'Tổng')).map(({ id }) => id), ['p2'])
+    const apart = [para('p', 'Tổng'), para('y', 'Giữa'), red('r', 'Tổng'), para('b', 'Cuối')]
+    assert.deepEqual((await save(apart, () => 'Giữa\n\nTổng\n\nCuối')).map(({ id }) => id), ['y', 'r', 'b'])
+    assert.deepEqual((await save(apart, () => 'Tổng\n\nGiữa\n\nCuối')).map(({ id }) => id), ['p', 'y', 'b'])
     const around = [para('a', 'Đầu'), ...two, para('b', 'Cuối')]
     assert.deepEqual((await save(around, () => 'Đầu mới\n\nTổng mới\n\nTổng\n\nCuối mới')).map(({ id }) => id), ['md1', 'md2', 'plain', 'md3'])
   })
@@ -97,6 +108,15 @@ test('a block that the agent is not shown stays between its neighbours when eith
   assert.equal(await idsAfter(() => ''), 's1 s2 s3')
 })
 
+test('in a document of 5,000 blocks that changes at both ends, or everywhere, every block that is not shown stays where it was', async () => {
+  const body = Array.from({ length: 5_000 }, (_, at) => (at % 100 === 50 ? shut(`s${at}`) : para(`b${at}`, `Dòng ${at}`)))
+  const { body: ends } = await saved(body, text => `Đầu ${text.trim()} cuối`)
+  assert.deepEqual(ends.slice(1, -1), body.slice(1, -1))
+  assert.deepEqual([ends[0], ends.at(-1)], [para('md1', 'Đầu Dòng 0'), para('md2', 'Dòng 4999 cuối')])
+  const { body: all } = await saved(body, text => text.replaceAll('Dòng', 'Hàng'))
+  assert.deepEqual(all.flatMap((block, at) => (isShut(block) ? [[at, block.id]] : [])), Array.from({ length: 50 }, (_, n) => [n * 100 + 50, `s${n * 100 + 50}`]))
+})
+
 test('a step after a block that is not shown keeps its number, also when its words change, and a new number is taken', async () => {
   const step: Block = { id: 'b', type: 'ol', start: 35, text: 'Ba lăm' }
   const body: DocumentBody = [{ id: 'a', type: 'ol', text: 'Một' }, shut('s'), step]
@@ -118,13 +138,18 @@ test('a picture is known by its words when their letters are stored in two parts
   await assert.rejects(saved(block, text => text.replace('Một\n\n', 'Một ')), /stands inside a list/)
 })
 
+const table = (row: string) => `| H | K |\n| --- | --- |\n${row}`
+
 test('what a document can’t hold in the text of an agent is told, and what was there before is not', async () => {
   const { dropped } = await saved([], () => 'Xem ![kho](https://a.vn/a.png)\n\n---\n\n[^1]: Nguồn\n\n<div>x</div>\n\n[y](javascript:z)\n\n```js\n1\n```')
   assert.deepEqual([...dropped].toSorted(), ['html', 'image', 'language', 'link', 'note', 'rule'])
-  for (const [text, kind] of [['a <span style="x">b</span>', 'html'], ['a <!-- b --> c', 'html'], ['<a href="javascript:z">y</a>', 'link'], ['> ---', 'rule'], ['[a]: https://a.vn', 'note'], ['b[^1]\n\n[^1]: Nguồn', 'note']] as const) {
+  for (const row of ['| một | hai | BA |', '| `a|b` | c |', '| <a href="https://a.vn/?q=x|y">Xem</a> | c |']) assert.deepEqual((await saved([], () => table(row))).dropped.includes('cells'), true, row)
+  const link: Block = { id: 't', type: 'table', rows: [['H', 'K'], ['Xem', 'c']], cellHtml: [[null, null], ['<a href="https://a.vn/?q=x|y"><u>Xem</u></a>', null]] }
+  assert.deepEqual((await saved([link], text => text.replace('c |', 'd |'))).dropped, [])
+  for (const [text, kind] of [['a <span style="x">b</span>', 'html'], ['a <!-- b --> c', 'html'], ['<a href="javascript:z">y</a>', 'link'], ['> ---', 'rule'], ['[a]: https://a.vn', 'note'], ['b[^1]\n\n[^1]: Nguồn', 'note'], ['\n| a |\n| --- |\n| b | c |', 'cells']] as const) {
     assert.deepEqual((await saved([para('a', 'Một')], before => `${before}\n${text}`)).dropped, [kind], text)
   }
-  for (const fine of ['[a][r]\n\n[r]: https://a.vn', 'a<br>b <u>c</u>', '```\n1\n```']) assert.deepEqual((await saved([], () => fine)).dropped, [], fine)
+  for (const fine of ['[a][r]\n\n[r]: https://a.vn', 'a<br>b <u>c</u>', '```\n1\n```', table('| một | hai | |'), table('| `a\\|b` |')]) assert.deepEqual((await saved([], () => fine)).dropped, [], fine)
 })
 
 const pairs = (was: string, now: string) => {
@@ -138,6 +163,9 @@ test('two lists are compared in order: most equal ones first, then one for one',
   assert.deepEqual(pairs('qaar', 'xzay'), [[[2, 2]], [[0, 0], [1, 1], [3, 3]]])
   assert.deepEqual(pairs('abc', 'c'), [[[0, 2]], []])
   assert.deepEqual(pairs('', 'ab'), [[], []])
+  const long = Array.from({ length: 4_500 }, (_, at) => `${at}`)
+  const { same, instead } = inOrder(['a', ...long, 'b', 'b', 'c'], ['x', ...long.toReversed().slice(0, 1), ...long.slice(0, -1), 'b', 'y', 'z'])
+  assert.deepEqual([same.size, same.get(2), same.get(4_501), instead.get(1), instead.get(4_502), instead.get(4_503)], [4_500, 1, 4_501, 0, 4_502, 4_503])
   assert.equal(inOrder(Array.from({ length: 9_000 }, () => 'a'), ['b', ...Array.from({ length: 8_999 }, () => 'a')]).same.get(1), 1)
 })
 

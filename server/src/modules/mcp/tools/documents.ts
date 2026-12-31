@@ -44,8 +44,9 @@ const LEFT_OUT = {
   no_html: 'HTML that a document can’t hold, such as <div> or a comment',
   no_link: 'an address that a link can’t have',
   no_language: 'the language of a code block',
+  no_cells: 'the cells of a table row past its last column',
 } as const
-const facts = { change: ['created', 'changed', 'unchanged'], version: 'number', no_image: 'boolean', no_rule: 'boolean', no_note: 'boolean', no_html: 'boolean', no_link: 'boolean', no_language: 'boolean' } as const
+const facts = { change: ['created', 'changed', 'unchanged'], version: 'number', no_image: 'boolean', no_rule: 'boolean', no_note: 'boolean', no_html: 'boolean', no_link: 'boolean', no_language: 'boolean', no_cells: 'boolean' } as const
 const SAID = { created: 'Made the document', changed: 'Saved the document', unchanged: 'The document already says this, so nothing changed' }
 type Change = keyof typeof SAID
 const isChange = (value: unknown): value is Change => facts.change.some(one => one === value)
