@@ -300,8 +300,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
       })
     } catch (error) {
       if (error instanceof ToolRefused) return leave(accountId, open.id, waiting.order, mayNot(agent).why)
-      if (!(error instanceof Barred)) throw error
-      await leave(accountId, open.id, waiting.order, error.why)
+      await leave(accountId, open.id, waiting.order, error instanceof Barred ? error.why : mayNot(agent).why)
     }
   }
 
