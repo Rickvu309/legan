@@ -61,7 +61,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
       const id = idFrom(given)
       const { requestId } = deliveryInput.parse(input)
       const ready = await deliveries.prepare(actor.workspace, id).catch(refusalOf)
-      return store.once(actor, `delivery:${id}:${records.replayKey(actor, requestId)}`, async tx => {
+      return store.once(actor.workspace, `delivery:${id}:${records.replayKey(actor, requestId)}`, async tx => {
         if (ready instanceof HttpError) throw ready
         return deliveries.deliver(tx, actor, ready)
       })
@@ -70,7 +70,7 @@ export function createReviewActions(factory: Factory): ReviewActions {
       const id = idFrom(given)
       const { requestId } = deliveryInput.parse(input)
       const request = records.replayKey(actor, requestId)
-      return store.once(actor, `delivery-refresh:${id}:${request}`, async tx => ({ run: (await deliveries.check(tx, actor.workspace, actor.person, id, keyOf(actor, `refresh:${id}:${request}`))).id }))
+      return store.once(actor.workspace, `delivery-refresh:${id}:${request}`, async tx => ({ run: (await deliveries.check(tx, actor.workspace, actor.person, id, keyOf(actor, `refresh:${id}:${request}`))).id }))
     },
   }
 }
