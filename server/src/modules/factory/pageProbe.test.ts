@@ -5,7 +5,8 @@ import type { RunSpec } from '../machines/index.ts'
 import type { RunId } from '../../platform/index.ts'
 
 const tidy = (value: unknown) => JSON.stringify(value)?.replaceAll(/\b([a-z]{3,4})_[A-Za-z0-9_-]{8,}/g, '$1#').replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T')
-const say = (...parts: unknown[]) => process.stdout.write(`PROBE ${parts.map(part => typeof part === 'string' ? part : tidy(part)).join(' | ')}\n`)
+const heard: string[] = []
+const say = (...parts: unknown[]) => void heard.push(parts.map(part => typeof part === 'string' ? part : tidy(part)).join(' | '))
 type Bench = Awaited<ReturnType<typeof setupPresses>>
 
 const STATES = ['queued', 'claimed', 'running', 'waiting_input', 'answered', 'lost', 'failed', 'done', 'line', 'canceled'] as const
@@ -129,4 +130,10 @@ test('many at once', async () => {
   }
   const faults = s.platform.logs.filter(line => /deadlock|40P01|too long|timeout/i.test(JSON.stringify(line)))
   say('stress', bad, 'left live after a cancel of all', rows, 'lock faults', faults.length, tidy(faults.slice(0, 2)) ?? '')
+})
+
+test('shows what was seen', () => {
+  const by = Map.groupBy(heard, line => line.split(' | ').slice(0, line.startsWith('refusal') ? 3 : 1).join(' | '))
+  process.stdout.write([...by].map(([name, lines]) => `PROBE ${name} :: ${lines.map(line => line.slice(name.length + 3)).join(' ;; ')}\n`).join(''))
+  assert.fail('shown')
 })
