@@ -77,9 +77,10 @@ const part = async (canvasElement: HTMLElement, name: string) => within(await wi
 const dialog = async (name: string, role = 'dialog') => within(await screen.findByRole(role, { name }))
 
 const squeezed = (root: ParentNode) => [...root.querySelectorAll('.hubt-checks .btn, .hubt-acts .btn')].filter(button => button.scrollWidth > button.clientWidth + 1).map(words)
+const cramped = (root: ParentNode) => [...root.querySelectorAll('.hubt-checks li:has(> .hubt-row-acts)')].filter(row => row.querySelector('b')!.parentElement!.offsetWidth < row.clientWidth * 0.449 || row.scrollWidth > row.clientWidth + 1).map(words)
 const wholeButtons: Story['play'] = async ({ canvasElement }) => {
   await waitFor(() => expect(canvasElement.querySelector('.hubt-checks .btn')).toBeVisible())
-  await expect(squeezed(canvasElement)).toEqual([])
+  await expect([squeezed(canvasElement), cramped(canvasElement)]).toEqual([[], []])
 }
 
 const wholeOnPhone = (id: string, name: string, width = 360): Story => ({
@@ -88,7 +89,7 @@ const wholeOnPhone = (id: string, name: string, width = 360): Story => ({
     const { doc } = await frameReady(canvasElement, `pages-router-hub-move--${id}`, found => found.querySelector(':is(.hubt-parts, .hubt-move-end) h2'))
     const heads = [...doc.querySelectorAll('.hubt-parts[data-move] header')]
     await waitFor(() => expect(heads.filter(head => head.scrollWidth > head.clientWidth + 1).map(words)).toEqual([]))
-    await expect(squeezed(doc)).toEqual([])
+    await expect([squeezed(doc), cramped(doc)]).toEqual([[], []])
   },
 })
 
