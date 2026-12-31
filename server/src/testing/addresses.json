@@ -44,6 +44,7 @@
   "POST /api/machines/:id/sources/:sourceId/check": ["signed-in", "nothing (202)", "computers"],
   "PUT /api/machines/:id/sources/:sourceId": ["signed-in", "nothing (204)", "computers"],
   "POST /api/machines/:id/connections/:holderId/check": ["signed-in", "nothing (202)", "computers"],
+  "GET /api/machines/:id/on-times": ["signed-in", "when a computer and its hub were on", "computers"],
   "GET /api/machines/:id/others": ["signed-in", "other computers and how they are reached", "computers"],
   "PUT /api/machines/:id/hub": ["signed-in", "a join", "computers"],
   "DELETE /api/machines/:id/hub": ["signed-in", "nothing (204)", "computers"],

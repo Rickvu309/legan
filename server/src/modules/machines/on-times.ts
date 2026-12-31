@@ -62,7 +62,7 @@ const explain = (tx: Tx, machineId: MachineId, { why, agoMs }: NonNullable<Repor
     [machineId, why, new Date(now.getTime() - Math.min(agoMs, KEPT_MS))],
   )
 
-export function createOnTimes({ platform, requireAccount }: PartContext): Part {
+export function createOnTimes({ platform, requireReader }: PartContext): Part {
   const { db, clock, log } = platform
   const startedAt = clock.now().getTime()
   let heardBefore: Promise<number> | null = null
@@ -125,8 +125,8 @@ export function createOnTimes({ platform, requireAccount }: PartContext): Part {
     returned: (tx, before, after) => move(tx, before.machineId, after.machineId),
     routes(app) {
       app.get('/machines/:id/on-times', async c => {
-        const accountId = await requireAccount(c)
-        const machineId = await ownComputer(db, accountId, accountId, c.req.param('id'), true)
+        const { workspace, person } = await requireReader(c)
+        const machineId = await ownComputer(db, workspace, person, c.req.param('id'), true)
         if (!machineId) throw notFound()
         return c.json((await db.tx(tx => read(tx, machineId))) satisfies OnTimes)
       })
