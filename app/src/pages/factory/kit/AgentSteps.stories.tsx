@@ -246,7 +246,7 @@ export const NewInTheList: Story = {
   name: 'New requirements that a connected agent suggested wait above the list, and are opened, created and rejected there',
   play: async () => {
     const box = await waitFor(() => boxOf(document, 'Claude Code'))
-    await expect(within(box).getByRole('button', { name: /2 suggestions from Claude Code/ })).toBeVisible()
+    await expect(within(box).getByRole('button', { name: '2 suggestions from Claude Code' })).toBeVisible()
     await userEvent.click(within(box).getByRole('button', { name: /^Stop reminders for paid invoices/ }))
     const dialog = await waitFor(() => within(document.body).getByRole('dialog'))
     await expect(dialog.textContent.replaceAll(/\s+/g, ' ')).toContain(`Suggested by Claude Code for ${nameHere('mv')}`)
