@@ -98,6 +98,7 @@ export const pollReport = record({}, {
   checking: list(exact(ID)),
   running: list(exact(ID)),
   stopping: list(exact(ID)),
+  silence: record({ why: exact(WORD), agoMs: number }),
   looking: flag,
   version: exact(VERSION),
   notTaken: record({ version: exact(VERSION), why: exact(WORD) }),

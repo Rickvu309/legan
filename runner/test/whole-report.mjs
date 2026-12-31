@@ -16,6 +16,7 @@ export const REPORT = {
   checking: ['check_1'],
   running: ['run_1'],
   stopping: ['run_1'],
+  silence: { why: 'asleep', agoMs: 28800000 },
   looking: true,
   version: '0.2.60',
   notTaken: { version: '0.2.61', why: 'went_back' },
