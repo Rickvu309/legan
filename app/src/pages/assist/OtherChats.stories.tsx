@@ -4,7 +4,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
 import { update, type AppState } from '../../lib/store.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 export default {
   title: 'Pages/Other chats',
@@ -180,5 +180,62 @@ export const ReadDeleted: Story = {
   name: 'A chat Legan read is deleted now',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Read a chat that is deleted now.')).toBeVisible()
+  },
+}
+
+const saying = (asked: string, answered: string) => () => {
+  const to = withChats(() => undefined, HERE)()
+  update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === OPEN ? { ...one, activities: one.activities.map(a => ({ ...a, body: a.type === 'prompt' ? asked : answered })) } : one)) }))
+  return to
+}
+const LONG = 'Launch letter to partners, with the dates of every country and the list of people to call first'
+
+export const NamedInText: Story = {
+  ...page('/work', { now, setup: saying('Compare @chat-7f3k2a9b with @chat-5h7r3p2v, then ask @chat-support about REQ-12.', '**Two sources:** the price is in @chat-7f3k2a9b.\n\n- The dates are in @chat-5h7r3p2v.\n- `@chat-7f3k2a9b` is its short name.') }),
+  name: 'A chat named in a message or an answer shows its title and opens it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const links = await c.findAllByRole('link', { name: 'Prices for the yearly plan' })
+    await expect(links).toHaveLength(2)
+    for (const link of links) await expect(link.getAttribute('href')).toContain(`/work/${PRICES}`)
+    await expect(c.getAllByRole('link', { name: LONG })).toHaveLength(2)
+    await expect(c.getByText(/then ask @chat-support about/)).toBeVisible()
+    await expect(c.getByText('@chat-7f3k2a9b').tagName).toBe('CODE')
+  },
+}
+
+export const NamedInTextDark: Story = { ...NamedInText, name: 'A chat named in a message or an answer, dark', globals: { theme: 'dark' } }
+
+export const NamedButNotHere: Story = {
+  ...page('/work', { now, setup: saying('Use what we agreed in @chat-1m2n3p4q.', 'The price is 96 dollars a year.') }),
+  name: 'A named chat that the page does not have is another chat, without a link',
+  play: async ({ canvasElement }) => {
+    const named = await within(canvasElement).findByText('another chat')
+    await expect(named.closest('a')).toBeNull()
+    await expect(named).toHaveAttribute('title', '@chat-1m2n3p4q')
+  },
+}
+
+export const NamedWhileOff: Story = {
+  ...page('/work', { now, setup: () => { const to = saying('Use what we agreed in @chat-7f3k2a9b.', 'The price is 96 dollars a year.')(); update({ subagentsHere: false }); return to } }),
+  name: 'While the workspace has no chats for agents, a message stays as it was written',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Use what we agreed in @chat-7f3k2a9b.')).toBeVisible()
+  },
+}
+
+export const NamedInTextOnAPhone: Story = {
+  ...inFrame('pages-other-chats--named-in-text', 320, 'A chat with a long title in a message on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-other-chats--named-in-text', found => found.querySelectorAll('.as-record.is-chat').length === 4)
+    for (const link of doc.querySelectorAll('.as-record.is-chat')) {
+      const lines = [...link.getClientRects()]
+      await expect(Math.max(...lines.map(line => line.right))).toBeLessThanOrEqual(320)
+      if (!/^[,.]/.test(link.nextSibling?.textContent ?? '')) continue
+      const after = doc.createRange()
+      after.setStart(link.nextSibling!, 0)
+      after.setEnd(link.nextSibling!, 1)
+      await expect(Math.abs(after.getBoundingClientRect().bottom - lines.at(-1)!.bottom)).toBeLessThan(8)
+    }
   },
 }

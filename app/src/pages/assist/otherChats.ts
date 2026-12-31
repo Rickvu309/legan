@@ -2,18 +2,14 @@ import { useMemo } from 'react'
 import { feedTime } from '../../lib/feed.ts'
 import { getState, type AppState } from '../../lib/store.ts'
 import { useSubagentsHere } from '../../lib/subagents/subagents.ts'
+import { chatName, chatTitle } from './kit/chatName.ts'
 import type { FindMentions, Mention } from './Mentions.tsx'
 import { folded, wholeKey } from './records.ts'
 
 type Chat = AppState['agentSessions'][number]
 
 export const MOST = 8
-const LETTERS = 8
 const CHATS_BESIDE_RECORDS = 2
-
-export const chatName = (session: string): string => `chat-${session.toLowerCase().replace(/[^a-z0-9]/g, '').slice(-LETTERS)}`
-
-export const chatTitle = (chat: Pick<Chat, 'title'>): string => chat.title.trim() || 'Untitled'
 
 const lastAt = ({ activities, createdAt }: Chat): string => activities.at(-1)?.at ?? createdAt
 
