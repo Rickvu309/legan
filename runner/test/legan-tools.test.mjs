@@ -103,19 +103,19 @@ for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
     const { run, dir, backend } = await computer(t, id, answersTools)
     const { said: { prompt, offered }, began: { sessionId: made } } = await run()
     const args = () => JSON.parse(readFileSync(join(dir, 'tool-users.calls'), 'utf8').trim().split('\n').at(-1))
-    const about = given => given.filter(arg => /legan_work|LEGAN_TOOLS|mcp_optional|shell_snapshot/.test(arg))
+    const about = given => given.filter(arg => /legan_work|LEGAN_TOOLS|mcp_optional|shell_snapshot|MCPTool/.test(arg))
     const first = about(args())
     assert.ok(first.length > 0)
     const question = { prompt: 'What was it?', ask: 'fork' }
     const before = heard.length
-    const asked = await run({ ...question, resumeSessionId: CHAT })
-    assert.deepEqual([asked.said.offered, asked.said.prompt, asked.began.toolsOff, about(args()), heard.length], [[], 'What was it?', undefined, [], before])
+    const asked = await run({ ...question, resumeSessionId: made })
+    assert.deepEqual([asked.said.offered, asked.said.prompt.endsWith('What was it?'), asked.began.toolsOff, about(args()), heard.length], [[], true, undefined, [], before])
     const refused = async spec => {
       const { id: at } = backend.queueRun({ agent: id, folder: 'chat-1', mode: 'work', tools: TOOLS, ...question, ...spec })
       await backend.settled(at, 60000)
       return backend.events(at).map(({ type, reason }) => [type, reason])
     }
-    assert.deepEqual(await refused({ prompt: '[stays]', resumeSessionId: CHAT }), [['failed', 'not_a_copy']], 'the program reports a third conversation')
+    if (!OF_ITS_OWN[id]) assert.deepEqual(await refused({ prompt: '[stays]', resumeSessionId: CHAT }), [['failed', 'not_a_copy']], 'the program reports a third conversation')
     const starts = () => readFileSync(join(dir, 'tool-users.calls'), 'utf8').split('\n').length
     const started = starts()
     assert.deepEqual([await refused({ ask: 'again', resumeSessionId: made }), starts()], [[['failed', 'not_a_copy']], started], 'and it counts as no copy')

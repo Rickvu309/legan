@@ -78,11 +78,12 @@ heard().then(async prompt => {
     out({ type: 'tool_call_update', toolCallId: 'c' + i, status: ok ? 'completed' : 'failed', content: [], rawOutput: null, locations: [] })
   }
   const text = JSON.stringify({ ...seen, prompt })
-  const folder = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), given('-s')].join('/')
+  const session = given(process.argv.includes('-s') ? '-s' : '-r')
+  const folder = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
   fs.mkdirSync(folder, { recursive: true })
   fs.writeFileSync(folder + '/chat_history.jsonl', [{ type: 'user', content: [{ type: 'text', text: prompt }], prompt_index: 0 }, { type: 'assistant', content: text, model_id: 'made-up' }].map(line => JSON.stringify(line) + '\\n').join(''))
   out({ type: 'text', data: text })
-  out({ type: 'end', stopReason: 'end_turn', sessionId: given('-s'), requestId: 'r', cwd: process.cwd(), usage: { input_tokens: 1, output_tokens: 1 } })
+  out({ type: 'end', stopReason: 'end_turn', sessionId: session, requestId: 'r', cwd: process.cwd(), usage: { input_tokens: 1, output_tokens: 1 } })
 })
 `
 
