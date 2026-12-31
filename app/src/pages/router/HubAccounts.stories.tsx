@@ -349,4 +349,4 @@ const phone = (story: string, title: string, ready: RegExp): Story => ({
 export const AddDialogOnAPhone: Story = phone('add-dialog', 'Add an AI account on a phone', /nothing to press here/)
 export const TheQuestionOnAPhone: Story = phone('the-question', 'The one question on a phone', /Jobs at once on Desktop/)
 export const ChooseWorkAgainOnAPhone: Story = phone('choose-work-again', 'Choosing the work of an account again on a phone', /Work you untick goes back to your default/)
-export const ThreeAccountsOnAPhone: Story = phone('three-accounts', 'Two subscriptions and an API key on a phone', /Also signed in on/)
+export const ThreeAccountsOnAPhone: Story = phone('three-accounts', 'Two subscriptions and an API key on a phone', /What goes through this computer/)
