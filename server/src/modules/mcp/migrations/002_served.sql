@@ -2,7 +2,7 @@ create table mcp_served (
   grant_id text not null,
   account_id text not null,
   person_id text not null,
-  what text not null check (what in ('patch', 'checks', 'text')),
+  what text not null check (what in ('patch', 'results', 'text')),
   record_id text not null,
   version text not null,
   sign text not null,

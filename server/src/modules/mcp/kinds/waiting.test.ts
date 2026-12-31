@@ -29,3 +29,25 @@ test('waiting goes on for the office when the Factory is off', async t => {
   const sent = await full.use('find', { kind: 'waiting' })
   assert.deepEqual([factOf(sent)['total'], itemsOf(sent)[0]?.['issue']], [1, 'A-1'])
 })
+
+test('everything that waits, waits for the person: assignee me leaves nothing out', async t => {
+  const { plan, build, full } = await factoryDesk(t)
+  await build('launch', (await plan('launch')).order)
+  assert.equal(itemsOf(await full.use('find', { kind: 'waiting', assignee: 'me' })).length, 1)
+})
+
+test('with “Your other chats” closed, waiting leaves the question of a chat out and keeps the work order without its run', async t => {
+  const { c, put, place, plan, build, chat, full } = await factoryDesk(t)
+  await put(place, [['issues', 'A-1', issue('launch')]])
+  const { order } = await plan('launch')
+  await build('launch', order, { session: 'ses-build' })
+  const built = await chat('ses-build')
+  await endRun(c.db, built, { state: 'done', text: 'Built.', work: { action: 'build', order: order.id, attempt: 1 } })
+  const asked = await chat('ses-one', { issueId: 'A-1' })
+  await endRun(c.db, asked, { state: 'waiting_input', question: 'Which day?' })
+  const about = async () => itemsOf(await full.use('find', { kind: 'waiting' })).map(one => String(one['about'] ?? one['issue'])).toSorted()
+  assert.deepEqual(await about(), ['A-1', 'WO-1'])
+  await put(place, [['settings', 'computer', { otherChats: 'named' }]])
+  assert.deepEqual(await about(), ['WO-1'])
+  assert.doesNotMatch(JSON.stringify(await full.use('find', { kind: 'waiting' })), new RegExp([built, asked, 'ses-'].join('|')))
+})

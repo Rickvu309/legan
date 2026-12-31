@@ -3,8 +3,8 @@ import type { TestContext } from 'node:test'
 import type { WorkEvidence } from '../../../../../shared/index.ts'
 import type { AccountId, FileId } from '../../../platform/index.ts'
 import { decks } from '../../decks/index.ts'
-import { documents } from '../../documents/index.ts'
-import { factory } from '../../factory/index.ts'
+import { documents, type DocumentsHandle } from '../../documents/index.ts'
+import { factory, type FactoryHandle } from '../../factory/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { grants } from '../../grants/index.ts'
 import { needs } from '../../needs/index.ts'
@@ -23,7 +23,7 @@ import { readsOf } from './office.ts'
 type Data = Record<string, unknown>
 
 const REPO = 'github.com/kestrel/client-portal'
-const AT = '2026-12-10T08:00:00.000Z'
+export const AT = '2026-12-10T08:00:00.000Z'
 const HEAD = 'b'.repeat(40)
 export const CRITERIA = [{ id: 'c1', text: 'A client gets one reminder.' }, { id: 'c2', text: 'Nobody gets two.' }]
 export const words = (text: string) => [{ id: 'b1', type: 'p', text }]
@@ -33,7 +33,8 @@ export const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
   checks: [{ name: 'Unit tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }], ...more,
 })
 
-export async function factoryDesk(t: TestContext) {
+export async function factoryDesk(t: TestContext, { markdown }: { markdown?: DocumentsHandle['markdown'] } = {}) {
+  let line: FactoryHandle | undefined
   let served: Served | undefined
   let stored: FilesHandle | undefined
   const b = await bench(t, {
@@ -41,13 +42,14 @@ export async function factoryDesk(t: TestContext) {
     tools(platform, use) {
       served = createServed(platform, use(grants))
       stored = use(files)
-      const parts = { platform, records: use(workspace), files: stored, documents: use(documents), runs: use(runs), decks: use(decks), factory: use(factory), needs: use(needs), served } as unknown as Parts
+      line = use(factory)
+      const parts = { platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: line, needs: use(needs), served } as unknown as Parts
       return findTools({ platform, kinds: [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(kinds => kinds(parts)) })
     },
   })
-  assert.ok(served && stored)
+  assert.ok(served && stored && line)
   const { c, records } = b
-  const [memory, store] = [served, stored]
+  const [memory, store, { read: reads }] = [served, stored, line]
   const owner = await c.person()
   const place = owner.workspace
   c.platform.mayBuild(place, true)
@@ -105,5 +107,5 @@ export async function factoryDesk(t: TestContext) {
     return { review, delivery }
   }
   const chat = async (session: string, more: Data = {}) => (await b.runs.start(place as AccountId, { sessionId: session, agent: 'claude', message: 'Plan the picnic', startedBy: owner.person, ...more })).id
-  return { ...b, owner, place, served: memory, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
+  return { ...b, owner, place, served: memory, reads, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
 }
