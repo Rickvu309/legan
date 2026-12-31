@@ -2,6 +2,8 @@ import { Fragment, createContext, useContext } from 'react'
 import { Icon } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore, type AppState } from '../../../lib/store.ts'
+import { useSubagentsHere } from '../../../lib/subagents/subagents.ts'
+import { chatNamed, splitChats, type NamedChat } from './namedChats.ts'
 
 type Link = { title: string; icon: string; to: string }
 
@@ -16,7 +18,22 @@ function RecordChip({ id, find }: { id: string; find: (key: string, state: AppSt
   return <a className="as-record" href={hrefTo(link.to)} title={`${id} ${link.title}`}><Icon name={link.icon} size={12} /><span>{link.title || id}</span></a>
 }
 
+function ChatChip({ name }: { name: string }) {
+  const found = useStore(s => JSON.stringify(chatNamed(s.agentSessions, name)))
+  const chat = JSON.parse(found) as NamedChat | null
+  if (!chat) return `@${name}`
+  if (chat === 'another') return <span title={`@${name}`}>another chat</span>
+  return <a className="as-record" href={hrefTo(`/work/${chat.id}`)} title={chat.title}><Icon name="asChat" size={12} /><span>{chat.title}</span></a>
+}
+
 export function RecordText({ text }: { text: string }) {
+  const here = useSubagentsHere()
+  const parts = here ? splitChats(text) : [text]
+  if (parts.length === 1) return <KeyedText text={text} />
+  return parts.map((part, i) => i % 2 ? <ChatChip key={i} name={part} /> : <KeyedText key={i} text={part} />)
+}
+
+function KeyedText({ text }: { text: string }) {
   const find = useContext(RecordLinks)
   if (!find || !KEY.test(text)) return text
   return text.split(KEY).map((part, i) => i % 2 ? <RecordChip key={i} id={part} find={find} /> : <Fragment key={i}>{part}</Fragment>)
