@@ -36,7 +36,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
       const { words, chats } = await runs.search.matching(tx, scope.grant, asked.words)
       const open = new Set(await inScope(scope, chats.flatMap(({ titleFrom, runs: here }) => [...(titleFrom ? [titleFrom] : []), ...here.map(run => run.runId)])))
       const held = await heldIn(tx, actor, chats.map(({ sessionId }) => sessionId))
-      const found = chats.flatMap(({ sessionId, titleFrom, title: isTitled || named ? named : null, titleOutside, inTitle, runs: here }) => {
+      const found = chats.flatMap(({ sessionId, titleFrom, title: named, titleOutside, inTitle, runs: here }) => {
         const isTitled = !!titleFrom && open.has(titleFrom)
         const run = here.findLast(({ runId, inText }) => open.has(runId) && new Set([...(isTitled ? inTitle : []), ...(held.has(sessionId) && runId !== asked.words.trim() ? [] : inText)]).size === words)
         return run ? [{ ...run, sessionId, title: isTitled || named ? named : null, titleOutside }] : []
