@@ -4,9 +4,9 @@ import type { RunView } from '../runs/index.ts'
 type Before = { earlier: { attempt: number; head: string | null }; gone: boolean; computer: string; comes: boolean; noReport: boolean }
 
 export function builtOnAt({ earlier: { attempt, head }, gone, computer, comes, noReport }: Before): WorkBuiltOn {
-  if (head) return { attempt, how: 'commit' }
+  if (head) return { attempt, how: 'commit', ...(noReport && { noReport: true as const }) }
   if (gone) return { attempt, how: 'summary', computer, why: 'commit_missing' }
-  return comes ? { attempt, how: 'summary', computer, coming: true, ...(noReport && { noReport: true as const }) } : { attempt, how: 'summary' }
+  return comes ? { attempt, how: 'summary', computer, coming: true } : { attempt, how: 'summary' }
 }
 
 export function builtOnNow(before: WorkBuiltOn | null, { codeStart, work }: Pick<RunView, 'codeStart' | 'work'>): WorkBuiltOn | null {

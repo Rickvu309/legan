@@ -119,7 +119,7 @@ test('a build from the default branch installs again only when the branch or the
 
 test('packages whose folder is only half removed have no note any more, so nothing uses them', UNIX, async t => {
   const b = await builder(t)
-  const [dir, kept] = ['place', 'kept'].map(name => join(b.home.dir, name))
+  const [dir, kept] = ['place', 'kept'].map(name => join(b.dir, name))
   const place = { dir, async keepInstalled(making) { writeFileSync(join(making, 'code/tool'), 'new') } }
   mkdirSync(dir)
   await keepPackages(place, kept, { commit: 'a', install: 'x' })
