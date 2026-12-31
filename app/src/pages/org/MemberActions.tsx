@@ -11,8 +11,8 @@ export const revisionOf = (person: Person) => remote()?.copy('people', person.id
 
 export function roleNotice(person: Person) {
   return <p className="member-role-notice">{person.role === 'Admin'
-    ? 'As a Member, they can’t manage members, and open invitations they sent stop working.'
-    : 'As an Admin, they can invite people, change roles and remove members.'}</p>
+    ? 'Members can’t manage people. Their open invitations stop working.'
+    : 'Admins can invite, change roles and remove members.'}</p>
 }
 
 export function roleItems(person: Person) {
@@ -62,13 +62,13 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
       confirm={leave ? 'Leave workspace' : 'Remove'} confirmDisabled={!allowed} onConfirm={confirm} onClose={() => close()}>
       <div className="member-departure">
         <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} {leave ? 'until you’re invited again' : 'right away'}.</p>
-        <p>{leave ? 'Your unfinished jobs stop and your computers disconnect from this workspace.' : 'Their unfinished jobs stop and their computers disconnect from this workspace.'}</p>
-        <p>Issues, projects and documents stay. {leave ? 'Documents only you could open stay closed unless you rejoin.' : 'Documents only they could open stay closed unless they rejoin.'}</p>
-        {person.role === 'Admin' && <p>{leave ? 'Open invitations you sent stop working.' : 'Open invitations they sent stop working.'}</p>}
+        <p>{leave ? 'Your unfinished jobs stop and your computers disconnect.' : 'Their unfinished jobs stop and their computers disconnect.'}</p>
+        <p>Issues, projects and documents stay. {leave ? 'Your private documents stay closed until then.' : 'Their private documents stay closed unless they rejoin.'}</p>
+        {person.role === 'Admin' && <p>{leave ? 'Your open invitations stop working.' : 'Their open invitations stop working.'}</p>}
         {lost.teams.length > 0 && <p><strong>Teams without a lead</strong><br />{lost.teams.join(', ')}</p>}
         {lost.projects.length > 0 && <p><strong>Projects without a lead</strong><br />{lost.projects.join(', ')}</p>}
         {lost.empty.length > 0 && <p><strong>Private teams without members</strong><br />{lost.empty.join(', ')}</p>}
-        {changed && <p role="alert">Membership changed. Close this dialog and check the member again.</p>}
+        {changed && <p role="alert">Membership changed. Close this and check again.</p>}
       </div>
     </ConfirmDialog>
   )

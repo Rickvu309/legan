@@ -17,7 +17,7 @@ function SignIn() {
   const allowed = useStore(canInvite)
   if (!allowed) return null
   return <div className="invitation-signin">
-    <p>No email was sent. Share this link. They must sign in with the invited email.</p>
+    <p>Share this link. They must sign in with the invited email.</p>
     <Button onClick={() => copyWithToast(location.origin, 'Link copied')}>Copy sign-in link</Button>
   </div>
 }
@@ -96,8 +96,8 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
       {sent && <SignIn />}
       <div className="olabel">Role</div>
       <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
-      <p className="mem-muted">{role === 'Admin' ? 'Admins can also invite people, change roles and remove members.' : 'Members see work outside private teams.'}</p>
-      <p className="mem-muted">{!sent && 'No email is sent. You’ll get a link to share. '}Invitations expire in 14 days.</p>
+      <p className="mem-muted">{role === 'Admin' ? 'Admins can invite, change roles and remove members.' : 'Members see work outside private teams.'}</p>
+      <p className="mem-muted">{!sent && 'No email is sent. '}Invitations expire in 14 days.</p>
       {saysWhatTheySee({ people, me, role }) && warning}
     </div>
   </Dialog>
@@ -173,7 +173,7 @@ export function PendingInvitations({ list, retry, id, search = '', role = 'all' 
     <h2>Pending</h2>
     {list === 'loading' ? <p role="status">Loading invitations…</p>
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
-      : !items.length ? <p>{detail ? 'This invitation is no longer open. If they joined, they’re listed in Members.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
+      : !items.length ? <p>{detail ? 'This invitation is closed. If they joined, see Members.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
       : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} />)}
     {detail && items.length > 0 && <SignIn />}
   </section>

@@ -77,7 +77,7 @@ export const FirstInvitation: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     await expect(await screen.findByLabelText(nameLabel)).toHaveValue('')
-    await expect(screen.getByText(/They’ll also see past work/)).toHaveTextContent('Your private documents and other chats stay private.')
+    await expect(screen.getByText(/They’ll see past work/)).toHaveTextContent('your Legan chats about it')
   },
 }
 
@@ -229,7 +229,7 @@ export const MixedAnswers: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     const field = await screen.findByLabelText('Email addresses')
-    await expect(screen.getByText(/They’ll also see past work/)).toHaveTextContent('Your private documents and other chats stay private.')
+    await expect(screen.getByText(/They’ll see past work/)).toHaveTextContent('your Legan chats about it')
     await userEvent.click(field)
     await userEvent.paste('new@example.test, team@example.test, wait@example.test')
     await userEvent.click(await screen.findByRole('button', { name: 'Create 3 invitations' }))
@@ -330,7 +330,7 @@ export const RoleChoice: Story = {
     const screen = within(canvasElement.ownerDocument.body)
     await userEvent.click(await screen.findByRole('button', { name: 'Member, change role for Mai' }))
     await expect(await screen.findByRole('menuitemcheckbox', { name: 'Member' })).toBeChecked()
-    await waitFor(() => expect(screen.getByText('As an Admin, they can invite people, change roles and remove members.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('Admins can invite, change roles and remove members.')).toBeVisible())
   },
 }
 
@@ -373,9 +373,9 @@ function departure(leave: boolean): Story {
       const dialog = within(question)
       await expect(question).toHaveAccessibleDescription(leave ? /You lose access to .+ until you’re invited again\./ : /Mai loses access to .+ right away\./)
       await expect(question).toHaveAccessibleDescription(leave ? /Your unfinished jobs stop/ : /Their unfinished jobs stop/)
-      await expect(question).toHaveAccessibleDescription(/computers disconnect from this workspace/)
+      await expect(question).toHaveAccessibleDescription(/computers disconnect\./)
       await expect(question).toHaveAccessibleDescription(/Issues, projects and documents stay/)
-      await expect(question).toHaveAccessibleDescription(leave ? /Documents only you could open stay closed unless you rejoin/ : /Documents only they could open stay closed unless they rejoin/)
+      await expect(question).toHaveAccessibleDescription(leave ? /Your private documents stay closed until then/ : /Their private documents stay closed unless they rejoin/)
       await waitFor(() => expect(dialog.getByText('Autumn launch')).toBeVisible())
       await waitFor(() => expect(dialog.getByText('Private teams without members')).toBeVisible())
     },
