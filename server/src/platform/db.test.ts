@@ -243,6 +243,23 @@ test('every transaction opened during a piece of work is looked at right before 
   assert.deepEqual([hooks, await names(db)], [0, kept])
 })
 
+test('a listener that starts during a piece of work is no part of it, also after it lost its connection and found it again', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const { db } = platform
+  const looked: string[] = []
+  const box = inbox()
+  await db.during(async () => void looked.push('looked at'), () => db.listen('platform_test_wake', payload => void db.tx(async () => payload).then(box.push, () => box.push('refused'))))
+  await db.query("select pg_notify('platform_test_wake', 'first')")
+  await box.next(1)
+  await db.query("select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and query = 'listen platform_test_wake'")
+  await box.next(2)
+  await db.query("select pg_notify('platform_test_wake', 'second')")
+  await box.next(3)
+  assert.deepEqual(box.got, ['first', null, 'second'])
+  assert.deepEqual(looked, [])
+})
+
 test('a lost client leaves the pool with one log line, and many transactions on one client add no listener', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())

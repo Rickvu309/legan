@@ -240,7 +240,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   }
   return {
     query: ordinaryQuery,
-    listen,
+    listen: (channel, onNotify) => around.run(undefined, () => listen(channel, onNotify)),
     during: (beforeCommit, work) => around.run(beforeCommit, work),
     async tx(fn, limits = {}) {
       const { endsAt = Infinity } = limits
