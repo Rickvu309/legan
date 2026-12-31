@@ -88,39 +88,31 @@ export function createProcessor({ platform, conversation, records, stored, work,
     return out
   }
 
-  async function allocate(accountId: AccountId, tx: Tx): Promise<{ id: string; team: string | null }> {
-    const teams = await records.list(accountId, 'teams', { tx })
-    const issueIds = await records.everyId(accountId, 'issues', { tx })
-    let team: typeof teams[number] | null = null
+  async function oldestTeam(accountId: AccountId, tx: Tx): Promise<string | null> {
+    let team: string | null = null
     let oldest = Infinity
-    for (const candidate of teams) {
-      const { data, deleted } = candidate
+    for (const { id, data, deleted } of await records.list(accountId, 'teams', { tx })) {
       if (!data || deleted || data['archived'] || data['joined'] === false) continue
       const time = creationTime(data['created'])
-      if (!team || time < oldest || (time === oldest && candidate.id < team.id)) {
-        team = candidate
+      if (team === null || time < oldest || (time === oldest && id < team)) {
+        team = id
         oldest = time
       }
     }
-    const key = typeof team?.data?.['key'] === 'string' && team.data['key'] ? team.data['key'] : 'ISS'
-    let last = 0
-    for (const id of issueIds) {
-      const match = /^(.+)-(\d+)$/.exec(id)
-      if (match?.[1] === key && Number.isSafeInteger(Number(match[2]) + 1)) last = Math.max(last, Number(match[2]))
-    }
-    return { id: `${key}-${last + 1}`, team: team?.id ?? null }
+    return team
   }
 
   async function plannedItem(claim: InboundClaim, tx: Tx): Promise<{ id: string; team: string | null }> {
-    const { rows } = await tx.query<{ planned_item_id: string | null }>('select planned_item_id from channels_inbound where id = $1', [claim.id])
+    const { rows } = await tx.query<{ planned_item_id: string | null }>('select planned_item_id from channels_inbound where id = $1 for update', [claim.id])
     const planned = rows[0]?.planned_item_id
     if (planned) {
       const issue = await records.issue(claim.accountId, planned, { tx })
-      return { id: planned, team: issue?.team ?? (await allocate(claim.accountId, tx)).team }
+      return { id: planned, team: issue?.team ?? await oldestTeam(claim.accountId, tx) }
     }
-    const next = await allocate(claim.accountId, tx)
-    const { rows: now } = await tx.query<{ planned_item_id: string }>('update channels_inbound set planned_item_id = coalesce(planned_item_id, $2) where id = $1 returning planned_item_id', [claim.id, next.id])
-    return { ...next, id: now[0]?.planned_item_id ?? next.id }
+    const team = await oldestTeam(claim.accountId, tx)
+    const next = await records.nextIssueId(tx, claim.accountId, team)
+    const { rows: now } = await tx.query<{ planned_item_id: string }>('update channels_inbound set planned_item_id = coalesce(planned_item_id, $2) where id = $1 returning planned_item_id', [claim.id, next])
+    return { id: now[0]?.planned_item_id ?? next, team }
   }
 
   async function titleOf(claim: InboundClaim, m: Message, tx: Tx): Promise<string> {
