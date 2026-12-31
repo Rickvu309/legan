@@ -10,7 +10,7 @@ import { BuildWith, TargetNote } from '../target/BuildWith.tsx'
 import { sentPick } from '../target/clicks.ts'
 import { otherPlace } from '../target/target.ts'
 import { useTarget, useTargetFacts } from '../target/useTarget.ts'
-import { isOnTheMove } from './move.ts'
+import { canCancel, isOnTheMove } from './move.ts'
 import { cancelBuildMove } from './runApi.ts'
 import { useSend } from './useSend.ts'
 
@@ -40,7 +40,7 @@ function whatHappens(attempt: WorkAttempt, to: string): string {
   const { state, n, target: { machineName: from } } = attempt
   if (state === 'queued') return `Nothing has started yet, so attempt ${n + 1} starts on ${to} at once.`
   if (isApart(attempt)) return `Legan stops this build. Then attempt ${n + 1} starts on ${to}, most likely from the beginning.`
-  if (state === 'lost') return `${from} is out of reach. Attempt ${n + 1} starts on ${to} when ${from} is back and has handed over the unfinished code. What attempt ${n} reports after that isn’t used.`
+  if (state === 'lost') return `${from} is out of reach. When it’s back, it hands over the unfinished code, and attempt ${n + 1} goes on from it on ${to}. Only a result that attempt ${n} still reports isn’t used.`
   return `Legan stops this build on ${from} and saves what the agent has written. Then attempt ${n + 1} goes on from it on ${to}.`
 }
 
@@ -93,7 +93,7 @@ export function MoveActs({ attempt }: { attempt: WorkAttempt }) {
   const { moving } = attempt
   const { busy, send } = useSend(moving?.state)
   const failed = (error: unknown) => void toast(refusalOf(error), { tone: 'error' })
-  if (moving?.state === 'stopping') return <Button loading={busy} onClick={() => send(`move-cancel:${attempt.run}`, () => cancelBuildMove(attempt.run), failed)}>Cancel the move</Button>
+  if (canCancel(attempt)) return <Button loading={busy} onClick={() => send(`move-cancel:${attempt.run}`, () => cancelBuildMove(attempt.run), failed)}>Cancel the move</Button>
   if (moving?.state !== 'starting') return null
   return <Button loading={busy} onClick={() => send(`move-fresh:${attempt.id}`, requestId => factoryApi().moveFresh(attempt.id, { requestId }), failed)}>{`Start fresh on ${moving.computer}`}</Button>
 }

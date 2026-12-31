@@ -63,6 +63,6 @@ export function moveFresh(id: string): WorkAttempt {
 
 export function cancelMove(run: string): void {
   const attempt = getState().workAttempts?.find(one => one.run === run)
-  if (attempt?.moving?.state !== 'stopping') throw refused('too_late', 'It’s too late to cancel.')
+  if (attempt?.moving?.state !== 'stopping' || attempt.moving.sent) throw refused('too_late', 'It’s too late to cancel.')
   change(attempt, 'running', { ...attempt.moving, state: 'canceled' })
 }

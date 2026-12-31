@@ -725,7 +725,14 @@ export const MoveABuildThatWaits: Story = {
   },
 }
 
-export const MovingStops: Story = scene(moving('stopping'))
+export const MovingStops: Story = {
+  ...scene(moving('stopping', { sent: true })),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    await expect(next.getByText('Moving to Studio Mac. Workstation stops first.')).toBeVisible()
+    await expect(next.queryByRole('button', { name: 'Cancel the move' })).toBeNull()
+  },
+}
 
 export const MovingSaves: Story = {
   ...scene(moving('starting')),
@@ -762,10 +769,20 @@ export const MoveRefused: Story = {
 export const Moved: Story = {
   ...scene({ stage: 'running', attempts: [
     { ...WORKS, state: 'stopped', endedAt: at(2, 24), unfinished: LEFT, moving: { ...TO_STUDIO, state: 'moved', next: 'run-2' } },
-    attempt(2, 'running', { builtOn: { attempt: 1, how: 'summary', computer: 'Workstation', coming: true, unfinished: true } }),
+    attempt(2, 'running', { builtOn: { attempt: 1, how: 'commit', unfinished: true } }),
   ], steps: { 'run-2': { run: { claimedAt: new Date(nowMs() - 373_000).toISOString() } } } }),
   play: async ({ canvasElement }) => {
     await expect((await card(canvasElement, 2)).getByText('Moved here from Workstation, with the unfinished code of attempt 1.')).toBeVisible()
+  },
+}
+
+export const MovedWithoutTheCode: Story = {
+  ...scene({ ...NOT_HERE, attempts: NOT_HERE.attempts!.map(one => one.n === 1 ? { ...one, moving: { ...TO_STUDIO, state: 'moved', next: 'run-2' } } : one) }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Show attempt 1' }))
+    await expect((await card(canvasElement, 1)).getByText(/^The move to Studio Mac didn’t work, because the unfinished code didn’t arrive there\. To go on from it, select Go on from the unfinished code\./)).toBeVisible()
+    await expect((await card(canvasElement, 2)).getByText('Moved here from Workstation.')).toBeVisible()
+    await expect((await side(canvasElement)).getByRole('button', { name: 'Go on from the unfinished code' })).toBeVisible()
   },
 }
 

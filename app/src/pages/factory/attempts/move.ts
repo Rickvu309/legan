@@ -1,4 +1,5 @@
 import type { RunMove, WorkAttempt } from '../../../../../shared/index.ts'
+import { isLive } from './times.ts'
 
 type Moved = Pick<WorkAttempt, 'moving'>
 
@@ -20,14 +21,29 @@ export function moveNote({ moving, n, target: { machineName: from } }: Pick<Work
   return `${waits.text} Attempt ${n + 1} starts on ${computer} when the code can come.`
 }
 
-export function moveEnd({ moving, target: { machineName: from } }: Pick<WorkAttempt, 'moving' | 'target'>): string | null {
-  if (moving?.state === 'moved') return `This build moved to ${moving.computer}.`
+export const canCancel = ({ moving }: Moved): boolean => moving?.state === 'stopping' && !moving.sent
+
+const isWithout = ({ builtOn }: Pick<WorkAttempt, 'builtOn'>): boolean => !!builtOn?.unfinished && !!builtOn.why
+
+function movedLine(attempts: readonly WorkAttempt[], { order, n }: Pick<WorkAttempt, 'order' | 'n'>, computer: string): string {
+  const later = attempts.filter(one => one.order === order && one.n > n)
+  const next = later.find(one => one.n === n + 1)
+  if (!next || !isWithout(next)) return `This build moved to ${computer}.`
+  const missed = `The move to ${computer} didn’t work, because the unfinished code didn’t arrive there.`
+  return later.length > 1 || next.builtOn!.why === 'commit_gone' ? missed : `${missed} To go on from it, select Go on from the unfinished code.`
+}
+
+export function moveEnd(attempts: readonly WorkAttempt[], attempt: Pick<WorkAttempt, 'moving' | 'target' | 'order' | 'n'>): string | null {
+  const { moving, target: { machineName: from } } = attempt
+  if (moving?.state === 'moved') return movedLine(attempts, attempt, moving.computer)
   if (moving?.state === 'finished') return `${from} was done before this could move to ${moving.computer}, so the result stays.`
   return null
 }
 
-export function movedHere(attempts: readonly WorkAttempt[], { order, n, builtOn }: Pick<WorkAttempt, 'order' | 'n' | 'builtOn'>): string | null {
+export function movedHere(attempts: readonly WorkAttempt[], { order, n, builtOn, state }: Pick<WorkAttempt, 'order' | 'n' | 'builtOn' | 'state'>): string | null {
   const before = attempts.find(one => one.order === order && one.n === n - 1)
   if (before?.moving?.state !== 'moved') return null
-  return `Moved here from ${before.target.machineName}${builtOn?.unfinished ? `, with the unfinished code of attempt ${builtOn.attempt}` : ''}.`
+  const from = `Moved here from ${before.target.machineName}`
+  if (builtOn?.unfinished && builtOn.how === 'commit') return `${from}, with the unfinished code of attempt ${builtOn.attempt}.`
+  return builtOn?.unfinished && builtOn.coming && isLive(state) ? `${from}. The unfinished code of attempt ${builtOn.attempt} comes along.` : `${from}.`
 }

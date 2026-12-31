@@ -44,7 +44,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
   const failure = failureOf(attempt, computers)
   const run = runs.at(-1)
   const from = isOnTheMove(attempt) ? moveNote(attempt) : movedHere(attempts, attempt)
-  const stopped = attempt.moving?.state === 'refused' ? null : moveEnd(attempt) ?? stoppedLine(attempt, { began: !runs.length || runs.some(one => one.claimedAt), byYou: !run?.interrupted })
+  const stopped = attempt.moving?.state === 'refused' ? null : moveEnd(attempts, attempt) ?? stoppedLine(attempt, { began: !runs.length || runs.some(one => one.claimedAt), byYou: !run?.interrupted })
   const kept = unfinishedLine(attempt)
   const feedback = attempt.feedback.at(-1)
   const finished = state === 'done' || !!attempt.evidence

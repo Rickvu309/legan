@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunMove, WorkAttempt } from '../../../../../shared/index.ts'
 import { otherPlace, type Facts } from '../target/target.ts'
-import { isOnTheMove, moveEnd, movedHere, moveNote, moveWords } from './move.ts'
+import { canCancel, isOnTheMove, moveEnd, movedHere, moveNote, moveWords } from './move.ts'
 import { stateOf } from './words.ts'
 
 const move = (state: RunMove['state'], more: Partial<RunMove> = {}): RunMove => ({ state, machine: 'studio', computer: 'Studio Mac', agent: 'claude', ...more })
@@ -24,10 +24,28 @@ test('the note says what happens now and what starts next', () => {
 
 test('the attempt that moved and the one that goes on name each other', () => {
   const first = attempt(move('moved', { next: 'r2' }), { state: 'stopped' })
-  assert.equal(moveEnd(first), 'This build moved to Studio Mac.')
+  assert.equal(moveEnd([first], first), 'This build moved to Studio Mac.')
   assert.equal(movedHere([first], attempt(undefined, { n: 2, builtOn: { attempt: 1, how: 'commit', unfinished: true } })), 'Moved here from Workstation, with the unfinished code of attempt 1.')
   assert.equal(movedHere([first], attempt(undefined, { n: 2 })), 'Moved here from Workstation.')
+  const coming = attempt(undefined, { n: 2, state: 'running', builtOn: { attempt: 1, how: 'summary', coming: true, unfinished: true } })
+  assert.equal(movedHere([first], coming), 'Moved here from Workstation. The unfinished code of attempt 1 comes along.')
+  assert.equal(movedHere([first], { ...coming, state: 'failed' }), 'Moved here from Workstation.')
   assert.equal(movedHere([attempt(move('refused'))], attempt(undefined, { n: 2 })), null)
+})
+
+test('a move whose code didn’t arrive isn’t told as done, and says how to go on while that is on offer', () => {
+  const first = attempt(move('moved', { next: 'r2' }), { state: 'stopped' })
+  const second = (why: string) => attempt(undefined, { n: 2, state: 'failed', reason: 'unfinished_not_here', builtOn: { attempt: 1, how: 'summary', why, unfinished: true } })
+  const missed = 'The move to Studio Mac didn’t work, because the unfinished code didn’t arrive there.'
+  assert.equal(moveEnd([first, second('commit_missing')], first), `${missed} To go on from it, select Go on from the unfinished code.`)
+  assert.equal(moveEnd([first, second('commit_gone')], first), missed)
+  assert.equal(moveEnd([first, second('proxy_cut'), attempt(undefined, { n: 3 })], first), missed)
+  assert.equal(moveEnd([first, attempt(undefined, { ...second('proxy_cut'), order: 'other' })], first), 'This build moved to Studio Mac.')
+  assert.equal(movedHere([first], second('commit_missing')), 'Moved here from Workstation.')
+})
+
+test('a move can be canceled only until the first computer has been told to stop', () => {
+  assert.deepEqual([undefined, move('stopping'), move('stopping', { sent: true }), move('starting')].map(one => canCancel(attempt(one))), [false, true, false, false])
 })
 
 test('the dialog starts with another computer that can take the build, and its own account of the same agent', () => {
