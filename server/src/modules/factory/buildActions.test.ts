@@ -315,7 +315,7 @@ test('a chat whose waiting order was deleted can still stop its builds', async t
   const askedBy = await s.chat('chat')
   const [works, waits] = [await s.add(), await s.add([s.id])]
   await s.builds.startMany({ ...s.page, askedBy }, { requestId: 'press', project: 'portal', orders: [works, waits], pick: s.pick })
-  assert.equal((await s.sync(s.person, { mutationId: 'gone', collection: 'workOrders', id: waits, op: 'delete' }))?.status, 'applied')
+  assert.equal((await s.records.mutate(s.accountId, 'server:factory', [{ mutationId: 'factory:gone', collection: 'workOrders', id: waits, op: 'delete' }]))[0]?.status, 'applied')
   const { stopped, removed } = await s.builds.stopChat({ ...s.page, askedBy }, 'chat', { requestId: 'stop' })
   assert.deepEqual([stopped, removed], [[`${works}:1`], [waits]])
   assert.deepEqual((await s.inTx(tx => s.builds.ofChat(tx, s.page, 'chat'))).waiting, [])
