@@ -53,10 +53,11 @@ async function edit(session: string, item: Shown, box: Box): Promise<void> {
   if (back.withoutQuotes) toast('What you quoted is no longer open to Legan, so it was left out.')
 }
 
-async function sendNow({ id }: Shown): Promise<void> {
+async function sendNow({ id, state, says }: Shown): Promise<void> {
   const answer = await hostedRuns()?.waiting?.send(id).catch(() => null) ?? null
   if (!answer) toast(FAILED, { tone: 'error', replaceKey: 'waiting-failed' })
   else if (answer.state === 'question') toast('Answer the question first. This message comes after it.')
+  else if (state === 'refused' && answer.state === 'refused' && answer.says && answer.says === says) toast(answer.says)
 }
 
 function useText(session: string, item: Shown) {

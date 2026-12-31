@@ -11,13 +11,15 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Message = Partial<WaitingItem> & { text: string; files?: string[] }
-type Options = { end?: string; others?: boolean; holds?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string }
+type Options = { end?: string; others?: boolean; holds?: boolean; edited?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string }
 
 const ID = 'ses-trip'
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 9, minute)).toISOString()
 const TRAIN = 'Ưu tiên khách sạn gần ga, và đừng chọn chuyến bay trước bảy giờ sáng.'
 const PRICE = 'Add the price of breakfast to the table.'
 const LINE: Message[] = [{ text: TRAIN }, { text: PRICE, files: ['offers.xlsx'] }]
+
+const EDITED = 'You already changed this message in another window. This text wasn’t sent.'
 
 const itemOf = ({ text: _text, files: _files, ...more }: Message, i: number): WaitingItem => ({ id: `wait-${i}`, requestId: `req-${i}`, at: at(3 + i), state: 'waiting', ...more })
 
@@ -28,7 +30,7 @@ let sent: { message: string; insteadOf?: string[]; waits?: boolean }[] = []
 const change = (line: (before: WaitingItem[]) => WaitingItem[], runs?: (before: AgentSession['runs']) => AgentSession['runs']) =>
   update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, line: line(one.line ?? []), ...(runs && { runs: runs(one.runs) }) } : one)) }))
 
-function open(state: RunState, messages: readonly Message[] = LINE, { end, others = false, holds = false, remove, unread = false, before: first }: Options = {}) {
+function open(state: RunState, messages: readonly Message[] = LINE, { end, others = false, holds = false, edited = false, remove, unread = false, before: first }: Options = {}) {
   const line = messages.map(itemOf)
   const textOf = (id: string): WaitingText => {
     const i = line.findIndex(one => one.id === id)
@@ -42,6 +44,7 @@ function open(state: RunState, messages: readonly Message[] = LINE, { end, other
       const start = async (input: { requestId: string; message: string; insteadOf?: string[]; waits?: boolean }) => {
         sent.push(input)
         if (holds) await new Promise(() => {})
+        if (edited && input.insteadOf) throw Object.assign(new Error(EDITED), { status: 409, code: 'edited_elsewhere' })
         const waiting: WaitingAnswer = { id: `wait-${input.requestId}`, requestId: input.requestId, state: 'waiting' }
         change(before => [...before, { ...waiting, state: 'waiting', at: at(10) }])
         return { waiting }
@@ -144,6 +147,33 @@ export const Edits: Story = {
     await expect(c.queryByText(PRICE)).toBeNull()
     await userEvent.type(await box(canvasElement), ' In euros.{Enter}')
     await waitFor(() => expect(sent.map(({ message, insteadOf }) => [message, insteadOf])).toEqual([[`${PRICE} In euros.`, ['req-1']]]))
+  },
+}
+
+export const EditedElsewhere: Story = {
+  ...open('running', [{ text: PRICE }], { edited: true }),
+  name: 'An edit that another window made first stays in the box, and Send sends it as a new message',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await button(await list(canvasElement), 'Edit', PRICE))
+    await waitFor(async () => expect(await box(canvasElement)).toHaveValue(PRICE))
+    await userEvent.type(await box(canvasElement), '{Enter}')
+    await waitFor(() => expect(screen.getByText(EDITED)).toBeVisible())
+    await expect(await box(canvasElement)).toHaveValue(PRICE)
+    await userEvent.type(await box(canvasElement), '{Enter}')
+    await waitFor(() => expect(sent.map(({ insteadOf }) => insteadOf)).toEqual([['req-0'], undefined]))
+    await expect(await (await list(canvasElement)).findByText(PRICE)).toBeVisible()
+  },
+}
+
+export const SentAfterStop: Story = {
+  ...open('stopping', [{ text: TRAIN, state: 'paused' }, { text: PRICE }]),
+  name: 'What is sent after Stop starts by itself, and what waited before stays for the person',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await expect(await button(c, 'Send', TRAIN)).toBeVisible()
+    await expect(c.getByText('Waits, because you stopped Legan.')).toBeVisible()
+    await expect(c.getByText('Waits until Legan is done.')).toBeVisible()
+    await expect(c.getAllByRole('button', { name: /^Send:/ })).toHaveLength(1)
   },
 }
 

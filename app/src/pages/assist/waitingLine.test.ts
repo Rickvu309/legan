@@ -71,6 +71,7 @@ function open(t: { after(fn: () => void): void }, state: RunState, more: object 
 }
 const chat = () => getState().agentSessions[0]!
 const shown = () => lineOf(chat(), getState()).map(({ requestId }) => getState().waitingTexts?.[requestId]?.text)
+const draft = () => getState().composerDrafts?.[replyDraftKey(ID)] ?? ''
 const kept = () => keptReplies(getState()).map(([, { text, reason }]) => [text, reason])
 
 test('a message written while Legan works stands in the chat at once, and waits on the server', async t => {
@@ -159,6 +160,23 @@ test('an edited message names all that it replaces, and a cleared box starts ane
   await settled()
 })
 
+for (const state of ['running', 'done'] as const) test(`an edit that another window made first stays in the box of a chat that is ${state}, and goes as a new message then`, async t => {
+  const { sent, answers } = open(t, state)
+  backToBox(ID, { text: 'By train', quote: null, with: { insteadOf: ['old-1'] } })
+  followUp(ID, 'By train')
+  await settled()
+  assert.deepEqual([sent[0]?.insteadOf, draft()], [['old-1'], ''])
+  answers[0]!.fail({ status: 409, code: 'edited_elsewhere' })
+  await settled()
+  assert.deepEqual([draft(), kept(), shown(), getState().pendingReplies?.[ID]], ['By train', [], [], undefined])
+  followUp(ID, 'By train')
+  await settled()
+  assert.equal(sent[1]?.insteadOf, undefined)
+  assert.notEqual(sent[1]?.requestId, sent[0]?.requestId)
+  answers[1]!.give()
+  await settled()
+})
+
 test('a build, a chat of another person and a server without the line take no waiting message', t => {
   open(t, 'running')
   assert.equal(takesLine(chat()), true)
@@ -194,6 +212,10 @@ test('each waiting message says what it waits for, and offers Send only when not
   assert.deepEqual(says('failed', second, [item('a', 'paused'), second]), ['Waits, because the work before it failed.', true])
   assert.deepEqual(says('lost'), ['Waits, because the computer lost contact.', true])
   assert.deepEqual(says('stopped', item('a', 'paused')), ['Waits, because you stopped Legan.', true])
+  const stopped = (more: object) => whyWaits(second, { runs: [{ ...chatOf('stopped').runs[0]!, ...more }] }, [item('a', 'paused'), second])
+  assert.deepEqual(stopped({}), { text: 'Starts in a moment.', canSend: false }, 'sent after Stop')
+  assert.deepEqual(stopped({ interrupted: true }), { text: 'Waits, because the work before it stopped.', canSend: true })
+  assert.deepEqual(stopped({ moving: { state: 'refused' } }), { text: 'Waits, because the work before it stopped.', canSend: true })
   const [no, after] = [item('a', 'refused', { says: 'A file is gone.' }), item('b', 'paused')]
   assert.deepEqual(says('done', no, [no, after]), ['Not sent. A file is gone.', true])
   assert.deepEqual(says('done', after, [no, after]), ['Waits, because a message before it wasn’t sent.', true])
@@ -249,6 +271,7 @@ test('a message that failed to reach the server or started at once leaves no cop
 test('why messages wait is said once for the chat, and each refused message once', () => {
   const said = (state: RunState, line: WaitingItem[]) => lineAloud(chatOf(state), line).map(({ text }) => text)
   assert.deepEqual(said('stopped', [item('a', 'paused'), item('b', 'paused'), item('c', 'paused')]), ['Your messages wait, because you stopped Legan.'])
+  assert.deepEqual(said('stopping', [item('a', 'paused'), item('b')]), ['Your message waits, because you stopped Legan.'], 'the one sent after Stop starts by itself')
   assert.deepEqual(said('failed', [item('a')]), ['Your message waits, because the work before it failed.'])
   assert.deepEqual(said('failed', [item('a'), item('b')]), ['Your messages wait, because the work before them failed.'])
   assert.deepEqual(said('done', [item('a', 'refused', { reason: 'x', says: 'A file is gone.' }), item('b', 'paused')]), ['A message wasn’t sent. A file is gone.'])

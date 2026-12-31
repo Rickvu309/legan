@@ -254,6 +254,13 @@ function nowInLine(id: string, reply: Reply, waiting: WaitingAnswer): void {
   nowWaits(reply.requestId, waiting)
 }
 
+const isEditedElsewhere = (error: Failure): boolean => error?.code === 'edited_elsewhere'
+
+function backAsNew(id: string, reply: Reply): void {
+  backToBox(id, { ...reply, with: { ...reply.with, insteadOf: undefined } })
+  dropReply(id, reply.requestId)
+}
+
 const lanes = new Map<string, { last: string; done: Promise<unknown> }>()
 
 export const isInLane = (id: string): boolean => lanes.has(id)
@@ -286,6 +293,10 @@ function sendInLine(id: string, { requestId, text, quote = null, with: carried }
   }, (error: Failure) => {
     forgetText(requestId)
     if (!unsentReply(id, requestId)) return false
+    if (isEditedElsewhere(error)) {
+      backAsNew(id, reply)
+      return false
+    }
     const isLate = error?.code === 'start_arrived'
     if (isLate) calls.delete(requestId)
     keepOlder(id, { ...reply, reason: whyFailed(error), note: SAYS_WHY.has(error?.code ?? '') ? error!.message : null, code: error?.code, ...(isLate && { with: { ...carried, insteadOf: undefined } }) })
@@ -334,6 +345,10 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       if (!stopped && error?.code === 'session_busy' && isOverOwnTurn(id, requestId)) {
         settleReply(id, requestId, 'waits')
         dropSlot(id, requestId)
+        return { sent: false }
+      }
+      if (!stopped && isEditedElsewhere(error)) {
+        backAsNew(id, reply)
         return { sent: false }
       }
       const refused = stopped ? null : error?.code === 'not_waiting' ? 'refused' : error?.code === 'run_superseded' && carried?.answers ? 'newer' : null

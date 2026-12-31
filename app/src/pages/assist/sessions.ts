@@ -804,7 +804,10 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
     keepReply(session.id, { requestId: added.requestId ?? newRequestId(), text, quote, with: { documentId, quoted: added.quoted, past: run!.id, ...(added.tool && { tool: added.tool }), ...(added.touched && { touched: added.touched }), ...brought } }, added.instead)
     return true
   }
-  const nameFiles = async (error: Failure) => { throw await namingFiles(error, files, sendAgain) }
+  const nameFiles = async (error: Failure) => {
+    if (error?.code === 'edited_elsewhere') toast(error.message!)
+    throw await namingFiles(error, files, sendAgain)
+  }
   if (run?.state === 'waiting_input' && run.id !== added.past && text && !added.tool) {
     const requestId = added.requestId ?? newRequestId()
     sendReply(session.id, { requestId, text, quote, with: { documentId, answers: run.id, quoted: added.quoted, ...brought } }, trip => afterSave({ documentId, sources: added.sources }, session, () => runs.answer(run.id, answerInput({ requestId, text: withQuote(quote, text), quote, quoted: added.quoted, ...brought })).then(answer => { answered(session.id); return answer }), trip)().catch(nameFiles), added.instead)

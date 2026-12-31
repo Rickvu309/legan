@@ -80,7 +80,7 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
   const canSend = line.find(({ state }) => state === 'waiting') === item
   if (run?.state === 'lost') return { text: 'Waits, because the computer lost contact.', canSend }
   if (run?.state === 'failed') return { text: 'Waits, because the work before it failed.', canSend }
-  if (run?.state === 'stopped') return { text: 'Waits, because the work before it stopped.', canSend }
+  if (run?.state === 'stopped' && (run.interrupted || run.moving?.state === 'refused')) return { text: 'Waits, because the work before it stopped.', canSend }
   return { text: 'Starts in a moment.', canSend: false }
 }
 
@@ -93,8 +93,9 @@ export function lineAloud(chat: Pick<Chat, 'runs'>, line: readonly Shown[]): Rea
   const waiting = line.filter(({ state, isSending }) => state !== 'refused' && !isSending)
   const [first] = waiting
   const text = first && whyWaits(first, chat, line).text
+  const count = waiting.filter(item => whyWaits(item, chat, line).text === text).length
   return [
     ...refused.map(({ requestId, reason, says }) => ({ key: `${requestId}\nrefused\n${reason}`, text: `A message wasn’t sent. ${says ?? ''}`.trim() })),
-    ...(text?.startsWith('Waits') && !refused.length ? [{ key: `${latestRun(chat)?.id}\n${text}`, text: aloud(text, waiting.length) }] : []),
+    ...(text?.startsWith('Waits') && !refused.length ? [{ key: `${latestRun(chat)?.id}\n${text}`, text: aloud(text, count) }] : []),
   ]
 }
