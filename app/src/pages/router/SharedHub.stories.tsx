@@ -93,7 +93,8 @@ export const RemoveQuestion: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove: An' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove An from this hub?' })
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeVisible())
-    await expect(dialog).toHaveTextContent('Their key ends as soon as the hub next hears from Legan.')
+    await expect(dialog).toHaveTextContent('Their access ends as soon as the hub hears from Legan')
+    await expect(within(dialog).getByText('~/.legan/bin/legan hub forget "An"')).toBeVisible()
     await expect(await rows(canvasElement, 'Teammates')).toHaveLength(2)
   },
 }
