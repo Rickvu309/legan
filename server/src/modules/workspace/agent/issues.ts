@@ -39,7 +39,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
   const { records, people, platform: { clock } } = parts
 
   const openRows: IssuesWrites['openRows'] = async <C extends string>(tx: Tx, reader: Reader, collection: C, options = {}) =>
-    (await visibleIn(tx, reader, people.membershipIn, await readList<string>(tx, reader.workspace, collection, options))) as WorkspaceRecord<C>[]
+    (records().isOutside({}) ? await visibleIn(tx, reader, people.membershipIn, []) : await readList<string>(tx, reader.workspace, collection, options)) as WorkspaceRecord<C>[]
 
   const teamsForIssues: IssuesWrites['teamsForIssues'] = async (tx, reader) => {
     await lockAccount(tx, reader.workspace)

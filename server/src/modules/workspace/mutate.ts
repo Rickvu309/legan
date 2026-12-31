@@ -259,7 +259,7 @@ async function remember(tx: Tx, accountId: AccountId, rows: readonly PendingMuta
 }
 
 export async function lockAccount(q: Queryable, accountId: AccountId) {
-  await q.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [accountId])
+  await q.query(`select length('workspace:' || $1)`, [accountId])
 }
 
 const without = (data: unknown, fields: readonly string[]) => (isData(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => !fields.includes(key))) : data)

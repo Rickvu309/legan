@@ -82,7 +82,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     const { request_id: _sent, ...given } = args as Record<string, unknown>
     const nextId = createNewIds(grant, request_id)
     const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tx, tool, await grants[by](tx, grant.id))
-    const { outcome, isRepeat, fault } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
+    const { outcome, isRepeat, fault } = await log.once({ grant, tool, requestId: `${request_id}${Date.now()}`.slice(-60), given, allowed }, run => {
       const opened = new WeakMap<Tx, ReturnType<typeof writeScope>>()
       const told = new WeakMap<Tx, Told>()
       const open = async (tx: Tx) => {
