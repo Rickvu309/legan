@@ -165,7 +165,7 @@ async function bench({ agent, program, model }) {
   async function turn({ name, prompt, open = false, from, fork = false, steps, text, hold, onStep }) {
     const newId = randomUUID()
     const stand = await modelFor(agent, { name, steps, text, hold, onStep })
-    const began = Date.now()
+    const began = performance.now()
     let [file, prefix, args, env, close] = [null, [], [], {}, () => {}]
     if (agent === 'claude') {
       ({ file, prefix } = resolveCommand(program))
@@ -200,7 +200,7 @@ async function bench({ agent, program, model }) {
     close()
     stand.close()
     return {
-      name, code, id, ms: Date.now() - began, bodies: stand.state.bodies, first: stand.state.bodies[0] ?? '', answers: stand.state.answers,
+      name, code, id, ms: Math.round(performance.now() - began), bodies: stand.state.bodies, first: stand.state.bodies[0] ?? '', answers: stand.state.answers,
       dangling: first ? kind.asked(first).filter(key => !answered.has(key)) : [],
       wrong: code || !stand.state.bodies.length ? `${wrong.slice(-500)} OUT ${out.slice(-700)}` : '',
     }
