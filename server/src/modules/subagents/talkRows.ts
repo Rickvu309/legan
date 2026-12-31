@@ -8,6 +8,7 @@ export type Talk = Pair & { person: AccountId; messages: number; latest: readonl
 const FIELDS = 'n, kind, main_session as main, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at'
 
 const KINDS = 2
+export const CURSOR = /^\d{1,18}$/
 
 export async function talksIn(q: Queryable, accountId: AccountId, session: string, side: 'asks' | 'either', most: number | null, asked: string | null = null): Promise<Talk[]> {
   const { rows } = await q.query<TalkRow & { messages: number; newestReview: string | null }>(

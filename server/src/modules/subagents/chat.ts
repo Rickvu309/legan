@@ -13,6 +13,7 @@ import type { Waits } from './wake.ts'
 import type { Wishes } from './wishes.ts'
 import type { createTalkText } from './talkText.ts'
 import type { Talks } from './talks.ts'
+import { CURSOR } from './talkRows.ts'
 import type { createTalkStop } from './reviews.ts'
 
 type Deps = {
@@ -23,7 +24,7 @@ type Deps = {
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
   wishes: Pick<Wishes, 'yes' | 'no' | 'shown'>
   stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'> & Pick<ReturnType<typeof createTalkStop>, 'stopTalk'>
-  talks: Pick<Talks, 'shown' | 'pairs'>
+  talks: Pick<Talks, 'shown' | 'pairs' | 'earlier'>
   talkText: ReturnType<typeof createTalkText>
 }
 
@@ -62,8 +63,7 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     const { workspace, person } = reader
     if (!store.on(workspace) || !await isOpen(reader, session)) return null
     const main = await store.mainOf(db, workspace, session)
-    const listed = await talks.shown(reader, session)
-    const withTalks = listed.length ? { talks: listed } : null
+    const withTalks = await talks.shown(reader, session)
     if (main) {
       const start = (await startsOf(reader, main)).findLast(one => one.session === session)
       return start ? { subagent: { of: main, stoppedBy: start.stoppedBy }, ...withTalks } : null
@@ -103,6 +103,12 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
       const text = await talkText(await accounts.requireReader(c), c.req.param('talk'), c.req.query('before') ?? null)
       if (!text) throw noTalk()
       return c.json(text, 200, { 'cache-control': 'no-store' })
+    })
+    app.get('/subagents/chats/:id/talks', async c => {
+      const [reader, session, before] = [await accounts.requireReader(c), c.req.param('id'), c.req.query('before') ?? null]
+      if (before !== null && !CURSOR.test(before)) throw new HttpError(400, 'invalid_request', 'Invalid input')
+      if (!store.on(reader.workspace) || !await isOpen(reader, session)) throw noTalk()
+      return c.json(await talks.earlier(reader, session, before), 200, { 'cache-control': 'no-store' })
     })
     app.post('/subagents/chats/:id/talks/:talk/stop', async c => {
       const reader = await accounts.requireReader(c)

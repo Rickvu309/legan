@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { SubagentsEarlierTalks } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { givenToAnother, markOutside, repeatAsk } from '../runs/testing/turns.ts'
@@ -202,6 +203,31 @@ test('a text that is closed now is not shown, and text from someone else has its
   assert.deepEqual([answers!.text, answers!.missing, answers!.end], [null, 'closed', { state: 'open', points: [], why: null }])
 })
 
+test('what is closed to this one person leaves the server nowhere: no text, no point and no reason', async () => {
+  const t = await scene()
+  await round(t.s, t.main, TEXT, points(1))
+  await round(t.s, t.main, 'I keep 1.', points(1))
+  await oldChat(t.s, 'ses-other000')
+  const sent = question(t.s, t.main, 'chat-other000')
+  const other = await copyOf(t.s)
+  await t.s.report(other, [{ type: 'failed', error: 'Point number 9 broke it.' }])
+  await sent.told()
+  await calm(t.s)
+  const seen = async () => {
+    const talks = await t.page.talks(t.here)
+    return JSON.stringify([talks, await t.page.talks(TO), ...await Promise.all(talks.map(({ id }) => t.page.text(id)))])
+  }
+  assert.deepEqual([/Point number 1/.test(await seen()), /Point number 9/.test(await seen())], [true, true])
+  const { chats } = t.s.runs
+  const { closedFor } = chats
+  chats.closedFor = async (_reader, runs) => new Set(runs)
+  const closed = await seen()
+  chats.closedFor = closedFor
+  assert.doesNotMatch(closed, /Point number|I read it/)
+  const kept = await t.s.platform.db.query<{ shown: string }>('select shown from subagents_talks')
+  assert.doesNotMatch(JSON.stringify(kept.rows), /Point number/, 'the counter keeps no text')
+})
+
 async function more({ s }: Awaited<ReturnType<typeof scene>>, count: number, messageOf: (i: number) => string): Promise<void> {
   const runs = await repeatAsk(s.platform.db, count, messageOf)
   await s.platform.db.query(`insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at)
@@ -238,7 +264,9 @@ test('a page holds fewer messages when their texts are very long', async () => {
   assert.deepEqual([first.messages.length, second.messages.length, (await t.page.text(id, second.before)).messages.length], [8, 8, 4])
 })
 
-test('of many talks those that run or need the person are always there, and the sign has the same ones', async () => {
+const earlierOf = async ({ here, page }: Awaited<ReturnType<typeof scene>>) => (await page.get<{ earlierTalks?: number }>(`chats/${here}`) as { earlierTalks?: number }).earlierTalks
+
+test('of many talks those that run are always there, the sign has them too, and the earlier ones come in pages', async () => {
   const t = await scene()
   await give(t.s, t.main)
   const its = await working(t.s)
@@ -260,9 +288,42 @@ test('of many talks those that run or need the person are always there, and the 
   t.s.platform.clock.advance(1000)
   await give(t.s, t.main, 'More work')
   assert.deepEqual([(await same())[0]!.id, (await same())[0]!.state], [running!.id, 'waits_for_chat'], 'one task runs and one waits')
-  await t.s.platform.db.query("update subagents_talks set goes_on = false, needs_you = true, changed_at = 'epoch' where id = $1", [running!.id])
-  assert.equal((await t.page.talks(t.here))[0]!.id, running!.id)
-  await t.s.platform.db.query("update subagents_talks set needs_you = false where id = $1", [running!.id])
-  assert.ok(!(await t.page.talks(t.here)).some(({ id }) => id === running!.id))
+  assert.equal(await earlierOf(t), 7)
+  await t.s.done(t.main)
+  t.s.platform.clock.advance(1000)
+  const next = await asker(t.s, { sessionId: t.here, message: 'Something else' })
+  await calm(t.s)
+  assert.deepEqual([(await t.page.talks(t.here)).map(({ id }) => id), await earlierOf(t)], [[running!.id], 26])
+  const earlier: string[] = []
+  for (let before: string | null = ''; before !== null;) {
+    const page: SubagentsEarlierTalks | number = await t.page.get<SubagentsEarlierTalks>(`chats/${t.here}/talks${before && `?before=${before}`}`)
+    assert.ok(typeof page !== 'number')
+    earlier.push(...page.talks.map(({ id }) => id))
+    before = page.before
+  }
+  assert.deepEqual([earlier.length, new Set([...earlier, running!.id]).size], [26, 27])
+  assert.deepEqual([await t.page.get(`chats/${t.here}/talks?before=x`), await t.page.get(`chats/${t.here}/talks`, (await testSignIn(t.s.app, t.s.platform)).headers)], [400, 404])
+  await t.s.done(next)
   await t.s.done(its)
+  await calm(t.s)
+})
+
+test('an older talk that needs the person stays first, in the list and in the sign', async () => {
+  const t = await scene()
+  await round(t.s, t.main, TEXT, points(1))
+  await round(t.s, t.main, 'I keep 1.', points(1))
+  await t.s.done(t.main)
+  const runs = await repeatAsk(t.s.platform.db, 25, () => 'More')
+  await t.s.platform.db.query(`insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at)
+    select account_id, main_session, 'old-' || i, started_by, main_run, 'run_old', 'ses-old' || i, 'ask-old' || i, run, created_at from (select * from subagents_asks order by n limit 1) one, unnest($1::text[]) with ordinality again(run, i) where i <= 25`, [runs])
+  t.s.platform.clock.advance(1000)
+  const { platform, records } = t.s
+  const talks = createTalks({ platform, records, runs: t.s.runs, store: createStore(platform) })
+  await talks.refresh(t.s.me, t.here)
+  await platform.db.query("update subagents_talks set changed_at = 'epoch' where needs_you")
+  await platform.db.query("update subagents_talks set shown = '' where asked_session = 'ses-old1'")
+  await talks.refresh(t.s.me, t.here)
+  const signs = await t.page.signs(t.here)
+  assert.deepEqual([signs.length, signs.findIndex(({ needsYou }) => needsYou)], [20, 0])
+  assert.equal((await t.page.talks(t.here))[0]!.id, signs[0]!.id)
 })

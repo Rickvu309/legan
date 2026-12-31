@@ -96,7 +96,7 @@ export async function givenToAnother(db: Db, session: string, person: string): P
 export async function repeatAsk(db: Db, count: number, messageOf: (i: number) => string): Promise<string[]> {
   const messages = Array.from({ length: count }, (_, i) => messageOf(i + 1))
   const { rows } = await db.query<{ id: string }>(
-    `insert into runs_runs select (jsonb_populate_record(r, jsonb_build_object('id', r.id || '-' || i, 'request_id', 'again-' || i, 'n', r.n + 1000 + i, 'message', again.message))).*
+    `insert into runs_runs select (jsonb_populate_record(r, jsonb_build_object('id', r.id || '-' || i, 'request_id', r.id || '-' || i, 'n', r.n + 1000 + i, 'message', again.message))).*
      from runs_runs r, unnest($1::text[]) with ordinality again(message, i) where r.ask is not null order by i returning id`, [messages])
   return rows.map(({ id }) => id)
 }

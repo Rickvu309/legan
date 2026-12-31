@@ -1,14 +1,16 @@
-import type { SubagentsTalk, SubagentsTalkSign } from '../../../../shared/index.ts'
+import type { SubagentsEarlierTalks, SubagentsTalk, SubagentsTalkSign } from '../../../../shared/index.ts'
 import { newId, type AccountId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { TALKS_SHOWN } from './limits.ts'
 import { firstRequest } from './mayWrite.ts'
+import { requestIn } from './request.ts'
 import { roundsOf, stoppedReviews } from './reviews.ts'
 import { standingOf, type Standing } from './rounds.ts'
 import { talkOf, type Store } from './store.ts'
 import { talksIn, type Pair, type Talk, type TalkRow } from './talkRows.ts'
 import { askEnd, isGoing, shownOf, workEnd, type Asking, type RowEnd, type Shown } from './talkState.ts'
+import { closedTo } from './titles.ts'
 import { toldOf } from './told.ts'
 import { synthetic, workItems, type WorkItem } from './work.ts'
 
@@ -48,7 +50,9 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
     const rows = [...new Map(talks.flatMap(({ latest, review }) => [...latest, ...review]).map(row => [row.run, row])).values()]
     const works = await worksIn(q, { store, runs }, accountId, rows.filter(({ kind }) => kind === 'work'), options)
     const asks = await runs.asks.read(q, accountId, rows.flatMap(({ kind, run }) => (kind === 'ask' ? [run] : [])))
-    const closed = await runs.closedRuns(accountId, [...asks.keys(), ...[...works.values()].flatMap(({ line, progress: { runId } }) => (runId === line ? [] : [runId]))], options)
+    const about = [...asks.keys(), ...[...works.values()].flatMap(({ line, progress: { runId } }) => (runId === line ? [] : [runId]))]
+    const closed = new Set<string>()
+    for (const person of new Set(talks.map(talk => talk.person))) for (const run of await closedTo(runs, { accountId, person, documentId: null }, about, options)) closed.add(run)
     const ends = new Map<string, RowEnd>(rows.map(({ run, kind }) => [run, kind === 'work' ? workEnd(works.get(run), closed.has(works.get(run)?.progress.runId ?? '')) : askEnd(asks.get(run), closed.has(run))]))
     const stopped = await stoppedReviews(q, accountId, talks.flatMap(({ review }) => review[0]?.review ?? []))
     const endedAt = ({ run, at }: TalkRow): Date => asks.get(run)?.endedAt ?? works.get(run)?.progress.endedAt ?? at
@@ -81,7 +85,7 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
       const changed: string[] = []
       for (const { talk: { person, asked, latest, review }, shown } of await seen(tx, accountId, all, { tx })) {
         const id = talkOf(main, asked)
-        const now = JSON.stringify([shown, latest.at(-1)!.run, review.at(-1)?.run ?? null, await isThere(accountId, asked, { tx })])
+        const now = JSON.stringify([{ ...shown, why: null }, latest.at(-1)!.run, review.at(-1)?.run ?? null, await isThere(accountId, asked, { tx })])
         if (known.get(id)?.shown === now) continue
         await tx.query(
           `insert into subagents_talks (account_id, id, person_id, main_session, asked_session, shown, needs_you, changed_at, goes_on) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -94,6 +98,29 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
     })
   }
 
+  async function split({ workspace, person }: Reader, session: string): Promise<{ all: Talk[]; chosen: Seen[] }> {
+    const all = (await talksIn(db, workspace, session, 'either', null)).filter(talk => talk.person === person)
+    if (!all.length) return { all, chosen: [] }
+    const places = new Map((await db.query<{ id: string }>(`select id from subagents_talks where ${CHOSEN}`, [workspace, session, null])).rows.map(({ id }, i) => [id, i]))
+    const placeOf = ({ main, asked }: Talk): number => places.get(talkOf(main, asked)) ?? -1
+    const first = all.toSorted((a, b) => placeOf(a) - placeOf(b)).slice(0, TALKS_SHOWN)
+    const since = await lastWords(workspace, session)
+    return { all, chosen: (await seen(db, workspace, first)).filter(({ talk, shown, at }) => isGoing(shown) || (shown.needsYou && talk.main === session) || !since || at >= since) }
+  }
+
+  async function lastWords(accountId: AccountId, session: string): Promise<Date | null> {
+    const turns = await runs.chats.progress(db, accountId, [session])
+    const last = turns.findLast(({ writtenBy }) => !writtenBy)
+    const request = last && requestIn(turns)(last)
+    return turns.find(({ runId }) => runId === request)?.createdAt ?? null
+  }
+
+  async function rowsOf(accountId: AccountId, list: readonly Seen[], session: string): Promise<SubagentsTalk[]> {
+    const rows: (SubagentsTalk | null)[] = []
+    for (const one of list) rows.push(await rowOf(accountId, one, session))
+    return rows.filter(row => row !== null)
+  }
+
   return {
     seen,
     refresh,
@@ -104,15 +131,18 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
       outbox.on<TalksChanged>(TALKS_TOPIC, ({ payload }) => refresh(payload.accountId, payload.main))
     },
 
-    async shown({ workspace, person }: Reader, session: string): Promise<SubagentsTalk[]> {
-      const chosen = (await db.query<{ id: string }>(`select id from subagents_talks where ${CHOSEN}`, [workspace, session, TALKS_SHOWN])).rows.map(({ id }) => id)
-      const all = (await talksIn(db, workspace, session, 'either', null)).filter(talk => talk.person === person)
-      const known = new Set((await db.query<{ id: string }>('select id from subagents_talks where account_id = $1 and (main_session = $2 or asked_session = $2)', [workspace, session])).rows.map(({ id }) => id))
-      const placeOf = ({ main, asked }: Talk): number => (known.has(talkOf(main, asked)) ? chosen.indexOf(talkOf(main, asked)) : -2)
-      const talks = all.filter(talk => placeOf(talk) !== -1).toSorted((a, b) => placeOf(a) - placeOf(b)).slice(0, TALKS_SHOWN)
-      const list: SubagentsTalk[] = []
-      for (const one of await seen(db, workspace, talks)) list.push(...[await rowOf(workspace, one, session)].filter(row => row !== null))
-      return list
+    async shown(reader: Reader, session: string): Promise<{ talks: SubagentsTalk[]; earlierTalks?: number } | null> {
+      const { all, chosen } = await split(reader, session)
+      const talks = await rowsOf(reader.workspace, chosen, session)
+      return all.length ? { talks, ...(all.length > chosen.length && { earlierTalks: all.length - chosen.length }) } : null
+    },
+
+    async earlier(reader: Reader, session: string, before: string | null): Promise<SubagentsEarlierTalks> {
+      const { all, chosen } = await split(reader, session)
+      const listed = new Set(chosen.map(({ talk }) => talkOf(talk.main, talk.asked)))
+      const rest = all.filter(({ main, asked, latest }) => !listed.has(talkOf(main, asked)) && (before === null || BigInt(latest.at(-1)!.n) < BigInt(before)))
+      const page = rest.slice(0, TALKS_SHOWN)
+      return { talks: await rowsOf(reader.workspace, await seen(db, reader.workspace, page), session), before: rest.length > page.length ? page.at(-1)!.latest.at(-1)!.n : null }
     },
 
     rowOf,

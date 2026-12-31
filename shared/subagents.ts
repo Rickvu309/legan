@@ -48,6 +48,8 @@ export type SubagentsTalk = {
   at: string
 }
 
+export type SubagentsEarlierTalks = { talks: SubagentsTalk[]; before: string | null }
+
 export type SubagentsPoint = { number: number; text: string }
 
 export type SubagentsTalkMessage = {
@@ -74,8 +76,8 @@ export type SubagentsTalkText = {
 export type SubagentsTalkSign = { id: string; rev: number; needsYou?: true }
 
 export type SubagentsChat =
-  | { main: SubagentsOfChat; wishes?: SubagentsWish[]; messagesUsed?: MessagesUsed; talks?: SubagentsTalk[] }
-  | { wishes: SubagentsWish[]; messagesUsed?: MessagesUsed; talks?: SubagentsTalk[] }
-  | { messagesUsed: MessagesUsed; talks?: SubagentsTalk[] }
-  | { talks: SubagentsTalk[] }
-  | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null }; talks?: SubagentsTalk[] }
+  | { main: SubagentsOfChat; wishes?: SubagentsWish[]; messagesUsed?: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
+  | { wishes: SubagentsWish[]; messagesUsed?: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
+  | { messagesUsed: MessagesUsed; talks?: SubagentsTalk[]; earlierTalks?: number }
+  | { talks: SubagentsTalk[]; earlierTalks?: number }
+  | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null }; talks?: SubagentsTalk[]; earlierTalks?: number }

@@ -6,7 +6,7 @@ import type { AskEnd, WaitingMessage } from './fromRuns.ts'
 import { roundsOf } from './reviews.ts'
 import { wordsBefore, type Round } from './rounds.ts'
 import type { Store } from './store.ts'
-import { pageOf, roundsIn, talksIn, type Pair, type TalkRow } from './talkRows.ts'
+import { CURSOR, pageOf, roundsIn, talksIn, type Pair, type TalkRow } from './talkRows.ts'
 import { askEnd, workEnd } from './talkState.ts'
 import { worksIn, type Talks } from './talks.ts'
 import { closedTo } from './titles.ts'
@@ -20,7 +20,6 @@ type Known = {
 
 const ROWS_AT_ONCE = 30
 const CHARS_AT_ONCE = 400_000
-const CURSOR = /^\d{1,18}$/
 
 const kindOf = ({ kind, review }: TalkRow): SubagentsTalkMessage['kind'] => (kind === 'work' ? 'work' : review ? 'review' : 'question')
 const textOr = (text: string | null | undefined, isClosed: boolean): Pick<SubagentsTalkMessage, 'text' | 'missing'> => (isClosed ? { text: null, missing: 'closed' } : text === null || text === undefined ? { text: null, missing: 'deleted' } : { text, missing: null })
@@ -45,7 +44,7 @@ function answersOf(row: TalkRow, { asks, works, rounds, agents, closed, outside,
   const ended = isReview ? (verdict?.isAgreed ? 'agreed' as const : 'open' as const) : state === 'done' && row.kind === 'ask' ? 'answered' as const : state
   return {
     id: `${row.key}:answers`, chat: chats.asked, agent, side: 'answers', kind: kindOf(row), round, at: (ask?.endedAt ?? item?.progress.endedAt ?? row.at).toISOString(), ...text,
-    outside: !!ask?.outside || outside.has(run), end: { state: ended, points: isReview ? (verdict?.points ?? []).map(point => ({ ...point })) : [], why },
+    outside: !!ask?.outside || outside.has(run), end: { state: ended, points: isReview && !isClosed ? (verdict?.points ?? []).map(point => ({ ...point })) : [], why },
   }
 }
 
