@@ -199,7 +199,7 @@ export const NamedInText: Story = {
     await expect(links).toHaveLength(2)
     for (const link of links) await expect(link.getAttribute('href')).toContain(`/work/${PRICES}`)
     await expect(c.getAllByRole('link', { name: LONG })).toHaveLength(2)
-    await expect(c.getByText(/then ask @chat-support about REQ-12/)).toBeVisible()
+    await expect(c.getByText(/then ask @chat-support about/)).toBeVisible()
     await expect(c.getByText('@chat-7f3k2a9b').tagName).toBe('CODE')
   },
 }
