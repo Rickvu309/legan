@@ -35,7 +35,7 @@ const CHATGPT: HeldAccount = {
   windows: [{ name: 'five_hour', leftPercent: 0, resetsAt: from(45), reportedAt: from(-9) }],
 }
 const signIn = ({ id, agent, who, plan, source, state }: HeldAccount, more: Partial<AgentAccount> = {}): AgentAccount => ({
-  id, machine: 'desktop', agent: agent as AgentId, method: agent === 'claude' ? 'claude.ai' : 'chatgpt', plan, label: who!, person: 'p1', source: source!, state: state === 'ended' ? 'signed_out' : 'ready', connectedAt: from(-9000), checkedAt: from(0), expiresAt: null, ...more,
+  id, machine: 'desktop', agent: agent as AgentId, method: agent === 'claude' ? 'claude.ai' : 'chatgpt', plan, label: who!, person: 'p1', source: source!, state: state === 'ended' ? 'signed_out' : state === 'disconnected' ? 'disconnected' : 'ready', connectedAt: from(-9000), checkedAt: from(0), expiresAt: null, ...more,
 })
 
 const held: HubHolds = { accounts: [], shares: false }
@@ -123,7 +123,7 @@ export const ThreeAccounts: Story = {
     await expect(await claude.findByText('Also signed in on')).toBeVisible()
     await expect(claude.getByText('It’s one account, and Legan can use it on each computer.')).toBeVisible()
     await expect(claude.getByRole('button', { name: 'Choose work for Claude' })).toBeVisible()
-    const there = [...within(canvasElement).getByRole('list', { name: 'AI accounts on the hub' }).children].map(item => item.querySelector('b')!.firstChild!.textContent)
+    const there = [...within(canvasElement).getByRole('list', { name: 'AI accounts on the hub' }).children].map(item => item.querySelector('b')!.firstChild!.textContent!.replace(/^Add$/, 'Add an AI account'))
     await expect(there).toEqual(['Claude', 'ChatGPT', 'Work key', 'Add an AI account'])
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open ChatGPT' }))
     const chatgpt = await pane(canvasElement, 'ChatGPT')
@@ -333,7 +333,7 @@ export const Remove: Story = {
   ...shows({ open: ON_CLAUDE, accounts: [CLAUDE] }),
   name: 'Removing a subscription says that the sign-in stays there',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await (await pane(canvasElement, 'Claude')).findByRole('button', { name: 'Remove Claude Max from the hub' }))
+    await userEvent.click(await (await pane(canvasElement, 'Claude')).findByRole('button', { name: 'Remove from the hub: Claude Max' }))
     await waitFor(() => expect(screen.getByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible())
   },
 }

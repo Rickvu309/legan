@@ -155,7 +155,7 @@ function SignInPane({ account, tile, at }: { account: SignIn; tile: AccountTile;
         {account.alsoOn.length > 0 && <p>It’s one account, and Legan can use it on each computer.</p>}
         <p>{account.kind === 'subscription' ? elsewhereText(account.agent, name) : `${AGENTS[account.agent].label} on ${name} uses this key or token itself. It stays there, and Legan never gets it.`}</p>
       </Section>
-      {!isToConnect(account) && <div className="hubt-pane-end"><Button size="sm" aria-label={`Remove ${titleOf(account)} from the hub`} onClick={() => removeAccount(machine, name, account)}>Remove from the hub</Button></div>}
+      {!isToConnect(account) && <div className="hubt-pane-end"><Button size="sm" aria-label={`Remove from the hub: ${titleOf(account)}`} onClick={() => removeAccount(machine, name, account)}>Remove from the hub</Button></div>}
     </>
   )
 }
@@ -219,7 +219,7 @@ function CallerActs({ id, name, at, act, children }: { id: string; name: string;
       {(uses || cancels || stops) && <div className="hubt-pane-acts">
         {uses && <Button size="sm" kind="primary" disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act({ id })}>{uses}</Button>}
         {cancels && <Button size="sm" disabledReason={row?.actions.includes('cancel') ? undefined : 'Joining…'} aria-label={`Cancel: ${name}`} onClick={cancel}>Cancel</Button>}
-        {stops && <Button size="sm" aria-label={`Stop using: ${name}`} onClick={() => stopUsing(at.hub, at.view, id, name)}>Stop using the hub</Button>}
+        {stops && <Button size="sm" aria-label={`Stop using the hub: ${name}`} onClick={() => stopUsing(at.hub, at.view, id, name)}>Stop using the hub</Button>}
       </div>}
     </div>
   )

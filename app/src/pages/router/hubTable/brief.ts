@@ -10,6 +10,7 @@ const BRIEF: Readonly<Record<string, string>> = {
   'Not found in Tailscale': 'Not found',
   'Another device in Tailscale': 'Other device',
   'Removed on the hub': 'Removed',
+  'Computer is offline': 'Offline',
   'Legan is too old': 'Too old',
   'The hub runs Windows': 'Refused',
   'Couldn’t connect': 'No connection',
