@@ -192,6 +192,17 @@ export const AfterStop: Story = {
   },
 }
 
+export const AfterAFailure: Story = {
+  ...open('failed', LINE),
+  name: 'After failed work one Send lets the whole line go on, from its first message',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await expect(c.getAllByText('Waits, because the work before it failed.')).toHaveLength(2)
+    await button(c, 'Send', TRAIN)
+    await expect(c.getAllByRole('button', { name: /^Send/ })).toHaveLength(1)
+  },
+}
+
 export const NotSent: Story = {
   ...open('done', [{ text: TRAIN, state: 'refused', reason: 'file_not_found', says: 'One of the files is gone. Attach it again.' }, { text: PRICE, state: 'paused' }], { end: 'The plan is ready. The second hotel is the best offer.' }),
   name: 'A message that could not start says why, and the next one waits behind it',

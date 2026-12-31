@@ -182,13 +182,16 @@ test('a message taken back leaves the chat at once, and is there again when that
   assert.deepEqual(ids(), ['a', 'b'])
 })
 
-test('each waiting message says what it waits for, and offers Send only when nothing starts it by itself', () => {
+test('each waiting message says what it waits for, and offers Send only when nothing else starts it', () => {
   const says = (state: RunState, one = item('a'), line = [one]) => Object.values(whyWaits(one, chatOf(state), line))
   assert.deepEqual(says('running'), ['Waits until Legan is done.', false])
   assert.deepEqual(says('waiting_input'), ['Waits until you answer.', false])
   assert.deepEqual(says('waiting_input', item('a', 'paused')), ['Waits until you answer.', false])
   assert.deepEqual(says('done'), ['Starts in a moment.', false])
   assert.deepEqual(says('failed'), ['Waits, because the work before it failed.', true])
+  const second = item('b')
+  assert.deepEqual(says('failed', second, [item('a'), second]), ['Waits, because the work before it failed.', false])
+  assert.deepEqual(says('failed', second, [item('a', 'paused'), second]), ['Waits, because the work before it failed.', true])
   assert.deepEqual(says('lost'), ['Waits, because the computer lost contact.', true])
   assert.deepEqual(says('stopped', item('a', 'paused')), ['Waits, because you stopped Legan.', true])
   const [no, after] = [item('a', 'refused', { says: 'A file is gone.' }), item('b', 'paused')]

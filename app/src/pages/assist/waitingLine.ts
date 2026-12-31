@@ -60,9 +60,10 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
     return { text: isBehind ? 'Waits, because a message before it wasn’t sent.' : 'Waits, because you stopped Legan.', canSend: true }
   }
   if (isLive(run)) return { text: 'Waits until Legan is done.', canSend: false }
-  if (run?.state === 'lost') return { text: 'Waits, because the computer lost contact.', canSend: true }
-  if (run?.state === 'failed') return { text: 'Waits, because the work before it failed.', canSend: true }
-  if (run?.state === 'stopped') return { text: 'Waits, because the work before it stopped.', canSend: true }
+  const canSend = line.find(({ state }) => state === 'waiting') === item
+  if (run?.state === 'lost') return { text: 'Waits, because the computer lost contact.', canSend }
+  if (run?.state === 'failed') return { text: 'Waits, because the work before it failed.', canSend }
+  if (run?.state === 'stopped') return { text: 'Waits, because the work before it stopped.', canSend }
   return { text: 'Starts in a moment.', canSend: false }
 }
 
