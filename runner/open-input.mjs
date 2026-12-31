@@ -14,10 +14,11 @@ const claudeTalks = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), 
 
 async function claudeKept(sessionId, uuids) {
   try {
-    const name = (await readdir(claudeTalks(), { recursive: true })).find(path => path.endsWith(`${sessionId}.jsonl`))
-    if (!sessionId || !name) return null
+    if (!sessionId) return null
+    const [file, ...others] = (await readdir(claudeTalks(), { recursive: true, withFileTypes: true })).filter(entry => entry.name === `${sessionId}.jsonl` && entry.isFile())
+    if (!file || others.length) return null
     const kept = new Set()
-    for (const line of (await readFile(join(claudeTalks(), name), 'utf8')).split('\n')) {
+    for (const line of (await readFile(join(file.parentPath, file.name), 'utf8')).split('\n')) {
       if (!uuids.some(uuid => line.includes(uuid))) continue
       const { type, uuid, attachment } = parsed(line) ?? {}
       if (type === 'user') kept.add(uuid)
@@ -127,19 +128,26 @@ export function openInput({ stdin, words, onState = () => {}, onWrite = () => {}
   }
 }
 
+const LOOKED_UP = new Set(['taken', 'read', 'back'])
+
 export async function whatWasRead({ messages, opening, sessionId, kept }) {
-  const written = messages.filter(([, { state, uuid }]) => uuid && (state === 'taken' || state === 'read'))
+  const written = messages.filter(([, { state, uuid }]) => uuid && LOOKED_UP.has(state))
   const talk = written.length ? await kept(sessionId, [opening, ...written.map(([, { uuid }]) => uuid)]) : null
-  const stateOf = ({ state, uuid }) => {
-    if (!talk?.has(opening)) return state === 'read' ? 'read' : 'unclear'
-    if (talk.has(uuid)) return 'read'
-    return state === 'read' ? 'unclear' : 'unread'
+  const seen = message => {
+    const { state, uuid, isProven } = message
+    if (talk?.has(opening) && talk.has(uuid)) return { ...message, state: 'read', isProven: true }
+    if (state === 'back') return message
+    if (talk?.has(opening)) return { ...message, state: state === 'read' ? 'unclear' : 'unread' }
+    return isProven ? message : { ...message, state: 'unclear' }
   }
-  return written.map(([id, message]) => [id, { ...message, state: stateOf(message) }])
+  return written.map(([id, message]) => [id, seen(message)])
 }
 
 export function byWhatWasRead(messages) {
   const told = { read: [], unread: [], unclear: [] }
-  for (const [id, { state, uuid }] of messages) told[state === 'read' ? 'read' : state === 'unclear' || (state === 'taken' && uuid) ? 'unclear' : 'unread'].push(id)
+  for (const [id, { state, uuid, isProven }] of messages) {
+    if (state === 'read') told[isProven ? 'read' : 'unclear'].push(id)
+    else told[state === 'unclear' || (state === 'taken' && uuid) ? 'unclear' : 'unread'].push(id)
+  }
   return told
 }

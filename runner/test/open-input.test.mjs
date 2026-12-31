@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { open as openFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { takesMessages } from '../agents.mjs'
@@ -139,22 +141,59 @@ test('the file of the chat decides what was read, and without it nothing counts 
   withEnv(t, { CLAUDE_CONFIG_DIR: settings })
   mkdirSync(join(settings, 'projects/folder'), { recursive: true })
   const put = lines => writeFileSync(join(settings, 'projects/folder/talk.jsonl'), lines.map(line => typeof line === 'string' ? line : JSON.stringify(line)).join('\n'))
-  const messages = [['turn', { state: 'taken', uuid: 'u-turn' }], ['tool', { state: 'read', uuid: 'u-tool' }], ['lost', { state: 'read', uuid: 'u-lost' }], ['left', { state: 'taken', uuid: 'u-left' }], ['queued', { state: 'taken' }], ['late', { state: 'late' }], ['back', { state: 'back', uuid: 'u-back' }]]
+  const messages = [['turn', { state: 'taken', uuid: 'u-turn' }], ['tool', { state: 'read', uuid: 'u-tool' }], ['lost', { state: 'read', uuid: 'u-lost' }], ['answered', { state: 'read', uuid: 'u-answered', isProven: true }], ['left', { state: 'taken', uuid: 'u-left' }], ['queued', { state: 'taken' }], ['late', { state: 'late' }], ['back', { state: 'back', uuid: 'u-back' }], ['kept', { state: 'back', uuid: 'u-kept' }]]
   const told = async sessionId => {
     const all = new Map(messages)
     for (const [id, message] of await whatWasRead({ messages, opening: 'u-first', sessionId, kept: CLAUDE_OPEN.kept })) all.set(id, message)
     return byWhatWasRead(all)
   }
   const first = { type: 'user', uuid: 'u-first' }
-  const others = [{ type: 'user', uuid: 'u-turn' }, { type: 'attachment', uuid: 'x', attachment: { type: 'queued_command', source_uuid: 'u-tool' } }, { type: 'queue-operation', operation: 'enqueue', commandUuid: 'u-left' }, { type: 'assistant', parentUuid: 'u-left' }, '{"broken u-left']
+  const others = [{ type: 'user', uuid: 'u-turn' }, { type: 'user', uuid: 'u-kept' }, { type: 'attachment', uuid: 'x', attachment: { type: 'queued_command', source_uuid: 'u-tool' } }, { type: 'queue-operation', operation: 'enqueue', commandUuid: 'u-left' }, { type: 'assistant', parentUuid: 'u-left' }, '{"broken u-left']
   const never = ['queued', 'late', 'back']
   put([first, ...others])
-  assert.deepEqual(await told('talk'), { read: ['turn', 'tool'], unread: ['left', ...never], unclear: ['lost'] })
-  const unknown = { read: ['tool', 'lost'], unread: never, unclear: ['turn', 'left'] }
+  assert.deepEqual(await told('talk'), { read: ['turn', 'tool', 'kept'], unread: ['left', ...never], unclear: ['lost', 'answered'] })
+  const unknown = { read: ['answered'], unread: [...never, 'kept'], unclear: ['turn', 'tool', 'lost', 'left'] }
   for (const id of ['other', undefined]) assert.deepEqual(await told(id), unknown)
   put(others)
   assert.deepEqual(await told('talk'), unknown, 'a file that doesn’t name the first message proves nothing')
   assert.deepEqual(byWhatWasRead(messages), unknown, 'the same without a look')
+})
+
+test('only one real file with exactly the name of the chat is its file', async t => {
+  const settings = join((await setup(t)).dir, 'kept-by-claude')
+  withEnv(t, { CLAUDE_CONFIG_DIR: settings })
+  const [one, two] = ['one', 'two'].map(name => join(settings, 'projects', name))
+  for (const folder of [one, two]) mkdirSync(folder, { recursive: true })
+  const file = join(one, 'talk.jsonl')
+  const told = async () => byWhatWasRead(await whatWasRead({ messages: [['left', { state: 'taken', uuid: 'u-left' }]], opening: 'u-first', sessionId: 'talk', kept: CLAUDE_OPEN.kept }))
+  const [found, unknown] = [{ read: [], unread: ['left'], unclear: [] }, { read: [], unread: [], unclear: ['left'] }]
+  const put = path => writeFileSync(path, JSON.stringify({ type: 'user', uuid: 'u-first' }))
+  put(join(one, 'small-talk.jsonl'))
+  assert.deepEqual(await told(), unknown, 'a longer name')
+  put(file)
+  assert.deepEqual(await told(), found)
+  put(join(two, 'talk.jsonl'))
+  assert.deepEqual(await told(), unknown, 'two files')
+  rmSync(join(two, 'talk.jsonl'))
+  rmSync(file)
+  mkdirSync(file)
+  assert.deepEqual(await told(), unknown, 'a folder')
+  rmSync(file, { recursive: true })
+  if (process.platform === 'win32') return
+  const elsewhere = join(settings, 'elsewhere')
+  put(elsewhere)
+  symlinkSync(elsewhere, file)
+  assert.deepEqual(await told(), unknown, 'a link')
+  rmSync(file)
+  execFileSync('mkfifo', [file])
+  const late = Promise.withResolvers()
+  const timer = setTimeout(async () => {
+    late.resolve('waits for the pipe')
+    await (await openFile(file, 'r+')).close()
+  }, 3000)
+  const said = await Promise.race([told(), late.promise])
+  clearTimeout(timer)
+  assert.deepEqual(said, unknown, 'a pipe')
 })
 
 test('of several results the last total counts, and the time and the last turns are added', () => {
@@ -162,7 +201,10 @@ test('of several results the last total counts, and the time and the last turns 
   const result = (total, turn, more) => ({ type: 'done', costUsd: total / 100, durationMs: 5, tokens: { total: { haiku: four(total) }, turn: four(turn) }, ...more })
   const [first, last] = [result(2, 2), result(3, 1)]
   assert.deepEqual({ ...last, ...wholeOf([first, last]) }, { type: 'done', costUsd: 0.03, durationMs: 10, tokens: { total: { haiku: four(3) }, turn: { fresh: 2, cached: 0, written: 0, output: 3 } } })
-  assert.deepEqual(wholeOf([first, { type: 'failed', error: 'x' }]), {})
+  const { turn: _turn, ...noTurn } = last.tokens
+  assert.deepEqual(wholeOf([first, { ...last, tokens: noTurn }]), { costUsd: 0.03, durationMs: 10, tokens: { total: { haiku: four(3) }, turn: four(2) } }, 'a turn without tokens adds none')
+  assert.deepEqual(wholeOf([{ ...first, tokens: noTurn }, { ...last, tokens: noTurn }]), { costUsd: 0.03, durationMs: 10, tokens: noTurn })
+  assert.deepEqual(wholeOf([first, { type: 'failed', error: 'x' }]), { costUsd: 0.02, tokens: first.tokens }, 'what was spent before a failure')
 })
 
 test('only the program’s own words about a message count as a receipt', () => {
@@ -243,6 +285,7 @@ async function work() {
   read.push(...take(true))
   await gate(text, 'answer')
   if (text.includes('[dies]')) process.exit(3)
+  if (text.includes('[leaves]')) process.exit(0)
   const usage = { inputTokens: turns, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, outputTokens: turns }
   const spent = { total_cost_usd: turns / 100, duration_ms: 5, modelUsage: { haiku: usage }, usage: { input_tokens: 1, output_tokens: 1 } }
   if (text.includes('[fails]')) out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'It went wrong.', ...spent })
@@ -362,6 +405,57 @@ test('a message is unclear when the chat’s own file doesn’t say what the age
   const { last } = await over(run)
   assert.deepEqual([last.type, last.messages], ['stopped', { read: [], unread: [], unclear: ['msg_1'] }])
 })
+
+test('without the chat’s own file, a message with a receipt is read only when an answer came after it', async t => {
+  const { backend, dir, held, say, over, told } = await working(t)
+  const one = await held('tool', { prompt: '[unsaved]' })
+  await say(one.run, 'msg_1', 'More')
+  one.open()
+  const answered = (await over(one.run)).last
+  assert.deepEqual([answered.type, answered.messages], ['done', { read: ['msg_1'], unread: [], unclear: [] }])
+  rmSync(join(dir, 'gate-tool'))
+  const other = await held('tool', { folder: 'chat-2', prompt: `[unsaved] [answer ${join(dir, 'gate-second')}]` })
+  await say(other.run, 'msg_2', 'More')
+  other.open()
+  await told(other.run, 'msg_2 read')
+  backend.askStop(other.run.id)
+  const stopped = (await over(other.run)).last
+  assert.deepEqual([stopped.type, stopped.messages], ['stopped', { read: [], unread: [], unclear: ['msg_2'] }])
+})
+
+const FIRST_SPENT = { costUsd: 0.01, tokens: { total: { haiku: { fresh: 1, cached: 0, written: 0, output: 1 } }, turn: { fresh: 1, cached: 0, written: 0, output: 1 } } }
+const spentOn = ({ costUsd, tokens, finished }) => ({ costUsd, tokens, ...(finished && { finished }) })
+
+for (const [how, words] of [['fails', '[dies]'], ['leaves without an answer', '[leaves]']]) {
+  test(`when the program ${how} after a message it read, what the answer before it cost stays on the end`, async t => {
+    const { held, say, over, messages } = await working(t)
+    const { run, open } = await held('answer')
+    await say(run, 'msg_1', words)
+    open()
+    const { last } = await over(run)
+    assert.deepEqual([last.type, messages(run), last.messages.read], ['failed', ['msg_1 taken', 'msg_1 read'], ['msg_1']], JSON.stringify(last))
+    assert.deepEqual(spentOn(last), FIRST_SPENT)
+  })
+}
+
+for (const [how, type] of [['a stop', 'stopped'], ['a restart of the runner', 'failed']]) {
+  test(`after ${how} during a later turn, what the answer before it cost stays on the end`, async t => {
+    const { backend, dir, runner, start, held, say, over } = await working(t)
+    const { run, open } = await held('answer')
+    const second = join(dir, 'gate-second')
+    await say(run, 'msg_1', `[answer ${second}]`)
+    open()
+    await eventually(() => existsSync(`${second}.waits`), 'the later turn')
+    if (type === 'stopped') backend.askStop(run.id)
+    else {
+      await runner.close()
+      start()
+    }
+    const { last } = await over(run)
+    assert.deepEqual([last.type, last.messages], [type, { read: ['msg_1'], unread: [], unclear: [] }], JSON.stringify(last))
+    assert.deepEqual(spentOn(last), FIRST_SPENT)
+  })
+}
 
 test('a message that is taken back during the last answer leaves that answer as the end', async t => {
   const { held, say, unsay, over, told, messages } = await working(t)

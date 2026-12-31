@@ -21,17 +21,20 @@ export function codexTokens(usage, model) {
   return counts ? { tokens: { total: { [model ?? '']: { ...counts, fresh: Math.max(0, counts.fresh - counts.cached - counts.written) } } } } : {}
 }
 
+export const spentOf = ({ costUsd, tokens }) => ({ ...(costUsd !== undefined && { costUsd }), ...(tokens && { tokens }) })
+
 export function wholeOf(results) {
-  const last = results.at(-1)
-  const turns = results.map(({ tokens }) => tokens?.turn)
+  const counted = results.flatMap(({ tokens }) => tokens ?? [])
+  const turns = counted.flatMap(({ turn }) => turn ?? [])
   const add = (sum, turn) => Object.fromEntries(Object.entries(sum).map(([key, value]) => [key, value + turn[key]]))
   return {
-    ...(last.type === 'done' && { durationMs: results.reduce((sum, { durationMs }) => sum + (durationMs ?? 0), 0) }),
-    ...(last.tokens && turns.every(Boolean) && { tokens: { ...last.tokens, turn: turns.reduce(add) } }),
+    ...(results.at(-1).type === 'done' && { durationMs: results.reduce((sum, { durationMs }) => sum + (durationMs ?? 0), 0) }),
+    ...spentOf({
+      costUsd: results.findLast(({ costUsd }) => costUsd !== undefined)?.costUsd,
+      tokens: counted.length ? { ...counted.at(-1), ...(turns.length && { turn: turns.reduce(add) }) } : null,
+    }),
   }
 }
-
-export const spentOf = ({ costUsd, tokens }) => ({ ...(costUsd !== undefined && { costUsd }), ...(tokens && { tokens }) })
 
 export function spentAt(event) {
   const spent = spentOf(event)

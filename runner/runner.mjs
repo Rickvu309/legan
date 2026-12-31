@@ -43,7 +43,7 @@ import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
-import { hiddenNames, spentAt, wholeOf } from './tokens.mjs'
+import { hiddenNames, spentAt, spentOf, wholeOf } from './tokens.mjs'
 import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
@@ -154,7 +154,8 @@ export function createRunner({
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.names && { names: r.names }), ...(r.messages?.size && { messages: [...r.messages], opening: r.opening, sessionId: r.sessionId }) })
+  const withHiddenNames = ({ tokens, ...rest }) => ({ ...rest, ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.names && { names: r.names }), ...(r.messages?.size && { messages: [...r.messages], opening: r.opening, sessionId: r.sessionId, ...(r.spent && { spent: withHiddenNames(r.spent) }) }) })
 
   let snapshotted = null
 
@@ -251,6 +252,10 @@ export function createRunner({
     if (id) run.messages.set(id, { ...run.messages.get(id), uuid })
     else run.opening = uuid
     save(run, true)
+  }
+
+  function answered(run) {
+    for (const [id, message] of run.messages) if (message.state === 'read') run.messages.set(id, { ...message, isProven: true })
   }
 
   async function learnRead(run) {
@@ -1029,6 +1034,7 @@ export function createRunner({
       return true
     }
     function goesOnAfter(event) {
+      if (event.type === 'done') answered(run)
       if (!run.input || run.state !== 'running' || (event.type !== 'done' && event.type !== 'failed') || run.input.ended() === 'over') return false
       if (event.type === 'failed' || questionOf(event.text)) {
         run.input.close()
@@ -1037,6 +1043,8 @@ export function createRunner({
       }
       halfway = event
       results.push(event)
+      run.spent = spentOf(wholeOf(results))
+      save(run, true)
       return true
     }
     if (run.opens) {
