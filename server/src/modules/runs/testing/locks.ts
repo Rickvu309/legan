@@ -1,11 +1,12 @@
 import type { LockKind } from '../../../platform/testing/index.ts'
 import { revisionLocks } from '../../identity/testing/locks.ts'
-import { computerLocks, hubJoinLocks, hubUseLocks, pairingLocks } from '../../machines/testing/locks.ts'
+import { computerLocks, hubJoinLocks, hubPlanLocks, hubUseLocks, pairingLocks } from '../../machines/testing/locks.ts'
 
 export const LOCK_ORDER: readonly LockKind[] = [
   { kind: 'factory', sql: /'factory:'/ },
   pairingLocks,
   computerLocks,
+  hubPlanLocks,
   hubJoinLocks,
   hubUseLocks,
   { kind: 'places', sql: /'runs:places:'/, each: true },

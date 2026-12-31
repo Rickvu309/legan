@@ -157,7 +157,7 @@ test('a reader gate preserves batch positions across projected and repeated revi
 
 test('membership and person checks precede access to computer records', t => fixture(t, async tx => {
   assert.equal(await gateIn(tx, reader, async () => null), null)
-  const kinds = ['computers', 'agentAccounts', 'hubs', 'hubUses', 'aiSources']
+  const kinds = ['computers', 'agentAccounts', 'hubs', 'hubUses', 'hubPlans', 'aiSources']
   const rows = kinds.flatMap(kind => [row(kind, 'one', { person }), { ...row(kind, 'two'), deleted: true, data: null }])
   const template = row('documentTemplates', 'template')
   for (const membership of [member, owner, async () => ({ role: 'Owner', sole: true, rightsRevision: '0' } as const)]) {

@@ -29,7 +29,7 @@ export type HubGuest = {
 
 export type HubUse = { id: string; machine: string; mark: string; name: string | null; state: 'answers' | 'refused' | 'silent'; forms: HubServes[]; limited: { until: string } | null }
 
-export type Hub = { id: string; machine: string; on: boolean; address: string; version: string | null; accounts: HubAccount[]; callers: HubCaller[]; guests?: (HubGuest & { removed: boolean; wanted?: { limit: HubLimit | null } })[] }
+export type Hub = { id: string; machine: string; on: boolean; address: string; version: string | null; accounts: HubAccount[]; callers: HubCaller[]; leftOut?: string[]; guests?: (HubGuest & { removed: boolean; wanted?: { limit: HubLimit | null } })[] }
 
 export type HubReport = {
   address: string

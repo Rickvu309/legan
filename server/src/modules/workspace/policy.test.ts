@@ -8,14 +8,14 @@ import { inventory, personCollections, personSql, projectFiles, readsFor } from 
 
 test('every synced key has a read policy and only known kinds can declare broader access', () => {
   const keys = Object.keys(inventory)
-  assert.equal(keys.length, 85)
+  assert.equal(keys.length, 86)
   const counts = new Map<string, number>()
   for (const key of keys) {
     const reads = readsFor(key)
     const kind = typeof reads === 'string' ? reads : reads.by
     counts.set(kind, (counts.get(kind) ?? 0) + 1)
   }
-  assert.deepEqual(Object.fromEntries(counts), { owner: 34, place: 12, workspace: 3, document: 4, sources: 26, projectFiles: 1, person: 5 })
+  assert.deepEqual(Object.fromEntries(counts), { owner: 34, place: 12, workspace: 3, document: 4, sources: 26, projectFiles: 1, person: 6 })
   for (const key of ['unknown', 'constructor', '__proto__', 'storeOrder', 'settings', 'invites', 'connections', 'reviewsPending']) assert.equal(readsFor(key), 'owner')
   for (const key of ['people', 'teams', 'teamActivity', 'labels', 'labelGroups', 'labelMeta', 'issues', 'savedViews', 'orgViews', 'templates', 'automations', 'storeValues']) assert.equal(readsFor(key), 'place')
   for (const key of ['documentTemplates', 'documentGuidelines', 'deckTemplates']) assert.equal(readsFor(key), 'workspace')
@@ -34,8 +34,8 @@ test('projects keep text and excerpts only on readable files', () => {
   assert.equal(closed.text, 'Words')
 })
 
-test('the person condition covers five kinds, uses the account when no person is named, and leaves other kinds to the read policy', () => {
-  assert.deepEqual([...personCollections].toSorted(), ['agentAccounts', 'aiSources', 'computers', 'hubUses', 'hubs'])
+test('the person condition covers six kinds, uses the account when no person is named, and leaves other kinds to the read policy', () => {
+  assert.deepEqual([...personCollections].toSorted(), ['agentAccounts', 'aiSources', 'computers', 'hubPlans', 'hubUses', 'hubs'])
   assert.equal(personSql(2, 3), '(collection <> all($2::text[]) or coalesce(person, account_id) = $3)')
   for (const alias of ['r', 'c'] as const) {
     assert.equal(personSql(3, 4, alias), `(${alias}.collection <> all($3::text[]) or coalesce(${alias}.person, ${alias}.account_id) = $4)`)

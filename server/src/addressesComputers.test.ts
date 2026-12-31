@@ -33,6 +33,8 @@ async function sample(who: Person, words: typeof MARKED) {
   ids['source'] = source.id
   await ok('POST', `/machines/${at('desk')}/sources/${at('source')}/check`)
   await ok('PUT', `/machines/${at('desk')}/hub`, { hub: at('attic') })
+  const { plan } = await ok<{ plan: { id: string } }>('PUT', '/hub-plan', { hub: at('spare'), computers: [at('again')] })
+  ids['plan'] = plan.id
   await attic.tell('/runner/hub/usage', { ledger: `${name}-ledger`, names: { [at('guest')]: words.guest, [at('former')]: `${words.guest} before` }, days: [{ day: DAY, totals: [at('guest'), at('former')].map(caller => ({ caller, account: `${name}-acc-1`, model: 'claude-haiku', ...COUNTS })) }] })
   await desk.tell('/runner/hub/used', { mark: at('mark'), name: `${name} neighbour`, ledger: `${name}-used-ledger`, days: [{ day: DAY, totals: [{ model: 'claude-haiku', ...COUNTS }] }] })
 }
@@ -55,6 +57,11 @@ const WAYS = [
   way('GET /api/machines/:id/hub/used', at => ({ path: `/machines/${at('desk')}/hub/used?from=2026-12-14` })),
   way('GET /api/machines/:id/hub/former', at => ({ path: `/machines/${at('attic')}/hub/former` })),
   way('GET /api/machines/:id/hub/requests', at => ({ path: `/machines/${at('attic')}/hub/requests` })),
+  way('GET /api/machines/:id/hub/plan', at => ({ path: `/machines/${at('attic')}/hub/plan` })),
+  way('PUT /api/hub-plan', at => ({ path: '/hub-plan', body: { hub: at('spare'), computers: [] } })),
+  way('PUT /api/hub-plan', (at, own) => ({ path: '/hub-plan', body: { hub: own('spare'), computers: [at('again')] } })),
+  way('POST /api/hub-plan/:id/again', at => ({ path: `/hub-plan/${at('plan')}/again`, body: {} })),
+  way('POST /api/hub-plan/:id/again', (at, own) => ({ path: `/hub-plan/${own('plan')}/again`, body: { machine: at('again') } })),
   way('POST /api/machines/:id/hub/requests', at => ({ path: `/machines/${at('attic')}/hub/requests`, body: { action: 'hub_on' } })),
   way('GET /api/machines/:id/tailscale', at => ({ path: `/machines/${at('attic')}/tailscale` })),
   way('GET /api/machines/:id/tailscale', (at, own) => ({ path: `/machines/${own('attic')}/tailscale?hub=${at('desk')}` })),
@@ -77,6 +84,7 @@ const WAYS = [
   way('DELETE /api/machines/:id/hub/guests/:guest', at => ({ path: `/machines/${at('attic')}/hub/guests/${at('guest')}` })),
   way('DELETE /api/machines/:id/hub/former/:guest/name', (at, own) => ({ path: `/machines/${own('attic')}/hub/former/${at('former')}/name` })),
   way('DELETE /api/machines/:id/hub/guests/:guest', (at, own) => ({ path: `/machines/${own('attic')}/hub/guests/${at('guest')}` })),
+  way('DELETE /api/hub-plan/:id', at => ({ path: `/hub-plan/${at('plan')}` })),
   way('DELETE /api/machines/:id/hub', at => ({ path: `/machines/${at('desk')}/hub` })),
   way('DELETE /api/machines/:id/accounts/:accountId', (at, own) => ({ path: `/machines/${own('desk')}/accounts/${at('account')}` })),
   way('DELETE /api/machines/:id/accounts/:accountId', at => ({ path: `/machines/${at('desk')}/accounts/${at('account')}` })),

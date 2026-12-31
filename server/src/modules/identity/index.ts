@@ -56,6 +56,7 @@ const noWorkspace = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
 const ownOnly = [
   /^\/api\/machines\/:id\/(?:hub|tailscale|stays-on)(?:\/|$)/,
+  /^\/api\/hub-plan(?:\/|$)/,
   /^\/api\/factory(?:\/|$)/,
   /^\/api\/channels(?:\/|$)/,
   /^\/api\/needs$/,
