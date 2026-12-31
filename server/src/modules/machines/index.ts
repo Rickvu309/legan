@@ -21,6 +21,7 @@ import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts
 import { createHubs } from './hubs.ts'
 import { createHubHours, type ReadJobHours } from './hub-hours.ts'
 import { createHubRequests, type HubAsk } from './hub-requests.ts'
+import { createHubsOff, type HubsOff } from './hub-off.ts'
 import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, HUB_REQUESTS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
@@ -114,6 +115,7 @@ export type MachinesHandle = {
   costsMoney(place: SourcePlace, signIns: readonly SignInNow[]): boolean
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   hubs: HubPlaces
+  hubsOff: HubsOff
   addresses: Addresses
   left(accountId: AccountId, person: AccountId): Promise<PlansLeft>
   fullUntil: typeof fullUntil
@@ -463,6 +465,7 @@ export const machines: Module<MachinesHandle> = {
       costsMoney,
       sources: sourceFacts,
       hubs: hubPlaces,
+      hubsOff: createHubsOff(platform, hubs),
       addresses: ownSources,
       left: (accountId, person) => plansLeft(accountId, person),
       fullUntil,

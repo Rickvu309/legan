@@ -1405,6 +1405,7 @@ export type Store = {
   stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
+  waitingForHub(accountId: AccountId, hub: string): Promise<number>
   turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
@@ -3463,6 +3464,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return true
   }
 
+  const waitingForHub = async (accountId: AccountId, hub: string): Promise<number> =>
+    (await db.query<{ n: number }>("select count(*)::int as n from runs_runs where account_id = $1 and state = 'queued' and queued_cause = 'hub_off' and split_part(source, '/hub/', 2) = $2", [accountId, hub])).rows[0]?.n ?? 0
+
   const going = async (accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]> => (await goingOf(db, accountId, runIds)).map(({ asked }) => asked)
 
   async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>> {
@@ -5154,6 +5158,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     stopTogether,
     holdBuilds,
     going,
+    waitingForHub,
     turnChoice,
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,

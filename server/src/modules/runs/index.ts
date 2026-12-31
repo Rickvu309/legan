@@ -124,6 +124,7 @@ export type RunsHandle = {
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target' | 'owns'> & { start(input: StartInput): Promise<RunView> }>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
+  waitingForHub(accountId: AccountId, hub: string): Promise<number>
   buildStarters(tx: Tx, accountId: AccountId, attempts: readonly string[]): Promise<ReadonlyMap<string, AccountId>>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   buildSessions(tx: Tx, accountId: AccountId, person: AccountId, orders: string[]): Promise<Map<string, BuildSession>>
@@ -662,6 +663,7 @@ export const runs: Module<RunsHandle> = {
       },
       going: store.going,
       mayReadSharedIssue: async (accountId, runId) => await store.accessFor({ workspace: accountId, person: accountId }, runId, true) === 'source',
+      waitingForHub: store.waitingForHub,
       startedBy: async (accountId, runId, person) => (await store.ownRuns(accountId, person, [runId])).has(runId),
       openToStarter: async (accountId, runId, person) => await store.accessFor({ workspace: accountId, person }, runId) === 'starter',
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),

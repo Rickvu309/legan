@@ -90,6 +90,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
   let heardAt = null
   let unsaved = null
   let state = null
+  let on = null
   let known = null
   let ended = false
   let confirmed = null
@@ -367,12 +368,22 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     }
   }
 
+  function setOn() {
+    try {
+      return store.settings().on
+    } catch {
+      return null
+    }
+  }
+
   async function look() {
     const next = await report().catch(() => state)
     if (ended) return
     keepHeard()
-    if (!isDeepStrictEqual(next, state)) {
+    const wanted = setOn()
+    if (wanted !== on || !isDeepStrictEqual(next, state)) {
       state = next
+      on = wanted
       onChange()
     }
     const forgotten = lists.forgotten()
@@ -402,7 +413,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
       }
       await look()
     },
-    facts: () => ({ rev, state }),
+    facts: () => ({ rev, on, state }),
     asking: report => ({ rev: report.hub?.rev ?? null, at: moment() }),
     heard(next, asked = null) {
       if (isText(next) && next !== rev) {
