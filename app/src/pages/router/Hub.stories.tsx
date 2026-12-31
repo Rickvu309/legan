@@ -281,9 +281,9 @@ export const OneKey: Story = {
     await userEvent.click(accounts.getByRole('button', { name: 'Add account' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Add an AI account' }))
     await userEvent.click(dialog.getByRole('button', { name: /^API key/ }))
-    await expect(dialog.getByText('~/.legan/bin/legan hub add key')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub add key')).toBeVisible())
     await userEvent.click(dialog.getByRole('button', { name: /^Model on Desktop/ }))
-    await expect(dialog.getByText('~/.legan/bin/legan hub add local')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub add local')).toBeVisible())
   },
 }
 
