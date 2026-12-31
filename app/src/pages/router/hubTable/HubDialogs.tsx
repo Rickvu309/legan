@@ -4,7 +4,7 @@ import { Button, Callout, CodeBlock, Dialog } from '../../../design-system/index
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { getState } from '../../../lib/store.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
-import { useKeepsAwake, type Asking } from '../hubAsking.ts'
+import { waitOf, type Asking } from '../hubAsking.ts'
 import { GUEST_TRUST } from '../hubGuests.tsx'
 import { HUB_ACTIONS, aboutTurningOn, turnOffLines } from '../hubRequests.ts'
 import { GROUPINGS, HUB_WORDS } from '../hubTokens.ts'
@@ -51,10 +51,9 @@ const TITLES: Record<HubPowerAction, (name: string) => string> = {
 
 const COMMANDS: Record<HubPowerAction, readonly string[]> = { hub_on: ['on'], hub_restart: ['off', 'on'], hub_off: ['off'] }
 
-type PowerProps = { action: HubPowerAction; asking: Asking; hub: Hub; computer: Computer | undefined; name: string; onClose: () => void }
+type PowerProps = { action: HubPowerAction; asking: Asking; hub: Hub; computer: Computer | undefined; name: string; keepsAwake: boolean; onClose: () => void }
 
 function linesFor(action: HubPowerAction, hub: Hub): string[] {
-  if (action === 'hub_on') return []
   if (action === 'hub_restart') return ['Open answers get up to 30 seconds to finish. Until it’s on again, no computer can use its accounts.']
   const { computers = [], agentRuns = [], agentSessions = [] } = getState()
   return turnOffLines(hub, computers, agentRuns, agentSessions)
@@ -72,9 +71,9 @@ function ByCommand({ action, computer, name, old }: Pick<PowerProps, 'action' | 
   )
 }
 
-export function PowerDialog({ action, asking: { answer, unread, read, ask }, hub, computer, name, onClose }: PowerProps) {
-  const [lines] = useState(() => linesFor(action, hub))
-  const awake = useKeepsAwake(computer, hub.on)
+export function PowerDialog({ action, asking: { answer, unread, pressed, read, ask }, hub, computer, name, keepsAwake, onClose }: PowerProps) {
+  const [before] = useState(() => linesFor(action, hub))
+  const lines = action === 'hub_on' ? aboutTurningOn(computer?.os ?? '', keepsAwake) : before
   const frame = (children: ReactNode, footer?: ReactNode) => <Dialog title={TITLES[action](name)} onClose={onClose} footer={footer}><div className="dialog-body hubt-do">{children}</div></Dialog>
   if (answer === undefined) return frame(unread
     ? <><p role="alert" className="pc-problem">{unread}</p><Button size="sm" onClick={() => { void read() }}>Try again</Button></>
@@ -88,8 +87,8 @@ export function PowerDialog({ action, asking: { answer, unread, read, ask }, hub
   return frame(
     <>
       {offline && <Callout tone="pending" size="sm">{name} is offline, so Legan can’t change its hub now. Wake it, or start Legan on it again.</Callout>}
-      {(action === 'hub_on' ? aboutTurningOn(computer?.os ?? '', awake) : lines).map(line => <p key={line}>{line}</p>)}
+      {lines.map(line => <p key={line}>{line}</p>)}
     </>,
-    <><Button onClick={onClose}>Cancel</Button><Button kind={action === 'hub_off' ? 'danger' : 'primary'} disabledReason={offline ? `${name} is offline.` : undefined} onClick={press}>{HUB_ACTIONS[action].button}</Button></>,
+    <><Button onClick={onClose}>Cancel</Button><Button kind={action === 'hub_off' ? 'danger' : 'primary'} disabledReason={offline ? `${name} is offline.` : waitOf({ answer, pressed })} onClick={press}>{HUB_ACTIONS[action].button}</Button></>,
   )
 }
