@@ -43,12 +43,12 @@ export async function openT3({ work, real, service, stops, out }) {
       const { base, project, env } = side[place]
       const file = join(at, `stamp-${++started}`)
       let ended = null
-      output(program, ['thread', 'start', project, message, '--provider', 'claudeAgent', '--model', 'claude-sonnet-5-5', '--wait', '--json', '--base-dir', base], { env: { ...env, STAMP_FILE: file, NODE_OPTIONS: `--import ${STAMP}` }, cwd: project })
+      output(program, ['thread', 'start', project, message, '--provider', 'claudeAgent', '--model', 'claude-sonnet-5-5', '--wait', '--json', '--base-dir', base], { env: { ...env, STAMP_FILE: file, STAMP_NOTES: join(out, 'stamps.txt'), NODE_OPTIONS: `--import ${STAMP}` }, cwd: project })
         .then(said => { ended = { said } }, error => { ended = { error } })
       await until(() => existsSync(file) || ended, 'T3 to send the request')
       if (ended?.error) throw ended.error
       return {
-        began: Number(readFileSync(file, 'utf8')),
+        began: existsSync(file) ? Number(readFileSync(file, 'utf8')) : NaN,
         async isDone() {
           if (ended?.error) throw ended.error
           return !!ended
