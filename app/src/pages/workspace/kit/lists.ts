@@ -12,7 +12,7 @@ export function sortBy<T>(list: T[], sort: { key: string; dir: string }, getters
 
 export const slug = (s: string, taken: string[] = []) => {
   const base = slugText(s).slice(0, 100).replace(/-$/, '') || 'item'
-  let id = base, n = 2
+  let id = base, n = 3
   while (taken.includes(id)) id = base + '-' + n++
   return id
 }

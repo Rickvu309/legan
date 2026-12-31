@@ -255,7 +255,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
     const placeOf = (collection: string, state: Readonly<Record<string, unknown>>): Named => {
       const idIn = (field: string) => (typeof state[field] === 'string' ? [state[field]] : [])
       if (collection === 'activity') return { issues: idIn('issue'), documents: idIn('document'), runs: idIn('run') }
-      const project = state['project'] ?? (collection === 'updates' && state['kind'] === 'project' ? state['target'] : undefined) ?? orders.get(String(state['order']))
+      const project = state['project'] ?? orders.get(String(state['order']))
       if (typeof project !== 'string') throw new Error(`A change of an agent wrote to ${collection}, which has no place that a connection could be asked about.`)
       return { projects: [project] }
     }

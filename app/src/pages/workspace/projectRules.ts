@@ -26,11 +26,11 @@ export const membersWith = (lead: string | null, members: string[]): string[] =>
 
 export const newMilestone = (name: string, date: string): Milestone => ({ id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 })
 
-export const toggledMilestone = (milestone: Milestone): Milestone => ({ ...milestone, done: !milestone.done, count: !milestone.done ? milestone.total : milestone.count })
+export const toggledMilestone = (milestone: Milestone): Milestone => ({ ...milestone, done: !milestone.done, count: !milestone.done ? milestone.count : milestone.total })
 
 export const projectOf = (form: Form, { id, me, first }: { id: string; me: string; first: string | undefined }): Project => ({
   id, name: form.name.trim(), team: form.team, health: 'On track', priority: form.priority, lead: form.lead, creator: me, start: form.start, target: form.target, issues: 0, progress: 0, status: form.status, initiative: form.initiative,
-  summary: form.summary.trim(), description: form.description.trim(), members: membersWith(form.lead, form.members), labels: form.labels, color: form.color, resources: form.resources, milestones: form.milestones, counts: { done: 0, active: 0, todo: 0 },
+  summary: form.summary, description: form.description.trim(), members: membersWith(form.lead, form.members), labels: form.labels, color: form.color, resources: form.resources, milestones: form.milestones, counts: { done: 0, active: 0, todo: 0 },
   activity: [{ id: uid('act'), who: me, text: `${first} created the project`, time: stamped('Today') }],
 })
 
@@ -46,14 +46,14 @@ export const projectChange = {
   team: (who: string, { id, name }: Pick<Team, 'id' | 'name'>): Changed => [{ team: id }, `${who} moved the project to ${name}`],
   label: ({ id }: Pick<Label, 'id'>, labels: string[]): Changed => [{ labels: toggled(labels, id) }],
   start: (who: string, date: string): Changed => [{ start: date }, date ? `${who} set the start date to ${date}` : `${who} cleared the start date`],
-  target: (who: string, date: string): Changed => [{ target: date }, date ? `${who} set the target to ${date}` : `${who} cleared the target`],
+  target: (who: string, date: string): Changed => [{ target: date }, date ? `${who} set the target to ${date}` : `${who} removed the target`],
 }
 
 export function updateOf({ kind, target, author, health, lines, links, pct }: Written): Update | null {
   const said = lines.map(line => line.text.trim()).filter(Boolean)
   const [summary] = said
   if (summary === undefined) return null
-  return { id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health, style: 'bullets', lines: said, summary, links, ...(pct !== null && { pct }) }
+  return { id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health, style: 'bullets', lines: said, summary, links, pct: 0 }
 }
 
 export function tellUpdate({ kind, target, who }: Update, health: HealthLabel, first: string | undefined): void {

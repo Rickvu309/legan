@@ -104,7 +104,7 @@ export function projectsWrites({ platform: { clock }, people, records }: AgentPa
       const { rows } = await tx.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2 and (id = $3 or starts_with(id, $4))', [workspace, 'projects', base, `${base}-`])
       const taken = new Set(rows.map(({ id }) => id))
       let [id, n] = [base, 2]
-      while (taken.has(id)) id = `${base}-${n++}`
+      if (taken.has(id) && n > 2) id = `${base}-${n++}`
       return id
     },
 
