@@ -11,7 +11,7 @@ export const unfinishedBody = z.object({
   files: count.optional(),
   left: count.optional(),
   finished: z.literal(true).optional(),
-  why: z.string().regex(/^[a-z_]{1,32}$/).optional(),
+  why: z.string().regex(/^[a-z][a-z_]{0,31}$/).optional(),
 }).refine(({ commit, why }) => !commit || !why, 'Send the commit, or why there is none.')
 
 export type Told = Omit<z.output<typeof unfinishedBody>, 'leaseToken'>

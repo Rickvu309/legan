@@ -188,14 +188,14 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
     turned.turn(true)
     for (const end = performance.now() + waitMs; !turned.listening() && performance.now() < end;) await sleep(250)
     print(turned.listening()
-      ? `The proxy is on at ${turned.listening()}. Only your own computers can use it, and only for a run that Legan allowed. They can use the accounts here and get the code of a finished build. Your sign-ins aren’t copied to them.`
+      ? `The proxy is on at ${turned.listening()}. Only your own computers can use it, and only for a run that Legan allowed. They can use the accounts here and get the code of its builds, finished or not. Your sign-ins aren’t copied to them.`
       : `The proxy is turned on. It starts with the runner, which isn’t running now. Start it with: ${leganHere()} start`)
     return 0
   }
   if (action === 'status') {
     const listening = turned.listening()
     if (!turned.on() && listening) print('The proxy is turning off. A run that was using an account on this computer is still ending.')
-    else if (!turned.on()) print(`The proxy is off. To let your other computers use the accounts on this one and get the code of its finished builds, run: ${leganHere()} proxy on`)
+    else if (!turned.on()) print(`The proxy is off. To let your other computers use the accounts on this one and get the code of its builds, run: ${leganHere()} proxy on`)
     else if (listening) print(`The proxy is on at ${listening}.`)
     else if (!await address()) print('The proxy is turned on, but it is waiting for Tailscale, which isn’t running or signed in on this computer.')
     else print(`The proxy is turned on, but the runner isn’t running. Start it with: ${leganHere()} start`)

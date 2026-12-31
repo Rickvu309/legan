@@ -933,6 +933,11 @@ legan_remaining() {
   legan_say "$2 are still in $folder$size.$3 Delete that folder yourself when you no longer need them."
 }
 
+legan_drop_code() {
+  local node="$LEGAN_HOME/node/bin/node" cli="$LEGAN_HOME/runner/current/cli.mjs"
+  if [ -x "$node" ] && [ -f "$cli" ] && [ -f "$LEGAN_HOME/repos.json" ]; then LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" drop-code </dev/null >/dev/null 2>&1 || true; fi
+}
+
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
   local hub=no sources=no linger=no grok=no theirs='' file place="$LEGAN_HOME/grok"
@@ -951,6 +956,7 @@ legan_uninstall() {
   legan_stop_hub
   if legan_service_of_another; then theirs=yes; fi
   legan_stop_service "$theirs"
+  legan_drop_code
   legan_drop_own hub
   legan_drop_files "$LEGAN_HOME" ./hub
   if [ -z "$theirs" ] && [ -f "$LEGAN_PLIST" ]; then rm -f "$LEGAN_PLIST"; fi

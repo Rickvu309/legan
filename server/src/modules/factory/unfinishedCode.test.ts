@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
+import { ownedBy } from '../machines/testing/install.ts'
 import { evidence, HEAD, setupBuilds } from './testing/builds.ts'
 
 const LEFT = 'd'.repeat(40)
@@ -36,8 +37,14 @@ async function bench() {
     return spec
   }
   const lend = () => s.desk.claim([], { proxy: { address: ADDRESS, name: null } })
+  const finished = async (requestId: string) => {
+    const spec = await started(requestId)
+    await s.desk.report(spec, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ branch: buildOf(spec).branch ?? '' }) }])
+    assert.equal((await s.attempt(2)).state, 'done')
+  }
+  const judged = (decision: 'accepted' | 'changes_requested') => s.inTx(tx => s.orders.record(tx, s.person.accountId, { review: { id: 'review-1', order: s.id, attempt: `${s.id}:2`, n: 1, decision, findings: decision === 'accepted' ? [] : ['defect'], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: s.platform.clock.now().toISOString(), by: 'an' } }))
   const there = { machine: laptop.machineId, account: laptop.account }
-  return { ...s, laptop, there, tell, started, stopped, lend }
+  return { ...s, laptop, there, tell, started, stopped, finished, judged, lend }
 }
 
 const ENDS: Record<string, { events?: unknown[]; lost?: true; stop?: true; answer: string }> = {
@@ -89,6 +96,55 @@ test('a key in the folder is said, without a commit, and there is nothing to go 
   assert.equal(await s.tell(spec, { why: 'change_holds_key' }), 'yes')
   assert.deepEqual((await s.attempt(1)).unfinished, { why: 'change_holds_key' })
   assert.equal(codeOf(await s.press('two', { from: 'unfinished' })), 'unfinished_gone')
+})
+
+test('a reason has the shape of a reason, and any other word is refused', async () => {
+  const s = await bench()
+  const spec = await s.stopped()
+  for (const why of ['__proto__', '_', 'Failed', 'a b', '']) assert.equal(await s.tell(spec, { why }), '400 invalid_request', why)
+  assert.equal((await s.attempt(1)).unfinished, undefined)
+  assert.equal(await s.tell(spec, { why: 'something_new' }), 'yes')
+})
+
+for (const what of ['moved to another person', 'removed'] as const) test(`a computer that was ${what} can’t report unfinished code any more`, async () => {
+  const s = await bench()
+  const spec = await s.stopped()
+  if (what === 'removed') await s.machines.revoke(s.person.accountId, s.desk.machineId)
+  else await ownedBy(s.platform.db, s.desk.machineId, (await s.someone('lan@example.com')).accountId)
+  assert.notEqual(await s.tell(spec), 'yes')
+  assert.notEqual(await s.tell(spec, { commit: LEFT }), 'yes')
+  assert.equal((await s.attempt(1)).unfinished, undefined)
+})
+
+for (const what of ['accepted', 'deleted'] as const) test(`a late report changes nothing of a work order that was ${what}, and nobody goes on from it`, async () => {
+  const s = await bench()
+  const spec = await s.stopped()
+  if (what === 'accepted') {
+    await s.finished('two')
+    await s.judged('accepted')
+    const before = await s.order()
+    await s.tell(spec, { commit: LEFT })
+    assert.deepEqual(await s.order(), before)
+  } else {
+    await s.platform.db.query("update workspace_records set deleted = true where collection = 'workOrders' and id = $1", [s.id])
+    assert.equal(await s.tell(spec), '404 not_found')
+    assert.equal(await s.tell(spec, { commit: LEFT }), '404 not_found')
+  }
+  assert.notEqual((await s.press('again', { from: 'unfinished' })).status, 200)
+})
+
+test('another person of the workspace can’t start from my unfinished code on their computer', async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  await s.lend()
+  const lan = await s.someone('lan@example.com')
+  const theirs = await s.computer(s.person, 'Theirs', undefined, lan.accountId)
+  const prepared = await s.parts.starts.prepare(s.person.accountId, s.id)
+  const start = (more: { from?: 'unfinished' }) => s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan.accountId, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId }, ...more }, prepared))
+  await assert.rejects(start({ from: 'unfinished' }), { code: 'unfinished_gone' })
+  assert.equal((await start({})).builtOn, null)
+  await s.platform.outbox.drain()
+  assert.ok(!JSON.stringify(only(await theirs.claim())).includes(LEFT))
 })
 
 test('nothing is kept when the person lost the right between the stop and the save, or after seven days', async () => {
@@ -150,16 +206,23 @@ test('another computer gets the permission for the unfinished commit, and an old
   assert.equal(res.status, 200)
 })
 
-test('the choice ends after seven days, and with a later attempt that finished', async () => {
+test('the choice ends after seven days', async () => {
   const s = await bench()
   await s.tell(await s.stopped(), { commit: LEFT })
   s.platform.clock.advance(7 * DAY + 1)
   await s.desk.claim()
   const late = await s.press('late', { from: 'unfinished' })
   assert.deepEqual([late.status, codeOf(late)], [409, 'unfinished_gone'])
-  const two = await s.started('two')
-  await s.desk.report(two, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence() }])
-  assert.notEqual((await s.press('three', { from: 'unfinished' })).status, 201)
+})
+
+test('the choice ends with a later attempt that finished, also when the review asks for changes', async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  await s.finished('two')
+  await s.judged('changes_requested')
+  const three = await s.press('three', { from: 'unfinished' })
+  assert.deepEqual([three.status, codeOf(three)], [409, 'unfinished_gone'])
+  assert.equal((await s.press('four')).status, 200)
 })
 
 test('unfinished code is no result: nobody can review it', async () => {

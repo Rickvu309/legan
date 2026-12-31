@@ -39,6 +39,12 @@ export async function dropUnfinished(folder, commit) {
   for (const one of await refsIn(folder)) if (one.commit === commit) await drop(folder, one)
 }
 
+export async function dropAllUnfinished(folder) {
+  let gone = 0
+  for (const one of await refsIn(folder)) if ((await drop(folder, one)).ok) gone++
+  return gone
+}
+
 async function oldFiles(folder, isOurs, before) {
   for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
     const path = join(folder, entry.name)

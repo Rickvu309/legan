@@ -92,7 +92,7 @@ Your files, your current branch and your uncommitted work are never touched. Thr
 
 - The newest commits of the remote's default branch, as `git fetch` does.
 - One branch for each finished attempt, with one commit in your name. Its name starts like `legan/wo-1-attempt-1` and ends with six more characters. A hidden Git reference beside it lets Legan find that commit after you add your own on top. Once you've deleted the branch, a later build removes the reference.
-- One hidden reference for a build that ended early, with its unfinished code in one commit. No branch shows it. Legan removes it when a later attempt finishes from it, and otherwise after eight days.
+- One hidden reference for a build that ended early, with its unfinished code in one commit. No branch shows it. Legan removes it when a later attempt finishes from it, and otherwise after eight days. For that, the computer has to be on with Legan running. If you take the repository off Legan with `legan repo remove`, or uninstall Legan, it goes at once.
 
 The references are `refs/heads/legan/…` for branches, `refs/legan/…` beside them and `refs/legan-unfinished/…` for unfinished code. An ordinary `git push` leaves the hidden ones out, but `git push --mirror` and your own rules that fetch every reference take them along.
 

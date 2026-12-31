@@ -23,9 +23,10 @@ test('the newest unfinished code is offered, until an attempt finishes, the days
 
 test('the line says where the code is and until when, or why it isn’t kept', () => {
   assert.match(unfinishedLine(attempt(1, { unfinished: kept() })) ?? '', /^Its unfinished code is kept on Studio Mac until \w+ \d+\.$/)
-  assert.match(unfinishedLine(attempt(1, { unfinished: kept(-1) })) ?? '', /is gone now/)
+  assert.match(unfinishedLine(attempt(1, { unfinished: kept(-1) })) ?? '', /can’t go on from it any more\.$/)
   assert.match(unfinishedLine(attempt(1, { unfinished: { why: 'change_holds_key', left: 2 } })) ?? '', /holds a key.*2 files whose names can hold a secret were left out\.$/)
   assert.match(unfinishedLine(attempt(1, { unfinished: { why: 'something_new' } })) ?? '', /couldn’t keep/)
+  for (const why of ['__proto__', 'constructor', 'toString']) assert.match(unfinishedLine(attempt(1, { unfinished: { why } })) ?? '', /^Legan couldn’t keep its unfinished code/)
   assert.equal(unfinishedLine(attempt(1, { unfinished: kept(), evidence })), null)
   assert.equal(unfinishedLine(attempt(1)), null)
 })

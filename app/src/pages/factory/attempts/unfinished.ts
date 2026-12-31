@@ -19,8 +19,11 @@ export function unfinishedLine({ unfinished, evidence, target: { machineName: co
   if (!unfinished || evidence) return null
   const { left } = unfinished
   const without = left ? ` ${left === 1 ? 'One file whose name' : `${left} files whose names`} can hold a secret ${left === 1 ? 'was' : 'were'} left out.` : ''
-  if ('why' in unfinished) return `${WHY[unfinished.why]?.(computer) ?? 'Legan couldn’t keep its unfinished code, so the next build can’t go on from it.'}${without}`
-  return isKept({ unfinished }) ? `Its unfinished code is kept on ${computer} until ${dayText(unfinished.until)}.${without}` : 'Its unfinished code was kept for seven days and is gone now.'
+  if ('why' in unfinished) {
+    const { why } = unfinished
+    return `${(Object.hasOwn(WHY, why) ? WHY[why] : undefined)?.(computer) ?? 'Legan couldn’t keep its unfinished code, so the next build can’t go on from it.'}${without}`
+  }
+  return isKept({ unfinished }) ? `Its unfinished code is kept on ${computer} until ${dayText(unfinished.until)}.${without}` : 'Its unfinished code was kept for seven days. The next build can’t go on from it any more.'
 }
 
 export function goesOnFrom({ id }: Pick<WorkOrder, 'id'>, attempts: readonly WorkAttempt[], computers: readonly Pick<Computer, 'id'>[]): WorkAttempt | null {
