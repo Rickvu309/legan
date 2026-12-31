@@ -10,7 +10,7 @@ const DESKTOP = computer('desktop')
 const [LAPTOP, STUDIO, MINI, TRAVEL] = [computer('laptop'), computer('studio'), computer('mini', 'offline'), computer('travel', 'online', 'Windows 11')]
 const ALL = [DESKTOP, LAPTOP, STUDIO, MINI, TRAVEL]
 const entry = (machine: string, state: HubPlanComputer['state'], reason: HubPlanComputer['reason'] = null): HubPlanComputer => ({ machine, state, reason })
-const plan = (computers: HubPlanComputer[], state: HubPlanHubState = 'on', reason: HubPlan['hub']['reason'] = null): HubPlan => ({ id: 'plan', hub: { machine: 'desktop', state, reason }, computers, askedAt: NOW.toISOString(), endsAt: NOW.toISOString() })
+const plan = (computers: HubPlanComputer[], state: HubPlanHubState = 'on', reason: HubPlan['hub']['reason'] = null): HubPlan => ({ id: 'plan', hub: { machine: 'desktop', state, reason }, computers, press: 1, askedAt: NOW.toISOString(), endsAt: NOW.toISOString() })
 const hub = (callers: Hub['callers'] = [], on = true): Hub => ({ id: 'desktop', machine: 'desktop', on, address: '100.64.0.9:47820', version: null, callers, accounts: [] })
 const caller = (machine: string): Hub['callers'][number] => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null })
 const table = (one: Hub, setup: HubPlan | null, computers = ALL) => tableOf({ hub: one, hubs: [one], computers, held: [], plan: setup, now: NOW })
