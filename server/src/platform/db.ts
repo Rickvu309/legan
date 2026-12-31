@@ -256,9 +256,11 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       const endsAt = Math.min(limits.endsAt ?? Infinity, workEndsAt)
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
       let ended: DatabaseTimeout | undefined
+      let isOver = false
       const end = () => (ended ??= new DatabaseTimeout('query', limits.work ?? usual, limits.queryMs ?? queryMs))
       const notEnded = () => {
         if (ended || performance.now() >= workEndsAt) throw end()
+        if (isOver) throw new Error('The transaction is over, so this query was not asked.')
       }
       notEnded()
       const client = await acquire(limits)
@@ -301,6 +303,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         const gone = lostClients.get(client)
         if (gone) throw gone
         if (ended) throw ended
+        isOver = true
         const { command } = await timed('commit', () => client.query({ text: 'commit', query_timeout: leftMs() + silentMs } as Asked))
         if (failed instanceof DatabaseTimeout && command !== 'COMMIT') throw failed
         if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })
@@ -313,6 +316,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         }
         return result
       } catch (error) {
+        isOver = true
         if (isSilent(error)) unusable = error as Error
         if (!unusable) {
           try {
