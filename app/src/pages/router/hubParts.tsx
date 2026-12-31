@@ -10,10 +10,10 @@ export const State = ({ tone, label, live = false }: Mark & { live?: boolean }) 
 
 export const Command = ({ name, args }: { name: string; args: string }) => <div className="pc-terminal"><CodeBlock filename={name} code={leganCommand(`hub ${args}`)} showCopy /></div>
 
-export const endingBody = ({ ends, forget, after }: Ending, hub: string) => (
+export const endingBody = ({ ends, forget, also, after }: Ending, hub: string) => (
   <div className="hubt-do">
     <p>{ends}</p>
-    {forget && <><p>To end it at once, run this in Terminal on {hub}.</p><CodeBlock filename="Terminal" code={leganCommand(`hub ${forget}`)} showCopy /></>}
+    {forget && <><p>To end it at once, run this in Terminal on {hub}.{also && ` ${also}`}</p><CodeBlock filename="Terminal" code={leganCommand(`hub ${forget}`)} showCopy /></>}
     <p>{after}</p>
   </div>
 )

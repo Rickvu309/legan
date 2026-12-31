@@ -10,6 +10,7 @@ import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { createHubs } from './hubs.ts'
 import { neverOn } from './parts.ts'
 import { pollBody } from './poll.ts'
+import { HUB_ENDS_GUESTS_FROM, oneBefore } from './testing/install.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const HUB_AT = '100.64.0.9:47820'
@@ -716,6 +717,20 @@ test('the hub’s owner sees each teammate with a code, apart from the computers
   assert.deepEqual(callers.map(({ join }) => join), [id])
   assert.deepEqual(guests, [seenOf(ANNA), seenOf(BEN)])
   assert.equal('removed' in (await ctx.wanted(ctx.desktop)), false)
+})
+
+test('the hub’s record says that a teammate’s access ends without Legan only from the version that keeps that rule', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const says = async (over: Partial<HubReport>) => {
+    await ctx.settled(ctx.desktop, report(over))
+    return (await ctx.only()).guestsEnd
+  }
+  const guests = [ANNA]
+  assert.equal(await says({ version: HUB_ENDS_GUESTS_FROM }), undefined)
+  assert.equal(await says({ guests, version: oneBefore(HUB_ENDS_GUESTS_FROM) }), undefined)
+  assert.equal(await says({ guests, version: HUB_ENDS_GUESTS_FROM }), true)
+  assert.equal(await says({ guests, version: null }), undefined)
 })
 
 test('a removal in the app waits for the hub until the hub no longer lists the teammate', async t => {

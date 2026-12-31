@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubCaller, HubRefusal, HubRefusalReason, HubUse } from '../../../../shared/index.ts'
-import { callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, removeEnding, servesText, signInsOn, stopEnding, usedRows, usedView } from './hubFacts.ts'
+import { alsoEnded, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, removeEnding, servesText, signInsOn, stopEnding, usedRows, usedView } from './hubFacts.ts'
 
 const NOW = new Date('2026-12-24T13:20:00.000Z')
 const before = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -102,7 +102,10 @@ test('a long hub name leaves the top bar', () => {
 
 test('removing a computer says what ends for its hub', () => {
   assert.equal(removalText('studio', [hub([caller()])]), null)
-  assert.equal(removalText('laptop', [hub([caller()])]), 'Its access ends as soon as the hub hears from Legan. The hub finishes any answer already in progress. To end it at once, run ~/.legan/bin/legan hub forget with its name on the hub.')
+  const leaves = 'Its access ends as soon as the hub hears from Legan. The hub finishes any answer already in progress. To end it at once, run ~/.legan/bin/legan hub forget with its name on the hub.'
+  assert.equal(removalText('laptop', [hub([caller()], { guests: [guest()] })]), leaves)
+  assert.equal(removalText('laptop', [hub([caller()], { guests: [guest({ computer: 'laptop' })] })]), `${leaves} This also ends the access of your teammate An (laptop).`)
+  assert.equal(removalText('laptop', [hub([caller()])]), `${leaves} This ends the access of every computer and teammate with this name.`)
   assert.equal(removalText('desktop', [hub([caller()])]), 'Computers that use its hub can’t use it any more.')
 })
 
@@ -209,6 +212,7 @@ test('removing the computer of a hub says that teammates keep their access and h
   const plain = 'Computers that use its hub can’t use it any more.'
   const more = `${plain} Teammates keep their access to its hub while it’s on. To end that, run ~/.legan/bin/legan hub forget there with each name, or turn off the hub.`
   assert.deepEqual([hub(), hub([]), hub([guest]), hub([{ ...guest, removed: true }])].map(one => removalText('desktop', [one])), [plain, plain, more, more])
+  assert.equal(removalText('desktop', [{ ...hub([guest]), guestsEnd: true }]), `${plain} Teammates can go on using its hub for up to 60 minutes. To end that at once, run ~/.legan/bin/legan hub forget there with each name, or turn off the hub.`)
   assert.equal(removalText('laptop', [hub([guest])]), null)
 })
 
@@ -228,10 +232,33 @@ test('while the hub’s computer is offline the question says that its access ha
 
 test('a teammate’s access ends after 60 minutes at the latest, but only where the hub keeps that limit', () => {
   const [online, away] = [{ name: 'Desktop', state: 'online' }, { name: 'Desktop', state: 'offline' }] as const
-  assert.match(removeEnding({ name: 'An', limit: null }, online).ends, /^Their access ends as soon as the hub hears from Legan, and after 60 minutes at the latest\./)
-  assert.match(removeEnding({ name: 'An', limit: null }, away).ends, /An can go on using it for up to 60 minutes after it last heard from Legan\./)
-  for (const view of [online, away]) assert.doesNotMatch(removeEnding({ name: 'An' }, view).ends, /60/)
-  assert.deepEqual([removeEnding({ name: 'An' }, online).forget, removeEnding({ name: null }, online).forget], ['forget "An"', null])
+  const [keeps, old] = [hub([], { guests: [guest()], guestsEnd: true }), hub([], { guests: [guest()] })]
+  assert.match(removeEnding(guest(), keeps, online).ends, /^Their access ends as soon as the hub hears from Legan, and after 60 minutes at the latest\./)
+  assert.match(removeEnding(guest(), keeps, away).ends, /An can go on using it for up to 60 minutes after it last heard from Legan\./)
+  for (const view of [online, away]) assert.doesNotMatch(removeEnding(guest(), old, view).ends, /60/)
+  assert.deepEqual([removeEnding(guest(), old, online).forget, removeEnding(guest({ name: null }), old, online).forget], ['forget "An"', null])
+})
+
+test('the question names everybody else whom the command would end, because it goes by the name alone', () => {
+  const minh = guest({ id: 'guest_2', name: 'Minh', computer: 'LAPTOP' })
+  const twin = caller({ join: 'join-2', machine: 'old', name: 'laptop' })
+  const stopping = (callers: HubCaller[], guests?: Hub['guests']) => stopEnding(hub([caller(), ...callers], guests && { guests }), { name: 'Desktop', state: 'online' }, 'laptop', 'Laptop').also
+  assert.equal(stopping([caller({ join: 'join-3', machine: 'studio', name: 'Studio' })], [guest()]), null)
+  assert.equal(stopping([twin], []), 'This also ends the access of your other computer laptop.')
+  assert.equal(stopping([twin, { ...twin, machine: 'older', state: 'offered' }], []), 'This also ends the access of 2 other computers of yours with this name.')
+  assert.equal(stopping([], [guest({ name: 'Laptop', computer: null })]), 'This also ends the access of your teammate Laptop.')
+  assert.equal(stopping([], [minh]), 'This also ends the access of your teammate Minh (LAPTOP).')
+  assert.equal(stopping([twin], [{ ...minh, name: null }]), 'This also ends the access of your other computer laptop and a teammate on LAPTOP.')
+  assert.equal(stopping([{ ...twin, state: 'asked' }, { ...twin, state: 'refused' }], [{ ...minh, removed: true }]), null)
+  assert.equal(stopping([]), 'This ends the access of every computer and teammate with this name.')
+})
+
+test('removing a teammate names the computers and the other teammates with that name, never the teammate again', () => {
+  const removing = (one: ReturnType<typeof guest>, callers: HubCaller[], others: ReturnType<typeof guest>[] = []) => removeEnding(one, hub(callers, { guests: [one, ...others] }), { name: 'Desktop', state: 'online' }).also
+  assert.equal(removing(guest({ name: 'An', computer: 'an' }), [caller()]), null)
+  assert.equal(removing(guest(), [caller({ name: 'an' })], [guest({ id: 'guest_2', computer: 'an-desktop' })]), 'This also ends the access of your computer an and your teammate An (an-desktop).')
+  assert.equal(removing(guest({ name: null }), [caller()]), null)
+  assert.equal(alsoEnded(hub([caller()]), 'An', { guest: 'guest_1' }), 'This ends the access of every computer and teammate with this name.')
 })
 
 test('a hub that may need its next version says how its computer gets it', () => {

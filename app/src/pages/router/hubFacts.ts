@@ -176,24 +176,38 @@ const ENDS = 'access ends as soon as the hub hears from Legan'
 
 const FINISHES = 'The hub finishes any answer already in progress.'
 
-export type Ending = { ends: string; forget: string | null; after: string }
+export type Ending = { ends: string; forget: string | null; also: string | null; after: string }
+
+const and = (names: readonly string[]): string => new Intl.ListFormat('en').format(names)
 
 const inShell = (name: string): string => /["$`\\!]/.test(name) ? `'${name.replaceAll("'", `'\\''`)}'` : `"${name}"`
 
 const forgetting = (name: string | null | undefined): string | null => name ? `forget ${inShell(name)}` : null
 
-export function stopEnding({ machine, callers }: Pick<Hub, 'machine' | 'callers'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>, id: string, name: string): Ending {
+export function alsoEnded({ callers, guests }: Pick<Hub, 'callers' | 'guests'>, name: string, meant: { machine: string } | { guest: string }): string | null {
+  if (!guests) return 'This ends the access of every computer and teammate with this name.'
+  const same = (one: string | null) => one?.toLowerCase() === name.toLowerCase()
+  const own = callers.filter(one => (one.state === 'joined' || one.state === 'offered') && same(one.name) && !('machine' in meant && one.machine === meant.machine))
+  const others = guests.filter(one => !one.removed && (same(one.name) || same(one.computer)) && !('guest' in meant && one.id === meant.guest))
+  const other = 'machine' in meant ? 'other ' : ''
+  const computers = own.length > 1 ? `${own.length} ${other}computers of yours with this name` : own.map(one => `your ${other}computer ${one.name}`)
+  const names = [computers, others.map(one => one.name ? `your teammate ${one.name}${one.computer ? ` (${one.computer})` : ''}` : `a teammate on ${one.computer}`)].flat()
+  return names.length ? `This also ends the access of ${and(names)}.` : null
+}
+
+export function stopEnding({ machine, callers, guests }: Pick<Hub, 'machine' | 'callers' | 'guests'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>, id: string, name: string): Ending {
   const away = id === machine ? `${hub} is offline. Its ${ENDS}.` : `${hub} is offline in Legan. If its hub still runs, ${name} can go on using it until the hub hears from Legan again, with no time limit.`
+  const known = callers.find(caller => caller.machine === id)?.name ?? name
   return {
-    ends: `${state === 'offline' ? away : `Its ${ENDS}.`} ${FINISHES}`, forget: forgetting(callers.find(caller => caller.machine === id)?.name ?? name),
+    ends: `${state === 'offline' ? away : `Its ${ENDS}.`} ${FINISHES}`, forget: forgetting(known), also: alsoEnded({ callers, guests }, known, { machine: id }),
     after: 'Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.',
   }
 }
 
-export function removeEnding({ name, limit }: Pick<HubGuest, 'name' | 'limit'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>): Ending {
-  const hour = limit !== undefined
+export function removeEnding({ id, name }: Pick<HubGuest, 'id' | 'name'>, on: Pick<Hub, 'callers' | 'guests' | 'guestsEnd'>, { name: hub, state }: Pick<HubView, 'name' | 'state'>): Ending {
+  const hour = on.guestsEnd
   const away = `${hub} is offline in Legan. If its hub still runs, ${name ?? 'this teammate'} can go on using it ${hour ? 'for up to 60 minutes after it last heard from Legan' : 'until the hub hears from Legan again'}.`
-  return { ends: `${state === 'offline' ? away : `Their ${ENDS}${hour ? ', and after 60 minutes at the latest' : ''}.`} ${FINISHES}`, forget: forgetting(name), after: 'To let them in again, send a new code.' }
+  return { ends: `${state === 'offline' ? away : `Their ${ENDS}${hour ? ', and after 60 minutes at the latest' : ''}.`} ${FINISHES}`, forget: forgetting(name), also: name ? alsoEnded(on, name, { guest: id }) : null, after: 'To let them in again, send a new code.' }
 }
 
 export const UNNAMING = 'The name leaves Legan’s counts for the access that has ended. Earlier versions of the hub’s entry in your account still hold it, and the hub’s own files on its computer can hold it too. The counts stay. This can’t be undone. If this person joins the hub again, the counts can show their name again.'
@@ -201,10 +215,12 @@ export const UNNAMING = 'The name leaves Legan’s counts for the access that ha
 export function removalText(id: string, hubs: readonly Hub[], uses: readonly HubUse[] = []): string | null {
   const guest = uses.find(({ machine, state }) => machine === id && state !== 'refused')
   const own = hubs.find(hub => hub.machine === id)
+  const used = hubs.flatMap(hub => hub.callers.flatMap(caller => caller.machine === id && caller.state !== 'refused' ? [{ hub, name: caller.name }] : []))[0]
+  const also = used && alsoEnded(used.hub, used.name, { machine: id })
   const lines = [
     own && 'Computers that use its hub can’t use it any more.',
-    own?.guests?.length && `Teammates keep their access to its hub while it’s on. To end that, run ${leganCommand('hub forget')} there with each name, or turn off the hub.`,
-    hubs.some(hub => hub.callers.some(caller => caller.machine === id && caller.state !== 'refused')) && `Its ${ENDS}. ${FINISHES} To end it at once, run ${leganCommand('hub forget')} with its name on the hub.`,
+    own?.guests?.length && `Teammates ${own.guestsEnd ? 'can go on using its hub for up to 60 minutes. To end that at once' : 'keep their access to its hub while it’s on. To end that'}, run ${leganCommand('hub forget')} there with each name, or turn off the hub.`,
+    used && `Its ${ENDS}. ${FINISHES} To end it at once, run ${leganCommand('hub forget')} with its name on the hub.${also ? ` ${also}` : ''}`,
     guest && `${capital(guest.name ?? 'another person')}’s hub lists it until the hub’s owner removes it.`,
   ].filter(line => !!line)
   return lines.length ? lines.join(' ') : null

@@ -87,13 +87,14 @@ export const Teammates: Story = {
 }
 
 export const RemoveQuestion: Story = {
-  ...owns({ guests: TEAM }),
+  ...owns({ guests: [guest('an', { computer: 'laptop' }), guest('minh', { name: 'Minh', computer: 'An' })], guestsEnd: true }),
   name: 'The question before a teammate is removed',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove: An' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove An from this hub?' })
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeVisible())
-    await expect(dialog).toHaveTextContent('Their access ends as soon as the hub hears from Legan')
+    await expect(dialog).toHaveTextContent('Their access ends as soon as the hub hears from Legan, and after 60 minutes at the latest.')
+    await expect(dialog).toHaveTextContent('This also ends the access of your teammate Minh (An).')
     await expect(within(dialog).getByText('~/.legan/bin/legan hub forget "An"')).toBeVisible()
     await expect(await rows(canvasElement, 'Teammates')).toHaveLength(2)
   },

@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { Hub, HubJoinState, HubLimit, HubRefusal, HubReport, HubWanted } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { heldEntry } from './entries.ts'
+import { HUB_ENDS_GUESTS_FROM, isBehind } from './install.ts'
 import { cleanName, holdsKey, strangerName, TEAMMATE } from './names.ts'
 import type { HubPressing, MachineRef, Part, PartContext } from './parts.ts'
 import { hostAndPort, text, type Report } from './poll.ts'
@@ -284,6 +285,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
         const waits = row.limits.find(change => change.guest === guest.id)
         return { ...guest, removed: row.removed.includes(guest.id), ...(waits && { wanted: { limit: waits.limit } }) }
       }) }),
+      ...(report.guests && !isBehind(report.version, HUB_ENDS_GUESTS_FROM) && { guestsEnd: true as const }),
     } : null
     const same = isDeepStrictEqual(row.shown, next)
     if (!same) await mirror(tx, row.account_id, machineId, next)
