@@ -23,7 +23,7 @@ async function waiting(t: TestContext, { registered = true } = {}) {
     await s.look()
   }
   const builtOnce = async (id: string) => (await s.orderOf(id)).data.attempts === 1
-  const ended = async () => (await s.pressRows()).map(row => !!row.ended_at)
+  const ended = async () => (await s.pressRows()).map(row => !!row.ended_at).toSorted()
   const refused = (workOrder: string, reason: string) => ({ workOrder, attempt: null, askedBy, state: 'refused', reason })
   return { ...s, orders, askedBy, delivery, merge: () => s.see(delivery, 'merged'), later, builtOnce, ended, refused }
 }
@@ -46,13 +46,13 @@ test('after a disconnect the builds on a computer go on, and the orders in line 
   for (const id of s.orders) assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', ENDED])
   assert.deepEqual([await s.ended(), await s.events()], [[true], s.orders.map(id => s.refused(id, 'connection_ended'))])
   assert.equal((await s.orderOf(s.orders[0])).data.line?.left, true)
-  await s.platform.db.query('update connection set open = true')
-  await s.merge()
-  await s.later([run!.id])
-  for (const id of s.orders) assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', ENDED])
   assert.equal((await s.runOf(working))?.stopRequested, false)
   assert.equal(await s.done(run!), 200)
   assert.equal(await s.stage(working), 'review')
+  await s.platform.db.query('update connection set open = true')
+  await s.merge()
+  await s.later()
+  for (const id of s.orders) assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', ENDED])
   assert.deepEqual(await s.builds.stopAll(s.page, 'portal', { requestId: 'all' }), { ok: true, stopped: [], removed: [], isNew: true })
   assert.deepEqual((await s.pressAll([s.orders[0]])).body.press.started, [s.orders[0]])
   assert.deepEqual([(await s.orderOf(s.orders[0])).data.line, await s.events()], [null, []])

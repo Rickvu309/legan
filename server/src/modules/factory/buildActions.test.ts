@@ -265,6 +265,7 @@ test('a chat lists the builds it asked for, counts those at work, and stops thos
     { workOrder: waits, attempt: null, askedBy: run, state: 'stopped', reason: 'left_line' },
   ].toSorted((a, b) => String(a.attempt).localeCompare(String(b.attempt))))
   assert.deepEqual([(await inChat('chat')).atWork, (await inChat('chat')).waiting], [0, []])
+  assert.equal((await s.builds.stopAll(s.page, 'portal', { requestId: 'rest' })).ok, true)
   await s.see(await s.open(), 'merged')
   assert.equal(await s.stage(waits), 'ready')
 })

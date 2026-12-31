@@ -1,5 +1,5 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
-import type { Criterion, CriterionVerdict, WorkAttempt, WorkCheck, WorkReview } from '../../../../shared/index.ts'
+import type { Criterion, CriterionVerdict, WorkAttempt, WorkCheck, WorkReview, WorkUnfinished } from '../../../../shared/index.ts'
 import { attemptId } from './attempts.ts'
 import type { Factory } from './context.ts'
 import { factIn } from './feedback.ts'
@@ -14,12 +14,13 @@ type OneBuild = Pick<WorkAttempt, 'id' | 'order' | 'project' | 'n' | 'repository
   files: string[]
   open: (Criterion & { verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null })[]
   decision: WorkReview['decision'] | null
+  unfinished: WorkUnfinished | null
 }
 
 export type BuildRead = OneBuild & { before: OneBuild | null }
 
 export async function readBuild({ records }: Pick<Factory, 'records'>, tx: Tx, accountId: AccountId, id: string): Promise<BuildRead> {
-  const one = async ({ id: of, order, project, n, repository, state, reason, error, summary, startedAt, endedAt, target, press, evidence, criteria, checks, review: reviewId }: WorkAttempt): Promise<OneBuild> => {
+  const one = async ({ id: of, order, project, n, repository, state, reason, error, summary, startedAt, endedAt, target, press, evidence, criteria, checks, review: reviewId, unfinished }: WorkAttempt): Promise<OneBuild> => {
     const review = reviewId ? await factIn(records, tx, accountId, 'workReviews', reviewId) : null
     const verdicts = new Map(review?.criteria.map(item => [item.id, item.verdict]))
     return {
@@ -32,6 +33,7 @@ export async function readBuild({ records }: Pick<Factory, 'records'>, tx: Tx, a
         return verdict === 'met' ? [] : [{ ...item, verdict }]
       }),
       decision: review?.decision ?? null,
+      unfinished: unfinished ?? null,
     }
   }
   const attempt = await factIn(records, tx, accountId, 'workAttempts', id)
