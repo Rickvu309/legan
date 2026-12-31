@@ -33,7 +33,7 @@ export async function readBuild({ records }: Pick<Factory, 'records'>, tx: Tx, a
         return verdict === 'met' ? [] : [{ ...item, verdict }]
       }),
       decision: review?.decision ?? null,
-      unfinished: unfinished ?? null,
+      unfinished: unfinished ? null : null,
     }
   }
   const attempt = await factIn(records, tx, accountId, 'workAttempts', id)
