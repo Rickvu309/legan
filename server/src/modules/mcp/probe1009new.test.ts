@@ -47,7 +47,7 @@ test('N1 every page of odd patches joins to the whole text, in both forms, and n
       from = one.from
       pages += 1
     }
-    assert.ok(form === text && body === text, `${name}: ${form.length} and ${body.length} of ${text.length} after ${pages} pages, parted ${[...form].findIndex((sign, at) => sign !== [...text.slice(0, form.length)][at])}`)
+    assert.ok(form === text && body === text, `${name}: ${form.length} and ${body.length} of ${text.length} after ${pages} pages`)
     assert.equal(await saw(s, attempt, patch), true, name)
   }
 })
