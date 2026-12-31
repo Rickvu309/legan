@@ -616,7 +616,7 @@ test('the hub takes only an account’s id and its own addresses after the choic
     assert.deepEqual([status, headers['x-legan-named'], provider.requests.length], [404, '1', 0], odd)
   }
   const model = await at('second/model', 'GET')
-  assert.deepEqual([model.status, model.headers['x-legan-named'], JSON.parse(model.body)], [200, '1', { model: null }])
+  assert.deepEqual([model.status, model.headers['x-legan-named'], JSON.parse(model.body)], [200, '1', { model: null, responses: null }])
   const answer = await at('second/v1/messages?beta=true')
   assert.deepEqual([answer.status, answer.headers['x-legan-named'], provider.requests.map(({ path, headers }) => [path, headers['x-api-key']])], [200, '1', [['/v1/messages?beta=true', 'made-up-second-key']]])
   assert.equal((await ask(port, { body: '{"model":"m"}' })).headers['x-legan-named'], undefined)
