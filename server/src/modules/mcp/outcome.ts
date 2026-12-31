@@ -5,7 +5,7 @@ type Records = Outcome['records']
 
 const KINDS = ['issue', 'project', 'document', 'comment', 'run', 'requirement', 'blueprint', 'work_order', 'test_case', 'test_run', 'feedback', 'theme'] as const
 
-const id = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u).refine(text => text.isWellFormed())
+const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/).refine(text => text.isWellFormed())
 const revision = z.int().nonnegative().nullable()
 const records = z.array(z.strictObject({ kind: z.enum(KINDS), id, before: revision, after: revision }))
 

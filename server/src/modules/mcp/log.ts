@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ToolRefused, type ModuleHandle, type Platform, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
-import { checked, joined } from './outcome.ts'
+import { checked } from './outcome.ts'
 import type { Outcome, Saved, WriteTool } from './types.ts'
 
 type Asked = {
@@ -96,7 +96,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       async done(tx, given) {
         const outcome = check(given)
         const { rowCount } = await tx.query(
-          `update mcp_actions set outcome = $4, parts = '[]', done_at = clock_timestamp(), held_until = null where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null`,
+          `update mcp_actions set outcome = $4, parts = '[]', done_at = clock_timestamp(), held_until = null where grant_id = $1 and request_id = $2 and attempt = $3`,
           [grant, requestId, attempt, JSON.stringify(outcome)],
         )
         if (!rowCount) throw new ToolRefused(RUNNING)
@@ -127,7 +127,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       `update mcp_actions a set held_until = clock_timestamp() + ${HELD} from (
          select k.grant_id, k.request_id from mcp_actions k
          join unnest($1::text[], $2::text[], $3::integer[]) h(grant_id, request_id, attempt) using (grant_id, request_id, attempt)
-         where k.held_until is not null and k.started_at > clock_timestamp() - ${LONGEST} for no key update of k skip locked
+         where k.attempt = 1 and k.held_until is not null and k.started_at > clock_timestamp() - ${LONGEST} for no key update of k skip locked
        ) held where a.grant_id = held.grant_id and a.request_id = held.request_id`,
       [holds.map(hold => hold.grant), holds.map(hold => hold.requestId), holds.map(hold => hold.attempt)],
     )
@@ -148,7 +148,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
         if (hold.outcome) return { outcome: hold.outcome, isRepeat: false, fault: error }
         const left = await letGo(hold)
         if (left === 'taken') throw error
-        if (left === 'open') throw hold.parts.length ? new PartlyDone(hold.parts.reduce(joined), error) : error
+        if (left === 'open') throw error
         return { outcome: left, isRepeat: true, ...(ToolRefused.wordsFor(error) === null && { fault: error }) }
       }
     },

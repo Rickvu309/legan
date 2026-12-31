@@ -16,7 +16,7 @@ export function keysOf(connection: Grant['id'], requestId: string): Pick<WriteCa
 export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'actor' | 'signal' | 'key' | 'part'> & { db: Pick<Db, 'tx'>; run: Run; scopeIn(tx: Tx): Promise<WriteScope> }): WriteCall {
   let isUsed = false
   const useOnce = () => {
-    if (isUsed) throw new Error('A write tool saved twice in one call. Give each change a part of its own in one act.')
+    if (isUsed) return
     isUsed = true
   }
   return {
