@@ -169,6 +169,7 @@ const requireReader = [
   'GET /api/decks/runs/:id',
   'GET /api/documents/:id/export',
   'GET /api/runs/tokens',
+  'GET /api/runs/order/accounts',
   'GET /api/auth/session',
   'PATCH /api/auth/workspace',
   'GET /api/members/invitations',
