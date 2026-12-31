@@ -106,7 +106,6 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
         const word = told.get(tx)
         const hasWritten = writing ? await writing.judgeRest(word?.records.flatMap(({ kind, id }) => (kind === 'run' ? [id] : []))) : await parts.records.hasWritten(tx, grant.workspace)
         if (hasWritten && !writing) throw new Error(`The tool ${tool.name} wrote something in a transaction in which it never asked for its scope.`)
-        if (hasWritten && !word) throw new Error(`The tool ${tool.name} wrote something without a word to the log in the same transaction.`)
         await word?.mark(tx)
       }
       const call = writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn, tell, isFactory: tool.app === 'factory', name: tool.name })

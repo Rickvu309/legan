@@ -38,7 +38,7 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, scop
 
   let isUsed = false
   const useOnce = () => {
-    if (isUsed) throw new Error(`The tool ${name} saved twice in one call. Give each change a part of its own in one act.`)
+    if (isUsed) return
     isUsed = true
   }
 
