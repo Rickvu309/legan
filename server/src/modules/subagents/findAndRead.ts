@@ -4,6 +4,7 @@ import { can } from '../../platform/agents/agentList.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { SubagentsHandle } from './index.ts'
+import { CLOSED_HERE } from './answers.ts'
 import type { Asking } from './ask.ts'
 import { createKeys, type Holding } from './keys.ts'
 import { isShut, ONLY_NAMED, reachIn } from './rights.ts'
@@ -12,6 +13,7 @@ import { settingOf } from './setting.ts'
 import { subagentNamed } from './shortNames.ts'
 import { startTools } from './startTools.ts'
 import type { Store } from './store.ts'
+import { closedTo, openTitle } from './titles.ts'
 import { chatsNamedIn, closed, missing, twice, NAMES_BEGIN, namesIn, toolsOf, type Allowed } from './tools.ts'
 
 const ROUTE = '/subagents/tools'
@@ -42,7 +44,8 @@ export function findAndRead({ platform, records, work, store, subagents, questio
   async function subagentAt(tx: Tx, { workspace, person, session }: Holding, name: string): Promise<string> {
     const rows = (await store.latest(tx, workspace, session)).filter(row => row.startedBy === person)
     const outside = await work.chats.holdOutside(tx, workspace, rows.map(row => row.session))
-    const found = subagentNamed(rows.map(row => ({ ...row, clean: !outside.has(row.session) })), name, await store.given(tx, workspace, session))
+    const shut = await closedTo(work, { accountId: workspace, person, documentId: null }, rows.flatMap(row => row.from), { tx })
+    const found = subagentNamed(rows.map(row => ({ ...row, title: openTitle(row, shut), clean: !outside.has(row.session) })), name, await store.given(tx, workspace, session))
     if ('refused' in found) throw new ToolRefused(found.refused)
     return found.found.session
   }
@@ -73,10 +76,12 @@ export function findAndRead({ platform, records, work, store, subagents, questio
     const place = { runId: run.runId, workspace: run.accountId, person: run.startedBy, session: run.sessionId }
     const holder = { outside: run.mode === 'outside', web: run.web }
     const names = namesIn(run.message).length ? (await work.chats.ownWords(tx, run.accountId, run.startedBy, { run: run.runId })).flatMap(namesIn) : []
-    const isOpenFor = hasTools && !isShut(holder)
+    const [shut, mayBegin] = [isShut(holder), hasTools && await mayStart(tx, place, run.agent)]
+    const isOpenFor = hasTools && !shut
     const canRead = isOpenFor && can(run.agent, 'readsChats')
     if (names.length) run.tell(await chatsNamedIn(tx, work.search, place, holder, names, canRead))
-    const starts = isOpenFor && await mayStart(tx, place, run.agent)
+    if (shut && mayBegin) run.tell(CLOSED_HERE)
+    const starts = !shut && mayBegin
     return canRead || starts ? { holding: { ...place, ...holder, starts }, canRead } : null
   }
 

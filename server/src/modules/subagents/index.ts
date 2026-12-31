@@ -7,9 +7,10 @@ import { createAsking } from './ask.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
+import { closedTo, openTitle } from './titles.ts'
 import { createWakeUp, type Waits } from './wake.ts'
 
-export type ListedSubagent = Subagent & { state: string; goesOn: boolean; clean: boolean }
+export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
 
 export type SubagentsHandle = {
   start(accountId: AccountId, ask: StartAsk): Promise<StartAnswer>
@@ -48,10 +49,11 @@ export const subagents: Module<SubagentsHandle> = {
         if (!main) return []
         const rows = (await store.latest(platform.db, accountId, main.sessionId)).filter(row => row.startedBy === main.person)
         const sessions = rows.map(row => row.session)
-        const [newest, outside] = await Promise.all([work.chats.newest(platform.db, accountId, sessions), work.chats.holdOutside(platform.db, accountId, sessions)])
-        return rows.flatMap(({ session, title, number }) => {
+        const documentId = (await work.get(accountId, run))?.documentId ?? null
+        const [newest, outside, closed] = await Promise.all([work.chats.newest(platform.db, accountId, sessions), work.chats.holdOutside(platform.db, accountId, sessions), closedTo(work, { accountId, person: main.person, documentId }, rows.flatMap(row => row.from))])
+        return rows.flatMap(({ session, title, number, from }) => {
           const its = newest.get(session)
-          return its ? [{ session, title, number, run: its.runId, state: its.state, goesOn: its.goesOn, clean: !outside.has(session) }] : []
+          return its ? [{ session, title: openTitle({ title, from }, closed), number, run: its.runId, state: its.state, goesOn: its.goesOn, clean: !outside.has(session), isOfOther: its.person !== main.person }] : []
         })
       },
       stop,

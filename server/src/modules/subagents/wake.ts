@@ -10,6 +10,7 @@ import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
 import { notesOn } from './askText.ts'
 import { hears, QUESTION_RULES } from './questions.ts'
 import { requestOf, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
+import { closedTo, openTitle } from './titles.ts'
 import { leaveOut, tell, toldOf, type Brought, type ToldRow } from './told.ts'
 import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, type Part } from './words.ts'
 
@@ -147,9 +148,9 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const about = [...new Set([...words, ...[...seen.names.values()].flatMap(({ from }) => from)])]
     const options = tx ? { tx } : {}
     const outside = await runs.chats.outsideNow(accountId, about, options)
-    const closed = new Set<string>([...await runs.closedRuns(accountId, about, { asked: documentId, ...options }), ...await runs.chats.closedFor({ workspace: accountId, person }, about, options)])
+    const closed = await closedTo(runs, { accountId, person, documentId }, about, options)
     const names = new Map([...seen.names].map(([session, named]) => [session, {
-      ...named, isOwnTitle: named.isOwnTitle && !named.from.some(run => outside.has(run)), title: named.from.some(run => closed.has(run)) ? '' : named.title,
+      ...named, isOwnTitle: named.isOwnTitle && !named.from.some(run => outside.has(run)), title: openTitle(named, closed) ?? '',
     }]))
     const hearsOf = (run: RunId, what: What, how: BringHow): Part['hears'] => {
       const its = seen.at.get(run)!
@@ -303,7 +304,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const { decision: { ready, goesOn, until } } = seen
     const all = seen.subs.filter(sub => sub.isNewest).map((sub): Waiting => {
       const { state, waits: why, resetsAt, person: its } = seen.at.get(sub.run)!
-      return { session: sub.session, ...shown(seen.names.get(sub.session)!), state: stateOf(sub, whatOf(sub, clock.now())), ...(state === 'queued' && why && its === person && { why }), ...(resetsAt && { until: resetsAt }), ...(sub.stoppedBy && { stoppedBy: sub.stoppedBy }) }
+      return { session: sub.session, ...shown(seen.names.get(sub.session)!), state: stateOf(sub, whatOf(sub, clock.now())), ...(state === 'queued' && why && its === person && { why }), ...(resetsAt && its === person && { until: resetsAt }), ...(sub.stoppedBy && { stoppedBy: sub.stoppedBy }) }
     })
     const isAsked = ({ session }: Waiting) => !!seen.names.get(session)?.isAsked
     const asked = all.filter(isAsked)

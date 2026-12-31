@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
+import { setReason } from '../runs/testing/kept.ts'
 import { AT_ONCE } from './limits.ts'
 import { bench, signIn, sourceOf, turn, type Bench } from './testing/bench.ts'
 import { toolsOf } from './testing/tools.ts'
@@ -40,12 +41,12 @@ test('the same key never starts a second sub-agent, in one call, in the next one
   const { begin, says } = await toolsOf(s, main.id)
   assert.match(await begin({ key: 'one', title: 'First' }, { key: 'one', title: 'Second' }), /Not started, “Second”: Another part of this call has the same key\./)
   const [first] = await subs(s, main.id)
-  assert.match(await says('start_subagent', part({ computer: 'Gone' })), /^A1 “First”: this key started it before, so nothing new started, and a different task in this call was not given to it\. It still goes on\./)
+  assert.match(await says('start_subagent', part({ computer: 'Gone' })), /^A1 “First”: this key started it before, so nothing new started\. If the task in this call was a different one, it was not given\. It still goes on\./)
   await s.done(await s.works(first!.run))
   await s.done(main)
   const later = await s.main({ sessionId: 'talk' })
   const again = await (await toolsOf(s, later.id)).says('start_subagent', part())
-  assert.equal(again, 'A1 “First”: this key started it before, so nothing new started, and a different task in this call was not given to it. It is done. For other work, use a new key.')
+  assert.equal(again, 'A1 “First”: this key started it before, so nothing new started. If the task in this call was a different one, it was not given. It is done. For other work, use a new key.')
   assert.deepEqual((await subs(s, later.id)).map(({ session }) => session), [first!.session])
 })
 
@@ -144,8 +145,9 @@ test('a plan at its limit is not offered and not started, with one time in both'
   await s.poll(s.desk, { left: [{ agent: 'codex', window: 'five_hour', used: 100, resetsAt, agoMs: 0 }] })
   const main = await s.main()
   const { says, refuses } = await toolsOf(s, main.id)
-  assert.ok((await says('list_computers')).includes(`Not now: Codex, because its plan limit is reached until ${resetsAt.slice(0, 16).replace('T', ' ')} UTC`))
-  assert.ok((await refuses('start_subagent', part({ agent: 'codex' }))).includes(resetsAt))
+  const until = `until ${resetsAt.slice(0, 16).replace('T', ' ')} UTC`
+  assert.ok((await says('list_computers')).includes(`Not now: Codex, because its plan limit is reached ${until}`))
+  assert.ok((await refuses('start_subagent', part({ agent: 'codex' }))).includes(`is at its plan limit ${until}. Choose another AI`))
 })
 
 test('an account whose last run ended on its limit is not offered either', async () => {
@@ -361,7 +363,7 @@ for (const when of ['before it is looked at', 'while it is written'] as const) t
   const { text, isError } = await use('start_subagent', part({ title: 'Second', task: 'The second task' }))
   assert.ok(first?.ok && first.isNew)
   assert.ok(!isError, text)
-  assert.match(text, /^A1 “First”: this key started it before, so nothing new started, and a different task in this call was not given to it\./)
+  assert.match(text, /^A1 “First”: this key started it before, so nothing new started\. If the task in this call was a different one, it was not given\./)
   const all = await subs(s, main.id)
   assert.deepEqual([all.length, (await s.run(all[0]!.run)).message], [1, 'The first task'])
 })
@@ -386,6 +388,44 @@ test('a failed sub-agent and a failed chat say why, with the time of a plan limi
   const read = await reads.text()
   assert.match(read, /\(no answer, it ended, because its AI reached its plan limit\. It can go on at 2027-01-01 14:30 UTC\)/)
   assert.doesNotMatch(read, /Raw/)
+})
+
+const OUT = /its AI is signed out on that computer\. The person has to sign in there again\./
+const DELETED = /something it worked on was deleted or made private\./
+const HUB = /the hub it used gave no answer\./
+const NO_ACCOUNT = /Legan couldn’t tell which account its AI uses on that computer\./
+const SAFE = /Legan couldn’t keep its AI inside the folder of the work on that computer\./
+const NOT_FOR_IT = /its AI can’t do this work\. Give it to another AI\./
+const UNREAD = /Legan couldn’t read what it needed\. Start the work again\./
+const ENDS: Record<string, RegExp> = {
+  account_signed_out: OUT, agent_signed_out: OUT,
+  account_expired: /the sign-in of its AI on that computer has expired\./, account_changed: /another account is signed in there now\./, account_disconnected: /disconnected its AI account in Router\./,
+  account_unnamed: NO_ACCOUNT, account_unasked: NO_ACCOUNT,
+  agent_missing: /isn’t installed on that computer\./, agent_outdated: /is too old on that computer\./,
+  sandbox: SAFE, sandbox_unavailable: SAFE, computer_folder: SAFE,
+  conversation_too_long: /too long for its AI\. Split it/, conversation_gone: /Start a new sub-agent\./, model: /doesn’t have the model it was given\./,
+  source_refused: /the AI address refused its key\./, source_unreachable: /the service of its AI couldn’t be reached\./,
+  hub_off: HUB, hub_refused: HUB, hub_left: HUB, hub_no_account: HUB, hub_account_refused: HUB,
+  machine_revoked: /no longer connected to Legan\./, machine_paused: /is paused in Router\./, runner_restarted: /Legan restarted on its computer\./,
+  not_held: /can’t take text from someone else yet\./, agent_not_open: NOT_FOR_IT, agent_not_chosen: NOT_FOR_IT,
+  issue_gone: DELETED, issue_private: DELETED, earlier_issue_gone: DELETED, document_gone: DELETED, document_private: DELETED,
+  sources_not_read: UNREAD, material_not_read: UNREAD,
+}
+
+test('each reason why a sub-agent failed is said in Legan’s words, never in those of the program', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { begin, says } = await toolsOf(s, main.id)
+  await begin({ title: 'Part' })
+  const { run } = (await subs(s, main.id))[0]!
+  await s.report(await s.works(run), [{ type: 'failed', error: 'Raw words' }])
+  for (const [reason, words] of Object.entries(ENDS)) {
+    await setReason(s.platform.db, run as RunId, reason)
+    const said = await says('check_subagents')
+    assert.match(said, /^A1 “Part”: failed, because /, reason)
+    assert.match(said, words, reason)
+    assert.doesNotMatch(said, /Raw words|It said/, reason)
+  }
 })
 
 test('a model that a computer never named starts, and the answer says who decides', async () => {

@@ -178,7 +178,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
           return {
             ...whoOf(its), titleOutside: !its.clean && readable ? its.title : null, state: run.state, ...placeOf(run, choices), waits: waitsOf(run),
             minutes: Math.max(0, Math.floor((clock.now().getTime() - Date.parse(run.claimedAt ?? run.createdAt)) / 60_000)),
-            step: isOpen ? step : null, asks, question: isOpen ? run.question : null, ended: { reason: run.reason, resetsAt: run.limit?.resetsAt ?? null }, said: isOpen ? saidOf(run) : null, isReadable: readable,
+            step: isOpen ? step : null, asks, question: isOpen ? run.question : null, ended: its.isOfOther ? { reason: null, resetsAt: null } : { reason: run.reason, resetsAt: run.limit?.resetsAt ?? null }, said: isOpen ? saidOf(run) : null, isReadable: readable,
           }
         })
         return checkedText(checked, all.length - checked.length)
@@ -208,7 +208,7 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
         const who = whoOf(found)
         if (found.state === 'waiting_input' && await questionFor(held, found.session) !== 'main') throw new ToolRefused(forThePerson(who))
         const key = `message:${found.run}:${createHash('sha256').update(message).digest('hex').slice(0, 24)}`
-        const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title, task: message })
+        const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message })
         if (answer.ok) return messagedText(who, answer.note ?? null)
         if (answer.reason === 'stopped') throw closed()
         throw new ToolRefused(answer.reason === 'busy' ? stillWorks(who) : answer.text)

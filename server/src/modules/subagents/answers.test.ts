@@ -69,7 +69,8 @@ test('a title from a chat with text from someone else stands apart from the word
 })
 
 test('a key that was used before says so, and only work that goes on lets the agent wait', () => {
-  assert.equal(startedText([{ ...PRICES, state: 'done' }]), 'A1 “Compare prices”: this key started it before, so nothing new started, and a different task in this call was not given to it. It is done. For other work, use a new key.')
+  assert.equal(startedText([{ ...PRICES, state: 'done' }]), 'A1 “Compare prices”: this key started it before, so nothing new started. If the task in this call was a different one, it was not given. It is done. For other work, use a new key.')
+  for (const [state, words] of [['failed', 'It failed.'], ['stopped', 'It was stopped.'], ['lost', 'It lost contact with its computer.']] as const) assert.ok(startedText([{ ...PRICES, state }]).includes(` ${words} For other work`), state)
   assert.match(startedText([{ ...PRICES, state: 'running' }]), /It still goes on\.[\s\S]*Legan starts your next turn when it is done/)
 })
 

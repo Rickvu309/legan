@@ -3,6 +3,7 @@ import { MOST_TRIES } from './limits.ts'
 import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 
 export type StartRow = { session: string; run: RunId; title: string; number: number; mainRun: RunId; startedBy: AccountId }
+export type LatestStart = StartRow & { from: RunId[] }
 export type StoppedBy = 'person' | 'main_agent' | 'with_main'
 export type EveryStart = StartRow & { each: boolean; stoppedBy: StoppedBy | null }
 export type NewStart = Omit<StartRow, 'number'> & { each: boolean; mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
@@ -15,7 +16,7 @@ export type Store = {
   on(accountId: AccountId): boolean
   hold(tx: Tx, accountId: AccountId, mainSession: string): Promise<void>
   byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<KeptStart | null>
-  latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<StartRow[]>
+  latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<LatestStart[]>
   given(q: Queryable, accountId: AccountId, mainSession: string): Promise<number>
   every(q: Queryable, accountId: AccountId, mainSession: string): Promise<{ starts: EveryStart[]; hasAsked: boolean }>
   kinOf(q: Queryable, accountId: AccountId, session: string): Promise<'main' | 'subagent' | null>
@@ -64,8 +65,8 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows[0] ?? null
   },
   async latest(q, accountId, mainSession) {
-    const { rows } = await q.query<StartRow>(
-      `select l.session_id as session, l.run_id as run, f.title, f.number, l.main_run as "mainRun", l.started_by as "startedBy"
+    const { rows } = await q.query<LatestStart>(
+      `select l.session_id as session, l.run_id as run, f.title, f.number, array[f.run_id, f.main_run] as "from", l.main_run as "mainRun", l.started_by as "startedBy"
        from (select distinct on (session_id) * from subagents_starts where account_id = $1 and main_session = $2 order by session_id, n) f
        join (select distinct on (session_id) * from subagents_starts where account_id = $1 and main_session = $2 order by session_id, n desc) l using (session_id)
        order by f.n`,
