@@ -64,8 +64,8 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, begi
       if (new Set(parts.map(part => part.key)).size < parts.length) throw new Error(`Two parts of the tool ${name} have the same name. Name each part after the one change it makes.`)
       const finished = new Set(run.finished.map(({ part }) => part))
       const left = parts.filter(part => !finished.has(part.key))
-      let records = run.finished.reduce<Records>((all, one) => joined(all, one.records), [])
-      if (finished.size && !left.length) {
+      let records = run.finished.slice(1).reduce<Records>((all, one) => joined(all, one.records), [])
+      if (finished.size > parts.length && !left.length) {
         await db.tx(async tx => {
           await scopeIn(tx)
           await tell(tx, { records: [], mark: now => run.done(now, { records, facts: {} }) })
