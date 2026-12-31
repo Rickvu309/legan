@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { Secret } from './config.ts'
-import { createDb, DatabaseTimeout, type Queryable } from './db.ts'
+import { createDb, DatabaseTimeout, type Queryable, type Tx } from './db.ts'
 import { proxied, TEST_CONNECT_MS, testPlatform, waitFor, type TestPlatform } from './testing/index.ts'
 
 function inbox() {
@@ -209,6 +209,39 @@ for (const [when, lose] of Object.entries(losses)) {
     assert.deepEqual((await platform.db.query('select name from kept')).rows, [{ name: 'after' }])
   })
 }
+
+const names = async (q: Queryable) => (await q.query<{ name: string }>('select name from kept order by name')).rows.map(({ name }) => name)
+
+test('every transaction opened during a piece of work is looked at right before its commit, and a refusal there keeps nothing', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const { db } = platform
+  await db.query('create table kept (name text)')
+  const add = (name: string, after?: () => void) => db.tx(async tx => {
+    await tx.query('insert into kept values ($1)', [name])
+    if (after) tx.afterCommit(after)
+    return name
+  })
+  const seen: string[][] = []
+  let later: Promise<string> | undefined
+  const look = async (tx: Tx) => {
+    const inside = await names(tx)
+    seen.push(inside, await names(db))
+    if (inside.includes('no')) throw new Error('Not like this.')
+    await tx.query("insert into kept values ('looked at')")
+  }
+  assert.equal(await db.during(look, async () => {
+    await add('a')
+    return add('b', () => void (later = add('later')))
+  }), 'b')
+  await later
+  await add('c')
+  const kept = ['a', 'b', 'c', 'later', 'looked at', 'looked at']
+  assert.deepEqual([seen, await names(db)], [[['a'], [], ['a', 'b', 'looked at'], ['a', 'looked at']], kept])
+  let hooks = 0
+  await assert.rejects(db.during(look, () => add('no', () => void hooks++)), /Not like this/)
+  assert.deepEqual([hooks, await names(db)], [0, kept])
+})
 
 test('a lost client leaves the pool with one log line, and many transactions on one client add no listener', async t => {
   const platform = await testPlatform()
