@@ -71,14 +71,45 @@ export async function buildSide(app, { stories, routes, sites = [], out }) {
   return built
 }
 
+export function startAtWords(words) {
+  const flat = text => text.replace(/\s+/g, ' ').trim()
+  const pinned = el => ['fixed', 'sticky'].includes(getComputedStyle(el).position)
+  const block = el => !/^(inline|contents|none)/.test(getComputedStyle(el).display)
+  const shown = el => {
+    const { width, height, right } = el.getBoundingClientRect()
+    return width > 1 && height > 1 && right > 0 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  }
+  const inPinned = el => Boolean(el) && (pinned(el) || inPinned(el.parentElement))
+  const all = [...document.querySelectorAll('body *')]
+  const holding = all.filter(el => !['SCRIPT', 'STYLE'].includes(el.tagName) && flat(el.textContent).includes(flat(words)) && block(el))
+  const smallest = holding.filter(el => !holding.some(other => other !== el && el.contains(other)) && shown(el))
+  const flowing = smallest.filter(el => !inPinned(el))
+  const found = flowing.length ? flowing : smallest
+  if (!found.length) return 0
+  const [first] = found
+  first.scrollIntoView({ block: 'start', behavior: 'instant' })
+  const { top, left, right } = (first.closest('tr') ?? first).getBoundingClientRect()
+  let clear = 0
+  const covers = all.filter(el => pinned(el) && !el.contains(first) && shown(el)).map(el => el.getBoundingClientRect()).sort((a, b) => a.top - b.top)
+  for (const box of covers) {
+    if (box.left < right && box.right > left && box.top <= clear + 1 && box.height < innerHeight / 2) clear = Math.max(clear, box.bottom)
+  }
+  scrollBy({ top: top - clear - 16, behavior: 'instant' })
+  return found.length
+}
+
 async function openPage(page, target, origins) {
-  const { site, path, heading } = pageOf(target)
+  const { site, path, heading, words } = pageOf(target)
   await page.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: target.theme }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
   const { status } = await fetch(origins[site] + path)
   if (status !== 200) throw new Error(`page ${target.page}: the build holds no such page`)
   await page.go(origins[site] + path)
   await settle(page)
   if (heading && !await page.js(`(() => { const at = document.getElementById(${JSON.stringify(heading)}); at?.scrollIntoView({ block: 'start', behavior: 'instant' }); return !!at })()`)) throw new Error(`page ${target.page}: the page has nothing with the id ${heading}`)
+  if (!words) return null
+  const spots = await page.js(`(${startAtWords})(${JSON.stringify(words)})`)
+  if (!spots) throw new Error(`page ${target.page}: the page shows these words nowhere`)
+  return spots
 }
 
 async function settle(page) {
@@ -99,6 +130,7 @@ export function storyIds(dir) {
 export async function capture(page, target, { storybook, demo, ids, sites }, file) {
   if (target.story && ids && !ids.has(target.story)) throw new Error(`story ${target.story}: missing from the Storybook index`)
   let played = null
+  let spots = null
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: target.width, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false })
   await page.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: target.theme }] })
   await page.go('about:blank')
@@ -110,14 +142,14 @@ export async function capture(page, target, { storybook, demo, ids, sites }, fil
     if (preview?.error || preview?.timeout) throw new Error(`story ${target.story}: ${preview.error ?? 'it did not render in 30 s'}`)
     if (preview?.play) played = preview.play.split('\n')[0]
   } else if (target.page) {
-    await openPage(page, target, sites)
+    spots = await openPage(page, target, sites)
   } else {
     await page.go(`file://${join(demo, 'index.html')}?in#${target.route}`)
     await page.js(`new Promise((ok, no) => { const end = Date.now() + 20000; const look = () => document.querySelector('main')?.textContent.trim() ? ok(true) : Date.now() > end ? no(new Error('the route ${target.route.replace(/'/g, '')} drew no main region')) : setTimeout(look, 50); look() })`)
   }
   await settle(page)
   await page.screenshot(file)
-  return played
+  return { played, spots }
 }
 
 async function shootPages(targets, sides, out) {
@@ -147,8 +179,9 @@ async function shootPages(targets, sides, out) {
       for (const side of ['before', 'after']) {
         files[side] = join(out, `${side}-${slug}.png`)
         try {
-          const play = await capture(page, target, where[side], files[side])
-          if (play) files[`${side}Play`] = play
+          const { played, spots } = await capture(page, target, where[side], files[side])
+          if (played) files[`${side}Play`] = played
+          if (spots > 1) files[`${side}Spots`] = spots
         } catch (error) {
           files[side] = null
           files[`${side}Error`] = error.message.split('\n')[0]
@@ -426,6 +459,8 @@ export async function shoot({ targets, root, out }) {
       ...(entry.afterError ? { afterError: entry.afterError } : {}),
       ...(entry.beforePlay ? { beforePlay: entry.beforePlay } : {}),
       ...(entry.afterPlay ? { afterPlay: entry.afterPlay } : {}),
+      ...(entry.beforeSpots ? { beforeSpots: entry.beforeSpots } : {}),
+      ...(entry.afterSpots ? { afterSpots: entry.afterSpots } : {}),
       ...(entry.restIdentical ? { restIdentical: true } : {}),
       ...(entry.alsoPlayed ? { alsoPlayed: true } : {}),
       identical: difference?.identical ?? false,

@@ -91,7 +91,7 @@ and your numbered notes under them. Each --mark after a pair is one number: area
 at least one. It publishes the before, the after and the annotated picture, and prints them to paste under
 ## Before / after. A pair is two PNG pictures of the same size. A picture with no --before is published alone.`
 
-const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>][:played] [--mark '<role> <name> = <note>']...]... [--route <path>[:dark][:<width>] [--mark …]...]... [--page docs:/<path>|site:/<path>[#<id>][:dark][:<width>] [--mark …]...]... [--drive '<JSON list of steps ending in a shot>' [--mark 'area <n> = <note>']...]... [--pr <number>] [--include-dirty]
+const CI_USAGE = `Usage: node ci/proof.mjs --ci [--story <id>[:dark][:<width>][:played] [--mark '<role> <name> = <note>']...]... [--route <path>[:dark][:<width>] [--mark …]...]... [--page docs:/<path>|site:/<path>[#<id>|#"<words>"][:dark][:<width>] [--mark …]...]... [--drive '<JSON list of steps ending in a shot>' [--mark 'area <n> = <note>']...]... [--pr <number>] [--include-dirty]
 
 Builds the merge base with origin/main and this commit on a GitHub runner, captures each target on both at the same
 viewport (900 px high, 1440 px wide unless :<width>) and theme (light unless :dark), and says for each pair whether
@@ -106,7 +106,10 @@ and writes "No visible change:" with the measured reason when every pair is iden
 A story is a Storybook story id, shot at rest; a story identical at rest is shot again after its play. :played
 shoots after the play only. If a play stops, the page is shot where it stopped and the stop is named. A route is a path of the demo app.
 A page is a page of the guide (docs) or of the public site (site), built from each side, such as docs:/your-computer/hub#<id>;
-with #<id> both sides are shot with that heading at the top. A drive runs verify steps on a stack of each side.`
+with #<id> both sides are shot with that heading at the top. With #"<words>", such as 'docs:/your-computer/hub#"One hub for"',
+both sides are shot with the smallest block that shows those words at the top, just under a header that stays in place;
+of several, the first, and the printed line says so. A side without the words has no picture, so name words that stand on
+both sides, such as the sentence before a new one. A drive runs verify steps on a stack of each side.`
 
 export const noPicture = pairs => pairs.filter(pair => !pair.before && !pair.after).map(pair => `No picture on either side: ${pair.label}: ${pair.afterError ?? pair.beforeError}.`)
 

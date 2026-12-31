@@ -11,7 +11,8 @@ const MAX_STEPS = 80
 const MAX_STEP = 400
 const STORY = /^[a-z0-9][a-z0-9-]*--[a-z0-9][a-z0-9-]*$/
 const ROUTE = /^\/[A-Za-z0-9/_?=&.%~-]*$/
-const PAGE = /^(docs|site):(\/[A-Za-z0-9/_.-]*)(?:#([A-Za-z0-9_-]+))?$/
+const WORDS = String.raw`[^"[\]|<>\x60\\\u0000-\u001f\u007f]+`
+const PAGE = new RegExp(String.raw`^(docs|site):(\/[A-Za-z0-9/_.-]*)(?:#(?:([A-Za-z0-9_-]+)|"(?=[^"]*[^"\s])(${WORDS})"))?$`)
 const SHOT = /^shot\s+(\S+)/
 const CONTROL = /[\u0000-\u001f\u007f]/
 
@@ -20,8 +21,8 @@ export function shotName(steps) {
 }
 
 export function pageOf(target) {
-  const [, site, path, heading] = String(target.page).match(PAGE) ?? []
-  return site ? { site, path, heading } : null
+  const [, site, path, heading, words] = String(target.page).match(PAGE) ?? []
+  return site ? { site, path, heading, ...(words ? { words } : {}) } : null
 }
 
 export function checkTarget(target) {
@@ -49,7 +50,7 @@ export function checkTarget(target) {
   if (!Number.isInteger(width) || width < WIDTH.min || width > WIDTH.max) return { problem: `width is a whole number of CSS pixels from ${WIDTH.min} to ${WIDTH.max}.` }
   if (kind === 'story' && !STORY.test(String(target.story))) return { problem: `${JSON.stringify(target.story)} is not a Storybook story id such as components-button--playground.` }
   if (kind === 'route' && (!ROUTE.test(String(target.route)) || target.route.length > 200)) return { problem: `${JSON.stringify(target.route)} is not an app route such as /inbox or /team/mkt/issues?view=board.` }
-  if (kind === 'page' && (!pageOf(target) || target.page.length > 200)) return { problem: `${JSON.stringify(target.page)} is not a page of the guide or the site, such as docs:/your-computer/hub#sign-in or site:/privacy.` }
+  if (kind === 'page' && (!pageOf(target) || target.page.length > 200)) return { problem: `${JSON.stringify(target.page)} is not a page of the guide or the site, such as docs:/your-computer/hub#sign-in, docs:/your-computer/hub#"words on the page" or site:/privacy. The words hold no quote, bracket, bar, backtick or backslash.` }
   return { target: { [kind]: target[kind], theme, width, ...(target.played ? { played: true } : {}), ...marks } }
 }
 
@@ -120,8 +121,9 @@ export function parseTarget(kind, text) {
     }
     return { steps }
   }
-  const [first, ...rest] = String(text).split(':')
-  const value = kind === 'page' && rest.length ? `${first}:${rest.shift()}` : first
+  const [, quoted, after] = kind === 'page' && String(text).match(/^([^"]*"[^"]*")(?::(.*))?$/) || []
+  const [first, ...rest] = quoted ? [quoted, ...(after?.split(':') ?? [])] : String(text).split(':')
+  const value = kind === 'page' && !quoted && rest.length ? `${first}:${rest.shift()}` : first
   const target = { [kind]: value }
   for (const part of rest) {
     if (THEMES.includes(part)) target.theme = part
