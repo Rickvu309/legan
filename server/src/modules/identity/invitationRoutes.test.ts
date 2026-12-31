@@ -217,6 +217,19 @@ test('a closed workspace keeps pending invitations for managers only', async t =
   assert.deepEqual(await (await withdraw(id)).json(), { status: 'withdrawn' })
 })
 
+test('a person can join a newly migrated workspace only while that workspace allows invitations', async t => {
+  const { call, owner, list, config, role, answer } = await setup(t, true, true)
+  const res = await call(owner, 'POST', path, { address, role: 'Member', name: 'Taylor' }, owner.accountId)
+  assert.deepEqual([res.status, await res.json()], [200, { status: 'sent' }])
+  const id = (await list())[0]!.id
+  config.invitesOpenFor = new Set()
+  assert.equal((await answer(id, true)).status, 404)
+  assert.equal(await role(), undefined)
+  config.invitesOpenFor = 'all'
+  assert.equal((await answer(id, true)).status, 200)
+  assert.equal(await role(), 'Member')
+})
+
 test('accepting requires a visible name of up to 64 characters without an address', async t => {
   const { send, call, list, person, role } = await setup(t)
   assert.deepEqual(await (await send('invalid')).json(), { status: 'invalid' })
