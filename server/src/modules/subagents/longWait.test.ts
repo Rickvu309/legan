@@ -9,8 +9,9 @@ const DAY = 24 * 60 * MINUTE
 const entryOf = async (s: Bench, session: string) => (await s.records.list(s.me, 'inbox')).find(({ data }) => data?.['session'] === session)
 const limit = (resetsAt: Date) => ({ type: 'failed', error: 'Limit', reason: 'plan_limit', limit: { window: 'seven_day', resetsAt: resetsAt.toISOString() } })
 
-async function atLimit(ms: number) {
+async function atLimit(ms: number, timeZone = '') {
   const s = await bench()
+  if (timeZone) await s.write('storeValues', 'settings', { value: { workspace: { timeZone } } })
   const f = await family(s, 1)
   await s.done(f.main)
   await s.done(f.specs[0]!, { text: 'Kept.' })
@@ -74,6 +75,41 @@ test('a second long wait of the same chat is said again', async () => {
   await s.report(await s.works((await wakes())[1]!.id), [limit(next)])
   await s.drain()
   assert.deepEqual([(await entry())?.data?.['line'], (await entry())?.data?.['read']], [saysLongWait(next, ''), false])
+})
+
+test('a limit that moves to a later day is said again with the new day, and one that moves by less than an hour is not', async () => {
+  const { s, session, until, entry, wakes } = await atLimit(3 * DAY)
+  const said = await entry()
+  const moves = (to: Date) => s.poll(s.desk, { left: [{ agent: 'claude', window: 'seven_day', used: 100, resetsAt: to.toISOString(), agoMs: 0 }] })
+  const looks = async (key: string) => {
+    await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.changed.subagents', key, { accountId: s.me, sessionId: session }))
+    await s.drain()
+  }
+  await moves(new Date(until.getTime() + 59 * MINUTE))
+  s.platform.clock.advance(MINUTE)
+  await looks('soon')
+  assert.equal((await entry())?.rev, said?.rev)
+  s.platform.clock.advance(3 * DAY + 1000)
+  await s.drain()
+  assert.deepEqual([(await entry())?.rev, (await wakes()).length], [said?.rev, 1])
+  const later = new Date(until.getTime() + 4 * DAY)
+  await moves(later)
+  s.platform.clock.advance(59 * MINUTE)
+  await s.drain()
+  const again = await entry()
+  assert.deepEqual([again?.data?.['line'], again?.data?.['read'], (await wakes()).length], [saysLongWait(later, ''), false, 1])
+  s.platform.clock.advance(MINUTE)
+  await looks('later')
+  assert.equal((await entry())?.rev, again?.rev)
+  s.platform.clock.advance(4 * DAY)
+  await s.drain()
+  assert.equal((await wakes()).length, 2)
+})
+
+test('the entry has the time in the time zone that the person chose for the workspace', async () => {
+  const { until, entry } = await atLimit(3 * DAY, 'Asia/Ho_Chi_Minh')
+  assert.notEqual(saysLongWait(until, 'Asia/Ho_Chi_Minh'), saysLongWait(until, ''))
+  assert.equal((await entry())?.data?.['line'], saysLongWait(until, 'Asia/Ho_Chi_Minh'))
 })
 
 test('the time is in the time zone of the workspace, or says that it is UTC', async () => {

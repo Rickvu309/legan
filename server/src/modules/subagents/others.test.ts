@@ -62,6 +62,22 @@ test('what a main chat has counted stays when a sub-agent or the chat itself is 
   assert.deepEqual(await given(), [1])
 })
 
+test('what a main chat was told of a sub-agent goes with the chat of that sub-agent, and the rest with the main chat', async () => {
+  const s = await bench()
+  const { main, session, subs, specs } = await family(s, 2)
+  await s.done(main)
+  for (const spec of specs) await s.done(spec)
+  await s.drain()
+  const told = async () => (await s.platform.db.query<{ run: string }>('select sub_run as run from subagents_told where account_id = $1 and main_session = $2', [s.me, session])).rows.map(row => row.run)
+  assert.deepEqual((await told()).toSorted(), subs.map(({ run }) => run).toSorted())
+  await s.write('agentSessions', subs[0]!.session, null)
+  await s.drain()
+  assert.deepEqual(await told(), [subs[1]!.run])
+  await s.write('agentSessions', session, null)
+  await s.drain()
+  assert.deepEqual(await told(), [])
+})
+
 test('why a turn of another person waits is said neither to the main chat nor to the owner', async () => {
   const s = await bench()
   const { main, session, subs, specs, wakes } = await family(s, 1)

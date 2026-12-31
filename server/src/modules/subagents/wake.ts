@@ -6,7 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { decide, whatOf, type Decision, type GoesOn, type MainRun, type SubRun, type Told, type What } from './decide.ts'
 import type { BringHow, Brings, BroughtPart, Progress } from './fromRuns.ts'
 import { createLater, LATER_TOPIC, type Later } from './later.ts'
-import { saysLongWait } from './longWait.ts'
+import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
 import { notesOn } from './askText.ts'
 import { hears, QUESTION_RULES } from './questions.ts'
 import { requestOf, TALK, wakeId, type EveryStart, type StoppedBy, type Store } from './store.ts'
@@ -90,7 +90,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const known = last?.source ? [await machines.fullUntil(q, chat.accountId, { source: last.source, model: last.model }, now), (await runs.chats.limit(q, chat.accountId, last.source, now))?.resetsAt] : []
     const until = [...known, isAtLimit ? last.resetsAt : null].flatMap(at => (at ? [new Date(at)] : [])).toSorted((a, b) => b.getTime() - a.getTime())[0] ?? null
     return { isOpen: await isOpen(q, chat, last?.person, tx), state: last?.state ?? 'stopped', goesOn: !!last?.goesOn && last.state !== 'waiting_input', stopAsked: !!last?.stopAsked, isWake: last?.writtenBy?.by === 'legan', limitedWakes: turns.slice(turns.findLastIndex(turn => turn.writtenBy?.by !== 'legan' || turn.state !== 'failed' || turn.reason !== 'plan_limit') + 1).map(turn => turn.createdAt),
-      withdrawnAt: last && !isOwn ? (await runs.chats.withdrawnAfter(q, chat.accountId, chat.main, last.runId)).at : null, waits: last?.state === 'queued' && last.cause !== null, isAtLimit, until, endedAt: last?.endedAt ?? null, isReported: told.some(({ run, what }) => run === last?.runId && what === 'reported'), isWaitTold: told.some(({ run, what }) => run === last?.runId && what === 'long_wait') }
+      withdrawnAt: last && !isOwn ? (await runs.chats.withdrawnAfter(q, chat.accountId, chat.main, last.runId)).at : null, waits: last?.state === 'queued' && last.cause !== null, isAtLimit, until, endedAt: last?.endedAt ?? null, isReported: told.some(({ run, what }) => run === last?.runId && what === 'reported'), isWaitTold: told.some(({ run, what, at }) => run === last?.runId && what === 'long_wait' && (until?.getTime() ?? 0) <= at.getTime() + LONG_WAIT_MS) }
   }
 
   async function read(q: Queryable, chat: Chat, { tx, repeats = null, alsoAlone = false, isOwn = false }: { tx?: Tx; isOwn?: boolean; repeats?: RunId | null; alsoAlone?: boolean } = {}): Promise<Seen | null> {
@@ -266,7 +266,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       if (!last || !seen || !(seen.decision.report || seen.decision.tellWait) || !(await records.get(accountId, 'agentSessions', main, { tx }))?.data) return
       if (seen.decision.tellWait) {
         await runs.reportEnd(tx, accountId, last.runId, saysLongWait(seen.decision.until!, await zoneOf(tx, accountId)))
-        return tell(tx, accountId, main, null, [{ run: last.runId, what: 'long_wait', hasWords: false }], clock.now())
+        return tell(tx, accountId, main, null, [{ run: last.runId, what: 'long_wait', hasWords: false }], seen.decision.until!)
       }
       await runs.reportEnd(tx, accountId, last.runId, last.writtenBy?.by === 'legan' && last.reason === 'plan_limit' ? GAVE_UP : undefined)
       const news = new Set([last.runId, ...seen.decision.ready.map(({ run }) => run)])
