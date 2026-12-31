@@ -49,6 +49,7 @@ test('an agent that takes any model gets a name Legan doesn’t know only when i
   assert.deepEqual(pick({ agent: 'claude', model: 'claude-next' }), { agent: 'claude', model: 'claude-next' })
   assert.equal(refused({ model: 'claude-next' }), 'None of the person’s computers has a model named "claude-next". Call list_computers for all of them.')
   assert.equal(refused({ agent: 'codex', model: 'gpt-three' }, [STUDIO]), 'None of the person’s computers has a model named "gpt-three" for Codex. Names like it: gpt-one, gpt-two. Call list_computers for all of them.')
+  assert.equal(refused({ agent: 'Gateway', model: 'qwen-nope' }, [computer('Desk', [gateway({ models: [] })])]), 'None of the person’s computers has a model named "qwen-nope". Call list_computers for all of them.')
 })
 
 test('a name that fits two things is never picked in silence, and each name in the refusal works', () => {
