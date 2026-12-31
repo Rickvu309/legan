@@ -169,6 +169,23 @@ test('issues made at the same moment get numbers of their own', async t => {
   for (const [at, id] of ids.entries()) assert.equal((await stored(id))?.['title'], `Plan ${at}`)
 })
 
+test('a page that kept a new issue under the number an agent took meanwhile hears of the conflict, and neither is overwritten', async t => {
+  const { c, owner, connect, stored } = await studio(t)
+  const kept = { id: 'OPS-2', title: 'Written offline', description: 'My words', team: 'crew', status: 'backlog', project: null, labels: [] }
+  const save = async (id: string) => {
+    const { body } = await c.visit(owner, 'POST', '/sync/mutations', { mutations: [{ mutationId: `kept-${id}`, op: 'put', collection: 'issues', id, baseRev: 0, data: { ...kept, id } }] })
+    const [result] = (body as { results: { status: string; record?: { id: string; data: Data } }[] }).results
+    return result
+  }
+  const { use } = await connect(owner, { level: 'act' })
+  assert.equal(idOf(await use('save_issue', { title: 'From the agent', description: 'Its words', team: 'crew' })), 'OPS-2')
+  const heard = await save('OPS-2')
+  assert.deepEqual([heard?.status, heard?.record?.id, heard?.record?.data['title']], ['conflict', 'OPS-2', 'From the agent'])
+  assert.deepEqual([(await stored('OPS-2'))?.['title'], (await stored('OPS-2'))?.['description']], ['From the agent', 'Its words'])
+  assert.equal((await save('OPS-3'))?.status, 'applied')
+  assert.deepEqual([(await stored('OPS-3'))?.['title'], (await stored('OPS-3'))?.['description']], ['Written offline', 'My words'])
+})
+
 test('a call that is sent again makes one issue and one comment, and tells how they are now, also when they are gone', async t => {
   const { owner, place, connect, patch, drop, issues, comments } = await studio(t)
   const { use } = await connect(owner, { level: 'act' })
@@ -241,6 +258,18 @@ test('a person who loses the team between two calls can no longer write there, a
   await c.remove(owner, linh)
   for (const [tool, given] of [['save_issue', { title: 'Again', team: 'shop' }], ['comment', { issue: 'SHO-1', text: 'Here' }]] as const) assert.equal((await use(tool, given)).isError, true)
   assert.deepEqual([await issues(), await comments()], [before, []])
+})
+
+test('a comment that is sent again after its issue left the projects of the connection tells no more than that', async t => {
+  const { owner, place, patch, connect, comments } = await studio(t)
+  const { use } = await connect(owner, { level: 'act', projects: ['launch'] })
+  const given = { issue: 'OPS-1', text: 'Here', request_id: 'a' }
+  const id = idOf(await use('comment', given))
+  await patch(place, 'issues', 'OPS-1', { team: 'shop', project: 'fair' })
+  const again = await use('comment', given)
+  assert.deepEqual(factOf(again), { id, issue: 'OPS-1', missing: true })
+  assert.equal(again.content[0].text, `The comment ${id} was added to OPS-1, but it is no longer there, or this connection can’t open it now.`)
+  assert.equal((await comments()).length, 1)
 })
 
 test('someone who may not open the place of an issue can’t be given it', async t => {
