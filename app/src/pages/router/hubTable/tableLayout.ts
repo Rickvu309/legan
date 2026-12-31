@@ -14,6 +14,8 @@ export type TableLayout = {
   computers: Spot[]
   drop: number
   label: number
+  hubDrop: number
+  hubLabel: number
   slab: Slab
   tiles: Spot[]
   tileLabel: number
@@ -49,6 +51,7 @@ const WIDTH: Record<Shape, number> = { tower: 262, display: 250, mini: 206, lapt
 const AS_HUB: Record<Shape, number> = { tower: 1, laptop: 1.35, display: 1.35, mini: 1.5 }
 const TILE_PITCH = 114
 const TILE_ROOM = 64
+const HUB_LABEL = 244
 const HEAD = 108
 const HEAD_WITH_NEWS = 224
 
@@ -84,11 +87,11 @@ function smallTable({ room, hub, joined, waiting, tiles, reasons }: TableAsk): T
   const under = reasons ? UNDER_WITH_REASON : UNDER
   const accounts = rowsOf(tiles, width, { left, top: 84 }, 104, 0.74)
   const on = { x: middle, y: accounts.bottom + 192, k: 0.62 * AS_HUB[hub] }
-  const own = rowsOf(joined, width, { left, top: on.y + 170 }, 172, 0.54)
+  const own = rowsOf(joined, width, { left, top: on.y + 170 }, 172, 0.5)
   const slab = { left: left + 12, right: left + width - 12, top: on.y - 70, bottom: joined ? own.bottom + 84 : on.y + 82 }
   const others = rowsOf(waiting, width, { left, top: slab.bottom + 116 }, 154 + under - UNDER, 0.48)
   return {
-    small: true, tight: false, hub: on, computers: [...own.spots, ...others.spots], drop: 38, label: width * 0.3 - 6,
+    small: true, tight: false, hub: on, computers: [...own.spots, ...others.spots], drop: 38, label: width * 0.3 - 6, hubDrop: 50, hubLabel: Math.min(width - 40, HUB_LABEL),
     slab, tiles: accounts.spots, tileLabel: width * 0.3 - 6, tileHeight: 100, caption: slab.bottom + 16, intro: room.width - 32,
     height: waiting ? others.bottom + 38 + under + 24 : slab.bottom + 52,
   }
@@ -137,14 +140,17 @@ function wideTable(ask: TableAsk): TableLayout {
     bottom: Math.max(hubY + DROP * k + Math.max(54 * k, 54), ...held.map(spot => spot.y + drop + UNDER + 8)),
   }
   const x = tight ? room.width - 196 : room.width - 296 * k
+  const label = pitch - 10
+  const free = many ? 144 * k : spots.length ? 198 * k - label / 2 : Infinity
   const spread = Math.min(TILE_PITCH * k, Math.max(TILE_ROOM, (slab.bottom - 40 - 96 * k) / Math.max(1, tiles - 1)))
   const first = tiles <= ONE_ROW ? 128 * k + lift : Math.max(72, 242 * k + lift - spread * (tiles - 1) / 2)
   const column = Array.from({ length: tiles }, (_, i): Spot => ({ x, y: first + i * (tiles <= ONE_ROW ? TILE_PITCH * k : spread), k }))
   const caption = Math.max(slab.bottom + 20 * k, (column.at(-1)?.y ?? 0) + 42)
   const lowest = Math.max(caption + 16, ...spots.map(spot => spot.y + drop + under))
   return {
-    small: false, tight, hub: { x: hubX, y: hubY, k: k * AS_HUB[hub] }, computers: spots, drop, label: pitch - 10,
-    slab, tiles: column, tileLabel: tight ? 150 : 296 * k - 62 - 24, tileHeight: Math.min(92 * k, (tiles <= ONE_ROW ? TILE_PITCH * k : spread) - 4), caption, intro: Math.min(460, hubX - 115 * k - 48),
+    small: false, tight, hub: { x: hubX, y: hubY, k: k * AS_HUB[hub] }, computers: spots, drop, label,
+    hubDrop: DROP * k, hubLabel: Math.min(HUB_LABEL, 2 * Math.min(156 * k - 8, free - 6)),
+    slab, tiles: column, tileLabel: tight ? 138 : 296 * k - 62 - 24, tileHeight: Math.min(92 * k, (tiles <= ONE_ROW ? TILE_PITCH * k : spread) - 4), caption, intro: Math.min(460, hubX - 115 * k - 48),
     height: Math.max(plain + (many ? 0 : lowered), lowest + 28),
   }
 }
@@ -213,8 +219,8 @@ function smallChoice(room: Room, shapes: readonly Shape[], chosen: number): Choi
   }))
   const at = spots[chosen]
   return {
-    small: true, height: (spots.at(-1)?.y ?? 0) + 140, spots, drop: 42, label: width * 0.44,
-    slab: at ? { left: at.x - width * 0.225, right: at.x + width * 0.225, top: at.y - 60, bottom: at.y + 42 + CHOICE_UNDER } : null,
+    small: true, height: (spots.at(-1)?.y ?? 0) + 140, spots, drop: 42, label: width * 0.46,
+    slab: at ? { left: at.x - width * 0.238, right: at.x + width * 0.238, top: at.y - 60, bottom: at.y + 42 + CHOICE_UNDER + 10 } : null,
   }
 }
 

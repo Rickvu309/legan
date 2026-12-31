@@ -81,7 +81,7 @@ export function cutToFit<T extends { id: string }>(list: readonly T[], keep?: st
   return { shown, rest: list.filter(one => !shown.includes(one)) }
 }
 
-const REFUSED: Record<HubRefusalReason, string> = {
+export const REFUSED: Record<HubRefusalReason, string> = {
   other_user: 'Other Tailscale network',
   tagged: 'Has a tag in Tailscale',
   subnet_router: 'Passes on another network',
@@ -118,7 +118,7 @@ const ORDER: readonly OnTable['state'][] = ['joined', 'joining', 'asks', 'refuse
 
 const KINDS: Record<HeldAccount['kind'], string> = { subscription: 'Subscription', key: 'API key', local: 'Local model' }
 
-const STATES: Record<Exclude<HeldState, 'ready' | 'limit' | 'unknown'>, Says> = {
+export const ACCOUNT_STATES: Record<Exclude<HeldState, 'ready' | 'limit' | 'unknown'>, Says> = {
   ended: { tone: 'error', text: 'Sign-in has ended' },
   expired: { tone: 'error', text: 'Sign-in has expired' },
   paused: { tone: 'neutral', text: 'Paused' },
@@ -174,7 +174,7 @@ export function accountTile(account: HeldAccount, used: Used | null, now: Date, 
   const [tightest] = windows.filter(window => !isOver(window, now)).sort((a, b) => a.leftPercent - b.leftPercent)
   const left = tightest && { left: tightest.leftPercent, says: { tone: null, text: `${Math.round(tightest.leftPercent)}% left ${readAt(tightest.reportedAt, now)}` } }
   if (state === 'unknown') return { ...about, ...(left ?? { says: used ? usedSays(used) : { tone: 'neutral', text: unread } }) }
-  if (state !== 'ready') return { ...about, says: STATES[state] ?? { tone: 'neutral', text: NOT_KNOWN } }
+  if (state !== 'ready') return { ...about, says: ACCOUNT_STATES[state] ?? { tone: 'neutral', text: NOT_KNOWN } }
   if (agent === null) return { ...about, says: { tone: null, text: 'Only for your own tools' } }
   if (left) return { ...about, ...left }
   if (windows.length) return { ...about, says: RESET }
