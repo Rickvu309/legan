@@ -214,7 +214,7 @@ test('new records of a connection build on each other and on an approved bluepri
   const work = factOf(await askNew(one, 'work_order', { blueprint: 'BP-1', criteria: [CRITERIA[0]!.text], blocked_by: ['WO-1'], out_of_scope: 'The stamp.' }))['id']
   assert.deepEqual((await d.decide('accept', { suggestion: work }, { suggestion: job }, { suggestion: requirement })).map(({ outcome }) => outcome), ['accepted', 'accepted', 'accepted'])
   const made = async <T>(collection: string, id: unknown) => d.stored<T>(collection, (await d.stored('factorySuggestions', id))['made'])
-  assert.deepEqual((await made<Blueprint>('blueprints', job)).requirements, [(await d.stored('factorySuggestions', requirement))['made'], (await d.stored<Blueprint>('blueprints', blueprint.id)).requirements[0]])
+  assert.deepEqual((await made<Blueprint>('blueprints', job)).requirements, [(await d.stored<Blueprint>('blueprints', blueprint.id)).requirements[0], (await d.stored('factorySuggestions', requirement))['made']])
   const cut = await made<WorkOrder>('workOrders', work)
   assert.deepEqual([cut.pins?.blueprint, cut.blockedBy, cut.outOfScope, cut.criteria], [{ id: blueprint.id, revision: 1 }, [order.id], 'The stamp.', [CRITERIA[0]]])
 
