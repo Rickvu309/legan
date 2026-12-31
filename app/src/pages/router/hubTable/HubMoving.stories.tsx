@@ -258,7 +258,7 @@ export const MovingByItself: Story = {
     await expect(keeps.getByText('You don’t have to do anything.')).toBeVisible()
     await expect(keeps.getByText('Mini hasn’t changed over')).toBeVisible()
     await expect(keeps.getByText('“Q3 board deck” still runs through Desktop')).toBeVisible()
-    await expect(await others(canvasElement)).toEqual(['LaptopConnected', 'MiniChanges over when it’s back', 'DesktopTurns off its hub last'])
+    await expect(await others(canvasElement)).toEqual(['LaptopConnected', 'MiniChanges later', 'DesktopTurns off its hub last'])
     await expect(mains(canvasElement)).toEqual([])
     await userEvent.click(keeps.getByRole('button', { name: 'Leave it out: Mini hasn’t changed over' }))
     await waitFor(() => expect(server.asked).toEqual([['plan', 'studio', ['laptop'], ['mini']]]))
