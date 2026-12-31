@@ -9,7 +9,7 @@ import { useKept, useSending } from './useSending.ts'
 import { stoppedWords, stopWords } from './words.ts'
 import './press.css'
 
-const countsOf = (rows: readonly OrderRow[]) => ({ builds: rows.filter(row => stageIs(row.stage, 'beingBuilt')).length, waiting: rows.filter(row => isInLine(row.order)).length })
+const countsOf = (rows: readonly OrderRow[]) => ({ builds: rows.filter(row => stageIs(row.stage, 'beingBuilt')).length, waiting: rows.filter(row => isInLine(row.order) || row.order.line).length })
 
 export function StopAll({ project, rows }: { project: string; rows: readonly OrderRow[] }) {
   const { builds, waiting } = countsOf(rows)

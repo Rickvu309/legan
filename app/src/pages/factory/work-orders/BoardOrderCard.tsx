@@ -21,7 +21,7 @@ export const StageTag = ({ row }: { row: OrderRow }) => (
 )
 
 export function BlockedTag({ row, short = false }: { row: OrderRow; short?: boolean }) {
-  if (row.why) return <Tooltip label={row.why}><Tag className="wob-blocked-by" icon="clock">{short ? <>{isInLine(row.order) ? 'In line' : 'Not started'}<span className="sr-only">. {row.why}</span></> : <span className="wob-blocker-name">{row.why}</span>}</Tag></Tooltip>
+  if (row.why) return <Tooltip label={row.why}><Tag className="wob-blocked-by" icon="clock">{short ? <>{isInLine(row.order) || row.why ? 'In line' : 'Not started'}<span className="sr-only">. {row.why}</span></> : <span className="wob-blocker-name">{row.why}</span>}</Tag></Tooltip>
   const [first, ...others] = blockersOf(row)
   if (!first) return null
   return (
