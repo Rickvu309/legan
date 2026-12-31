@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { test } from 'node:test'
