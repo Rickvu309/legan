@@ -247,7 +247,8 @@ test('a chat lists the builds it asked for, counts those at work, and stops thos
     s.platform.clock.advance(1000)
   }
   await s.builds.startMany({ ...s.page, askedBy: run }, { requestId: 'wait', project: 'portal', orders: [waits], pick: s.pick })
-  await assert.rejects(s.builds.start({ ...s.page, askedBy: other }, mine, { requestId: 'again', pick: s.pick }), { status: 409, code: 'work_order_building', message: `${(await s.orderOf(mine)).data.key} is already being built.` })
+  const { key } = (await s.orderOf(mine)).data
+  await assert.rejects(s.builds.start({ ...s.page, askedBy: other }, mine, { requestId: 'again', pick: s.pick }), { status: 409, code: 'work_order_building', message: `${key} is already being built.` })
   const inChat = (chat: string) => s.inTx(tx => s.builds.ofChat(tx, s.page, chat))
   const { builds, atWork, waiting } = await inChat('chat')
   assert.deepEqual([builds.map(one => [one.attempt, one.askedBy, one.state]), atWork, waiting.map(one => [one.order, one.askedBy])], [[[`${mine}:1`, run, 'queued'], [`${more}:1`, run, 'queued']], 2, [[waits, run]]])
