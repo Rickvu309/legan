@@ -1488,7 +1488,7 @@ export type Store = {
   kept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
   askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
-  reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string): Promise<void>
+  reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string, asks?: boolean): Promise<void>
   computerChanged(tx: Tx, machine: MachineRef, change: MachineChange): Promise<void>
   computersJoin(tx: Tx, joining: Joining): Promise<{ busy: boolean }>
   hubFollowers: Parameters<MachinesHandle['hubFollowers']>[0]
@@ -2205,19 +2205,19 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row?.state === 'waiting_input') await notice(tx, row, ASKS_THE_PERSON)
   }
 
-  async function reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string): Promise<void> {
+  async function reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string, asks = false): Promise<void> {
     const row = await find(accountId, runId, tx)
     const now = clock.now()
-    if (row) await notice(tx, row, `inbox-rest-${now.getTime()}`, now, says)
+    if (row) await notice(tx, row, `inbox-rest-${now.getTime()}`, now, says, asks)
   }
 
-  async function notice(tx: Tx, row: RunRow, key: string, reportedAt: Date | null = null, says?: string) {
-    if (row.ask || (row.written_by?.by === 'agent' && key !== ASKS_THE_PERSON)) return
+  async function notice(tx: Tx, row: RunRow, key: string, reportedAt: Date | null = null, says?: string, asks = false) {
+    if (row.ask || (row.written_by?.by === 'agent' && key !== ASKS_THE_PERSON && !asks)) return
     if (row.state !== 'running' && (row.state !== 'queued' || row.queued_cause)) await tellBot(tx, row)
     if (row.turn || (row.work && row.work.action !== 'build')) return
     const quiet = endedByIssue(row)
     if (quiet && !row.stop_requested_at) return
-    const outcome = view(row).interrupted ? 'interrupted' : RUN_NOTICE[row.state]
+    const outcome = asks ? 'waiting_input' : view(row).interrupted ? 'interrupted' : RUN_NOTICE[row.state]
     if (!outcome) return
     const at = reportedAt ?? endedAt(row) ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
     const computer = row.state === 'lost' ? await computerName(tx, row) : null
