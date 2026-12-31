@@ -262,11 +262,9 @@ test('words discarded in another tab are not sent from this one', async t => {
   followUp(ID, 'Prefer the train')
   const key = olderKey(ID, keptReplies(getState())[0]![1].requestId)
   const name = `legan.drafts.one.mv.composerDrafts.${key}`
-  const storage = globalThis.localStorage as unknown as Record<string, unknown>
-  storage[name] = ''
   localStorage.setItem(name, JSON.stringify({ composerDrafts: { [key]: 'kept' } }))
   await now(FIRST, own('running'))
-  delete storage[name]
+  localStorage.removeItem(name)
   await now(FIRST, own('done'))
   assert.deepEqual(texts(), [])
 })
