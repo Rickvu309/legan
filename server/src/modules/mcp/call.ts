@@ -86,8 +86,8 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       const opened = new WeakMap<Tx, ReturnType<typeof writeScope>>()
       const told = new WeakMap<Tx, Told>()
       const open = async (tx: Tx) => {
-        const now = await allowed(tx, 'hold')
         await run.still(tx)
+        const now = await allowed(tx, 'hold')
         if (tool.app === 'factory') await factory.lock(tx, now.workspace)
         return writeScope(parts, tx, now, nextId)
       }
@@ -116,7 +116,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {
-      if ((isRepeat && known(error) !== null) || isStop(error, signal)) throw error
+      if (isRepeat || isStop(error, signal)) throw error
       return sentOf({ text: `The change was made, but there is no more to tell about it. The number of this request is ${noted(grant, tool, error)}.`, data: {} }).sent
     }
   }

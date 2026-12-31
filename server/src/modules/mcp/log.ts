@@ -96,7 +96,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
       async done(tx, given) {
         const outcome = check(given)
         const { rowCount } = await tx.query(
-          `update mcp_actions set outcome = $4, parts = '[]', done_at = clock_timestamp(), held_until = null where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null`,
+          `update mcp_actions set outcome = $4, parts = '[]', done_at = clock_timestamp(), held_until = null where grant_id = $1 and request_id = $2 and $3::integer > 0 and done_at is null`,
           [grant, requestId, attempt, JSON.stringify(outcome)],
         )
         if (!rowCount) throw new ToolRefused(RUNNING)
