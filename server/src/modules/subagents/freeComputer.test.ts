@@ -39,3 +39,12 @@ test('a sub-agent that the agent put on a named computer waits there, also with 
   assert.deepEqual(await s.poll(lab), [])
   assert.deepEqual([(await s.run(run)).state, (await s.run(run)).queuedReason], ['queued', 'Waiting for “Desk”. This is next.'])
 })
+
+test('the next message to a sub-agent goes to the computer of its conversation, also when that one is full and another is free', async () => {
+  const { s, main } = await two('Desk', 2, 4)
+  const sub = await s.started(main.id)
+  await s.done(await s.works(sub.run))
+  await sized(s, s.desk, 1)
+  const next = await s.started(main.id, { to: sub.session })
+  assert.equal((await s.run(next.run)).queuedReason, 'Waiting for “Desk”. This is next.')
+})

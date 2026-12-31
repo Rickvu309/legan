@@ -538,8 +538,9 @@ function placedAt(row: Placed, known: Known): At {
 }
 
 function settleAt(row: Pick<RunRow, 'bound' | 'computer_reason'>, machine: string, chosen: string | null): void {
-  const { spread: _spread, set: _set, ...bound } = row.bound!
-  Object.assign(row, { bound: { ...bound, prefer: machine }, ...(machine !== chosen && { computer_reason: 'same_source' }) })
+  const { set, ...bound } = row.bound!
+  const { spread: _spread, ...asSet } = row.bound!
+  Object.assign(row, { bound: set && bound.prefer === machine ? asSet : { ...bound, prefer: machine }, ...(machine !== chosen && { computer_reason: 'same_source' }) })
 }
 
 const turnOf = (line: InLine | undefined, { computers }: Known): Waiting | null =>

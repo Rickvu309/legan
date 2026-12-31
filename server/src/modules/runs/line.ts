@@ -2,7 +2,7 @@ export type Job = { id: string; machine: string | null; lender: string | null; c
 
 export type AnyOf = { first: string | null; all: readonly string[] }
 
-export type InLine = { machine: string | null; ahead: number; any?: true }
+export type InLine = { machine: string | null; ahead: number; any?: true; kept?: true }
 
 export function placesTaken(started: readonly Job[]): Map<string, number> {
   const taken = new Map<string, number>()
@@ -12,20 +12,22 @@ export function placesTaken(started: readonly Job[]): Map<string, number> {
   return taken
 }
 
-export type Line = { waits: Map<string, InLine>; goes: Map<string, string> }
+export type Line = { waits: Map<string, InLine>; goes: Map<string, string>; kept: Map<string, number> }
 
 export function lineUp(queued: readonly Job[], started: readonly Job[], limitOf: (machine: string) => number): Line {
   const taken = placesTaken(started)
-  const waiting: (readonly string[])[] = []
+  const waiting: { full: readonly string[]; needs: readonly string[] }[] = []
+  const kept = new Map<string, number>()
   const line = new Map<string, InLine>()
   const goes = new Map<string, string>()
   const freeAt = (at: string): number => limitOf(at) - (taken.get(at) ?? 0)
-  const wait = (id: string, at: readonly string[], told: Omit<InLine, 'ahead'>) => {
-    line.set(id, { ...told, ahead: waiting.filter(others => others.some(other => at.includes(other))).length })
-    waiting.push(at)
+  const openAt = (at: string): number => freeAt(at) - (kept.get(at) ?? 0)
+  const wait = (id: string, full: readonly string[], told: Omit<InLine, 'ahead'>, needs = full) => {
+    line.set(id, { ...told, ahead: waiting.filter(other => (told.any ? other.needs : other.full).some(at => full.includes(at))).length })
+    waiting.push({ full, needs })
   }
   const roomiest = ({ first, all }: AnyOf): string | null =>
-    first !== null && freeAt(first) > 0 ? first : all.reduce<string | null>((best, at) => (freeAt(at) > (best === null ? 0 : freeAt(best)) ? at : best), null)
+    first !== null && openAt(first) > 0 ? first : all.reduce<string | null>((best, at) => (openAt(at) > (best === null ? 0 : openAt(best)) ? at : best), null)
   const answering = new Set(started.map(job => job.turn))
   for (const { id, machine, lender, counts, turn, extra, anyOf } of queued) {
     if (!machine) continue
@@ -36,7 +38,7 @@ export function lineUp(queued: readonly Job[], started: readonly Job[], limitOf:
     if (!counts) continue
     if (anyOf) {
       const at = roomiest(anyOf)
-      if (at === null) wait(id, anyOf.all, { machine: null, any: true })
+      if (at === null) wait(id, anyOf.all, { machine: null, any: true, ...(anyOf.all.some(one => freeAt(one) > 0) && { kept: true }) })
       else {
         goes.set(id, at)
         taken.set(at, (taken.get(at) ?? 0) + 1)
@@ -45,17 +47,23 @@ export function lineUp(queued: readonly Job[], started: readonly Job[], limitOf:
     }
     const places = [...new Set([machine, lender])].filter(at => at !== null)
     const full = places.find(at => freeAt(at) + Number(!!extra) <= 0)
-    if (full) wait(id, [full], { machine: full })
-    else for (const at of places) taken.set(at, (taken.get(at) ?? 0) + 1)
+    if (full) {
+      wait(id, [full], { machine: full }, places)
+      for (const at of places) kept.set(at, (kept.get(at) ?? 0) + 1)
+    } else for (const at of places) taken.set(at, (taken.get(at) ?? 0) + 1)
   }
-  return { waits: line, goes }
+  return { waits: line, goes, kept }
 }
 
-export type Load = { taken: number; waiting: number }
+export type Load = { taken: number; waiting: number; kept?: number }
 
 export function loadOf(queued: readonly Job[], started: readonly Job[], limitOf: (machine: string) => number): (machine: string) => Load {
-  const { waits: line, goes } = lineUp(queued, started, limitOf)
+  const { waits: line, goes, kept } = lineUp(queued, started, limitOf)
   const taken = placesTaken([...started, ...queued.filter(job => !line.has(job.id)).map(job => ({ ...job, machine: goes.get(job.id) ?? job.machine }))])
   const full = [...line.values()]
-  return machine => ({ taken: taken.get(machine) ?? 0, waiting: full.filter(at => at.machine === machine).length })
+  return machine => {
+    const used = taken.get(machine) ?? 0
+    const held = Math.min(kept.get(machine) ?? 0, Math.max(0, limitOf(machine) - used))
+    return { taken: used, waiting: full.filter(at => at.machine === machine).length, ...(held > 0 && { kept: held }) }
+  }
 }

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { WorkSpec } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
 import { LEASE_MS } from './store.ts'
-import { account, bench, OTHER, SHARED, type Paired } from './testing/router.ts'
+import { account, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 
 const NEXT = 'Waiting for a free place on one of your computers. This is next.'
 const AHEAD = 'Waiting for a free place on one of your computers. 1 job is ahead.'
@@ -45,7 +46,7 @@ async function world(sizes: Record<string, number>, usual: string | null = null,
     const run = await s.run(id)
     return run.state === 'queued' ? run.queuedReason : names.get(run.machineId ?? '') ?? run.state
   }))
-  return { ...s, at, sub, subs, ask, ends, where }
+  return { ...s, at, leases, sub, subs, ask, ends, where }
 }
 
 test('three sub-agents fill the default computer and then a free one, whichever computer asks first', async () => {
@@ -159,6 +160,7 @@ test('a run that never arrived goes back to the same computer, and to another on
     await s.settled()
     assert.equal((await s.run(s.first)).state, wait > LEASE_MS ? 'queued' : 'running')
     assert.deepEqual([(await s.claim(s.at[s.name]!)).map(({ id }) => id), (await s.claim(s.at[s.other]!)).length], [[s.first], 0])
+    assert.equal((await s.run(s.first)).choice?.computer, 'same_source')
   }
   for (const leaves of ['offline', 'removed']) {
     const s = await neverArrived()
@@ -194,4 +196,68 @@ test('two computers that ask two servers at the same moment never get a run twic
     assert.deepEqual([given['Desk']!.length, given['Lab']!.length], [2, 3])
     for (const [name, runs] of Object.entries(given)) for (const { id, leaseToken } of runs) await s.finish(s.at[name]!, id as RunId, leaseToken)
   }
+})
+
+test('a run that a computer holds without having reported is never given to another one while that computer is online, also when it is full', async () => {
+  const s = await world({ Desk: 2, Lab: 1 }, 'Desk')
+  const own = await s.sub({ spread: false })
+  const first = await s.sub()
+  assert.deepEqual(await s.ask('Desk'), [own, first])
+  await s.finish(s.at['Desk']!, own, s.leases.get(own)!)
+  const other = await s.sub({ spread: false })
+  const [busy] = (await s.poll(s.at['Desk']!, undefined, [first])).flatMap(command => (command.type === 'run' ? [command.run] : []))
+  assert.equal(busy?.id, other)
+  s.platform.clock.advance(30_000)
+  assert.equal((await s.report(s.at['Desk']!.token, other, busy.leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-2' }])).status, 200)
+  await s.poll(s.at['Desk']!, undefined, [first, other])
+  s.platform.clock.advance(LEASE_MS - 30_000 + 1)
+  await s.poll(s.at['Desk']!, undefined, [first, other])
+  assert.equal((await s.request('PUT', `/api/machines/${s.at['Desk']!.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 1 } })).status, 200)
+  await s.runs.sweep()
+  assert.deepEqual([(await s.run(first)).state, (await s.run(other)).state], ['queued', 'running'])
+  assert.deepEqual(await s.claim(s.at['Lab']!), [])
+})
+
+test('the reason stays true when a start that never arrived is taken again', async () => {
+  for (const [setting, reason] of [['usual', 'your_default'], ['chosen', 'picked']] as const) {
+    const s = await world({ Desk: 1, Lab: 1 }, 'Desk')
+    if (setting === 'chosen') await s.set({ machine: s.at['Lab']!.machineId, routes: { chat: { agent: 'claude', source: SHARED, model: null, machine: s.at['Desk']!.machineId } } })
+    const [first] = await s.subs(1, setting === 'chosen' ? { pick: null } : {})
+    const reasons = []
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual((await s.claim(s.at['Desk']!)).map(({ id }) => id), [first])
+      reasons.push((await s.run(first!)).choice?.computer)
+      s.platform.clock.advance(LEASE_MS + 1)
+      await s.runs.sweep()
+      await s.settled()
+    }
+    assert.deepEqual(reasons, [reason, reason, reason])
+  }
+})
+
+test('a sub-agent leaves the free place that an earlier build on two computers waits for, and goes on after it', async () => {
+  const s = await world({ Desk: 1, Lab: 1 }, 'Desk', { Lab: [account('claude', MARK)] })
+  const [desk, lab] = [s.at['Desk']!, s.at['Lab']!]
+  const beat = (at: Paired, running: string[] = []) => s.poll(at, undefined, running, undefined, at === desk ? { proxy: { address: '100.64.0.9:47810', name: null } } : {})
+  const runsOf = (commands: Awaited<ReturnType<typeof beat>>) => commands.flatMap(command => (command.type === 'run' ? [command.run] : []))
+  await beat(desk)
+  const busy = await s.sub({ spread: false, pick: { ...PICK, machine: desk.machineId } })
+  const [busyRun] = runsOf(await beat(desk))
+  const { id: owner, source } = await s.keyOf(desk, 'codex')
+  const work = { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: owner, proxy: null } as WorkSpec
+  const build = await s.start({ sessionId: 'wo-1', prompt: 'Build it.', pick: { source, machine: lab.machineId }, machineId: lab.machineId, work })
+  assert.equal(build.queuedReason, 'Waiting for “Desk”. This is next.')
+  const [first, second] = await s.subs(2)
+  const kept = 'A free place is kept for a job that needs two computers.'
+  assert.deepEqual(await s.where([first!, second!]), [`${AHEAD} ${kept}`, `Waiting for a free place on one of your computers. 2 jobs are ahead. ${kept}`])
+  assert.deepEqual((await s.runs.choices(s.person.accountId, s.person.accountId, false)).map(({ name, load }) => [name, load.kept]).toSorted(), [['Desk', undefined], ['Lab', 1]])
+  assert.deepEqual(runsOf(await beat(lab)), [])
+  await s.finish(desk, busy, busyRun!.leaseToken)
+  assert.deepEqual(runsOf(await beat(desk)), [])
+  const [building] = runsOf(await beat(lab))
+  assert.equal(building?.id, build.id)
+  await s.settled()
+  assert.deepEqual(await s.where([first!, second!]), [NEXT, AHEAD])
+  await s.finish(lab, build.id, building!.leaseToken, { type: 'failed', error: 'No.' })
+  assert.deepEqual([runsOf(await beat(lab)).map(({ id }) => id), runsOf(await beat(desk)).map(({ id }) => id)], [[second], [first]])
 })

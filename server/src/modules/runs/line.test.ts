@@ -52,3 +52,29 @@ test('a job that any computer may take waits only when all are full, and counts 
   const load = loadOf([any('b'), any('c')], [job('x')], () => 1)
   assert.deepEqual([load('laptop'), load('desk')], [{ taken: 1, waiting: 0 }, { taken: 1, waiting: 0 }])
 })
+
+const one = () => 1
+const roomy = (at: string) => (at === 'desk' ? 2 : 1)
+const build = (id: string, machine = 'desk', lender = 'laptop') => job(id, { machine, lender })
+
+test('a job that any computer may take leaves the places that an earlier build on two computers waits for', () => {
+  assert.deepEqual(goesTo([build('b'), any('s', 'laptop')], [job('x')], one), {})
+  assert.deepEqual(goesTo([build('b'), any('s', 'laptop')], [job('x', { machine: 'desk' })], one), {})
+  assert.deepEqual(goesTo([any('s', 'laptop'), build('b')], [job('x')], one), { s: 'desk' })
+  assert.deepEqual(goesTo([build('b'), any('s', 'laptop'), any('t')], [job('x')], roomy), { s: 'desk' })
+  assert.deepEqual(goesTo([build('b'), any('s', 'laptop', ['laptop', 'desk', 'studio'])], [job('x')], one), { s: 'studio' })
+})
+
+test('only a job that any computer may take leaves such a place, and a chat that waits for its own computer keeps none', () => {
+  assert.deepEqual(shown([build('b'), job('c', { machine: 'desk' })], [job('x')], one), ['b laptop 0'])
+  assert.deepEqual(shown([build('b'), job('c', { machine: 'desk' }), job('d', { machine: 'desk' })], [job('x')], one), ['b laptop 0', 'd desk 0'])
+  assert.deepEqual(goesTo([job('c'), any('s')], [job('x')], one), { s: 'desk' })
+})
+
+test('a kept place is told: the job behind counts the build as ahead, and the load names the place', () => {
+  const queued = [build('b', 'desk', 'studio'), any('s')]
+  const started = [job('x', { machine: 'studio' }), job('y')]
+  assert.deepEqual(lineUp(queued, started, one).waits.get('s'), { machine: null, any: true, kept: true, ahead: 1 })
+  assert.deepEqual(['laptop', 'desk', 'studio'].map(loadOf(queued, started, one)), [{ taken: 1, waiting: 0 }, { taken: 0, waiting: 0, kept: 1 }, { taken: 1, waiting: 1 }])
+  assert.equal(lineUp([any('s')], [job('x'), job('y', { machine: 'desk' })], one).waits.get('s')?.kept, undefined)
+})

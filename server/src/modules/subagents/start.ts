@@ -134,7 +134,7 @@ export function createStart({ platform, store, records, machines, runs, lookLate
         sources, inputs, chosen: main.chosen,
         pick: { source: chosen.source, model: chosen.model, ...(chosen.account && { account: chosen.account }), ...(chosen.machine && { machine: chosen.machine }) },
         mark: chosen.mark,
-        spread: !ask.to,
+        spread: true,
       }, {
         still: async tx => {
           const now = await allowed(tx, accountId, ask)

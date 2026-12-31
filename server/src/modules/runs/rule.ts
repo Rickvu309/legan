@@ -119,8 +119,8 @@ const notInOrder = (only: string | null, at: { source: string | null; label: str
   state: 'not_in_order', computer: computers.find(({ id }) => id === only)?.name ?? null, ...(only !== null && isHubKey(at.source) && at.label !== null && { hub: at.label }),
 })
 
-function anyOf({ spread, repository, prefer }: Bound, chosen: string, ready: readonly SourcePlace[], home: string | null): { anyOf?: AnyOf } {
-  if (!spread || repository !== null) return {}
+function anyOf({ spread, repository, prefer, set }: Bound, chosen: string, ready: readonly SourcePlace[], home: string | null): { anyOf?: AnyOf } {
+  if (!spread || repository !== null || (prefer !== null && !set)) return {}
   const all = [...new Set(ready.map(({ machine }) => machine))]
   return all.length > 1 ? { anyOf: { first: chosen === home || chosen === prefer ? chosen : null, all } } : {}
 }
@@ -152,7 +152,7 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
     return { source: known, label, machine: bound.only, lender: null, because: null, waits, ...why }
   }
   const because = chosen.machine === bound.only ? 'picked'
-    : chosen.machine === bound.prefer ? bound.set ? 'picked' : 'holds_conversation'
+    : chosen.machine === bound.prefer && (bound.set || !bound.spread) ? bound.set ? 'picked' : 'holds_conversation'
     : chosen.machine === facts.home ? 'your_default'
     : bound.repository !== null ? 'has_repository'
     : 'same_source'
