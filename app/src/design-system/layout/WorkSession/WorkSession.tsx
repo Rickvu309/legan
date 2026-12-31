@@ -117,13 +117,14 @@ export interface WorkSessionItemProps {
   last?: boolean
   expanded?: boolean
   onToggle?: MouseEventHandler<HTMLButtonElement>
+  childrenName?: string
   flipKey?: string
   className?: string
 }
 
 export function WorkSessionItem({
   title, subtitle, status = 'idle', statusLabel, unread = false, done = false, icon, iconLabel, badge, badgeLabel, action, menu, preview, time, faded = false, pinned = false,
-  active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, flipKey, className = '',
+  active = false, href, onClick, depth = 0, guides, last = false, expanded, onToggle, childrenName, flipKey, className = '',
 }: WorkSessionItemProps) {
   const Link = href != null ? 'a' : 'button'
   const said = [statusLabel || SESSION_LABEL[status], unread && 'Unread', pinned && 'Pinned', badgeLabel, iconLabel].filter(Boolean).join(', ')
@@ -144,7 +145,7 @@ export function WorkSessionItem({
             {said && <span className="sr-only">, {said}</span>}
           </Link>
           {expanded != null && (
-            <button type="button" className="wsess-caret-btn" aria-expanded={expanded} aria-label={expanded ? 'Collapse threads' : 'Expand threads'} onClick={onToggle}>
+            <button type="button" className="wsess-caret-btn" aria-expanded={expanded} aria-label={childrenName ? `${expanded ? 'Hide' : 'Show'} ${childrenName}` : expanded ? 'Collapse threads' : 'Expand threads'} onClick={onToggle}>
               <Icon name="caretRight" className={'wsess-caret' + (expanded ? ' open' : '')} />
             </button>
           )}
@@ -257,6 +258,7 @@ function useRowExit(ref: RefObject<HTMLDivElement | null>, keys: string) {
 export interface WorkSessionTreeItem extends Omit<WorkSessionItemProps, 'flipKey' | 'active' | 'depth' | 'guides' | 'last' | 'expanded' | 'onToggle'> {
   id: string
   children?: WorkSessionTreeItem[]
+  startsFolded?: boolean
 }
 
 export interface WorkSessionTreeProps {
@@ -265,15 +267,16 @@ export interface WorkSessionTreeProps {
 }
 
 export function WorkSessionTree({ items, activeId }: WorkSessionTreeProps) {
-  const [folded, setFolded] = useState(() => new Set<string>())
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map())
   const ref = useRef<HTMLDivElement>(null)
-  const toggle = (id: string) => setFolded(f => { const next = new Set(f); next.has(id) ? next.delete(id) : next.add(id); return next })
+  const choose = (id: string, open: boolean) => setChosen(before => new Map(before).set(id, open))
+  const holdsActive = (list: WorkSessionTreeItem[]): boolean => list.some(one => one.id === activeId || holdsActive(one.children ?? []))
   const rows: ReactElement[] = []
-  const walk = (list: WorkSessionTreeItem[], depth: number, guides: boolean[]): void => list.forEach(({ id, children = [], ...item }, i) => {
+  const walk = (list: WorkSessionTreeItem[], depth: number, guides: boolean[]): void => list.forEach(({ id, children = [], startsFolded = false, ...item }, i) => {
     const last = i === list.length - 1
-    const open = children.length ? !folded.has(id) : undefined
+    const open = children.length ? chosen.get(id) ?? (!startsFolded || holdsActive(children)) : undefined
     rows.push(<WorkSessionItem key={id} {...item} flipKey={id} active={id === activeId} depth={depth} guides={guides} last={last}
-      expanded={open} onToggle={() => toggle(id)} />)
+      expanded={open} onToggle={() => choose(id, !open)} />)
     if (open) walk(children, depth + 1, depth ? [...guides, !last] : guides)
   })
   walk(items, 0, [])

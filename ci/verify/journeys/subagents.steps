@@ -48,7 +48,8 @@ type {stand-in:team:held} Count it all again
 press Enter
 url /work/
 agents-working 2 here, 2 there
-click button Stop responding
+in region Sub-agents: find link Count the beans
+click button Stop, also 3 sub-agents
 agents-working 0 here, 0 there
 note a computer is lost in the middle, and the chat still finishes with what the others found
 go /work?home=work

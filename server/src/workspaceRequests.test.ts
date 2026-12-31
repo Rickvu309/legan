@@ -200,6 +200,9 @@ const requireReader = [
   'GET /api/documents/:id/slides',
   'POST /api/documents/:id/slides/edit',
   'POST /api/documents/:id/ask',
+  'GET /api/subagents/chats/:id',
+  'POST /api/subagents/chats/:id/stop',
+  'POST /api/subagents/chats/:id/stop-all',
 ]
 
 test('every signed-in address names the person or the workspace reader', async t => {
