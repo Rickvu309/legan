@@ -92,9 +92,10 @@ function milestonesAfter(stored: readonly Milestone[], asked: readonly AskedMile
   return [...kept, ...asked.flatMap(({ id, name = '', date = null, done = false }) => (id === undefined ? [{ id: newId(), name: name.trim(), date: shortDay(date), done, count: 0, total: 0 }] : []))]
 }
 
+const milestoneId = () => `m-${randomUUID()}`
+
 export function projectsWrites({ platform: { clock }, people, records }: AgentParts): ProjectsWrites {
   const noteOf = (reader: Reader, text: string): ActivityNote => ({ id: `act-${randomUUID()}`, who: storedPerson(reader.workspace, reader.person), text, time: clock.now().toISOString() })
-  const milestoneId = () => `m-${randomUUID()}`
 
   return {
     async nextProjectId(tx, workspace, name) {
@@ -188,7 +189,7 @@ export function projectsWrites({ platform: { clock }, people, records }: AgentPa
     async changeProject(tx, reader, agent, { key, stored, by, change: { data, lines }, update }) {
       const said = [...lines, ...(update ? [`${by} posted a project update`] : [])].map(text => noteOf(reader, text))
       const puts: Mutation[] = [
-        { mutationId: key, collection: 'projects', id: stored.id, op: 'patch', baseRev: stored.rev, data: { ...data, ...(update && { health: update.health }), ...(said.length && { activity: [...said.reverse(), ...stored.data.activity ?? []] }) } },
+        { mutationId: key, collection: 'projects', id: stored.id, op: 'patch', baseRev: stored.rev, data: { ...data, ...(update && { health: update.health }), ...(said.length && { activity: [...said.toReversed(), ...stored.data.activity ?? []] }) } },
         ...(update ? [{ mutationId: `${key}:update`, collection: 'updates', id: update.id, op: 'put' as const, baseRev: 0, data: { ...update } }] : []),
       ]
       return records().mutate<string>(reader, 'browser', puts, { tx, agent })

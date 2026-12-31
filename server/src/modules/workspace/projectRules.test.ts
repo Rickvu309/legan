@@ -82,9 +82,9 @@ for (const { name, before, asked, record, milestones, lines } of table.changed) 
     const was = { ...table.before, ...before }
     const reader = await studio(was)
     assert.deepEqual((await changed(reader, askedOf(asked))).map(({ status }) => status), ['applied'])
-    const after = milestones && Object.entries(milestones).map(([id, change]) => ({ ...table.before.milestones.find(one => one.id === id), id, ...change }))
+    const kept = milestones && Object.entries(milestones).map(([id, change]) => ({ ...table.before.milestones.find(one => one.id === id), id, ...change }))
     const now = await stored(reader.workspace, 'plan')
-    assert.deepEqual(now.record, { ...table.usual, ...was, ...record, ...(after && { milestones: after }) })
+    assert.deepEqual(now.record, { ...table.usual, ...was, ...record, ...(kept && { milestones: kept }) })
     assert.deepEqual(now.lines, lines.map(lineOf))
   })
 }

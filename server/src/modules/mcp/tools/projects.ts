@@ -25,6 +25,11 @@ const SOME_PROJECTS = 'This connection only reaches the projects that were chose
 const NO_TEAM = 'There is no team here in which a project can be made.'
 const EARLY = 'The target date is before the start date, so nothing was saved. Give a target date on or after the start.'
 const ALONE = 'Updates of a project can’t be posted in a workspace with several people yet, so nothing was saved. Leave update out.'
+const NEEDS_ID = 'To change a project or post an update, give its id. A new project takes a name, labels and members, and no expected, update, add_ or remove_ fields.'
+const ONE_BY_ONE = 'To change the labels or members of a project that is there, give add_labels, remove_labels, add_members or remove_members, so that what somebody else added stays.'
+const BOTH_WAYS = 'The same label or person is to be added and removed. Give it in one of the two.'
+const LEAD_STAYS = 'The lead is always a member. Change or remove the lead first.'
+const READ_FIRST = 'This would replace text that is there, and somebody may have changed it. Read the project, then give the revision that you read as expected. Nothing was changed.'
 const MOVED = 'Somebody changed the description at the same moment, so nothing was saved. Read the project again, then call again.'
 const NO_NAMES: Readonly<Record<string, string | null>> = { descriptionBody: 'description', activity: null, issues: null, progress: null, counts: null, initiative: null, outside: null, files: null }
 
@@ -34,9 +39,20 @@ const SAID = { created: 'Made the project', changed: 'Saved the project', unchan
 type Stored = { id: string; rev: number; data: Project }
 
 function changedWords(now: { rev: number; fields: readonly string[] | null }, expected: number): string {
-  if (!now.fields) return `This project never had a revision ${expected}. It is at revision ${now.rev} now, and nothing was saved. Read it again, then call again.`
+  if (!now.fields) return `This project never had revision ${expected}. It is at revision ${now.rev} now, so nothing was changed. Read it again, then call again.`
   const names = [...new Set(now.fields.flatMap(field => (field in NO_NAMES ? NO_NAMES[field] ?? [] : [field])))]
-  return `This project has changed since revision ${expected}${names.length ? `: ${names.join(', ')}` : ''}. It is at revision ${now.rev} now, and nothing was saved. Read it again, then call again.`
+  const since = names.length ? `Since revision ${expected} these fields changed: ${names.join(', ')}.` : `None of the fields that this tool names is different from revision ${expected}.`
+  return `This project is at revision ${now.rev} now, so nothing was changed. ${since} Read it again, then call again with expected ${now.rev}.`
+}
+
+function changedList(stored: readonly string[] | undefined = [], added: readonly string[] = [], removed: readonly string[] = []): string[] | undefined {
+  if (added.some(id => removed.includes(id))) throw new ToolRefused(BOTH_WAYS)
+  return added.length || removed.length ? [...stored, ...added].filter(id => !removed.includes(id)) : undefined
+}
+
+function replacesText(stored: Project, change: Partial<Project>): boolean {
+  const names = new Map(change.milestones?.map(({ id, name }) => [id, name]))
+  return (['name', 'summary', 'description'] as const).some(field => change[field] !== undefined && stored[field]?.trim()) || (stored.milestones ?? []).some(({ id, name }) => names.has(id) && names.get(id) !== name)
 }
 
 function revOf(result: MutationResult | undefined): number {
@@ -51,21 +67,26 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
   const named = z.string().trim().min(1).max(LONGEST_NAME)
   const line = z.string().trim().regex(/^[^\r\n]*$/, 'Give it on one line.')
   const title = line.max(LONGEST_TITLE, `This name is too long. The most is ${LONGEST_TITLE} characters.`).refine(canBeSeen, 'Give it a name.')
+  const [people, tags] = [z.array(named).max(100), z.array(named).max(50)]
   const day = z.iso.date().nullable().optional()
   const input = {
     id: named.optional().describe('The project to change. Leave it out to make a new one.'),
-    expected: z.int().min(0).optional().describe('With id: the revision that you read. If the project has changed since, nothing is saved and you hear what changed.'),
+    expected: z.int().min(1).optional().describe('With id: the revision that read gave. If the project has changed since, nothing is changed and you hear which fields did. Needed to replace a name, summary, description or milestone name that is there.'),
     name: title.optional().describe('One line. Needed for a new project.'),
     summary: line.max(LONGEST_SUMMARY).optional().describe('One line.'),
     description: z.string().max(LONGEST_DESCRIPTION).optional().describe('The whole description in Markdown, with everything that should stay.'),
     status: z.enum(STATUSES).optional().describe('Left out for a new project: backlog.'),
     priority: z.enum(PRIORITIES).optional(),
     lead: named.nullable().optional().describe('Id or name, or me for the person of this connection. The lead is always a member. Null removes the lead.'),
-    members: z.array(named).max(100).optional().describe('Everybody who should be a member, by id or name. The lead stays one.'),
+    members: people.optional().describe('Only for a new project. Ids or names, or me.'),
+    add_members: people.optional().describe('Only with id. People to add. The others stay.'),
+    remove_members: people.optional().describe('Only with id. People to take out. The others stay.'),
     start: day.describe('Such as 2027-01-31. Null clears it.'),
     target: day.describe('Such as 2027-03-31, on or after the start. Null clears it.'),
     team: named.optional().describe('Id or name. A project in a closed team can only be opened by the people of that team.'),
-    labels: z.array(named).max(50).optional().describe('All labels it should have, by id or name.'),
+    labels: tags.optional().describe('Only for a new project. Ids or names of labels that exist.'),
+    add_labels: tags.optional().describe('Only with id. Labels to add. The others stay.'),
+    remove_labels: tags.optional().describe('Only with id. Labels to take away. The others stay.'),
     milestones: z.array(z.strictObject({
       id: named.optional().describe('Id or name of a milestone that is there. Leave it out to add one.'),
       name: title.optional().describe('Needed for a new milestone. With id: its new name.'),
@@ -120,19 +141,24 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
   }
 
   async function askedIn(tx: Tx, { grant }: WriteScope, project: Project | null, given: Given, teams: readonly Marked[], team: string) {
-    const { name, summary, status, priority, lead, members, start, target, labels, milestones } = given
+    const { name, summary, status, priority, lead, members, add_members: joining, remove_members: leaving, start, target, labels, add_labels: added, remove_labels: removed, milestones } = given
     if (forAgents.endsEarly(project, { start, target })) throw new ToolRefused(EARLY)
     const mayRead = await forAgents.assignees(tx, grant, { team, project: null })
-    const people = lead || members?.length ? [...(await namesIn(tx, grant, 'people')).values()].filter(({ id }) => mayRead(id)) : []
-    const choosePerson = chooser('person', people)
+    const known = lead || [members, joining, leaving].some(asked => asked?.length) ? await namesIn(tx, grant, 'people') : new Map<string, Marked>()
+    const choosePerson = chooser('person', [...known.values()].filter(({ id }) => mayRead(id)))
     const me = records.storedPerson(grant)
     const personOf = (asked: string) => (asked === 'me' ? me : choosePerson(asked))
-    const labelOf = chooser('label', labels?.length ? [...(await namesIn(tx, grant, 'labels')).values()] : [])
+    const allLabels = [labels, added, removed].some(asked => asked?.length) ? await namesIn(tx, grant, 'labels') : new Map<string, Marked>()
+    const labelOf = chooser('label', [...allLabels.values()])
+    const held = (ids: readonly string[] | undefined, names: ReadonlyMap<string, Marked>): Marked[] => (ids ?? []).map(id => names.get(id) ?? { id, name: '', outside: false })
+    const memberOf = chooser('person', held(project?.members, known))
     const leads = lead ? personOf(lead) : lead
-    const chosen = members?.map(personOf)
+    const chosen = project ? changedList(project.members, joining?.map(personOf), leaving?.map(asked => (asked === 'me' ? me : memberOf(asked)))) : members?.map(personOf)
+    const leadNow = leads === undefined ? project?.lead : leads
+    if (leaving?.length && leadNow && chosen && !chosen.includes(leadNow)) throw new ToolRefused(LEAD_STAYS)
     if (project && team !== project.team) {
       const couldRead = await forAgents.assignees(tx, grant, { team: project.team, project: null })
-      const stays = [leads === undefined ? project.lead : null, ...(chosen ? [] : project.members ?? [])].filter(id => id !== null)
+      const stays = [leads === undefined ? project.lead : null, ...(chosen ?? project.members ?? [])].filter(id => id !== null)
       const left = [...new Set(stays)].filter(id => couldRead(id) && !mayRead(id))
       if (left.length) {
         const names = await namesIn(tx, grant, 'people')
@@ -144,7 +170,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
     return {
       by: first.get(me) ?? 'Someone',
       asked: {
-        name, summary, status, priority, start, target, members: chosen, labels: labels?.map(labelOf), ...(milestones && { milestones: milestonesAsked(project, milestones) }),
+        name, summary, status, priority, start, target, members: chosen, labels: project ? changedList(project.labels, added?.map(labelOf), removed?.map(chooser('label', held(project.labels, allLabels)))) : labels?.map(labelOf), ...(milestones && { milestones: milestonesAsked(project, milestones) }),
         lead: leads === null || leads === undefined ? leads : { id: leads, first: first.get(leads) ?? 'someone' }, ...(given.team !== undefined && inTeam && { team: inTeam }),
       },
     }
@@ -155,7 +181,8 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
     words: 'Creates a project, or changes one that is there: only what you give is changed. It can also post a project update. The answer tells the id, the revision and the milestones. People see that you made the change, and your text is marked as outside text. It doesn’t delete projects.',
     async write(given, call) {
       const { id, expected, name, description, update } = given
-      if (id === undefined && (expected !== undefined || update)) throw new ToolRefused('To change a project or post an update, give its id. A new project takes a name, and an update comes after it is made.')
+      if (id === undefined && [expected, update, given.add_members, given.remove_members, given.add_labels, given.remove_labels].some(one => one !== undefined)) throw new ToolRefused(NEEDS_ID)
+      if (id !== undefined && (given.members || given.labels)) throw new ToolRefused(ONE_BY_ONE)
       if (id === undefined && name === undefined) throw new ToolRefused('A new project needs a name. To change one that is there, give its id.')
       if (id !== undefined && !Object.entries(given).some(([field, value]) => field !== 'id' && field !== 'expected' && value !== undefined)) throw new ToolRefused('Say what to change in the project.')
       const reader = { workspace: call.actor.workspace, person: call.actor.person }
@@ -202,6 +229,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
         const { by, asked } = await askedIn(tx, scope, stored.data, given, teams, team)
         const isSameText = !written || (stored.data.descriptionBody?.length ? isDeepStrictEqual(written.body, stored.data.descriptionBody) : description === (stored.data.description ?? ''))
         const change = forAgents.projectChange(by, stored.data, { ...asked, ...(!isSameText && { body: written.body }) })
+        if (expected === undefined && replacesText(stored.data, change.data)) throw new ToolRefused(READ_FIRST)
         if (!update && !Object.keys(change.data).length) return outcome({ kind: 'project', id, before: stored.rev, after: stored.rev }, 'unchanged')
         const posted = update && await forAgents.updateFrom(tx, grant, stored.data, { id: await newId('updates'), lines: update.lines, health: update.health })
         const [saved, news] = await forAgents.changeProject(tx, grant, call.actor.agent, { key: call.key, stored: { collection: 'projects', deleted: false, ...stored }, by, change, update: posted })
