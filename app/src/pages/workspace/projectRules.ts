@@ -22,11 +22,11 @@ export function setProject(id: string, changes: Partial<Project>, note?: string 
 
 const toggled = (list: readonly string[], id: string): string[] => (list.includes(id) ? list.filter(one => one !== id) : [...list, id])
 
-export const membersWith = (lead: string | null, members: string[]): string[] => (lead ? [...new Set([lead, ...members])] : members)
+export const membersWith = (lead: string | null, members: string[]): string[] => (lead ? [...new Set([...members, lead])] : members)
 
 export const newMilestone = (name: string, date: string): Milestone => ({ id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 })
 
-export const toggledMilestone = (milestone: Milestone): Milestone => ({ ...milestone, done: !milestone.done, count: !milestone.done ? milestone.total : milestone.count })
+export const toggledMilestone = (milestone: Milestone): Milestone => ({ ...milestone, done: !milestone.done, count: milestone.count })
 
 export const projectOf = (form: Form, { id, me, first }: { id: string; me: string; first: string | undefined }): Project => ({
   id, name: form.name.trim(), team: form.team, health: 'On track', priority: form.priority, lead: form.lead, creator: me, start: form.start, target: form.target, issues: 0, progress: 0, status: form.status, initiative: form.initiative,
@@ -35,17 +35,17 @@ export const projectOf = (form: Form, { id, me, first }: { id: string; me: strin
 })
 
 export const describedBy = (blocks: { text?: string }[]): { description: string; descriptionBody: unknown[] } =>
-  ({ descriptionBody: blocks, description: blocks.map(b => b.text).filter(Boolean).join('\n') })
+  ({ descriptionBody: blocks, description: blocks.map(b => b.text).join('\n') })
 
 export const projectChange = {
   status: (who: string, { id, label }: { id: ProjectStatus; label: string }): Changed => [{ status: id }, `${who} changed status to ${label}`],
   priority: (who: string, { id, label }: { id: PriorityId; label: string }): Changed => [{ priority: id }, `${who} changed priority to ${label}`],
-  noLead: (who: string): Changed => [{ lead: null }, `${who} removed the lead`],
+  noLead: (who: string): Changed => [{ lead: null }, `${who} cleared the lead`],
   lead: (who: string, { id, first }: Pick<Person, 'id' | 'first'>, members: string[]): Changed => [{ lead: id, members: membersWith(id, members) }, `${who} changed the lead to ${first}`],
   member: (id: string, members: string[]): Changed => [{ members: toggled(members, id) }],
-  team: (who: string, { id, name }: Pick<Team, 'id' | 'name'>): Changed => [{ team: id }, `${who} moved the project to ${name}`],
+  team: (who: string, { id, name }: Pick<Team, 'id' | 'name'>): Changed => [{ team: id }, `${who} moved it to ${name}`],
   label: ({ id }: Pick<Label, 'id'>, labels: string[]): Changed => [{ labels: toggled(labels, id) }],
-  start: (who: string, date: string): Changed => [{ start: date }, date ? `${who} set the start date to ${date}` : `${who} cleared the start date`],
+  start: (who: string, date: string): Changed => [{ start: date }, date ? `${who} set the start date to ${date}` : `${who} cleared the start`],
   target: (who: string, date: string): Changed => [{ target: date }, date ? `${who} set the target to ${date}` : `${who} cleared the target`],
 }
 
@@ -58,6 +58,5 @@ export function updateOf({ kind, target, author, health, lines, links, pct }: Wr
 
 export function tellUpdate({ kind, target, who }: Update, health: HealthLabel, first: string | undefined): void {
   const coll = kind === 'project' ? 'projects' : 'initiatives'
-  patch(coll, target, { health })
   addActivity(coll, target, `${first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, who)
 }
