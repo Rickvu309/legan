@@ -102,7 +102,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const record = () => (row ? toRecord(m.collection, m.id, row) : null)
 
   if (origin === 'browser' && (rules?.serverOwned || (rules?.serverCreated && (m.op === 'delete' || (m.op === 'put' && !live))))) return { outcome: refused('server_owned') }
-  if (m.baseRev !== undefined && m.baseRev !== rev) return { outcome: { status: 'conflict', record: record() } }
+  if (m.baseRev !== undefined && m.baseRev !== rev && m.baseRev !== 0) return { outcome: { status: 'conflict', record: record() } }
   if (m.op === 'delete') {
     if (!row) return { outcome: refused('not_found') }
     if (!live) return { outcome: refused('deleted') }

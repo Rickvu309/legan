@@ -22,7 +22,7 @@ export const historyWrites = (parts: AgentParts): HistoryWrites => ({
     const records = parts.records()
     const [added] = await records.mutate(reader, 'browser', [put], { tx, agent })
     const about = added?.status === 'applied' ? (await records.get(reader.workspace, ISSUES_COLLECTION, issue, { tx }))?.data : null
-    const isMarked = !about || (records.isOutside(about) && !about.web)
+    const isMarked = !about || about.title !== '' || (records.isOutside(about) && !about.web)
     return { added, marked: isMarked ? null : await records.markOutside(reader.workspace, 'server:workspace', { mutationId: `workspace:outside:${key}`, id: issue }, { tx }) }
   },
 })

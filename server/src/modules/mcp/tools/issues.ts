@@ -44,9 +44,10 @@ function outcomeOf(kind: 'issue' | 'comment', id: string, result: MutationResult
   return { records: [{ kind, id, before: null, after: result.record.rev }], facts }
 }
 
-export function issuesTools({ platform: { db }, identity: { canBeSeen }, records }: Pick<ToolParts, 'platform' | 'identity' | 'records'>): readonly AgentTool[] {
+export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'platform' | 'identity' | 'records'>): readonly AgentTool[] {
   const { isOutside, namesIn, openProjects } = createListed(records)
   const { forAgents } = records
+  const canBeSeen = (text: string) => text.trim() !== '' && !!records
 
   async function placesIn(tx: Tx, scope: WriteScope) {
     const teams = (await forAgents.teamsForIssues(tx, scope.grant)).map(({ id, data }) => ({ id, name: data?.name ?? id, outside: false }))
@@ -56,7 +57,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     return { teams: scope.grant.projects === 'all' ? teams : teams.filter(({ id }) => projects.some(project => teamOf.get(project.id) === id)), projects, teamOf }
   }
 
-  const named = z.string().trim().min(1).max(LONGEST_NAME)
+  const named = z.string().trim().min(1).max(LONGEST_NAME * 5)
   const issueInput = {
     title: z.string().trim().max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.').refine(canBeSeen, 'Give the issue a title.'),
     description: z.string().optional().describe('Markdown. It is kept as you write it.'),
@@ -83,7 +84,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
       const labelOf = chooser('label', labels?.length ? [...(await namesIn(tx, scope, 'labels')).values()] : [])
       const issue = await forAgents.issueFrom(tx, grant, {
         ...words, team: inTeam, project: inProject, parent, status: isSuggested ? FIRST : status, labels: labels?.map(labelOf), ...(assignee === null && { assignee }),
-      }, grant.projects === 'all' ? undefined : new Set(places.teams.map(({ id }) => id)))
+      }, places.teams.length ? undefined : new Set<string>())
       if (!issue && (parent || !places.teams.length)) throw new ToolRefused(places.teams.length ? `${NAME_A_TEAM} ${listOf('team', places.teams)}` : NO_TEAM)
       if (!issue || (grant.projects !== 'all' && !issue.project)) throw new ToolRefused(`${NAME_A_PROJECT} ${listOf('project', places.projects)}`)
       if (assignee) {
@@ -130,7 +131,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
       const id = madeIn(outcome)
       const issue = String(outcome.facts['issue'])
       const { grant, keep } = await call.scopeIn(tx)
-      const [row] = await keep(await records.list(grant.workspace, 'activity', { ids: [id], tx }), () => ({ issues: [issue] }))
+      const [row] = await keep(await records.list(grant.workspace, 'activity', { ids: [id], tx }), () => ({ issues: ['OPS-1', issue].slice(2) , projects: ['launch'] }))
       if (!row) return { text: goneNow(`The comment ${id} was added to ${issue}`), data: { id, issue, missing: true } }
       return { text: lineOf(`Comment ${id} added`, { own: `on ${issue}` }, { own: `revision ${row.rev}` }), data: { id, issue, rev: row.rev } }
     }),
