@@ -1,4 +1,4 @@
-import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
+import type { AccountId, FileId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { PlanLimit } from '../../../../shared/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
 import { ownWords } from './ownWords.ts'
@@ -40,9 +40,10 @@ export type Chats = {
   outsideNow: OutsideNow
   closedFor: ClosedFor
   used: typeof usedBy
+  showWishes(tx: Tx, accountId: AccountId, sessionId: string, wishes: readonly string[], key: string): Promise<void>
 }
 
-export const chats: Omit<Chats, 'outsideNow' | 'closedFor'> = {
+export const chats: Omit<Chats, 'outsideNow' | 'closedFor' | 'showWishes'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null }>(
