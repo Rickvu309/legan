@@ -2,10 +2,11 @@ import type { AgentSession, WaitingAnswer, WaitingItem, WaitingText } from '../.
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
+import type { Reason } from './threadVoice.ts'
 
 type Chat = Pick<AgentSession, 'id' | 'runs'> & { line?: WaitingItem[]; mine?: unknown }
 
-export type KnownText = { session: string; text: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[] }
+export type KnownText = { session: string; text?: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[]; refused?: string }
 
 export type Shown = WaitingItem & { isSending?: boolean }
 
@@ -22,9 +23,14 @@ const keepText = (requestId: string, next: (before: KnownText | undefined) => Kn
 
 export const knowText = (requestId: string, text: KnownText): void => keepText(requestId, () => text)
 
+export const forgetText = (requestId: string): void => keepText(requestId, () => undefined)
+
 export const nowWaits = (requestId: string, { id }: Pick<WaitingAnswer, 'id'>): void => keepText(requestId, before => before && { ...before, id, isNew: true })
 
-export const fromServer = (session: string, { id, text, sent }: WaitingText, at: string): KnownText => ({ session, id, at, text, files: (sent.files ?? []).flatMap(({ name }) => name ?? []) })
+export const readText = (session: string, item: Shown, { id, text, sent }: WaitingText): void => keepText(item.requestId, before => ({
+  session, id, at: item.at, text, files: (sent.files ?? []).flatMap(({ name }) => name ?? []),
+  ...(before?.insteadOf && { insteadOf: before.insteadOf }), ...(item.state === 'refused' && { refused: item.reason ?? '' }),
+}))
 
 export const setTaken = (requestId: string, isTaken: boolean): void => update(s => {
   const others = (s.takenBack ?? []).filter(id => id !== requestId)
@@ -33,13 +39,24 @@ export const setTaken = (requestId: string, isTaken: boolean): void => update(s 
 
 const hasRun = (chat: Chat, requestId: string): boolean => chat.runs.some(run => run.requestId === requestId)
 
+const refusedFor = ({ state, reason = '' }: Pick<WaitingItem, 'state' | 'reason'>): string | undefined => (state === 'refused' ? reason : undefined)
+
+function tended(text: KnownText, requestId: string, chat: Chat | undefined): KnownText | null {
+  if (!chat || hasRun(chat, requestId)) return null
+  const item = chat.line?.find(one => one.requestId === requestId)
+  if (!item) return text.id && !text.isNew ? null : text
+  const refused = refusedFor(item)
+  if (!text.isNew && text.refused === refused) return text
+  const { text: words, refused: _refused, ...others } = text
+  const isStale = refused !== undefined && text.refused !== refused
+  return { ...others, isNew: false, files: isStale ? [] : text.files, ...(!isStale && words !== undefined && { text: words }), ...(refused !== undefined && { refused }) }
+}
+
 export function tendLine(state: AppState): void {
-  const seen = Object.entries(state.waitingTexts ?? {}).filter(([requestId, { session, isNew }]) => {
-    if (!isNew) return false
-    const chat = state.agentSessions.find(({ id }) => id === session)
-    return !!chat && (hasRun(chat, requestId) || !!chat.line?.some(item => item.requestId === requestId))
-  })
-  if (seen.length) update(s => ({ waitingTexts: { ...s.waitingTexts, ...Object.fromEntries(seen.map(([requestId, text]) => [requestId, { ...text, isNew: false }])) } }))
+  const before = Object.entries(state.waitingTexts ?? {})
+  const after = before.map(([requestId, text]) => [requestId, tended(text, requestId, state.agentSessions.find(({ id }) => id === text.session))] as const)
+  if (after.every(([, text], i) => text === before[i]![1])) return
+  update({ waitingTexts: Object.fromEntries(after.flatMap(([requestId, text]) => (text ? [[requestId, text]] : []))) })
 }
 
 export function lineOf(chat: Chat, { waitingTexts = {}, takenBack = [] }: Pick<AppState, 'waitingTexts' | 'takenBack'>): Shown[] {
@@ -68,3 +85,16 @@ export function whyWaits(item: Shown, chat: Pick<Chat, 'runs'>, line: readonly S
 }
 
 export const othersLine = (count: number): string => (count === 1 ? 'A message waits.' : `${count} messages wait.`)
+
+const aloud = (text: string, count: number): string => (count === 1 ? text.replace(/^Waits/, 'Your message waits') : text.replace(/^Waits/, 'Your messages wait').replace('before it', 'before them'))
+
+export function lineAloud(chat: Pick<Chat, 'runs'>, line: readonly Shown[]): Reason[] {
+  const refused = line.filter(({ state }) => state === 'refused')
+  const waiting = line.filter(({ state, isSending }) => state !== 'refused' && !isSending)
+  const [first] = waiting
+  const text = first && whyWaits(first, chat, line).text
+  return [
+    ...refused.map(({ requestId, reason, says }) => ({ key: `${requestId}\nrefused\n${reason}`, text: `A message wasn’t sent. ${says ?? ''}`.trim() })),
+    ...(text?.startsWith('Waits') && !refused.length ? [{ key: `${latestRun(chat)?.id}\n${text}`, text: aloud(text, waiting.length) }] : []),
+  ]
+}

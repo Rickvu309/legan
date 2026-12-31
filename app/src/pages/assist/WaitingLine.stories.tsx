@@ -11,7 +11,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Message = Partial<WaitingItem> & { text: string; files?: string[] }
-type Options = { end?: string; others?: boolean; holds?: boolean; remove?: 'started' | 'fails'; unread?: boolean }
+type Options = { end?: string; others?: boolean; holds?: boolean; remove?: 'started' | 'fails'; unread?: boolean; before?: string }
 
 const ID = 'ses-trip'
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 18, 9, minute)).toISOString()
@@ -22,12 +22,13 @@ const LINE: Message[] = [{ text: TRAIN }, { text: PRICE, files: ['offers.xlsx'] 
 const itemOf = ({ text: _text, files: _files, ...more }: Message, i: number): WaitingItem => ({ id: `wait-${i}`, requestId: `req-${i}`, at: at(3 + i), state: 'waiting', ...more })
 
 let asked: [what: string, id: string][] = []
+let reads = 0
 let sent: { message: string; insteadOf?: string[]; waits?: boolean }[] = []
 
 const change = (line: (before: WaitingItem[]) => WaitingItem[], runs?: (before: AgentSession['runs']) => AgentSession['runs']) =>
   update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, line: line(one.line ?? []), ...(runs && { runs: runs(one.runs) }) } : one)) }))
 
-function open(state: RunState, messages: readonly Message[] = LINE, { end, others = false, holds = false, remove, unread = false }: Options = {}) {
+function open(state: RunState, messages: readonly Message[] = LINE, { end, others = false, holds = false, remove, unread = false, before: first }: Options = {}) {
   const line = messages.map(itemOf)
   const textOf = (id: string): WaitingText => {
     const i = line.findIndex(one => one.id === id)
@@ -37,6 +38,7 @@ function open(state: RunState, messages: readonly Message[] = LINE, { end, other
     beforeEach: () => {
       asked = []
       sent = []
+      reads = 0
       const start = async (input: { requestId: string; message: string; insteadOf?: string[]; waits?: boolean }) => {
         sent.push(input)
         if (holds) await new Promise(() => {})
@@ -47,7 +49,7 @@ function open(state: RunState, messages: readonly Message[] = LINE, { end, other
       const waiting = {
         read: async (id: string) => {
           if (unread) throw new Error('offline')
-          return textOf(id)
+          return { ...textOf(id), ...(first && reads++ === 0 && { text: first }) }
         },
         send: async (id: string): Promise<WaitingAnswer> => {
           asked.push(['send', id])
@@ -200,6 +202,37 @@ export const AfterAFailure: Story = {
     await expect(c.getAllByText('Waits, because the work before it failed.')).toHaveLength(2)
     await button(c, 'Send', TRAIN)
     await expect(c.getAllByRole('button', { name: /^Send/ })).toHaveLength(1)
+  },
+}
+
+export const StoppedAloud: Story = {
+  ...open('running'),
+  name: 'After Stop the status of the chat says once why the messages wait',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await c.findByText(PRICE)
+    const status = canvasElement.querySelector<HTMLElement>('.ses-thread > [role="status"]')!
+    const said: string[] = []
+    const listen = new MutationObserver(() => said.push(status.textContent))
+    listen.observe(status, { childList: true, subtree: true, characterData: true })
+    change(before => before.map(one => ({ ...one, state: 'paused' })), runs => runs.map(run => ({ ...run, state: 'stopped', endedAt: at(9) })))
+    await expect(await c.findAllByText('Waits, because you stopped Legan.')).toHaveLength(2)
+    await waitFor(() => expect(status).toHaveTextContent('Your messages wait, because you stopped Legan.'))
+    listen.disconnect()
+    await expect(said.join(' ').match(/because you stopped Legan/g)).toHaveLength(1)
+    await expect(canvasElement.querySelector('.ses-line [aria-live], .ses-line [role="status"]')).toBeNull()
+  },
+}
+
+export const QuoteClosed: Story = {
+  ...open('running', [{ text: 'Compare this offer with the others.' }], { before: '> **Offer**\n> The secret price\n\nCompare this offer with the others.' }),
+  name: 'When a quoted source closes, its words leave the open page',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await expect(await c.findByText(/The secret price/)).toBeVisible()
+    change(before => before.map(one => ({ ...one, state: 'refused', reason: 'quote_closed', says: 'What you quoted is no longer open to Legan, so this wasn’t sent.' })))
+    await waitFor(() => expect(c.queryByText(/The secret price/)).toBeNull())
+    await expect(await c.findByText('Compare this offer with the others.')).toBeVisible()
   },
 }
 

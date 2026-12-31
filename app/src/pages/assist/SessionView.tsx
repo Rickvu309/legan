@@ -63,8 +63,8 @@ import { useReveal } from './useReveal.ts'
 import { WrittenBy } from './WrittenBy.tsx'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { goesOnByItself } from './waitingReplies.ts'
-import { takesLine } from './waitingLine.ts'
-import { WaitingLine } from './WaitingLine.tsx'
+import { lineAloud, takesLine } from './waitingLine.ts'
+import { WaitingLine, useLine } from './WaitingLine.tsx'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
 import { usedAloud, usedHere } from './messagesUsed.ts'
@@ -211,7 +211,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const brought = useSubagentsRead(session.id)
   const asks = useStore(() => asksFirst(session))
   const usedUp = useStore(() => usedHere(session, brought))
-  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : [], ...usedUp ? usedAloud(usedUp) : []], [session.activities, session.wishes, asks, usedUp]) // eslint-disable-line react-hooks/exhaustive-deps
+  const line = useLine(session)
+  const isOwn = useStore(s => isOwnChat(session, s))
+  const reasons = useMemo(() => [...reasonsIn(session.activities), ...asks ? askedAloud(session) : [], ...usedUp ? usedAloud(usedUp) : [], ...isOwn ? lineAloud(session, line) : []], [session.activities, session.wishes, session.runs, asks, usedUp, isOwn, line]) // eslint-disable-line react-hooks/exhaustive-deps
   const inFactory = useContext(RecordLinks) !== null
   const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
   const first = skipFirstPrompt && firstAsked(session.activities)
@@ -337,7 +339,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           </div>
         )
       })}
-      <WaitingLine session={session} box={replyBox} />
+      <WaitingLine session={session} line={line} box={replyBox} />
     </div>
   )
 }

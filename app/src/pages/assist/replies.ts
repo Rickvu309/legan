@@ -20,7 +20,7 @@ import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { subagentsOf } from './subagents.ts'
 import { forgetWaiting, waitForTurnAfter } from './waitingReplies.ts'
 import { newTrip } from './saveBeforeRun.ts'
-import { knowText, nowWaits } from './waitingLine.ts'
+import { forgetText, knowText, nowWaits } from './waitingLine.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
 type PendingReply = NonNullable<AppState['pendingReplies']>[string]
@@ -249,7 +249,7 @@ const know = (id: string, { requestId, text, quote, at, with: carried }: Reply):
   knowText(requestId, { session: id, at, text: withQuote(quote, text), files: (carried?.files ?? []).flatMap(({ name }) => name ?? []), ...(carried?.insteadOf && { insteadOf: carried.insteadOf }) })
 
 function nowInLine(id: string, reply: Reply, waiting: WaitingAnswer): void {
-  if (waiting.state === 'removed') return
+  if (waiting.state === 'removed') return forgetText(reply.requestId)
   know(id, reply)
   nowWaits(reply.requestId, waiting)
 }
@@ -277,10 +277,14 @@ function sendInLine(id: string, { requestId, text, quote = null, with: carried }
     calls.delete(requestId)
     const waiting = waitingIn(run)
     if (waiting) nowInLine(id, reply, waiting)
-    else setReply(id, () => ({ ...reply, state: 'sent', reason: null }))
+    else {
+      setReply(id, () => ({ ...reply, state: 'sent', reason: null }))
+      forgetText(requestId)
+    }
     forgetReply(id, requestId)
     return true
   }, (error: Failure) => {
+    forgetText(requestId)
     if (!unsentReply(id, requestId)) return false
     const isLate = error?.code === 'start_arrived'
     if (isLate) calls.delete(requestId)

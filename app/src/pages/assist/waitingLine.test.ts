@@ -30,7 +30,7 @@ const { scriptDraftOwner } = await import('./putBackOnce.ts')
 const { saveDraft } = await import('../../lib/drafts.ts')
 const { typeDraft } = await import('./keptExtras.ts')
 const { endDrafts } = await import('../../lib/remote/testing/unsent.ts')
-const { lineOf, othersLine, setTaken, takesLine, whyWaits } = await import('./waitingLine.ts')
+const { lineAloud, lineOf, othersLine, readText, setTaken, takesLine, whyWaits } = await import('./waitingLine.ts')
 hooks.deregister()
 
 const ID = 'ses-main'
@@ -198,4 +198,61 @@ test('each waiting message says what it waits for, and offers Send only when not
   assert.deepEqual(says('done', no, [no, after]), ['Not sent. A file is gone.', true])
   assert.deepEqual(says('done', after, [no, after]), ['Waits, because a message before it wasn’t sent.', true])
   assert.deepEqual([othersLine(1), othersLine(3)], ['A message waits.', '3 messages wait.'])
+})
+
+const words = (id: string) => getState().waitingTexts?.[id]?.text
+const answer = (one: WaitingItem, text: string) => ({ id: one.id, requestId: one.requestId, state: one.state, text, sent: {} })
+
+test('the page forgets the words of a message that was refused, and shows only what the server gives after that', t => {
+  open(t, 'running')
+  const [waits, no] = [item('a'), item('a', 'refused', { reason: 'quote_closed', says: 'What you quoted is closed.' })]
+  update({ agentSessions: [chatOf('running', [waits])] })
+  readText(ID, waits, answer(waits, '> **Offer**\n> Secret price\n\nCompare it'))
+  assert.match(words('a')!, /Secret/)
+  update({ agentSessions: [chatOf('done', [no])] })
+  assert.equal(words('a'), undefined)
+  readText(ID, waits, answer(waits, 'Secret price, from an answer that was late'))
+  assert.equal(words('a'), undefined)
+  readText(ID, no, answer(no, 'Compare it'))
+  assert.equal(words('a'), 'Compare it')
+  update({ agentSessions: [chatOf('done', [{ ...no, reason: 'file_not_found' }])] })
+  assert.equal(words('a'), undefined, 'refused again for another reason')
+})
+
+test('the page forgets the words of a message that has started, was removed, or whose chat is gone', t => {
+  open(t, 'running')
+  const line = [item('a'), item('b'), item('c')]
+  update({ agentSessions: [chatOf('running', line)] })
+  for (const one of line) readText(ID, one, answer(one, `Words of ${one.requestId}`))
+  assert.deepEqual(Object.keys(getState().waitingTexts!), ['a', 'b', 'c'])
+  const started = chatOf('running', line.slice(1))
+  update({ agentSessions: [{ ...started, runs: [...started.runs, { ...started.runs[0]!, id: 'run-2', requestId: 'a' }] }] })
+  assert.deepEqual(Object.keys(getState().waitingTexts!), ['b', 'c'])
+  update({ agentSessions: [chatOf('running', line.slice(2))] })
+  assert.deepEqual(Object.keys(getState().waitingTexts!), ['c'])
+  update({ agentSessions: [] })
+  assert.deepEqual(getState().waitingTexts, {})
+})
+
+test('a message that failed to reach the server or started at once leaves no copy of its words', async t => {
+  const { answers } = open(t, 'running')
+  followUp(ID, 'First')
+  followUp(ID, 'Second')
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  answers[1]!.give({ id: 'run-2', state: 'queued' })
+  await settled()
+  assert.deepEqual(getState().waitingTexts, {})
+})
+
+test('why messages wait is said once for the chat, and each refused message once', () => {
+  const said = (state: RunState, line: WaitingItem[]) => lineAloud(chatOf(state), line).map(({ text }) => text)
+  assert.deepEqual(said('stopped', [item('a', 'paused'), item('b', 'paused'), item('c', 'paused')]), ['Your messages wait, because you stopped Legan.'])
+  assert.deepEqual(said('failed', [item('a')]), ['Your message waits, because the work before it failed.'])
+  assert.deepEqual(said('failed', [item('a'), item('b')]), ['Your messages wait, because the work before them failed.'])
+  assert.deepEqual(said('done', [item('a', 'refused', { reason: 'x', says: 'A file is gone.' }), item('b', 'paused')]), ['A message wasn’t sent. A file is gone.'])
+  assert.deepEqual([said('done', [item('a')]), said('running', [])], [[], []])
+  const key = (line: WaitingItem[]) => lineAloud(chatOf('running'), line)[0]!.key
+  assert.equal(key([item('a')]), key([item('a'), item('b')]), 'one more message is not said again')
 })
