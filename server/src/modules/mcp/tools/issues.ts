@@ -18,6 +18,7 @@ const MANY = { team: 'Teams', project: 'Projects', label: 'Labels', person: 'Peo
 
 const NO_TEAM = 'There is no team here in which an issue can be made.'
 const ONLY_TRIAGE = 'This connection may only suggest, so a new issue starts in triage. Leave status out, or give triage.'
+const NAME_A_TEAM = 'This connection can’t make an issue in the team of that parent, so name the team and project of the issue.'
 const NAME_A_PROJECT = 'This connection only reaches some projects, so name the project of the issue.'
 
 const noSuch = (what: string, asked: string): string => `There is no ${what} “${oneLine(asked)}” here, or this connection can’t open it.`
@@ -82,9 +83,9 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
       const labelOf = chooser('label', labels?.length ? [...(await namesIn(tx, grant, 'labels')).values()] : [])
       const issue = await forAgents.issueFrom(tx, grant, {
         ...words, team: inTeam, project: inProject, parent, status: isSuggested ? FIRST : status, labels: labels?.map(labelOf), ...(assignee === null && { assignee }),
-      })
-      if (!issue) throw new ToolRefused(NO_TEAM)
-      if (grant.projects !== 'all' && !issue.project) throw new ToolRefused(`${NAME_A_PROJECT} ${listOf('project', places.projects)}`)
+      }, grant.projects === 'all' ? undefined : new Set(places.teams.map(({ id }) => id)))
+      if (!issue && (parent || !places.teams.length)) throw new ToolRefused(places.teams.length ? `${NAME_A_TEAM} ${listOf('team', places.teams)}` : NO_TEAM)
+      if (!issue || (grant.projects !== 'all' && !issue.project)) throw new ToolRefused(`${NAME_A_PROJECT} ${listOf('project', places.projects)}`)
       if (assignee) {
         const mayRead = await forAgents.assignees(tx, grant, issue)
         const people = [...(await namesIn(tx, grant, 'people')).values()].filter(({ id }) => mayRead(id))
