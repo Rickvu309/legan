@@ -73,7 +73,7 @@ export async function standInProvider(t, answer = (_, res) => res.end('{}')) {
     const raw = req.url ?? '/'
     const path = raw.split('?')[0]
     if (path !== own && !path.startsWith(`${own}/`)) {
-      try { t.diagnostic(`${req.method} ${raw} ${Object.keys(req.headers).join(',')} ${server.address()?.port ?? ''}`) } catch {}
+      try { t.diagnostic(`stand-in ${req.method} ${raw} ${Object.keys(req.headers).join(',')} ${server.address()?.port ?? ''}`) } catch {}
       res.writeHead(404)
       req.resume()
       res.end()
