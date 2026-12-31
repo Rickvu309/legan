@@ -8,7 +8,7 @@ import './join.css'
 type Api = ReturnType<typeof createAuthApi.invitations>
 type Inbox = Exclude<Awaited<ReturnType<Api['list']>>, null | 'expired'>
 type Invitation = Inbox['invitations'][number]
-type Account = { email: string; onChangeEmail: () => void; busy?: boolean }
+type Account = { email: string; onChangeEmail: () => void; busy?: boolean; only?: boolean }
 type Props = Account & {
   inbox: Inbox
   list?: Api['list']
@@ -18,10 +18,10 @@ type Props = Account & {
   onCreate?: (notice: string) => void
 }
 
-export function SignedInAs({ email, onChangeEmail, busy }: Account) {
-  return <Stack gap={1} align="center" className="join-account">
+export function SignedInAs({ email, onChangeEmail, busy, only = false }: Account) {
+  return <Stack gap={only ? 4 : 1} align="center" className={only ? undefined : 'join-account'}>
     {email && <Text as="p" tone="muted">Signed in as <bdi>{email}</bdi></Text>}
-    <Button kind="ghost" disabled={busy} onClick={onChangeEmail}>Use another email</Button>
+    <Button kind={only ? 'secondary' : 'ghost'} disabled={busy} onClick={onChangeEmail}>Use another email</Button>
   </Stack>
 }
 
@@ -129,7 +129,6 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
     <Stack gap={2}>
       <Text as="h1" variant="title" tone="heading" tabIndex={-1} ref={heading}>{selected ? <>Join <bdi>{selected.workspace}</bdi></> : items.length ? 'Invitations' : 'No invitations'}</Text>
       {selected && <Text as="p" size="md" tone="muted">{description(selected)}</Text>}
-      {!items.length && <Text as="p" size="md" tone="muted">Invited with another email?</Text>}
     </Stack>
     {selected ? <Stack as="form" gap={3} noValidate onSubmit={event => { event.preventDefault(); void respond(true) }}>
       <Field error={error}>
@@ -145,6 +144,6 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
       <Stack as="span" gap={1}><bdi>{item.workspace}</bdi><Text tone="muted">{description(item)}</Text></Stack>
     </Button>)}
     {onCreate && <Button kind="ghost" disabled={!!busy} onClick={() => onCreate('')}>Create a workspace</Button>}
-    <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} />
+    <SignedInAs email={email} onChangeEmail={onChangeEmail} busy={!!busy} only={!items.length} />
   </Stack>
 }

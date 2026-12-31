@@ -974,7 +974,7 @@ export const InvitationsDeclined: Story = {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Decline' }))
     await expect(await c.findByRole('heading', { name: 'No invitations' })).toHaveFocus()
-    await expect(c.getByText('Invited with another email?')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Use another email' })).toBeVisible()
   },
 }
 export const LogInJoinBusy: Story = {

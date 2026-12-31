@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Crumbs, Dialog, Input, Select, Panel, Textarea, copyWithToast, toast } from '../../design-system/index.ts'
+import { Button, Crumbs, Dialog, GroupHead, Input, Select, Panel, Textarea, copyWithToast, toast } from '../../design-system/index.ts'
 import { api, ApiError } from '../../lib/remote/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
@@ -13,12 +13,14 @@ const endDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const listeners = new Set<() => void>()
 const refresh = () => listeners.forEach(load => load())
 
-function SignIn() {
+const copyLink = () => copyWithToast(location.origin, 'Link copied')
+
+function SignIn({ copy = true }: { copy?: boolean }) {
   const allowed = useStore(canInvite)
   if (!allowed) return null
   return <div className="invitation-signin">
     <p>Send them this link. They must sign in with the invited email.</p>
-    <Button onClick={() => copyWithToast(location.origin, 'Link copied')}>Copy link</Button>
+    {copy && <Button onClick={copyLink}>Copy link</Button>}
   </div>
 }
 
@@ -57,6 +59,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   }
   const list = addresses(text)
   const sent = results.some(r => r.sent)
+  const done = sent && !list.length && results.every(r => r.sent)
   const askName = !!nameRequest || (!sent && needsName(checkName, pending))
   const disabled = !list.length || busy || !allowed || (checkName && pending === null) || (askName && !proposed.trim())
   const send = async () => {
@@ -75,33 +78,38 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   }
   return <Dialog onClose={dismiss} width={556} title="Invite people" footer={<>
     <Button kind="ghost" onClick={dismiss}>{sent && !busy ? 'Done' : 'Cancel'}</Button>
-    <Button kind="primary" disabled={disabled} onClick={send}>{busy ? 'Creating…' : list.length > 1 ? `Create ${list.length} invitations` : 'Create invitation'}</Button>
+    {done ? allowed && <Button key="copy" kind="primary" autoFocus onClick={copyLink}>Copy link</Button>
+      : <Button key="create" kind="primary" disabled={disabled} onClick={send}>{busy ? 'Creating…' : list.length > 1 ? `Create ${list.length} invitations` : 'Create invitation'}</Button>}
   </>}>
     <div className="dialog-body">
-      {askName && <div className="invitation-name">
-        <label className="olabel" htmlFor="invite-name">Your display name</label>
-        <Input id="invite-name" ref={nameField} name="name" autoComplete="name" disabled={busy} required value={proposed} onChange={e => {
-          setName(e.target.value)
-          if (nameError) setNameRequest({ error: '' })
-        }}
-          aria-invalid={!!nameError} aria-describedby={nameError ? 'invite-name-error' : undefined} />
-        {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
-      </div>}
-      <label className="olabel" htmlFor="invite-email">Email addresses</label>
-      <Textarea id="invite-email" bordered autoSize autoFocus rows={1} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
+      {!done && <>
+        <label className="olabel" htmlFor="invite-email">Email addresses</label>
+        <Textarea id="invite-email" className="invitation-emails" bordered autoSize autoFocus rows={1} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
+      </>}
       <div className="invitation-results" aria-live="polite">
         {results.map(r => <p key={r.address}><strong>{r.address}</strong> <span className={r.sent ? 'mem-muted' : 'operr'}>{r.message}</span></p>)}
         {!allowed && <p>You can no longer invite people here.</p>}
       </div>
-      {sent && <SignIn />}
-      <div className="invitation-role">
-        <div>
-          <div className="olabel">Role</div>
-          {role === 'Admin' && <p className="mem-muted">Admins can invite and remove people.</p>}
+      {sent && <SignIn copy={!done} />}
+      {!done && <>
+        <div className="invitation-role">
+          <div>
+            <div className="olabel">Role</div>
+            {role === 'Admin' && <p className="mem-muted">Admins can invite and remove people.</p>}
+          </div>
+          <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
         </div>
-        <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
-      </div>
-      {saysWhatTheySee({ people, me, role }) && warning}
+        {askName && <div className="invitation-name">
+          <label className="olabel" htmlFor="invite-name">Your name</label>
+          <Input id="invite-name" ref={nameField} name="name" autoComplete="name" disabled={busy} required value={proposed} onChange={e => {
+            setName(e.target.value)
+            if (nameError) setNameRequest({ error: '' })
+          }}
+            aria-invalid={!!nameError} aria-describedby={nameError ? 'invite-name-error' : undefined} />
+          {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
+        </div>}
+        {saysWhatTheySee({ people, me, role }) && warning}
+      </>}
     </div>
   </Dialog>
 }
@@ -161,7 +169,7 @@ export function usePendingInvitations(id?: string) {
 const InvitationRow = memo(function InvitationRow({ item, detail }: { item: Pending[number]; detail: boolean }) {
   return <div className="invitation-row">
     <div>
-      <a href={hrefTo('/invitation/' + encodeURIComponent(item.id))}>{item.address}</a>
+      {detail ? <h1>{item.address}</h1> : <a href={hrefTo('/invitation/' + encodeURIComponent(item.id))}>{item.address}</a>}
       <p>{item.role}{item.inviter && ', invited by ' + item.inviter}. Expires <time dateTime={item.ends}>{endDate.format(new Date(item.ends))}</time></p>
     </div>
     <Withdraw id={item.id} detail={detail} />
@@ -172,8 +180,8 @@ export function PendingInvitations({ list, retry, id, search = '', role = 'all' 
   const detail = id !== undefined
   const query = search.toLowerCase()
   const items = Array.isArray(list) ? list.filter(i => detail ? id === i.id : (role === 'all' || role === 'Pending' || role === i.role) && (!query || i.address.toLowerCase().includes(query))) : []
-  const content = <section className="invitation-list" aria-label="Pending">
-    <h2>Pending</h2>
+  const content = <section className={detail ? 'invitation-list' : 'invitation-list grouped'} aria-label={detail ? 'Invitation' : 'Pending'}>
+    {!detail && <div role="heading" aria-level={2} aria-label="Pending"><GroupHead label="Pending" count={items.length || undefined} /></div>}
     {list === 'loading' ? <p role="status">Loading invitations…</p>
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
       : !items.length ? <p>{detail ? 'This invitation is closed.' : search || role === 'Member' || role === 'Admin' ? 'No matching invitations.' : 'No pending invitations.'}</p>
