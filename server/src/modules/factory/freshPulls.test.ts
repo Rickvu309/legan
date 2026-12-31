@@ -572,6 +572,20 @@ test('a good pull request state is kept, a bad field is dropped, and the same an
   assert.equal(await t.writes(), written + 1)
 })
 
+test('a look that could not read the checks keeps what is known of the same commit, and forgets it for a new one', async () => {
+  const t = await counted()
+  const checks = { state: 'failed' as const, passed: 3, failed: 1, waiting: 0, failing: [{ name: 'Lint' }] }
+  await t.answer(await t.next(), { merge: 'conflicts', review: 'changes_requested', checks })
+  const written = await t.writes()
+  await t.answer(await t.next())
+  const kept = (await t.delivery())?.pullRequest
+  assert.deepEqual([kept?.merge, kept?.review, kept?.checks], ['conflicts', 'changes_requested', checks])
+  assert.equal(await t.writes(), written)
+  await t.answer(await t.next(), { head: 'c'.repeat(40) })
+  const newer = (await t.delivery())?.pullRequest
+  assert.deepEqual([newer?.merge, newer?.review, newer?.checks], [undefined, undefined, undefined])
+})
+
 test('the hourly limit in GitHub’s own words is named, and gives way, like the computer’s sentence for it', async () => {
   const t = await counted()
   for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 1.")

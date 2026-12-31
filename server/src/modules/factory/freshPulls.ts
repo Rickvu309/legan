@@ -35,6 +35,12 @@ const saysNothingNew = ({ seenAt: _seen, ...now }: PullRequest, { unseen, pullRe
   return isDeepStrictEqual(now, known)
 }
 
+const withKnownFacts = (now: PullRequest, known: PullRequest | null): PullRequest => {
+  if (now.state !== 'open' || now.merge || now.review || now.checks || known?.head !== now.head) return now
+  const { draft, merge, review, checks } = known
+  return { ...now, ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }) }
+}
+
 export type Answers = {
   lastSeen(tx: Tx, accountId: AccountId, delivery: WorkDelivery): Promise<string | null>
   delivered(tx: Tx, accountId: AccountId, order: WorkOrder, delivery: WorkDelivery, machine: string): Promise<void>
@@ -169,7 +175,8 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       return pullRequest && kept && kept > pullRequest.seenAt ? kept : pullRequest?.seenAt ?? null
     },
 
-    async seen(tx, accountId, before, known, run, seen) {
+    async seen(tx, accountId, before, known, run, answer) {
+      const seen = withKnownFacts(answer, known.pullRequest)
       const { unseen: _unseen, ...delivery } = known
       const found = { ...delivery, pullRequest: seen }
       const same = run.work?.action === 'deliver' && run.work.quiet === true && saysNothingNew(seen, known)
