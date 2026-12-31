@@ -5,6 +5,7 @@ import { agentServed, capital } from '../../../lib/hubs/hubs.ts'
 import { callerRows, type CallerRow } from '../hubFacts.ts'
 import { hasPlan, signInsIn, subscriptionName } from '../hubHeld.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
+import { isMac } from '../hubRequests.ts'
 import { SEE, needText, type Need } from './needs.ts'
 import { LEFT, isSettled, isStopped, standingIn } from './planFacts.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
@@ -118,8 +119,8 @@ function withNeed(standing: Standing, need: Need | null | undefined): Standing {
   return standing.state === 'asks' ? { ...standing, ...said } : { state: standing.state === 'joined' ? 'cut' : standing.state, ...said, act: null, stuck: true }
 }
 
-const withAsked = (standing: Standing, { id, name }: Known, asked: ReadonlySet<string>): Standing => standing.state === 'asks' && asked.has(id)
-  ? { ...standing, says: { tone: 'pending', text: 'Asks again by itself' }, why: `Legan can’t read Tailscale on ${name} now, so it asks again by itself.` } : standing
+const withAsked = (standing: Standing, { id, name, os }: Known, asked: ReadonlySet<string>): Standing => standing.state === 'asks' && asked.has(id)
+  ? { ...standing, says: { tone: 'pending', text: 'Asks again by itself' }, why: isMac(os) ? `Legan can’t read Tailscale on ${name} yet. Open it there and allow what macOS asks. Legan asks again by itself.` : `Legan can’t read Tailscale on ${name} now, so it asks again by itself.` } : standing
 
 const ORDER: readonly OnTable['state'][] = ['joined', 'cut', 'joining', 'asks', 'refused', 'waits', 'later', 'offers', 'unable']
 

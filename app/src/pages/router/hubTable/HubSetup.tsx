@@ -79,12 +79,12 @@ export function Choosing({ choices, room, first, ended, onMade }: { choices: rea
 }
 
 function useWay(computer: Computer, plan: HubPlan, { busy, ask }: Asking): SignInWay | null {
-  const { id, name, status } = computer
+  const { id, name, os, status } = computer
   const book = useTailscaleBook(undefined, useMemo(() => [computer], [computer]))
   const on = useTailscale(book, { computer, machine: id, name })
   const { waits, state, view } = on
   const short = shortName(name)
-  const asked = firstStepOf(plan.hub, short, status === 'online')
+  const asked = firstStepOf(plan.hub, short, status === 'online', os)
   const byTailscale = asked.by === 'tailscale'
   if (byTailscale && waits) return null
   if (view && ((byTailscale || asked.problem) && blocksJoining(state, name) || byTailscale && state?.tailscale === 'unreadable')) return { by: 'link', on, computer }

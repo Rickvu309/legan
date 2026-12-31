@@ -22,7 +22,7 @@ import { HUB_WORDS, figure, requestCount } from '../hubTokens.ts'
 import type { WeekRead } from '../hubUsage.tsx'
 import { useMyComputers, useMyHubs } from '../mine.ts'
 import { useTailscale, type OnTailscale } from '../tailscaleAsking.ts'
-import { blocksJoining } from '../tailscaleSignIn.ts'
+import { blocksJoining, waitsForMac } from '../tailscaleSignIn.ts'
 import { ROUTER, computerPath } from '../moved.ts'
 import { SignInPart } from './HubSignIn.tsx'
 import { Dot, Meter } from './HubThings.tsx'
@@ -270,6 +270,7 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
   if (!computer) return null
   const { name, state, says, why, act } = computer
   const blocked = !!blocksJoining(on.state, name)
+  const told = blocked || !!on.view && waitsForMac(on.state?.tailscale, known?.os)
   const title = says ? <SaysText says={says} /> : NOT_USED
   const caller = hub.callers.find(({ machine }) => machine === id)
   const joined = caller?.state === 'joined'
@@ -279,7 +280,7 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
       <Top mark={<Icon name="computer" size={20} />} title={title}>{known?.os && <span>{known.os}</span>}</Top>
       {joined && view.state !== 'online' && <Callout tone="pending" size="sm">{name} can’t use your AI accounts until the hub on {table.name} is back.</Callout>}
       {known && on.view && <SignInBox id={id} look={look}><SignInPart on={on} computer={known} quiet={at.main !== id} /></SignInBox>}
-      <CallerActs key={id} id={id} name={name} at={at} act={act} blocked={blocked}>{!blocked && why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}</CallerActs>
+      <CallerActs key={id} id={id} name={name} at={at} act={act} blocked={blocked}>{!told && why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}</CallerActs>
       {!joined && state !== 'unable' && <p>{joiningTrusts()}</p>}
       {approved && <Section title="Access"><Facts rows={[['Approved', approved]]} /></Section>}
       {joined && Reach && <Reach at={REACH} id={id} />}

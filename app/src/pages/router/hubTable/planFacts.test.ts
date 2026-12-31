@@ -66,6 +66,22 @@ test('a blocked computer stops no other, and one that isn’t part of the setup 
   assert.equal(readyLine(table(hub([caller('studio')]), plan([]))), null)
 })
 
+test('a Mac whose Tailscale was never opened is told what to do, and nothing there sounds like a fault', () => {
+  const of = (os: string) => {
+    const mini = computer('mini', 'online', os)
+    const setup = plan([entry('mini', 'blocked', 'tailscale_unreadable')])
+    const { says, why } = standingIn(setup.computers[0]!, mini, { name: 'Desktop', on: true })
+    const first = firstStepOf({ machine: 'mini', state: 'blocked', reason: 'tailscale_unreadable' }, 'Mini', true, os)
+    return { says, why, before: joinersLine(joinersOf(setup, [DESKTOP, mini], [], new Set())), first: [first.title, first.says, first.act, first.problem] }
+  }
+  assert.deepEqual(of('macOS 26.1'), {
+    says: { tone: 'pending', text: 'Open Tailscale there' }, why: 'Open Tailscale on Mini and allow what macOS asks there. It asks this once, and then Mini joins by itself.',
+    before: 'No other computer will use it yet. Mini can’t join yet, because Tailscale must be opened there first.',
+    first: ['Open Tailscale on Mini', 'Allow what macOS asks there. It asks this once, after Tailscale is installed. Then the hub turns on by itself.', null, false],
+  })
+  assert.deepEqual([of('Ubuntu 24.04').says!.text, of('Ubuntu 24.04').first[0]], ['Can’t read Tailscale', 'Legan can’t read Tailscale on Mini'])
+})
+
 test('while the hub is off, a computer waits for it and says so', () => {
   assert.deepEqual(tiles(hub([], false), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Joins when the hub is on', null])
   assert.deepEqual(tiles(hub(), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Waits for the setup', null])
@@ -145,7 +161,7 @@ test('a press that waits for Tailscale says that Legan asks again by itself', ()
   const setup = plan([entry('laptop', 'needs_approval'), entry('studio', 'joining')])
   const { computers } = tableOf({ hub: hub(), hubs: [hub()], computers: ALL, held: [], plan: setup, asked: new Set(['laptop', 'studio']), now: NOW })
   const [laptop, studio] = ['laptop', 'studio'].map(id => computers.find(one => one.id === id))
-  assert.deepEqual([laptop!.says!.text, laptop!.act, laptop!.why], ['Asks again by itself', 'Approve', 'Legan can’t read Tailscale on Laptop now, so it asks again by itself.'])
+  assert.deepEqual([laptop!.says!.text, laptop!.act, laptop!.why], ['Asks again by itself', 'Approve', 'Legan can’t read Tailscale on Laptop yet. Open it there and allow what macOS asks. Legan asks again by itself.'])
   assert.notEqual(studio!.says!.text, 'Asks again by itself')
 })
 

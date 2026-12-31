@@ -2,10 +2,11 @@ import type { Computer, Hub, HubPlan, HubPlanBefore, HubPlanBlocked, HubPlanComp
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { refusalText } from '../hubFacts.ts'
 import { REASON_TEXT } from '../hubRequests.ts'
+import { MAC_ASKS, waitsForMac } from '../tailscaleSignIn.ts'
 import type { Failed, OnTable } from './tableFacts.ts'
 import { ADD, AGAIN, APPROVE, INSTALL, REFUSED, and, shortName } from './words.ts'
 
-type Known = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'notTaken' | 'updateCommand'>>
+type Known = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>
 
 type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'waitsFor'>
 
@@ -27,6 +28,8 @@ const OWN_BLOCKED: Record<Exclude<HubPlanBlocked, keyof typeof REFUSED>, { says:
   tailscale_unreadable: { says: 'Can’t read Tailscale', why: name => `Legan can’t read Tailscale on ${name}. Check there that Tailscale is open and asks for nothing.`, act: AGAIN },
   two_networks: { says: 'Other Tailscale network', why: (name, hub) => `${name} and ${hub} are in different Tailscale networks. Sign in to both with the same Tailscale account, and ${name} joins by itself.`, act: AGAIN },
 }
+
+const isMacAsking = (reason: HubPlanBlocked | HubPlan['hub']['reason'], os: string | undefined): boolean => reason === 'tailscale_unreadable' && waitsForMac('unreadable', os)
 
 const isOwn = (reason: HubPlanBlocked): reason is keyof typeof OWN_BLOCKED => reason in OWN_BLOCKED
 
@@ -66,6 +69,7 @@ export function standingIn({ state, reason }: HubPlanComputer, computer: Known, 
     }
     case 'blocked': {
       const blocked = reason as HubPlanBlocked
+      if (isMacAsking(blocked, computer.os)) return { state: 'refused', says: { tone: 'pending', text: 'Open Tailscale there' }, why: `Open Tailscale on ${name} and allow what macOS asks there. It asks this once, and then ${name} joins by itself.`, act: AGAIN }
       if (isOwn(blocked)) {
         const { says, why, act } = OWN_BLOCKED[blocked]
         return { state: 'refused', says: { tone: 'error', text: says }, why: why(name, hub.name), act }
@@ -91,12 +95,12 @@ export function joinersOf(before: HubPlanBefore, computers: readonly Known[], us
   return before.computers.flatMap((entry): Joiner[] => {
     const computer = computers.find(({ id }) => id === entry.machine)
     if (!computer) return []
-    const { id, name, status } = computer
+    const { id, name, os, status } = computer
     const { state, reason } = entry
     if (reason === 'removed') return [{ id, name, left: null, blocked: null, may: true, joins: changed.has(id), says: 'You left it out before' }]
     const says = state === 'left_out' || state === 'blocked' ? standingIn(entry, computer, hub, uses).why : JOINS[state][status === 'online' ? 0 : 1]
     const left = state === 'left_out' ? reason as HubPlanLeftOut : null
-    const blocked = state === 'blocked' ? BLOCKED[reason as HubPlanBlocked] ?? 'the hub refuses it' : null
+    const blocked = state !== 'blocked' ? null : isMacAsking(reason as HubPlanBlocked, os) ? 'Tailscale must be opened there first' : BLOCKED[reason as HubPlanBlocked] ?? 'the hub refuses it'
     const may = !left && state !== 'joined'
     return [{ id, name, left, blocked, may, joins: !left && !(may && changed.has(id)), says }]
   })
@@ -157,8 +161,9 @@ const NOT_READY = 'The hub isn’t ready yet'
 
 const NO_PRESS: ReadonlySet<HubPlan['hub']['reason']> = new Set(['earlier_ending', 'not_open', 'windows'])
 
-function whyBlocked(reason: HubPlan['hub']['reason'], name: string): FirstStep {
+function whyBlocked(reason: HubPlan['hub']['reason'], name: string, os: string | undefined): FirstStep {
   const says = (title: string, text: string, more: Partial<FirstStep> = {}): FirstStep => ({ by: 'press', title, says: text, act: AGAIN, problem: true, ...more })
+  if (isMacAsking(reason, os)) return says(`Open Tailscale on ${name}`, `${MAC_ASKS} Then ${BY_ITSELF}.`, { by: 'tailscale', act: null, problem: false })
   switch (reason) {
     case 'paused': return says(`Legan is paused on ${name}`, `Resume it, and ${BY_ITSELF}.`, { by: 'open_computer', act: `Open ${name}`, problem: false })
     case 'too_old': return says(`Run this on ${name}`, 'Legan there is too old to turn on the hub from here.', { by: 'command', act: null, problem: false })
@@ -169,7 +174,7 @@ function whyBlocked(reason: HubPlan['hub']['reason'], name: string): FirstStep {
   }
 }
 
-export function firstStepOf({ state, reason }: HubPlan['hub'], name: string, online: boolean): FirstStep {
+export function firstStepOf({ state, reason }: HubPlan['hub'], name: string, online: boolean, os?: string): FirstStep {
   const step = (title: string, says: string, more: Partial<FirstStep> = {}): FirstStep => ({ by: 'waits', title, says, act: null, problem: false, ...more })
   switch (state) {
     case 'needs_tailscale': return step(`Install Tailscale on ${name}`, online ? 'This page goes on by itself when it’s there.' : `${name} is offline. ${WAKE}, then install it there.`, { by: 'tailscale' })
@@ -177,7 +182,7 @@ export function firstStepOf({ state, reason }: HubPlan['hub'], name: string, onl
     case 'turning_on': return online ? step('Turning on the hub', 'This takes a moment. This page goes on by itself.') : step(`Waiting for ${name}`, `It’s offline. ${WAKE}, and ${BY_ITSELF}.`)
     case 'on': return step('The hub is on', 'This page opens it in a moment.')
     case 'off': return step('Turn on the hub', `The hub on ${name} was turned off, so nothing goes on by itself. Your other computers join when it’s on again.`, { by: 'press', act: 'Turn on' })
-    case 'blocked': return whyBlocked(reason, name)
+    case 'blocked': return whyBlocked(reason, name, os)
   }
 }
 
@@ -193,11 +198,11 @@ export function othersLine({ computers }: HubPlan, known: readonly Known[]): str
 
 export const isStopped = (plan: HubPlan | null | undefined, on: boolean): boolean => on && plan?.hub.state === 'off'
 
-export function hubText(plan: HubPlan | undefined, name: string, online = true): { problem: string | null; text: string | null; goesOn: boolean } {
+export function hubText(plan: HubPlan | undefined, name: string, online = true, os?: string): { problem: string | null; text: string | null; goesOn: boolean } {
   const { state, reason } = plan?.hub ?? {}
   if (plan && !online && firstStepOf(plan.hub, name, online).by === 'tailscale') return { problem: null, text: `Waiting for ${name}. It’s offline. ${WAKE}, and the setup goes on.`, goesOn: true }
   if (state === 'blocked') {
-    const { title, says, by } = whyBlocked(reason!, name)
+    const { title, says, by } = whyBlocked(reason!, name, os)
     return { problem: title === NOT_READY ? says : `${title}. ${says}`, text: null, goesOn: by === 'open_computer' || by === 'waits' }
   }
   const { title, says } = plan ? firstStepOf(plan.hub, name, online) : { title: '', says: '' }
