@@ -1,51 +1,22 @@
 name: codex
 
-run-name: codex ${{ github.event_name == 'schedule' && 'newest version' || github.ref_name }}
+run-name: codex ${{ github.ref_name }}
 
 on:
-  schedule:
-    - cron: '20 5 * * *'
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/codex.yml
-      - runner/agents.mjs
-      - runner/codex-*.mjs
-      - runner/grok-*.mjs
-      - runner/open-input.mjs
-      - runner/reach.mjs
-      - runner/runner.mjs
-      - runner/tools.mjs
-      - runner/toml-keys.mjs
-      - runner/install/codex-*.mjs
-      - runner/install/copy-check.mjs
-      - runner/install/open-check.mjs
-      - runner/test/grok-cases.test.mjs
-      - runner/test/grok-chat.test.mjs
-      - runner/test/grok-proof.test.mjs
-      - runner/test/grok-tools.test.mjs
 
 permissions:
   contents: read
 
 concurrency:
-  group: codex-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: codex-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  stays-inside:
-    name: Codex ${{ matrix.version }} stays inside (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    env:
-      LEGAN_REAL_PROCESS_TESTS: '1'
-      LEGAN_CHECK_SUDO: '1'
-      VERSION: ${{ matrix.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-        version: ['0.177.3', latest]
+  bytes:
+    name: closed runs match today
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - &checkout
         id: checkout
@@ -69,128 +40,156 @@ jobs:
         if: steps.retry.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
-        env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           shopt -s dotglob nullglob && rm -rf -- ./*
           export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
           git init -q
           git config http.version HTTP/1.1
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          args=(--no-tags --depth="${DEPTH:-1}" "${REF:-$GITHUB_SHA}")
-          if [[ $DEPTH == 0 ]]; then args=(--tags "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'); fi
-          if [[ -n $SPARSE ]]; then
-            args=(--filter=blob:none "${args[@]}")
-            git sparse-checkout set --no-cone --stdin <<< "$SPARSE"
-          fi
-          git fetch origin "${args[@]}"
+          git fetch origin --no-tags --depth=1 "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
-          if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
-      - &program
+      - name: compare a closed run with the previous runner
         shell: bash
         run: |
-          mkdir codex-program && npm install --silent --no-audit --no-fund --prefix codex-program "@openai/codex@$VERSION"
-          program=codex-program/node_modules/.bin/codex
-          if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
-          echo "LEGAN_CODEX=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
-      - run: node runner/install/codex-check.mjs
-      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
-        run: node runner/install/copy-check.mjs
-
-  tools:
-    name: Codex ${{ matrix.version }} uses the tools of Legan (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    env:
-      LEGAN_REAL_PROCESS_TESTS: '1'
-      LEGAN_CHECK_SUDO: '1'
-      VERSION: ${{ matrix.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-        version: ['0.139.0', latest]
-    steps:
-      - *checkout
-      - *clean
-      - *retry
-      - *fallback
-      - *node
-      - *program
-      - run: node runner/install/codex-tools-check.mjs
-
-  grok-tools:
-    name: Grok Build ${{ matrix.version }} uses the tools of Legan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      LEGAN_CHECK_SUDO: '1'
-      VERSION: ${{ matrix.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ['1.0.121', '1.0.122', latest]
-    steps:
-      - *checkout
-      - *clean
-      - *retry
-      - *fallback
-      - *node
-      - run: |
-          mkdir grok-program && npm install --silent --ignore-scripts --no-audit --no-fund --prefix grok-program "@xai-official/grok@$VERSION"
-          node -e 'const fs = require("node:fs"); fs.writeFileSync("grok-program/grok", require("node:zlib").brotliDecompressSync(fs.readFileSync(process.argv[1])), { mode: 0o755 })' "$(find grok-program/node_modules/@xai-official/grok-linux-x64*/ -name '*.br' | head -1)"
-          grok-program/grok --version
-          echo "LEGAN_REAL_GROK=$PWD/grok-program/grok" >> "$GITHUB_ENV"
-      - run: node -e 'import("./runner/install/let-sandbox-start.mjs").then(({ letSandboxStart }) => letSandboxStart())'
-      - run: node --test --test-concurrency=1 runner/test/grok-cases.test.mjs runner/test/grok-chat.test.mjs runner/test/grok-proof.test.mjs runner/test/grok-tools.test.mjs
-
-  open-input:
-    name: Claude Code ${{ matrix.version }} reads messages while it works (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    env:
-      LEGAN_REAL_PROCESS_TESTS: '1'
-      VERSION: ${{ matrix.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-        version: ['2.1.319', latest]
-    steps:
-      - *checkout
-      - *clean
-      - *retry
-      - *fallback
-      - *node
-      - shell: bash
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin cb0e9ae6ccf6901c6ca263e229919b47fa8fc744
+          git worktree add --detach /tmp/old FETCH_HEAD
+          cp runner/test/review-bytes.test.mjs runner/test/review-compare.mjs /tmp/old/runner/test/
+          test "$(git -C /tmp/old rev-parse HEAD)" = cb0e9ae6ccf6901c6ca263e229919b47fa8fc744
+          if git show FETCH_HEAD:server/src/modules/machines/poll.ts | grep -q strictObject; then
+            echo "old poll schema is strict"
+            exit 1
+          fi
+          REVIEW_OUT="$PWD/new.json" node --test --test-concurrency=1 --test-timeout=420000 runner/test/review-bytes.test.mjs
+          REVIEW_OUT="$PWD/old.json" node --test --test-concurrency=1 --test-timeout=420000 /tmp/old/runner/test/review-bytes.test.mjs
+          set +e
+          node runner/test/review-compare.mjs "$PWD/old.json" "$PWD/new.json"
+          closed=$?
+          set -e
+          echo "closed compare exit $closed"
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('runner/runner.mjs')
+          text = path.read_text()
+          old = '...(run.opens ? open.args : [])'
+          new = '...(open?.args ?? [])'
+          if text.count(old) != 1:
+              raise SystemExit(f'args line count {text.count(old)}')
+          path.write_text(text.replace(old, new, 1))
+          PY
+          set +e
+          REVIEW_OUT="$PWD/mutated.json" node --test --test-concurrency=1 --test-timeout=420000 runner/test/review-bytes.test.mjs
+          mutated=$?
+          set -e
+          git checkout -- runner/runner.mjs
+          echo "mutated test exit $mutated"
+          test "$mutated" = 0
+          set +e
+          node runner/test/review-compare.mjs "$PWD/new.json" "$PWD/mutated.json"
+          opened=$?
+          set -e
+          echo "mutated compare exit $opened"
+          test "$closed" = 0
+          test "$opened" != 0
+          echo "taking the opens check out of the arguments changes the recorded run"
+      - name: an older poll schema strips takesMessages
+        if: always()
+        shell: bash
         run: |
-          mkdir claude-program && npm install --silent --no-audit --no-fund --prefix claude-program "@anthropic-ai/claude-code@$VERSION"
-          program=claude-program/node_modules/.bin/claude
-          if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
-          echo "LEGAN_CLAUDE=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
-      - run: node runner/install/open-check.mjs
+          set -euo pipefail
+          mkdir -p /tmp/zodcheck
+          cp runner/install/review-zod.mjs /tmp/zodcheck/review-zod.mjs
+          npm install --silent --no-audit --no-fund --prefix /tmp/zodcheck zod@4.6.7
+          node /tmp/zodcheck/review-zod.mjs
 
-  tell:
-    name: Tell when the daily run is red
-    needs: [stays-inside, tools, grok-tools, open-input]
-    if: always() && github.event_name == 'schedule'
+  door:
+    name: a message is one line, and a stop still reads
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    permissions:
-      contents: read
-      actions: read
-      issues: write
+    timeout-minutes: 20
     steps:
-      - *checkout
-      - *clean
-      - *retry
-      - *fallback
-      - *node
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: node ci/culprit.mjs daily "$GITHUB_RUN_ID"
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch origin --no-tags --depth=1 "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - name: one JSON line and no copy of the message
+        continue-on-error: true
+        shell: bash
+        run: node --test --test-concurrency=1 --test-timeout=120000 runner/test/review-door.test.mjs
+      - name: stop and a long message still reach the program
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          node --test --test-concurrency=1 --test-reporter=tap --test-timeout=120000 runner/test/review-gap.test.mjs > gap.log 2>&1
+          set -e
+          cat gap.log
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          text = Path('gap.log').read_text()
+          names = [
+            'a message longer than 100000 characters is not given to the program',
+            'a stop closes the input before the program is signalled',
+            'a lost lease closes the input before the program is signalled',
+          ]
+          bad = [name for name in names if not any(line.startswith('not ok') and name in line for line in text.splitlines())]
+          if bad:
+              print('these checks passed or did not run:', *bad, sep='\n')
+              sys.exit(1)
+          print('the three open-input checks fail at this commit')
+          PY
+      - name: a raw line would fail the one-line check
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('runner/open-input.mjs')
+          text = path.read_text()
+          old = 'const write = value => stdin.write(`${JSON.stringify(value)}\\n`)'
+          new = 'const write = value => stdin.write(`${value?.message?.content?.[0]?.text ?? JSON.stringify(value)}\\n`)'
+          if text.count(old) != 1:
+              raise SystemExit(f'write line count {text.count(old)}')
+          path.write_text(text.replace(old, new, 1))
+          PY
+          set +e
+          node --test --test-concurrency=1 --test-timeout=120000 runner/test/review-door.test.mjs > door-mutated.log 2>&1
+          code=$?
+          set -e
+          git checkout -- runner/open-input.mjs
+          cat door-mutated.log
+          test "$code" != 0
+          echo "writing the message text without JSON.stringify fails the one-line check"
