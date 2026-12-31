@@ -126,7 +126,7 @@ for (const what of ['accepted', 'deleted'] as const) test(`a late report changes
     await s.tell(spec, { commit: LEFT })
     assert.deepEqual(await s.order(), before)
   } else {
-    await s.platform.db.query("update workspace_records set deleted = true where collection = 'workOrders' and id = $1", [s.id])
+    assert.equal((await s.records.mutate(s.person.accountId, 'server:factory', [{ mutationId: 'factory:order-gone', collection: 'workOrders', id: s.id, op: 'delete' }]))[0]?.status, 'applied')
     assert.equal(await s.tell(spec), '404 not_found')
     assert.equal(await s.tell(spec, { commit: LEFT }), '404 not_found')
   }
