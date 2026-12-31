@@ -9,7 +9,7 @@ type ChatWait = { order: string; press: string; askedBy: RunId }
 export type ChatBuilds = { builds: ChatBuild[]; atWork: number; waiting: ChatWait[] }
 
 const AT_WORK: ReadonlySet<RunState> = new Set(['queued', 'running', 'stopping', 'waiting_input'])
-const MAY_WORK: ReadonlySet<RunState> = new Set([...AT_WORK, 'lost'])
+const MAY_WORK: ReadonlySet<RunState> = new Set([...AT_WORK, 'queued'])
 
 export async function buildsOfChat({ records }: Pick<Factory, 'records'>, tx: Tx, accountId: AccountId, chat: string): Promise<ChatBuilds> {
   const asked = new Map((await tx.query<{ id: string; run: RunId }>('select id, asked_run as run from factory_attempts where account_id = $1 and asked_chat = $2', [accountId, chat])).rows.map(row => [row.id, row.run]))

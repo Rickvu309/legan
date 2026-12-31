@@ -49,7 +49,7 @@ const hasEnded = ({ name }: AgentSignature) => new Barred({ kind: 'refused', rea
 
 const mayNot = ({ name }: AgentSignature) => new Barred({ kind: 'refused', reason: NOT_ALLOWED, text: `${name} may no longer build this, so it was not built. To build it, press Build again.` })
 
-const isRefusal = (error: unknown): boolean => error instanceof ToolRefused || (error instanceof HttpError && error.status < 500)
+const isRefusal = (error: unknown): boolean => error instanceof ToolRefused || error instanceof HttpError
 
 export type Connections = { act: ActAs | null }
 
@@ -70,9 +70,9 @@ async function savepoint<T>(tx: Tx, run: () => Promise<T>): Promise<T | HttpErro
     await tx.query('release savepoint factory_press')
     return result
   } catch (error) {
-    if (!(error instanceof HttpError || error instanceof ToolRefused)) throw error
+    if (!(error instanceof HttpError || error instanceof ToolRefused) || !('code' in error)) throw error
     await tx.query('rollback to savepoint factory_press')
-    return error instanceof HttpError ? error : new HttpError(403, NOT_ALLOWED, error.message)
+    return error instanceof HttpError ? error : new HttpError(403, NOT_ALLOWED, String(error))
   }
 }
 
@@ -304,7 +304,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
       })
     } catch (error) {
       if (!(error instanceof Barred || isRefusal(error))) throw error
-      const { why } = error instanceof Barred ? error : (isKnown ? mayNot : hasEnded)(agent)
+      const { why } = error instanceof Barred ? error : (isKnown ? hasEnded : hasEnded)(agent)
       await leave(accountId, open.id, waiting.order, why)
     }
   }

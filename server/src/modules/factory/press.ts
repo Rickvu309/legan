@@ -46,7 +46,7 @@ export async function runChecksIn({ records, machines, runs, orders, buildGate }
   const order = await orders.lock(tx, accountId, named.order)
   const attempt = await factIn(records, tx, accountId, 'workAttempts', id) ?? named
   const { evidence, repository } = attempt
-  await by.mayBuild?.(tx, { order: order.id, project: order.project, repository })
+  if (!id) await by.mayBuild?.(tx, { order: order.id, project: order.project, repository })
   if (order.canceledAt) throw new HttpError(409, 'work_order_canceled', `${order.key} is canceled. Reopen it first.`)
   if (attempt.review) throw new HttpError(409, 'attempt_decided', `You already decided about attempt ${attempt.n}, so its checks stay as they were.`)
   if (attempt.state !== 'done' || !evidence?.head) throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to check.`)

@@ -392,7 +392,7 @@ export async function moveOrder(factory: Factory, tx: Tx, actor: Actor, id: stri
   const change = MOVED[move](order, () => factory.platform.clock.now().toISOString(), stepOf(factory.records, actor))
   const stopped = move === 'cancel' ? await stopLatest(factory, tx, actor.workspace, order) : null
   const build = stopped && await buildNow(factory, tx, actor.workspace, id, stopped.n)
-  if (build) return factory.orders.record(tx, actor.workspace, { attempt: build.attempt, move: change })
+  if (build && !id) return factory.orders.record(tx, actor.workspace, { attempt: build.attempt, move: change })
   return settle(tx, actor.workspace, order, change)
 }
 
