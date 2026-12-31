@@ -168,7 +168,8 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
   const kinds = new Map([CALLS, SIGN_INS, REGISTRATIONS].map(kind => [kind, sharesOf(kind)]))
   const open = new Map(Object.entries(OPEN).map(([route, kind]) => [route, kinds.get(kind)]))
   const ofPerson = createLimit({ each: OF_PERSON.asks, all: Infinity, ms: WINDOW_MS }, now)
-  const turns = createTurns(WAIT_MS)
+  const lookUps = createTurns(WAIT_MS)
+  const uploads = createTurns(WAIT_MS)
   const known = new Map<string, { person: AccountId; connection: string }>()
   const remember = (key: string, holder: { person: AccountId; connection: string }) => {
     if (!known.delete(key)) {
@@ -216,8 +217,14 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
     else headers.set('x-real-ip', caller)
     let person = holder?.person
     c.set('token', token)
+    const count = (id: AccountId) => {
+      const seconds = ofPerson(id)
+      if (seconds) throw later(c, seconds)
+    }
     c.set('found', async look => {
-      const leave = holder ? () => {} : await turns([['look-ups', LOOK_UPS.all], [`look-ups of ${caller}`, LOOK_UPS.each]], raw.signal)
+      if (holder) count(holder.person)
+      const network = `look-ups of ${caller}`
+      const leave = holder ? () => {} : await lookUps(network, [[network, LOOK_UPS.each], ['look-ups', LOOK_UPS.all]], raw.signal)
       if (!leave) throw later(c, WAIT_MS / 1000)
       const grant = await look().finally(leave)
       if (!grant) {
@@ -225,13 +232,12 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
         return null
       }
       person = grant.person
-      const seconds = ofPerson(person)
-      if (seconds) throw later(c, seconds)
+      if (!holder) count(person)
       if (key) remember(key, { person, connection: grant.id })
       return grant
     })
     const body = raw.body && arriving(raw.body, async () => {
-      const leave = person ? await turns([['bodies', OF_PERSON.bodiesOfAll], [`bodies of ${person}`, OF_PERSON.bodies]], raw.signal) : kind.enter(caller)
+      const leave = person ? await uploads(person, [[person, OF_PERSON.bodies], ['bodies', OF_PERSON.bodiesOfAll]], raw.signal) : kind.enter(caller)
       return leave && { leave, isPaced: person !== undefined }
     }, how => {
       if (how === 'full') return later(c, BODY_MS / 1000)
