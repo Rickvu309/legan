@@ -13,6 +13,7 @@ import { fakeToolUser } from './fake-tool-users.mjs'
 const KEY = 'runs_only-this-run'
 const TOOLS = { path: '/api/runs/tools', token: KEY, allow: ['mcp__legan__find_chats'] }
 const GIVEN = { allow: TOOLS.allow, url: 'https://legan.example/api/runs/tools', key: KEY }
+const CHAT = 'b5a0c2d4-0000-4000-8000-000000000009'
 const REFUSED = 'Name a chat of your own. Use find_chats first.'
 const HERE = { servers: [], system: process.platform, env: {} }
 const SEARCH = 'You find the tools named here through your tool search.'
@@ -90,6 +91,31 @@ for (const [id, answer] of answers) if (answer && !answer.off) {
     assert.deepEqual([without.said.offered, without.began.toolsOff], [[], undefined])
     assert.ok(!without.said.prompt.includes('The tools of Legan') && !without.said.prompt.includes(MISSING))
   })
+
+  test(`${id} answers a question from a copy without the tools, and the chat keeps them, also after a copy that failed`, async t => {
+    const { heard, answersTools } = toolServer()
+    const { run, dir, backend } = await computer(t, id, answersTools)
+    const { said: { prompt, offered }, began: { sessionId: made } } = await run()
+    const args = () => JSON.parse(readFileSync(join(dir, 'tool-users.calls'), 'utf8').trim().split('\n').at(-1))
+    const about = given => given.filter(arg => /legan_work|LEGAN_TOOLS|mcp_optional|shell_snapshot/.test(arg))
+    const first = about(args())
+    assert.ok(first.length > 0)
+    const question = { prompt: 'What was it?', ask: 'fork' }
+    const before = heard.length
+    const asked = await run({ ...question, resumeSessionId: CHAT })
+    assert.deepEqual([asked.said.offered, asked.said.prompt, asked.began.toolsOff, about(args()), heard.length], [[], 'What was it?', undefined, [], before])
+    const refused = async spec => {
+      const { id: at } = backend.queueRun({ agent: id, folder: 'chat-1', mode: 'work', tools: TOOLS, ...question, ...spec })
+      await backend.settled(at, 60000)
+      return backend.events(at).map(({ type, reason }) => [type, reason])
+    }
+    assert.deepEqual(await refused({ prompt: '[stays]', resumeSessionId: CHAT }), [['failed', 'not_a_copy']], 'the program reports a third conversation')
+    const starts = () => readFileSync(join(dir, 'tool-users.calls'), 'utf8').split('\n').length
+    const started = starts()
+    assert.deepEqual([await refused({ ask: 'again', resumeSessionId: made }), starts()], [[['failed', 'not_a_copy']], started], 'and it counts as no copy')
+    const next = await run({ resumeSessionId: made })
+    assert.deepEqual([next.said.offered, next.said.prompt, about(args())], [offered, prompt, first])
+  })
 }
 
 const OFF = process.platform === 'win32' ? [['[]', 'windows']] : [['fail', 'servers_unknown'], [JSON.stringify([{ name: 'legan_work' }]), 'server_name']]
@@ -103,7 +129,11 @@ test('Codex works without the tools when it can’t have them, and is told why',
     assert.deepEqual([said.offered, heard, began.toolsOff], [[], [], why])
     assert.ok(!said.prompt.includes(SEARCH), 'nothing asks for a search for tools that are not here')
     assert.ok(lines.some(line => line.includes(WHY_NOT[why])), 'the log says why')
-    assert.ok(said.prompt.endsWith(`The tools of Legan are not here in this work, because ${WHY_NOT[why]}. Do not look for them.`), said.prompt)
+    const note = `The tools of Legan are not here in this work, because ${WHY_NOT[why]}. Do not look for them.`
+    assert.ok(said.prompt.endsWith(note), said.prompt)
+    assert.equal((await run({ prompt: 'What was it?', ask: 'fork', resumeSessionId: CHAT })).said.prompt, 'What was it?')
+    const next = await run({ resumeSessionId: CHAT })
+    assert.deepEqual([next.said.prompt.endsWith(note), next.began.toolsOff], [true, why])
   })
 })
 

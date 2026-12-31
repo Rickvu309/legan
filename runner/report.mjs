@@ -71,7 +71,7 @@ export const repository = record({ key: exact(REPOSITORY), name: text(100) }, {
 })
 
 export const pollReport = record({}, {
-  agents: list(record({ id: exact(WORD), name: text(80), version: exact(AGENT_VERSION) }, { model: orNull(exact(MODEL)), problem: exact(WORD), settings: exact(WORD), models: list(exact(MODEL)) })),
+  agents: list(record({ id: exact(WORD), name: text(80), version: exact(AGENT_VERSION) }, { model: orNull(exact(MODEL)), problem: exact(WORD), settings: exact(WORD), models: list(exact(MODEL)), forks: flag })),
   agentsHeld: list(exact(WORD)),
   accounts: unlessNull(list(record({ agent: exact(WORD), method: exact(WORD) }, {
     plan: orNull(exact(WORD)), label: exact(LINE), fingerprint: orNull(exact(HEX)), mark: orNull(exact(HEX)), address: unlessNull(record({ host: exact(HOST), custom: flag })), expiresAt: orNull(exact(DATE)), refused: flag, whose: exact(/^(?:team|organization|unclear)$/),

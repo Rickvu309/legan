@@ -99,7 +99,8 @@
       "model": "their versions and models",
       "problem": "whether each is signed in and ready",
       "settings": "whether your Claude Code settings are too open for documents and chats",
-      "models": "their versions and models"
+      "models": "their versions and models",
+      "forks": "whether it can answer a question from a copy of a chat"
     }
   },
   "poll.ts repoSchema": {

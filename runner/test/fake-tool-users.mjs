@@ -23,6 +23,8 @@ async function talk({ url, authorization, prefix }) {
 }
 const heard = async () => { let text = ''; for await (const part of process.stdin) text += part; return text }
 const out = event => console.log(JSON.stringify(event))
+const now = Date.now().toString(16).padStart(12, '0')
+const fresh = now.slice(0, 8) + '-' + now.slice(8) + '-7000-8000-' + require('node:crypto').randomBytes(6).toString('hex')
 `
 
 const CLAUDE = `
@@ -33,7 +35,7 @@ const allowed = process.argv[process.argv.indexOf('--allowedTools') + 1].split('
 heard().then(async prompt => {
   const seen = server ? await talk({ url: server.url, authorization: server.headers.Authorization, prefix: 'mcp__legan__' }) : { offered: [], steps: [] }
   seen.offered = seen.offered.filter(name => allowed.includes(name))
-  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'made-up', mcp_servers: server ? [{ name: 'legan', status: seen.went ? 'failed' : 'connected' }] : [] })
+  out({ type: 'system', subtype: 'init', session_id: process.argv.includes('--fork-session') && !prompt.includes('[stays]') ? process.argv[process.argv.indexOf('--session-id') + 1] : 'b5a0c2d4-0000-4000-8000-000000000001', model: 'made-up', mcp_servers: server ? [{ name: 'legan', status: seen.went ? 'failed' : 'connected' }] : [] })
   for (const [i, { name, ok, text }] of seen.steps.entries()) {
     out({ type: 'assistant', message: { model: 'made-up', content: [{ type: 'tool_use', id: 'toolu_' + i, name: 'mcp__legan__' + name, input: {} }] } })
     out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_' + i, content: text, is_error: !ok }] } })
@@ -51,7 +53,7 @@ heard().then(async prompt => {
   const works = set.url && set.enabled && set.default_tools_approval_mode === 'approve'
   const seen = works ? await talk({ url: set.url, authorization: 'Bearer ' + process.env[set.bearer_token_env_var], prefix: 'mcp__legan_work__' }) : { offered: [], steps: [] }
   seen.offered = seen.offered.filter(name => set.enabled_tools.includes(name.slice('mcp__legan_work__'.length)))
-  out({ type: 'thread.started', thread_id: '01a27d0b-9e00-7483-9b3b-68167cd22470' })
+  out({ type: 'thread.started', thread_id: process.argv[3] === 'fork' && !prompt.includes('[stays]') ? fresh : '01a27d0b-9e00-7483-9b3b-68167cd22470' })
   for (const [i, { name, ok, text }] of seen.steps.entries()) {
     const item = { id: 'item_' + i, type: 'mcp_tool_call', server: 'legan_work', tool: name, arguments: {} }
     out({ type: 'item.started', item: { ...item, status: 'in_progress' } })
