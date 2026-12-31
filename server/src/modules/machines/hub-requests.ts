@@ -79,18 +79,18 @@ async function rowsOf(q: Queryable, machineId: MachineId, now: Date): Promise<Re
 
 export type HubRequesting = { part: Part; asks(machineId: MachineId, working: readonly string[]): Promise<HubAsk[]> }
 
-export function createHubRequests({ platform, requireAccount, requireMachine, computer }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): HubRequesting {
+export function createHubRequests({ platform, requireReader, requireMachine, computer }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): HubRequesting {
   const { db, clock } = platform
 
-  async function known(accountId: AccountId, asked: string) {
-    const machineId = await ownComputer(db, accountId, accountId, asked, true)
+  async function known(accountId: AccountId, person: AccountId, asked: string) {
+    const machineId = await ownComputer(db, accountId, person, asked, true)
     const found = machineId && (await computer(accountId, machineId))
     if (!machineId || !found) throw notFound()
     return { machineId, found }
   }
 
-  async function press(accountId: AccountId, asked: string, action: HubAction): Promise<HubRequest> {
-    const { machineId, found } = await known(accountId, asked)
+  async function press(accountId: AccountId, person: AccountId, asked: string, action: HubAction): Promise<HubRequest> {
+    const { machineId, found } = await known(accountId, person, asked)
     const not = whyNot(open(accountId), found, clock.now())
     if (not) throw refusalOf(not, found)
     return db.tx(async tx => {
@@ -126,16 +126,16 @@ export function createHubRequests({ platform, requireAccount, requireMachine, co
       },
       routes(app) {
         app.get('/machines/:id/hub/requests', async c => {
-          const accountId = await requireAccount(c)
-          const { machineId, found } = await known(accountId, c.req.param('id'))
+          const { workspace: accountId, person } = await requireReader(c)
+          const { machineId, found } = await known(accountId, person, c.req.param('id'))
           const now = clock.now()
           const not = whyNot(open(accountId), found, now)
           return c.json({ not, requests: (await rowsOf(db, machineId, now)).map(row => requestOf(row, now)) } satisfies HubRequests, 200, { 'cache-control': 'no-store' })
         })
         app.post('/machines/:id/hub/requests', async c => {
-          const accountId = await requireAccount(c)
+          const { workspace: accountId, person } = await requireReader(c)
           const { action } = pressBody.parse(await c.req.json())
-          return c.json({ request: await press(accountId, c.req.param('id'), action) }, 202)
+          return c.json({ request: await press(accountId, person, c.req.param('id'), action) }, 202)
         })
         app.post('/runner/hub/requests/start', async c => {
           const { machineId, accountId } = await requireMachine(c)
