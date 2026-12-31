@@ -193,6 +193,8 @@ const requireReader = [
   'POST /api/runs/:id/stop',
   'POST /api/runs/:id/answer',
   'POST /api/runs/:id/rerun',
+  'POST /api/runs/:id/move',
+  'POST /api/runs/:id/move/cancel',
   'POST /api/documents/:id/save',
   'GET /api/documents/:id/versions',
   'GET /api/documents/:id/versions/:n',

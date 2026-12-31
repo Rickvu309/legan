@@ -170,6 +170,7 @@
     "`runs:hub-move:${to}:${settings.rev}`": []
   },
   "runs/index.ts": {
+    "`move:${runId}`": ["runId"],
     "`runs:document:${key}`": ["key"]
   },
   "runs/prompt.ts": {
