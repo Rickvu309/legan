@@ -36,10 +36,10 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
       const { words, chats } = await runs.search.matching(tx, scope.grant, asked.words)
       const open = new Set(await inScope(scope, chats.flatMap(({ titleFrom, runs: here }) => [...(titleFrom ? [titleFrom] : []), ...here.map(run => run.runId)])))
       const held = await heldIn(tx, actor, chats.map(({ sessionId }) => sessionId))
-      const found = chats.flatMap(({ sessionId, titleFrom, title: named, titleOutside, inTitle, runs: here }) => {
+      const found = chats.flatMap(({ sessionId, titleFrom, title: isTitled || named ? named : null, titleOutside, inTitle, runs: here }) => {
         const isTitled = !!titleFrom && open.has(titleFrom)
         const run = here.findLast(({ runId, inText }) => open.has(runId) && new Set([...(isTitled ? inTitle : []), ...(held.has(sessionId) && runId !== asked.words.trim() ? [] : inText)]).size === words)
-        return run ? [{ ...run, sessionId, title: named, titleOutside }] : []
+        return run ? [{ ...run, sessionId, title: isTitled || named ? named : null, titleOutside }] : []
       })
       const projects = await openProjects(tx, scope)
       const places = await placesOf(tx, actor, found)
@@ -71,7 +71,7 @@ export const runKinds: Kinds = ({ platform: { db }, records, runs, factory: { re
         ]
         const links = (await scope.keep(about, ({ named }) => named)).map(({ name, id: linked }): [string, Fact] => [name, { id: linked }])
         const isHeld = (await heldIn(tx, call.actor, [run.sessionId])).has(run.sessionId)
-        return { run, links, title: chat?.title || null, titleOutside: !!chat?.titleOutside, text: chat?.hit?.answer ?? null, isHeld }
+        return { run, links, title: ((isTitled || chat) && chat?.title) || null, titleOutside: !!chat?.titleOutside, text: chat?.hit?.answer ?? null, isHeld }
       })
       if (found === 'closed') return { rev: null, outside: false, text: `${asked}: ${ONLY_NAMED}`, data: { refused: ONLY_NAMED } }
       if (!found) return null
