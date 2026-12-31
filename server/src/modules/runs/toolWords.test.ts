@@ -5,7 +5,7 @@ import { AGENTS } from '../../platform/agents/agentList.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { readRules } from './read.ts'
 import { reportCheckRules } from './reportCheck.ts'
-import { promptOf } from './store.ts'
+import { promptOf, searchOf } from './store.ts'
 import { namedToolsRule, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
 
 const RULES = 'If you have the tools whose names start with mcp__legan__airdesign, use them.\nThe deck is open in the tools whose names start with mcp__legan__airdesign.'
@@ -91,6 +91,22 @@ test('the Bot’s words for Claude Code stay the same with either grant', () => 
     const prompt = 'Find the work.\n\n---\n\n' + BOT_RULE
     assert.equal(promptOf({ ...ROW, check_rules: null, slides_check: null, agent: 'claude', prompt }, LATEST_RUNNER_VERSION, { ...bot, allow }), prompt)
   }
+})
+
+test('the sentence that asks for a search is known by itself, and taking it out leaves the text without it', t => {
+  t.after(() => Object.assign(AGENTS.grok.can, { slideTools: false }))
+  const factory = { path: '/tools', token: 'token', allow: ['mcp__legan__suggest_record'] }
+  const plain = { ...ROW, check_rules: null, slides_check: null }
+  for (const agent of ['codex', 'grok'] as const) for (const [tools, prompt] of [[bot, 'Find the work.'], [factory, ROW.prompt]] as const) {
+    const row = { ...plain, agent, prompt }
+    const search = searchOf(row, tools)
+    assert.ok(search, agent)
+    assert.equal(promptOf(row, null, tools).replace(`${search}\n`, ''), promptOf(row, null, null), agent)
+  }
+  Object.assign(AGENTS.grok.can, { slideTools: true })
+  assert.equal(searchOf({ ...plain, agent: 'grok' }, deck), searchRule(AGENTS.grok))
+  for (const tools of [bot, factory, deck]) assert.equal(searchOf({ ...plain, agent: 'claude' }, tools), null)
+  for (const tools of [other, null]) assert.equal(searchOf({ ...plain, agent: 'codex' }, tools), null)
 })
 
 test('Codex reads the Bot’s search rule with the names it knows', () => {

@@ -39,7 +39,7 @@ import { arrangedState, codexProblem, contained, sandboxProblem } from './sandbo
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
-import { toolsOffNote } from './tools.mjs'
+import { WHY_NOT, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -765,7 +765,8 @@ export function createRunner({
     const { temp } = reach
     const found = toolsFor(run, api.origin, reach)
     const tools = found?.off ? null : found
-    if (found) hide([run.toolsKey = found.key])
+    if (found?.key) hide([run.toolsKey = found.key])
+    if (found?.off) log(`run ${run.id}: ${name} works without the tools of Legan, because ${WHY_NOT[found.off]}.`)
     let source = null
     let outer = null
     let unwatch = () => {}
@@ -943,7 +944,7 @@ export function createRunner({
       }
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
-    const said = promptOf(again ? goesOn.prompt : run.prompt + copyNote(run.seen) + (found?.off ? toolsOffNote(found.off) : ''))
+    const said = promptOf(promptWith(again ? goesOn.prompt : run.prompt + copyNote(run.seen), found, run.tools?.search))
     const hand = () => { if (!differs && !cut && run.state === 'running') child.stdin.end(said) }
     if (account.doubts()) void account.certain().then(hand)
     else child.stdin.end(said)

@@ -907,11 +907,22 @@ const gapOn = (agent: Agent, { os, runnerVersion = null, agents = [] }: Held): G
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean, holds: Holds): boolean =>
   isAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(run.agent, computer)) && (!needsClaude(run) || !holds(run.agent) || !gapOn(run.agent, computer))))
 
+export function searchOf(row: Pick<RunRow, 'agent' | 'prompt' | 'read'>, tools: RunTools | null): string | null {
+  const agent = listedAgent(row.agent)
+  if (!agent || !tools) return null
+  if (!row.read && tools.path === `/api${CHAT_TOOLS_PATH}`) {
+    const example = tools.allow[0]?.replace(/^mcp__legan__/, '')
+    return example ? namedToolsRule(agent, example, 20) : null
+  }
+  if (!row.prompt.includes(PROMPT_BREAK)) return null
+  if (suggestsInFactory(tools)) return namedToolsRule(agent, 'read_record')
+  return agent.can.slideTools && buildsSlides(tools) ? searchRule(agent) : null
+}
+
 export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 'slides_check' | 'read' | 'tool'>, version: string | null, tools: RunTools | null): string {
   const agent = listedAgent(row.agent)
   if (!row.read && tools?.path === `/api${CHAT_TOOLS_PATH}`) {
-    const example = tools.allow[0]?.replace(/^mcp__legan__/, '')
-    const rule = agent && example && namedToolsRule(agent, example, 20)
+    const rule = searchOf(row, tools)
     return rule ? `${rule}\n${row.prompt}` : row.prompt
   }
   const end = row.prompt.indexOf(PROMPT_BREAK)
@@ -922,7 +933,7 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
     ? keepsDrafts(version) ? [row.check_rules, tools && row.slides_check] : []
     : agent?.can.documents && row.check_rules ? [reportCheckRules(row.tool ? 'list' : 'reply')] : []
   const forSlides = given ? [searchRule(slides), picturesRule(slides.picturesAtOnce)] : []
-  const forFactory = agent && suggestsInFactory(tools) ? namedToolsRule(agent, 'read_record') : null
+  const forFactory = suggestsInFactory(tools) ? searchOf(row, tools) : null
   const rules = [...checks, forFactory, row.read && readRules(row.read, row.agent), ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
   const written = row.prompt.slice(0, end)
   const own = slides ? toolsNamedFor(given && slides.searchesTools ? afterSearch(written) : written, slides.toolPrefix) : written
@@ -930,6 +941,7 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
 }
 
 function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, { tools, proxy, signIn, hub, own, material }: { tools: RunTools | null; proxy: WorkProxy | null; signIn: RunSpec['signIn']; hub: Omit<NonNullable<RunSpec['hub']>, 'kind'> | null; own: string | null; material: string | null }): RunSpec {
+  const search = searchOf(row, tools)
   return {
     id: row.id,
     leaseToken,
@@ -941,7 +953,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     folder: row.folder,
     inputs: [...row.inputs, ...moved].map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
     streams: ['textDelta', 'writeDelta'],
-    ...(tools && { tools }),
+    ...(tools && { tools: { ...tools, ...(search && { search }) } }),
     ...(signIn && { signIn }),
     ...(!row.work && { mode: row.mode ?? 'outside', web: row.web && !row.read }),
     ...(row.factory && { closed: true as const }),

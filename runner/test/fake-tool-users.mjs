@@ -33,7 +33,7 @@ const allowed = process.argv[process.argv.indexOf('--allowedTools') + 1].split('
 heard().then(async prompt => {
   const seen = server ? await talk({ url: server.url, authorization: server.headers.Authorization, prefix: 'mcp__legan__' }) : { offered: [], steps: [] }
   seen.offered = seen.offered.filter(name => allowed.includes(name))
-  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'made-up' })
+  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'made-up', mcp_servers: server ? [{ name: 'legan', status: seen.went ? 'failed' : 'connected' }] : [] })
   for (const [i, { name, ok, text }] of seen.steps.entries()) {
     out({ type: 'assistant', message: { model: 'made-up', content: [{ type: 'tool_use', id: 'toolu_' + i, name: 'mcp__legan__' + name, input: {} }] } })
     out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_' + i, content: text, is_error: !ok }] } })

@@ -169,7 +169,7 @@ export const worksOn = (agent, system = process.platform) => (AGENTS[agent].only
 
 export function toolsFor(run, server, reach) {
   const given = givenTools(run, server)
-  return given && { key: given.key, ...AGENTS[run.agent].tools(given, reach) }
+  return given?.off ? given : given && { key: given.key, ...AGENTS[run.agent].tools(given, reach) }
 }
 
 const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']

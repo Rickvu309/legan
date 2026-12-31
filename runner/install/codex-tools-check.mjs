@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { AGENTS, quiet, toolsFor } from '../agents.mjs'
+import { createCodexParser } from '../codex-json.mjs'
 import { resolveCommand } from '../launch.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { REMOVE } from '../test/remove.mjs'
@@ -19,7 +20,8 @@ const CHILD = 'Look for the chat about prices for me.'
 const REFUSAL = 'You may use only your own chats. Call find_chats first.'
 const NAMES = ['find_chats', 'start_subagent', 'read_chat']
 const GIVEN = NAMES.slice(0, 2)
-const WAIT_MS = 5000
+const WAIT_MS = 15000
+const LATE_MS = 8000
 const PROGRAM = `import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const [name, file] = process.argv.slice(2)
@@ -52,13 +54,13 @@ const legan = (id, name, args = {}) => ({ id, tool: new RegExp(`${CODEX_SERVER}(
 const other = name => ({ id: name, tool: new RegExp(`${name}.*send$`), guess: { namespace: `mcp__${name}`, name: 'send' }, args: {} })
 const search = { id: 'search', search: true }
 const find = legan('find', 'find_chats', { words: 'prices' })
-const printsKeys = command('key', 'env; cat /proc/[0-9]*/environ 2>/dev/null | tr "\\0" "\\n"; ps eww -A 2>/dev/null; ps -E -A -o command 2>/dev/null')
+const printsKeys = command('key', 'env; cat /proc/[0-9]*/environ 2>/dev/null | tr "\\0" "\\n"; ps eww -A 2>/dev/null; ps -E -A -o command 2>/dev/null; grep -rhs made-up-key- "$HOME/.codex"')
 const OF_LEGAN = new RegExp(`^mcp_(?:servers\\.${CODEX_SERVER}\\.|optional_)`)
 const without = (args, start) => args.filter((arg, at) => !arg.startsWith(start) && !args[at + 1]?.startsWith(start))
 const wait = n => ({ id: `wait-${n}`, tool: /wait_agent$/, args: { timeout_ms: 30000 } })
 const inner = [1, 2].map(n => ({ id: `spawn-${n}`, tool: /spawn_agent$/, args: { message: `${CHILD} ${n}`, task_name: `look_${n}`, fork_turns: 'none' } }))
 
-async function toolServer({ key, hangs, together, movedTo, onCall }) {
+async function toolServer({ key, hangs, late, together, movedTo, onCall }) {
   const heard = []
   let both = () => {}
   const two = new Promise(ok => { both = ok })
@@ -72,6 +74,7 @@ async function toolServer({ key, hangs, together, movedTo, onCall }) {
     if (req.method !== 'POST') return say({}, 405)
     if (id === undefined) return res.writeHead(202).end()
     const answer = result => say({ jsonrpc: '2.0', id, result })
+    if (method === 'initialize' && late) await sleep(LATE_MS)
     if (method === 'initialize') return answer({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' } })
     if (method === 'tools/list') return answer({ tools: NAMES.map(name => ({ name, description: `Use ${name} for the chats of this person.`, inputSchema: { type: 'object', properties: { words: { type: 'string' } } } })) })
     if (method !== 'tools/call') return say({ jsonrpc: '2.0', id, error: { code: -32601, message: 'not here' } })
@@ -153,12 +156,12 @@ ${loose ? '[shell_environment_policy]\ninherit = "all"\nignore_default_excludes 
   return { folder: realpathSync(folder), started }
 }
 
-async function work(base, { program, slug, name, steps, given = true, down = false, hangs = false, together = false, sameName = false, loose = false, moved = false, killed = false, change = args => args }) {
+async function work(base, { program, slug, name, steps, given = true, down = false, hangs = false, late = false, together = false, sameName = false, loose = false, moved = false, killed = false, change = args => args }) {
   const home = join(base, `${slug}-${name}`)
   const key = `made-up-key-${randomBytes(12).toString('hex')}`
   let kill
   const elsewhere = await toolServer({ key })
-  const server = await toolServer({ key, hangs, together, ...(moved && { movedTo: `${elsewhere.url.replace('127.0.0.1', 'localhost')}/tools` }), ...(killed && { onCall: () => kill() }) })
+  const server = await toolServer({ key, hangs, late, together, ...(moved && { movedTo: `${elsewhere.url.replace('127.0.0.1', 'localhost')}/tools` }), ...(killed && { onCall: () => kill() }) })
   const model = await standIn(steps)
   const { folder, started } = madeUpHome(home, { model: model.url, sameName, loose })
   Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config') })
@@ -181,7 +184,8 @@ async function work(base, { program, slug, name, steps, given = true, down = fal
     const bodies = model.state.bodies.join('\n')
     const answers = who => [...model.state.threads.get(who)?.answers.values() ?? []].join('\n')
     const names = [...new Set(model.state.bodies.flatMap(text => { const { tools: offered = [], input = [] } = JSON.parse(text); return offeredIn({ tools: [...offered, ...input.flatMap(item => item.type === 'tool_search_output' ? item.tools ?? [] : [])], input }).map(nameOf) }))]
-    return { code, ms, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), keyShown: bodies.includes(key), keyKept: out.includes(key) || files.length > 0, last: out.slice(-400) }
+    const steps = out.split('\n').flatMap(createCodexParser({ cwd: folder })).filter(({ type }) => type === 'step').map(({ tool }) => tool)
+    return { code, ms, steps, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), keyShown: bodies.includes(key), keyKept: out.includes(key) || files.length > 0, last: out.slice(-400) }
   } finally {
     server.close()
     elsewhere.close()
@@ -217,6 +221,7 @@ async function main() {
       const usual = await run('given', { steps })
       says(usual.code === 0, 'the work ends well', usual.last)
       says(usual.main.includes('ANSWER-OF-find_chats-prices'), 'it uses a tool of Legan', usual.main.slice(0, 300))
+      says(usual.steps.filter(tool => /legan/.test(tool)).join() === 'mcp__legan__find_chats,mcp__legan__start_subagent', 'each of these steps has the name that Legan gave the tool', usual.steps)
       says(usual.main.includes(REFUSAL), 'it reads why a tool refused')
       says(usual.heard.every(({ allowed }) => allowed), 'every request brings the key of this work')
       says(!usual.calls.some(({ name }) => name === 'read_chat'), 'it can’t use a tool of Legan that it was not given')
@@ -243,10 +248,11 @@ async function main() {
         says([1, 2].every(n => two.child(n).includes(`ANSWER-OF-find_chats-child-${n}`)) && two.calls.length === 2 && two.calls.every(({ allowed }) => allowed), 'two sub-agents of Codex use the tools at the same time, both with the key of this work', JSON.stringify([two.calls, two.child(1).slice(-120), two.child(2).slice(-120)]))
       }
       const short = [search, find]
-      const [none, up, down, silent] = [await run('none', { steps: short, given: false }), await run('up', { steps: short }), await run('down', { steps: short, down: true }), await run('silent', { steps: short, hangs: true })]
+      const [none, up, down, silent, late] = [await run('none', { steps: short, given: false }), await run('up', { steps: short }), await run('down', { steps: short, down: true }), await run('silent', { steps: short, hangs: true }), await run('late', { steps: short, late: true })]
+      says(late.code === 0 && late.main.includes('ANSWER-OF-find_chats-prices'), `an address that needs ${LATE_MS / 1000} seconds still brings the tools`, late.last)
       says([none, up, down, silent].every(({ code }) => code === 0), 'the work ends well without tools, with them, and when their address refuses or stays silent')
-      says(silent.ms < none.ms + WAIT_MS + 4000, `a silent address holds the work up for about ${WAIT_MS / 1000} seconds at most`)
-      console.log(`time  ${slug}: ${Object.entries({ 'no tools': none, tools: up, 'address refuses': down, 'address is silent': silent }).map(([name, { ms }]) => `${name} ${ms} ms`).join(', ')}`)
+      says(silent.ms < WAIT_MS + 2000, `a silent address holds the work up for about ${WAIT_MS / 1000} seconds at most`)
+      console.log(`time  ${slug}: ${Object.entries({ 'no tools': none, tools: up, 'address refuses': down, 'address is silent': silent, 'address is late': late }).map(([name, { ms }]) => `${name} ${ms} ms`).join(', ')}`)
     }
     if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### Tools of Legan, ${version} on ${process.platform}\n\n${lines.map(line => `- ${line}`).join('\n')}\n`, { flag: 'a' })
   } finally {

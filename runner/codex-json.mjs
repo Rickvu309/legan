@@ -27,7 +27,7 @@ export function createCodexParser({ cwd, model, secrets = [] }) {
         const sites = [...query.matchAll(/\bsite:(\S+)/g)].map(m => m[1]).join(', ')
         return [words ? `Searched the web for “${short(words)}”` : 'Searched the web', sites]
       }
-      case 'mcp_tool_call': return [`Used ${item.tool}`, toolInCodex(item) ? '' : item.server ?? '']
+      case 'mcp_tool_call': return toolInCodex(item) ? [`Used ${toolInCodex(item).slice('mcp__legan__'.length)}`, ''] : [`Used ${item.tool}`, item.server ?? '']
       default: return [`Used ${item.type.replaceAll('_', ' ')}`, '']
     }
   }
