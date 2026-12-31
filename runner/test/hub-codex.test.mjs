@@ -162,6 +162,7 @@ for (const kind of KINDS) {
     c.use.save({ ...c.use.read(), address: `127.0.0.1:${open.port}` })
     assert.equal((await c.ask(kind, { folder: `${kind}-3` })).type, 'done')
     assert.deepEqual(modelsAsked(open), ['its-own'])
+    assert.equal(new Set(c.calls().map(({ args }) => args.find(arg => arg.startsWith('model_provider=')))).size, 1)
   })
 
   test(`a hub that goes off stops a Codex ${kind} at once, in the words Claude Code’s work gets`, UNIX, async t => {

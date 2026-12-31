@@ -14,8 +14,10 @@ on:
       - runner/grok-*.mjs
       - runner/open-input.mjs
       - runner/own-setup.mjs
+      - runner/provider-name.mjs
       - runner/reach.mjs
       - runner/runner.mjs
+      - runner/source.mjs
       - runner/tools.mjs
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
@@ -124,6 +126,8 @@ jobs:
       - *node
       - *program
       - run: node runner/install/codex-tools-check.mjs
+      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
+        run: node runner/install/codex-source-check.mjs
 
   grok-tools:
     name: Grok Build ${{ matrix.version }} uses the tools of Legan
