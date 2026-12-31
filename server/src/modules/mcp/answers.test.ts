@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createPages, refusal, sentOf, type Answer, type Sent } from './answers.ts'
+import { createPages, refusal, sentOf, type Answer, type Key, type Sent } from './answers.ts'
 import { bench } from './testing/bench.ts'
 
 const MOST = 40_000
@@ -124,6 +124,25 @@ test('a page needs a key of its own for each row, and goes on by it: by number, 
   }
   assert.deepEqual(seen, ['9,z', '10,a', '10,b', '100,a'])
   await assert.rejects(pages('grant', 'find', {})(all, ({ at }) => [at], show), /Two rows of a list have the same key/)
+})
+
+const byChange = (newest: number) => ({ at, id }: { at: number; id: string }, last: Key | null): Key => {
+  const since = Number(last?.[0] ?? newest)
+  return at > since ? [since, 1, at, id] : [since, 0, -at, id]
+}
+
+test('a page ends at the most rows a tool asks for, and a key can say what changed since the page before', async () => {
+  const pages = createPages(undefined)
+  const page = async (given: readonly { at: number; id: string }[], cursor?: string) => {
+    const { answer, shown } = await pages('grant', 'find', cursor ? { cursor } : {})(given, byChange(Math.max(...given.map(({ at }) => at))), ({ id }) => ({ text: id, data: { id } }), 2)
+    return { ids: shown.map(({ id }) => id), next: answer.page?.next }
+  }
+  const first = await page([{ at: 1, id: 'a' }, { at: 2, id: 'b' }, { at: 3, id: 'c' }, { at: 4, id: 'd' }])
+  assert.deepEqual(first.ids, ['d', 'c'])
+  const second = await page([{ at: 5, id: 'a' }, { at: 2, id: 'b' }, { at: 3, id: 'c' }, { at: 6, id: 'd' }], first.next ?? '')
+  assert.deepEqual(second.ids, ['b', 'a'])
+  const third = await page([{ at: 5, id: 'a' }, { at: 2, id: 'b' }, { at: 3, id: 'c' }, { at: 6, id: 'd' }], second.next ?? '')
+  assert.deepEqual(third, { ids: ['d'], next: null })
 })
 
 test('a page can end after the longest id there is', async () => {

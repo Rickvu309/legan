@@ -17,17 +17,18 @@ type Shown = { text: string; data: Readonly<Record<string, unknown>> }
 
 export type Key = readonly (string | number)[]
 
-export type Page = <T>(rows: readonly T[], keyOf: (row: T) => Key, show: (row: T) => Shown | Promise<Shown>) => Promise<{ answer: Answer; shown: readonly T[] }>
+export type Page = <T>(rows: readonly T[], keyOf: (row: T, last: Key | null) => Key, show: (row: T) => Shown | Promise<Shown>, most?: number) => Promise<{ answer: Answer; shown: readonly T[] }>
 
 const MOST = 40_000
 const LEAST_TEXT = 4_000
+export const ROOM = MOST - LEAST_TEXT
 const CUT = '\n\nThis answer was too long and was cut here. Ask for less at a time.'
 
-const lengthOf = (value: unknown): number => JSON.stringify(value).length
+export const lengthOf = (value: unknown): number => JSON.stringify(value).length
 
 const packed = (text: string, structuredContent?: Sent['structuredContent']): Sent => ({ content: [{ type: 'text', text }], ...(structuredContent && { structuredContent }) })
 
-function fitted(text: string, most: number): string {
+export function fitted(text: string, most: number): string {
   let [fits, tooMany] = [0, Math.min(text.length, most) + 1]
   while (tooMany - fits > 1) {
     const middle = Math.floor((fits + tooMany) / 2)
@@ -40,7 +41,7 @@ function fitted(text: string, most: number): string {
 export function sentOf({ text, data, page }: Answer): { sent: Sent; isWhole: boolean } {
   const whole = packed(text, { ...data, ...page })
   if (lengthOf(whole) <= MOST) return { sent: whole, isWhole: true }
-  const kept = [{ ...data, ...page, cut: true }, { ...page, cut: true }].find(one => lengthOf(packed(CUT, one)) <= MOST - LEAST_TEXT) ?? { cut: true }
+  const kept = [{ ...data, ...page, cut: true }, { ...page, cut: true }].find(one => lengthOf(packed(CUT, one)) <= ROOM) ?? { cut: true }
   return { sent: packed(fitted(text, MOST - lengthOf(packed(CUT, kept))) + CUT, kept), isWhole: false }
 }
 
@@ -79,9 +80,9 @@ export function createPages(secret: string | undefined) {
 
   return (connection: string, tool: string, { cursor, ...query }: Readonly<Record<string, unknown>>): Page => {
     const about = Buffer.from(JSON.stringify([connection, tool, query]))
-    return async (rows, keyOf, show) => {
+    return async (rows, keyOf, show, most = Infinity) => {
       const last = typeof cursor === 'string' ? open(cursor, about) : null
-      const ordered = rows.map(row => ({ row, place: keyOf(row) })).toSorted((one, other) => compare(one.place, other.place))
+      const ordered = rows.map(row => ({ row, place: keyOf(row, last) })).toSorted((one, other) => compare(one.place, other.place))
       if (ordered.some(({ place }, at) => at && !compare(place, ordered[at - 1]!.place))) throw new Error('Two rows of a list have the same key, so a page could end between them. End each key with the id.')
       const rest = last ? ordered.filter(({ place }) => compare(place, last) > 0) : ordered
       const answerOf = (items: readonly Shown[], next: string | null): Answer => ({ text: items.map(({ text }) => text).join('\n'), data: { items: items.map(({ data }) => data) }, page: { total: rows.length, next } })
@@ -90,7 +91,7 @@ export function createPages(secret: string | undefined) {
       for (const { row, place } of rest) {
         const one = await show(row)
         size += lengthOf(one.text) + lengthOf(one.data) + 1
-        if (items.length && size + seal(place, about).length > MOST) break
+        if (items.length === most || (items.length && size + seal(place, about).length > MOST)) break
         items.push(one)
       }
       const final = rest[items.length - 1]
