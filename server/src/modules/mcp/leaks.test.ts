@@ -310,9 +310,9 @@ test('a file goes only from one record of the scope to another, and one outside 
       const scope = await call.scopeIn(now)
       const { file: asked, names, ...rest } = data
       await scope.change({ ...(collection === 'documents' ? { documents: [id] } : { issues: ['open'] }), ...(names !== false && { files: [String(asked)] }) }, async newId => {
-        const owner = collection === 'documents' ? 'documents' : 'workspace'
+        const module = collection === 'documents' ? 'documents' : 'workspace'
         const at = collection === 'activity' ? await newId('activity') : id
-        return records.mutate<string>(scope.grant.workspace, `server:${owner}`, [{ mutationId: `${owner}:${call.key}`, collection, id: at, op: collection === 'activity' ? 'put' : 'patch', data: rest }], { tx: now })
+        return records.mutate<string>(scope.grant.workspace, `server:${module}`, [{ mutationId: `${module}:${call.key}`, collection, id: at, op: collection === 'activity' ? 'put' : 'patch', data: rest }], { tx: now })
       })
       await call.done(now, NONE)
       return NONE
