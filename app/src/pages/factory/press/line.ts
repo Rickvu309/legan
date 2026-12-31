@@ -9,6 +9,8 @@ export function reviewLimitOf(project: Pick<Project, 'reviewLimit'> | null | und
   return limit !== undefined && Number.isInteger(limit) && limit >= 1 && limit <= MOST_REVIEWS ? limit : REVIEW_LIMIT
 }
 
+export const isInLine = ({ line }: Pick<WorkOrder, 'line'>): boolean => !!line && !line.left
+
 export const inReview = (orders: readonly WorkOrder[], project: string): number => orders.filter(one => one.project === project && one.stage === 'review' && !one.archivedAt).length
 
 function ended(order: WorkOrder | undefined, deliveries: readonly WorkDelivery[]): boolean {
