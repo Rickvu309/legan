@@ -23,7 +23,7 @@ export function putClaude(bin, { real, service, email }) {
   mkdirSync(bin, { recursive: true })
   const path = join(bin, 'claude')
   const status = JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', email, orgId: '00000000-0000-4000-8000-000000000001', orgName: 'Made up', subscriptionType: 'max' })
-  writeFileSync(path, `#!/bin/sh\ncase " $* " in *" auth status "*) echo '${status}'; exit 0;; esac\nexport ANTHROPIC_BASE_URL=${service} ANTHROPIC_API_KEY=made-up ENABLE_TOOL_SEARCH=true CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1\nexec ${real} "$@"\n`)
+  writeFileSync(path, `#!/bin/sh\ncase " $* " in *" auth status "*) echo '${status}'; exit 0;; esac\nexport ANTHROPIC_BASE_URL=${service} CLAUDE_CODE_OAUTH_TOKEN=made-up ENABLE_TOOL_SEARCH=true CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1\nexec ${real} "$@"\n`)
   chmodSync(path, 0o755)
   return path
 }

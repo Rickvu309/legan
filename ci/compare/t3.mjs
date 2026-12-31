@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PLACE } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
 
 export const VERSION = '0.1.18'
+const STAMP = join(import.meta.dirname, 'stamp.mjs')
 const PORTS = { here: 3901, there: 3902 }
 
 export async function openT3({ work, real, service, stops, out }) {
@@ -33,38 +33,26 @@ export async function openT3({ work, real, service, stops, out }) {
     await until(() => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) }).then(res => res.status < 500, () => false), `T3 on ${port}`)
     await t3('environment', 'name', place === 'here' ? 'First computer' : PLACE, '--base-dir', base)
     console.log((await t3('project', 'add', project, '--base-dir', base)).trim())
-    side[place] = { base, t3, port, project }
+    side[place] = { base, t3, project, env }
   }
   const pairing = JSON.parse(await side.there.t3('auth', 'pairing', 'create', '--json', '--base-dir', side.there.base))
   console.log((await side.here.t3('environment', 'link', `http://127.0.0.1:${PORTS.there}`, '--pairing-code', pairing.credential, '--access', 'full-access', '--base-dir', side.here.base)).trim())
-  for (const one of Object.values(side)) {
-    const token = (await one.t3('auth', 'session', 'issue', '--token-only', '--base-dir', one.base)).trim()
-    let session = null
-    const post = async message => {
-      const res = await fetch(`http://127.0.0.1:${one.port}/mcp`, { method: 'POST', signal: AbortSignal.timeout(60_000), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session && { 'mcp-session-id': session }) }, body: JSON.stringify({ jsonrpc: '2.0', ...message }) })
-      session = res.headers.get('mcp-session-id') ?? session
-      const text = await res.text()
-      if (!res.ok) throw new Error(`T3 answered ${res.status}: ${text.slice(0, 500)}`)
-      return text.split('\n').map(line => line.replace(/^data: ?/, '')).map(line => { try { return JSON.parse(line) } catch { return null } }).find(value => value?.id === message.id)
-    }
-    await post({ id: randomUUID(), method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'compare', version: '1' } } })
-    await post({ method: 'notifications/initialized' })
-    one.use = async (name, input) => {
-      const { result, error } = await post({ id: randomUUID(), method: 'tools/call', params: { name, arguments: input } })
-      if (error || result.isError) throw new Error(`${name}: ${JSON.stringify(error ?? result.content).slice(0, 1500)}`)
-      return result.structuredContent ?? JSON.parse(result.content[0].text)
-    }
-    const projects = await one.use('t3_project_list', {})
-    one.projectId = /"(?:projectId|id)":"([^"]+)"/.exec(JSON.stringify(projects))[1]
-  }
+  let started = 0
   return {
     async start(message, place) {
-      const { use, projectId } = side[place]
-      const { threadId, runId } = await use('t3_thread_launch', { projectId, title: 'Shop', message, runtimeMode: 'full-access', modelSelection: { instanceId: 'claudeAgent', model: 'claude-sonnet-5-6' }, workspaceStrategy: { type: 'root' } })
-      return async () => {
-        const { status, timedOut } = await use('t3_thread_wait', { threadId, ...(runId && { runId }), timeoutMs: 20_000 })
-        if (['failed', 'cancelled', 'interrupted'].includes(status)) throw new Error(`T3: ${status}`)
-        return !timedOut
+      const { base, project, env } = side[place]
+      const file = join(at, `stamp-${++started}`)
+      let ended = null
+      output(program, ['thread', 'start', project, message, '--local', '--provider', 'claudeAgent', '--model', 'claude-sonnet-5-6', '--wait', '--json', '--base-dir', base], { env: { ...env, STAMP_FILE: file, NODE_OPTIONS: `--import ${STAMP}` }, cwd: project })
+        .then(said => { ended = { said } }, error => { ended = { error } })
+      await until(() => existsSync(file) || ended, 'T3 to send the request')
+      if (ended?.error) throw ended.error
+      return {
+        began: Number(readFileSync(file, 'utf8')),
+        async isDone() {
+          if (ended?.error) throw ended.error
+          return !!ended
+        },
       }
     },
   }

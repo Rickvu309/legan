@@ -53,12 +53,13 @@ export async function openLegan({ work, real, service, stops }) {
   await call('POST', '/sync/mutations', { mutations: [{ mutationId: id(), collection: 'settings', id: 'computer', op: 'put', data: { machine: at.here, subagents: { on: true } } }] })
   return {
     async start(message, place) {
+      const began = Date.now()
       const { run } = await call('POST', '/runs', { requestId: id(), sessionId: id(), message, pick: { agent: 'claude', machine: at[place], chosen: true } })
-      return async () => {
+      return { began, async isDone() {
         const { run: now } = await call('GET', `/runs/${run.id}`)
         if (['failed', 'stopped', 'lost', 'waiting_input'].includes(now.state)) throw new Error(`Legan: ${now.state} ${now.error}`)
         return now.state === 'done'
-      }
+      } }
     },
   }
 }

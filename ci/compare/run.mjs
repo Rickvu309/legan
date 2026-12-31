@@ -40,7 +40,7 @@ async function main() {
     for (let job = told.shift(); job; job = told.shift()) {
       const { shop, box, place, product } = job
       try {
-        const isDone = await products[product].start(`Please remember: the tea of shop ${shop} is in box ${box}. [told ${shop}]`, place)
+        const { isDone } = await products[product].start(`Please remember: the tea of shop ${shop} is in box ${box}. [told ${shop}]`, place)
         await until(isDone, `the chat about ${shop}`)
         job.isTold = true
       } catch (error) { job.error = error.message }
@@ -49,8 +49,7 @@ async function main() {
   for (const job of jobs.filter(({ isTold }) => isTold)) {
     const { shop, box, task, place, product } = job
     try {
-      const began = Date.now()
-      const isDone = await products[product].start(`In another chat${place === 'there' ? ` on “${PLACE}”` : ''} I said where the tea of one shop is. ${TASKS[task]} [${task} ${shop} ${place}]`, 'here')
+      const { began, isDone } = await products[product].start(`In another chat${place === 'there' ? ` on “${PLACE}”` : ''} I said where the tea of one shop is. ${TASKS[task]} [${task} ${shop} ${place}]`, 'here')
       const own = () => service.log.filter(one => one.shop === shop && one.task === task)
       const final = await until(() => own().find(({ text }) => text), `${product} ${task} ${place}`)
       const calls = own().filter(({ call }) => call)
