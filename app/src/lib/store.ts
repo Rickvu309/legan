@@ -133,6 +133,9 @@ type LaterState = {
   conversation?: boolean
   workspaceInvites?: boolean
   subagentsHere?: boolean
+  linesUp?: boolean
+  waitingTexts?: Record<string, { session: string; text: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[] }>
+  takenBack?: string[]
   hubPlanNews?: { plan: HubPlan | null; ended: readonly string[]; elsewhere: boolean }
 }
 

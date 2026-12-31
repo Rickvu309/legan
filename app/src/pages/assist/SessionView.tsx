@@ -63,6 +63,8 @@ import { useReveal } from './useReveal.ts'
 import { WrittenBy } from './WrittenBy.tsx'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { goesOnByItself } from './waitingReplies.ts'
+import { takesLine } from './waitingLine.ts'
+import { WaitingLine } from './WaitingLine.tsx'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
 import { usedAloud, usedHere } from './messagesUsed.ts'
@@ -184,7 +186,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const facts = useStore(runFacts)
   const session = useMemo(() => withConfirmation(followed, facts), [followed, facts])
   const replies = usePendingReplies(session)
-  const segments = replies.reduce<Seg[]>((list, reply) => {
+  const segments = replies.filter(({ reason }) => reason !== 'sending').reduce<Seg[]>((list, reply) => {
     const note = whyRefused(session, reply)
     return withReply(list, note ? { ...reply, note } : reply)
   }, thread(session))
@@ -217,6 +219,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const known = useRef<{ activities: Set<string>; ended: Set<string>; results: Set<string> } | null>(null)
   known.current ??= { activities: new Set(session.activities.map(keyOf)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)), results: madeKeys(made) }
   const seenLive = useRef(new Set<string>())
+  for (const { requestId } of session.line ?? []) known.current.activities.add(requestId)
   const fresh = (key: string) => known.current!.activities.has(key) ? '' : 'arrived'
   const landed = (key: string) => known.current!.results.has(key) ? '' : 'fade-in'
   const late = (key: string) => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
@@ -238,8 +241,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
       return
     }
     const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
-    if (busy && !goesOnByItself(current.current)) return void toast('Legan is still working. Send this once it’s done.')
-    if (retryReply(stored.id, requestId)) return
+    const waits = busy && takesLine(current.current)
+    if (busy && !waits && !goesOnByItself(current.current)) return void toast('Legan is still working. Send this once it’s done.')
+    if (!waits && retryReply(stored.id, requestId)) return
     followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
   }, [stored.id, replyBox])
   const discard = useCallback((requestId: string) => {
@@ -333,6 +337,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           </div>
         )
       })}
+      <WaitingLine session={session} />
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { goesOnByItself } from './waitingReplies.ts'
+import { takesLine } from './waitingLine.ts'
 import { useFollow } from './kit/follow.tsx'
 import { newRun, patchRun } from './runs.ts'
 import { deleteChat } from './deleteChat.ts'
@@ -587,6 +588,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   useEffect(() => { if (sessionId && lastAt) markSeen(sessionId) }, [sessionId, lastAt])
   const question = place && latestRun(session ?? { runs: [] })?.state === 'waiting_input' ? session?.activities.findLast(a => a.type === 'elicitation') : null
   const sending = useReplySending(session)
+  const lines = useStore(s => takesLine(session, s))
   const follow = useFollow([session?.activities.length])
   const conv = useConversation(messages, (next: AgentChat['messages']) => {
     if (!chatId.current) {
@@ -795,7 +797,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       )}
       <QuoteChip quote={quote} onRemove={() => { setQuote(null); input.current?.focus({ preventScroll: true }) }} />
       <ReplyPill inputRef={input} value={text} onChange={setText} onSend={send}
-        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live : conv.busy} keeps={!!session && !!goesOnByItself(session)} sending={sending} stopping={!!session && latestRun(session)?.state === 'stopping'}
+        onStop={session ? () => stopRun(session.id) : conv.stop} busy={session ? live || (lines && sending) : conv.busy} keeps={lines || (!!session && !!goesOnByItself(session))} sending={sending && !lines} stopping={!!session && latestRun(session)?.state === 'stopping'}
         placeholder={question ? question.choices ? 'Or type your answer' : 'Type your answer' : place ? 'Ask Legan, @ to mention a record' : session ? 'Reply to Legan…' : 'Ask Legan…'}
         mentions={findMentions}
         {...(session ? attach.pill : { sources, onSourcesChange: setSources })}

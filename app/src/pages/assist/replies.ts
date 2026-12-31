@@ -9,6 +9,7 @@ import { withQuote } from './kit/quote.ts'
 import { offline } from './online.ts'
 import type { hostedRuns } from './sessions.ts'
 import type { AppState } from '../../lib/store.ts'
+import type { WaitingAnswer } from '../../../../shared/index.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
@@ -19,13 +20,14 @@ import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import { subagentsOf } from './subagents.ts'
 import { forgetWaiting, waitForTurnAfter } from './waitingReplies.ts'
 import { newTrip } from './saveBeforeRun.ts'
+import { knowText, nowWaits } from './waitingLine.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
 type PendingReply = NonNullable<AppState['pendingReplies']>[string]
 
 type Quote = NonNullable<PendingReply['quote']>
 
-type Carried = Picks & { quoted?: QuotedFrom[] | undefined; tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; answers?: string | undefined; past?: string | undefined; waited?: true | undefined }
+type Carried = Picks & { quoted?: QuotedFrom[] | undefined; tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; insteadOf?: string[] | undefined; answers?: string | undefined; past?: string | undefined; waited?: true | undefined }
 
 type Reply = PendingReply & { with?: Carried | undefined }
 
@@ -39,7 +41,7 @@ type Failure = { status?: number; network?: boolean; code?: string; message?: st
 
 type Arrival = { id: string; requestId?: string | undefined }
 
-type Arrivals = { activities: readonly Arrival[]; runs: readonly Arrival[] }
+type Arrivals = { activities: readonly Arrival[]; runs: readonly Arrival[]; line?: readonly Arrival[] }
 
 type ReplyPrompt = { id: string; requestId: string; at: string; type: 'prompt'; body: string; files?: string[]; reply: string; reason: string | null; note: string | null }
 
@@ -203,12 +205,12 @@ const OTHER_CHOICE = [
   'tool_unknown', 'template_gone', 'template_missing', 'chat_takes_no_tool', 'work_order_run',
 ]
 
-const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, ...OTHER_CHOICE, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy'])
+const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, ...OTHER_CHOICE, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy', 'line_full', 'start_arrived', 'taken_back'])
 
 function emptyBox(id: string, text: string): void {
   if (draftOf(id).trim() !== text) return
   saveDraft(replyDraftKey(id), '')
-  keepExtras(replyDraftKey(id), { quoted: undefined })
+  keepExtras(replyDraftKey(id), { quoted: undefined, insteadOf: undefined })
 }
 
 const waiting = (reply: Reply): Reply => ({ ...reply, state: 'failed', reason: 'waits', note: null, with: { ...reply.with, waited: true } })
@@ -239,6 +241,57 @@ function isOverOwnTurn(id: string, requestId: string): boolean {
   return true
 }
 
+const whyFailed = (error: Failure): string => (TEXT_ONLY.has(error?.code ?? '') ? 'text' : offline() || error?.network ? 'offline' : 'problem')
+
+const waitingIn = (run: unknown): WaitingAnswer | undefined => (run as { waiting?: WaitingAnswer } | null | undefined)?.waiting
+
+const know = (id: string, { requestId, text, quote, at, with: carried }: Reply): void =>
+  knowText(requestId, { session: id, at, text: withQuote(quote, text), files: (carried?.files ?? []).flatMap(({ name }) => name ?? []), ...(carried?.insteadOf && { insteadOf: carried.insteadOf }) })
+
+function nowInLine(id: string, reply: Reply, waiting: WaitingAnswer): void {
+  if (waiting.state === 'removed') return
+  know(id, reply)
+  nowWaits(reply.requestId, waiting)
+}
+
+const lanes = new Map<string, { last: string; done: Promise<unknown> }>()
+
+export const isInLane = (id: string): boolean => lanes.has(id)
+
+function sendInLine(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): Promise<boolean> {
+  const call = calls.get(requestId)
+  const before = unsentReply(id, requestId) ?? (instead ? unsentReply(id, instead) : null)
+  const reply: Reply = { requestId, text, quote, at: before?.at ?? new Date().toISOString(), state: 'failed', reason: 'sending', note: null, ...(carried && { with: carried }) }
+  dropQuote(id, quote)
+  markSent(requestId)
+  dropStop(id, requestId)
+  know(id, reply)
+  keepOlder(id, reply)
+  if (slotOf(id)?.requestId === requestId) {
+    setReply(id, () => null)
+    dropSlot(id, requestId)
+  }
+  if (instead) dropReply(id, instead)
+  emptyBox(id, text)
+  const done = Promise.allSettled([lanes.get(id)?.done, flights.get(id)?.outcome]).then(() => call?.(newTrip())).then(run => {
+    calls.delete(requestId)
+    const waiting = waitingIn(run)
+    if (waiting) nowInLine(id, reply, waiting)
+    else setReply(id, () => ({ ...reply, state: 'sent', reason: null }))
+    forgetReply(id, requestId)
+    return true
+  }, (error: Failure) => {
+    if (!unsentReply(id, requestId)) return false
+    const isLate = error?.code === 'start_arrived'
+    if (isLate) calls.delete(requestId)
+    keepOlder(id, { ...reply, reason: whyFailed(error), note: SAYS_WHY.has(error?.code ?? '') ? error!.message : null, code: error?.code, ...(isLate && { with: { ...carried, insteadOf: undefined } }) })
+    return false
+  }).finally(() => { if (lanes.get(id)?.last === requestId) lanes.delete(id) })
+  lanes.set(id, { last: requestId, done })
+  holdWhileSending(requestId, done)
+  return done
+}
+
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): Promise<boolean> {
   const call = calls.get(requestId)
   const at = (unsentReply(id, requestId) ?? (instead ? unsentReply(id, instead) : null))?.at ?? new Date().toISOString()
@@ -261,6 +314,11 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
   const outcome = new Promise(resolve => resolve(call?.(trip))).then(
     (run): Outcome => {
       calls.delete(requestId)
+      const waiting = waitingIn(run)
+      if (waiting) {
+        nowInLine(id, reply, waiting)
+        setReply(id, p => (p?.requestId === requestId ? null : p))
+      }
       mine(p => ({ ...p, state: p.state === 'stopping' ? 'stopping' : 'sent' }))
       forgetReply(id, requestId)
       return { sent: true, run }
@@ -276,7 +334,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       }
       const refused = stopped ? null : error?.code === 'not_waiting' ? 'refused' : error?.code === 'run_superseded' && carried?.answers ? 'newer' : null
       if (refused) calls.delete(requestId)
-      const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? refused : !stopped && TEXT_ONLY.has(error?.code ?? '') ? 'text' : offline() || error?.network ? 'offline' : 'problem'
+      const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? refused : whyFailed(error)
       const note = !stopped && error && (SAYS_WHY.has(error.code ?? '') || (carried?.tool && error.code === 'not_held')) ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note, code: stopped ? undefined : error?.code }))
       if (getState().pendingReplies?.[id]?.requestId === requestId) {
@@ -293,9 +351,9 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
 
 type Asked = Pick<Reply, 'requestId' | 'text' | 'quote' | 'with'>
 
-export function sendReply(id: string, asked: Asked, call: ReplyCall, instead?: string): Promise<boolean> {
+export function sendReply(id: string, asked: Asked, call: ReplyCall, instead?: string, isInLine = false): Promise<boolean> {
   calls.set(asked.requestId, call)
-  return attempt(id, asked, instead)
+  return (isInLine ? sendInLine : attempt)(id, asked, instead)
 }
 
 export function retryReply(id: string, requestId: string): Promise<boolean> | null {
@@ -336,19 +394,23 @@ export function discardReply(id: string, requestId: string): (() => void) | unde
 
 export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { documentId: carried?.documentId, sources: carried?.sources, ...picked(carried?.sources, carried?.addedByHand), files: carried?.files, past: carried?.answers, instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })
 
-export function editReply(id: string, requestId: string): void {
-  const reply = unsentReply(id, requestId)
-  if (!reply) return
+export function backToBox(id: string, reply: Pick<Reply, 'text' | 'quote' | 'with'>): void {
   const box = replyDraftKey(id)
-  const { quote: held, quoted: heldFrom = [], ...standingSources } = extrasOf(box)
+  const { quote: held, quoted: heldFrom = [], insteadOf = [], ...standingSources } = extrasOf(box)
   const joins = !!reply.quote && !!held && !sameQuote(reply.quote, held)
   const words = joins ? withQuote(reply.quote, reply.text) : reply.text
   const quoted = placesOf(joins ? reply.quote : null, ...placesSentWith({ text: reply.text, quoted: reply.with?.quoted }), ...heldFrom)
   const standing = draftOf(id)
   saveDraft(box, standing.trim() ? `${words}\n\n${standing}` : words)
-  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined })
+  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined, ...(reply.with?.insteadOf && { insteadOf: [...insteadOf, ...reply.with.insteadOf] }) })
   if (reply.with?.sources?.length) keepExtras(box, joinedSources(reply.with, standingSources))
   if (reply.with?.files?.length) putBackFiles(box, reply.with.files.map(({ fileId, name }) => ({ fileId, name: name ?? 'File', size: 0, text: 'ok', lineCount: null, truncated: false })))
+}
+
+export function editReply(id: string, requestId: string): void {
+  const reply = unsentReply(id, requestId)
+  if (!reply) return
+  backToBox(id, reply)
   dropReply(id, requestId)
 }
 
@@ -365,7 +427,7 @@ export function moveToReply(id: string, from: DraftKey, moveFiles: (to: DraftKey
   return true
 }
 
-export const arrived = (session: Arrivals, reply: Pick<Reply, 'requestId'>): boolean => session.activities.some(a => a.requestId === reply.requestId) || session.runs.some(r => r.requestId === reply.requestId)
+export const arrived = (session: Arrivals, reply: Pick<Reply, 'requestId'>): boolean => session.activities.some(a => a.requestId === reply.requestId) || session.runs.some(r => r.requestId === reply.requestId) || !!session.line?.some(item => item.requestId === reply.requestId)
 
 export const replyWaiting = (session: Arrivals | null | undefined, reply: Reply | null | undefined): boolean => !!reply && !!session && !arrived(session, reply)
 
@@ -403,7 +465,7 @@ export const usePendingReplies = (session: (Arrivals & { id: string }) | null | 
 export const usePendingReply = (session: (Arrivals & { id: string }) | null | undefined): Reply | null => {
   const latest = useStore(s => (session ? s.pendingReplies?.[session.id]?.requestId ?? null : null))
   const replies = usePendingReplies(session)
-  return (latest ? replies.find(reply => reply.requestId === latest) : replies.find(reply => reply.state === 'elsewhere') ?? replies.at(-1)) ?? null
+  return (latest ? replies.find(reply => reply.requestId === latest) : replies.find(reply => reply.state === 'elsewhere') ?? replies.findLast(({ reason }) => reason !== 'sending')) ?? null
 }
 
 export const useReplySending = (session: (Arrivals & { id: string }) | null | undefined): boolean => replyInFlight(session, usePendingReply(session))
