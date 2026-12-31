@@ -20,7 +20,7 @@ export type IssuesWrites = {
   openRows<C extends string>(tx: Tx, reader: Reader, collection: C, options?: { ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   teamsForIssues(tx: Tx, reader: Reader): Promise<WorkspaceRecord<'teams'>[]>
   assignees(tx: Tx, reader: Reader, place: Place): Promise<(person: string) => boolean>
-  issueFrom(tx: Tx, reader: Reader, asked: AskedIssue): Promise<Omit<NewIssueInput, 'id'> | null>
+  issueFrom(tx: Tx, reader: Reader, asked: AskedIssue, within?: ReadonlySet<string>): Promise<Omit<NewIssueInput, 'id'> | null>
   createIssue(tx: Tx, reader: Reader, agent: Agent, made: NewEntry & { issue: Omit<NewIssueInput, 'id'>; line: string }): Promise<MutationResult | undefined>
 }
 
@@ -56,14 +56,16 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
     return dayIn(String(settings?.value?.workspace?.timeZone ?? ''))?.(now) ?? now.toISOString().slice(0, 10)
   }
 
-  async function placeOf(tx: Tx, reader: Reader, { team, project, parent }: AskedIssue): Promise<{ team: string; project: string | null } | null> {
-    const teams = await teamsForIssues(tx, reader)
+  async function placeOf(tx: Tx, reader: Reader, { team, project, parent }: AskedIssue, within?: ReadonlySet<string>): Promise<{ team: string; project: string | null } | null> {
+    const teams = (await teamsForIssues(tx, reader)).filter(({ id }) => !within || within.has(id))
     const above = parent ? (await openRows(tx, reader, ISSUES_COLLECTION, { ids: [parent] }))[0]?.data : null
     const wanted = (project === undefined ? above?.project : project) ?? null
     const teamOfWanted = wanted === null ? null : (await openRows(tx, reader, 'projects', { ids: [wanted] }))[0]?.data?.team
     const isOpen = teams.some(({ id }) => id === teamOfWanted)
-    const preferred = team || (project && isOpen && teamOfWanted) || above?.team || (isOpen && teamOfWanted)
-    const place = teams.find(({ id }) => id === preferred) ?? teams.find(({ data }) => data?.joined) ?? teams[0]
+    const preferred = [team, project && isOpen && teamOfWanted, above?.team, isOpen && teamOfWanted].filter(Boolean)
+    const [place] = within
+      ? preferred.flatMap(wished => teams.filter(({ id }) => id === wished))
+      : [teams.find(({ id }) => id === preferred[0]) ?? teams.find(({ data }) => data?.joined) ?? teams[0]]
     return place ? { team: place.id, project: isOpen && (!team || teamOfWanted === place.id) ? wanted : null } : null
   }
 
@@ -76,8 +78,8 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const readers = new Set(members.flatMap(({ person, role }) => (roles({ workspace, person }, role).answerFor(ISSUES_COLLECTION, place) === true ? [storedPerson(workspace, person)] : [])))
       return person => readers.has(person)
     },
-    async issueFrom(tx, reader, asked) {
-      const place = await placeOf(tx, reader, asked)
+    async issueFrom(tx, reader, asked, within) {
+      const place = await placeOf(tx, reader, asked, within)
       if (!place) return null
       const me = storedPerson(reader.workspace, reader.person)
       const isAlone = (await records().list(reader.workspace, PEOPLE_COLLECTION, { fields: ['name'], tx })).every(({ id }) => id === me)

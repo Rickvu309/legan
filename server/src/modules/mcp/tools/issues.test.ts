@@ -201,6 +201,32 @@ test('a connection to one project makes issues and comments only there, and name
   assert.deepEqual(factOf(await use('save_issue', { title: 'Plan', project: 'launch', request_id: 'a' })), { id, missing: true })
 })
 
+test('under a parent whose team is closed, a connection to some projects makes the issue in the team of the project, or is asked for a team it reaches', async t => {
+  const { owner, place, put, connect, stored, issues } = await studio(t)
+  await put(place, [
+    ['projects', 'past', { name: 'Past', team: 'old', status: 'active', members: [] }],
+    ['issues', 'OLD-1', issue('Stand', { team: 'old', project: 'fair' })],
+    ['issues', 'OLD-2', issue('Stall', { team: 'old', project: 'past' })],
+  ])
+  const placeOf = async (sent: Sent) => {
+    const { team, project, parent } = factOf(sent)
+    assert.deepEqual(await stored(idOf(sent)).then(row => [row?.['team'], row?.['project'], row?.['parent']]), [team, project, parent])
+    return [team, project, parent]
+  }
+  const one = await connect(owner, { level: 'act', projects: ['fair'] })
+  assert.deepEqual(await placeOf(await one.use('save_issue', { title: 'Below', parent: 'OLD-1' })), ['shop', 'fair', 'OLD-1'])
+  const two = await connect(owner, { level: 'act', projects: ['past', 'fair'] })
+  const closed = await connect(owner, { level: 'act', projects: ['past'] })
+  const before = await issues()
+  assert.equal(said(await two.use('save_issue', { title: 'Below', parent: 'OLD-2' })), 'This connection can’t make an issue in the team of that parent, so name the team and project of the issue. Teams: shop Shop')
+  assert.equal(said(await closed.use('save_issue', { title: 'Below', parent: 'OLD-2' })), 'There is no team here in which an issue can be made.')
+  assert.equal(said(await closed.use('save_issue', { title: 'Plan' })), 'There is no team here in which an issue can be made.')
+  assert.deepEqual(await issues(), before)
+  assert.deepEqual(await placeOf(await two.use('save_issue', { title: 'Below', parent: 'OLD-2', team: 'shop', project: 'fair' })), ['shop', 'fair', 'OLD-2'])
+  const all = await connect(owner, { level: 'act' })
+  assert.deepEqual(await placeOf(await all.use('save_issue', { title: 'Below', parent: 'OLD-2' })), ['crew', null, 'OLD-2'])
+})
+
 test('a person who loses the team between two calls can no longer write there, and one who left writes nothing', async t => {
   const { c, owner, place, connect, member, patch, issues, comments } = await studio(t)
   const linh = await member()
