@@ -310,6 +310,12 @@
       "refused": "whether it joined or why not"
     }
   },
+  "hubs.ts movedBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "join": "or changes over to another hub"
+    }
+  },
   "hub-usage.ts usageBody": {
     "page": "your-computer/hub",
     "says": {

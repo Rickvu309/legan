@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, AgentId, PlansLeft, SourceFacts, SourcePlace, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { departure } from './departure.ts'
@@ -35,7 +35,7 @@ import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
 import { createOnTimes } from './on-times.ts'
 import { createStaysOn } from './stays-on.ts'
-import { neverOn, type ChangeHandler, type HubPressing, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
+import { neverOn, noFollowers, type ChangeHandler, type HubFollowers, type HubPressing, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { costsMoney } from './costs.ts'
@@ -110,6 +110,7 @@ export type MachinesHandle = {
   onChange(handler: ChangeHandler): void
   onReplaced(handler: NonNullable<Part['replaced']>): void
   onJoining(handler: JoiningHandler): void
+  hubFollowers(read: HubFollowers): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
@@ -118,7 +119,7 @@ export type MachinesHandle = {
   rests(q: Queryable, accountId: AccountId, person: AccountId): Promise<Rests>
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
   holdsSource(signIn: SignInNow, source: string): boolean
-  costsMoney(place: SourcePlace, signIns: readonly SignInNow[]): boolean
+  costsMoney(place: Parameters<typeof costsMoney>[0], signIns: readonly SignInNow[]): boolean
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   hubs: HubPlaces
   hubsOff: HubsOff
@@ -200,6 +201,7 @@ export const machines: Module<MachinesHandle> = {
     const changeHandlers: ChangeHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
     const joiningHandlers: JoiningHandler[] = []
+    let followers = noFollowers
     let switchedOff = neverOn
     let buildGate = neverOn
     let jobHours = noJobHours
@@ -223,7 +225,7 @@ export const machines: Module<MachinesHandle> = {
     const permits = createGrants(context, signIns.now)
     const codeGrants = createCodeGrants(context)
     const pressing: HubPressing = (tx, accountId, person, computers, run) => hubPlans.pressing(tx, accountId, person, computers, run)
-    const hubs = createHubs(context, pressing)
+    const hubs = createHubs(context, pressing, () => followers.costs)
     const hubHours = createHubHours(context, hubs, (accountId, ask) => jobHours(accountId, ask))
     const hubPlaces = createHubPlaces(hubs.open, platform.clock)
     const addressing = createAddressing(context, ownSources.inUse)
@@ -232,7 +234,7 @@ export const machines: Module<MachinesHandle> = {
     const plansLeft = createPlansLeft(platform)
     const rests = createRests(platform.clock, plansLeft, (q, accountId, since) => limitEnds(q, accountId, since))
     const hubRequests = createHubRequests(context, hubs, pressing)
-    const hubPlans: HubPlans = createHubPlans(context, hubs, hubRequests)
+    const hubPlans: HubPlans = createHubPlans(context, hubs, hubRequests, { signIns: signIns.list, followers: () => followers })
     const tailscaleSignIns = createTailscaleSignIns(context, hubs, hubRequests)
     const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, rests, pageFor), permits.part, codeGrants.part, networks.part, createStaysOn(context, hubs.open), addressing.part, connecting.part, hubRequests.part, tailscaleSignIns.part, hubPlans.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await hubPlans.sweep()) + (await ownSources.sweep()) + (await tailscaleSignIns.sweep())
@@ -537,6 +539,9 @@ export const machines: Module<MachinesHandle> = {
       onChange: changed => void changeHandlers.push(changed),
       onReplaced: replaced => void replacedHandlers.push(replaced),
       onJoining: joining => void joiningHandlers.push(joining),
+      hubFollowers(read) {
+        followers = read
+      },
       workSwitch(read) {
         switchedOff = read
       },

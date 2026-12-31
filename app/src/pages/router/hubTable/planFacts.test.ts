@@ -45,6 +45,8 @@ test('every reason has short words and a full sentence, and one this page doesnâ
   for (const reason of BLOCKED) assert.ok(of('blocked', reason).says!.text && of('blocked', reason).why.endsWith('.') && of('blocked', reason).act, reason)
   assert.deepEqual([of('left_out', 'later').says!.text, of('left_out', 'later').why, of('blocked', 'later').says!.text], ['Left out', 'Laptop canâ€™t join this hub now.', 'Refused'])
   assert.match(of('blocked', 'later').why, /\.$/)
+  const { says, why, act } = of('blocked', 'paused')
+  assert.deepEqual([says!.text, why, act], ['Paused', 'Legan is paused on Laptop. Resume it, and Laptop changes over by itself.', null])
 })
 
 test('the table shows the plan: what needs the person first, what goes on by itself, and what stays out', () => {

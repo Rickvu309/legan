@@ -22,7 +22,7 @@ export type RuleAsk = {
   mark?: Mark
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared' | 'rests' | 'not_in_order'; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; gap?: Gap; until?: string }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared' | 'rests' | 'not_in_order'; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; asks?: true; hubOff?: true; gap?: Gap; until?: string }
 
 type Was = { source: string | null; model: string | null; prefer: string | null; account?: string; set?: true; brought?: true; again?: true }
 type Moved = ByOrder & { was: Was }
@@ -63,7 +63,7 @@ export function notYours({ source, only }: Pick<Bound, 'source' | 'only'>, { pla
 function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }: RuleFacts): { source: string | null; choose: boolean } {
   const all = places.filter(place => place.agent === agent && !place.custom && !place.guest && (only === null || place.machine === only))
   const signIns = all.filter(place => place.hub === undefined)
-  const own = signIns.length === all.length || signIns.some(place => !place.off) ? signIns : all.filter(place => place.hub !== undefined)
+  const own = signIns.length === all.length || signIns.some(place => !place.off) ? signIns : all.filter(place => place.hub !== undefined && !place.asks)
   const held = own.find(place => place.machine === prefer)
   if (held) return { source: held.source, choose: false }
   const on = own.filter(place => place.on)
@@ -97,7 +97,7 @@ function lentPlace(bound: Bound, facts: RuleFacts, source: string, all: readonly
   return { source, label: all[0]?.label ?? null, machine: bound.only, lender: waits ? null : lender?.machine ?? null, because: waits ? null : 'picked', waits }
 }
 
-const offered = (places: readonly SourcePlace[]): SourcePlace | undefined => places.find(place => place.custom) ?? places.find(place => place.guest)
+const offered = (places: readonly SourcePlace[]): SourcePlace | undefined => places.find(place => place.custom) ?? places.find(place => place.guest) ?? places.find(place => place.asks)
 
 export const hubBecause = (named: string | null): HubBecause => (named === null ? 'no_sign_in' : 'no_sign_in_there')
 
@@ -113,14 +113,20 @@ function awayAt({ only, repository }: Bound, { computers }: RuleFacts): WaitsFor
   return computer && computer.state !== 'ready' ? { state: computer.state, computer: computer.name } : null
 }
 
+const notInOrder = (only: string | null, at: { source: string | null; label: string | null }, { computers }: Pick<RuleFacts, 'computers'>): WaitsFor => ({
+  state: 'not_in_order', computer: computers.find(({ id }) => id === only)?.name ?? null, ...(only !== null && isHubKey(at.source) && at.label !== null && { hub: at.label }),
+})
+
 export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const facts = mine(all)
   const removed = asked.repository === null && !facts.computers.some(c => c.id === asked.only)
   const bound = removed ? { ...asked, only: null } : asked
   const found = bound.source === null ? sourceFor(bound, facts) : null
   if (found?.choose) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'choose', computer: null } }
-  const byChoice = found?.source === null && offered(facts.places.filter(place => place.agent === bound.agent && place.on && (bound.only === null || place.machine === bound.only)))
-  if (byChoice) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'only_by_choice', computer: byChoice.machineName, name: byChoice.label, costs: byChoice.costs === true, ...(byChoice.hub && byChoice.guest && { hub: byChoice.hub, guest: true }) } }
+  const could = found?.source === null ? facts.places.filter(place => place.agent === bound.agent && place.on && (bound.only === null || place.machine === bound.only)) : []
+  const byChoice = offered(could)
+  if (byChoice?.asks && facts.order?.[bound.agent]?.length) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: notInOrder(bound.only, byChoice, facts) }
+  if (byChoice) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'only_by_choice', computer: byChoice.machineName, name: byChoice.label, costs: byChoice.costs === true, ...(byChoice.asks && { asks: true, ...(byChoice.state === 'hub_off' && { hubOff: true }) }), ...(byChoice.hub && byChoice.guest && { hub: byChoice.hub, guest: true }) } }
   const known = found ? found.source : facts.places.find(place => holds(place, bound.source ?? ''))?.source ?? bound.source
   const held = bound.account === undefined ? facts.places.filter(place => place.source === known) : (facts.named ?? []).filter(place => place.source === known && place.account === bound.account)
   if (bound.lent && known !== null) return lentPlace(bound, facts, known, held)
@@ -147,9 +153,8 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
 
 function withinOrder(placed: Placed, { bound: { agent, source, account, only, brought }, picked }: Held, facts: RuleFacts): Placed {
   if (mayWorkAt(agent, { source: placed.source, account, picked, ...(source !== null && { brought }) }, facts)) return placed
-  const stays = source === null ? { source, label: null } : { source: placed.source, label: placed.label }
-  const computer = source === null ? facts.computers.find(({ id }) => id === only)?.name ?? null : null
-  return { ...stays, machine: only, lender: null, because: null, waits: { state: 'not_in_order', computer, ...(stays.label !== null && { name: stays.label }) } }
+  const waits: WaitsFor = source === null ? notInOrder(only, placed, facts) : { state: 'not_in_order', computer: null, ...(placed.label !== null && { name: placed.label }) }
+  return { ...(source === null ? { source, label: null } : { source: placed.source, label: placed.label }), machine: only, lender: null, because: null, waits }
 }
 
 export const placeInOrder = (held: Held, facts: RuleFacts): Placed => withinOrder(resting(placeFor(held.bound, facts), held.bound), held, facts)

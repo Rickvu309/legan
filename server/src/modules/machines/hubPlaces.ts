@@ -1,6 +1,8 @@
-import type { AgentId, AgentProtocol, HubForm, HubReport, HubServes, HubSource, SourcePlace, SourceState } from '../../../../shared/index.ts'
+import type { AgentId, HubReport, HubServes, HubSource, SourcePlace, SourceState } from '../../../../shared/index.ts'
 import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
 import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { ASKED_OF } from './hub-asks.ts'
+import { FORM_OF } from './hubCosts.ts'
 import { usesOf, type UseRow } from './hub-uses.ts'
 import { HUB_ACCOUNT_FROM, HUB_AGENT_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { HUB_KEY, hubIn } from './names.ts'
@@ -9,7 +11,6 @@ import { sameOwner, type Computer } from './store.ts'
 
 export { hubIn }
 
-export const FORM_OF: Record<AgentProtocol, HubForm | null> = { 'anthropic-messages': 'anthropic', 'openai-responses': 'responses', 'openai-chat': null }
 const THROUGH_A_HUB = AGENT_IDS.filter(agent => can(agent, 'hub'))
 function runsOn(serves: readonly HubServes[], agent: AgentId): HubServes['kind'] | null {
   const kinds = serves.filter(({ form }) => form === FORM_OF[AGENTS[agent].protocol]).map(({ kind }) => kind)
@@ -25,15 +26,15 @@ function isGuestKey(key: string | null): boolean {
   return hub !== null && parseId('mach', hub) === null
 }
 
-export type JoinedHub = { id: string; caller: string; hub: string; name: string; answering: boolean; report: HubReport }
+export type JoinedHub = { id: string; caller: string; hub: string; name: string; answering: boolean; report: HubReport; asks?: readonly string[] }
 
 const SOMEBODY = 'another person'
 const labelOf = ({ name }: Pick<UseRow, 'name'>) => `${name ?? SOMEBODY}’s hub`
 
-type Reach = { caller: string; hub: string; name: string; label: string; on: boolean; serves: readonly HubServes[]; guest?: true; limited?: boolean }
+type Reach = { caller: string; hub: string; name: string; label: string; on: boolean; serves: readonly HubServes[]; guest?: true; limited?: boolean; asks?: readonly string[] | undefined }
 
-const throughJoins = (joins: readonly JoinedHub[], computers: readonly Computer[]): Reach[] => joins.map(({ caller, hub, name, answering, report }) => ({
-  caller, hub, name, label: `the hub on ${name}`,
+const throughJoins = (joins: readonly JoinedHub[], computers: readonly Computer[]): Reach[] => joins.map(({ caller, hub, name, answering, report, asks }) => ({
+  caller, hub, name, asks, label: `the hub on ${name}`,
   on: answering && computers.some(c => c.id === hub && c.status === 'online'),
   serves: report.accounts.filter(account => account.on),
 }))
@@ -65,7 +66,7 @@ export function placesOf(joins: readonly JoinedHub[], computers: readonly Comput
       const source = hubKey(agent, hub)
       const state = hubState(computer, agent, reach)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
-      return [{ source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: false, hub: name, hubRuns, ...(guest && { guest }) }]
+      return [{ source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: false, hub: name, hubRuns, ...(guest && { guest }), ...(reach.asks?.includes(agent) && hubRuns !== 'local' && { asks: true }) }]
     })))
 }
 
@@ -88,9 +89,10 @@ export function accountPlaces(joins: readonly JoinedHub[], computers: readonly C
 
 async function joinsOf(q: Queryable, accountId: AccountId, callers: readonly string[] | null, lock: '' | 'for share of j'): Promise<JoinedHub[]> {
   const { rows } = await q.query<Omit<JoinedHub, 'report'> & { report: HubReport | null }>(
-    `select j.id, j.caller_id as caller, j.hub_id as hub, c.name, h.answering, h.report
+    `select j.id, j.caller_id as caller, j.hub_id as hub, c.name, h.answering, h.report,
+       ${ASKED_OF} as asks
      from machines_hub_joins j join machines_computers c on c.id = j.hub_id join machines_computers own on own.id = j.caller_id and ${sameOwner('own', 'c')} join machines_hubs h on h.machine_id = j.hub_id
-     where j.account_id = $1 and coalesce(own.owner_id, own.account_id) = $1 and j.state = 'joined' and ($2::text[] is null or j.caller_id = any($2)) order by j.id ${lock}`,
+     where j.account_id = $1 and coalesce(own.owner_id, own.account_id) = $1 and j.state = 'joined' and j.place = 'current' and ($2::text[] is null or j.caller_id = any($2)) order by j.id ${lock}`,
     [accountId, callers],
   )
   return rows.flatMap(({ report, ...join }) => (report && !report.callers.some(({ join: id, refused }) => id === join.id && refused) ? [{ ...join, report }] : []))

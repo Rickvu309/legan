@@ -35,6 +35,7 @@ async function sample(who: Person, words: typeof MARKED) {
   await ok('PUT', `/machines/${at('desk')}/hub`, { hub: at('attic') })
   const { plan } = await ok<{ plan: { id: string } }>('PUT', '/hub-plan', { hub: at('spare'), computers: [at('again')] })
   ids['plan'] = plan.id
+  ids['request'] = (await ok<{ request: { id: string } }>('POST', `/machines/${at('attic')}/hub/requests`, { action: 'hub_on' })).request.id
   await attic.tell('/runner/hub/usage', { ledger: `${name}-ledger`, names: { [at('guest')]: words.guest, [at('former')]: `${words.guest} before` }, days: [{ day: DAY, totals: [at('guest'), at('former')].map(caller => ({ caller, account: `${name}-acc-1`, model: 'claude-haiku', ...COUNTS })) }] })
   await desk.tell('/runner/hub/used', { mark: at('mark'), name: `${name} neighbour`, ledger: `${name}-used-ledger`, days: [{ day: DAY, totals: [{ model: 'claude-haiku', ...COUNTS }] }] })
 }
@@ -63,6 +64,10 @@ const WAYS = [
   way('POST /api/hub-plan/:id/again', at => ({ path: `/hub-plan/${at('plan')}/again`, body: {} })),
   way('POST /api/hub-plan/:id/again', (at, own) => ({ path: `/hub-plan/${own('plan')}/again`, body: { machine: at('again') } })),
   way('POST /api/machines/:id/hub/requests', at => ({ path: `/machines/${at('attic')}/hub/requests`, body: { action: 'hub_on' } })),
+  way('DELETE /api/machines/:id/hub/requests/:request', at => ({ path: `/machines/${at('attic')}/hub/requests/${at('request')}` })),
+  way('DELETE /api/machines/:id/hub/requests/:request', (at, own) => ({ path: `/machines/${own('attic')}/hub/requests/${at('request')}` })),
+  way('POST /api/hub-plan/:id/now', at => ({ path: `/hub-plan/${at('plan')}/now` })),
+  way('PUT /api/machines/:id/hub/costs', at => ({ path: `/machines/${at('attic')}/hub/costs`, body: { agent: 'claude', to: 'acc-1', paid: true } })),
   way('GET /api/machines/:id/tailscale', at => ({ path: `/machines/${at('attic')}/tailscale` })),
   way('GET /api/machines/:id/tailscale', (at, own) => ({ path: `/machines/${own('attic')}/tailscale?hub=${at('desk')}` })),
   way('POST /api/machines/:id/tailscale/sign-in', at => ({ path: `/machines/${at('attic')}/tailscale/sign-in` })),
