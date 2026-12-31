@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,7 +30,11 @@ test('the real runner and server carry an account from found to connected, chang
   setPollHold(platform, 1000)
   const browser = await testSignIn(app, platform)
   const shown = async () => (await handles.records.snapshot(browser.accountId)).records.filter(r => r.collection === 'agentAccounts').map(r => r.data as Omit<AgentAccount, 'id'>)
-  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
+  const sent: string[] = []
+  const server = serve({ fetch: async (request: Request) => {
+    sent.push(`${request.url} ${JSON.stringify([...request.headers])} ${await request.clone().text()}`)
+    return app.fetch(request)
+  }, port: 0, hostname: '127.0.0.1' })
   await once(server, 'listening')
   const dir = mkdtempSync(join(tmpdir(), 'legan-accounts-'))
   const status = join(dir, 'status.json')
@@ -42,6 +46,10 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
   chmodSync(claudeBin, 0o755)
   const signIn = (email: string) => writeFileSync(status, JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email, subscriptionType: 'max', loginExpiresAt: null, accessToken: 'sk-ant-oat01-PLANTED', credentials: '/home/minh/.claude/.credentials.json' }))
   signIn('minh.tran@example.com')
+  for (const [folder, file] of [['.claude', '.credentials.json'], ['.codex', 'auth.json']] as const) {
+    mkdirSync(join(dir, folder))
+    writeFileSync(join(dir, folder, file), JSON.stringify({ accessToken: 'sk-ant-oat01-PLANTED', refreshToken: 'refresh-PLANTED' }))
+  }
   const children = new Set<ReturnType<typeof spawn>>()
   t.after(async () => {
     await Promise.all([...children].map(child => {
@@ -88,7 +96,8 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
   await reaches('disconnected', 't•••@e•••.org')
 
   const stored = JSON.stringify((await platform.db.query('select * from machines_accounts')).rows)
-  for (const secret of ['sk-ant-oat01-PLANTED', '.credentials.json', 'minh.tran@example.com', 'tuan@example.org']) {
-    for (const text of [stored, JSON.stringify(await shown()), output, readFileSync(join(dir, 'home/accounts.json'), 'utf8')]) assert.ok(!text.includes(secret), secret)
+  assert.ok(sent.some(text => text.includes('/api/runner/poll') && text.includes('t•••@e•••.org')))
+  for (const secret of ['sk-ant-oat01-PLANTED', 'refresh-PLANTED', '.credentials.json', 'minh.tran@example.com', 'tuan@example.org']) {
+    for (const text of [...sent, stored, JSON.stringify(await shown()), output, readFileSync(join(dir, 'home/accounts.json'), 'utf8')]) assert.ok(!text.includes(secret), secret)
   }
 })
