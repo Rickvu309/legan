@@ -196,10 +196,10 @@ export const Many: Story = {
     await expect((await list(canvasElement, 'Your other computers')).at(-1)).toBe('+44 more')
     await userEvent.click(c.getByRole('button', { name: 'Show 4 more computers' }))
     const all = within(await screen.findByRole('dialog', { name: 'Your other computers' }))
-    await expect(all.getByText('Runs Windows. Legan can’t send its work through a hub yet.')).toBeVisible()
+    await waitFor(() => expect(all.getByText('Runs Windows. Legan can’t send its work through a hub yet.')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await userEvent.click(c.getByRole('button', { name: 'Show 2 more accounts' }))
-    await expect(await screen.findByRole('dialog', { name: 'AI accounts on Desktop' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'AI accounts on Desktop' })).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   },

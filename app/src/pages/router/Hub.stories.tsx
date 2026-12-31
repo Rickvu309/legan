@@ -200,10 +200,10 @@ export const TokensByDay: Story = {
       'Thu, Dec 17 | 493,640 | 15,860 | 385,700 | 67,000 | 25,080', `Fri, Dec 181 request not counted | ${NOTHING}`, WEEK,
     ])
     const c = within(await screen.findByRole('dialog', { name: 'All counts on Desktop' }))
-    await expect(c.getByText('3 requests not counted')).toBeVisible()
-    await expect(c.getByText('No token count arrived with these answers, so the totals leave them out.')).toBeVisible()
-    await expect(c.getByText('Includes 4 requests from your own tools.')).toBeVisible()
-    await expect(c.getByText('This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ.')).toBeVisible()
+    await waitFor(() => expect(c.getByText('3 requests not counted')).toBeVisible())
+    await waitFor(() => expect(c.getByText('No token count arrived with these answers, so the totals leave them out.')).toBeVisible())
+    await waitFor(() => expect(c.getByText('Includes 4 requests from your own tools.')).toBeVisible())
+    await waitFor(() => expect(c.getByText('This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ.')).toBeVisible())
     await expect((await c.findAllByRole('columnheader')).map(head => head.textContent)).toEqual(['Day', 'Total', 'New input', 'Cached input', 'Saved to cache', 'Output'])
   },
 }
@@ -279,7 +279,7 @@ export const FirstCountsArrive: Story = {
   name: 'The first counts show while the page is open',
   play: async () => {
     arrived = false
-    await expect(await screen.findByText('Counts show here a few minutes after a computer first uses the hub.')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Counts show here a few minutes after a computer first uses the hub.')).toBeVisible())
     arrived = true
     put([caller('laptop', { lastUsedAt: ago(0) })])
     await waitFor(async () => expect((await table()).at(-1)).toBe(WEEK))
@@ -375,7 +375,7 @@ export const Refused: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: /^Show \d more computers$/ }))
     const all = within(await screen.findByRole('dialog', { name: COMPUTERS }))
     await expect(all.getAllByRole('button', { name: /^Try again: / })).toHaveLength(REFUSED.length)
-    await expect(all.getByText('Tailscale is off on Desktop. Turn it on and try again.')).toBeVisible()
+    await waitFor(() => expect(all.getByText('Tailscale is off on Desktop. Turn it on and try again.')).toBeVisible())
   },
 }
 
@@ -429,7 +429,7 @@ export const StopUsing: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using: Laptop' }))
     const box = within(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' }))
     await waitFor(() => expect(box.getByText('Its access ends as soon as the hub hears from Legan. The hub finishes any answer already in progress.')).toBeVisible())
-    await expect(box.getByText('~/.legan/bin/legan hub forget "laptop"')).toBeVisible()
+    await waitFor(() => expect(box.getByText('~/.legan/bin/legan hub forget "laptop"')).toBeVisible())
     await userEvent.click(box.getByRole('button', { name: 'Stop using' }))
     await expect(await (await pane(canvasElement, 'Laptop')).findByRole('button', { name: 'Approve: Laptop' })).toBeVisible()
   },
@@ -1034,7 +1034,7 @@ export const TooOld: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Turn the hub on' }))
     const box = within(await screen.findByRole('dialog', { name: 'Turn on the hub on Desktop' }))
     await expect(await box.findByText('~/.legan/bin/legan hub on')).toBeVisible()
-    await expect(box.getByText('Legan there is too old to do it from here. It updates itself when it is idle, then the buttons show here.')).toBeVisible()
+    await waitFor(() => expect(box.getByText('Legan there is too old to do it from here. It updates itself when it is idle, then the buttons show here.')).toBeVisible())
     await expect(box.queryByRole('button', { name: 'Turn on' })).toBeNull()
     turned(true)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -1067,7 +1067,7 @@ export const Menu: Story = {
     await expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Restart the hub', 'Turn off the hub'])
     await userEvent.keyboard('{Enter}')
     const dialog = within(await screen.findByRole('dialog', { name: 'Invite a teammate' }))
-    await expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expect(getRoute().raw).toBe('/router/hub/desktop')

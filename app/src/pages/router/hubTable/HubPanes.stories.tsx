@@ -44,7 +44,7 @@ export const Computer: Story = {
     await expect(await factsOf(laptop, 'Access')).toEqual([['Approved', 'Dec 12']])
     await waitFor(async () => expect(await factsOf(laptop, 'This week')).toEqual([['Requests', '455'], ['Tokens', '1,240,000'], ['DeepSeek', '100%']]))
     await userEvent.click(laptop.getByRole('button', { name: 'Stop using: Laptop' }))
-    await expect(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Stop Laptop from using this hub?' })).toBeVisible())
   },
 }
 export const ComputerView: Story = { ...opened('computer:laptop', { calls: { usage } }), name: 'A computer’s details' }
@@ -118,7 +118,7 @@ export const SignIn: Story = {
     await expect(await factsOf(claude, 'Access')).toEqual([['Signed in as', 'm•••@k•••.com'], ['Who can use it', 'Only you'], ['Also signed in on', 'Laptop']])
     await expect(claude.queryByRole('region', { name: 'This week' })).toBeNull()
     await userEvent.click(claude.getByRole('button', { name: /^Remove Claude Max from the hub$/ }))
-    await expect(await screen.findByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible()
+    await waitFor(() => expect(screen.getByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible())
   },
 }
 export const SignInView: Story = { ...opened('account:claude'), name: 'A subscription’s details' }
@@ -161,7 +161,7 @@ export const Ended: Story = {
     const claude = await pane(canvasElement, 'Claude')
     await expect(claude.getByText('Sign-in has ended')).toBeVisible()
     await userEvent.click(claude.getByRole('button', { name: 'Sign in again: Claude Max' }))
-    await expect(await screen.findByRole('dialog', { name: 'Add an AI account' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add an AI account' })).toBeVisible())
   },
 }
 
@@ -192,7 +192,7 @@ export const ProgramKey: Story = {
     await expect(within(canvasElement).queryByRole('heading', { name: /Finish setting up/ })).toBeNull()
     await expect(key.getByRole('button', { name: 'Choose work for Team key' })).toBeEnabled()
     await userEvent.click(key.getByRole('button', { name: 'Remove Team key from the hub' }))
-    await expect(await screen.findByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible()
+    await waitFor(() => expect(screen.getByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible())
   },
 }
 export const ProgramKeyView: Story = { ...opened('account:agac_1', PROGRAM), name: 'A program’s own key' }
@@ -276,7 +276,7 @@ export const TurnedOffAsks: Story = {
     const approve = (await pane(canvasElement, 'Studio')).getByRole('button', { name: 'Approve: Studio' })
     await expect(approve).toHaveAttribute('aria-disabled', 'true')
     approve.focus()
-    await expect(await screen.findByText('Turn the hub on first.')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Turn the hub on first.')).toBeVisible())
   },
 }
 

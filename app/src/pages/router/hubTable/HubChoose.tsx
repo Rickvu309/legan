@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Icon } from '../../../design-system/index.ts'
+import { Button, Icon, Input } from '../../../design-system/index.ts'
 import { Dot, MoreComputers, Slab, Sprite, WeekStrip, around, at, px } from './HubThings.tsx'
 import { ChoicesDialog } from './HubMore.tsx'
 import { cutToFit, shortName, type Choice } from './tableFacts.ts'
@@ -15,7 +15,7 @@ function One({ choice, spot, drop, label, chosen, onChoose }: { choice: Choice; 
       <Sprite shape={shape} k={spot.k} on={lit && able} />
       <span className="hubt-hit" style={around(Math.min(label, 220 * spot.k), tall * spot.k + drop + 62, tall * spot.k)} />
       <span className="hubt-under" style={{ top: px(drop), maxWidth: px(label) }}>
-        <b><input type="radio" name="hub-computer" checked={chosen} disabled={!able} onChange={onChoose} /><span>{name}</span></b>
+        <b><Input bare type="radio" name="hub-computer" checked={chosen} disabled={!able} onChange={onChoose} /><span>{name}</span></b>
         {lasting && <WeekStrip week={lasting.week} />}
         {lasting || !able ? <span className="hubt-says">{says}</span> : <Dot tone={lit ? 'review' : 'neutral'}>{says}</Dot>}
       </span>

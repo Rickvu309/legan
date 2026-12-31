@@ -102,7 +102,7 @@ export const AddsAccount: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Desktop')
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Add AI account' }))
-    await expect(await screen.findByRole('dialog', { name: 'Add an AI account' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Add an AI account' })).toBeVisible())
   },
 }
 export const Quiet: Story = {
