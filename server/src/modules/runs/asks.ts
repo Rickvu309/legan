@@ -92,7 +92,7 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
       if (outside && !holds(accountId)(agent)) return refusal('not_held', `${nameOf(agent)} can’t take text from someone else, and your question or that chat holds such text. Read the chat with read_chat.`)
       const list = await computers(accountId)
       const known = await facts(accountId, list)
-      const placed = (pick: NonNullable<Parameters<typeof choose>[0]['pick']>, modes: boolean, turn?: Turn): Choice | null => {
+      const placed = (pick: NonNullable<Parameters<typeof choose>[0]['pick']>, modes: boolean, turn?: Marked): Choice | null => {
         try {
           const found = choose({ kind: 'chat', starter: person, pick, modes, outside, ...(turn && { mark: markOf(turn) }) }, known)
           return found.waiting || !found.machine || found.agent !== agent ? null : found
@@ -101,6 +101,8 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
           throw error
         }
       }
+      const staying = (found: Choice | null): Choice | null =>
+        found && placed({ ...(found.source ? { source: found.source, ...accountOf(found) } : { agent }), model: found.model }, true, { bound: found.bound, picked_account: found.picked })
       const about = { agent, of, run: last.id, at: last.state, by, seen, hidden, outside, usedWeb }
       const copied = (turn: Turn, way: 'fork' | 'again'): AskPlan | null => {
         const { machine, talk, source, model, folder } = turn
@@ -115,7 +117,7 @@ export function createAsks({ platform: { db, clock }, computers, facts, holds, n
         const copy = goesOn ?? (turn ? copied(turn, 'fork') : null)
         if (copy) return copy
       }
-      const chosen = can(agent, 'botConversation') ? (last.source ? placed({ source: last.source, ...accountOf(last), model: last.model }, true, last) : null) ?? placed({ agent }, true) : null
+      const chosen = can(agent, 'botConversation') ? (last.source ? placed({ source: last.source, ...accountOf(last), model: last.model }, true, last) : null) ?? staying(placed({ agent }, true)) : null
       if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen }
       return refusal('not_ready', `${nameOf(agent)}, the AI of that chat, isn’t ready on a computer that can answer now. Read the chat with read_chat.`)
     },

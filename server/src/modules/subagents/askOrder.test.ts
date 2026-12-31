@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OrderEntry, SourcePick } from '../../../../shared/index.ts'
 import { HUB_ACCOUNT_FROM } from '../machines/testing/install.ts'
+import { askRowOf } from '../runs/testing/turns.ts'
 import { answer, asker, asksOf, askRun, FORKS, leaves, oldChat, question, refusal } from './testing/asks.ts'
 import { bench, signIn, sourceOf, type Bench } from './testing/bench.ts'
 
@@ -13,6 +14,8 @@ const CLAUDE = sourceOf('claude')
 const GONE = `claude/mark/${'9'.repeat(64)}`
 const FREE = [signIn('codex'), signIn('claude')]
 const COSTS = [signIn('codex'), signIn('claude', { address: { host: 'ai.example.net', custom: false } })]
+const KEY = { id: 'src-one', agent: 'claude', name: 'DeepSeek', kind: 'key', host: 'ai.example.net', model: 'big-model', rev: 1, problem: null }
+const GONE_KEY = { ...KEY, id: 'src-two', name: 'Mistral', host: 'ai.example.org' }
 const YES: OrderEntry[] = [{ source: CLAUDE, paid: { at: PAID } }]
 
 let n = 0
@@ -110,4 +113,36 @@ test('a question waits while the account of its chat is out of the order, and go
   await orderIs(s, order)
   const copy = await askRun(s)
   assert.deepEqual([copy.id, copy.hub?.account], [row!.run, paid])
+})
+
+for (const way of ['fork', 'again', 'saved'] as const) test(`a question that waits while its account rests never moves to one that costs money: ${way}`, async () => {
+  const s = await bench({ accounts: FREE })
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await s.poll(s.desk, { version: HUB_ACCOUNT_FROM, agents: FORKS, sources: [KEY, GONE_KEY] })
+  const sourceNamed = async (name: string) => String((await s.records.list(s.me, 'aiSources')).find(({ data }) => data?.['name'] === name)?.data?.['source'])
+  const [key, gone] = [await sourceNamed(KEY.name), await sourceNamed(GONE_KEY.name)]
+  await orderIs(s, [{ source: CLAUDE }, { source: key, paid: { at: PAID, rev: 1 } }])
+  const old = await oldChat(s, ASKED, undefined, { pick: way === 'saved' ? { source: gone, pickedAccount: true } : null })
+  assert.equal((await s.run(old.id)).choice?.source, way === 'saved' ? gone : CLAUDE)
+  if (way === 'saved') await s.poll(s.desk, { sources: [KEY] })
+  const main = await asker(s, { pick: { agent: 'codex' } })
+  if (way === 'again') await answer(s, main, PRICES, 'What does it cost?', 'It costs 700.')
+  await leaves(question(s, main, PRICES, 'And the tax?'))
+  const { run } = (await asksOf(s, main)).at(-1)!
+  const placeNow = async () => {
+    const { source, ask } = JSON.parse((await askRowOf(s.platform.db, run)).all) as { source: string; ask: { way: string } }
+    return [ask.way, source]
+  }
+  assert.deepEqual(await placeNow(), [way, CLAUDE])
+  s.platform.clock.advance(1)
+  const resetsAt = new Date(s.platform.clock.now().getTime() + 3_600_000).toISOString()
+  const got = await s.poll(s.desk, { running: [main.id], left: [{ agent: 'claude', window: 'five_hour', used: 100, resetsAt, agoMs: 0, reached: true }] })
+  assert.equal((await s.runs.resolve(s.me, { kind: 'chat' }, { person: s.me })).chosen?.source, key)
+  for (let i = 0; i < 3; i++) {
+    s.platform.clock.advance(5000)
+    await s.runs.sweep()
+    got.push(...await s.poll(s.desk, { running: [main.id, ...got.map(({ id }) => id)] }))
+  }
+  assert.deepEqual(await placeNow(), [way, CLAUDE])
+  assert.ok(got.every(spec => spec.id !== run || !spec.source))
 })
