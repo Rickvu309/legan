@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { test } from 'node:test'
 import { newId, type RunId, type Tx } from '../../platform/index.ts'
 import { inThisOrder, untilWaiting } from '../../platform/testing/index.ts'
@@ -192,45 +193,96 @@ test('a stop that breaks off in the middle stops nothing, and one that is answer
   assert.equal((await s.runOf(id))?.state, 'stopped')
 })
 
-const afterTheCommit = async (s: Bench, work: () => Promise<unknown>) => {
+const inAct = new AsyncLocalStorage<{ isDown: boolean }>()
+
+const afterTheCommit = async (s: Bench, work: () => Promise<unknown>, atTheEnd = () => {}) => {
   const { db } = s.platform
   const { tx } = db
-  let isDown = false
   db.tx = async run => {
-    if (isDown) throw new Error('down')
-    const answer = await tx.call(db, run)
-    isDown = true
+    const act = inAct.getStore()
+    if (!act) return tx.call(db, run) as never
+    if (act.isDown) throw new Error('down')
+    const answer = await tx.call(db, async held => {
+      const made = await run(held)
+      inAct.exit(atTheEnd)
+      return made
+    })
+    act.isDown = true
     return answer as never
   }
+  const act = { isDown: false }
   try {
-    await work()
+    await inAct.run(act, work)
   } finally {
     db.tx = tx
   }
-  assert.ok(isDown)
+  assert.ok(act.isDown)
 }
 
-test('a cancel whose server stops right after the commit still stops the build, with no repeat by anybody', async t => {
+const waitingChecks = async (s: Bench, id: string): Promise<RunId> => {
+  await pageStart(s, id, 'build')
+  const [build] = await s.desk.claim()
+  await s.doneWith(build!, { checks: [{ name: 'Tests', command: 'npm test', status: 'not_run', exitCode: null, durationMs: null, log: null, online: true, waits: true }] })
+  const { attempt } = await s.builds.runChecks(s.agent, `${id}:1`, { requestId: 'checks' })
+  await s.platform.outbox.drain()
+  return attempt.press!.run as RunId
+}
+
+const ENDS = {
+  'a cancel': (s: Bench, id: string, requestId: string) => s.handle.plan.moveWorkOrder(s.agent, id, 'cancel', { requestId }),
+  'a stop': (s: Bench, id: string, requestId: string) => s.builds.stop(s.agent, `${id}:1`, { requestId }),
+  'a stop of everything': (s: Bench, _id: string, requestId: string) => s.builds.stopAll(s.agent, 'portal', { requestId }),
+}
+
+for (const [name, end] of Object.entries(ENDS)) {
+  test(`${name} by an agent is one change: a build in the queue is never claimed, and one at work ends as stopped`, async t => {
+    const s = await setupConnection(t)
+    const [works, waits] = [await s.add(), await s.add()]
+    const start = (id: string) => s.builds.start(s.agent, id, { requestId: id, pick: s.pick })
+    await start(works)
+    const [spec] = await s.desk.claim()
+    assert.equal(orderIn(spec!), works)
+    await start(waits)
+    await s.platform.outbox.drain()
+    const polls: ReturnType<typeof s.desk.claim>[] = []
+    const poll = () => void polls.push(s.desk.claim([spec!.id]))
+    await afterTheCommit(s, () => end(s, waits, 'waits'), poll)
+    if (name !== 'a stop of everything') await afterTheCommit(s, () => end(s, works, 'works'))
+    poll()
+    assert.deepEqual((await Promise.all(polls)).flat(), [])
+    assert.deepEqual([(await s.runOf(waits))?.state, (await s.runOf(works))?.state], ['stopped', 'stopping'])
+    await s.disconnect()
+    assert.equal(await s.desk.report(spec!, [{ seq: 1, type: 'stopped' }]), 200)
+    assert.deepEqual([(await s.attemptOf(waits))?.state, (await s.attemptOf(works))?.state], ['stopped', 'stopped'])
+    assert.deepEqual(await s.desk.claim(), [])
+  })
+}
+
+test('a cancel by an agent stops the checks that wait as work of its own, also when the connection ends right after', async t => {
   const s = await setupConnection(t)
   const id = await s.add()
-  await s.builds.start(s.agent, id, { requestId: 'go', pick: s.pick })
-  await s.platform.outbox.drain()
-  await afterTheCommit(s, () => assert.rejects(s.handle.plan.moveWorkOrder(s.agent, id, 'cancel', { requestId: 'cancel' }), /down/))
-  assert.deepEqual([await s.stage(id), (await s.runOf(id))?.state], ['canceled', 'queued'])
+  const run = await waitingChecks(s, id)
+  await afterTheCommit(s, () => s.handle.plan.moveWorkOrder(s.agent, id, 'cancel', { requestId: 'cancel' }))
+  assert.deepEqual([await s.stage(id), (await s.runs.get(s.accountId, run))?.state], ['canceled', 'queued'])
   await s.disconnect()
   await s.platform.outbox.drain()
-  assert.equal((await s.runOf(id))?.state, 'stopped')
+  assert.equal((await s.runs.get(s.accountId, run))?.state, 'stopped')
+})
+
+test('the answer to a cancel on the page comes when the build and its checks are stopped', async t => {
+  const s = await setupConnection(t)
+  const [checked, queued] = [await s.add(), await s.add()]
+  const run = await waitingChecks(s, checked)
+  await pageStart(s, queued, 'queued')
+  await s.platform.outbox.drain()
+  for (const id of [checked, queued]) assert.equal((await s.post(`/factory/work-orders/${id}/cancel`)).status, 200)
+  assert.deepEqual([(await s.runs.get(s.accountId, run))?.state, (await s.runOf(queued))?.state], ['stopped', 'stopped'])
 })
 
 test('a review whose server stops right after the commit still stops the checks that nobody needs', async t => {
   const s = await setupConnection(t)
   const id = await s.add()
-  await pageStart(s, id, 'build')
-  const [build] = await s.desk.claim()
-  await s.doneWith(build!, { checks: [{ name: 'Tests', command: 'npm test', status: 'not_run', exitCode: null, durationMs: null, log: null, online: true, waits: true }] })
-  const { attempt } = await s.builds.runChecks(s.agent, `${id}:1`, { requestId: 'checks' })
-  const run = attempt.press!.run as RunId
-  await s.platform.outbox.drain()
+  const run = await waitingChecks(s, id)
   await afterTheCommit(s, async () => assert.equal((await s.call(s.person, 'POST', `/factory/attempts/${id}:1/review`, { requestId: 'review', after: null, decision: 'changes_requested', changesShown: true, note: 'Send one only.' })).status, 500))
   assert.deepEqual([await s.stage(id), (await s.runs.get(s.accountId, run))?.state], ['changes_requested', 'queued'])
   await s.platform.outbox.drain()
