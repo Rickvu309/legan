@@ -27,6 +27,15 @@ test('a refusal is a result the agent can read, and a message that is not unders
   assert.deepEqual(await ask('resources/list'), { jsonrpc: '2.0', id: 7, error: { code: -32601, message: 'resources/list is not available here.' } })
 })
 
+test('a call with a field that a tool does not have is told which one to leave out, and which fields there are at that place', async () => {
+  const start = tool('start', 'Start.', { reads: false, input: z.strictObject({ parts: z.array(z.strictObject({ key: z.string(), task: z.string().optional() })).min(1) }), use: async () => 'Started.' })
+  const fails = async (given: object, one = start) => ((await ask('tools/call', { name: one.name, arguments: given }, [one])) as ReturnType<typeof said>).result
+  assert.deepEqual(await fails({ parts: [{ key: 'a', parts: [], agents: 1 }] }), said('parts.0: Leave out “parts”, “agents”. The only fields here are key, task.', true).result)
+  assert.deepEqual(await fails({ parts: [{ key: 'a' }], each: true }), said('input: Leave out “each”. The only fields here are parts.', true).result)
+  assert.deepEqual(await fails({ why: 'x' }, failing(new Error('never'))), said('input: Leave out “why”. There are no fields here.', true).result)
+  assert.equal((await fails({ parts: [{ key: 'a', ['x'.repeat(5000)]: 1 }] })).content[0]!.text.length < 200, true)
+})
+
 test('the greeting takes a version both know, and a notification gets no answer', async () => {
   const version = async (protocolVersion: string) => ((await ask('initialize', { protocolVersion })) as { result: { protocolVersion: string } }).result.protocolVersion
   assert.deepEqual([await version('2025-06-18'), await version('1999-01-01')], ['2025-06-18', '2025-11-25'])

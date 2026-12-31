@@ -226,7 +226,7 @@ function CallerActs({ id, name, at, act, blocked = false, children }: { id: stri
   const leaves = !at.going.has(id) && canLeave(at.plan, id)
   const cancels = !leaves && (going || row?.actions.includes('cancel'))
   const stops = !going && !leaves && row?.actions.includes('stop')
-  const uses = !going && !blocked && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? (at.plan ? null : 'Try again') : null
+  const uses = !going && !blocked && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? (at.plan || state === 'later' ? null : 'Try again') : null
   const cancel = async () => {
     setFailed(null)
     setFailed(await cancelJoin(id))

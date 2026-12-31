@@ -18,13 +18,17 @@ export function nothingThere(error: unknown): null {
 }
 const tailscaleAt = (machine: string): string => `${one(machine)}/tailscale`
 
+export type PlanMove = { from?: string; accounts?: Record<string, { to: string; also?: string[]; paid?: true }>; go?: true }
+
 export const hubCalls = {
   countsAfterMs: 6 * 60_000,
   waitsLongMs: 2 * 60_000,
-  before: async (hub: string): Promise<HubPlanBefore | null> => remote() ? api().request<HubPlanBefore>('GET', `${at(hub)}/plan`) : null,
-  plan: async (hub: string, computers: readonly string[], leftOut: readonly string[] = [], plan?: string): Promise<HubPlan | null> => (await api().request<{ plan: HubPlan | null }>('PUT', '/hub-plan', { json: { hub, computers, ...(leftOut.length && { leftOut }), ...(plan && { plan }) } })).plan,
+  before: async (hub: string, from?: string): Promise<HubPlanBefore | null> => remote() ? api().request<HubPlanBefore>('GET', `${at(hub)}/plan${from === undefined ? '' : `?${new URLSearchParams({ from })}`}`) : null,
+  plan: async (hub: string, computers: readonly string[], leftOut: readonly string[] = [], plan?: string, move: PlanMove = {}): Promise<HubPlan | null> => (await api().request<{ plan: HubPlan | null }>('PUT', '/hub-plan', { json: { hub, computers, ...(leftOut.length && { leftOut }), ...(plan && { plan }), ...move } })).plan,
   planAgain: async (plan: string, machine: string): Promise<void> => { await api().request('POST', `/hub-plan/${encodeURIComponent(plan)}/again`, { json: { machine } }) },
+  planNow: async (plan: string): Promise<void> => { await api().request('POST', `/hub-plan/${encodeURIComponent(plan)}/now`) },
   endPlan: async (plan: string): Promise<void> => { await api().request('DELETE', `/hub-plan/${encodeURIComponent(plan)}`) },
+  payCosts: async (hub: string, agent: string, yes: { to: string; also?: string[]; paid: true }): Promise<void> => { await api().request('PUT', `${at(hub)}/costs`, { json: { agent, ...yes } }) },
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,
   staysOn: async (machine: string): Promise<StaysOn | null> => remote() ? api().request<StaysOn>('GET', `${one(machine)}/stays-on`).catch(nothingThere) : null,
   asking: async (machine: string): Promise<HubRequests | null> => remote() ? api().request<HubRequests>('GET', `${at(machine)}/requests`).catch(nothingThere) : null,
