@@ -9,7 +9,7 @@ import type { RestorePlace } from '../calls.ts'
 import { factoryApi } from '../api.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { markOf } from '../kit/spec.ts'
-import { approvalOf } from '../kit/steps.ts'
+import { approvalStepOf } from '../kit/steps.ts'
 import { blueprintState, type LinkedRequirement } from './state.ts'
 import { actorOf, authorWords, newestFirst, specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
 import { useSpecRestore } from './useSpecRestore.ts'
@@ -19,7 +19,7 @@ type Entry = { n: number; at: string; note: string }
 type Facts = { person: (id: string) => string | undefined; revisions: readonly SpecRevision[]; orders: readonly Pick<WorkOrder, 'key' | 'pins'>[] }
 
 function causeOf(revision: SpecRevision, { revisions, orders, person }: Facts): string {
-  const approval = revision.kind === 'blueprint' ? approvalOf(revision) : undefined
+  const approval = revision.kind === 'blueprint' ? approvalStepOf(revision) : undefined
   const by = approval && actorOf(approval, person)
   const approved = approval && (by ? `Approved by ${by}` : 'Approved')
   if (revision.cause === 'proposal') return approved ? `From a review. ${approved}` : 'From a review'
