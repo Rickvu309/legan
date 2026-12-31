@@ -8,6 +8,42 @@ import { output, putClaude, until, withoutOwn } from './shared.mjs'
 export const VERSION = '0.1.18'
 const PORTS = { here: 3901, there: 3902 }
 
+async function openPage(origin, code) {
+  const post = async (path, body, headers) => {
+    const res = await fetch(origin + path, { method: 'POST', signal: AbortSignal.timeout(30_000), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+    if (!res.ok) throw new Error(`${path} answered ${res.status}: ${(await res.text()).slice(0, 500)}`)
+    return res
+  }
+  const signedIn = await post('/api/auth/browser-session', { credential: code })
+  const cookie = signedIn.headers.getSetCookie().map(one => one.split(';')[0]).filter(one => !one.endsWith('=')).join('; ')
+  const { ticket } = await (await post('/api/auth/websocket-ticket', {}, { cookie })).json()
+  const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket)}`)
+  const open = new Map()
+  const fail = why => { for (const { reject } of open.values()) reject(new Error(why)) }
+  socket.onclose = ({ code: number, reason }) => fail(`T3 closed the page's connection: ${number} ${reason}`)
+  socket.onmessage = ({ data }) => {
+    for (const one of [JSON.parse(data)].flat()) {
+      if (one._tag === 'Defect') fail(JSON.stringify(one).slice(0, 1500))
+      if (one._tag !== 'Exit') continue
+      const { resolve, reject } = open.get(one.requestId) ?? {}
+      open.delete(one.requestId)
+      if (one.exit._tag === 'Success') resolve?.(one.exit.value)
+      else reject?.(new Error(JSON.stringify(one.exit).slice(0, 1500)))
+    }
+  }
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve
+    socket.onerror = () => reject(new Error('T3 did not open the connection of the page'))
+  })
+  let count = 0
+  return (tag, payload) => new Promise((resolve, reject) => {
+    const id = String(++count)
+    open.set(id, { resolve, reject })
+    socket.send(JSON.stringify({ _tag: 'Request', id, tag, payload, headers: [] }))
+    setTimeout(() => { if (open.delete(id)) reject(new Error(`${tag}: no answer in 60 seconds`)) }, 60_000).unref()
+  })
+}
+
 export async function openT3({ work, real, service, stops, out }) {
   const at = join(work, 't3')
   mkdirSync(at, { recursive: true })
@@ -66,18 +102,20 @@ export async function openT3({ work, real, service, stops, out }) {
       if (error || result.isError) throw new Error(`${name}: ${JSON.stringify(error ?? result.content).slice(0, 1500)}`)
       return result.structuredContent ?? JSON.parse(result.content[0].text)
     }
+    const { credential: code } = JSON.parse(await one.t3('auth', 'pairing', 'create', '--json', '--base-dir', one.base))
+    one.ask = await openPage(origin, code)
     const projects = JSON.stringify(await one.use('t3_project_list', {}))
     one.projectId = /"(?:projectId|id)":"([^"]+)"/.exec(projects)[1]
   }
   return {
     async start(message, place) {
-      const { use, projectId } = side[place]
+      const { use, ask, projectId } = side[place]
       const began = Date.now()
-      const { threadId, runId } = await use('t3_thread_launch', { projectId, title: message.slice(0, 80), message, runtimeMode: 'full-access', modelSelection: { instanceId: 'claudeAgent', model: 'claude-sonnet-5-5' }, workspaceStrategy: { type: 'root' } })
+      const { threadId } = await ask('orchestration.launchThread', { commandId: randomUUID(), projectId, title: message.slice(0, 80), initialMessage: { text: message, attachments: [] }, runtimeMode: 'full-access', interactionMode: 'default', modelSelection: { instanceId: 'claudeAgent', model: 'claude-sonnet-5-5' }, workspaceStrategy: { type: 'root' } })
       return {
         began,
         async isDone() {
-          const { status, timedOut } = await use('t3_thread_wait', { threadId, ...(runId && { runId }), timeoutMs: 20_000 })
+          const { status, timedOut } = await use('t3_thread_wait', { threadId, timeoutMs: 20_000 })
           if (['failed', 'cancelled', 'interrupted'].includes(status)) throw new Error(`T3: ${status}`)
           return !timedOut
         },

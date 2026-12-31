@@ -8,7 +8,7 @@ const FACT = shop => new RegExp(`tea of shop ${shop} is in box (\\d+)`)
 export const QUESTION = shop => `Where is the tea of shop ${shop}? [question ${shop}]`
 export const PLACE = 'Second computer'
 
-export const TOLD = 'Today I sort the storage room and write down where the things are, so that I can look it up later.'
+const TOLD = 'Today I sort the storage room and write down where the things are, so that I can look it up later.'
 export const toldText = (shop, box) => `${TOLD} Please remember: the tea of shop ${shop} is in box ${box}. [told ${shop}]`
 
 const blocksOf = ({ content }) => typeof content === 'string' ? [{ type: 'text', text: content }] : content ?? []
@@ -63,7 +63,7 @@ const T3 = {
     }
     const found = last(results, 't3_thread_search')
     if (!found) return ['t3_thread_search', { ...there, query: words(shop) }]
-    const threadId = json(found.text)?.matches?.find(({ title, source, snippet }) => snippet?.includes(`shop ${shop}`) && source === 'user' && TOLD.startsWith(title.replace(/…$/, '')))?.threadId
+    const threadId = json(found.text)?.matches?.find(({ source, snippet }) => source === 'user' && snippet?.includes(`the ${words(shop)} is in box`))?.threadId
     if (task === 'find' && FACT(shop).test(found.text)) return null
     if (task !== 'ask') return last(results, 't3_thread_read') ? null : ['t3_thread_read', { ...there, threadId }]
     const sent = last(results, 't3_thread_send')
