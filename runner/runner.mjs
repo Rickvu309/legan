@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsFor, versionsNow, withModels } from './agents.mjs'
+import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, takesMessages, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { codexChanged, dueFor, madeSince, rememberCopies } from './copies.mjs'
@@ -24,6 +24,7 @@ import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
+import { openInput } from './open-input.mjs'
 import { removeReal } from './real-files.mjs'
 import { errorLine, hiding, redact, redactAll, shownError } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
@@ -81,6 +82,9 @@ const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
 const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
 const NOT_COPIED = { error: 'The agent didn’t answer in the copy that Legan asked for, so Legan stopped it.', reason: 'not_a_copy' }
+const TELLS_MESSAGES = new Set(['claimed', 'preparing', 'running', 'stopping', 'uploading'])
+const WAITS_FOR_INPUT = new Set(['claimed', 'preparing'])
+const MESSAGE_ID = /^[\w-]{1,80}$/
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
@@ -228,6 +232,32 @@ export function createRunner({
     snapshot()
     send(run)
     return true
+  }
+
+  function tellMessage(run, id, state) {
+    if (!TELLS_MESSAGES.has(run.state)) return
+    queue(run, { type: 'message', id, state })
+    save(run)
+    send(run)
+  }
+
+  function say(run, id, text) {
+    tellMessage(run, id, run.input.say({ id, text }))
+  }
+
+  function heardMessage({ type, runId, message: id, text }) {
+    const run = runs.get(runId)
+    if (!run?.opens || typeof id !== 'string' || !MESSAGE_ID.test(id)) return
+    if (type === 'unsay') {
+      if (run.toSay.delete(id)) tellMessage(run, id, 'back')
+      else run.input?.unsay(id)
+      return
+    }
+    if (typeof text !== 'string' || !text.trim() || run.heardOf.has(id)) return
+    run.heardOf.add(id)
+    if (run.input && run.state === 'running') say(run, id, text)
+    else if (WAITS_FOR_INPUT.has(run.state)) run.toSay.set(id, text)
+    else tellMessage(run, id, 'late')
   }
 
   function heardStop(run) {
@@ -427,7 +457,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS), opens: spec.opens === true && spec.ask == null && !spec.work && !!AGENTS[spec.agent]?.open, input: null, toSay: new Map(), heardOf: new Set(),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
     }
@@ -800,7 +830,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run, before = null) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs, open } = AGENTS[run.agent]
     const going = () => before ? run.state === 'running' && !lifetime.signal.aborted : preparing(run)
     const again = before?.heard ? before : null
     const sessionId = again ? before.sessionId : run.resumeSessionId
@@ -866,7 +896,7 @@ export function createRunner({
     const since = clock()
     const last = goesOn && !run.chat && !run.ask ? goesOn.lastAsked(reach.env?.GROK_HOME, sessionId) : null
     try {
-      const given = args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach })
+      const given = [...args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach }), ...(run.opens ? open.args : [])]
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
@@ -900,7 +930,7 @@ export function createRunner({
     else dispatch(run, { type: 'spawned' })
     const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets, sessionId: fork ? reach.newSession : sessionId ?? reach.newSession, source: !!source, ...(before && { before }) })
     run.rest = parse.rest
-    const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }), ...(found?.off && { toolsOff: found.off }) } : event
+    const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }), ...(run.opens && { opens: true }), ...(found?.off && { toolsOff: found.off }) } : event
     const isTheCopy = id => fork && !reach.newSession ? madeSince(id, since) : id === (fork ? reach.newSession : sessionId)
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
@@ -909,6 +939,9 @@ export function createRunner({
     let held = null
     let cut = null
     let silent = 0
+    let halfway = null
+    let answeredMs = 0
+    let isNamed = false
     const quietMs = mostSilentMs && (silentMs ?? mostSilentMs)
     const everyMs = quietMs / 60
     let looked = performance.now()
@@ -951,10 +984,51 @@ export function createRunner({
     }
     hearEnded = signInEnded
     if (ended) signInEnded()
+    function took(event) {
+      if (event.type === 'done' && answeredMs) event.durationMs = answeredMs + (event === halfway ? 0 : event.durationMs ?? 0)
+      if (!ending.take(event)) return false
+      const { outcome } = ending
+      if (event === outcome) {
+        run.spent = spentAt(event)
+        if (event.type === 'done') account.hold()
+        if (endsAfterFailure && event.type === 'failed') lingering = setTimeout(kill, failedEndsMs, run)
+        if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
+          saving.add(run)
+          run.work.abort()
+          dispatch(run, { type: 'closed' })
+        }
+      }
+      if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
+      if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && !run.ask && run.state === 'running') run.early ??= uploadEarly(run)
+      return true
+    }
+    function goesOnAfter(event) {
+      if (!run.input || run.state !== 'running' || (event.type !== 'done' && event.type !== 'failed') || run.input.ended() === 'over') return false
+      if (event.type === 'failed') {
+        run.input.close()
+        kill(run)
+        return false
+      }
+      halfway = event
+      answeredMs += event.durationMs ?? 0
+      return true
+    }
+    if (run.opens) {
+      run.input = openInput({
+        stdin: child.stdin, words: open, onOver: () => took(halfway),
+        onState(id, state) {
+          if (state === 'read') halfway = null
+          tellMessage(run, id, state)
+        },
+      })
+      for (const [id, text] of run.toSay) say(run, id, text)
+      run.toSay.clear()
+    }
     const differsIn = keyCheck(run)
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
       silent = 0
+      run.input?.hear(line)
       if (differs || cut) return
       differs = differsIn(line)
       if (differs) return kill(run)
@@ -970,37 +1044,22 @@ export function createRunner({
       held ??= events.find(({ type, text }) => answered && type === 'text' && text === answered) ?? null
       for (const event of events) {
         if (event === held) continue
-        if (ending.take(event)) {
-          const { outcome } = ending
-          if (event === outcome) {
-            run.spent = spentAt(event)
-            if (event.type === 'done') account.hold()
-            if (endsAfterFailure && event.type === 'failed') lingering = setTimeout(kill, failedEndsMs, run)
-            if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
-              saving.add(run)
-              run.work.abort()
-              dispatch(run, { type: 'closed' })
-            }
+        if (goesOnAfter(event) || took(event)) continue
+        if (event.type === 'started') {
+          if (run.ask && !isTheCopy(event.sessionId)) {
+            differs = NOT_COPIED
+            return kill(run)
           }
-          if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
-          if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && !run.ask && run.state === 'running') run.early ??= uploadEarly(run)
-        }
-        else {
-          if (event.type === 'started') {
-            if (run.ask && !isTheCopy(event.sessionId)) {
-              differs = NOT_COPIED
-              return kill(run)
-            }
-            run.sessionId = event.sessionId
-            if (run.ask) {
-              talkCopies.use(run.agent, run.sessionId)
-              snapshot()
-            }
+          run.sessionId = event.sessionId
+          if (run.ask) {
+            talkCopies.use(run.agent, run.sessionId)
+            snapshot()
           }
-          if (event.type === 'started' && before?.told) continue
-          const shown = watchCheck(run, named(event))
-          if (shown) emit(run, shown)
         }
+        if (event.type === 'started' && (before?.told || isNamed)) continue
+        isNamed ||= run.opens && event.type === 'started'
+        const shown = watchCheck(run, named(event))
+        if (shown) emit(run, shown)
       }
       if (ended) signInEnded()
     })
@@ -1016,9 +1075,10 @@ export function createRunner({
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
     const said = promptOf(promptWith(again ? goesOn.prompt : run.prompt + copyNote(run.seen), found, run.tools?.search))
-    const hand = () => { if (!differs && !cut && run.state === 'running') child.stdin.end(said) }
+    const give = () => run.input ? run.input.first(said) : child.stdin.end(said)
+    const hand = () => { if (!differs && !cut && run.state === 'running') give() }
     if (account.doubts()) void account.certain().then(hand)
-    else child.stdin.end(said)
+    else give()
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
       clearTimeout(lingering)
@@ -1027,6 +1087,7 @@ export function createRunner({
         talkCopies.use(run.agent, run.sessionId)
         snapshot()
       }
+      if (halfway && !ending.outcome && !differs) took(halfway)
       if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
       if (request === 'unclear') differs = goesOn.unclear
@@ -1516,7 +1577,7 @@ export function createRunner({
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }) }))
+    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }), ...(takesMessages({ ...agent, noSandbox: _closed }) && { takesMessages: true }) }))
     const agentsHeld = namesHeld() ? agents?.filter(agent => !isKnown(agent)).map(({ id }) => id) : []
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
@@ -1585,7 +1646,8 @@ export function createRunner({
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
       if (run) heardStop(run)
-    } else log(`Ignored a command the runner doesn't know: ${command?.type}`)
+    } else if (command?.type === 'say' || command?.type === 'unsay') heardMessage(command)
+    else log(`Ignored a command the runner doesn't know: ${command?.type}`)
   }
 
   function giveUp({ id, leaseToken }) {
