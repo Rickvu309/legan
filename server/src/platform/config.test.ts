@@ -246,3 +246,16 @@ test('SUBAGENTS is on for nobody, for the named workspaces only, or for everybod
   const on = (SUBAGENTS: string) => [named, other].map(subagents({ SUBAGENTS, SUBAGENTS_ACCOUNTS: named }).on)
   assert.deepEqual([on('off'), on('list'), on('on')], [[false, false], [true, false], [true, true]])
 })
+
+const invitationsFor = (value?: string) => loadConfig({ ...base, INVITES_OPEN_FOR: value }).invitesOpenFor
+
+test('invitations open for listed workspaces or all and stay closed by default', () => {
+  const one = 'acct_' + '0'.repeat(26)
+  const two = 'acct_' + '1'.repeat(26)
+  for (const empty of [undefined, '', ' ', ',']) assert.deepEqual(invitationsFor(empty), new Set())
+  assert.deepEqual(invitationsFor(` ${one}, ${two},${one}`), new Set([one, two]))
+  assert.equal(invitationsFor(' all '), 'all')
+  for (const wrong of ['*', 'ALL', 'private-value', `all,${one}`]) {
+    assert.throws(() => invitationsFor(wrong), (error: Error) => error.message.includes('INVITES_OPEN_FOR') && !error.message.includes(wrong))
+  }
+})

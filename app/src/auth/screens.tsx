@@ -5,6 +5,7 @@ import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Spinner, Stack, T
 import { COPY, UNREACHABLE, resendLabel } from './copy.ts'
 import { DOCS_ORIGIN } from '../lib/docs/docs.ts'
 import { shownHost } from '../lib/mode.ts'
+import { SignedInAs } from './join/Join.tsx'
 import { Horizon } from './Horizon.tsx'
 import './auth.css'
 
@@ -189,11 +190,12 @@ export function CodeStep({
 
 export function WorkspaceStep({
   name = '', address, slug = '', editing = false, nameError = '', slugError = '', busy = false, focus = 0,
-  onNameChange, onSlugChange, onSubmit,
+  onNameChange, onSlugChange, onSubmit, email, onChangeEmail, notice,
 }: WorkspaceProps) {
   const ref = useFocus(focus, editing)
   return (
     <>
+      {notice && <Text role="alert" tone="error">{notice}</Text>}
       <Head title="Name your workspace" />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field error={nameError} description={editing || !name.trim() ? undefined : `${shownHost()}/${address}`}>
@@ -208,6 +210,7 @@ export function WorkspaceStep({
         )}
         <Button kind="primary" size="lg" type="submit" loading={busy}>{busy ? 'Creating…' : 'Create workspace'}</Button>
       </Stack>
+      {onChangeEmail && <SignedInAs email={email ?? ''} busy={busy} onChangeEmail={onChangeEmail} />}
     </>
   )
 }
@@ -260,13 +263,16 @@ export function AgainStep({ onRetry }: AgainProps) {
   )
 }
 
-export function StillInStep({ href }: StillInProps) {
+export function StillInStep(props: StillInProps) {
   useEffect(() => { document.title = COPY.stillInPage }, [])
+  if ('busy' in props && props.busy) return <Head title="Logging out…" />
   return (
     <>
       <Head title={COPY.stillInTitle} lead={COPY.stillInLead} />
       <Stack gap={3} fullWidth>
-        <Button kind="primary" size="lg" href={href} referrerPolicy="origin">Try again</Button>
+        {'retry' in props
+          ? <Button kind="primary" size="lg" onClick={props.retry}>Try again</Button>
+          : <Button kind="primary" size="lg" href={props.href} referrerPolicy="origin">Try again</Button>}
       </Stack>
     </>
   )

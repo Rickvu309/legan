@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type
 import type { Doc, Issue } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, DURATION, EASE, Icon, IconButton, ModelLogo, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { productOf } from '../../../lib/places/places.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { ReplyPill, stampOf } from '../chat.tsx'
@@ -91,6 +92,7 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }: DetailsPr
   const project = useStore(s => s.projects.find(p => p.id === (session.project ?? issue?.project)) ?? null)
   const computer = useRunComputerName(run)
   const now = useMinute()
+  const agent = run?.agent ?? session.agent
   const worked = session.runs.reduce((sum, r) => sum + (runSeconds(r, Date.parse(now)) ?? 0), 0)
   const started = dayAt(session.createdAt ?? session.activities[0]?.at, now)
   const last = dayAt(session.activities.at(-1)?.at, now)
@@ -101,7 +103,7 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }: DetailsPr
       <PropertyList>
         <PropertySection>
           <PropertyRow label="Status"><SessionBadge session={session} /></PropertyRow>
-          <PropertyRow icon="agent" label="Agent">{AGENT_NAME[(run?.agent ?? session.agent)!]}</PropertyRow>
+          {agent && <PropertyRow icon="agent" label="Agent">{AGENT_NAME[agent]}</PropertyRow>}
           {model && <PropertyRow icon="sparkle" label="Model">{model}</PropertyRow>}
           {computer && <PropertyRow icon="computer" label="Computer">{computer}</PropertyRow>}
           {started && <PropertyRow icon="calendar" label="Started">{started}</PropertyRow>}
@@ -251,7 +253,7 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   }
   const choice = runModel({ target, agentIds, session: session as ModelSession, record })
   const options = modelsOf(target, choice.agent)
-  const model = picksModel(agentIds, choice.agent) ? {
+  const model = picksModel(agentIds, choice.agent) && isOwnChat(session) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),

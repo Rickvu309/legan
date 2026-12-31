@@ -31,7 +31,7 @@ async function lost(input: Partial<StartInput> = {}, options: { start?: boolean 
   await s.runs.sweep()
   assert.equal((await s.run(first.id)).state, 'lost')
   const say = (events: Said[], token = desk.token, by = lease) => s.report(token, first.id, by, events)
-  const again = (on = desk) => s.runs.rerun(s.person.accountId, first.id, { requestId: `again-${Math.random()}`, pick: at(on) })
+  const again = (on = desk) => s.runs.rerun(s.person.accountId, first.id, { startedBy: s.person.accountId, requestId: `again-${Math.random()}`, pick: at(on) })
   const record = async (id: string = first.id) => (await s.records.get(s.person.accountId, 'agentRuns', id))?.data as Record<string, unknown> & { late?: LateAnswer }
   const elsewhere = async () => {
     const newer = await again(laptop)
@@ -154,7 +154,7 @@ test('five newer runs that wait for their first agents do not hold up other work
   for (const spec of specs) assert.equal((await s.report(desk.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }])).status, 200)
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
-  for (const { id } of first) await s.runs.rerun(s.person.accountId, id, { requestId: `again-${id}` })
+  for (const { id } of first) await s.runs.rerun(s.person.accountId, id, { startedBy: s.person.accountId, requestId: `again-${id}` })
   const other = await s.start({ machineId: desk.machineId })
   const given = (await s.poll(desk, undefined, first.map(({ id }) => id))).flatMap(c => (c.type === 'run' ? [c.run.id] : []))
   assert.deepEqual(given, [other.id])

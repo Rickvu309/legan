@@ -1,4 +1,4 @@
-import type { AccountId } from '../../platform/index.ts'
+import type { AccountId, Tx } from '../../platform/index.ts'
 import type { Policy, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 
 const SETTINGS = { collection: 'storeValues', id: 'settings' }
@@ -41,13 +41,17 @@ async function projectVisibility(records: WorkspaceHandle, accountId: AccountId,
   return name && !reserved.has(name) ? name : 'Restricted'
 }
 
+export async function documentSettings(records: WorkspaceHandle, accountId: AccountId, options: { tx?: Tx } = {}) {
+  const settings = await records.get(accountId, SETTINGS.collection, SETTINGS.id, options)
+  return obj(obj(obj(obj(settings?.data)['value'])['features'])['documents'])
+}
+
 export async function documentScope(records: WorkspaceHandle, accountId: AccountId, place: { project: string | null; team: string | null }): Promise<Scope> {
   if (place.project) return { visibility: await projectVisibility(records, accountId, place.project) }
   const teams = (await records.list(accountId, 'teams')).flatMap(r => teamOf(r) ?? [])
   const chosen = teams.find(t => available(t) && t.id === place.team)
   if (chosen) return { team: chosen.id, visibility: chosen.name }
-  const settings = await records.get(accountId, SETTINGS.collection, SETTINGS.id)
-  const access = str(obj(obj(obj(obj(settings?.data)['value'])['features'])['documents'])['access'])
+  const access = str((await documentSettings(records, accountId))['access'])
   const joined = access === 'Team' ? teams.find(t => available(t) && t.joined) : undefined
   if (joined) return { team: joined.id, visibility: joined.name }
   return { visibility: access === 'Workspace' ? 'Workspace' : 'Only you' }

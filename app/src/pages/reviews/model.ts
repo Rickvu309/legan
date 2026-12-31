@@ -121,7 +121,7 @@ export function log(id: string, entry: Omit<ReviewLogEntry, 'id'>) {
 function activity(issue: string | null, who: string, text: string, kind: ActivityItem['kind'] = 'event', time = stamp()): string | undefined {
   if (!issue || !getState().issues.some(i => i.id === issue)) return
   const id = uid('a')
-  update(s => ({ activity: { ...s.activity, [issue]: [...(s.activity[issue] || []), { id, kind, who, text, time }] } }))
+  update(s => ({ activity: { ...s.activity, [issue]: [...(s.activity[issue] || []), { id, issue, kind, who, text, time }] } }))
   return id
 }
 function notify(r: Review, who: string, line: string, text: string, state: string, comment?: string) {

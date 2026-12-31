@@ -2,17 +2,20 @@ import { memo, useState } from 'react'
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react'
 import { Button, Dialog, Icon, IconButton, Input, ProgressRing, openDialog } from '../../../design-system/index.ts'
 import { fileHref } from '../../../lib/files/FileView.tsx'
+import type { BlockEntry } from './docDiff.ts'
 import type { PictureUpload } from './pictureUploads.ts'
 import { boxOf, isLocal } from './pictures.ts'
 import { pictureHtml } from './richText.ts'
 import './PictureBlock.css'
+
+type Version = BlockEntry['pictureVersion']
 
 type Shown = { file: string; alt: string; width: number; height: number }
 
 const MOST_WORDS = 2000
 const NAME = 'Picture'
 
-export const srcOf = (file: string): string | null => (isLocal(file) ? file : file ? fileHref(file) : null)
+export const srcOf = (file: string, version?: Version): string | null => (isLocal(file) ? file : file ? fileHref(file, version) : null)
 
 function Viewer({ alt, src, close }: { alt: string; src: string; close: () => void }) {
   return (
@@ -45,8 +48,9 @@ function Frame({ picture, src, busy }: { picture: Shown; src: string | null; bus
   )
 }
 
-export function StillPicture({ picture, children }: { picture: Shown; children?: ReactNode }) {
-  return <><Frame key={picture.file} picture={picture} src={srcOf(picture.file)} busy={false} />{children}</>
+export function StillPicture({ picture, version, children }: { picture: Shown; version?: Version; children?: ReactNode }) {
+  const src = srcOf(picture.file, version)
+  return <><Frame key={src} picture={picture} src={src} busy={false} />{children}</>
 }
 
 export type PictureHandlers = {
@@ -57,13 +61,13 @@ export type PictureHandlers = {
   back: (e: KeyboardEvent) => void
 }
 
-type PictureProps = { picture: Shown & { id: string }; upload: PictureUpload | undefined; readOnly?: boolean | undefined; changed: boolean; on: PictureHandlers; changedWords: string }
+type PictureProps = { version?: Version; picture: Shown & { id: string }; upload: PictureUpload | undefined; readOnly?: boolean | undefined; changed: boolean; on: PictureHandlers; changedWords: string }
 
-export const PictureFigure = memo(function PictureFigure({ picture, upload, readOnly, changed, on, changedWords }: PictureProps) {
+export const PictureFigure = memo(function PictureFigure({ picture, version, upload, readOnly, changed, on, changedWords }: PictureProps) {
   const { id, file, alt, width, height } = picture
   const failed = !file && upload?.state === 'failed'
   const busy = !file && !failed
-  const src = upload?.preview ?? srcOf(file)
+  const src = upload?.preview ?? srcOf(file, version)
   const inWords = (e: { target: EventTarget }) => e.target instanceof HTMLInputElement
   const copy = (e: ClipboardEvent<HTMLElement>): boolean => {
     if (!file || inWords(e) || getSelection()?.isCollapsed === false) return false

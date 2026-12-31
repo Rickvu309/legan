@@ -93,9 +93,9 @@ export function sample(form: SampleForm, state: SampleState) {
   }
   if (docs.length) body.push(docs.map(d => d.title + ' (revision ' + d.revision + ')').join(', '))
   if (!items) body.push('No matching sources. This run won’t create a draft.')
-  const audience = { label: team?.name, count: count(team?.members.length ?? 0, 'member') }
+  const audience = { label: team?.name, count: team && !team.members ? '' : count(team?.members?.length ?? 0, 'member') }
   return {
-    items, cards, audience, to: [audience.label, audience.count].join(', '), subject: form.name.trim(), body,
+    items, cards, audience, to: [audience.label, ...(audience.count ? [audience.count] : [])].join(', '), subject: form.name.trim(), body,
     sourcesLine: [count(pool.length, 'issue'), count(changes.length, 'update'), count(docs.length, 'document')].join(', '),
   }
 }
@@ -121,7 +121,7 @@ export function runAutomation<A extends RunnableAutomation>(state: RunState<A>, 
   }
   const review: Review = {
     id, issue: null, kind: 'digest', title: automation.name, creator: 'legan', owner: reviewer.id, status: 'ready', age: 0,
-    email: { from: reviewer.name, fromAddress: reviewer.email, subject: result.subject, to: result.audience },
+    email: { from: reviewer.name, fromAddress: reviewer.email ?? '', subject: result.subject, to: result.audience },
     digest: { date, cards: result.cards }, rev: 1, reviewers,
     revisions: [{ n: 1, by: 'legan', at: time, body: result.body.join('\n\n') }],
     proposal: null, local: null, feedback: null, log: [], sentAt: null,

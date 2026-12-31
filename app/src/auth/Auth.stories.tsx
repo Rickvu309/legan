@@ -2,11 +2,13 @@ import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AuthResult, SignInEnv, Step, StepProps } from './live.ts'
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
 import { Login } from './Login.tsx'
-import { Button } from '../design-system/index.ts'
+import { Invitations } from '../pages/invitations/index.tsx'
+import { invitationNotice } from '../pages/invitations/notice.ts'
+import { Button, OverlayHost } from '../design-system/index.ts'
 import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { reset, update } from '../lib/store.ts'
@@ -23,7 +25,7 @@ type Story = StoryObj
 
 const noop = () => {}
 const handlers = { onEmailChange: noop, onSubmit: noop, onCodeChange: noop, onResend: noop, onChangeEmail: noop, onNameChange: noop, onSlugChange: noop, onRetry: noop }
-const defaults: Record<Step, Partial<StepProps[Step]>> = { email: {}, code: { email: 'linh@tranadvisory.example' }, workspace: { address: 'tran-advisory' }, link: {}, again: {}, 'still-in': { href: '/logout' } }
+const defaults: Record<Step, Partial<StepProps[Step]>> = { join: {}, email: {}, code: { email: 'linh@tranadvisory.example' }, workspace: { address: 'tran-advisory', email: 'linh@tranadvisory.example' }, link: {}, again: {}, 'still-in': { href: '/logout' } }
 const dark = { globals: { theme: 'dark' } }
 const screen = (step: Step, props: Partial<StepProps[Step]>, name: string): Story => ({ name, render: () => <AuthFlow step={step} home="/" props={{ ...handlers, ...defaults[step], ...props }} /> })
 
@@ -675,3 +677,538 @@ export const LogInCodeRetry: Story = {
     await expect(onTheWay.verify).toHaveBeenLastCalledWith({ email: 'linh@tranadvisory.example', code: '123456' }, 'once')
   },
 }
+
+const studio = { id: 'studio', workspace: 'Studio', role: 'Member', inviter: 'Sam', ends: '2027-01-15' } as const
+const library = { ...studio, id: 'library', workspace: 'Library', role: 'Admin', inviter: null } as const
+const openInvitations = { invitations: [studio], name: null }
+type Invites = ReturnType<NonNullable<SignInEnv['auth']['invitations']>>
+const reply = fn<Invites['answer']>()
+const go = fn<SignInEnv['leave']>()
+const signOut = fn<NonNullable<SignInEnv['auth']['signOut']>>()
+const offered = (name: string, data: Awaited<ReturnType<Invites['list']>> = openInvitations): Story => ({
+  name,
+  beforeEach: () => {
+    signOut.mockReset().mockResolvedValue({ ok: true, status: 204, data: null })
+    reply.mockReset().mockResolvedValue({ status: 'accepted', slug: 'studio' })
+    go.mockReset()
+  },
+  render: () => <Login env={{ ...plainEnv, leave: go, auth: {
+    ...plainEnv.auth,
+    signOut,
+    session: async () => reached({ account: { id: 'acct_1', email: 'linh@tranadvisory.example' }, signIn: 'page', workspace: null }),
+    invitations: () => ({ list: async () => data, answer: reply }),
+  } }} />,
+})
+
+export const LogInJoin: Story = {
+  ...offered('Join a workspace'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = await c.findByRole('textbox', { name: 'Your name' })
+    await expect(field).toHaveFocus()
+    await expect(field).toHaveValue('')
+    await expect(c.getByText(/invited you as a Member/)).toHaveTextContent('Sam invited you as a Member.')
+    await expect(c.getByText('linh@tranadvisory.example')).toBeVisible()
+  },
+}
+export const LogInJoinDark = { ...LogInJoin, ...dark, name: 'Join a workspace, dark' }
+export const LogInInvitations = offered('Choose an invitation', { invitations: [studio, library], name: 'Linh' })
+export const LogInJoinAdmin: Story = {
+  ...LogInInvitations, name: 'Join as an Admin',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /Library/ }))
+    await expect(c.getByText('You’re invited as an Admin.')).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Your name' })).toHaveValue('Linh')
+  },
+}
+export const LogInJoining: Story = {
+  ...offered('Joining once'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), ' Linh  Tran {Enter}{Enter}')
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/studio'))
+    await expect(reply).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledWith('studio', { accept: true, name: 'Linh Tran' })
+  },
+}
+export const LogInJoinName: Story = {
+  ...offered('Enter your name'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = await c.findByRole('textbox', { name: 'Your name' })
+    for (const [name, issue] of [[' ', 'Enter your name.'], ['x'.repeat(65), COPY.nameLong], ['a@b', 'Use a name without @.']] as const) {
+      await userEvent.clear(field)
+      await userEvent.type(field, name + '{Enter}')
+      await expect(c.getByText(issue)).toBeVisible()
+      await expect(field).toHaveFocus()
+    }
+    await expect(reply).not.toHaveBeenCalled()
+  },
+}
+export const LogInJoinRefused: Story = {
+  ...offered('Choose another name'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'invalid', message: 'Choose another name.' })
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
+    await expect(await c.findByText('Choose another name.')).toBeVisible()
+  },
+}
+export const LogInNextInvitation: Story = {
+  ...LogInInvitations, name: 'Next invitation',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    reply.mockResolvedValue({ status: 'declined' })
+    await userEvent.click(await c.findByRole('button', { name: /Library/ }))
+    await userEvent.dblClick(c.getByRole('button', { name: 'Decline' }))
+    await expect(await c.findByRole('heading', { name: 'Join Studio' })).toBeVisible()
+    await expect(reply).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledWith('library', { accept: false })
+  },
+}
+export const LogInInvitationEnded: Story = {
+  ...offered('Ask for a new invitation'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'ended' })
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Decline' }))
+    await expect(await c.findByRole('alert')).toHaveTextContent('Ask for a new one.')
+    await expect(c.getByRole('textbox', { name: 'Workspace name' })).toHaveFocus()
+  },
+}
+export const LogInOwnWorkspace: Story = {
+  ...offered('Create your own workspace'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Create your own workspace instead' }))
+    await expect(c.getByRole('textbox', { name: 'Workspace name' })).toHaveFocus()
+    await expect(reply).not.toHaveBeenCalled()
+    await userEvent.click(c.getByRole('button', { name: 'Use another email' }))
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/logout?ended'))
+    await expect(signOut).toHaveBeenCalledWith('acct_1', 'page')
+  },
+}
+export const LogInAnotherAddress: Story = {
+  ...offered('Use another email'),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Use another email' }))
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/logout?ended'))
+    await expect(signOut).toHaveBeenCalledWith('acct_1', 'page')
+    await expect(reply).not.toHaveBeenCalled()
+  },
+}
+export const LogInSwitchRetry: Story = {
+  ...offered('Try switching email again', null),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    signOut.mockResolvedValueOnce(unreached)
+    await userEvent.click(await c.findByRole('button', { name: 'Use another email' }))
+    const retry = await c.findByRole('button', { name: 'Try again' })
+    await expect(go).not.toHaveBeenCalled()
+    await userEvent.click(retry)
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/logout?ended'))
+    await expect(signOut).toHaveBeenCalledTimes(2)
+  },
+}
+const setupAlone = (name: string, data: null | typeof openInvitations): Story => ({
+  ...offered(name, data),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('textbox', { name: 'Workspace name' })).toHaveFocus()
+  },
+})
+export const LogInNoInvitations = setupAlone('No open invitations', { invitations: [], name: null })
+export const LogInSetupOffline = setupAlone('Workspace setup while invitations are unreachable', null)
+
+const signedIn = (name: string, inbox: Awaited<ReturnType<Invites['list']>> | undefined): Story => ({
+  name,
+  beforeEach: () => {
+    reply.mockReset().mockResolvedValue({ status: 'declined' })
+    go.mockReset()
+  },
+  render: () => <Invitations email="linh@tranadvisory.example" answer={reply} inbox={inbox} onChangeEmail={noop} onRetry={noop} leave={go} />,
+})
+export const InvitationsEmpty = signedIn('No invitations', { name: null, invitations: [] })
+export const InvitationsLoading = signedIn('Loading invitations', undefined)
+export const InvitationsRetry = signedIn('Try loading invitations again', null)
+export const InvitationsOpen = signedIn('Open invitations', { name: 'Linh', invitations: [studio, library] })
+export const InvitationsJoin = signedIn('Join from Invitations', { name: 'Linh', invitations: [studio] })
+
+async function heldEnter(target: HTMLElement) {
+  await expect(target).toHaveFocus()
+  await expect(await fireEvent.keyDown(target, { key: 'Enter', repeat: true })).toBe(false)
+}
+
+export const InvitationKeyboard: Story = {
+  ...InvitationsOpen, name: 'Choose and decline invitations one at a time with Enter',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const studio = c.getByRole('button', { name: /Studio/ })
+    studio.focus()
+    await heldEnter(studio)
+    await userEvent.keyboard('{Enter}')
+    await heldEnter(await c.findByRole('textbox', { name: 'Your name' }))
+    await expect(reply).not.toHaveBeenCalled()
+    c.getByRole('button', { name: 'Decline' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await heldEnter(await c.findByRole('heading', { name: 'Join Library' }))
+    await userEvent.keyboard('{Enter}')
+    await expect(reply).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledWith('studio', { accept: false })
+  },
+}
+
+export const InvitationDeclineRetry: Story = {
+  ...InvitationsJoin, name: 'Retry a decline with a fresh press of Enter',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const decline = c.getByRole('button', { name: 'Decline' })
+    decline.focus()
+    for (const status of ['failed', 'busy'] as const) {
+      reply.mockResolvedValueOnce({ status })
+      await userEvent.keyboard('{Enter}')
+      await waitFor(() => expect(c.getByRole('alert')).toHaveTextContent(status === 'busy' ? /workspace is busy/ : /Couldn’t answer/))
+      await heldEnter(decline)
+      await expect(reply).toHaveBeenLastCalledWith('studio', { accept: false })
+    }
+    await expect(reply).toHaveBeenCalledTimes(2)
+  },
+}
+
+export const InvitationsNotice: Story = {
+  name: 'An invitation after sign-in',
+  render: () => <OverlayHost><Button onClick={() => void invitationNotice({ invited: true }, { list: async () => openInvitations, answer: reply })}>Show invitation</Button></OverlayHost>,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show invitation' }))
+    const view = await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'View' })
+    await waitFor(() => expect(view).toBeVisible())
+  },
+}
+export const LogInJoinRetry: Story = {
+  ...offered('Try joining again'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'failed' })
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
+    await expect(await c.findByRole('alert')).toHaveTextContent('Couldn’t answer. Try again.')
+    await expect(c.getByRole('textbox', { name: 'Your name' })).toHaveFocus()
+  },
+}
+export const LogInJoinExpired: Story = {
+  ...offered('Sign in again to join'),
+  render: () => <Login env={{ ...onTheWayEnv, leave: go, auth: {
+    ...onTheWayEnv.auth,
+    verify: async () => reached({ account: { id: 'acct_1', email: 'linh@tranadvisory.example' }, workspace: null }),
+    invitations: () => ({ list: async () => openInvitations, answer: reply }),
+  } }} />,
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'expired' })
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'linh@tranadvisory.example{Enter}')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Sign-in code' }), '123456')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
+    await expect(await c.findByText(COPY.sessionExpired)).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+  },
+}
+export const LogInSetupAccount: Story = {
+  ...LogInJoinExpired, name: 'Sign in again when workspace setup expires after declining',
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'declined' })
+    onTheWay.workspace.mockReset().mockResolvedValue({ ok: false, status: 401, code: 'unauthenticated' })
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'linh@tranadvisory.example{Enter}')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Sign-in code' }), '123456')
+    await userEvent.click(await c.findByRole('button', { name: 'Decline' }))
+    await expect(reply).toHaveBeenCalledWith('studio', { accept: false })
+    await userEvent.type(await c.findByRole('textbox', { name: 'Workspace name' }), 'Tran Advisory{Enter}')
+    await expect(onTheWay.workspace).toHaveBeenCalledWith({ name: 'Tran Advisory' }, 'acct_1')
+    await expect(await c.findByText(COPY.sessionExpired)).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+    await expect(go).not.toHaveBeenCalled()
+  },
+}
+export const LogInJoinEnded: Story = {
+  ...LogInInvitations, name: 'Ask for another invitation and continue',
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'ended' })
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /Studio/ }))
+    await userEvent.click(c.getByRole('button', { name: 'Join' }))
+    await expect(await c.findByRole('alert')).toHaveTextContent('Ask for a new one.')
+    await expect(c.getByRole('heading', { name: 'Join Library' })).toHaveFocus()
+  },
+}
+export const InvitationReplaced: Story = {
+  ...InvitationsJoin, name: 'Review a replacement invitation',
+  render: () => <Invitations email="linh@tranadvisory.example" answer={reply} inbox={{ ...openInvitations, name: 'Linh' }}
+    list={async () => ({ name: 'Linh', invitations: [{ ...studio, id: 'replacement', role: 'Admin' }] })}
+    onChangeEmail={noop} onRetry={noop} leave={go} />,
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'ended' })
+    const c = within(canvasElement)
+    await heldEnter(c.getByRole('textbox', { name: 'Your name' }))
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByRole('alert')).toHaveTextContent('Review the new invitation')
+    await expect(c.queryByText(/Ask for a new one/)).toBeNull()
+    await expect(c.getByText(/invited you as an Admin/)).toBeVisible()
+    await heldEnter(c.getByRole('heading', { name: 'Join Studio' }))
+    await userEvent.keyboard('{Enter}')
+    await expect(reply).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledWith('studio', { accept: true, name: 'Linh' })
+  },
+}
+export const LogInDeclined: Story = {
+  ...offered('Workspace setup after declining'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'declined' })
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Decline' }))
+    await expect(await c.findByRole('textbox', { name: 'Workspace name' })).toHaveFocus()
+    await expect(c.queryByRole('alert')).toBeNull()
+  },
+}
+export const InvitationsDeclined: Story = {
+  ...InvitationsJoin, name: 'No more invitations',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Decline' }))
+    await expect(await c.findByRole('heading', { name: 'No invitations' })).toHaveFocus()
+  },
+}
+export const LogInJoinBusy: Story = {
+  ...offered('Join a busy workspace'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'busy' })
+    const c = within(canvasElement)
+    const field = await c.findByRole('textbox', { name: 'Your name' })
+    await userEvent.type(field, 'Linh{Enter}')
+    await expect(await c.findByRole('alert')).toHaveTextContent(/^This workspace is busy\. Try again\.$/)
+    await expect(field).toHaveValue('Linh')
+    await expect(field).toHaveFocus()
+    await expect(c.getByRole('button', { name: 'Join' })).toBeEnabled()
+  },
+}
+export const LogInJoinBusyRetry: Story = {
+  ...offered('Join after a busy workspace becomes available', { invitations: [library, studio], name: null }),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'busy' })
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /Studio/ }))
+    const field = c.getByRole('textbox', { name: 'Your name' })
+    const typed = ' Linh  Tran '
+    const answer = { accept: true, name: 'Linh Tran' }
+    await userEvent.type(field, typed)
+    await userEvent.click(c.getByRole('button', { name: 'Join' }))
+    await expect(await c.findByRole('alert')).toHaveTextContent(/^This workspace is busy\. Try again\.$/)
+    await expect(c.getByRole('heading', { name: 'Join Studio' })).toBeVisible()
+    await expect(field).toHaveValue(typed)
+    await expect(field).toHaveFocus()
+    await expect(field).toBeEnabled()
+    await expect(field).not.toHaveAttribute('readonly')
+    await expect(c.getByRole('button', { name: 'Join' })).toBeEnabled()
+    await expect(reply).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledWith('studio', answer)
+    await expect(go).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/studio'))
+    await expect(go).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledTimes(2)
+    await expect(reply).toHaveBeenLastCalledWith('studio', answer)
+    await expect(c.queryByRole('alert')).toBeNull()
+  },
+}
+
+function returningToSetup(join: boolean): Story {
+  const tab = otherTab()
+  return {
+    name: join ? 'Another account signs in while joining' : 'Signed out elsewhere during workspace setup',
+    beforeEach: () => {
+      tab.session.mockReset().mockResolvedValue(reached({ account: { id: 'acct_1', email: 'linh@tranadvisory.example' }, workspace: null }))
+      tab.leave.mockClear()
+    },
+    render: () => <Login env={{ ...tab.env, auth: {
+      ...tab.env.auth,
+      invitations: () => ({ list: async () => join ? openInvitations : { name: null, invitations: [] }, answer: reply }),
+    } }} />,
+    play: async ({ canvasElement }) => {
+      const c = within(canvasElement)
+      const field = await c.findByRole('textbox', { name: join ? 'Your name' : 'Workspace name' })
+      await userEvent.type(field, 'Private')
+      tab.session.mockClear()
+      document.dispatchEvent(new Event('visibilitychange'))
+      await waitFor(() => expect(tab.session).toHaveBeenCalled())
+      await expect(field).toHaveValue('Private')
+      if (join) {
+        tab.session.mockResolvedValue(reached({ account: { id: 'acct_2' }, workspace: { slug: 'another' } }))
+        document.dispatchEvent(new Event('visibilitychange'))
+      } else {
+        tab.signedOut()
+        comeBack()
+      }
+      await expect(await c.findByText(COPY.sessionExpired)).toBeVisible()
+      if (join) await new Promise(done => setTimeout(done, 2500))
+      await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveValue('')
+      await expect(c.queryByText('linh@tranadvisory.example')).toBeNull()
+      await expect(c.queryByRole('heading', { name: 'Join Studio' })).toBeNull()
+      await expect(tab.leave).not.toHaveBeenCalled()
+    },
+  }
+}
+
+export const LogInJoinAccountChanged = returningToSetup(true)
+export const LogInSetupSignedOut = returningToSetup(false)
+
+function lateDecision(result: Awaited<ReturnType<Invites['answer']>>): Story {
+  const tab = otherTab()
+  return {
+    name: result.status === 'accepted' ? 'Another account starts setup before joining finishes' : 'A late sign-out leaves the next account’s draft alone',
+    beforeEach: () => {
+      tab.session.mockReset().mockResolvedValue(reached({ account: { id: 'acct_1' }, workspace: null }))
+      tab.leave.mockClear()
+    },
+    render: () => <Login env={{ ...tab.env, auth: {
+      ...tab.env.auth,
+      invitations: id => ({ list: async () => id === 'acct_1' ? openInvitations : { name: null, invitations: [] }, answer: reply }),
+    } }} />,
+    play: async ({ canvasElement }) => {
+      const c = within(canvasElement)
+      const pending = Promise.withResolvers<Awaited<ReturnType<Invites['answer']>>>()
+      reply.mockReset().mockReturnValue(pending.promise)
+      await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
+      await expect(reply).toHaveBeenCalledTimes(1)
+      tab.session.mockResolvedValue(reached({ account: { id: 'acct_2', email: 'jo@example.test' }, workspace: null }))
+      document.dispatchEvent(new Event('visibilitychange'))
+      await c.findByText(COPY.sessionExpired)
+      document.dispatchEvent(new Event('visibilitychange'))
+      const field = await c.findByRole('textbox', { name: 'Workspace name' })
+      await userEvent.type(field, 'New workspace')
+      pending.resolve(result)
+      await settled()
+      await expect(tab.leave).not.toHaveBeenCalled()
+      await expect(field).toHaveFocus()
+      await expect(field).toHaveValue('New workspace')
+    },
+  }
+}
+
+export const LogInLateAcceptance = lateDecision({ status: 'accepted', slug: 'studio' })
+export const LogInLateExpiry = lateDecision({ status: 'expired' })
+
+function pendingInvitations(name: string, result: Awaited<ReturnType<Invites['list']>>, listFirst = false): Story {
+  const tab = otherTab()
+  let inbox: PromiseWithResolvers<Awaited<ReturnType<Invites['list']>>>
+  return {
+    name,
+    beforeEach: () => {
+      inbox = Promise.withResolvers()
+      tab.session.mockReset().mockResolvedValue(reached({ account: { id: 'acct_1', email: 'linh@tranadvisory.example' }, workspace: null }))
+    },
+    render: () => <Login env={{ ...tab.env, auth: {
+      ...tab.env.auth,
+      invitations: id => ({ list: async () => id === 'acct_1' ? inbox.promise : { name: null, invitations: [] }, answer: reply }),
+    } }} />,
+    play: async ({ canvasElement }) => {
+      const c = within(canvasElement)
+      await waitFor(() => expect(c.getByRole('textbox', { name: 'Email address' })).toHaveAttribute('readonly'))
+      const session = Promise.withResolvers<AuthResult>()
+      tab.session.mockReturnValue(session.promise)
+      document.dispatchEvent(new Event('visibilitychange'))
+      if (listFirst) {
+        inbox.resolve(result)
+        await settled()
+        await expect(c.queryByRole('heading', { name: 'Join Studio' })).toBeNull()
+      }
+      const another = reached({ account: { id: 'acct_2', email: 'jo@example.test' }, workspace: null })
+      session.resolve(listFirst ? { ok: false, status: 401, code: 'unauthenticated' } : another)
+      await expect(await c.findByText(COPY.sessionExpired)).toBeVisible()
+      tab.session.mockResolvedValue(another)
+      document.dispatchEvent(new Event('visibilitychange'))
+      const field = await c.findByRole('textbox', { name: 'Workspace name' })
+      await userEvent.type(field, 'New workspace')
+      if (!listFirst) inbox.resolve(result)
+      await settled()
+      await expect(c.getByRole('textbox', { name: 'Workspace name' })).toHaveValue('New workspace')
+      await expect(c.getByText('jo@example.test')).toBeVisible()
+      await expect(c.queryByRole('heading', { name: 'Join Studio' })).toBeNull()
+    },
+  }
+}
+
+export const LogInPendingInviteChanged = pendingInvitations('Account changes while invitations load', openInvitations)
+export const LogInPendingInviteExpired = pendingInvitations('The previous account’s invitation request expires', 'expired')
+export const LogInPendingInviteOffline = pendingInvitations('The previous account’s invitation request fails', null)
+export const LogInPendingInviteSignedOut = pendingInvitations('Invitations arrive while checking a sign-out', openInvitations, true)
+
+function staleInbox(joined: boolean): Story {
+  const tab = otherTab()
+  const account = { id: 'acct_1', email: 'linh@tranadvisory.example' }
+  const list = fn<Invites['list']>()
+  let pending: PromiseWithResolvers<typeof openInvitations>
+  return {
+    name: joined ? 'Joining elsewhere while invitations load' : 'Withdrawal while invitations load',
+    beforeEach: () => {
+      pending = Promise.withResolvers()
+      list.mockReset().mockReturnValueOnce(pending.promise).mockResolvedValue({ name: null, invitations: [] })
+      tab.session.mockReset().mockResolvedValue(reached({ account, workspace: null }))
+      tab.leave.mockClear()
+    },
+    render: () => <Login env={{ ...tab.env, auth: { ...tab.env.auth, invitations: () => ({ list, answer: reply }) } }} />,
+    play: async ({ canvasElement }) => {
+      const c = within(canvasElement)
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(1))
+      if (joined) tab.session.mockResolvedValue(reached({ account, workspace: { slug: 'kestrel-co' } }))
+      comeBack()
+      if (joined) await waitFor(() => expect(tab.leave).toHaveBeenCalledWith('/kestrel-co/inbox'))
+      else await c.findByRole('textbox', { name: 'Workspace name' })
+      pending.resolve(openInvitations)
+      await settled()
+      await expect(c.queryByRole('heading', { name: 'Join Studio' })).toBeNull()
+      if (!joined) await expect(c.getByRole('textbox', { name: 'Workspace name' })).toHaveFocus()
+    },
+  }
+}
+
+export const LogInPendingJoined = staleInbox(true)
+export const LogInPendingWithdrawn = staleInbox(false)
+
+function retryPendingInvitations(sameAccount: boolean): Story {
+  const tab = otherTab()
+  const original = reached({ account: { id: 'acct_1', email: 'linh@tranadvisory.example' }, workspace: null })
+  let inbox: PromiseWithResolvers<typeof openInvitations>
+  return {
+    name: sameAccount ? 'Retry after the session check goes offline' : 'Another account signs in while the session check is unavailable',
+    beforeEach: () => {
+      inbox = Promise.withResolvers()
+      tab.session.mockReset().mockResolvedValue(original)
+    },
+    render: () => <Login env={{ ...tab.env, auth: {
+      ...tab.env.auth,
+      invitations: () => ({ list: () => inbox.promise, answer: reply }),
+    } }} />,
+    play: async ({ canvasElement }) => {
+      const c = within(canvasElement)
+      await waitFor(() => expect(c.getByRole('textbox', { name: 'Email address' })).toHaveAttribute('readonly'))
+      const session = Promise.withResolvers<AuthResult>()
+      tab.session.mockReturnValue(session.promise)
+      document.dispatchEvent(new Event('visibilitychange'))
+      if (sameAccount) {
+        inbox.resolve(openInvitations)
+        await settled()
+        session.reject(new TypeError('Offline'))
+      } else session.resolve({ ok: false, status: 503, code: 'unavailable' })
+      const retry = await c.findByRole('button', { name: 'Try again' })
+      if (!sameAccount) inbox.resolve(openInvitations)
+      await settled()
+      await expect(c.queryByRole('heading', { name: 'Join Studio' })).toBeNull()
+      await expect(c.queryByText('linh@tranadvisory.example')).toBeNull()
+      tab.session.mockResolvedValue(sameAccount ? original : reached({ account: { id: 'acct_2' }, workspace: null }))
+      await userEvent.click(retry)
+      await expect(sameAccount ? await c.findByRole('heading', { name: 'Join Studio' }) : await c.findByText(COPY.sessionExpired)).toBeVisible()
+      if (!sameAccount) await expect(c.queryByRole('heading', { name: 'Join Studio' })).toBeNull()
+    },
+  }
+}
+
+export const LogInPendingInviteRetry = retryPendingInvitations(true)
+export const LogInPendingInviteRetryChanged = retryPendingInvitations(false)

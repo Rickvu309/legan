@@ -36,7 +36,7 @@ export const CancelEmail = {
 
 async function switchTo(c, name) {
   await userEvent.keyboard('ow')
-  const find = await screen.findByRole('textbox', { name: 'Find a workspace' })
+  const find = await screen.findByRole('combobox', { name: 'Find a workspace' })
   await userEvent.type(find, name + '{Enter}')
   await waitFor(() => expect(c.getByRole('button', { name: new RegExp('Workspace menu for ' + name) })).toBeVisible())
 }

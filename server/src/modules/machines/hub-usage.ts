@@ -61,7 +61,7 @@ const STAYS = (caller: string) => `(not l.whole or ${caller} = any(l.removed) or
 type Former = { id: string; name: string }
 type WeekRow = { first: string | null; callers: (Omit<HubUsageWeek['callers'][number], 'former'> & { former: boolean })[] | null; accounts: HubUsageWeek['accounts'] | null; rows: HubUsageWeek['rows'] | null }
 
-export function createHubUsage({ platform, requireAccount }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
+export function createHubUsage({ platform, requireReader }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
   const { db, clock, log } = platform
 
   const deleteOld = () =>
@@ -188,18 +188,18 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
         return c.json({ ok: true })
       })
       app.get('/machines/:id/hub/usage', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         if (!open(accountId)) throw closed()
-        return c.json(await week(accountId, accountId, c.req.param('id'), weekQuery.parse(c.req.query()).from))
+        return c.json(await week(accountId, person, c.req.param('id'), weekQuery.parse(c.req.query()).from))
       })
       app.get('/machines/:id/hub/former', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         if (!open(accountId)) throw closed()
-        return c.json({ guests: await formers(accountId, accountId, c.req.param('id')) })
+        return c.json({ guests: await formers(accountId, person, c.req.param('id')) })
       })
       app.delete('/machines/:id/hub/former/:guest/name', async c => {
-        const accountId = await requireAccount(c)
-        await unname(accountId, accountId, c.req.param('id'), c.req.param('guest'))
+        const { workspace: accountId, person } = await requireReader(c)
+        await unname(accountId, person, c.req.param('id'), c.req.param('guest'))
         return c.body(null, 204)
       })
     },

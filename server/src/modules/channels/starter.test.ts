@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { HttpError } from '../../platform/index.ts'
+import { HttpError, type AccountId } from '../../platform/index.ts'
 import { outboxMessages } from '../../platform/testing/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { account, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
+import type { Steps } from './steps.ts'
+
+type StepPerson<T extends [unknown, unknown, unknown, AccountId, ...unknown[]]> = T[3]
 
 const waiting = 'Legan didn’t use your answer, because only the person who started this work can answer.'
 const sender = 'writer@example.test'
@@ -16,12 +20,12 @@ function mail(from: string, to: string, subject: string, text: string, reply = f
 
 async function asking(t: TestContext, router: boolean, door: Door, own = false) {
   const s = await setup(t, { router })
-  const { accountId } = await signIn(s, sender)
+  const { accountId, headers } = await signIn(s, sender)
   const telegram = door === 'Telegram'
   if (telegram) await onTelegram(s, accountId)
   const mine = await runner(s, accountId)
   await mine.claim()
-  const starter = own ? accountId : account()
+  const starter: StepPerson<Parameters<Steps['startWith']>> = own ? accountId : account()
   const pair = s.machines.createPairingCode
   s.machines.createPairingCode = id => pair(id, starter)
   const on = own ? mine : await runner(s, accountId)
@@ -58,7 +62,7 @@ async function asking(t: TestContext, router: boolean, door: Door, own = false) 
     assert.deepEqual(await mine.claim(), [])
     if (!own) assert.deepEqual(await on.claim(), [])
   }
-  return { send, stillWaiting, on, s, accountId, starter, first }
+  return { send, stillWaiting, on, s, accountId, headers, starter, first }
 }
 
 for (const router of [true, false]) {
@@ -129,8 +133,13 @@ for (const router of [true, false]) {
   for (const door of ['mail', 'Telegram'] as const) {
     for (const ended of [false, true]) {
       test(`${rule}: a reply by ${door} goes on in the sender’s own conversation, also beside another person’s run that ${ended ? 'has ended' : 'waits for an answer'}`, async t => {
-        const { s, accountId, first, on, send } = await asking(t, router, door, true)
-        const other = account()
+        const { s, accountId, headers, first, on, send } = await asking(t, router, door, true)
+        const workspace = await s.app.request('/api/auth/workspace', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Studio' }) })
+        assert.equal(workspace.status, 201)
+        const { accountId: other } = await signIn(s, 'other@example.test')
+        const members = membersFor(s.platform.db, accountId)
+        await members.allowSeveral()
+        await members.join(other, 'Member')
         const pair = s.machines.createPairingCode
         s.machines.createPairingCode = id => pair(id, other)
         const laptop = await runner(s, accountId)
@@ -157,7 +166,7 @@ for (const router of [true, false]) {
     test(`${rule}: a reply by ${door} stays in the starter’s newest conversation even after it ends`, async t => {
       const { s, accountId, first, on, send } = await asking(t, router, door, true)
       s.platform.clock.advance(1000)
-      const next = await s.runs.start(accountId, { issueId: 'ISS-1', sessionId: 'newer', message: 'Check again' })
+      const next = await s.runs.start(accountId, { startedBy: accountId, issueId: 'ISS-1', sessionId: 'newer', message: 'Check again' })
       const [run] = await on.claim()
       assert.ok(run && run.id === next.id)
       await on.finish(run, 'Ready.')
@@ -184,7 +193,7 @@ for (const router of [true, false]) {
     s.platform.clock.advance(1000)
     const issue = 'ISS-1'
     const sessionId = 'newer'
-    await s.runs.start(accountId, { sessionId, issueId: issue, message: 'Check again' })
+    await s.runs.start(accountId, { startedBy: accountId, sessionId, issueId: issue, message: 'Check again' })
     const [newer] = await desk.claim()
     assert.ok(newer)
     await desk.finish(newer, 'Checked.')

@@ -215,7 +215,7 @@ const machineIdOf = (c: Context<Env>) => {
   return machineId
 }
 
-export function createAccounts({ platform, records, requireAccount, requireMachine }: PartContext) {
+export function createAccounts({ platform, records, requireReader, requireMachine }: PartContext) {
   const { db, clock, log } = platform
 
   const online = (row: Row) => freshness(row.last_seen_at, clock.now()).status === 'online'
@@ -386,16 +386,16 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     },
     routes(app) {
       app.post('/machines/:id/accounts', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         const [asked, wanted] = [machineIdOf(c), connectBody.parse(await c.req.json())]
-        const machineId = await ownComputer(db, accountId, accountId, asked)
+        const machineId = await ownComputer(db, accountId, person, asked)
         if (!machineId) throw missing()
         return c.json({ account: await connect(accountId, machineId, wanted) })
       })
       app.delete('/machines/:id/accounts/:accountId', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         const id = c.req.param('accountId')
-        const machineId = await ownComputer(db, accountId, accountId, c.req.param('id'))
+        const machineId = await ownComputer(db, accountId, person, c.req.param('id'))
         if (!machineId || !(await disconnect(accountId, machineId, row => row.id === id))) throw missing()
         return c.body(null, 204)
       })

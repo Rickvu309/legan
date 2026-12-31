@@ -142,7 +142,7 @@ export function DataTable<T extends object>({
       </td>
     ))
     return rowActions
-      ? <ContextMenu key={key} as="tr" {...props} items={() => rowActions(row)}>{cells}</ContextMenu>
+      ? <ContextMenu key={key} as="tr" {...props} getItems={() => rowActions(row)}>{cells}</ContextMenu>
       : <tr key={key} {...props}>{cells()}</tr>
   }
 

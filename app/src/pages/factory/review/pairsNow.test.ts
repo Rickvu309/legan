@@ -103,3 +103,20 @@ test('the list is silent about a conflict with the default branch that a merge m
   const old = { main: main({ answer: 'no', files: ['a.ts'] }), old: { since: AT, merged: 'o9' } }
   assert.equal(words(facts([orderOf(7, [], {}, old), orderOf(8)])), null)
 })
+
+test('a word that this page does not know ends the comparison with a sentence, and never reads as still to come', () => {
+  const left = (own: WorkOrder) => shown(facts([own, orderOf(8)]))?.left
+  for (const wait of ['not_by_itself', 'a_later_word', 'constructor']) assert.match(left(orderOf(7, [], {}, { wait: wait as FitsWait }))?.join() ?? '', /^Can’t compare with WO-8( any more\.$|\. \S)/, wait)
+  for (const why of ['a_later_word', 'constructor']) {
+    assert.deepEqual(left(orderOf(7, [pair(8, { answer: 'unknown', why })])), ['Legan doesn’t know whether this conflicts with WO-8. Git gave no clear answer.'], why)
+  }
+  for (const wait of ['branch_moved', 'not_fetched'] as const) assert.deepEqual(left(orderOf(7, [], {}, { wait })), ['Not compared with WO-8 yet.'], wait)
+})
+
+test('a build that can’t be compared again promises no new comparison and never says that somebody left', () => {
+  const gone = { wait: 'not_by_itself' as FitsWait }
+  const left = (own: object, ...others: object[]) => shown(facts([orderOf(7, [], {}, own), ...others.map((one, i) => orderOf(8 + i, [], {}, one))]))?.left
+  assert.deepEqual(left(gone, {}), ['Can’t compare with WO-8 any more.'])
+  assert.deepEqual(left({}, gone), ['Can’t compare with WO-8 any more.'])
+  assert.deepEqual(left({}, gone, gone, {}), ['Can’t compare with WO-8 and WO-9 any more.', 'Not compared with WO-10 yet.'])
+})

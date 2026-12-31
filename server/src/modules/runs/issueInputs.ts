@@ -67,6 +67,9 @@ export async function readIssueInputs(records: WorkspaceHandle, accountId: Accou
   ])
   const state = { session: { me: person, alone }, people, teams, projects, issues: issues.filter(({ id }) => !closed.has(id)), documents } as InputState
   const ofWork = documentsOfWork(state, issueId)
-  const shut = await records.closedDocuments(accountId, ofWork.map(({ id }) => id))
-  return { ...state, documents: ofWork.filter(({ id }) => !shut.has(id)) }
+  const [shut, isClosed] = await Promise.all([
+    records.closedDocuments(accountId, ofWork.map(({ id }) => id)),
+    records.closedSources({ workspace: accountId, person }, [issueId, ...ofWork.map(({ id }) => id)]),
+  ])
+  return { ...state, issues: state.issues.filter(({ id }) => !isClosed(id, 'issues')), documents: ofWork.filter(({ id }) => !shut.has(id) && !isClosed(id, 'documents')) }
 }

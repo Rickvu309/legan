@@ -8,7 +8,7 @@ import type { Setting } from './setting.ts'
 
 export type AskedAi = { agent?: AgentId; source?: string; model?: string; machine?: string }
 export type ChosenAi = { source: string; model: string | null; agent: AgentId; machine?: string; note?: string }
-type For = { carries: readonly RunId[]; mainSource: string | null; usual: Setting; session: string | null; message: string }
+type For = { carries: readonly RunId[]; mainSource: string | null; usual: Setting; session: string | null; message: string; person?: AccountId }
 type Deps = { platform: Pick<Platform, 'clock' | 'db'>; machines: Pick<MachinesHandle, 'list' | 'signIns' | 'sources' | 'costsMoney' | 'hubs' | 'addresses' | 'fullUntil'>; runs: Pick<RunsHandle, 'resolve' | 'chats'> }
 type Place = SourcePlace & { costs: boolean }
 type About = Pick<For, 'mainSource' | 'usual' | 'message'>
@@ -113,7 +113,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     const places = machine ? facts.places.filter(place => place.machine === machine) : facts.places
     const pick = asked && pickOf(asked)
     const ask = { kind: 'chat' as const, sessionId: about.session, carries: about.carries, pick }
-    const { chosen, waiting, refused: no } = await runs.resolve(accountId, ask)
+    const { chosen, waiting, refused: no } = await runs.resolve(accountId, ask, { person: about.person ?? accountId })
     const instead = asked && pick?.agent && chosen ? await insteadOf(accountId, { agent: pick.agent, source: chosen.source, model: chosen.model }, asked, about, facts) : null
     if (instead) return instead
     const meant = pick ? places.filter(place => (pick.source ? at(place, pick.source) : place.agent === pick.agent)) : places.filter(place => chosen?.source ? at(place, chosen.source) : place.agent === chosen?.agent)
@@ -123,7 +123,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     if (waiting?.cause === 'hub_limit') throw new NotStarted({ ok: false, reason: 'plan_limit', text: `The limit of ${name} is reached for now. Choose another AI.` })
     if (!chosen?.agent || !chosen.source || waiting) throw new NotStarted({ ok: false, reason: 'not_ready', text: `${chosen?.agent ? nameOf(chosen.agent) : name} isn’t ready on ${machine ? 'that computer' : 'any computer of the person'} now. Choose another AI. The person can see why in Router.` })
     if (!pick && !about.session && about.carries.length) {
-      const usually = (await runs.resolve(accountId, { ...ask, carries: [] })).chosen?.agent
+      const usually = (await runs.resolve(accountId, { ...ask, carries: [] }, { person: about.person ?? accountId })).chosen?.agent
       if (usually && usually !== chosen.agent) throw new NotStarted({ ok: false, reason: 'not_held', text: `The usual AI of the person, ${nameOf(usually)}, can’t take text that came from someone else, and this chat holds such text. Choose another AI.` })
     }
     const found = { source: chosen.source, model: chosen.model, agent: chosen.agent, ...(machine && { machine }) }
@@ -133,7 +133,7 @@ export function createAi({ platform, machines, runs }: Deps) {
 
   async function lookAt(accountId: AccountId, asked: AskedAi | null, about: For, facts: Known): Promise<ChosenAi> {
     if (!asked?.machine || pickOf(asked)) return look(accountId, asked, about, facts)
-    const usually = (await runs.resolve(accountId, { kind: 'chat', sessionId: about.session, carries: [], pick: null })).chosen?.agent
+    const usually = (await runs.resolve(accountId, { kind: 'chat', sessionId: about.session, carries: [], pick: null }, { person: about.person ?? accountId })).chosen?.agent
     let first: NotStarted | null = null
     for (const agent of new Set([...(usually ? [usually] : []), ...AGENT_IDS])) {
       try {

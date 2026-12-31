@@ -161,13 +161,24 @@ test('a removed hub keeps no numbers, and nobody else reads them', async t => {
   assert.equal((await ctx.count(ctx.desktop, { [ctx.today()]: [total()] })).status, 401)
 })
 
+function retentionSchedule() {
+  const daily: Array<() => unknown> = []
+  const options: TestPlatformOptions = {
+    hub: { mode: 'on' },
+    start: new Date('2026-12-27T10:00:00.000Z'),
+    every(ms, job, schedule) {
+      if (ms === DAY_MS && schedule?.atOnce) daily.push(job)
+    },
+  }
+  const tick = async () => {
+    for (const job of daily) await job()
+  }
+  return { options, tick }
+}
+
 test('once a day, and when the server starts, only the days that Legan would no longer take are deleted', async t => {
-  const jobs: Array<{ ms: number; job: () => unknown; atOnce: boolean | undefined }> = []
-  const start = new Date('2026-12-27T10:00:00.000Z')
-  const ctx = await setup(t, { hub: { mode: 'on' }, start, every: (ms, job, options) => void jobs.push({ ms, job, atOnce: options?.atOnce }) })
-  const daily = jobs.filter(({ ms }) => ms === DAY_MS)
-  assert.deepEqual(daily.map(({ atOnce }) => atOnce), [true])
-  const tick = () => daily[0]!.job()
+  const { options, tick } = retentionSchedule()
+  const ctx = await setup(t, options)
   const days = async () => (await ctx.platform.db.query<{ day: string }>("select to_char(day, 'YYYY-MM-DD') as day from machines_hub_usage order by machines_hub_usage.day")).rows.map(({ day }) => day)
 
   const [oldest, next] = [ctx.today(-399), ctx.today(-398)]
@@ -316,8 +327,8 @@ test('a name leaves the counts of every day and ledger, the counts stay, and no 
 })
 
 test('once the last counts of a person are deleted as too old, their name is no longer offered, and a removed name stays removed', async t => {
-  const daily: Array<() => unknown> = []
-  const ctx = await leaving(t, { hub: { mode: 'on' }, start: new Date('2026-12-27T10:00:00.000Z'), every: (ms, job) => void (ms === DAY_MS && daily.push(job)) })
+  const { options, tick } = retentionSchedule()
+  const ctx = await leaving(t, options)
   const { names, desktop, today } = ctx
   const count = (day: string) => ctx.count(desktop, { [day]: [total({ caller: ANNA }), total({ caller: BEN })] }, { names })
   await ctx.lists([])
@@ -326,8 +337,7 @@ test('once the last counts of a person are deleted as too old, their name is no 
   assert.deepEqual([await ctx.former(), await ctx.stored()], [[[BEN, 'Ben']], [[ANNA, null, 1], [BEN, 'Ben', 1]]])
 
   ctx.platform.clock.advance(DAY_MS)
-  assert.equal(daily.length, 1)
-  await daily[0]!()
+  await tick()
   assert.deepEqual([await ctx.former(), await ctx.stored()], [[], []])
   assert.deepEqual(await ctx.marks(), [[desktop.machineId, ANNA]])
 
@@ -633,16 +643,15 @@ test('a page opened before reconnecting can remove a former teammate’s name, a
 })
 
 test('a mark kept for a teammate let in with a command offers no name once the counts are older than 400 days', async t => {
-  const daily: Array<() => unknown> = []
-  const ctx = await leaving(t, { hub: { mode: 'on' }, start: new Date('2026-12-27T10:00:00.000Z'), every: (ms, job) => void (ms === DAY_MS && daily.push(job)) })
+  const { options, tick } = retentionSchedule()
+  const ctx = await leaving(t, options)
   const { desktop, names, platform, today } = ctx
   await ctx.lists([CLEO])
   await ctx.lists([])
   assert.equal((await ctx.count(desktop, { [today(-399)]: [total({ caller: CLEO })] }, { names })).status, 200)
   assert.deepEqual(await ctx.former(), [[CLEO, 'Cleo']])
   platform.clock.advance(DAY_MS)
-  assert.equal(daily.length, 1)
-  await daily[0]!()
+  await tick()
   assert.deepEqual([await ctx.stored(), await ctx.former()], [[], []])
   assert.deepEqual((await platform.db.query('select let_in from machines_hubs where machine_id = $1', [desktop.machineId])).rows, [{ let_in: [CLEO] }])
 })

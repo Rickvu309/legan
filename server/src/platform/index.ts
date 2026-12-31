@@ -1,5 +1,5 @@
 export { loadConfig, Secret, type ChannelsConfig, type Config, type S3Config } from './config.ts'
-export { createDb, DatabaseTimeout, type Db, type Queryable, type Row, type Tx } from './db.ts'
+export { createDb, DatabaseTimeout, retryLocks, type Db, type Queryable, type Row, type Tx } from './db.ts'
 export { migrate, type MigrationSource } from './migrate.ts'
 export { createApp, HttpError, takesUpTo, type ErrorBody } from './http.ts'
 export { createLog, type Log, type LogFields } from './log.ts'

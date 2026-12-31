@@ -18,6 +18,7 @@ import { COMPUTER_LINK, canStartWork, followUp, hostedRuns, markSeen, sessionOfI
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.tsx'
 import { sessionName } from './workList.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
+import { isOwnChat } from '../../lib/rights/rights.ts'
 import { available } from '../../lib/available.ts'
 import { QuoteChip, removeQuoteOnBackspace } from './kit/QuotedText.tsx'
 import { askedText, promptTitle, withQuote } from './kit/quote.ts'
@@ -34,7 +35,7 @@ import { documentRun } from '../workspace/documents/index.ts'
 import { useWaiting } from '../../lib/waiting/waiting.ts'
 import { lower, standInWords, unreadyAgent } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
-import { keepExtras, pickedSources, useKeptExtras } from './keptExtras.ts'
+import { fromLegan, isFilled, keepExtras, pickedSources, putDraft, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { RecordLinks } from './kit/RecordText.tsx'
@@ -75,7 +76,8 @@ export function contextIssue(context: string | Context | null | undefined, stric
 const UNREAD_TYPES: readonly (string | undefined)[] = ['initiative', 'team', 'workspace']
 const unread = (context: Context | undefined): boolean => !!(context?.team || context?.kind || UNREAD_TYPES.includes(context?.type))
 
-export function openAgentPanel(prompt?: string, context?: Context) {
+export function openAgentPanel(prompt?: string, context?: Context, typedByPerson = context?.type === 'compose'): boolean | void {
+  if (prompt) fromLegan(typedByPerson ? '' : prompt)
   const open = getState().agentPanel
   if (open && context?.quote && takesQuote(open, getRoute().path)) {
     update({ agentPanel: { ...open, quote: context.quote, quoteKey: uid('quote') } })
@@ -119,14 +121,14 @@ const talkField = () => document.querySelector<HTMLTextAreaElement>('.bot-foot t
 
 function addToTalk(words: string | undefined, place?: Pick<Typed, 'from' | 'to'>): Typed {
   const typed = withWords(getState().composerDrafts?.['bot'], words ?? '', place)
-  if (words?.trim()) saveDraft('bot', typed.text)
+  if (words?.trim()) putDraft('bot', typed.text, words)
   return typed
 }
 
 function openTalk(prompt: string | undefined, context: Context | undefined) {
   const { agentPanel: open, conversation } = getState()
   const item = !!context?.project || !!contextIssue(context, true) && !context?.type && !context?.team
-  const talk = talkFor({ item, type: context?.type, quoted: !!context?.quote }, conversation, available('conversation'))
+  const talk = talkFor({ item, type: context?.type, quoted: !!context?.quote }, conversation, available('conversation', getState()))
   if (!talk) {
     if (conversation === false) void actions.readConversation?.()
     return false
@@ -160,7 +162,8 @@ function settleTalk(on: boolean, typed: Typed) {
 
 function talkOff() {
   const text = getState().composerDrafts?.['bot'] ?? ''
-  if (openChat(undefined, undefined, { text, from: text.length, to: text.length })) saveDraft('bot', '')
+  if (isFilled('bot')) fromLegan(text)
+  if (openChat(undefined, undefined, { text, from: text.length, to: text.length })) putDraft('bot', '')
   else closeAgentPanel()
 }
 
@@ -415,7 +418,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
     if (issue) beforeBuild(issue.id, agent, take)
     else beforePick(null, take, { agent })
   }
-  const pill = ready && knowsAgent(choice.agent) ? {
+  const pill = ready && knowsAgent(choice.agent) && (!session || isOwnChat(session)) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),
@@ -506,7 +509,7 @@ const focusEnd = (field: HTMLTextAreaElement) => {
 
 export function askInAgents(words: string) {
   const place = actions.factoryAgent?.place(getRoute().path, getState())
-  if (!place) return actions.askLegan?.(words)
+  if (!place) return openAgentPanel(words, undefined, true)
   const key = newChatDraft(place.project)
   const unsent = getState().composerDrafts?.[key]?.trimEnd()
   saveDraft(key, unsent && unsent !== words ? `${unsent}\n${words}` : words)
@@ -531,6 +534,11 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const text = chat ? chat.draft || '' : sessionId ? reply : onOpen ? newChat : draft.text
   const sources = chat?.sources || draft.sources
   const setText = (text: string) => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : onOpen ? setNewChat(text) : setDraft(d => ({ ...d, text }))
+  const fill = (words: string) => {
+    const kept = chat ? null : sessionId ? replyDraftKey(sessionId) : onOpen ? newChatDraft(st.project) : null
+    if (kept) putDraft(kept, words)
+    else setText(words)
+  }
   const setSources = (sources: string[]) => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, ...pickedSources(d, sources) }))
   const [dropped, setDropped] = useState(false)
   const [toldHeld, setToldHeld] = useState(false)
@@ -609,10 +617,10 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const openInWork = (e: ReactMouseEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
-    if (!shown && place) saveDraft(newChatDraft(place.project), text)
+    if (!shown && place) putDraft(newChatDraft(place.project), text)
     else if (!shown) {
       update({ workDraft: context as Context })
-      if (text.trim()) saveDraft('work', text)
+      if (text.trim()) putDraft('work', text)
     }
     closeAgentPanel()
     navigate(workPath)
@@ -661,7 +669,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       sent.current = true
       if (!remote && !sessionId && !place) conv.send(st.prompt, context)
       else {
-        setText(st.prompt)
+        fill(st.prompt)
         if (st.send) startSession(st.prompt)
       }
     }
@@ -697,7 +705,8 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }
   const suggestions = dropped ? [] : place ? place.starts : suggestionsFor({ issue: context.issue, document: st.document, documentKind: onScreen?.kind === 'deck' ? 'deck' : onScreen?.template ? 'template' : blankDocument(onScreen) ? 'blank' : 'document', project: context.project })
   const suggest = (prompt: string) => {
-    flushSync(() => setText(prompt))
+    fromLegan(prompt)
+    flushSync(() => fill(prompt))
     const field = input.current
     if (!field) return
     field.focus({ preventScroll: true })

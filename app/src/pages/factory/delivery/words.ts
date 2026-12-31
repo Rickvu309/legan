@@ -1,4 +1,4 @@
-import type { AgentRun, PullRequest, WorkAttempt, WorkDelivery } from '../../../../../shared/index.ts'
+import type { AgentRun, Computer, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
 import { nowMs, whenText } from '../kit/clock.ts'
@@ -27,27 +27,49 @@ type Closing = Pick<PullRequest, 'number' | 'state' | 'lost'>
 
 export type PullTrouble = { title: string; text: string[]; tone: 'pending' | 'error'; check: boolean }
 
-export function pullTrouble(pull: Closing, accepted: string): PullTrouble | null {
+export const ONLY_STARTER = 'Only the person who started this build can deliver it or check GitHub from here.'
+
+const BUILD_YOURSELF = 'You can build this work order again on your own computer.'
+
+export const REVIEW_FIRST = 'To deliver this work yourself, select Request changes in the review and say what should change. Then build this work order again on your own computer.'
+
+export type Reader = { role: string | undefined; computers: readonly Pick<Computer, 'status' | 'pausedAt'>[] | undefined; open: boolean }
+
+type Ended = Pick<WorkOrder, 'stage' | 'archivedAt'>
+
+type Pull = Pick<PullRequest, 'state'> | null | undefined
+
+const mayBuild = ({ archivedAt }: Ended, pull: Pull, { role, computers, open }: Reader): boolean =>
+  !archivedAt && pull?.state !== 'open' && open && !!computers?.some(one => one.status === 'online' && !one.pausedAt) && !!role && role !== 'Guest'
+
+export const buildsYourself = (order: Ended, pull: Pull, reader: Reader): boolean => order.stage === 'delivery_failed' && mayBuild(order, pull, reader)
+
+export const reviewsFirst = (order: Ended, pull: Pull, reader: Reader, newer: boolean): boolean => order.stage === 'accepted' && !newer && mayBuild(order, pull, reader)
+
+export const refusedWords = (error: unknown): string | null => ((error as { code?: unknown } | null)?.code === 'not_starter' ? ONLY_STARTER : null)
+
+export function pullTrouble(pull: Closing, accepted: string, checks = true): PullTrouble | null {
   const gone = 'The accepted commit is no longer in this pull request'
-  const restore = `Restore commit ${accepted.slice(0, 7)} on the branch, then choose Check GitHub.`
+  const restore = checks ? `Restore commit ${accepted.slice(0, 7)} on the branch, then choose Check GitHub.` : ONLY_STARTER
   if (pull.state === 'closed') {
     return {
-      title: 'Closed without a merge', tone: pull.lost ? 'error' : 'pending', check: true,
-      text: [`Reopen pull request #${pull.number} on GitHub, then choose Check GitHub. Or build again for a new branch and pull request.`, ...(pull.lost ? [`${gone}. ${restore}`] : [])],
+      title: 'Closed without a merge', tone: pull.lost ? 'error' : 'pending', check: checks,
+      text: checks ? [`Reopen pull request #${pull.number} on GitHub, then choose Check GitHub. Or build again for a new branch and pull request.`, ...(pull.lost ? [`${gone}. ${restore}`] : [])] : [...(pull.lost ? [`${gone}.`] : []), ONLY_STARTER],
     }
   }
   if (!pull.lost) return null
   return pull.state === 'merged'
     ? { title: 'This pull request was merged without the accepted commit', text: [], tone: 'error', check: false }
-    : { title: gone, text: [restore], tone: 'error', check: true }
+    : { title: gone, text: [restore], tone: 'error', check: checks }
 }
 
 export const laterOf = (seenAt: string, checkedAt: string | null | undefined): string => (checkedAt && Date.parse(checkedAt) > Date.parse(seenAt) ? checkedAt : seenAt)
 
 export type UnseenWords = { title: string; text: string; command?: string }
 
-export function unseenWords({ reason, error }: Pick<NonNullable<WorkDelivery['unseen']>, 'reason' | 'error'>, { computer, repository }: Omit<Place, 'os'>): UnseenWords {
+export function unseenWords({ reason, error }: Pick<NonNullable<WorkDelivery['unseen']>, 'reason' | 'error'>, { computer, repository }: Omit<Place, 'os'>, checks = true): UnseenWords {
   const title = 'Legan can’t check this pull request now'
+  if (!checks || reason === 'not_by_itself') return { title, text: 'Follow this pull request on GitHub.' }
   switch (reason) {
     case 'gh_signed_out': return { title, text: `GitHub’s command line is signed out on ${computer}. Sign in there, then choose Check GitHub.`, command: 'gh auth login' }
     case 'gh_missing': return { title, text: `GitHub’s command line isn’t on ${computer}. Install it there and sign in, then choose Check GitHub.` }
@@ -134,7 +156,8 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   runner_restarted: ({ computer }) => ({ title: `${computer} restarted during the delivery`, text: NOT_KNOWN, act: 'deliver' }),
 }
 
-export function failureWords({ reason, error, pullRequest, endedAt }: Failure, place: Place): FailureWords {
+export function failureWords({ reason, error, pullRequest, endedAt }: Failure, place: Place, delivers = true, builds = false): FailureWords {
+  if (!delivers) return { title: 'Delivery didn’t finish', text: joined(ONLY_STARTER, builds ? BUILD_YOURSELF : ''), act: builds ? 'build' : 'none' }
   if (reason === 'pull_request_refused') {
     const { title, hourly, minutes, prefix } = pullAnswer(error)
     if (!hourly) return { title, text: sentence(after(error, REFUSED)) || 'GitHub gave no reason. Deliver again.', act: 'deliver' }

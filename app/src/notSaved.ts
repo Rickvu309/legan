@@ -2,7 +2,7 @@ import { wasTold } from './lib/told/told.ts'
 
 export type RefusedChange = { op: 'put' | 'patch' | 'delete'; collection: string; id: string; data?: Record<string, unknown> | null; baseRev?: number }
 
-export type RefusingClient = { onRefused(fn: (change: RefusedChange, reason?: string, quiet?: boolean) => void): () => void }
+export type RefusingClient = { onRefused(fn: (change: RefusedChange, reason?: string, info?: { quiet?: boolean; told?: boolean }) => void): () => void }
 
 export type Naming = (collection: string, id: string) => string | null
 
@@ -59,18 +59,19 @@ function whatFailed(change: RefusedChange, nameOf: Naming): string | null {
 }
 
 export function tellNotSaved(client: RefusingClient, nameOf: Naming, say: (text: string) => void): () => void {
-  let waiting: { change: RefusedChange; reason: string | undefined }[] = []
+  let waiting: { change: RefusedChange; reason: string | undefined; info: { told?: boolean } | undefined }[] = []
   const tell = () => {
-    const [first, ...others] = waiting.flatMap(({ change, reason }) => {
+    const [first, ...others] = waiting.flatMap(({ change, reason, info }) => {
+      if (info?.told) return []
       const failed = whatFailed(change, nameOf)
       return failed ? [`${failed} ${why(reason, change.collection)}`] : []
     })
     waiting = []
     if (first) say(others.length ? `${others.length + 1} changes weren’t saved. ${AGAIN}` : first)
   }
-  return client.onRefused((change, reason, quiet) => {
-    if (quiet) return
-    waiting.push({ change, reason })
+  return client.onRefused((change, reason, info) => {
+    if (info?.quiet) return
+    waiting.push({ change, reason, info })
     if (waiting.length === 1) queueMicrotask(tell)
   })
 }

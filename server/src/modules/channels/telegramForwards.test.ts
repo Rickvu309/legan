@@ -4,7 +4,7 @@ import { HttpError } from '../../platform/index.ts'
 import { STORED_DAYS } from './limits.ts'
 import { deleteOldText } from './retention.ts'
 import { an, settleAll, texts } from './testing/chatting.ts'
-import { account, BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
+import { BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
 
 const THEIRS = 'Dear team, please send the lease back by Friday.'
 const FORWARDED = { forward_origin: { type: 'hidden_user', sender_user_name: 'Mara', date: 1 } }
@@ -16,7 +16,7 @@ const ASKS = /What should Legan do with it\?/
 
 async function writing(t: TestContext, on = false) {
   const s = await setup(t, on ? { thread: 'on' } : {})
-  const accountId = on ? (await signIn(s, 'an@khachhang.vn')).accountId : account()
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
   await linkBot(s, accountId, an)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -585,7 +585,7 @@ test('a forward sent with a refused comment is asked about once the message that
   gone.mock.restore()
   const session = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
-  await c.s.runs.start(c.accountId, { sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
   const [again] = await c.computer.claim()
   assert.ok(again)
   await c.computer.finish(again, 'Done.')

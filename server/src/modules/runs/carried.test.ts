@@ -78,7 +78,7 @@ for (const agent of Object.keys(AGENTS) as AgentId[]) for (const outside of [fal
   for (const able of [false, true]) {
     AGENTS[agent].can.outsideText = able
     const input = { sessionId: `part-${able}`, pick: { agent, chosen: true as const }, carries: [main.id] }
-    const answer = await s.runs.resolve(s.person.accountId, { kind: 'chat', pick: input.pick, carries: input.carries })
+    const answer = await s.runs.resolve(s.person.accountId, { kind: 'chat', pick: input.pick, carries: input.carries }, { person: s.person.accountId })
     if (outside && !able) {
       assert.equal(answer.refused?.reason, 'not_held')
       await assert.rejects(s.start(input), { code: 'not_held' })
@@ -161,10 +161,10 @@ test('words from outside that a start carries end the web for its chat, whatever
   assert.match(prompt, /You cannot use the web in this work/)
   assert.doesNotMatch(prompt, /you can allow it on/)
   const lab = await s.computer('Lab')
-  const moved = await s.runs.rerun(s.person.accountId, woken.id, { pick: { agent: 'claude', machine: lab.machineId } })
+  const moved = await s.runs.rerun(s.person.accountId, woken.id, { startedBy: s.person.accountId, pick: { agent: 'claude', machine: lab.machineId } })
   assert.deepEqual([moved.id, ...await reach(s, moved.id)], [woken.id, ...HELD])
   await s.runs.stop(s.person.accountId, woken.id)
-  const again = await s.runs.rerun(s.person.accountId, woken.id)
+  const again = await s.runs.rerun(s.person.accountId, woken.id, { startedBy: s.person.accountId })
   assert.notEqual(again.id, woken.id)
   assert.deepEqual(await reach(s, again.id), HELD)
   await s.runs.stop(s.person.accountId, again.id)
@@ -179,7 +179,7 @@ test('a document with a yes gives no web to a start that carries words from outs
   await s.issue('MAIL', { outside: true })
   await s.write('documents', 'DOC', { title: 'D', kind: 'report', body: 'x', issue: null, project: null })
   s.records.policy('documents', { owner: 'documents', reads: 'document' })
-  await s.records.mutate(s.person.accountId, 'server:documents', [{ mutationId: 'documents:outside', collection: 'documents', id: 'DOC', op: 'patch', data: { outside: true, web: { by: 'x', at: '2026-01-01' } } }])
+  await s.records.mutate(s.person.accountId, 'server:documents', [{ mutationId: 'documents:outside', collection: 'documents', id: 'DOC', op: 'patch', data: { outside: true, web: { by: s.person.accountId, at: '2026-01-01' } } }])
   const about = { pick: { agent: 'claude' as const }, documentId: 'DOC' }
   const alone = await s.start(about)
   assert.deepEqual(await reach(s, alone.id), ['outside', true])
@@ -263,7 +263,7 @@ test('work that is prepared again keeps what it carries, and tries again with th
   assert.match(note ?? '', new RegExp(CHAT_NOTE))
   await s.runs.stop(s.person.accountId, run.id)
   await s.platform.db.query("update runs_runs set state = 'stopped', ended_at = now() where id = $1", [run.id])
-  const again = await s.runs.rerun(s.person.accountId, run.id)
+  const again = await s.runs.rerun(s.person.accountId, run.id, { startedBy: s.person.accountId })
   assert.equal((await s.platform.db.query<{ quote: unknown }>('select quote from runs_runs where id = $1', [again.id])).rows[0]?.quote, null)
 })
 

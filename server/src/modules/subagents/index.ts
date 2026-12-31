@@ -28,6 +28,7 @@ export const subagents: Module<SubagentsHandle> = {
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', ({ payload }) => afterDeletion(payload))
     return {
+      erase: { personal: { subagents_starts: { person: 'started_by' } } },
       start: createStart({ platform, store, records: use(workspace), machines: use(machines), runs: work }),
       async list(accountId, run) {
         const main = await work.chats.asker(platform.db, accountId, run)

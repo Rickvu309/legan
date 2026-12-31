@@ -11,11 +11,18 @@ const WORDS = Object.values(MARKED)
 
 const two = await twoAccounts()
 const { app, platform, fresh, first, second, send } = two
+platform.config.invitesOpenFor = 'all'
 
 const paragraph = (text: string) => [{ id: 'b1', type: 'p', text }]
 const notes = (text: string) => {
   const form = new FormData()
   form.set('file', new Blob([text], { type: 'text/plain' }), 'notes.txt')
+  return form
+}
+const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+const drawing = () => {
+  const form = new FormData()
+  form.set('file', new Blob([Buffer.from(DOT, 'base64')], { type: 'image/png' }), 'plan.png')
   return form
 }
 
@@ -42,6 +49,14 @@ async function sample(who: Person, words: typeof MARKED) {
   ids['file'] = (await ok<{ id: string }>('POST', '/files', notes(words.file), { 'idempotency-key': at('upload') })).id
   const rev = (await all('documents')).find(({ id }) => id === at('plan'))?.rev
   await ok('POST', `/documents/${at('plan')}/save`, { requestId: fresh(), baseRev: rev, title: words.document, body: paragraph(`${words.document}, second text`), newVersion: true })
+
+  const picture = (await ok<{ id: string }>('POST', '/files', drawing(), { 'idempotency-key': `${name}-picture` })).id
+  const album = { title: words.document, body: [{ type: 'picture', id: 'pic', file: picture, alt: '', width: 1, height: 1 }] }
+  Object.assign(ids, { picture, album: `${name}-album`, person: who.accountId })
+  await put('documents', at('album'), album)
+  await ok('POST', `/documents/${at('album')}/save`, { requestId: fresh(), baseRev: (await all('documents')).find(({ id }) => id === at('album'))?.rev, ...album, newVersion: true })
+  await ok('POST', '/members/invitations', { name: 'Guest', address: `${name}-guest@kestrel.example`, role: 'Member' })
+  ids['invitation'] = (await ok<{ invitations: { id: string }[] }>('GET', '/members/invitations')).invitations[0]?.id ?? ''
 
   const computer = await standInComputer(two, who, `${name} desk`)
   ids['computer'] = computer.machineId
@@ -88,6 +103,14 @@ const WAYS = [
   way('GET /api/auth/sessions', () => ({ path: '/auth/sessions' })),
   way('POST /api/auth/workspace', (_at, own) => ({ path: '/auth/workspace', body: { name: `${own('slug').replace('-', ' ')}`, slug: own('slug') } })),
   way('PATCH /api/auth/workspace', (_at, own) => ({ path: '/auth/workspace', body: { name: `${own('slug')} two` } })),
+  way('GET /api/auth/workspaces', () => ({ path: '/auth/workspaces' })),
+  way('GET /api/auth/invitations', () => ({ path: '/auth/invitations' })),
+  way('POST /api/auth/invitations/:id', at => ({ path: `/auth/invitations/${at('invitation')}`, body: { accept: false } })),
+  way('GET /api/members/invitations', () => ({ path: '/members/invitations' })),
+  way('POST /api/members/invitations', () => ({ path: '/members/invitations', body: { name: 'Another guest', address: 'another-guest@kestrel.example', role: 'Member' } })),
+  way('DELETE /api/members/invitations/:id', at => ({ path: `/members/invitations/${at('invitation')}` })),
+  way('PATCH /api/members/:person', at => ({ path: `/members/${at('person')}`, body: { role: 'Admin' } })),
+  way('DELETE /api/members/:person', at => ({ path: `/members/${at('person')}` })),
   way('GET /api/needs', () => ({ path: '/needs' })),
   way('POST /api/needs/page-error', () => ({ path: '/needs/page-error', body: { page: 'home', whole: false, kind: 'other', build: null, file: null, line: null, column: null } })),
   way('GET /api/sync/snapshot', () => ({ path: '/sync/snapshot' })),
@@ -126,6 +149,7 @@ const WAYS = [
   way('GET /api/decks/runs/:id', at => ({ path: `/decks/runs/${at('drawn')}` })),
   way('GET /api/documents/:id/versions', at => ({ path: `/documents/${at('plan')}/versions` })),
   way('GET /api/documents/:id/versions/:n', at => ({ path: `/documents/${at('plan')}/versions/1` })),
+  way('GET /api/documents/:id/versions/:n/files/:file', at => ({ path: `/documents/${at('album')}/versions/1/files/${at('picture')}` })),
   way('GET /api/documents/:id/versions/:n/slides', at => ({ path: `/documents/${at('deck')}/versions/1/slides` })),
   way('GET /api/documents/:id/slides', at => ({ path: `/documents/${at('deck')}/slides` })),
   way('POST /api/documents/:id/slides/edit', at => ({ path: `/documents/${at('deck')}/slides/edit`, body: edit })),

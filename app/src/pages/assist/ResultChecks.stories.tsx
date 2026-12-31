@@ -35,14 +35,15 @@ const NEW_ISSUE = 'MKT-900'
 const DECISIONS: Record<string, ProposalDecision | null> = { accept: { kind: 'accepted', issue: NEW_ISSUE }, decline: { kind: 'declined' }, reopen: null }
 const answers: Reply = (proposal, decision) => ({ body: { proposal: { ...proposal, decision: DECISIONS[decision] ?? null } } })
 
-function result(checks: VersionChecks | null, title = MEMO, body = TEXT, { proposals = null, answer = answers, access }: { proposals?: ProposedIssue[] | null; answer?: Reply; access?: Doc['access'] } = {}) {
+function result(checks: VersionChecks | null, title = MEMO, body = TEXT, { proposals = null, answer = answers, access, untold = false }: { proposals?: ProposedIssue[] | null; answer?: Reply; access?: Doc['access']; untold?: boolean } = {}) {
   return page('/work/story-checks', {
     setup: () => update(s => {
       const run = 'run-checks', id = `doc-${run}`
       const say = (type: 'prompt' | 'response', at: string, text: string): SessionActivity => ({ id: `${run}-${type}`, runId: run, at, type, body: text })
       return {
-        documents: [{ id, title, body, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(1), updatedBy: 'legan', ...(access && { access, visibility: 'Workspace' }) } as Doc, ...s.documents],
-        documentVersions: [{ id: `ver_${id}_1`, document: id, kind: 'document', n: 1, rev: 1, by: 'legan', run, reason: 'agent', applied: true, title, bytes: 900, restoredFrom: null, at: ago(1), checks, proposals } as DocumentVersion, ...(s.documentVersions ?? [])],
+        ...(untold && { workspace: { ...s.workspace, isShared: true, role: 'Member' as const } }),
+        documents: [{ id, title, body, team: 'mkt', visibility: 'Advisory', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(untold ? 0 : 1), updatedBy: untold ? s.session.me : 'legan', ...(access && { access, visibility: 'Workspace' }) } as Doc, ...s.documents],
+        documentVersions: [{ id: `ver_${id}_1`, document: id, kind: 'document', n: 1, rev: 1, by: 'legan', run: untold ? null : run, reason: 'agent', applied: true, title, bytes: 900, restoredFrom: null, at: ago(1), checks, proposals } as DocumentVersion, ...(s.documentVersions ?? [])],
         agentSessions: [{
           id: 'story-checks', issue: null, document: id, documents: [id], project: null, title, creator: s.session.me, createdAt: ago(4), seenAt: ago(1), agent: 'claude', sessionId: null, plan: null, folder: 'work-checks',
           activities: [say('prompt', ago(4), 'Write a memo on the handover for the board.'), say('response', ago(1), 'The memo is ready.')],
@@ -411,5 +412,15 @@ export const ProposalsPhone: Story = {
       if (win.getComputedStyle(el).display !== 'inline') await expect(el.getBoundingClientRect().right, el.textContent).toBeLessThanOrEqual(edge)
       await expect(el.scrollWidth, `${el.textContent} is not cut`).toBeLessThanOrEqual(Math.max(el.clientWidth, Math.ceil(el.getBoundingClientRect().width)))
     }
+  },
+}
+
+export const UntoldRun: Story = {
+  ...result(null, MEMO, TEXT, { untold: true }),
+  name: 'Result beside others without its run, its checks or its proposed issues',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement, MEMO)
+    await expect(within(card).getByText('Document')).toBeVisible()
+    await expect(within(card).queryByText(/Linked|Created|check|proposed/i)).toBeNull()
   },
 }

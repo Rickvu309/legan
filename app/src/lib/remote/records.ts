@@ -114,12 +114,19 @@ export function project(key: SyncedKey, value: unknown): Map<string, Entry> {
       if (own.length || !folded) add(key, id, { value: own.length === entry.length ? entry : own })
     }
   } else if (kind === 'value' && value !== undefined) {
-    add(VALUES, key, { value })
+    if (key === 'workspace' && isData(value) && ('isShared' in value || 'role' in value)) {
+      const record = { ...value }
+      delete record['isShared']
+      delete record['role']
+      add(VALUES, key, { value: record })
+    } else add(VALUES, key, { value })
     const mirror = (MIRRORS as Partial<Record<SyncedKey, { collection: string; id: string; fields: readonly string[] }>>)[key]
     if (mirror && isData(value)) add(mirror.collection, mirror.id, Object.fromEntries(mirror.fields.filter(f => value[f] !== undefined).map(f => [f, value[f]])))
   }
   return out
 }
+
+const EMPTY: Partial<Record<SyncedKey, Data>> = { agentSessions: { activities: [], runs: [] } }
 
 export function assemble(key: SyncedKey, entries: readonly Entry[], current: unknown): unknown {
   const kind = SYNCED[key]
@@ -154,7 +161,13 @@ export function assemble(key: SyncedKey, entries: readonly Entry[], current: unk
   }
   const ids = entries.find(e => e.collection === ORDER)?.data['ids']
   const order: string[] = Array.isArray(ids) ? (ids as string[]) : []
-  const items = new Map(entries.filter(e => e.collection === key).map(e => [e.id, e.data['id'] === undefined ? { id: e.id, ...e.data } : e.data]))
+  const empty = Object.entries(EMPTY[key] ?? {})
+  const whole = ({ id, data }: Entry): Data => {
+    const absent = empty.filter(([field]) => data[field] === undefined)
+    if (data['id'] !== undefined && !absent.length) return data
+    return { id, ...data, ...Object.fromEntries(absent) }
+  }
+  const items = new Map(entries.filter(e => e.collection === key).map(e => [e.id, whole(e)]))
   const known = new Map((Array.isArray(current) ? (current as unknown[]) : []).filter(isData).filter(x => x['id'] !== undefined).map(x => [String(x['id']), x]))
   const reuse = (id: string, data: Data): Data => {
     const was = known.get(id)

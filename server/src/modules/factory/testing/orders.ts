@@ -8,15 +8,15 @@ import { createStore } from '../store.ts'
 import { createOrders, type Orders } from '../workOrders.ts'
 import { BODY, CRITERIA, setup } from './bench.ts'
 
-export async function setupOrders() {
+export async function setupOrders(module: Module<object> = factory) {
   let orders: Orders | undefined
   const watched: Module<object> = {
-    ...factory,
+    ...module,
     start(platform, use) {
       const records = use(workspace)
       const store = createStore(platform, records)
       orders = createOrders({ platform, records, store, revisions: createRevisions(platform, store) })
-      return factory.start(platform, use)
+      return module.start(platform, use)
     },
   }
   const bench = await setup(watched)

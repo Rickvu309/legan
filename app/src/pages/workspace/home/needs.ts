@@ -23,12 +23,12 @@ export function stillOpen(needs: readonly Need[], sessions: readonly Opened[]): 
 
 type Marks = ReadonlyMap<string, { was: string; set: string }>
 
-export function markChecked(sessions: AgentSession[], rows: readonly Need[]): { sessions: AgentSession[]; before: Marks } {
+export function markChecked(sessions: AgentSession[], rows: readonly Need[], mine: (session: AgentSession) => boolean = () => true): { sessions: AgentSession[]; before: Marks } {
   const since = new Map(rows.flatMap(one => one.session ? [[one.session, one.since] as const] : []))
   const before = new Map<string, { was: string; set: string }>()
   const marked = sessions.map(one => {
     const end = since.get(one.id)
-    if (end === undefined) return one
+    if (end === undefined || !mine(one)) return one
     const set = [end, one.activities.at(-1)?.at ?? ''].toSorted().at(-1)!
     before.set(one.id, { was: one.seenAt ?? '', set })
     return { ...one, seenAt: set }

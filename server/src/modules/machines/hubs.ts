@@ -186,7 +186,7 @@ const UNTOLD: HubHold = { signal: new AbortController().signal, news: () => ({})
 
 export type Hubs = ReturnType<typeof createHubs>
 
-export function createHubs({ platform, records, requireAccount, requireMachine }: PartContext) {
+export function createHubs({ platform, records, requireReader, requireMachine }: PartContext) {
   const { db, clock, log, config } = platform
   const holding = new Map<MachineId, Set<Hold>>()
   const reported = reportSchema(config.loopbackProxies)
@@ -470,24 +470,24 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     },
     routes(app) {
       app.put('/machines/:id/hub', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         const { hub } = chooseBody.parse(await c.req.json())
-        return c.json({ join: await choose(accountId, accountId, c.req.param('id'), hub) })
+        return c.json({ join: await choose(accountId, person, c.req.param('id'), hub) })
       })
       app.delete('/machines/:id/hub', async c => {
-        const accountId = await requireAccount(c)
-        await stop(accountId, accountId, c.req.param('id'))
+        const { workspace: accountId, person } = await requireReader(c)
+        await stop(accountId, person, c.req.param('id'))
         return c.body(null, 204)
       })
       app.delete('/machines/:id/hub/guests/:guest', async c => {
-        const accountId = await requireAccount(c)
-        await removeGuest(accountId, accountId, c.req.param('id'), c.req.param('guest'))
+        const { workspace: accountId, person } = await requireReader(c)
+        await removeGuest(accountId, person, c.req.param('id'), c.req.param('guest'))
         return c.body(null, 204)
       })
       app.put('/machines/:id/hub/guests/:guest/limit', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         if (!open(accountId)) throw closed()
-        await limitGuest(accountId, accountId, c.req.param('id'), c.req.param('guest'), limitBody.parse(await c.req.json()).limit)
+        await limitGuest(accountId, person, c.req.param('id'), c.req.param('guest'), limitBody.parse(await c.req.json()).limit)
         return c.body(null, 204)
       })
       app.get('/runner/hub', async c => {

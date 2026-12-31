@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { main, perform, readTask, setupFor } from './remote.mjs'
+import { drive, main, perform, readTask, setupFor } from './remote.mjs'
 import { parseStep } from './verify/core/steps.mjs'
 import { machinesFor, publicSite, sitesOf, siteStepProblems, splitSteps } from './remote/site.mjs'
 import { REPEAT_CAP, copiesInput } from './remote/repeat.mjs'
@@ -286,4 +286,23 @@ test('a site drive splits at open steps, keeps the steps before the first open a
   assert.equal(machinesFor(pages(10), 80), 1)
   assert.equal(machinesFor(pages(45), 80), 3)
   assert.equal(machinesFor(pages(500), 80), 6)
+})
+
+test('a remote drive starts the kind of stack that its steps need, and stops it', async () => {
+  for (const [steps, invitations] of [[['sign-in'], false], [['invitations-open', 'sign-in'], true]]) {
+    const did = []
+    const code = await drive(steps, {
+      stackUp: async options => {
+        did.push(options)
+        return { run: 'v-fake01', seconds: 1, commit: 'abc1234567' }
+      },
+      run: async argv => {
+        did.push(argv)
+        return 0
+      },
+      stackDown: async run => did.push(run),
+    })
+    assert.equal(code, 0)
+    assert.deepEqual(did, [{ build: true, twoAddresses: false, invitations }, ['v-fake01', ...steps], 'v-fake01'])
+  }
 })

@@ -1,15 +1,17 @@
+import { historyFixture } from './testing/historyFixture.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
-import { createDb, DatabaseTimeout, migrate, newId, Secret, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { createApp, createDb, DatabaseTimeout, migrate, newId, Secret, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import { proxied, testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
-import { identity } from '../identity/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
 import { fingerprint } from './fingerprint.ts'
 import { workspace, WORKSPACE_LIMITS, WorkspaceError, type Change, type Mutation, type MutationResult, type WorkspaceHandle } from './index.ts'
 
 const platform = await testPlatform()
 after(() => platform.close())
 await migrate(platform.db, [identity, workspace])
+const app = createApp([identity], platform)
 
 function start(p: Platform): WorkspaceHandle {
   const id = identity.start(p, () => {
@@ -811,7 +813,7 @@ test('a stamped field is the server’s time when the browser creates the record
 })
 
 test('the browser can add the mark of a stranger’s text to an issue, and never clear it, also not by deleting the issue and making it again', async () => {
-  const a = account()
+  const { accountId: a } = await testSignIn(app, platform)
   const write = async (m: Mutation) => statuses(await ws.mutate(a, 'browser', [m]))[0]
   const data = async () => (await ws.get(a, 'issues', 'ISS-1'))?.data
   assert.equal(await write(put('issues', 'ISS-1', { title: 'Copy', outside: true })), 'applied')
@@ -861,7 +863,7 @@ test('the migration marks the issues that came from a channel or were given a me
     put('issues', 'ISS-6', { title: 'Typed' }), del('issues', 'ISS-6'),
   ])
   const before = (await changesAll(ws, a)).at(-1)?.seq ?? 0
-  await platform.db.query(readFileSync(new URL('./migrations/003_outside_items.sql', import.meta.url), 'utf8'))
+  await historyFixture(platform.db, readFileSync(new URL('./migrations/003_outside_items.sql', import.meta.url), 'utf8'))
   const marks = await Promise.all(['ISS-1', 'ISS-2', 'ISS-3', 'ISS-4'].map(async id => (await ws.get(a, 'issues', id))?.data?.outside))
   assert.deepEqual(marks, [true, undefined, true, undefined])
   for (const [id, data] of [['ISS-4', { title: 'Gone', source }], ['ISS-5', { title: 'Typed, then a mail' }], ['ISS-6', { title: 'Typed' }]] as const) {
@@ -1026,7 +1028,7 @@ test('an issue is closed to Legan when nothing is left to say otherwise, so its 
   await ws.mutate(a, 'browser', [put('issues', 'GONE-1', { title: 'Tea' }), del('issues', 'GONE-1')])
   assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1', 'doc-1']))].toSorted(), ['NONE-1', 'doc-1'])
   assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1', 'doc-1'], { onlyKnown: true }))], [])
-  await platform.db.query("delete from workspace_changes where account_id = $1 and collection = 'issues' and data is not null", [a])
+  await historyFixture(platform.db, "delete from workspace_changes where account_id = $1 and collection = 'issues' and data is not null", [a])
   assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1']))], ['GONE-1'])
   assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1'], { onlyKnown: true }))], ['GONE-1'])
 })
@@ -1040,7 +1042,7 @@ test('a document with an empty issue is of none, and another account’s documen
 })
 
 test('a document of a deleted private issue stays closed when its number is given to another issue, and opens when Undo brought the issue back and it is shared', async () => {
-  const a = account()
+  const { accountId: a } = await testSignIn(app, platform)
   const imported = { team: 'ops', title: 'Pay', description: 'From a file', creator: 'an', assignee: null, priority: 'none', due: null, dueDate: null, dueSort: null, project: null, status: 'backlog', subscribed: true, labels: [], parent: 'ISS-1', importedPrivate: true }
   const shared = { ...imported, title: 'Tea', importedPrivate: false }
   const share = { importedPrivate: false }
@@ -1068,7 +1070,7 @@ test('a document of a deleted private issue stays closed when its number is give
   const closed = await ws.closedDocuments(a, cases.flatMap(([id]) => [`doc-${id}`, `copy-${id}`]))
   for (const [id, isClosed] of cases) assert.deepEqual([closed.get(`doc-${id}`), closed.get(`copy-${id}`)], isClosed ? [[id], [id]] : [undefined, undefined], id)
   assert.deepEqual([...(await ws.closedIssues(a, ['USED-1']))], [], 'the new issue itself is open')
-  await platform.db.query("delete from workspace_changes where account_id = $1 and id = 'USED-4' and data ->> 'title' = 'Pay'", [a])
+  await historyFixture(platform.db, "delete from workspace_changes where account_id = $1 and id = 'USED-4' and data ->> 'title' = 'Pay'", [a])
   assert.deepEqual([...(await ws.closedDocuments(a, ['doc-USED-4'])).keys()], ['doc-USED-4'], 'nothing is left to say what the first issue was')
 })
 
@@ -1171,7 +1173,7 @@ const spelled = (data: Record<string, unknown>) => [
 ]
 
 test('text is repaired before the rules read it', async () => {
-  const a = account()
+  const { accountId: a } = await testSignIn(app, platform)
   const write = async (m: Mutation) => statuses(await ws.mutate<string>(a, 'browser', [m]))[0]
   const data = async (collection: string, id: string) => (await ws.get<string>(a, collection, id))?.data
   await ws.mutate(a, 'server:documents', [by('documents', put('documents', 'd-1', { title: 'Plan', body: 'text', agentState: 'running' }))])
@@ -1251,7 +1253,7 @@ test('a value stayed true from the last change that made it something else, and 
   assert.deepEqual(await since(1, 's-2'), { rev: 1, now: false, from: 1 })
   await ws.mutate(a, 'browser', Array.from({ length: 450 }, () => choice(true)))
   assert.deepEqual(await Promise.all([1, 8, 300].map(async rev => (await since(rev))?.from)), [8, 8, 300])
-  await platform.db.query(`delete from workspace_changes where account_id = $1 and collection = 'choices' and id = 's-1' and rev = 100`, [a])
+  await historyFixture(platform.db, `delete from workspace_changes where account_id = $1 and collection = 'choices' and id = 's-1' and rev = 100`, [a])
   assert.equal((await since(8))?.from, 100)
 })
 
@@ -1270,7 +1272,7 @@ test('whether a value stayed true through one revision needs only the current re
   await ws.mutate(a, 'browser', [choice(false), choice(true)])
   assert.deepEqual(await since(2), { rev: 4, now: true, from: 3 })
   assert.ok(asked.some(sql => sql.includes('workspace_changes')))
-  await platform.db.query(`delete from workspace_changes where account_id = $1 and rev = 3`, [a])
+  await historyFixture(platform.db, `delete from workspace_changes where account_id = $1 and rev = 3`, [a])
   assert.deepEqual(await since(2), { rev: 4, now: true, from: 3 })
 })
 

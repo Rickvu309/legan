@@ -1,0 +1,4 @@
+.join-form, .join-account { overflow-wrap: anywhere; text-align: center; }
+.join-form h1:focus { outline: none; }
+.join-form .btn.join-choice { height: auto; white-space: normal; padding: var(--space-3); }
+.join-account { margin-top: var(--space-4); }

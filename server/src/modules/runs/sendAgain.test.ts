@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
-import { account, AGENTS, bench, MARK } from './testing/router.ts'
+import { account, AGENTS, bench, joined, MARK } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 const BOTH = [account('claude', MARK), account('codex', null)]
@@ -20,7 +20,7 @@ async function desk(router = true) {
   const on = await s.computer('Desk', BOTH)
   const owner = s.person.accountId
   type Id = Parameters<typeof s.runs.rerun>[1]
-  const again = (id: Id, more: Parameters<typeof s.runs.rerun>[2] = {}) => s.runs.rerun(owner, id, more)
+  const again = (id: Id, more: Partial<Parameters<typeof s.runs.rerun>[2]> = {}) => s.runs.rerun(owner, id, { startedBy: owner, ...more })
   const stopped = async (more: Partial<StartInput> = {}) => {
     const { id } = await s.start(more)
     await s.runs.stop(owner, id)
@@ -141,10 +141,12 @@ test('send again: a saved setting for this kind of work, and text from someone e
 
 test('send again: a colleague is asked before the default agent of somebody else is used for them', async t => {
   codexByChoice(t)
-  const { stopped, again, set, issue, computer } = await desk()
-  const colleague = newAccount()
+  const s = await desk()
+  const { stopped, again, set, issue, computer, records, owner } = s
+  const colleague = await joined(s)
   await computer('Theirs', BOTH, undefined, colleague)
-  const id = await stopped({ issueId: await issue('LEG-1') })
+  await records.mutate(owner, 'browser', [{ mutationId: 'team', op: 'put', collection: 'teams' as string, id: 'all', data: { name: 'All', access: 'open', members: [] } }])
+  const id = await stopped({ issueId: await issue('LEG-1', { team: 'all' }) })
   await set({ agent: 'codex' })
   await assert.rejects(again(id, { startedBy: colleague }), error => error instanceof HttpError && error.code === 'agent_not_chosen')
 })

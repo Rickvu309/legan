@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type { AgentId } from '../../../../../shared/index.ts'
 import type { AccountId } from '../../../platform/index.ts'
 import { testSignIn } from '../../identity/index.ts'
+import { membersFor } from '../../identity/testing/members.ts'
 import { LATEST_RUNNER_VERSION } from '../../machines/index.ts'
 import type { StartInput } from '../index.ts'
 import type { Holds } from '../../../platform/holders/holders.ts'
@@ -61,4 +62,13 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
     return { id: found.id, source: String(found.data['source']) }
   }
   return { ...s, beside: () => benchOn(s), person, poll, claim, computer, set, start, run, finish, post, settled, keyOf }
+}
+
+export async function joined(s: Pick<Awaited<ReturnType<typeof bench>>, 'app' | 'platform' | 'person' | 'post'>): Promise<AccountId> {
+  const { accountId } = await testSignIn(s.app, s.platform)
+  assert.equal((await s.post('/api/auth/workspace', { name: 'Studio' })).status, 201)
+  const members = membersFor(s.platform.db, s.person.accountId)
+  await members.allowSeveral()
+  await members.join(accountId, 'Member')
+  return accountId
 }

@@ -15,7 +15,7 @@ import { setMode, TOOLS } from '../factory/state.mjs'
 import { legan } from '../../../runner/home.mjs'
 import { hubStore } from '../../../runner/hub-store.mjs'
 import { readTotals } from '../../../runner/hub-usage.mjs'
-import { startLegan } from './legan.mjs'
+import { databaseChanges, startLegan, startOptions } from './legan.mjs'
 import { assetsFrom, buildFailure } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } from './runs.mjs'
 import { proof } from './stack-control.mjs'
@@ -148,7 +148,7 @@ async function main() {
   const dist = await buildSite()
   const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
   const listed = { builder: newAccountIds(), bot: newAccountIds() }
-  const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, switches: options.switches, say })
+  const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), ...startOptions(options), say })
   const mail = mailbox(server.mailLog)
   const bench = makeBench(join(work, 'bench'))
   const computer = bench.computers.build
@@ -184,12 +184,14 @@ async function main() {
   }
   const write = async (text, values) => (await query(text, values)).rowCount
   const read = async (text, values) => (await query(text, values)).rows
+  for (const change of databaseChanges(options)) await write(change)
   const leganLinks = body => {
     const mine = new Set([site.origin, ...Object.values(site.apps ?? {})])
     return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))
   }
   const routes = {
     'GET /health': async () => ({ ok: true, runners: runners.filter(alive).map(c => c.pid) }),
+    'GET /invitations': async () => (options.invitations ? { open: true } : { error: 'invitations are closed on this stack; start it with node ci/verify.mjs stack up --invitations' }),
     'GET /story': async () => stackStory(work),
     'GET /mail': async () => mail.all().map(m => ({ at: m.at, to: m.body.to, subject: m.body.subject, key: m.key, files: (m.body.attachments ?? []).map(a => a.filename) })),
     'POST /mail/code': async ({ to, after = 0 }) => {

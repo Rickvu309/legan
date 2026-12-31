@@ -74,7 +74,7 @@ export const createPlansLeft = ({ db, clock }: Pick<Platform, 'db' | 'clock'>) =
     return { plans: [...plans.values()] }
   }
 
-export function createLeft({ platform, requireAccount }: PartContext, list: ReturnType<typeof createPlansLeft>, pageFor: (c: Context<Env>, accountId: AccountId) => Promise<PageAgents>): Part {
+export function createLeft({ platform, requireReader }: PartContext, list: ReturnType<typeof createPlansLeft>, pageFor: (c: Context<Env>, reader: { workspace: AccountId; person: AccountId }) => Promise<PageAgents>): Part {
   const { clock } = platform
 
   return {
@@ -100,8 +100,8 @@ export function createLeft({ platform, requireAccount }: PartContext, list: Retu
     },
     routes(app) {
       app.get('/machines/left', async c => {
-        const accountId = await requireAccount(c)
-        return c.json(await list(accountId, accountId, (await pageFor(c, accountId)).knows))
+        const reader = await requireReader(c)
+        return c.json(await list(reader.workspace, reader.person, (await pageFor(c, reader)).knows))
       })
     },
   }

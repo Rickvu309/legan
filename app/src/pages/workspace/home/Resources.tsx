@@ -138,23 +138,24 @@ type HomeAddProps = {
   create?: (() => void) | undefined
   location?: string | undefined
   restore?: MenuItem[] | undefined
+  arranged?: boolean
 }
 
-function HomeAdd({ section, sections, change, documents, create, location, restore = [] }: HomeAddProps) {
+function HomeAdd({ section, sections, change, documents, create, location, restore = [], arranged = true }: HomeAddProps) {
   const menu = usePopover<HTMLButtonElement>()
   const destination = section ?? defaultSection(sections)
   const add = (item: HomeResource) => change(list => addResource(list, destination?.id, item))
   const available = documents.filter(doc => !destination?.items.some(i => 'doc' in i && i.doc === doc.id))
   const items: MenuItem[] = [
     ...(!section ? [{ id: 'new', icon: 'docRow', label: 'New document', shortcut: 'N then D', onSelect: create }] : []),
-    ...(available.length ? [{
+    ...(arranged && available.length ? [{
       id: 'existing', icon: 'documents', label: 'Existing documents', submenuSearch: true, submenuWidth: 236,
       submenu: available.map(doc => ({ id: doc.id, icon: 'docRow', label: doc.title,
         onSelect: () => add({ id: uid('resource'), doc: doc.id }) })),
     }] : []),
-    { id: 'link', icon: 'link', label: 'New link…', onSelect: () => openDialog(close =>
-      <LinkDialog location={destination?.name || location} close={close} onSave={add} />) },
-    ...(!section ? [{ id: 'section', icon: 'plus', label: 'New section', onSelect: () =>
+    ...(arranged ? [{ id: 'link', icon: 'link', label: 'New link…', onSelect: () => openDialog(close =>
+      <LinkDialog location={destination?.name || location} close={close} onSave={add} />) }] : []),
+    ...(arranged && !section ? [{ id: 'section', icon: 'plus', label: 'New section', onSelect: () =>
       openDialog(close => <SectionDialog sections={sections} change={change} close={close} />) }] : []),
     ...(!section && restore.length ? [{ separator: true }, ...restore] : []),
   ]
@@ -173,10 +174,11 @@ type HomeResourcesOptions = {
   documents: Doc[]
   create: () => void
   restore: MenuItem[]
+  arranged: boolean
 }
 
-export function homeResources({ workspace, team, documents, create, restore }: HomeResourcesOptions) {
-  const sections = (team || workspace).homeSections || []
+export function homeResources({ workspace, team, documents, create, restore, arranged }: HomeResourcesOptions) {
+  const sections = arranged ? (team || workspace).homeSections || [] : []
   const change: Change = fn => {
     const transform = (owner: Team | Workspace) => ({ homeSections: fn(owner.homeSections || []) })
     if (team) patch('teams', team.id, transform)
@@ -184,7 +186,7 @@ export function homeResources({ workspace, team, documents, create, restore }: H
   }
   const props = { documents, sections, change }
   return {
-    add: <HomeAdd {...props} create={create} restore={restore} location={team?.name || 'workspace'} />,
+    add: <HomeAdd {...props} create={create} restore={restore} arranged={arranged} location={team?.name || 'workspace'} />,
     groups: sections.map(section => <ResourceGroup {...props} key={section.id} section={section} />),
   }
 }

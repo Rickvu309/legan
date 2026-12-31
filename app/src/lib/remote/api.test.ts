@@ -486,3 +486,11 @@ test('a conversation preview reads and downloads through its own entry even whil
   assert.deepEqual(calls.map(call => call.url), ['/api/files/file_1/text', '/api/bot/entries/ent_2/files/file_1/text'])
   assert.equal(files.downloadUrl('file_1', 'ent_2'), '/api/bot/entries/ent_2/files/file_1')
 })
+
+test('a saved picture uses only the version file address with each id encoded separately', () => {
+  const { files } = createApi({ base: '/custom', fetch: async () => assert.fail('no lookup') })
+  const file = 'file /?#%'
+  assert.equal(files.downloadUrl(file, { documentId: 'a/b #?', version: 17 }), '/custom/documents/a%2Fb%20%23%3F/versions/17/files/file%20%2F%3F%23%25')
+  assert.equal(files.downloadUrl(file), '/custom/files/file%20%2F%3F%23%25')
+  assert.equal(files.downloadUrl(file, 'entry/1'), '/custom/bot/entries/entry%2F1/files/file%20%2F%3F%23%25')
+})

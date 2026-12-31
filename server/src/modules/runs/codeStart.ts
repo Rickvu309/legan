@@ -3,13 +3,13 @@ import type { WorkCodeStart, WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, RunId, Tx } from '../../platform/index.ts'
 import type { AgentSpec } from './work.ts'
 
-const FROM = [0, 2, 219]
+const FROM = [0, 2, 220]
 
 export type CodeAsk = { run: RunId; owner: AccountId; person: AccountId; caller: MachineId; holder: MachineId; repository: string; commit: string }
 
 type Permit = { grant: string } | { reason: string; error: string }
 type Row = { id: RunId; account_id: AccountId; started_by: AccountId; state: string; stop_requested_at: Date | null; work: WorkSpec | null }
-type Ways = { grants: { code?(tx: Tx, ask: CodeAsk): Promise<Permit> } | null; followed(named: { machine: string }): Promise<{ machine: string | null }> }
+type Ways = { grants: { code?(tx: Tx, ask: CodeAsk): Promise<Permit> } | null; followed(named: { machine: string }): Promise<{ machine: string | null }>; isClosed(): Promise<boolean> }
 
 const started = z.object({ how: z.enum(['commit', 'summary']), from: z.enum(['here', 'computer']).optional().catch(undefined), why: z.string().regex(/^[a-z_]{1,32}$/).optional().catch(undefined) })
 
@@ -27,6 +27,8 @@ export function withCode(work: AgentSpec, prompt: string | null): AgentSpec {
   return { ...work, code: { ...code, ...(prompt && { prompt }) } }
 }
 
+export const usesEarlier = (work: WorkSpec | null): boolean => work?.action === 'build' && !!(work.from || work.code)
+
 export const startAtClaim = (work: WorkSpec | null, version: string | null): WorkCodeStart | null =>
   codeOf(work)?.other && !startsFromCode(version) ? { how: 'summary', why: 'runner_outdated_here' } : null
 
@@ -39,9 +41,9 @@ export function startedFrom(work: WorkSpec | null, event: Record<string, unknown
 
 export const countedCode = ({ from, why }: WorkCodeStart) => ({ from: from ?? 'none', ...(why && { reason: why }) })
 
-export async function permitCode(tx: Tx, row: Row, caller: MachineId, { grants, followed }: Ways): Promise<Permit> {
+export async function permitCode(tx: Tx, row: Row, caller: MachineId, { grants, followed, isClosed }: Ways): Promise<Permit> {
   const code = codeOf(row.work)
-  if (!code?.machine || !grants?.code || row.work?.action !== 'build' || row.stop_requested_at || !['running', 'lost'].includes(row.state)) return { reason: 'grant_refused', error: 'This build gets no code from another computer.' }
+  if (!code?.machine || !grants?.code || row.work?.action !== 'build' || row.stop_requested_at || !['running', 'lost'].includes(row.state) || await isClosed()) return { reason: 'grant_refused', error: 'This build gets no code from another computer.' }
   const { machine: holder } = await followed({ machine: code.machine })
   if (!holder || holder === caller) return { reason: 'commit_missing', error: 'The commit of the earlier build is no longer on this computer.' }
   return grants.code(tx, { run: row.id, owner: row.account_id, person: row.started_by, caller, holder: holder as MachineId, repository: row.work.repository, commit: code.commit })

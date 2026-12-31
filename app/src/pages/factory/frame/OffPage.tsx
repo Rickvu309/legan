@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Crumbs, Panel, SettingsCard, SettingsPage, SettingsRow, Toggle, toast } from '../../../design-system/index.ts'
 import { useAccounts } from '../../../lib/accounts/accounts.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { update, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { needs } from './needs.ts'
@@ -16,11 +17,17 @@ function turnOn() {
 
 function useMayEnable(): boolean | null {
   const [may, setMay] = useState<boolean | null>(null)
+  const role = useStore(s => s.workspace.role)
+  const shared = useStore(s => s.workspace.isShared)
   useEffect(() => {
+    if (shared && role && role !== 'Owner') { setMay(false); return }
     let here = true
-    factoryApi().access().then(({ mayEnable = true }) => { if (here) setMay(mayEnable) }, () => { if (here) setMay(true) })
+    factoryApi().access().then(
+      ({ mayEnable = true }) => { if (here) setMay(mayEnable) },
+      error => { if (here) setMay(!(error instanceof ApiError && (error.status === 403 || error.status === 404))) },
+    )
     return () => { here = false }
-  }, [])
+  }, [shared, role])
   return may
 }
 
