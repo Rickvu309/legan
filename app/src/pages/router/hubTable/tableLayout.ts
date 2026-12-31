@@ -91,7 +91,7 @@ function smallTable({ room, hub, joined, waiting, tiles, reasons }: TableAsk): T
   const slab = { left: left + 12, right: left + width - 12, top: on.y - 70, bottom: joined ? own.bottom + 84 : on.y + 82 }
   const others = rowsOf(waiting, width, { left, top: slab.bottom + 116 }, 154 + under - UNDER, 0.48)
   return {
-    small: true, tight: false, hub: on, computers: [...own.spots, ...others.spots], drop: 38, label: width * 0.3 - 6, hubDrop: 50, hubLabel: Math.min(width - 40, HUB_LABEL),
+    small: true, tight: false, hub: on, computers: [...own.spots, ...others.spots], drop: 38, label: width * 0.31 - 1, hubDrop: 50, hubLabel: Math.min(width - 40, HUB_LABEL),
     slab, tiles: accounts.spots, tileLabel: width * 0.3 - 6, tileHeight: 100, caption: slab.bottom + 16, intro: room.width - 32,
     height: waiting ? others.bottom + 38 + under + 24 : slab.bottom + 52,
   }

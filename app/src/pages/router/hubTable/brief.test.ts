@@ -3,9 +3,10 @@ import test from 'node:test'
 import { brief, fitting } from './brief.ts'
 import { SHORT } from './needs.ts'
 import { ACCOUNT_STATES } from './tableFacts.ts'
+import { tableLayout } from './tableLayout.ts'
 import { REFUSED } from './words.ts'
 
-const MOST = 13
+const MOST = 14
 
 test('on a phone every fixed line under a computer or an account is short enough to be read whole', () => {
   const lines = [...Object.values(REFUSED), ...Object.values(SHORT), ...Object.values(ACCOUNT_STATES).map(({ text }) => text), 'Joins when it’s back', 'Legan is paused', 'Legan updates first', 'Waits for the hub', 'Waits for the setup', 'Asks again by itself', 'Open Tailscale there', 'Can’t read Tailscale', 'Uses another hub', 'Couldn’t connect', 'Its key has expired', 'Only for your own tools', 'Not used this week', 'Limit has reset', 'Couldn’t check it']
@@ -26,4 +27,10 @@ test('beside an open pane a line that has no room is said briefly, and one that 
   assert.equal(fitting('Connected', 104, true), 'Connected')
   assert.equal(fitting('383.5K tokens this week', 138, false), '383.5K tokens')
   assert.equal(fitting('62% left at 1:20 PM', 138, false), '62% left at 1:20 PM')
+})
+
+test('a Mac that waits for its person names Tailscale on a phone too, and has the room for it', () => {
+  assert.equal(brief('Open Tailscale there'), 'Open Tailscale')
+  const { label } = tableLayout({ room: { width: 327, height: 700 }, hub: 'tower', joined: 0, waiting: 3, tiles: 1, news: false, reasons: true })
+  assert.equal(fitting('Open Tailscale', label, true), 'Open Tailscale')
 })
