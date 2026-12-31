@@ -8,9 +8,9 @@ export const PRICES = 'chat-prices00'
 export const TO = 'ses-prices00'
 export const TASK = 'Write the offer'
 
-export async function workplace(more: object = {}) {
+export async function workplace() {
   const s = await office()
-  await oldChat(s, TO, undefined, more)
+  await oldChat(s, TO)
   return { s, main: await asker(s) }
 }
 

@@ -23,15 +23,15 @@ export const refusedBecause = (reason: string | null): string => (reason !== nul
 
 const back = (name: string): string => `take it back with stop_subagent and the name ${name}, and give the work to another chat`
 
-export function whyHeld(name: string, { state, resetsAt }: Pick<HeldBy, 'state' | 'resetsAt'>): string {
-  const why = resetsAt ? `its AI reached its plan limit, which ends at ${day(resetsAt)}` : HELD[state]
-  return `Your work waits, because ${why}. ${state === 'waiting_input' ? `It starts by itself after that. You can also ${back(name)}.` : `Send the same message again to start it now, or ${back(name)}.`}`
-}
+export const whyHeld = ({ state, resetsAt }: Pick<HeldBy, 'state' | 'resetsAt'>): string =>
+  `The work waits, because ${resetsAt ? `its AI reached its plan limit, which ends at ${day(resetsAt)}` : HELD[state]}.`
+const waysOn = (name: string, state: string | null): string =>
+  state === 'waiting_input' ? `It starts by itself after that. You can also ${back(name)}.` : `Send the same message again to start it now, or ${back(name)}.`
 
 const LATER = 'What it did comes with a later turn of yours. Don’t wait and don’t check. Go on with what you can do without it, or end your turn: Legan starts your next turn when the work is done.'
 
 export const sentText = (name: string, isBusy: boolean): string => `${name} has the work. ${isBusy ? 'It still does something else, so your work starts after that.' : 'It starts now.'} ${LATER}`
-export const heldBackText = (name: string, held: HeldBy): string => `${name} has the work, but can’t start it yet. ${whyHeld(name, held)}`
+export const heldBackText = (name: string, held: HeldBy): string => `${name} has the work, but can’t start it yet. ${whyHeld(held)} ${waysOn(name, held.state)}`
 export const againText = (name: string): string => `${name} has this work already, so nothing was sent twice. ${LATER}`
 export const startsNowText = (name: string): string => `The work that waited for ${name} starts now. ${LATER}`
 export const takenBackText = (name: string, count: number): string => `${count === 1 ? 'The work' : `The ${count} pieces of work`} that waited for ${name} ${count === 1 ? 'is' : 'are'} taken back.`
@@ -45,6 +45,6 @@ export function workSays(name: string, what: What, { state, reason, waits, stopA
     case 'stopped': return isInLine ? 'didn’t start the work that you gave it, because what it did before was stopped.' : stopAsked ? 'was stopped by the person before the work that you gave it was done.' : 'was stopped by its computer before the work that you gave it was done. Nobody asked for that. You can send the work again.'
     case 'lost': return 'has lost contact with its computer while it did the work that you gave it. It may go on when the computer is back. You can wait, or give the work to another chat.'
     case 'asks': return 'asks something about the work that you gave it. The person sees the question in that chat.'
-    default: return isInLine ? `can’t start the work that you gave it yet. ${waits ?? ''}`.trim() : `can’t start the work that you gave it yet. ${(state === 'queued' && waits) || 'Its computer or its AI isn’t ready.'} You can wait, or give the work to another chat.`
+    default: return isInLine ? `can’t start the work that you gave it yet. ${waits ?? ''} ${waysOn(name, reason)}` : `can’t start the work that you gave it yet. ${(state === 'queued' && waits) || 'Its computer or its AI isn’t ready.'} You can wait, or give the work to another chat.`
   }
 }

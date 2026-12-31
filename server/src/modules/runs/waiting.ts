@@ -90,12 +90,12 @@ async function newest(q: Queryable, accountId: AccountId, session: string, { not
   return rows[0] ?? null
 }
 
+const mayBegin = (before: Newest | null, after: RunId | null): boolean => (before?.id ?? null) === after && (!before || before.state === 'lost' || FREE.has(before.state))
+
 export function createLine({ platform, lock, start }: Deps): Line {
   const { db, clock, log } = platform
 
   const checks: MayStart[] = []
-
-  const mayBegin = (before: Newest | null, after: RunId | null): boolean => (before?.id ?? null) === after && (!before || before.state === 'lost' || FREE.has(before.state))
 
   async function became(tx: Tx, accountId: AccountId, { id, session }: WaitingMessage, run: RunId, after: RunId | null): Promise<void> {
     if ((await head(tx, accountId, session))?.id !== id) throw new NotNow()

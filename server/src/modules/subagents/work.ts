@@ -40,7 +40,7 @@ const itself = { text: null, question: null, error: null, files: [], isClean: tr
 
 const dueOf = ({ state, at }: HeldBy): Date => (state === 'lost' ? new Date(at.getTime() + LOST_MS) : at)
 
-export async function workItems(q: Queryable, { store, runs }: { store: Pick<Store, 'works'>; runs: Pick<RunsHandle, 'chats' | 'line' | 'search'> }, accountId: AccountId, main: string): Promise<WorkItem[]> {
+export async function workItems(q: Queryable, { store, runs }: { store: Pick<Store, 'works'>; runs: Pick<RunsHandle, 'chats' | 'line'> }, accountId: AccountId, main: string): Promise<WorkItem[]> {
   const rows = await store.works(q, accountId, main)
   if (!rows.length) return []
   const lines = new Map((await runs.line.of(q, accountId, main)).map(line => [line.id, line]))
@@ -53,7 +53,7 @@ export async function workItems(q: Queryable, { store, runs }: { store: Pick<Sto
     runs.line.held(q, accountId, [...new Set(inLine)]),
     runs.chats.progress(q, accountId, pairs.flatMap(({ row, line }) => (line.state === 'started' ? [row.asked] : []))),
   ])
-  return pairs.flatMap(({ row, line }) => (line.state === 'started' ? startedItems(line, turns.filter(turn => turn.sessionId === row.asked)) : [lineItem(line, held.get(row.asked), runs.search.nameOf(row.asked))]))
+  return pairs.flatMap(({ row, line }) => (line.state === 'started' ? startedItems(line, turns.filter(turn => turn.sessionId === row.asked)) : [lineItem(line, held.get(row.asked))]))
 }
 
 const synthetic = ({ id, session, person, sentAt }: WaitingMessage, more: Partial<Progress> & Pick<Progress, 'state'>): Progress => ({
@@ -61,10 +61,10 @@ const synthetic = ({ id, session, person, sentAt }: WaitingMessage, more: Partia
 })
 const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => ({ progress: synthetic(line, { state: 'failed', endedAt: line.endedAt ?? line.sentAt, reason: 'work_refused', waits: refusedBecause(reason) }), isNewest: true, stoppedBy: null })
 
-function lineItem(line: WaitingMessage, held: HeldBy | undefined, name: string): WorkItem {
+function lineItem(line: WaitingMessage, held: HeldBy | undefined): WorkItem {
   if (line.state === 'refused') return refusedItem(line, line.reason)
   if (line.state === 'stopped') return { progress: synthetic(line, { state: 'stopped', endedAt: line.endedAt }), isNewest: true, stoppedBy: STOPPED[line.reason ?? ''] ?? 'person' }
-  return { progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(name, held) }) }), isNewest: true, dueAt: held ? dueOf(held) : null, stoppedBy: null }
+  return { progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(held), reason: held.state }) }), isNewest: true, dueAt: held ? dueOf(held) : null, stoppedBy: null }
 }
 
 function startedItems(line: WaitingMessage, turns: readonly Progress[]): WorkItem[] {

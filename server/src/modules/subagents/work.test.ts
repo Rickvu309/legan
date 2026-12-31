@@ -37,8 +37,8 @@ for (const [how, event, why, ways] of [
   ['asks the person', { type: 'question', text: 'Which one?' }, /it asks the person something, and that comes first/, /It starts by itself after that\. You can also take it back/],
   ['reached the limit', { type: 'failed', error: 'No more.', reason: 'plan_limit', limit: { resetsAt: '2030-01-01T10:30:00.000Z' } }, /its AI reached its plan limit, which ends at 2030-01-01 10:30 UTC/, /Send the same message again/],
 ] as const) test(`work that waits for a chat whose turn ${how}: the chat that gave it hears once why and what it can do`, async () => {
-  const { s, main } = await workplace({ pick: { agent: 'codex', chosen: true } })
-  const busy = await asker(s, { sessionId: TO, message: 'Go' })
+  const { s, main } = await workplace()
+  const busy = await asker(s, { sessionId: TO, message: 'Go', pick: { agent: 'codex', chosen: true } })
   await give(s, main)
   await s.done(main)
   await s.report(busy, [event])
@@ -46,6 +46,9 @@ for (const [how, event, why, ways] of [
   assert.equal(more.length, 0)
   assert.match(wake!, why)
   assert.match(wake!, ways)
+  const [seen] = (await s.subagents.waits(s.me, s.me, main.sessionId))?.asked ?? []
+  assert.match(seen!.why!, why)
+  assert.doesNotMatch(seen!.why!, /stop_subagent|message again/)
   await s.done(await newsTurn(s, main))
   assert.equal((await news(s, main)).length, 1)
   assert.ok(!(await turnsOf(s)).some(({ message }) => message === TASK))
