@@ -10,7 +10,7 @@ registerHooks({
     ? { format: 'module', shortCircuit: true, source: `export * from ${JSON.stringify(import.meta.resolve('react'))}\nexport const useEffect = () => {}\nexport const useMemo = make => make()\nexport const useSyncExternalStore = (_, read) => read()\nexport const useState = first => [typeof first === 'function' ? first() : first, () => {}]\nexport const useRef = current => ({ current })\nexport const useCallback = fn => fn\nexport const useEffectEvent = fn => fn` }
     : nextLoad(url, context),
 })
-const { useTarget } = await import('./useTarget.ts')
+const { useTarget: targetOf } = await import('./useTarget.ts')
 const { sentPick } = await import('./clicks.ts')
 const { update } = await import('../../../lib/store.ts')
 
@@ -20,7 +20,7 @@ const accountsAre = (...agentAccounts: AgentAccount[]) => update({ computers: [c
 
 function opened(id: string) {
   let target: WorkOrder['target'] = { machine: 'studio', account: 'mine', model: null }
-  const now = () => useTarget({ id, key: 'WO-1', project: 'one', repository: 'github.com/acme/app', target, latestAttempt: null }, true, next => { target = next })
+  const now = () => targetOf({ id, key: 'WO-1', project: 'one', repository: 'github.com/acme/app', target, latestAttempt: null }, true, next => { target = next })
   const isPicked = () => {
     const { choice, clicked, state } = now()
     return !!sentPick(state.account!.account.source!, choice, clicked).pickedAccount
