@@ -56,7 +56,14 @@ export function codexTools(given, { servers = null, system = process.platform } 
   return { allow: given.allow, args: [...args, `mcp_optional_startup_grace_ms=${START_MS}`, 'features.shell_snapshot=false'].flatMap(setting => ['-c', setting]), env: { [KEY_NAME]: given.key }, note: MISSING_NOTE }
 }
 
-const namesLegan = folder => { try { return /mcp_servers[^]*legan/.test(readFileSync(join(folder, '.grok/config.toml'), 'utf8')) } catch { return false } }
+const LEGAN_NAMED = /(?:^|[.{,])\s*(["']?)legan\1\s*[.=]|^\s*\[[^\]\n]*\.\s*(["']?)legan\2\s*\]/m
+
+function namesLegan(folder) {
+  try {
+    const text = readFileSync(join(folder, '.grok/config.toml'), 'utf8')
+    return text.includes('mcp_servers') && LEGAN_NAMED.test(text)
+  } catch { return false }
+}
 
 export function grokTools(given, { place } = {}) {
   if (place && namesLegan(place.folder)) return { off: 'server_name' }

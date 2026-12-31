@@ -152,7 +152,7 @@ test('Grok Build gets no tools where the project has a tool server named legan, 
   const folder = mkdtempSync(join(tmpdir(), 'legan-project-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const off = text => { mkdirSync(join(folder, '.grok'), { recursive: true }); writeFileSync(join(folder, '.grok/config.toml'), text); return grokTools(GIVEN, { place: { folder } }).off }
-  for (const [text, why] of [['[mcp_servers.legan]\nurl = "x"\n', 'server_name'], ['[mcp_servers]\n"legan" = { url = "x" }\n', 'server_name'], ['[mcp_servers.notes]\nurl = "x"\n', undefined], ['', undefined]]) assert.equal(off(text), why, text)
+  for (const [text, why] of [['[mcp_servers.legan]\nurl = "x"\n', 'server_name'], ['[mcp_servers]\n"legan" = { url = "x" }\n', 'server_name'], ['mcp_servers = { legan = { url = "x" } }\n', 'server_name'], ['mcp_servers.\'legan\'.url = "x"\n', 'server_name'], ['[mcp_servers.notes]\ncommand = "/home/me/.legan/legan"\nargs = [".legan/tasks", "legan"]\n', undefined], ['', undefined]]) assert.equal(off(text), why, text)
 })
 
 test('Claude Code in safe mode by the person’s own choice gets no tools', () => {
