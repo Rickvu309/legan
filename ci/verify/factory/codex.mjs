@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readCalls } from '../core/call-log.mjs'
 import { logCall } from './state.mjs'
-import { rememberedIn, talk, talkStep } from './talk.mjs'
+import { ASKERS, rememberedIn, talk, talkStep } from './talk.mjs'
 import { doPart, partStep } from './team.mjs'
 import { toolsAt, toolsOver } from './tools.mjs'
 import { logTo } from './work.mjs'
@@ -88,7 +88,7 @@ async function work() {
   const fails = message => end(1, { type: 'turn.failed', error: { message } })
   if (!step && !talks) return fails('The stand-in Codex answers only the parts of a team and chats that ask each other.')
   try {
-    const text = talks ? await talk(talks, { prompt, use: talks === 'asks' ? await openTools() : null, remembered: rememberedIn(readCalls(calls), resume) }) : await doPart(step)
+    const text = talks ? await talk(talks, { prompt, use: ASKERS.includes(talks) ? await openTools() : null, remembered: rememberedIn(readCalls(calls), resume) }) : await doPart(step)
     end(0, { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text } }, { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
   } catch (error) {
     fails(`The stand-in could not finish: ${error.message}`)
