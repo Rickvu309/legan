@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentSession } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
+import { untilWaiting } from '../../platform/testing/holding.ts'
 import { factoryOn } from './switch.ts'
 import { BODY, setup } from './testing/bench.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
@@ -147,6 +148,24 @@ test('a switch turned off while a request waits its turn still stops that reques
     })
     assert.deepEqual(await answer, OFF, route)
   }
+})
+
+test('a switch turned off while a build waits for the run before it starts nothing', async () => {
+  const s = await setupBuilds()
+  await s.press('one')
+  const [run] = await s.desk.claim()
+  assert.ok(run)
+  await s.settle(s.runs.stop(s.person.accountId, run.id as RunId))
+  await s.desk.report(run, [{ seq: 1, type: 'stopped' }])
+  const { pressed } = await s.inTx(async tx => {
+    await tx.query('select 1 from runs_runs where id = $1 for update', [run.id])
+    const pressed = s.press('two')
+    await untilWaiting(s.platform, 1)
+    await s.turn(s.person, false)
+    return { pressed }
+  })
+  const { status, body } = await pressed
+  assert.deepEqual([status, body.error?.code, (await s.order()).attempts], [403, 'factory_off', 1])
 })
 
 test('nothing that starts or answers a work run gets around the switch from inside the server', async () => {

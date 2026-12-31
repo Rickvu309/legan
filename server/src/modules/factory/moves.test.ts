@@ -272,28 +272,21 @@ for (const isSaved of [true, false]) test(`a Factory turned off ${isSaved ? 'aft
   assert.equal(buildOf(only(await s.desk.claim([], LENT))).code?.commit, LEFT)
 })
 
-test('a Factory turned off while a start waits starts nothing, for a move and for a press', async () => {
+test('a Factory turned off while the next attempt waits to start starts nothing', async () => {
   const s = await bench()
   const spec = await s.working()
-  const offWhile = async <T>(run: string, start: () => Promise<T>): Promise<T> => {
-    const started = await s.inTx(async tx => {
-      await tx.query('select 1 from runs_runs where id = $1 for update', [run])
-      const waits = start()
-      await untilWaiting(s.platform, 1)
-      await s.turn(s.person, false)
-      return { waits }
-    })
-    return started.waits
-  }
   await s.move()
   await s.stops(spec)
   await s.crashAt('insert into runs_runs', () => s.tell(spec, { commit: LEFT })).catch(() => {})
-  assert.deepEqual(await s.states(), [['stopping', 'starting']])
-  await offWhile(spec.id, s.minute)
+  const { looked } = await s.inTx(async tx => {
+    await tx.query('select 1 from runs_runs where id = $1 for update', [spec.id])
+    const looked = s.minute()
+    await untilWaiting(s.platform, 1)
+    await s.turn(s.person, false)
+    return { looked }
+  })
+  await looked
   assert.deepEqual([await s.states(), (await s.attempt(1)).moving?.text], [[['stopped', 'refused']], OFF])
-  await s.turn(s.person, true)
-  const pressed = await offWhile(spec.id, () => s.press('two', { from: 'unfinished' }))
-  assert.deepEqual([pressed.status, codeOf(pressed), (await s.order()).attempts], [403, 'factory_off', 1])
 })
 
 test('code that is saved between the decision to start and the start comes along', async () => {
@@ -301,7 +294,8 @@ test('code that is saved between the decision to start and the start comes along
   await s.press('one')
   const spec = only(await s.desk.claim([], LENT))
   await s.move()
-  await s.stops(spec)
+  await s.desk.report(spec, [{ seq: 1, type: 'stopped' }])
+  assert.deepEqual(await s.states(), [['stopping', 'starting']])
   s.platform.clock.advance(4 * MINUTE)
   await s.desk.claim([], LENT)
   await s.laptop.claim([], LENT)
