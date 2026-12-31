@@ -91,7 +91,7 @@ export const Leads: Story = {
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'ChatGPT' })).toBeNull())
     await expect(getRoute().raw).toBe('/router/hub/desktop')
     await userEvent.click(c.getByRole('button', { name: 'More for the hub' }))
-    await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Restart the hub', 'Turn off the hub'])
+    await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Use another computer', 'Restart the hub', 'Turn off the hub'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Teammates' }))
     await waitFor(() => expect(getRoute().query).toEqual({ open: 'hub', part: 'teammates' }))
     await waitFor(() => expect(c.getByRole('region', { name: 'Teammates' })).toHaveFocus())

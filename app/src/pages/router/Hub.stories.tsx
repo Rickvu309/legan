@@ -1068,7 +1068,7 @@ export const Menu: Story = {
     const more = await within(canvasElement).findByRole('button', { name: 'More for the hub' })
     more.focus()
     await userEvent.keyboard('{Enter}')
-    await expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Restart the hub', 'Turn off the hub'])
+    await expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Use another computer', 'Restart the hub', 'Turn off the hub'])
     await userEvent.keyboard('{ArrowDown}{Enter}')
     const dialog = within(await screen.findByRole('dialog', { name: 'Invite a teammate' }))
     await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible())
