@@ -25,6 +25,8 @@ type FactoryRecord = {
   updatedAt?: string
   archivedAt?: string | null
   createdBy?: AgentStep
+  outside?: true
+  agentWords?: string
 }
 
 export type RequirementSection = 'overview' | 'features'
@@ -69,6 +71,7 @@ export type SpecRevision = {
   agent?: AgentSignature
   textBy?: TextAuthor
   approved?: { at: string; by: string; agent?: AgentSignature }
+  outside?: true
   cause: 'approved' | 'pinned' | 'proposal'
 }
 
