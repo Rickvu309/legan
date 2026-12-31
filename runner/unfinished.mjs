@@ -14,12 +14,10 @@ export const MOST = { tree: 200 * MB, pack: 200 * MB, files: 20_000, free: 2 * 1
 const MOST_LIST = 64 * MB
 export const DAY_MS = 24 * 60 * 60 * 1000
 const KEEP_MS = 8 * DAY_MS
-const PER_ORDER = 3
 const REFS = 'refs/legan-unfinished/'
 const NOTHING = { why: 'nothing' }
 
 const refOf = branch => `${REFS}${branch.replace(/^legan\//, '')}`
-const orderOf = ref => ref.replace(/-attempt-\d+(?=-|$)/, '')
 
 async function refsIn(folder, options) {
   const { ok, stdout } = await git(['for-each-ref', '--format=%(objectname) %(committerdate:unix) %(refname)', REFS], { cwd: folder, ...options })
@@ -54,12 +52,7 @@ async function oldFiles(folder, isOurs, before) {
 }
 
 export async function tidyUnfinished(folder, now = Date.now()) {
-  const kept = new Map()
-  for (const one of (await refsIn(folder)).toSorted((a, b) => b.at - a.at)) {
-    const order = orderOf(one.ref)
-    kept.set(order, (kept.get(order) ?? 0) + 1)
-    if (now - one.at > KEEP_MS || kept.get(order) > PER_ORDER) await drop(folder, one)
-  }
+  for (const one of await refsIn(folder)) if (now - one.at > KEEP_MS) await drop(folder, one)
   const { ok, stdout } = await git(['rev-parse', '--path-format=absolute', '--git-path', 'objects/pack', '--git-path', REFS], { cwd: folder })
   if (!ok) return
   const [packs, refs] = stdout.trim().split('\n')
@@ -131,6 +124,5 @@ export async function bringUnfinished(place, { base, branch, commit }, { folder,
   } finally {
     await removeTree(from)
   }
-  signal.throwIfAborted()
   await keepUnfinished(folder, branch, commit)
 }

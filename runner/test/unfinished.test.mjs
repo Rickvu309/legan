@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { legan } from '../home.mjs'
+import { createLeftovers } from '../leftovers.mjs'
 import { claimFolder, holdFolder } from '../place.mjs'
 import { DAY_MS, tidyUnfinished } from '../unfinished.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
@@ -198,7 +200,30 @@ test('the next build goes on from it here, and the reference goes when that buil
   assert.equal(b.backend.events(gone.id).find(({ type }) => type === 'code').how, 'summary')
 })
 
-test('old references go by their age and their number, with half-written files, and nothing else does', LIMITED, async t => {
+test('a build that had finished before the runner ended is told as its own commit, or as gone, and nothing is saved again', LIMITED, async t => {
+  const b = await builder(t)
+  const { folder } = repository(b.dir, 'done')
+  const head = commit(folder, { 'half.js': 'x' }, 'built')
+  run(folder, 'update-ref', 'refs/heads/legan/wo-1-attempt-1', head)
+  const told = []
+  const api = { unfinished: async (id, facts) => { told.push(facts); return { keep: true } } }
+  const openPlace = () => assert.fail('a finished build needs no save')
+  const left = createLeftovers({ home: legan(join(b.dir, 'other-home')), api, openPlace, signal: new AbortController().signal })
+  const contextOf = async () => ({ repo: { path: folder }, secrets: [] })
+  const report = async (id, built) => {
+    const dir = join(b.dir, id)
+    mkdirSync(dir)
+    left.begin({ id, leaseToken: 'lease' }, dir, { branch: 'legan/wo-1-attempt-1' })
+    left.saved(id, built)
+    await left.sweep({ active: () => false, contextOf })
+    return told.splice(0)
+  }
+  assert.deepEqual(await report('run-1', head), [{ leaseToken: 'lease' }, { leaseToken: 'lease', commit: head, finished: true }])
+  assert.deepEqual(await report('run-2', 'c'.repeat(40)), [{ leaseToken: 'lease' }, { leaseToken: 'lease', why: 'commit_missing' }])
+  assert.equal(run(folder, 'for-each-ref', REFS), '')
+})
+
+test('old references go by their age, with half-written files, and nothing else does', LIMITED, async t => {
   const b = await builder(t)
   const { folder } = repository(b.dir, 'old')
   const DAY = 24 * 60 * 60 * 1000
@@ -213,7 +238,7 @@ test('old references go by their age and their number, with half-written files, 
   writeFileSync(own, '')
   const names = () => run(folder, 'for-each-ref', '--format=%(refname)', REFS).split('\n').filter(Boolean)
   await tidyUnfinished(folder)
-  assert.equal(names().length, 3)
+  assert.equal(names().length, 4)
   assert.equal(run(folder, 'rev-parse', 'HEAD'), heads.at(-1))
   await tidyUnfinished(folder, Date.now() + 9 * DAY)
   assert.deepEqual([names(), existsSync(own)], [[], true])

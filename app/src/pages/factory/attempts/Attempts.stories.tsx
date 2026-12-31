@@ -620,7 +620,7 @@ export const Stopped: Story = {
   ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped')] }),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(one.getByText('You stopped this build. What it had written is kept on Studio Mac.')).toBeVisible()
+    await expect(one.getByText('You stopped this build.')).toBeVisible()
     await expect(within(canvasElement).queryByText('Build failed')).toBeNull()
   },
 }
