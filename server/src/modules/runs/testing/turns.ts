@@ -16,10 +16,10 @@ export async function heldWeb(q: Queryable, runId: RunId): Promise<{ web: boolea
   return (await q.query<{ web: boolean | null; note: string | null }>('select web, note from runs_runs where id = $1', [runId])).rows[0]
 }
 
-export type Turn = { id: RunId; state: string; request: string; message: string; prompt: string; reason: string | null; mode: string; web: boolean; note: string | null; chosen: string[]; only: string | null }
+export type Turn = { id: RunId; state: string; request: string; message: string; prompt: string; reason: string | null; mode: string; web: boolean; note: string | null; chosen: string[]; only: string | null; source: string | null; account: string | null; picked: { source: string; account?: string } | null }
 
 export const turnsIn = async (db: Queryable, account: AccountId, session: string): Promise<Turn[]> =>
-  (await db.query<Turn>("select id, state, request_id as request, message, prompt, reason, mode, web, note, chosen, bound->>'only' as only from runs_runs where account_id = $1 and session_id = $2 order by n", [account, session])).rows
+  (await db.query<Turn>("select id, state, request_id as request, message, prompt, reason, mode, web, note, chosen, bound->>'only' as only, source, bound->>'account' as account, picked_account as picked from runs_runs where account_id = $1 and session_id = $2 order by n", [account, session])).rows
 
 export async function markWaiting(db: Db, run: RunId, cause: string, reason: string): Promise<void> {
   await db.query('update runs_runs set queued_cause = $2, queued_reason = $3 where id = $1', [run, cause, reason])

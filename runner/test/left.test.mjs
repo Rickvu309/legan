@@ -201,3 +201,29 @@ test('a build says what is left of the account it uses here', UNIX, async t => {
   await b.last(b.order(`out(${JSON.stringify(share(0.7))}); out(${JSON.stringify(finished)})`))
   await b.backend.until(() => machine(b).left[0]?.used === 70, 30000, 'what is left')
 })
+
+test('a window is called reached only when the program says so, never because the share is 100', async t => {
+  const claudes = info => windowsUsed(claudeLimits({ resetsAt: at, rateLimitType: 'five_hour', ...info }))
+  const codexes = answer => windowsUsed(codexLimits(answer))
+  const stopped = { window: 'five_hour', used: 100, resetsAt: RESETS, reached: true }
+  assert.deepEqual(claudes({ status: 'allowed_warning', utilization: 0.996 }), [{ window: 'five_hour', used: 100, resetsAt: RESETS }], 'rounded up')
+  assert.deepEqual(claudes({ status: 'rejected', isUsingOverage: true }), [{ window: 'five_hour', used: 100, resetsAt: RESETS }], 'paid extra use goes on')
+  assert.deepEqual(claudes({ status: 'rejected' }), [stopped])
+  const others = { seven_day: { utilization: 0.4, resetsAt: at, status: 'allowed' } }
+  assert.deepEqual(claudes({ status: 'rejected', unifiedWindows: others }), [{ window: 'seven_day', used: 40, resetsAt: RESETS }, stopped], 'also a window that the list leaves out')
+  assert.deepEqual(claudes({ status: 'rejected', unifiedWindows: { ...others, five_hour: { status: 'rejected', resetsAt: at } } }), [{ window: 'seven_day', used: 40, resetsAt: RESETS }, stopped])
+  assert.deepEqual(codexes(codexSays(window(100, 300), window(20, 10080))).map(one => one.reached), [undefined, undefined])
+  const says = codexSays(window(100, 300), window(20, 10080))
+  assert.deepEqual(codexes({ rateLimits: { ...says.rateLimits, rateLimitReachedType: 'primary' } }).map(one => one.reached), [true, undefined])
+
+  const { accounts, changes, now } = await watched(t)
+  const hear = info => accounts.hears('claude')(claudeLimits({ resetsAt: at, rateLimitType: 'five_hour', ...info }))
+  hear({ status: 'allowed', utilization: 1 })
+  hear({ status: 'rejected' })
+  assert.deepEqual([changes(), accounts.left()], [2, [{ agent: 'claude', ...stopped, at: 0 }]], 'the word alone is news')
+  hear({ status: 'rejected', isUsingOverage: true })
+  assert.deepEqual(accounts.left().map(one => one.reached), [false], 'a full share that stops nothing says so')
+  now.is = MINUTE
+  hear({ status: 'allowed', utilization: 0 })
+  assert.deepEqual(accounts.left(), [{ agent: 'claude', window: 'five_hour', used: 0, resetsAt: RESETS, at: MINUTE }], 'the next word takes it back')
+})

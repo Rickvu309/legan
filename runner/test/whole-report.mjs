@@ -6,7 +6,7 @@ export const REPORT = {
   sourcesHeld: true,
   repos: [{ key: 'git.example.com:8443/acme/app', name: 'app', defaultBranch: 'main', host: 'other', install: 'npm ci', env: ['SHOP_HOST'], checks: [{ name: 'test', command: 'npm test', online: false }], tests: ['checks/**'], problem: 'The folder is gone from this computer.' }],
   commands: true,
-  left: [{ agent: 'codex', window: '300_minutes', used: 41, resetsAt: '2027-01-02T08:00:00.000Z', agoMs: 20 }],
+  left: [{ agent: 'codex', window: '300_minutes', used: 100, resetsAt: '2027-01-02T08:00:00.000Z', reached: true, agoMs: 20 }],
   proxy: { address: '100.64.0.1:4100', name: 'desk' },
   hub: { rev: 'r1', on: true, state: { address: '[fd7a:115c:a1e0::1]:4200', version: '0.2.60', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'join_1', lastUsedAt: '2027-01-02T03:00:00.000Z', refused: 'tagged' }], guests: [{ id: 'guest_1', name: 'An', computer: 'an-laptop', lastUsedAt: '2027-01-02T03:00:00.000Z', by: 'code', limit: { tokens: { max: 1000, per: 'week' }, requests: 2 }, used: { tokens: 1100, until: '2027-01-04T00:00:00.000Z' }, reached: true, change: 'change_1', before: ['guest_0'] }] }, uses: { mark: 'guest_2', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }], limited: { until: '2027-01-04T00:00:00.000Z' } } },
   github: { host: 'github.com', state: 'signed_in' },

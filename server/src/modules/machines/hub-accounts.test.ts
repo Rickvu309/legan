@@ -124,6 +124,16 @@ test('a sign-in that ended, a program that is missing, one that cannot start and
   assert.equal((await s.only(desktop)).state, 'unknown')
 })
 
+test('a runner that says whether a limit is reached is believed over a full share', async t => {
+  const s = await setup(t)
+  const desktop = await s.pair('Desktop')
+  for (const [reached, state] of [[true, 'limit'], [false, 'ready'], [undefined, 'limit']] as const) {
+    s.platform.clock.advance(1)
+    await s.poll(desktop, { ...hub(), left: [said(100, { ...(reached !== undefined && { reached }) })] })
+    assert.equal((await s.only(desktop)).state, state, String(reached))
+  }
+})
+
 test('a paused hub says so in place of an account that is ready or full, and one that must sign in again still says that', async t => {
   const s = await setup(t)
   const desktop = await s.pair('Desktop')

@@ -23,6 +23,7 @@ import { createHubHours, type ReadJobHours } from './hub-hours.ts'
 import { createHubPlans, type HubPlans } from './hub-plan.ts'
 import { createHubsOff, type HubsOff } from './hub-off.ts'
 import { createHubRequests, type HubAsk } from './hub-requests.ts'
+import { createRests, noLimitEnds, type ReadLimitEnds, type Rests } from './rests.ts'
 import { createHubUses } from './hub-uses.ts'
 import { createTailscaleSignIns } from './tailscale-sign-in.ts'
 import { createHubUsage } from './hub-usage.ts'
@@ -66,7 +67,7 @@ export type RunSpec = {
   source?: string
   work?: WorkSpec
   ask?: 'fork' | 'again'
-  hub?: { join: string; name: string; kind: WorkKind }
+  hub?: { join: string; name: string; account?: string; kind: WorkKind }
 }
 
 export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' } | AddressAsk | ConnectionAsk | HubAsk
@@ -114,6 +115,8 @@ export type MachinesHandle = {
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
   jobHours(read: ReadJobHours): void
+  limitEnds(read: ReadLimitEnds): void
+  rests(q: Queryable, accountId: AccountId, person: AccountId): Promise<Rests>
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
   holdsSource(signIn: SignInNow, source: string): boolean
   costsMoney(place: SourcePlace, signIns: readonly SignInNow[]): boolean
@@ -201,6 +204,7 @@ export const machines: Module<MachinesHandle> = {
     let switchedOff = neverOn
     let buildGate = neverOn
     let jobHours = noJobHours
+    let limitEnds = noLimitEnds
     const context: PartContext = {
       mayBuild: async (tx, accountId) => (await switchedOff(tx, accountId)) ?? buildGate(tx, accountId),
       platform,
@@ -227,10 +231,11 @@ export const machines: Module<MachinesHandle> = {
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
     const plansLeft = createPlansLeft(platform)
+    const rests = createRests(platform.clock, plansLeft, (q, accountId, since) => limitEnds(q, accountId, since))
     const hubRequests = createHubRequests(context, hubs, pressing)
     const hubPlans: HubPlans = createHubPlans(context, hubs, hubRequests)
     const tailscaleSignIns = createTailscaleSignIns(context, hubs, hubRequests)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, createStaysOn(context, hubs.open), addressing.part, connecting.part, hubRequests.part, tailscaleSignIns.part, hubPlans.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, rests, pageFor), permits.part, codeGrants.part, networks.part, createStaysOn(context, hubs.open), addressing.part, connecting.part, hubRequests.part, tailscaleSignIns.part, hubPlans.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await hubPlans.sweep()) + (await ownSources.sweep()) + (await tailscaleSignIns.sweep())
     const store = createStore(
       platform,
@@ -539,6 +544,10 @@ export const machines: Module<MachinesHandle> = {
       jobHours(read) {
         jobHours = read
       },
+      limitEnds(read) {
+        limitEnds = read
+      },
+      rests: (q, accountId, person) => rests(q, accountId, person),
       buildGate(read) {
         buildGate = read
       },
