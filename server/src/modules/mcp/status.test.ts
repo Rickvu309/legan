@@ -6,14 +6,19 @@ import { call, doorway, heard, type Person } from './testing/doorway.ts'
 type Doorway = Awaited<ReturnType<typeof doorway>>
 type Said = { person: string; workspace: { id: string; name: string }; level: string; projects: { all: boolean; total: number; named: { id: string; name: string }[] }; repositories: { all: boolean; total: number; named: string[] }; factory: { on: boolean; mayBuild: boolean } | null; computers: { total: number; online: number; named: { name: string; online: boolean; paused: boolean; repositories: { total: number; named: string[] } }[] }; version: string }
 
+const JSON_TYPE = { 'content-type': 'application/json' }
 const repository = (key: string) => ({ key, name: key.split('/').at(-1), defaultBranch: 'main', host: 'github' })
 const [PORTAL, SHOP] = ['github.com/kestrel/portal', 'github.com/kestrel/shop']
 
-async function computer(d: Doorway, who: Person, name: string) {
-  const json = { 'content-type': 'application/json' }
+async function pair(d: Doorway, who: Person, name: string) {
   const { code } = (await (await d.app.request('/api/machines/pairing', { method: 'POST', headers: who.headers })).json()) as { code: string }
-  const { token } = (await (await d.app.request('/api/runner/pair', { method: 'POST', headers: json, body: JSON.stringify({ code, name, os: 'Linux' }) })).json()) as { token: string }
-  const poll = await d.app.request('/api/runner/poll', { method: 'POST', headers: { ...json, authorization: `Bearer ${token}` }, body: JSON.stringify({ agents: [], running: [], version: '0.0.0', repos: [PORTAL, SHOP].map(repository), closes: true }) })
+  const { token } = (await (await d.app.request('/api/runner/pair', { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ code, name, os: 'Linux' }) })).json()) as { token: string }
+  return token
+}
+
+async function computer(d: Doorway, who: Person, name: string, repos = [PORTAL, SHOP]) {
+  const token = await pair(d, who, name)
+  const poll = await d.app.request('/api/runner/poll', { method: 'POST', headers: { ...JSON_TYPE, authorization: `Bearer ${token}` }, body: JSON.stringify({ agents: [], running: [], version: '0.0.0', repos: repos.map(repository), closes: true }) })
   assert.equal(poll.status, 200)
 }
 
@@ -102,4 +107,28 @@ test('no name can look like a line of status, and many long names stay behind th
   assert.ok(said.projects.named.every(one => one.name.length <= 80))
   assert.match(text, / and 71 more\n/)
   assert.ok(text.length < 6000, String(text.length))
+})
+
+test('status names 20 computers and 50 chosen repositories, and counts all of them', async t => {
+  const d = await doorway(t)
+  const who = await d.person()
+  const repositories = Array.from({ length: 51 }, (_, n) => `github.com/kestrel/r-${n}`)
+  await computer(d, who, 'Desk', repositories)
+  for (let n = 0; n < 20; n++) await pair(d, who, `Desk ${n}`)
+  const { token } = await d.connect(who, { level: 'read', projects: 'all', repositories })
+  const { said, text } = await status(d, token)
+  assert.deepEqual([said.computers.total, said.computers.online, said.computers.named.length], [21, 1, 20])
+  assert.deepEqual([said.repositories.total, said.repositories.named.length], [51, 50])
+  assert.match(text, /^Computers: 21, 1 online$/m)
+  assert.equal(text.match(/^Computer "/gm)?.length, 20)
+  assert.equal(said.computers.named[0]?.online, true, 'the ones that are online come first')
+})
+
+test('status names ten repositories of one computer and counts the others', async t => {
+  const d = await doorway(t)
+  const who = await d.person()
+  await computer(d, who, 'Desk', Array.from({ length: 11 }, (_, n) => `github.com/kestrel/r-${n}`))
+  const { said, text } = await status(d, (await d.connect(who)).token)
+  assert.deepEqual([said.computers.named[0]?.repositories.total, said.computers.named[0]?.repositories.named.length], [11, 10])
+  assert.match(text, / and 1 more$/m)
 })

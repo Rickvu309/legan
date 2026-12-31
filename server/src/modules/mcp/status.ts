@@ -28,7 +28,8 @@ export const status: Tools = ({ platform: { config, db }, identity, machines, fa
     writes: false,
     input: {},
     async use(_asked, { actor: { workspace, person }, scopeIn }) {
-      const [account, workspaces] = await Promise.all([identity.account(person), identity.workspacesOf(person)])
+      const account = await identity.account(person)
+      const workspaces = await identity.workspacesOf(person)
       const now = await db.tx(async tx => {
         const scope = await scopeIn(tx)
         const projects = await scope.list('projects', { fields: ['name'] })
