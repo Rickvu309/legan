@@ -197,7 +197,9 @@ test('an action inside a change of its tool is a fault at once, and one in a lat
   const given = { id: `${running}:1`, named: { workAttempts: [`${running}:1`] } }
   for (const name of ['stop_inside', 'stop_asked']) {
     assert.match((await s.use(name, given)).content[0].text, FAULT, name)
-    assert.match(String((s.platform.logs.findLast(note => note['event'] === 'mcp.failed')?.['error'] as Error).message), /inside a transaction of its own.*call\.act with the actor of actorFor/, name)
+    const fault = s.platform.logs.findLast(note => note['event'] === 'mcp.failed')
+    assert.ok(fault)
+    assert.match((fault['error'] as Error).message, /inside a transaction of its own.*call\.act with the actor of actorFor/, name)
   }
   assert.deepEqual([(await s.runOf(running))?.stopRequested, await nameOf()], [false, 'Client portal'])
   assert.equal((await s.use('stop_after', given)).isError, undefined)
