@@ -1,6 +1,7 @@
 import type { Level } from '../grants/index.ts'
 import { OUTSIDE, printed, printedName, shownFact, type Name } from './kinds/facts.ts'
 import { oneLine } from './names.ts'
+import { mayUse } from './scope.ts'
 import type { AgentTool, ReadTool, ToolParts } from './types.ts'
 
 const MOST = { projects: 50, repositories: 50, computers: 20, ofComputer: 10 }
@@ -44,7 +45,7 @@ export function status({ platform: { config, db }, records, identity, machines, 
         return { grant: scope.grant, projects, computers, factory: await identity.opensOwn(tx, actor) ? await factory.read.access(tx, actor) : null }
       })
       const { level, repositories } = now.grant
-      const isOpen = (key: string) => repositories === 'all' || repositories.includes(key)
+      const isOpen = (key: string) => mayUse(now.grant, key)
       const place = outsideName(workspaces.find(({ id }) => id === workspace)?.name ?? '')
       const projects = now.projects.slice(0, MOST.projects).map(({ id, data }) => ({ id, name: oneLine(data?.name || 'Untitled', LONGEST), outside: records.isOutside(data ?? {}) }))
       const areAll = now.grant.projects === 'all'

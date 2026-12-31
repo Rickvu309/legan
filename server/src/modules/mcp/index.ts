@@ -10,6 +10,7 @@ import { machines } from '../machines/index.ts'
 import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { actingFor } from './building.ts'
 import { createCalls } from './call.ts'
 import { door } from './door.ts'
 import { factoryKinds } from './kinds/factory.ts'
@@ -51,6 +52,7 @@ export const mcp: Module = {
       log,
       served,
     }
+    parts.factory.builds.connections(actingFor(parts))
     const toolParts: ToolParts = {
       ...parts,
       kinds: [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(kinds => kinds(parts)),

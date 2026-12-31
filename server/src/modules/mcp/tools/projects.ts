@@ -11,7 +11,7 @@ import { createNames } from '../kinds/names.ts'
 import { oneLine } from '../names.ts'
 import { MISSING, type Named, type WriteScope } from '../scope.ts'
 import type { AgentTool, Outcome, ToolParts, WriteTool } from '../types.ts'
-import { LEFT_OUT } from './documents.ts'
+import { droppedFacts, factsOf, leftOutOf } from './text.ts'
 
 const LONGEST_NAME = 200
 const LONGEST_TITLE = WORKSPACE_LIMITS.titleChars
@@ -37,7 +37,7 @@ const MOVED = 'Somebody changed the description at the same moment, so nothing w
 const TEAMLESS = 'This project has no team, so this change is not allowed here and nothing was changed. Give it a team, or ask its lead or a member to make the change.'
 const NAMED: readonly string[] = ['name', 'summary', 'description', 'status', 'priority', 'lead', 'members', 'start', 'target', 'team', 'labels', 'milestones']
 
-const facts = { change: ['created', 'changed', 'unchanged'], update: 'boolean', no_image: 'boolean', no_rule: 'boolean', no_note: 'boolean', no_html: 'boolean', no_link: 'boolean', no_language: 'boolean' } as const
+const facts = { change: ['created', 'changed', 'unchanged'], update: 'boolean', ...droppedFacts } as const
 const SAID = { created: 'Made the project', changed: 'Saved the project', unchanged: 'The project already says this, so nothing changed' }
 
 type Stored = { id: string; rev: number; data: Project }
@@ -100,7 +100,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
     }).optional().describe('Posts a project update for a project that is there.'),
   }
   type Given = Parameters<WriteTool<typeof input>['write']>[0]
-  type Body = Awaited<ReturnType<typeof documents.forAgents.written>>['body']
+  type Body = Awaited<ReturnType<typeof documents.forAgents.text>>['body']
   type LinkBlock = Extract<Body[number], { ref: string }>
 
   const NOTHING: { body: Body; shown: Body } = { body: [], shown: [] }
@@ -195,10 +195,10 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
         const open = new Set<Body[number]>(links.length ? await scope.keep(links, ({ type, ref }): Named => ({ [type === 'issue' ? 'issues' : 'documents']: [ref] })) : [])
         return { body, shown: body.filter(block => !isLink(block) || open.has(block)) }
       })
-      const written = description === undefined ? null : await documents.forAgents.written(reader, seen, { text: description })
+      const written = description === undefined ? null : await documents.forAgents.text(reader, seen, { text: description, as: 'page' })
       const links: Named = written?.links ?? {}
       const outcome = (record: Outcome['records'][number], change: keyof typeof SAID, more: Outcome['records'] = []): Outcome =>
-        ({ records: [record, ...more], facts: { change, ...(more.length && { update: true }), ...Object.fromEntries((written?.dropped ?? []).map(kind => [`no_${kind}`, true])) } })
+        ({ records: [record, ...more], facts: { change, ...(more.length && { update: true }), ...factsOf(written?.dropped ?? []) } })
 
       if (id === undefined) return call.save(async (tx, scope) => {
         const { grant } = scope
@@ -243,7 +243,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
       if (!row?.data) return { text: `${said}, but ${id} is no longer there, or this connection can’t open it now.`, data: { id, change, missing: true } }
       const { name, status, priority, team, lead = null, members = [], labels = [], start = '', target = '', milestones = [] } = row.data
       const outside = isOutside(row.data)
-      const leftOut = Object.entries(LEFT_OUT).flatMap(([field, words]) => (others[field] ? [words] : []))
+      const leftOut = leftOutOf(others)
       const hasMoved = row.rev !== record?.after
       const [from, until] = [start, target].map(forAgents.dayOf)
       const items = milestones.map(one => ({ id: one.id, name: oneLine(one.name, LONGEST_TITLE), date: forAgents.dayOf(one.date), done: one.done }))

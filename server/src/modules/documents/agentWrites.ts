@@ -18,13 +18,15 @@ const EMPTY: DocumentBody = [{ id: 'md1', type: 'p', text: '' }]
 type LinkBlock = Extract<Block, { type: 'issue' | 'doc' }>
 type Seen = { doc: DocState; body: DocumentBody; shown: DocumentBody }
 type Asked = { title?: string | undefined; text?: string | undefined; edits?: readonly { find: string; replace: string }[] | undefined }
-type Draft = { title: string | undefined; body: DocumentBody; wasOutside: boolean; links: { issues: string[]; documents: string[] }; dropped: readonly Dropped[] }
+type TextAsked = Pick<Asked, 'text' | 'edits'> & { as: 'page' | 'record' }
+type TextRead = { body: DocumentBody; links: { issues: string[]; documents: string[] }; dropped: readonly Dropped[] }
+type Draft = TextRead & { title: string | undefined; wasOutside: boolean }
 type Place = { project: string | null; issue: string | null; team: string | null }
 type Saved = { change: 'created' | 'changed' | 'unchanged'; before: number | null; after: number; version: number | null }
 
 export type AgentDocuments = {
   open(tx: Tx, reader: Reader, id: string, revision: number, keepOpen: (links: readonly { type: 'issue' | 'doc'; ref: string }[]) => Promise<readonly object[]>): Promise<Seen>
-  written(reader: Reader, seen: Pick<Seen, 'body' | 'shown'> | null, asked: Pick<Asked, 'text' | 'edits'>): Promise<Pick<Draft, 'body' | 'links' | 'dropped'>>
+  text(reader: Reader, seen: Pick<Seen, 'body' | 'shown'> | null, asked: TextAsked): Promise<TextRead>
   draft(reader: Reader, seen: Seen | null, asked: Asked): Promise<Draft>
   hold(tx: Tx, reader: Reader, id: string): Promise<void>
   change(tx: Tx, reader: Reader, agent: AgentSignature, seen: Seen, draft: Draft): Promise<Saved>
@@ -46,16 +48,16 @@ function fitting(text: string): string {
 
 const edited = (text: string, edits: NonNullable<Asked['edits']>): string => edits.reduce((now, { find, replace }) => {
   const at = now.indexOf(find)
-  if (at < 0) throw new ToolRefused(`${quoted(find)} is not in the text, so nothing was saved. Copy it exactly as the document was read, with its Markdown.`)
+  if (at < 0) throw new ToolRefused(`${quoted(find)} is not in the text, so nothing was saved. Copy it exactly as it was read, with its Markdown.`)
   if (now.indexOf(find, at + 1) >= 0) throw new ToolRefused(`${quoted(find)} occurs more than once, so nothing was saved. Add more of the text around it.`)
   return now.slice(0, at) + replace + now.slice(at + find.length)
 }, text)
 
-async function written({ workspace }: Reader, seen: Pick<Seen, 'body' | 'shown'> | null, { text, edits }: Pick<Asked, 'text' | 'edits'>): Promise<Pick<Draft, 'body' | 'links' | 'dropped'>> {
+async function textIn({ workspace }: Reader, seen: Pick<Seen, 'body' | 'shown'> | null, { text, edits, as }: TextAsked): Promise<TextRead> {
   const previous = seen?.shown ?? []
   if (!parseDocumentBody(previous).ok) throw new ToolRefused('There is something in this text that Legan can’t read, so an agent can’t change it. Ask a person to change it on the page.')
   const markdown = fitting(edits ? edited((await markdownOf(workspace, [previous])).join(''), edits) : text ?? '')
-  const read = await blocksIn(markdown, previous, { line: 'starts', account: workspace }, true)
+  const read = await blocksIn(markdown, previous, { line: 'starts', account: workspace }, as === 'page')
   if (!read.ok) throw new ToolRefused(`This text can’t be saved: ${read.problems.map(problem => problem.replace(/^report\.md: /, '').replace(/^document /, 'it ')).join(' ')}`)
   const known = new Set(previous.map(({ id }) => id))
   const [lost] = read.lost
@@ -64,7 +66,7 @@ async function written({ workspace }: Reader, seen: Pick<Seen, 'body' | 'shown'>
   const held = new Set(seen?.body)
   const added = next.filter(isLink).filter(block => !held.has(block))
   const refs = (type: LinkBlock['type']) => added.flatMap(block => (block.type === type ? [block.ref] : []))
-  return { body: next.length || seen?.body.length === 0 ? next : EMPTY, links: { issues: refs('issue'), documents: refs('doc') }, dropped: read.dropped }
+  return { body: as === 'page' && !next.length && seen?.body.length !== 0 ? EMPTY : next, links: { issues: refs('issue'), documents: refs('doc') }, dropped: read.dropped }
 }
 
 export function agentDocuments(store: Store, records: WorkspaceHandle, clock: Clock): AgentDocuments {
@@ -82,11 +84,14 @@ export function agentDocuments(store: Store, records: WorkspaceHandle, clock: Cl
       return { doc, body, shown: body.filter(block => !isLink(block) || open.has(block)) }
     },
 
+    text: textIn,
+
     async draft(reader, seen, { title: sent, text, edits }) {
+      const { workspace } = reader
       const title = sent === undefined ? undefined : records.fittedTitle(whole(sent), seen?.doc.title)
       const wasOutside = seen !== null && (seen.doc.outside || (await store.outside(reader.workspace, seen.doc.content)))
       if (seen && text === undefined && !edits) return { title, body: seen.body, wasOutside, links: { issues: [], documents: [] }, dropped: [] }
-      return { title, wasOutside, ...(await written(reader, seen, { text, edits })) }
+      return { title, wasOutside, ...(await textIn(reader, seen, { text, edits, as: 'page' })) }
     },
 
     hold: (tx, { workspace }, id) => store.hold(tx, workspace, id),

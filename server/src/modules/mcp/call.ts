@@ -43,6 +43,8 @@ function known(error: unknown): string | null {
   return error instanceof HttpError && error.status === 404 ? MISSING : ToolRefused.wordsFor(error)
 }
 
+const codeOf = (error: unknown): string | undefined => (error instanceof HttpError && error.status !== 404 && known(error) !== null ? error.code : undefined)
+
 const isStop = (error: unknown, signal: AbortSignal) => signal.aborted && (error === signal.reason || (error instanceof Error && error.name === 'AbortError'))
 
 function partOf({ records, isRestKnown }: PartlyDone): string {
@@ -145,7 +147,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
         const error = thrown instanceof PartlyDone ? thrown.cause : thrown
         if (error instanceof DatabaseTimeout) notes.warn('mcp.database_busy', { connection: grant.id, tool: name, kind: error.kind })
         const words = isStop(error, signal) ? STOPPED : error instanceof DatabaseTimeout ? LATE[tool.writes ? 'write' : tool.waits ? 'wait' : 'read'] : known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`
-        return refusal(thrown instanceof PartlyDone ? `${partOf(thrown)} ${words}` : words)
+        return refusal(thrown instanceof PartlyDone ? `${partOf(thrown)} ${words}` : words, codeOf(error))
       }
     },
   }

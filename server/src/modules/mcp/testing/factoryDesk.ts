@@ -16,6 +16,7 @@ import { runKinds } from '../kinds/runs.ts'
 import { waitingKinds } from '../kinds/waiting.ts'
 import { createServed, type Served } from '../served.ts'
 import { findTools } from '../tools/find.ts'
+import { planTools } from '../tools/plan.ts'
 import { waitTools } from '../tools/wait.ts'
 import type { Parts } from '../types.ts'
 import { bench } from './bench.ts'
@@ -38,15 +39,20 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
   let line: FactoryHandle | undefined
   let served: Served | undefined
   let stored: FilesHandle | undefined
+  const halfway = { reached: async () => {} }
   const b = await bench(t, {
     modules: [needs],
     tools(platform, use) {
       served = createServed(platform, use(grants))
       stored = use(files)
       line = use(factory)
-      const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: line, needs: use(needs), served } as unknown as Parts)
+      const plan = Object.fromEntries(Object.entries(line.plan).map(([name, act]) => [name, async (...given: never[]) => {
+        await halfway.reached()
+        return (act as (...asked: never[]) => Promise<unknown>)(...given)
+      }])) as FactoryHandle['plan']
+      const parts = through({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, runs: use(runs), decks: use(decks), factory: { ...line, plan }, needs: use(needs), served } as unknown as Parts)
       const kinds = [officeKinds, factoryKinds, runKinds, waitingKinds].flatMap(one => one(parts))
-      return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds })]
+      return [...findTools({ platform, kinds }), ...waitTools({ ...parts, kinds }), ...planTools(parts)]
     },
   })
   assert.ok(served && stored && line)
@@ -114,5 +120,5 @@ export async function factoryDesk(t: TestContext, { markdown, through = parts =>
     assert.ok(mark)
     return mark
   }
-  return { ...b, owner, place, served: memory, reads, textMark, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
+  return { ...b, halfway, owner, place, served: memory, reads, textMark, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
 }

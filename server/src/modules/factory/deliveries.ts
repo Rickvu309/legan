@@ -126,7 +126,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     const startedBy = stepOf(records, by)
     await store.askFor(tx, by, ready.attempt.order)
     const order = await orders.lock(tx, accountId, ready.attempt.order)
-    await store.tellOrders(tx, accountId, [order.id])
+    await store.tell(tx, accountId, 'workOrders', [order.id])
     const attempt = await attempts.content(accountId, attemptId, tx)
     if (!attempt || order.acceptedAttempt !== attemptId || attempt.review !== ready.review.id) throw notAccepted(ready.attempt.n)
     if (order.stage === 'closed') throw new HttpError(409, 'pull_request_closed', `The pull request of ${order.key} was closed without a merge. Open it again on GitHub and check GitHub here, or build again.`)
@@ -150,7 +150,7 @@ export function createDeliverySteps(factory: Factory): DeliverySteps {
     if (!delivery) throw notFound()
     await store.askFor(tx, by, delivery.order)
     const order = await orders.lock(tx, accountId, delivery.order)
-    await store.tellOrders(tx, accountId, [order.id])
+    await store.tell(tx, accountId, 'workOrders', [order.id])
     const attempt = await attempts.content(accountId, delivery.attempt, tx)
     if (!attempt?.evidence || !delivery.pullRequest || order.latestDelivery !== deliveryId) throw new HttpError(409, 'not_delivered', `${order.key} has no pull request to check yet.`)
     const { number, title } = delivery.pullRequest

@@ -4,14 +4,14 @@ import { HttpError, newId, type Tx } from '../../platform/index.ts'
 import type { Blueprint, Criterion, DataOf, Requirement, WorkOrder } from '../../../../shared/index.ts'
 import type { Actor } from './actor.ts'
 import { blueprintInput, linked } from './blueprints.ts'
-import { requestId } from './content.ts'
+import { requestId, version } from './content.ts'
 import type { Factory } from './context.ts'
 import { mayArchiveOrder, mayChangeTarget } from './orderLocks.ts'
 import { requirementInput } from './requirements.ts'
 import { ORIGIN, type Draft } from './store.ts'
 import { workOrderInput } from './workOrders.ts'
 
-const asked = { requestId, version: z.number().int().positive().max(2_147_483_647) }
+const asked = { requestId, version }
 const isChange = (input: object) => Object.entries(input).some(([field, value]) => !(field in asked) && value !== undefined)
 const NOTHING_SENT = 'Send at least one field to change.'
 
@@ -58,7 +58,7 @@ const FIELDS = {
 
 const listed = new Intl.ListFormat('en', { type: 'conjunction' })
 
-async function read<C extends Collection>({ records, store }: Parts, tx: Tx, { workspace }: Actor, collection: C, id: string, version: number): Promise<Draft<C>> {
+export async function readAt<C extends Collection>({ records, store }: Parts, tx: Tx, { workspace }: Actor, collection: C, id: string, version: number): Promise<Draft<C>> {
   await records.mutate(workspace, ORIGIN, [], { tx })
   const draft = await store.require(workspace, collection, id, tx)
   const { rev, data } = draft
@@ -72,7 +72,7 @@ async function read<C extends Collection>({ records, store }: Parts, tx: Tx, { w
 }
 
 async function open<C extends Collection>(factory: Parts, tx: Tx, actor: Actor, collection: C, id: string, version: number): Promise<Draft<C>> {
-  const draft = await read(factory, tx, actor, collection, id, version)
+  const draft = await readAt(factory, tx, actor, collection, id, version)
   if (draft.data.archivedAt) throw new HttpError(409, 'record_archived', `${draft.data.key} is archived. Restore it first.`)
   return draft
 }
@@ -122,7 +122,7 @@ export async function changeWorkOrderIn(factory: Parts, tx: Tx, actor: Actor, id
 }
 
 export async function archiveIn(factory: Parts, tx: Tx, actor: Actor, kind: ArchivedKind, id: string, version: number, isArchived: boolean): Promise<Requirement | Blueprint | WorkOrder> {
-  const draft = await read<Collection>(factory, tx, actor, COLLECTION[kind], id, version)
+  const draft = await readAt<Collection>(factory, tx, actor, COLLECTION[kind], id, version)
   if (!!draft.data.archivedAt === isArchived) return draft.data as Kept[Collection]
   if (isArchived && 'stage' in draft.data && !mayArchiveOrder(draft.data.stage)) throw new HttpError(409, 'work_order_busy', `${draft.data.key} is being built or delivered. Archive it when that has ended.`)
   return save<Collection>(factory, tx, actor, COLLECTION[kind], draft, { archivedAt: isArchived ? factory.platform.clock.now().toISOString() : null })

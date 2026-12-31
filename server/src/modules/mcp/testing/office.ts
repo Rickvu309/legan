@@ -80,11 +80,11 @@ export async function office(t: TestContext, { kinds = [], markdown, unjudged, f
         return fileText ? fileText(read) : read
       }
       const { forAgents } = use(documents)
-      const written: typeof forAgents.written = async (...asked) => {
+      const text: typeof forAgents.text = async (...asked) => {
         await converting?.()
-        return forAgents.written(...asked)
+        return forAgents.text(...asked)
       }
-      const parts = { platform, records: use(workspace), documents: { ...use(documents), forAgents: { ...forAgents, written }, ...(markdown && { markdown }), ...(unjudged && { unjudged }) } }
+      const parts = { platform, records: use(workspace), documents: { ...use(documents), forAgents: { ...forAgents, text }, ...(markdown && { markdown }), ...(unjudged && { unjudged }) } }
       return [...findTools({ platform, kinds: [...officeKinds({ ...parts, files: { ...handle, text }, runs: use(runs), decks: engine }), ...kinds] }), ...documentsTools(parts), ...[issuesTools, projectsTools].flatMap(tools => tools({ ...parts, identity: use(identity) }))]
     },
   })

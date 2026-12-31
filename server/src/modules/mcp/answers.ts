@@ -47,9 +47,9 @@ export function sentOf({ text, data, page }: Answer): { sent: Sent; isWhole: boo
   return { sent: packed(fitted(text, MOST - lengthOf(packed(CUT, kept))) + CUT, kept), isWhole: false }
 }
 
-const refused = (text: string): Sent => ({ ...packed(text), isError: true })
+const refused = (text: string, code?: string): Sent => ({ ...packed(text, code === undefined ? code : { code }), isError: true })
 
-export const refusal = (text: string): Sent => refused(fitted(text, MOST - lengthOf(refused(''))))
+export const refusal = (text: string, code?: string): Sent => refused(fitted(text, MOST - lengthOf(refused('', code))), code)
 
 function compare(one: Key, other: Key): number {
   for (const [at, part] of one.entries()) {

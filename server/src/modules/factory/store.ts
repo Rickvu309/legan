@@ -23,6 +23,10 @@ const KINDS = {
 
 const NAMES: ReadonlyMap<string, string> = new Map(Object.values(KINDS).map(({ collection, name }) => [collection, name]))
 
+const TOLD = { requirements: KINDS.requirement.name, blueprints: KINDS.blueprint.name, workOrders: KINDS.workOrder.name, workAttempts: 'attempt' } as const
+
+type Told = keyof typeof TOLD
+
 export type CollectionOf<K extends DraftKind> = (typeof KINDS)[K]['collection']
 
 type ReadCollection = DraftCollection | 'workAttempts'
@@ -44,7 +48,7 @@ export type FactoryStore = {
   letIn(tx: Tx, caller: Reader): Promise<void>
   once<T>(...asked: Once<T>): Promise<T>
   onceAsked<T>(...asked: Once<T>): Promise<{ answer: T; isNew: boolean }>
-  tellOrders(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<void>
+  tell(tx: Tx, accountId: AccountId, collection: Told, ids: readonly string[]): Promise<void>
   askFor(tx: Tx, by: Builder | undefined, order: string): Promise<void>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
@@ -172,11 +176,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       })
     },
 
-    async tellOrders(tx, accountId, ids) {
+    async tell(tx, accountId, collection, ids) {
       const touched = steps.get(tx)?.touched
       if (!touched || !ids.length) return
-      for (const { id, rev } of await records.list(accountId, 'workOrders', { tx, ids: [...ids], fields: ['key'] })) {
-        if (!touched.has(id)) touched.set(id, { kind: KINDS.workOrder.name, id, before: rev, after: rev })
+      for (const { id, rev } of await records.list<string>(accountId, collection, { tx, ids: [...ids], fields: ['key'] })) {
+        if (!touched.has(id)) touched.set(id, { kind: TOLD[collection], id, before: rev, after: rev })
       }
     },
 
