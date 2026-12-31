@@ -131,3 +131,14 @@ for (const { name, live = [], deleted = [], inQuestion = [], next } of table.num
     assert.equal(issueIdSource({ issues: live.map(id => ({ id })), teams: places.teams, retiredIssues: deleted, askedChanges })('crew'), next)
   })
 }
+
+test('PROBE what the page stores beside the record and the text', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(table.now) })
+  openPage({})
+  update(() => ({ issues: [table.standing], activity: {}, auditLog: [], labels: places.labels }))
+  press(table.standing, { status: 'done' })
+  press(table.standing, { due: '2026-07-01' })
+  press(table.standing, { due: '2026-07-01' })
+  process.stdout.write(`PROBE page ${JSON.stringify({ audit: getState().auditLog, activity: getState().activity['CREW-7'] })}\n`)
+  assert.equal(getState().auditLog.length, 0)
+})
