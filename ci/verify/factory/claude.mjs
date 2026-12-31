@@ -7,6 +7,7 @@ import { botStep, doTurn } from './bot.mjs'
 import { chatStep, doChat } from './chat.mjs'
 import { askHub, hubOf } from './hub.mjs'
 import { logCall, readTool, setMode } from './state.mjs'
+import { doPart, doTeam, partStep, teamStep } from './team.mjs'
 import { doWork, logTo, workStep } from './work.mjs'
 
 const PEOPLE = {
@@ -65,16 +66,22 @@ function work(found, prompt) {
   } })
 }
 
-function chat(step, prompt, act = doChat) {
+function chat(step, prompt, act = doChat, more = {}) {
   const log = logTo(calls)
   const session = valueOf('--resume') ?? randomUUID()
-  log({ chat: step, session, model: valueOf('--model'), resume: valueOf('--resume'), marker: 'chat', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
+  log({ chat: step, ...more, session, model: valueOf('--model'), resume: valueOf('--resume'), marker: 'chat', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
   out({ type: 'system', subtype: 'init', session_id: session, model: 'stand-in', ...keySource() })
   process.on('SIGTERM', () => process.exit(143))
-  return act(step, prompt, args, { out, end: code => {
+  return act(step, prompt, args, { out, log, end: code => {
     log({ ended: true, code })
     process.exitCode = code
   } })
+}
+
+async function part(step, prompt, _args, { out, end }) {
+  const result = await doPart(partStep(prompt))
+  out({ type: 'result', subtype: 'success', is_error: false, result, total_cost_usd: 0, duration_ms: 10 })
+  end(0)
 }
 
 const OLD = '2.1.320'
@@ -90,11 +97,15 @@ else {
   const prompt = Buffer.concat(chunks).toString('utf8')
   const turn = botStep(prompt, process.env.LEGAN_TOOLS_URL)
   const found = !turn && workStep(prompt, valueOf('--resume'), readCalls(calls))
+  const team = !turn && !found && teamStep(prompt)
+  const its = !turn && !found && !team && partStep(prompt)
   const problem = hub && (await askHub(hub, valueOf('--model')))
   if (problem) refused(prompt, problem)
   else if (!hub && (mode === 'expired' || mode === 'signed_out')) refused(prompt)
   else if (found) work(found, prompt)
   else if (turn) await chat(turn, prompt, doTurn)
+  else if (team) await chat(team, prompt, doTeam)
+  else if (its) await chat('part', prompt, part, { part: its.name })
   else if (chatStep(prompt)) await chat(chatStep(prompt), prompt)
   else {
     Object.defineProperty(process, 'stdin', { value: Readable.from([prompt]) })
