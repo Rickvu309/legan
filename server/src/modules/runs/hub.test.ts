@@ -40,6 +40,7 @@ async function hubBench({ router = true, laptop: own = SIGNED_OUT, open = new Se
   }
   const join = async (caller: Paired = laptop) => {
     const owner = await ownedBy(s.platform.db, caller.machineId, s.person.accountId)
+    if (owner !== s.person.accountId) await beat(caller)
     const { join: { id } } = await ok('PUT', `/api/machines/${caller.machineId}/hub`, { headers: s.person.headers, body: { hub: desktop.machineId } }) as { join: { id: string } }
     await ok('POST', '/api/runner/hub/offer', { token: caller.token, body: { join: id, hash: HASH, address: '100.64.0.7' } })
     await ok('POST', '/api/runner/hub/answer', { token: desktop.token, body: { join: id, joined: true } })
