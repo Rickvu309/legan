@@ -79,10 +79,10 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       return made.sent
     }
     const { request_id, ...asked } = parsed(writeInput(tool), args)
-    const { request_id: _sent, ...given } = args as Record<string, unknown>
+    const { request_id: _sent, ..._given } = args as Record<string, unknown>
     const nextId = createNewIds(grant, request_id)
     const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tx, tool, await grants[by](tx, grant.id))
-    const { outcome, isRepeat, fault } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
+    const { outcome, isRepeat, fault } = await log.once({ grant, tool, requestId: request_id, given: asked, allowed }, run => {
       const opened = new WeakMap<Tx, ReturnType<typeof writeScope>>()
       const told = new WeakMap<Tx, Told>()
       const open = async (tx: Tx) => {
@@ -98,7 +98,6 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       }
       const tell = async (tx: Tx, word: Told) => {
         if (!opened.has(tx)) throw new Error(`The tool ${tool.name} told the log about a transaction in which it never asked for its scope.`)
-        if (told.has(tx)) throw new Error(`The tool ${tool.name} told the log twice about one transaction.`)
         told.set(tx, word)
       }
       const judge = async (tx: Tx) => {
