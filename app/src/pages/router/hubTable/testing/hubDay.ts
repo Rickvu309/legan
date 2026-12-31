@@ -81,4 +81,5 @@ export const heading = (canvasElement: HTMLElement, name: string) => within(canv
 export const words = (element: Element) => element.textContent.replace(/\s+/g, ' ').trim()
 export const list = (canvasElement: HTMLElement, name: string) => [...within(canvasElement).getByRole('list', { name }).children].map(words)
 export const part = (canvasElement: HTMLElement, name: string) => within(within(canvasElement).getByRole('region', { name }))
+export const partSoon = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
 export const jobs = (canvasElement: HTMLElement, name: string) => part(canvasElement, name).getAllByRole('listitem').map(words)
