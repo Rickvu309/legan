@@ -688,7 +688,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
         <PromptBubble text={a.body!} files={a.files} connection={a.connection} mark={a.reply === 'failed' && a.reason !== 'waits' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
         {sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}
         {a.reply && (
-          <div className="ses-prompt-row ses-prompt-note" aria-live="polite">
+          <div className={'ses-prompt-row ses-prompt-note' + (a.reason === 'waits' ? ' is-waiting' : '')} aria-live="polite">
             {a.reply === 'failed' && a.reason === 'waits' && (
               <>
                 <span>Waits until Legan is done. Keep this page open.</span>
