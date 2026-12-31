@@ -1,3 +1,5 @@
+lock table machines_computers in exclusive mode;
+
 create table machines_hub_hours (
   hub_id text not null references machines_computers (id) on delete cascade,
   at timestamptz not null,

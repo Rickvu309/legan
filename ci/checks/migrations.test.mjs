@@ -49,3 +49,19 @@ test('fails when a new migration sorts before or at a merged one', () => {
   assert.deepEqual(check(r), [`${runs}002_audit.sql is new but sorts before or at 002_events.sql, which has merged. Number it after 002_events.sql.`])
   r.remove(`${runs}002_audit.sql`)
 })
+
+test('fails when a new migration needs the computers and does not lock their table first', () => {
+  const machines = 'server/src/modules/machines/migrations/'
+  const lock = 'lock table machines_computers in exclusive mode;\n'
+  const hours = 'create table machines_hours (machine_id text references machines_computers (id));\n'
+  const problemsOf = (path, sql) => {
+    r.write(path, sql)
+    const found = check(r)
+    r.remove(path)
+    return found.map(problem => problem.split(' needs ')[0])
+  }
+  const file = `${machines}030_hours.sql`
+  assert.deepEqual([hours, `${hours}${lock}`, 'alter table machines_hubs add column at timestamptz;\n'].map(sql => problemsOf(file, sql)), [[file], [file], [file]])
+  assert.deepEqual(problemsOf(`${runs}003_hours.sql`, hours), [`${runs}003_hours.sql`])
+  assert.deepEqual([`${lock}${hours}`, 'create table machines_words (id text primary key);\n'].map(sql => problemsOf(file, sql)), [[], []])
+})
