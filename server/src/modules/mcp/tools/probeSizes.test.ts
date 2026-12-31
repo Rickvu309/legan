@@ -47,4 +47,5 @@ for (const size of [600, 1500, 3000]) test(`P-F a tree of ${size}`, async t => {
   const sent = await use('save_issue', { id: 'OPS-1', status: 'done' })
   show(`F ${size}`, { ms: Math.round(performance.now() - start), text: sent.content[0].text, done: (await records.list<string>(place, 'issues')).filter(({ data }) => data?.['status'] === 'done').length })
   assert.equal(factOf(sent)['finished'], size)
+  assert.fail('Red on purpose, so that the lines above are printed')
 })
