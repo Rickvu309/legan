@@ -91,7 +91,7 @@ export type Look = Placed & { bound: Bound; hubEnded: boolean; ended?: { model: 
 
 const CHOOSES_ANEW: ReadonlySet<WorkKind> = new Set(['thread'])
 
-const unpicked = ({ agent, prefer, repository, lent }: Bound): Bound => ({ agent, source: null, only: null, prefer, repository, lent })
+const unpicked = ({ agent, prefer, set, repository, lent }: Bound): Bound => ({ agent, source: null, only: null, prefer: set ? null : prefer, repository, lent })
 
 export function placeAgain(kind: WorkKind, before: Bound, starter: string, given: Known, { modes = false, outside = false, label = null }: { modes?: boolean; outside?: boolean; label?: string | null } = {}): Look {
   const barred = waitsForAgent(before.agent, kind)
@@ -162,7 +162,7 @@ function decided(all: Asked, known: Known): Decision {
   const look = (repository: string | null | undefined) => decide({ ...asked, ...(asked.byHand && { pick: keepsModel(asked, known) }), repository, setting }, factsFor(asked.kind, asked.starter, known, asked))
   const there = look(asked.repository)
   if (asked.kind !== 'factory_chat' || !asked.repository) return there
-  if (!('refused' in there) && !there.waits) return { ...there, bound: there.bound && { ...there.bound, repository: null, prefer: there.machine } }
+  if (!('refused' in there) && !there.waits) return { ...there, bound: there.bound && { ...there.bound, repository: null, prefer: there.machine, set: there.machine === there.bound.prefer ? there.bound.set : undefined } }
   const anywhere = look(null)
   if ('refused' in there || 'refused' in anywhere || !anywhere.waits || !there.waits || OF_PLACE.has(there.waits.state)) return anywhere
   const near = waitsAt(there, { ...asked, repository: asked.repository }, known)
