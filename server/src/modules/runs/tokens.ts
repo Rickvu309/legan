@@ -113,11 +113,12 @@ const weekQuery = z.object({ from: z.iso.date().refine(day => day >= '2000', 'To
 const isUnknownZone = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === '22023'
 
 const RAN = "claimed_by is not null and (agent_session_id is not null or tokens is not null) and (work is null or work->>'action' = any($6))"
+const ownJobs = (person: string) => `account_id = $1 and coalesce(started_by, account_id) = ${person}`
 const OWN = "case when jsonb_typeof(r.tokens->'own') = 'object' then r.tokens->'own' end"
 
 export async function tokenWeek(db: Db, { workspace, person }: Reader, query: Record<string, string | undefined>): Promise<TokenWeek> {
   const { from, days, zone } = weekQuery.parse(query)
-  const own = 'account_id = $1 and coalesce(started_by, account_id) = $2'
+  const own = ownJobs('$2')
   const ran = `${own} and ${RAN}`
   const began = `select min(ended_at) from runs_runs where ${own} and ended_at is not null and tokens is not null`
   try {
@@ -152,7 +153,7 @@ export async function jobHours(db: Db, accountId: AccountId, { signIns, from, to
   const { rows } = await db.query<Awaited<ReturnType<ReadJobHours>>[number]>(
     `select date_trunc('hour', r.ended_at, $2) as at, r.source, coalesce(sum(t.tokens), 0) as tokens, (count(t.tokens))::int as jobs, (count(*) filter (where t.tokens is null))::int as "notCounted"
      from (select ended_at, source, tokens from runs_runs
-       where account_id = $1 and ${RAN} and ended_at >= $3 and ended_at < $4 and ended_at >= (select min(ended_at) from runs_runs where account_id = $1 and ended_at is not null and tokens is not null)
+       where account_id = $1 and ${RAN} and ended_at >= $3 and ended_at < $4 and ended_at >= (select min(ended_at) from runs_runs where ${ownJobs('$1')} and ended_at is not null and tokens is not null)
          and ((split_part(sign_in, '/', 1) = any($5) and ${ON_PLAN}) or source like '%/hub/%')) r
      cross join lateral (select sum((counts->>'fresh')::float8 + (counts->>'cached')::float8 + (counts->>'written')::float8 + (counts->>'output')::float8) as tokens from jsonb_each(${OWN}) as own(model, counts)) t
      group by 1, 2`,

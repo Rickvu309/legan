@@ -165,12 +165,14 @@ test('a computer that joins its earlier entry keeps the jobs of both, and older 
   assert.equal(await signInOf(), before)
 })
 
-test('a job without a count is said only for today, and only since Legan counts', async () => {
+test('a job without a count is said only for today, and only since Legan counts for this person', async () => {
   const s = await changing()
   const studio = await s.pair(s.person.accountId, 'Studio')
+  const theirs = await s.job(studio, 'plan')
+  await s.platform.db.query("update runs_runs set started_by = 'acct_other' where id = $1", [theirs])
   await s.job(studio, 'plan', null)
   s.platform.clock.advance(HOUR_MS)
-  assert.equal((await s.hours(studio)).notCounted, 0)
+  assert.equal((await s.hours(studio)).notCounted, 0, 'the first count of someone else starts nothing')
   await s.job(studio, 'plan')
   assert.equal((await s.hours(studio)).notCounted, 0, 'it ended before the first count')
   s.platform.clock.advance(HOUR_MS)
