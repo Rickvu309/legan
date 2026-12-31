@@ -395,6 +395,43 @@ test('once its end has passed work starts no query, and a transaction that hides
   assert.deepEqual((await platform.db.query('select name from kept')).rows, [{ name: 'first' }])
 })
 
+test('a transaction that does nothing at its end is given up then, and what it held is free', async t => {
+  const { platform, db } = await impatient(t, { queryMs: 20_000 })
+  const seen = Promise.withResolvers<Tx>()
+  const gone = db.endingAt(performance.now() + 300, () => db.tx(async tx => {
+    await tx.query("update kept set name = 'other'")
+    seen.resolve(tx)
+    await new Promise(() => {})
+  }))
+  const tx = await seen.promise
+  await assert.rejects(gone, kindOf('query'))
+  await assert.rejects(tx.query('select 1'), kindOf('query'))
+  assert.equal((await platform.db.tx(own => own.query("update kept set name = 'mine' where name = 'first'"), { lockMs: 1000 })).rowCount, 1)
+})
+
+test('work that enters before each transaction holds its place only while one is open, and one inside another takes none', async t => {
+  const { db } = await impatient(t, { queryMs: 20_000, max: 2 })
+  const said: string[] = []
+  const enter = async () => {
+    said.push('in')
+    return () => void said.push('out')
+  }
+  await db.endingAt(performance.now() + 10_000, async () => {
+    said.push('begins')
+    await db.query('select 1')
+    await db.tx(async tx => {
+      await tx.query('select 1')
+      await db.query('select 1')
+      said.push('both')
+    })
+    await assert.rejects(db.tx(async () => { throw new Error('no') }), /no/)
+    await db.endingAt(performance.now() + 1000, () => db.query('select 1'))
+    said.push('ends')
+  }, enter)
+  assert.deepEqual(said, ['begins', 'in', 'out', 'in', 'both', 'out', 'in', 'out', 'ends'])
+  await assert.rejects(db.endingAt(performance.now() + 1000, () => db.query('select 1'), async () => { throw new Error('full') }), /full/)
+})
+
 const soon = () => performance.now() + 300
 
 test('work that has to end and is looked at before it is saved has both, whichever was set first', async t => {
