@@ -249,7 +249,10 @@ test('a chat lists the builds it asked for, counts those at work, and stops thos
   const [mine, more, theirs, own, waits] = [await s.add(), await s.add(), await s.add(), await s.add(), await s.add([s.id])]
   const [run, next, other] = [await s.chat('chat'), await s.chat('chat-next'), await s.chat('other')]
   const start = (id: string, askedBy?: RunId) => s.builds.start({ ...s.page, ...(askedBy && { askedBy }) }, id, { requestId: `go-${id}`, pick: s.pick })
-  for (const [id, by] of [[mine, run], [theirs, other], [own, undefined], [more, run]] as const) assert.equal((await start(id, by)).ok, true)
+  for (const [id, by] of [[mine, run], [theirs, other], [own, undefined], [more, run]] as const) {
+    assert.equal((await start(id, by)).ok, true)
+    s.platform.clock.advance(1000)
+  }
   assert.equal((await s.builds.startMany({ ...s.page, askedBy: run }, { requestId: 'wait', project: 'portal', orders: [waits], pick: s.pick })).ok, true)
   assert.deepEqual(await s.builds.start({ ...s.page, askedBy: other }, mine, { requestId: 'again', pick: s.pick }), { ok: false, status: 409, reason: 'work_order_building', text: `${(await s.orderOf(mine)).data.key} is already being built.` })
   const inChat = (chat: string) => s.inTx(tx => s.builds.ofChat(tx, s.page, chat))
