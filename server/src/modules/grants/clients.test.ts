@@ -12,7 +12,8 @@ import { grants } from './index.ts'
 import { createStore } from './store.ts'
 
 const HOST = 'mcp.legan.test'
-const HOUR = 60 * 60_000
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 const CALLBACK = 'https://agent.example.com/callback'
 const FIRST = '198.51.100.7'
@@ -139,6 +140,7 @@ test('callers whose address is not known are counted only for the day', async t 
   for (let n = 0; n < 11; n++) assert.equal((await c.register({}, null)).status, 201)
   assert.equal((await c.rows()).some(row => row.is_from), false)
   await c.seed(988)
+  c.clock.advance(MINUTE)
   assert.equal((await c.register({}, null)).status, 201)
   assert.deepEqual(told(await c.register({}, null)), FULL)
 })
@@ -162,12 +164,24 @@ test('two registrations at the same moment do not pass the limit together', asyn
   assert.deepEqual(said.map(({ status }) => status), [201, 429])
 })
 
+test('all callers together register 60 apps a minute, and only those that were registered count', async t => {
+  const c = await setup(t)
+  for (let n = 0; n < 100; n++) assert.equal((await c.send('{}', `198.51.100.${n}`)).status, 400)
+  for (let n = 0; n < 12; n++) await c.register({}, FIRST)
+  await c.seed(49)
+  assert.equal((await c.register({}, '198.51.100.8')).status, 201)
+  assert.deepEqual(told(await c.register({}, '198.51.100.9')), FULL)
+  c.clock.advance(MINUTE)
+  assert.equal((await c.register({}, '198.51.100.9')).status, 201)
+})
+
 test('all callers together register 1,000 apps a day', async t => {
   const c = await setup(t)
   await c.seed(999)
+  c.clock.advance(MINUTE)
   assert.equal((await c.register()).status, 201)
   assert.deepEqual(told(await c.register({}, '198.51.100.8')), FULL)
-  c.clock.advance(DAY - 1)
+  c.clock.advance(DAY - MINUTE - 1)
   assert.equal((await c.register()).status, 429)
   c.clock.advance(1)
   assert.equal((await c.register()).status, 201)
