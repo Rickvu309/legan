@@ -80,6 +80,7 @@ export const GRAMMAR = [
   ['subagents-on', 'on this stack a chat may start sub-agents, and both computers have a stand-in Codex; journeys.mjs, drive --base and a remote drive start such a stack for steps that hold this one, and stack up takes --on subagents'],
   ['grok-on', 'on this stack Grok Build is open and the second computer has a stand-in Grok Build; it runs only in the real sandbox of this computer, so the step fails where that does not start, and sets it up first where LEGAN_CHECK_SUDO is 1; stacks start as for subagents-on, and stack up takes --on grok'],
   ['woken', 'wait until the chat that last started sub-agents with {stand-in:team:all} or {stand-in:team:lost} had its next turn, and print the time from its call to the start of each sub-agent and from the end of the last one to the start of that turn'],
+  ['every-pair-talks', 'on a stack with subagents-on and grok-on, for each AI in AGENTS of the runner: a chat of it is told two things, and then a chat of each AI, also the same one, asks it two questions and has both answers in its own answer; fail with the first pair that has not'],
   ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
   ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
   ['agent-started with model <model> [and file <name>]', "on the local stack, read how the newest agent since the drive began was started: the --model it got and the files in its folder"],
@@ -126,7 +127,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'woken', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -370,6 +371,7 @@ const PARSERS = {
   'subagents-on': () => ({}),
   'grok-on': () => ({}),
   woken: () => ({}),
+  'every-pair-talks': () => ({}),
   'silence-over': () => ({}),
   wait: rest => {
     if (rest === 'run settled') return { verb: 'wait-run' }

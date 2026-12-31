@@ -1,11 +1,13 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readCalls } from '../core/call-log.mjs'
+import { talk, talkStep } from './talk.mjs'
 import { FOUND, PART } from './team.mjs'
+import { toolsAt } from './tools.mjs'
 
 const LOG = 'stand-in-grok.jsonl'
 
-async function standIn({ found, part, log, account }) {
+async function standIn({ found, part, log, account }, { talk, talkStep, toolsAt }) {
   const [fs, path, readline] = ['node:fs', 'node:path', 'node:readline'].map(name => process.getBuiltinModule(name))
   const args = process.argv.slice(2)
   const home = process.env.GROK_HOME
@@ -40,27 +42,60 @@ async function standIn({ found, part, log, account }) {
     })
   }
 
+  const historyOf = session => {
+    const sessions = path.join(home, 'sessions')
+    const file = session && fs.existsSync(sessions) && fs.readdirSync(sessions).map(folder => path.join(sessions, folder, session, 'chat_history.jsonl')).find(place => fs.existsSync(place))
+    return file ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : []
+  }
+
+  async function openTools() {
+    const own = fs.readFileSync(path.join(home, 'config.toml'), 'utf8').split('[mcp_servers.legan]')[1].split('\n[')[0].replace(/\$\{(\w+)\}/g, (_, name) => process.env[name])
+    const allowed = args.flatMap(arg => /^MCPTool\(legan__(\w+)\)$/.exec(arg)?.[1] ?? [])
+    const tools = toolsAt({ url: /^url = "([^"]+)"/m.exec(own)[1], headers: { authorization: /"Authorization" = "([^"]+)"/.exec(own)[1] }, allowed })
+    await tools.open()
+    let used = 0
+    return async (name, input) => {
+      const toolCallId = `tool-${++used}`
+      say({ type: 'tool_call', toolCallId, title: 'use_tool', status: 'pending', toolName: 'use_tool', rawInput: { tool_name: `legan__${name}`, tool_input: input }, content: [], locations: [] })
+      const text = await tools.call(name, input)
+      say({ type: 'tool_call_update', toolCallId, status: 'completed', content: [], rawOutput: null, locations: [] })
+      return text
+    }
+  }
+
+  async function answerTo(prompt, talks, name, history) {
+    const remembered = history.filter(({ type }) => type === 'user').map(({ content }) => content[0].text).join('\n')
+    if (talks) return talk(talks, { prompt, use: talks === 'asks' ? await openTools() : null, remembered })
+    if (Object.hasOwn(found, name)) return found[name]
+    throw new Error('it answers only the parts of a team and chats that ask each other')
+  }
+
   async function work() {
     const chunks = []
     for await (const chunk of process.stdin) chunks.push(chunk)
     const prompt = Buffer.concat(chunks).toString('utf8')
-    const session = args[args.indexOf(args.includes('-s') ? '-s' : '-r') + 1]
-    const [, name, stays] = new RegExp(part).exec(prompt) ?? []
+    const resume = args.includes('-r') ? args[args.indexOf('-r') + 1] : null
+    const session = args.includes('-s') ? args[args.indexOf('-s') + 1] : resume
+    const talks = talkStep(prompt)
+    const [, name, stays] = (!talks && new RegExp(part).exec(prompt)) || []
     const note = more => fs.appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), pid: session, agent: 'grok', session, ...more })}\n`)
-    note({ chat: 'part', part: name, marker: 'chat', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
+    note({ chat: talks ?? 'part', part: name, resume, marker: 'chat', real: false, promptChars: prompt.length, prompt, filesAtStart: [] })
     if (stays) await new Promise(() => setInterval(() => {}, 1000))
-    if (!Object.hasOwn(found, name)) {
-      say({ type: 'error', message: 'The stand-in Grok Build answers only the parts of a team.' })
+    try {
+      const history = historyOf(resume)
+      const text = await answerTo(prompt, talks, name, history)
+      const place = path.join(home, 'sessions', encodeURIComponent(process.cwd()), session)
+      fs.mkdirSync(place, { recursive: true })
+      const turn = [{ type: 'user', content: [{ type: 'text', text: prompt }], prompt_index: history.filter(({ type }) => type === 'user').length }, { type: 'assistant', content: text, model_id: model }]
+      fs.writeFileSync(path.join(place, 'chat_history.jsonl'), [...history, ...turn].map(line => `${JSON.stringify(line)}\n`).join(''))
+      say({ type: 'text', data: text })
+      say({ type: 'end', stopReason: 'end_turn', sessionId: session, requestId: 'stand-in', cwd: process.cwd(), usage: { input_tokens: 1, output_tokens: 1 } })
+      note({ ended: true, code: 0 })
+    } catch (error) {
+      say({ type: 'error', message: `The stand-in Grok Build could not finish: ${error.message}` })
       note({ ended: true, code: 1 })
       process.exitCode = 1
-      return
     }
-    const place = path.join(home, 'sessions', encodeURIComponent(process.cwd()), session)
-    fs.mkdirSync(place, { recursive: true })
-    fs.writeFileSync(path.join(place, 'chat_history.jsonl'), [{ type: 'user', content: [{ type: 'text', text: prompt }], prompt_index: 0 }, { type: 'assistant', content: found[name], model_id: model }].map(line => `${JSON.stringify(line)}\n`).join(''))
-    say({ type: 'text', data: found[name] })
-    say({ type: 'end', stopReason: 'end_turn', sessionId: session, requestId: 'stand-in', cwd: process.cwd(), usage: { input_tokens: 1, output_tokens: 1 } })
-    note({ ended: true, code: 0 })
   }
 
   if (args[0] === '--version') console.log(`grok ${version} (stand-in)`)
@@ -74,7 +109,7 @@ async function standIn({ found, part, log, account }) {
 export function putGrok(home, person) {
   const [program, signIn] = [join(home, 'bin/grok'), join(home, '.grok/auth.json')]
   const given = { found: FOUND, part: PART.source, log: LOG, account: { user: `made-up-${person}`, email: `${person}@stock-room.test` } }
-  writeFileSync(program, `#!${process.execPath}\n(${standIn})(${JSON.stringify(given)})\n`)
+  writeFileSync(program, `#!${process.execPath}\n(${standIn})(${JSON.stringify(given)}, { talk: ${talk}, talkStep: ${talkStep}, toolsAt: ${toolsAt} })\n`)
   chmodSync(program, 0o755)
   mkdirSync(join(home, '.grok'), { recursive: true })
   writeFileSync(signIn, '{}\n')

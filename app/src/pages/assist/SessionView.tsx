@@ -733,14 +733,14 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
             {a.reply === 'failed' && a.reason === 'waits' && (
               <>
                 <span>Waits until Legan is done. Keep this page open.</span>
-                <Button size="sm" variant="ghost" onClick={() => onDiscard?.(a.id!)}>Discard</Button>
+                <Button size="sm" variant="ghost" onClick={event => { keepFocus(event.currentTarget); onDiscard?.(a.id!) }}>Discard</Button>
               </>
             )}
             {a.reply === 'failed' && a.reason !== 'waits' && (
               <>
                 <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
                 <Button size="sm" variant="ghost" onClick={() => onRetry?.(a.id!)}>{retryLabel}</Button>
-                <Button size="sm" variant="ghost" onClick={() => onDiscard?.(a.id!)}>Discard</Button>
+                <Button size="sm" variant="ghost" onClick={event => { keepFocus(event.currentTarget); onDiscard?.(a.id!) }}>Discard</Button>
               </>
             )}
           </div>

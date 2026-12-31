@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession, RunState, SessionActivity } from '../../../../shared/index.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
@@ -45,6 +45,19 @@ export const Waits: Story = {
     await expect(c.getByText(WORDS)).toBeVisible()
     await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
     await expect(c.queryByRole('button', { name: 'Try again' })).toBeNull()
+  },
+}
+
+export const DiscardByKeyboard: Story = {
+  ...open('running', { reason: 'waits' }),
+  name: 'Discard works by keyboard, and the keyboard goes on from the reply box',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const button = await c.findByRole('button', { name: 'Discard' })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(c.queryByText(WORDS)).toBeNull())
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Reply' })).toHaveFocus())
   },
 }
 

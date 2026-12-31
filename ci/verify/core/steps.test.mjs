@@ -74,6 +74,7 @@ const EXAMPLES = {
   'subagents-on': ['subagents-on', { verb: 'subagents-on' }],
   'grok-on': ['grok-on', { verb: 'grok-on' }],
   woken: ['woken', { verb: 'woken' }],
+  'every-pair-talks': ['every-pair-talks', { verb: 'every-pair-talks' }],
   'silence-over': ['silence-over', { verb: 'silence-over' }],
   'agents-working <n> here, <n> there': ['agents-working 1 here, 2 there', { verb: 'agents-working', here: 1, there: 2 }],
   'invitations-open': ['invitations-open', { verb: 'invitations-open' }],

@@ -1,4 +1,4 @@
-import type { Computer, Hub, HubPlan, HubPlanBefore, HubPlanBlocked, HubPlanComputer, HubPlanLeftOut, HubReason, HubUse } from '../../../../../shared/index.ts'
+import type { Computer, Hub, HubPlan, HubPlanBefore, HubPlanBlocked, HubPlanComputer, HubPlanFrom, HubPlanLeftOut, HubReason, HubUse } from '../../../../../shared/index.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { refusalText } from '../hubFacts.ts'
 import { REASON_TEXT } from '../hubRequests.ts'
@@ -9,6 +9,8 @@ import { ADD, AGAIN, APPROVE, INSTALL, REFUSED, and, shortName } from './words.t
 type Known = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>
 
 type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'waitsFor' | 'atMac'>
+
+const NOBODY: ReadonlySet<string> = new Set()
 
 const START = 'Start Tailscale'
 
@@ -51,10 +53,23 @@ const TAKES: Partial<Record<HubPlanLeftOut, string>> = { other_hub: 'Use this hu
 
 const COMES: ReadonlySet<HubPlanLeftOut> = new Set(['paused', 'too_old'])
 
+export type InMove = { from: string; step: 'before' | 'over' | 'back' }
+
+function changingOver({ name, status }: Known, hub: { name: string; on: boolean }, { from, step }: InMove): Standing {
+  const waits = (text: string, why: string): Standing => ({ state: 'waits', says: { tone: 'neutral', text }, why, act: null })
+  if (step === 'before') return waits('Changes when you move', `${name} changes over when you press Move to ${shortName(hub.name)}.`)
+  const back = step === 'back'
+  if (status !== 'online') return waits(back ? 'Goes back when it’s back online' : 'Changes over when it’s back', `${name} is offline. It ${back ? 'goes back' : 'changes over'} by itself when it’s back.`)
+  if (!hub.on) return waits(back ? 'Goes back when the hub is on' : 'Changes over when the hub is on', `${name} ${back ? 'goes back' : 'changes over'} by itself when the hub on ${hub.name} is on.`)
+  return { state: 'joining', says: { tone: 'pending', text: back ? 'Going back…' : 'Changes over…' }, why: `${name} ${back ? 'goes back' : 'changes over'} by itself. ${from} stays its hub until then.`, act: null }
+}
+
 const ON_ITS_OWN = (name: string): Standing => ({ state: 'waits', says: { tone: 'neutral', text: 'Offline' }, why: `${name} is offline. When it’s back, approve it in Tailscale, and it joins by itself.`, act: null, waitsFor: 'approval' })
 
-export function standingIn({ state, reason }: HubPlanComputer, computer: Known, hub: { name: string; on: boolean }, uses: readonly HubUse[] = []): Standing {
+export function standingIn({ state, reason }: HubPlanComputer, computer: Known, hub: { name: string; on: boolean }, uses: readonly HubUse[] = [], move: InMove | null = null): Standing {
   const { name } = computer
+  if (move && state === 'joining') return changingOver(computer, hub, move)
+  if (move && state === 'blocked' && reason === 'too_old') return { state: 'refused', says: { tone: 'error', text: REFUSED.too_old }, why: leftOutWhy('too_old', computer, uses), act: null }
   if ((state === 'needs_tailscale' || state === 'needs_approval') && computer.status !== 'online') return ON_ITS_OWN(name)
   switch (state) {
     case 'needs_tailscale': return { state: 'asks', says: null, why: `${name} needs Tailscale first. Install it there, and the page goes on by itself.`, act: INSTALL }
@@ -80,7 +95,58 @@ export function standingIn({ state, reason }: HubPlanComputer, computer: Known, 
   }
 }
 
+export function inMove({ hub, from }: Pick<HubPlan, 'hub' | 'from'>, name: string | undefined): InMove | null {
+  return from && hub.machine !== from.machine ? { from: name ?? 'The old hub', step: from.stays ? 'back' : from.go ? 'over' : 'before' } : null
+}
+
+const quietly = (text: string, why: string): Standing => ({ state: 'later', says: { tone: null, text }, why, act: null })
+
+function oldHubStanding({ state, stays, go, endedAt }: HubPlanFrom, name: string, status: Known['status']): Standing {
+  const says = quietly
+  if (stays) return says('Stays a hub of its own', `${name} keeps its hub. You can turn it off on its page.`)
+  if (state === 'off') return says('Its hub is off', `The hub on ${name} is off.`)
+  if (status !== 'online') return says('Offline', `${name} is offline. It turns off its hub by itself when it’s back.`)
+  if (endedAt !== null) return says('Its hub is still on', `The hub on ${name} is still on.`)
+  return go ? says('Turns off its hub last', `${name} turns off its hub when nothing uses it any more.`) : says('Your hub now', `${name} stays your hub until you move.`)
+}
+
+function newHubStanding({ stays, go, endedAt }: HubPlanFrom, name: string): Standing {
+  if (stays || endedAt !== null) return quietly('Your hub now', `${name} is your hub.`)
+  return quietly('Your next hub', go ? `Your computers change over to ${name}.` : `${name} becomes your hub when you move.`)
+}
+
+export type Beside = { machine: string; standing: (name: string, status: Known['status']) => Standing }
+
+export function besideIn(move: Pick<HubPlan, 'hub' | 'from'> | null | undefined, hub: string): Beside | null {
+  const { from } = move ?? {}
+  if (!move || !from) return null
+  if (move.hub.machine === hub) return { machine: from.machine, standing: (name, status) => oldHubStanding(from, name, status) }
+  return from.machine === hub ? { machine: move.hub.machine, standing: name => newHubStanding(from, name) } : null
+}
+
 export const isSettled = ({ hub, computers }: HubPlan): boolean => hub.state === 'on' && computers.every(({ state }) => state === 'joined' || state === 'left_out')
+
+export const UNTICKED = 'Has no hub after the move'
+
+export function moversOf(before: HubPlanBefore, computers: readonly Known[], users: ReadonlySet<string>, changed: ReadonlySet<string>): Joiner[] {
+  return joinersOf({ ...before, computers: before.computers.filter(({ machine }) => machine !== before.hub.machine && users.has(machine)) }, computers, [], NOBODY).map(joiner => {
+    const { id, left, blocked, says } = joiner
+    const joins = !changed.has(id)
+    const computer = computers.find(one => one.id === id)
+    return { ...joiner, left: null, may: true, joins, says: !joins ? UNTICKED : left || blocked || says.startsWith('Needs') ? says : computer?.status === 'online' ? 'Changes over by itself' : 'Changes over when it’s back' }
+  })
+}
+
+export function moversLine(movers: readonly Joiner[], from: string): string {
+  if (!movers.length) return `No other computer uses the hub on ${from}.`
+  const names = (list: readonly Joiner[]) => few(list.map(({ name }) => name))
+  const [goes, blocked, out] = [movers.filter(one => one.joins), movers.filter(one => one.joins && one.blocked), movers.filter(one => !one.joins)]
+  return [
+    goes.length ? `${names(goes)} ${goes.length === 1 ? 'changes' : 'change'} over with it.` : 'No other computer changes over with it.',
+    blocked.length > 2 ? `${blocked.length} of them can’t yet, each for its own reason.` : blocked.map(one => `${shortName(one.name)} can’t yet, because ${one.blocked}.`).join(' '),
+    out.length ? `${names(out)} ${out.length === 1 ? 'has' : 'have'} no hub after the move.` : '',
+  ].filter(Boolean).join(' ')
+}
 
 export type Joiner = { id: string; name: string; joins: boolean; may: boolean; left: HubPlanLeftOut | null; blocked: string | null; says: string }
 
@@ -89,7 +155,7 @@ const JOINS: Record<Exclude<HubPlanComputer['state'], 'left_out' | 'blocked'>, [
   joining: ['Joins by itself', 'Joins when it’s back'], joined: ['Uses it already', 'Uses it already'],
 }
 
-const BLOCKED: Partial<Record<HubPlanBlocked, string>> = { tailscale_stopped: 'Tailscale is off there', tailscale_unreadable: 'Legan can’t read its Tailscale', two_networks: 'it’s in another Tailscale network', paused: 'Legan is paused there' }
+const BLOCKED: Partial<Record<HubPlanBlocked, string>> = { tailscale_stopped: 'Tailscale is off there', tailscale_unreadable: 'Legan can’t read its Tailscale', two_networks: 'it’s in another Tailscale network', paused: 'Legan is paused there', too_old: 'Legan there is too old' }
 
 export function joinersOf(before: HubPlanBefore, computers: readonly Known[], uses: readonly HubUse[], changed: ReadonlySet<string>): Joiner[] {
   const hub = { name: computers.find(({ id }) => id === before.hub.machine)?.name ?? 'the hub', on: true }
