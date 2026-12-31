@@ -13,6 +13,10 @@ export async function leaveOut(tx: Tx, accountId: AccountId, mainSession: string
   await tx.query('update subagents_told set has_words = false where account_id = $1 and main_session = $2 and told_in = $3 and sub_run = any($4)', [accountId, mainSession, toldIn, runs])
 }
 
+export async function tellAnew(tx: Tx, accountId: AccountId, mainSession: string, run: RunId, what: What): Promise<void> {
+  await tx.query('delete from subagents_told where account_id = $1 and main_session = $2 and sub_run = $3 and what = $4', [accountId, mainSession, run, what])
+}
+
 export async function tell(tx: Tx, accountId: AccountId, mainSession: string, toldIn: RunId | null, told: readonly { run: RunId; what: string; hasWords: boolean; times?: number }[], at: Date): Promise<void> {
   if (told.length) await tx.query(
     `insert into subagents_told (account_id, main_session, sub_run, what, told_in, has_words, told_at, times)

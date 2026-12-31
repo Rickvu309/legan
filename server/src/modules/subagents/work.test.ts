@@ -202,6 +202,55 @@ test('work whose question the person answered still goes on, so a later turn doe
   assert.match(await give(s, next), /has this work already/)
 })
 
+for (const [how, event, why] of [
+  ['fails', { type: 'failed', error: 'It broke.' }, /its last turn failed/],
+  ['asks the person', { type: 'question', text: 'Which one?' }, /it asks the person something, and that comes first/],
+  ['is lost again', null, /the computer of that chat is gone/],
+] as const) test(`work sent again beside a lost turn that comes back and then ${how}: the chat that gave it hears it once`, async () => {
+  const { s, main } = await workplace()
+  const busy = await asker(s, { sessionId: TO, message: 'Go' })
+  await give(s, main)
+  await s.done(main)
+  const lose = async () => {
+    while ((await turnsOf(s)).at(-1)?.state !== 'lost') {
+      s.platform.clock.advance(10_000)
+      await s.runs.sweep()
+    }
+    s.platform.clock.advance(60_000)
+  }
+  await lose()
+  const next = await newsTurn(s, main)
+  await give(s, next)
+  await s.report(busy, [])
+  assert.equal((await turnsOf(s)).at(-1)?.state, 'running')
+  await calm(s)
+  await s.done(next)
+  const before = (await news(s, main)).length
+  assert.equal((await turnsOf(s)).at(-1)?.id, busy.id)
+  if (event) await s.report(busy, [event])
+  else await lose()
+  const after = await news(s, main)
+  assert.equal(after.length, before + 1)
+  assert.match(after.at(-1)!, why)
+})
+
+test('after the news that the chat asks the person, a failure of the answered turn is news again', async () => {
+  const { s, main } = await workplace()
+  const busy = await asker(s, { sessionId: TO, message: 'Go' })
+  await give(s, main)
+  await s.done(main)
+  await s.report(busy, [{ type: 'question', text: 'Which one?' }])
+  await s.done(await newsTurn(s, main))
+  s.platform.clock.advance(1000)
+  await s.runs.answer(s.me, busy.id as RunId, { text: 'The first', startedBy: s.me })
+  const answered = await working(s, 'The first')
+  assert.equal((await news(s, main)).length, 1)
+  await s.report(answered, [{ type: 'failed', error: 'It broke.' }])
+  const [, second, ...more] = await news(s, main)
+  assert.equal(more.length, 0)
+  assert.match(second!, /its last turn failed/)
+})
+
 test('a stop of either chat ends the work that waits between them', async () => {
   for (const which of ['the chat that gave it', 'the chat that got it'] as const) {
     const { s, main } = await workplace()

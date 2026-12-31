@@ -127,7 +127,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const subs = [...parts, ...works.map(({ progress }) => progress)].map((run, i, every): SubRun => {
       const work = workOf.get(run.runId)
       const mine = told.filter(one => one.run === run.runId)
-      const own = mine.filter(one => !(run.lostAt && one.at < run.lostAt && (one.what === 'lost' || one.what === 'reported')))
+      const own = mine.filter(one => !(run.lostAt && one.at < run.lostAt && (one.what === 'lost' || one.what === 'reported')) && !(work?.heldSince && one.at < work.heldSince && one.what === 'cant_start'))
       const lost = mine.find(({ what }) => what === 'lost')
       const askRow = askByRun.get(run.runId)
       const from = askRow ? { each: true } : work ? { each: false } : asked.get(run.runId)

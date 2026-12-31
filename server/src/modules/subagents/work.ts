@@ -13,7 +13,7 @@ import { whyNot } from './mayWrite.ts'
 import { NotStarted } from './refused.ts'
 import { settingOf } from './setting.ts'
 import { requestOf, type AskRow, type StoppedBy, type Store } from './store.ts'
-import { tell } from './told.ts'
+import { tell, tellAnew } from './told.ts'
 import { closed, missing, namesIn } from './tools.ts'
 import { againText, heldBackText, noneWaitsText, refusedBecause, sentText, startsNowText, takenBackText, whyHeld } from './workText.ts'
 
@@ -26,7 +26,7 @@ type Deps = {
   asking: Pick<Asking, 'allowed'>
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
 }
-export type WorkItem = { line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; stoppedBy: StoppedBy | null }
+export type WorkItem = { line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null }
 export type Working = {
   send(held: Holding, asked: string, message: string): Promise<string>
   takeBack(held: Holding, asked: string): Promise<string>
@@ -63,7 +63,7 @@ const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => (
 function lineItem(line: WaitingMessage, held: HeldBy | undefined): WorkItem {
   if (line.state === 'refused') return refusedItem(line, line.reason)
   if (line.state === 'stopped') return { line: line.id, progress: synthetic(line, { state: 'stopped', endedAt: line.endedAt }), isNewest: true, stoppedBy: STOPPED[line.reason ?? ''] ?? 'person' }
-  return { line: line.id, progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(held), reason: held.state }) }), isNewest: true, dueAt: held ? dueOf(held) : null, stoppedBy: null }
+  return { line: line.id, progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(held), reason: held.state }) }), isNewest: true, dueAt: held ? dueOf(held) : null, ...(held && { heldSince: held.since }), stoppedBy: null }
 }
 
 function startedItems(line: WaitingMessage, turns: readonly Progress[]): WorkItem[] {
@@ -125,7 +125,9 @@ export function createWorking({ platform: { db, clock }, store, records, machine
       const before = await heldNow()
       await line.put(tx, accountId, waiting, { besideLost: isGone(before) })
       const after = await heldNow()
-      return isGone(after) ? heldBackText(name, after) : before && !after ? startsNowText(name) : againText(name)
+      if (isGone(after)) return heldBackText(name, after)
+      await tellAnew(tx, accountId, main, waiting.id as RunId, 'cant_start')
+      return before && !after ? startsNowText(name) : againText(name)
     }
     const states = new Map((await workItems(tx, { store, runs }, accountId, main)).flatMap(({ line: id, progress, isNewest }) => (isNewest ? [[id, progress.state] as const] : [])))
     const hasIt = ({ run, mainRun }: AskRow, state = states.get(run) ?? '') => GOES_ON.has(state) || (mainRun === runId && MAY_BE_DONE.has(state))

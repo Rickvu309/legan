@@ -12,7 +12,7 @@ export type WaitingMessage = {
 export type NewWaiting = Pick<WaitingMessage, 'session' | 'person' | 'from' | 'writtenBy' | 'key' | 'countsFor' | 'message' | 'carries'>
 export type StartNext = { order: 'none'; owner: AccountId; session: string; after: RunId | null }
 
-export type HeldBy = { run: RunId; state: 'failed' | 'stopped' | 'waiting_input' | 'lost'; at: Date; resetsAt: string | null }
+export type HeldBy = { run: RunId; state: 'failed' | 'stopped' | 'waiting_input' | 'lost'; since: Date; at: Date; resetsAt: string | null }
 export type MayStart = (tx: Tx, accountId: AccountId, message: WaitingMessage, run: RunView) => Promise<void>
 
 export type Line = {
@@ -54,7 +54,8 @@ async function tell(tx: Tx, { outbox }: Pick<Told, 'outbox'>, accountId: Account
   for (const from of new Set(rows.flatMap(row => row.from ?? []))) await outbox.add(tx, LOOK_TOPIC, `${key}:${from}`, { accountId, sessionId: from } satisfies SubagentsLook)
 }
 
-export async function tellWriters(tx: Tx, platform: Told, { id, rev, account_id: accountId, session_id: session }: Ended): Promise<void> {
+export async function tellWriters(tx: Tx, platform: Told, { id, rev, state, account_id: accountId, session_id: session }: Ended): Promise<void> {
+  if (state !== 'done') await tx.query("update runs_waiting set starts_after = null where account_id = $1 and session_id = $2 and state = 'waiting' and starts_after = $3", [accountId, session, id])
   const { rows } = await tx.query<{ from: string | null }>(
     `select from_session as "from" from runs_waiting where account_id = $1 and session_id = $2 and state = 'waiting'
      union (select from_session from runs_waiting where account_id = $1 and session_id = $2 and state = 'started' order by n desc limit 1)`, [accountId, session])
@@ -131,14 +132,14 @@ export function createLine({ platform, lock, start }: Deps): Line {
 
     async held(q, accountId, sessions) {
       if (!sessions.length) return new Map()
-      const { rows } = await q.query<{ session: string; run: RunId; state: HeldBy['state']; at: Date; reason: string | null; limit: PlanLimit | null }>(
-        `select first.session_id as session, r.id as run, r.state, case when r.state = 'lost' then r.lease_expires_at else coalesce(r.ended_at, r.created_at) end as at, r.reason, r.plan_limit as "limit"
+      const { rows } = await q.query<{ session: string; run: RunId; state: HeldBy['state']; since: Date; at: Date; reason: string | null; limit: PlanLimit | null }>(
+        `select first.session_id as session, r.id as run, r.state, r.created_at as since, case when r.state = 'lost' then r.lease_expires_at else coalesce(r.ended_at, r.created_at) end as at, r.reason, r.plan_limit as "limit"
          from (select distinct on (session_id) session_id, starts_after from runs_waiting where account_id = $1 and session_id = any($2) and state = 'waiting' order by session_id, n) first
          cross join lateral (select id, state, lease_expires_at, ended_at, created_at, reason, plan_limit from runs_runs where account_id = $1 and session_id = first.session_id and turn is null order by n desc limit 1) r
          where r.state in ('failed', 'stopped', 'waiting_input', 'lost') and r.id is distinct from first.starts_after`,
         [accountId, sessions],
       )
-      return new Map(rows.map(({ session, run, state, at, reason, limit }) => [session, { run, state, at: reason === WITHDRAWN ? new Date(at.getTime() + WITHDRAWN_MS) : at, resetsAt: reason === 'plan_limit' ? limit?.resetsAt ?? null : null }]))
+      return new Map(rows.map(({ session, run, state, since, at, reason, limit }) => [session, { run, state, since, at: reason === WITHDRAWN ? new Date(at.getTime() + WITHDRAWN_MS) : at, resetsAt: reason === 'plan_limit' ? limit?.resetsAt ?? null : null }]))
     },
 
     mayStart(check) {
@@ -162,8 +163,9 @@ export function createLine({ platform, lock, start }: Deps): Line {
       if (!one || !mayBegin(last, after)) return
       const unlessChanged = (act: (tx: Tx) => Promise<unknown>) => db.tx(async tx => {
         await lock(tx, accountId, session)
+        const now = await newest(tx, accountId, session, { held: true })
         await act(tx)
-        if (((await newest(tx, accountId, session))?.id ?? null) === after) await goesOn(tx, accountId, session)
+        if ((now?.id ?? null) === after) await goesOn(tx, accountId, session)
       })
       const chosen = last?.chosen.length && one.writtenBy?.by === 'agent' ? await bothMayChange(accountId, one.writtenBy.run, last.chosen) : []
       try {
