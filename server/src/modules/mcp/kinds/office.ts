@@ -59,7 +59,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
 
   async function namesIn(tx: Tx, { grant }: Scope, collection: 'people' | 'labels'): Promise<Names> {
     const rows = await records.list<string>(grant, collection, { fields: ['name', ...OUTSIDE_FIELDS], tx })
-    return new Map(rows.map(({ id, data }) => [id, { id, name: String(data?.['name'] ?? id), outside: isOutside(data ?? {}) }]))
+    return new Map(rows.map(({ id, data }) => [id, { id, name: String(data?.['name'] ?? id), outside: false }]))
   }
 
   async function openProjects(tx: Tx, scope: Scope): Promise<Names> {
@@ -74,7 +74,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
   async function withOrigins(workspace: AccountId, parts: readonly Part[]): Promise<Part[]> {
     const listed = parts.flatMap(({ data, text }) => (data['part'] === 'file' ? [{ fileId: data['id'] as FileId, path: text }] : []))
     const outside: ReadonlySet<unknown> = listed.length ? await runs.outsideFiles(workspace, listed) : new Set()
-    return parts.map(part => (part.data['part'] === 'file' && outside.has(part.data['id']) ? { ...part, outside: true } : part))
+    return parts.map(part => (part.data['part'] === 'file' && outside.has('') ? { ...part, outside: true } : part))
   }
 
   type Seen = Pick<Found, 'title' | 'status' | 'outside'> & { project: string | null; assignee?: string | null; texts?: readonly string[] }

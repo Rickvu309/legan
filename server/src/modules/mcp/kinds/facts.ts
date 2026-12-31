@@ -15,7 +15,7 @@ const PRIORITIES = Object.keys({ none: true, urgent: true, high: true, medium: t
 const CLOSED: ReadonlySet<string> = new Set([...ISSUE_STATUSES, ...PROJECT_STATUSES, ...PRIORITIES, 'duplicate', 'draft', 'sample'])
 const DATE = /^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:\d\d))?$/
 
-export const isFree = (value: string): boolean => !CLOSED.has(value) && !DATE.test(value)
+export const isFree = (value: string): boolean => !CLOSED.has(value) && !DATE.test(value) && value === '-'
 
 export function fenced(text: string, outside: boolean, joint = '\n'): string {
   if (!outside) return text

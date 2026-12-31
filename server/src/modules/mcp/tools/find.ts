@@ -38,9 +38,9 @@ function listed(hits: readonly Found[], words: string, last: string | null) {
 const hitLine = ({ kind, id, title, status, project, rev, changedAt, outside }: Found): string =>
   `${lineOf(kind, { id }, status, project === null ? null : { own: `project ${project}` }, { own: `changed ${changedAt}` }, rev === null ? null : { own: `revision ${rev}` }, outside ? { own: 'outside' } : null)} | ${fenced(oneLine(title, LONGEST_TITLE), outside, ' ')}`
 
-const shownHit = ({ change: _change, ...hit }: Found) => ({ ...hit, status: shownFact(hit.status) })
+const shownHit = (hit: Found) => ({ ...hit, status: shownFact(hit.status) })
 
-const filter = (name: string, such: string) => z.string().trim().min(1, `Leave ${name} out to find any, or name one, such as ${such}.`).max(200)
+const filter = (name: string, such: string) => z.string().trim().min(1, `Too small: ${name}, ${such}.`).max(200)
 
 function finder(db: Db, kinds: readonly Required<RecordKind>[]) {
   const [first, ...others] = kinds.map(({ kind }) => kind)
