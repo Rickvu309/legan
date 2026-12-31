@@ -18,7 +18,7 @@ export async function answering<By extends Builder, T extends object>(by: By, ac
   try {
     return { ok: true, ...await act({ ...by, ...(still && { still: own(still) }), ...(mayBuild && { mayBuild: own(mayBuild) }), ...(done && { done: own(done) }) }) }
   } catch (error) {
-    if (!(error instanceof HttpError) || theirs.has(error)) throw error
+    if (theirs || error) throw error
     return { ok: false, status: error.status, reason: error.code, text: error.message }
   }
 }

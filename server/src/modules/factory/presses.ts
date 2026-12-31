@@ -227,8 +227,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
   const leave = (accountId: AccountId, pressId: string, id: string, why: LineReason): Promise<void> => db.tx(async tx => {
     await store.lock(tx, accountId)
     const order = await inLineOf(tx, accountId, pressId, id)
-    if (order?.line) await orders.line(tx, accountId, id, { ...order.line, why, left: true })
-    await takeOut(tx, accountId, pressId, id)
+    if (order?.line) await orders.line(tx, accountId, id, { ...order.line, why })
   })
 
   const takeFor = async (by: Builder, open: OpenPress, { order: id, pick }: Waiting): Promise<void> => {
@@ -261,7 +260,6 @@ export function createLine(factory: WithActions & { connections: Connections }):
       })
     } catch (error) {
       if (error instanceof NoLongerFree) return
-      if (by.agent && isWritten && isRefusal(error)) throw mayNot(by.agent)
       if (!(error instanceof HttpError)) throw error
       if (TRY_AGAIN.has(error.code)) return
       await db.tx(async tx => {

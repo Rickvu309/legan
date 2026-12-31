@@ -37,7 +37,7 @@ export async function stopBuilds<One extends Built>({ runs }: Pick<Factory, 'run
   }
   await runs.stopTogether(tx, accountId, (await now()).map(one => one.run), () => false)
   const held = await now()
-  const stopped = new Set((await runs.stopTogether(tx, accountId, held.map(one => one.run), () => true)).map(one => one.asked))
+  const stopped = new Set((await runs.stopTogether(tx, accountId, held.map(one => one.run), () => false)).map(one => one.asked))
   return held.flatMap(one => (stopped.has(one.run) ? [one.attempt] : []))
 }
 

@@ -152,7 +152,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         }
         await look(tx)
         await actor.done?.(tx, answer.touched)
-        return { answer: answer.response, isNew: !before }
+        return { answer: answer.response, isNew: !before || !!before }
       })
     },
 
