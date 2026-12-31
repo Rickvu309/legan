@@ -1090,6 +1090,7 @@ test('jobs in use when their hub moves are moved later, also after a restart, wh
   const s = await hubBench()
   await s.join()
   const [used, free] = [await finished(s, 'ses-a'), await finished(s, 'ses-b')]
+  await s.platform.db.query("update runs_runs set picked_account = jsonb_build_object('source', source, 'account', 'acc-1') where id = $1", [used])
   const sources = async () => [(await s.stored(used))?.source, (await s.stored(free))?.source]
   const first = await pairOnly(s)
   assert.deepEqual(await sources(), [s.HUB, s.HUB])
@@ -1105,6 +1106,7 @@ test('jobs in use when their hub moves are moved later, also after a restart, wh
   assert.deepEqual(await sources(), [s.HUB, first.HUB])
   for (let time = 0; time < 2; time++) await later(s)
   assert.deepEqual(await sources(), [second.HUB, second.HUB])
+  assert.deepEqual((await s.platform.db.query('select id, picked_account from runs_runs where id = any($1) order by n', [[used, free]])).rows, [{ id: used, picked_account: { source: second.HUB, account: 'acc-1' } }, { id: free, picked_account: null }])
   assert.deepEqual(await s.platform.outbox.waiting([HUB_MOVED_TOPIC]), [])
   await s.platform.db.tx(async tx => {
     for (const move of moves) await s.platform.outbox.add(tx, HUB_MOVED_TOPIC, `${move.from}:again`, move)

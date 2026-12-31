@@ -434,6 +434,6 @@ test('a picked computer is no picked account: its default that costs money waits
   assert.deepEqual(await s.beat(s.laptop), [])
   await s.settled()
   for (const { id } of [again, other]) assert.partialDeepStrictEqual(await s.run(id), { state: 'queued', queuedReason: waits, choice: { source: null } })
-  await s.runs.rerun(s.person.accountId, other.id as RunId, { startedBy: s.person.accountId, pick: { source: s.HUB } })
+  await s.runs.rerun(s.person.accountId, other.id as RunId, { startedBy: s.person.accountId, pick: { source: s.HUB, pickedAccount: true } })
   assert.deepEqual((await s.beat(s.laptop)).map(one => one.id), [other.id])
 })

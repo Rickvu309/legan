@@ -311,8 +311,8 @@ test('a chat waits for a sign-in on the computer with the repository only when n
   assert.deepEqual([chosen('ready', 'signed_out').machine, chosen('ready', 'signed_out').waiting], ['Desk', null])
   const both = chosen('offline', 'signed_out')
   assert.match(both.waiting!.text, /signed out on “Laptop”/)
-  assert.match(placeAgain('factory_chat', both.bound!, 'me', known('offline', 'signed_out')).waiting!.text, /signed out on “Laptop”/)
-  assert.equal(placeAgain('factory_chat', both.bound!, 'me', known('ready', 'signed_out')).machine, 'Desk')
+  assert.match(placeAgain('factory_chat', { bound: both.bound!, picked_account: null }, 'me', known('offline', 'signed_out')).waiting!.text, /signed out on “Laptop”/)
+  assert.equal(placeAgain('factory_chat', { bound: both.bound!, picked_account: null }, 'me', known('ready', 'signed_out')).machine, 'Desk')
 })
 
 const macs = (...all: { id: string; state: SourcePlace['state']; repositories?: string[] }[]): Known => ({
@@ -410,7 +410,7 @@ test('waiting builds and conversations use the starter’s hub names', () => {
   const all = { ...facts, left: new Map([[source, 'Mira’s hub']]), computers: facts.computers.map(c => c.id === 'Desk' ? { ...c, owner: 'other' } : c) }
   const bound = { agent: 'claude' as const, source, only: 'Laptop', prefer: null, repository: REPO, lent: false }
   for (const kind of ['build', 'test', 'chat', 'thread', 'message', 'document', 'factory_chat'] as const) {
-    const waiting = placeAgain(kind, bound, 'me', all).waiting
+    const waiting = placeAgain(kind, { bound, picked_account: null }, 'me', all).waiting
     assert.ok(waiting)
     assert.equal(waiting.cause, 'source_gone')
     assert.doesNotMatch(waiting.text, /Mira|guest_anna/)
@@ -470,5 +470,5 @@ for (const [state, cause, text] of [
     const refusal = answerFor(build, facts).refused
     assert.deepEqual([refusal?.reason, refusal?.text], ['cannot_start', message])
   }
-  assert.deepEqual(placeAgain('chat', bound, 'me', facts).waiting, { cause, text })
+  assert.deepEqual(placeAgain('chat', { bound, picked_account: null }, 'me', facts).waiting, { cause, text })
 })
