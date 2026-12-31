@@ -27,6 +27,8 @@ import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { AccountLine } from './AccountLine.tsx'
 import { OutsidePlace } from './outsideChoice.tsx'
+import { CancelMove, MoveWork } from './MoveWork.tsx'
+import { isAway } from './movePlaces.ts'
 import { ElsewhereMenu, SendElsewhere, useElsewhere } from './SendElsewhere.tsx'
 import { useWorkTarget } from './workTarget.ts'
 import { useReplySources } from './replySources.ts'
@@ -259,10 +261,10 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         if (!run && !key) return <div key={'loose' + i} className="ses-seg">{activities.map(a => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} />)}</div>
         const prompts = activities.filter(a => a.type === 'prompt' && a !== first)
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
-        const kind = run && !folded && (!live || run !== last) ? endKind(run) : null
+        const kind = run && !folded && !isAway(run) && (!live || run !== last) ? endKind(run) : null
         const ending = run && seenLive.current.has(run.id)
         const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation' && !a.about)
-        const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote && !(folded && (a.type === 'error' || a.signal)))
+        const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote && !((folded || isAway(run)) && (a.type === 'error' || a.signal)))
         const running = run && (run === asked || (live && run === last))
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
         const line = result(run)
@@ -281,11 +283,11 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const again = rerunOf(i) && (run!.claimedAt ?? run!.startedAt)
         let tries = 1
         while (rerunOf(i - tries + 1) && i - tries >= 0) tries++
-        const before = again && shown[i - 1]!.run
+        const before = again ? shown[i - 1]!.run : null
         const tried = before ? triedLine(before, shown[i - 1]!.activities.findLast(a => a.type === 'error' || (a.type === 'response' && a.signal)), tries - 1, machineOf(before)) + ' ' : ''
         return (
           <div key={again ? 'again:' + shown[i - 1]!.run?.id : key ?? keyOf(run!)} className="ses-seg">
-            {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{tried && '.'}</p>}
+            {again && <p className="ses-rerun">{before?.moving?.state === 'moved' ? movedLine(before, machineOf(before)) : <>{tried}Ran again at {timeOf(again)}{tried && '.'}</>}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={a.reply && labelOf(a.id)} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
             {run?.startedIn === 'telegram' && <p className="ses-rerun">Started from Telegram.</p>}
@@ -298,7 +300,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
-              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} refused={refused} />
+              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} move={run === last && moveOf(session, run)} refused={refused} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} note={unsaved?.get(run.id) ?? null} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
@@ -307,6 +309,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
                   </WorkedFor>
                 )} />
               )}
+            {run?.moving?.state === 'finished' && <p className="ses-rerun">This was done before it could move to {run.moving.computer}.</p>}
             {run && <LateAnswer run={run.id} />}
           </div>
         )
@@ -406,6 +409,13 @@ function triedLine(run: Run, end: Shown | null | undefined, n: number, machine: 
   return `${tryName(n)} finished at ${at}.`
 }
 
+const movedLine = (run: Run, machine: string | null) => `Moved from ${machine ?? 'its computer'} to ${run.moving!.computer} at ${timeOf(run.endedAt ?? run.startedAt)}.`
+
+function moveOf(session: Session, run: Run): ReactNode {
+  if (run.state === 'running' && !run.sending && !run.unconfirmed) return <MoveWork session={session.id} run={run.id} activities={session.activities} />
+  return run.state === 'stopping' && run.moving?.state === 'stopping' && <CancelMove run={run.id} />
+}
+
 function endLine(run: Run, last: Shown | undefined) {
   const title = last?.type === 'error' ? last.title : undefined
   if (run.state === 'waiting_input') return 'Legan needs your input.'
@@ -470,7 +480,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
       ) : kind === 'failed' ? (
         <Activity sentRun={run} a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
       ) : (
-        <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
+        <p className="ses-note">{run.moving?.state === 'refused' ? `This stopped to move to ${run.moving.computer}, but it couldn’t start there. ${run.moving.text ?? ''}` : kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
       )}
       {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
       {(onAgain || kind === 'lost') && (
@@ -484,6 +494,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = ''
           {onAgain && outside && <OutsidePlace place={outside.place} />}
           {onAgain && (!outside || outside.showMenu) && <ElsewhereMenu places={places} onSent={keepFocus} />}
           {a?.discard && <Button size="sm" variant="ghost" onClick={a.discard}>Discard</Button>}
+          {stops && kind === 'lost' && <MoveWork session={session} run={run.id} />}
           {stops && stoppable && <StopLost session={session} />}
           {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open Router</a>}
         </div>
@@ -554,7 +565,7 @@ const Tools = memo(function Tools({ items, run, flat, className }: { items: read
   return records ? <QuietSteps steps={steps} className={className} /> : <ToolsFold steps={steps} flat={flat} className={className} />
 }, sameProps)
 
-const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, refused = null }: {
+const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, move = null, refused = null }: {
   items?: Shown[]
   run?: Run | null
   live?: boolean
@@ -568,6 +579,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   draft?: ResultDraft | null
   documents?: readonly string[]
   elsewhere?: ReactNode
+  move?: ReactNode
   refused?: string | null
 }) {
   const exit = useStatusExit(live)
@@ -602,6 +614,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
           {count && !isDraft && <span className="ses-status-count">{count}</span>}
         </div>
       )}
+      {live && move && <div className="ses-end-actions">{move}</div>}
       {live && draft && <DraftCard draft={draft} documents={documents} writing={isDraft} />}
       {live && !waiting && run?.state === 'running' && !isDraft && writing?.body !== undefined && showsWriting(writing.action!.label) && <Writing text={writing.body} label={writing.action!.label} />}
     </div>

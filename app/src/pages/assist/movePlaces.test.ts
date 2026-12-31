@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AgentAccount, AgentRun, Computer, SessionActivity } from '../../../../shared/index.ts'
+import { accountsOf } from '../../lib/accounts/accounts.ts'
+import { mayHaveActed, movePlaces } from './movePlaces.ts'
+
+const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
+  id, name, os: 'Linux', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '1', model: null }], ...more,
+})
+const signIn = (machine: string, more: Partial<AgentAccount> = {}): AgentAccount => ({
+  id: machine, machine, agent: 'claude', label: 'Plan', method: 'claude.ai', source: 'claude/mark/one', plan: null, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null, ...more,
+})
+const studio = computer('studio', 'Studio')
+const office = computer('office', 'Office')
+const works = { state: 'running', machine: 'studio', work: null } as unknown as AgentRun
+const names = (computers: Computer[], agentAccounts: AgentAccount[], run = works) => movePlaces(run, accountsOf({ computers, agentAccounts }), { computers, agentAccounts }).map(({ name, accounts }) => [name, accounts.map(({ value }) => value)])
+const both = [signIn('studio'), signIn('office')]
+
+test('work that runs can move to each other computer that can take it, with the accounts that are ready there', () => {
+  assert.deepEqual(names([studio, office], both), [['Office', ['claude/mark/one']]])
+  assert.deepEqual(names([{ ...studio, status: 'offline' }, office], both, { ...works, state: 'lost' }), [['Office', ['claude/mark/one']]])
+  assert.deepEqual(names([studio, office], [...both, signIn('office', { id: 'two', source: 'claude/mark/two' })]), [['Office', ['claude/mark/one', 'claude/mark/two']]])
+})
+
+test('nothing is offered for work that doesn’t run, for a build, or where no other computer can take it', () => {
+  for (const more of [{ state: 'queued' }, { state: 'done' }, { state: 'stopping' }, { work: { action: 'build' } }, { machine: null }]) assert.deepEqual(names([studio, office], both, { ...works, ...more } as AgentRun), [])
+  for (const more of [{ status: 'offline' }, { pausedAt: '2027-01-05T09:00:00.000Z' }, { os: 'Windows 11' }, { agents: [] }] as Partial<Computer>[]) assert.deepEqual(names([studio, { ...office, ...more }], both), [])
+  assert.deepEqual(names([studio, office], [signIn('studio'), signIn('office', { state: 'signed_out' })]), [])
+})
+
+test('a command or a connected tool may have changed something outside, reading and writing here has not', () => {
+  const used = (tool: string, detail = '') => [{ runId: 'run', action: { tool, detail, label: '', state: 'done' } }] as unknown as SessionActivity[]
+  for (const [tool, detail] of [['Bash'], ['mcp__mail__send'], ['command_execution'], ['mcp_tool_call', 'mail']] as const) assert.equal(mayHaveActed(used(tool, detail), 'run'), true, tool)
+  for (const [tool, detail] of [['Read'], ['Write'], ['WebSearch'], ['mcp__legan__find_records'], ['mcp_tool_call', 'legan']] as const) assert.equal(mayHaveActed(used(tool, detail), 'run'), false, tool)
+  assert.equal(mayHaveActed(used('Bash'), 'another'), false)
+})

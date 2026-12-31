@@ -64,6 +64,8 @@ type HostedRuns = {
   stop(runId: string): Promise<RunReply>
   answer(runId: string, input: WithRequestId): Promise<RunReply>
   rerun(runId: string, input: WithRequestId): Promise<RunReply>
+  move?(runId: string, pick: SourcePick): Promise<RunReply>
+  cancelMove?(runId: string): Promise<RunReply>
 }
 
 type StartInput = Picks & {
@@ -878,6 +880,10 @@ export function runAgain(id: string, source: string | null = null, machine: stri
     return false
   })
 }
+
+export const canMove = (): boolean => !!hostedRuns()?.move
+export const moveWork = async (run: string, pick: SourcePick): Promise<unknown> => hostedRuns()?.move?.(run, { ...pick, ...markOf(pick.source ?? '') })
+export const cancelMove = async (run: string): Promise<unknown> => hostedRuns()?.cancelMove?.(run)
 
 const changeOwn: typeof change = (id, fn) => { if (isOwnChat(sessionById(getState(), id))) change(id, fn) }
 

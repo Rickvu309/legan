@@ -157,6 +157,7 @@ export type SessionRun = {
   read?: RunRead
   chats?: string[]
   tokens?: unknown
+  moving?: RunMove
 }
 
 export type AgentSession = {

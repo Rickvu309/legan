@@ -1,0 +1,91 @@
+import { useState } from 'react'
+import type { AgentSession, SourcePick } from '../../../../shared/index.ts'
+import { Button, Callout, Dialog, Field, Select, openDialog, toast } from '../../design-system/index.ts'
+import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
+import { modelsOf, recordAgents } from '../../lib/agent/computer.ts'
+import { useAccounts } from '../../lib/accounts/accounts.ts'
+import { isOwnChat } from '../../lib/rights/rights.ts'
+import { useStore } from '../../lib/store.ts'
+import { keepFocus } from './keepFocus.ts'
+import { mayHaveActed, movePlaces, type MovePlace } from './movePlaces.ts'
+import { canMove, cancelMove, moveWork } from './sessions.ts'
+
+type Asked = { session: string; run: string; activities?: AgentSession['activities'] | undefined }
+
+function usePlaces(run: string) {
+  const record = useStore(s => s.agentRuns?.find(one => one.id === run))
+  const accounts = useAccounts()
+  const computers = useStore(s => s.computers)
+  const agentAccounts = useStore(s => s.agentAccounts)
+  const aiSources = useStore(s => s.aiSources)
+  return { record, places: movePlaces(record, accounts, { computers, agentAccounts, aiSources }), from: computers?.find(({ id }) => id === record?.machine) }
+}
+
+export function MoveWork({ session, run, activities }: Asked) {
+  const { places } = usePlaces(run)
+  const isMine = useStore(s => isOwnChat(s.agentSessions.find(({ id }) => id === session), s))
+  if (!places.length || !isMine || !canMove()) return null
+  return <Button size="sm" onClick={event => {
+    const button = event.currentTarget
+    openDialog(close => <MoveDialog session={session} run={run} activities={activities} close={close} onMoved={() => keepFocus(button)} />)
+  }}>Move to another computer</Button>
+}
+
+const pickOf = (place: MovePlace | undefined, source: string | null | undefined) => place?.accounts.find(({ value }) => value === source) ?? place?.accounts[0]
+
+function MoveDialog({ session, run, activities, close, onMoved }: Asked & { close: () => void; onMoved: () => void }) {
+  const { record, places, from } = usePlaces(run)
+  const stored = useStore(s => s.agentSessions.find(({ id }) => id === session)?.activities)
+  const setting = useStore(s => s.computer)
+  const computers = useStore(s => s.computers)
+  const [machine, setMachine] = useState(places[0]?.id)
+  const [source, setSource] = useState(record?.choice?.source)
+  const [model, setModel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const place = places.find(({ id }) => id === machine) ?? places[0]
+  const account = pickOf(place, source)
+  const models = account ? modelsOf({ ...setting, agents: recordAgents(computers?.find(({ id }) => id === place!.id)) }, account.agent).filter(({ value }) => value !== 'default') : []
+  const old = from?.name ?? 'its computer'
+  const isGone = record?.state === 'lost'
+  const send = () => {
+    if (!place || !account) return
+    setBusy(true)
+    setError('')
+    const pick: SourcePick = { source: account.value, machine: place.id, ...(model && { model }) }
+    moveWork(run, pick).then(() => { onMoved(); close() }, (problem: { message?: string }) => {
+      setBusy(false)
+      setError(problem.message ?? 'Legan couldn’t move this. Try again.')
+    })
+  }
+  return (
+    <Dialog title="Move to another computer" width={520} onClose={close}
+      footer={<><Button kind="ghost" onClick={close}>Not now</Button><Button kind="primary" disabled={busy || !place} onClick={send}>{busy ? 'Moving…' : place ? `Move to ${place.name}` : 'Move'}</Button></>}>
+      <div className="dialog-body ses-move">
+        {place && account ? <>
+          <div className="ses-move-to">
+            <Field label="Computer"><Select variant="field" value={place.id} onChange={value => { setMachine(value); setModel('') }} options={places.map(({ id, name }) => ({ value: id, label: name }))} /></Field>
+            <Field label="Agent and account"><Select variant="field" value={account.value} onChange={value => { setSource(value); setModel('') }} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
+            {models.length > 0 && <Field label="Model"><Select variant="field" value={model} onChange={setModel} options={[{ value: '', label: 'Your usual model' }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
+          </div>
+          <p>{isGone ? `${old} is out of reach. ${AGENT_NAME[account.agent]} goes on at ${place.name} now, and ${old} can’t go on with this when it comes back.` : `Legan stops this on ${old}. Then ${AGENT_NAME[account.agent]} goes on with it at ${place.name}.`}</p>
+          <dl>
+            <dt>Goes along</dt><dd>The messages, the files saved in this chat, and what Legan has written so far.</dd>
+            <dt>Stays on {old}</dt><dd>What the agent remembers of its steps, and files that aren’t saved in this chat yet.</dd>
+          </dl>
+          {mayHaveActed(activities ?? stored ?? [], run) && <Callout size="sm" tone="review" title="Check what it already did"><p>It ran commands or used connected tools. If it sent or posted something, that stays done. The agent is told to check before it does it again.</p></Callout>}
+        </> : <p>No other computer can take this now.</p>}
+        {error && <p className="ses-end-refused" role="alert">{error}</p>}
+      </div>
+    </Dialog>
+  )
+}
+
+export function CancelMove({ run }: { run: string }) {
+  const [busy, setBusy] = useState(false)
+  const cancel = () => {
+    setBusy(true)
+    cancelMove(run).catch((problem: { message?: string }) => toast(problem.message ?? 'Legan couldn’t cancel this. Try again.', { tone: 'error' })).finally(() => setBusy(false))
+  }
+  return <Button size="sm" disabled={busy} onClick={cancel}>Cancel the move</Button>
+}
