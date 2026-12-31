@@ -1,4 +1,4 @@
-import type { HubAction, HubReason, TailscaleOnComputer } from '../../../../../shared/index.ts'
+import type { HubPowerAction, HubReason, TailscaleOnComputer } from '../../../../../shared/index.ts'
 import type { HubView, Mark } from '../hubFacts.ts'
 import type { Power } from '../hubRequests.ts'
 import { blocksJoining, signInView, type SignInOn } from '../tailscaleSignIn.ts'
@@ -33,7 +33,7 @@ const STOPPED = 'You asked to turn this hub off, so the setup doesn’t go on by
 
 export type Top = { text: string; alert: boolean; does: 'see' | 'again' | 'turn_on' | null; goOn?: boolean; main: boolean }
 
-export type TopAsk = { state: HubView['state']; turning: HubAction | null; need: Need | null; problem: string | null; failed: Power['failed']; text: string | null; goesOn?: boolean; stopped?: boolean }
+export type TopAsk = { state: HubView['state']; turning: HubPowerAction | null; need: Need | null; problem: string | null; failed: Power['failed']; text: string | null; goesOn?: boolean; stopped?: boolean }
 
 export function topOf({ state, turning, need, problem, failed, text, goesOn = false, stopped = false }: TopAsk): Top | null {
   const off = state === 'off'

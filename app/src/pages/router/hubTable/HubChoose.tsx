@@ -56,7 +56,7 @@ function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: 
   return (
     <>
       <div className="hubt-decide-text">
-        <p role="status" data-good={hub.lasting?.good || undefined} data-plain={!hub.lasting || undefined}><Icon name={hub.lasting?.good ? 'checkCircle' : hub.lasting ? 'alert' : 'computer'} size={16} /><span>{hub.tells}</span></p>
+        <p role="status" data-good={hub.good || undefined} data-plain={hub.good === null || undefined}><Icon name={hub.good ? 'checkCircle' : hub.good === null ? 'info' : 'alert'} size={16} /><span>{hub.tells}</span></p>
         <div className="hubt-joiners" {...keeps} aria-busy={(!before && !failed) || undefined}>
           <p role={failed ? 'alert' : 'status'} data-plain><Icon name="connection" size={16} /><span>{failed ?? says ?? 'Checking your other computers…'}</span></p>
           {failed ? <Button size="sm" onClick={again}>Try again</Button> : joiners?.length ? <Button size="sm" onClick={() => setOpen(true)}>Choose computers</Button> : null}

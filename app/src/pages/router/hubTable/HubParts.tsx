@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
 import type { Computer, HubHours, OnTimes } from '../../../../../shared/index.ts'
-import { Badge, Button, Icon, ModelLogo, Tooltip } from '../../../design-system/index.ts'
+import { Badge, Button, CodeBlock, Icon, ModelLogo, Tooltip } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
+import type { Asking } from '../hubAsking.ts'
 import { ROUTER } from '../moved.ts'
 import { figure } from '../hubTokens.ts'
+import { STAYS_ON_ACTIONS, TAILSCALE_COMPUTERS } from '../staysOn.ts'
 import { clockAt, dayOf, offToday, type Bar } from './dayHours.ts'
-import { WeekStrip } from './HubThings.tsx'
+import { Dot, WeekStrip } from './HubThings.tsx'
+import { useKeepsFocus } from './keepsFocus.ts'
 import type { Asked } from './live.ts'
 import type { Stay } from './stays.ts'
 import { compact, shortName } from './tableFacts.ts'
@@ -95,22 +98,49 @@ export function DayPart({ hours: { answer, busy, failed, again }, times, on, now
   )
 }
 
-export function StaysPart({ name, stays, onDetails }: { name: string; stays: readonly Stay[]; onDetails: () => void }) {
+const STANDS = (ok: boolean | null): string => ok === null ? '' : ok ? ', OK' : ', not OK yet'
+
+function StayRow({ stay: { id, ok, name: what, says, lines, week, act }, name, wait, ask }: { stay: Stay; name: string; wait: string | undefined; ask: Asking['ask'] }) {
   const time = useTime()
-  const short = shortName(name)
+  const keeps = useKeepsFocus<HTMLLIElement>(null)
+  const { fix, action, going, problem, command } = act ?? {}
+  const isHistory = id === 'week'
   return (
-    <Part id="stays" title="Stays on 24/7" end={<Button size="sm" kind="ghost" onClick={onDetails}>Details</Button>}>
-      <ul className="hubt-checks">
-        {stays.map(({ id: key, ok, name: what, says, week }) => (
-          <li key={key} data-ok={ok || undefined} data-late={ok === false || undefined}>
-            <Icon name={ok ? 'checkCircle' : ok === null ? 'clock' : 'alert'} size={16} />
-            <span><b>{what}</b><span>{time(says)}</span></span>
-            {week && <WeekStrip week={week} />}
-          </li>
-        ))}
-        <li><Icon name="shield" size={16} /><span><b>Who can read your prompts</b><span>Whoever controls {short} holds these accounts and can read every prompt sent through it.</span></span></li>
-        <li><Icon name="people" size={16} /><span><b>Tailscale for work</b><span>Its free plan is for non-commercial use. For work you need a paid one.</span></span></li>
-      </ul>
+    <li data-part={`stays-on:${id}`} data-ok={ok || undefined} data-late={ok === false || undefined} {...keeps}>
+      <Icon name={ok ? 'checkCircle' : ok === null ? isHistory ? 'clock' : 'info' : 'alert'} size={16} />
+      <span><b>{what}<span className="sr-only">{STANDS(ok)}</span></b><span>{time(says)}</span></span>
+      {isHistory && week && <WeekStrip week={week} />}
+      {action && <Button size="sm" disabledReason={wait} aria-label={`${problem ? 'Try again: ' : ''}${STAYS_ON_ACTIONS[action].button} on ${name}`} onClick={() => { void ask(action) }}>{problem ? 'Try again' : STAYS_ON_ACTIONS[action].button}</Button>}
+      {fix === 'keep_signed_in' && <Button size="sm" icon="openOut" href={TAILSCALE_COMPUTERS} target="_blank" rel="noreferrer">Keep signed in</Button>}
+      {act && (
+        <div className="hubt-stay-more">
+          {week && <WeekStrip week={week} />}
+          {lines.map(line => <p key={line}>{line}</p>)}
+          <p role="status">{action && going && <Dot tone="pending">{STAYS_ON_ACTIONS[action].mark}</Dot>}</p>
+          {problem && <p role="alert" className="pc-problem">{problem}</p>}
+          {command && <CodeBlock filename="Terminal" code={command} showCopy />}
+        </div>
+      )}
+    </li>
+  )
+}
+
+const SET_UP: ReadonlySet<Stay['id']> = new Set(['sleep', 'restart', 'power', 'signIn'])
+
+export function StaysPart({ name, stays, read: { busy, failed, again }, wait, ask, onDetails }: { name: string; stays: readonly Stay[]; read: Pick<Asked<unknown>, 'busy' | 'failed' | 'again'>; wait: string | undefined; ask: Asking['ask']; onDetails: () => void }) {
+  const short = shortName(name)
+  const keeps = useKeepsFocus<HTMLDivElement>(null)
+  const good = stays.filter(({ id, ok }) => ok && SET_UP.has(id)).length
+  return (
+    <Part id="stays" title="Stays on 24/7" end={<span className="hubt-end">{good > 0 && <span>{good} of 4 ready</span>}<Button size="sm" kind="ghost" onClick={onDetails}>Details</Button></span>}>
+      <div {...keeps}>
+        {failed ? <p className="hubt-quiet" role="alert">Legan can’t say now if {short} stays on. <Button size="sm" onClick={again}>Try again</Button></p> : busy && <p className="hubt-quiet" role="status">Checking…</p>}
+        <ul className="hubt-checks">
+          {stays.map(stay => <StayRow key={stay.id} stay={stay} name={name} wait={wait} ask={ask} />)}
+          <li><Icon name="shield" size={16} /><span><b>Who can read your prompts</b><span>Whoever controls {short} holds these accounts and can read every prompt sent through it.</span></span></li>
+          <li><Icon name="people" size={16} /><span><b>Tailscale for work</b><span>Its free plan is for non-commercial use. For work you need a paid one.</span></span></li>
+        </ul>
+      </div>
     </Part>
   )
 }

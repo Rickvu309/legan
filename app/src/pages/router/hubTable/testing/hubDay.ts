@@ -1,5 +1,5 @@
 import { within } from 'storybook/test'
-import type { AgentAccount, AgentRun, Computer, HeldAccount, Hub, HubCaller, HubHour, HubHours, HubUsageWeek, OnTimes, RunChoice, SourceRoutes } from '../../../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, Computer, HeldAccount, Hub, HubCaller, HubHour, HubHours, HubUsageWeek, OnTimes, RunChoice, SourceRoutes, StaysOn, StaysOnLine } from '../../../../../../shared/index.ts'
 import { update } from '../../../../lib/store.ts'
 import { hubCalls } from '../../hubCalls.ts'
 
@@ -61,13 +61,17 @@ export const WEEK: HubUsageWeek = {
   rows: [{ day: '2026-12-15', caller: 'laptop', account: 'deepseek', model: 'deepseek-chat', kind: 'document', fresh: 200_000, cached: 900_000, written: 60_000, output: 80_000, requests: 455, notCounted: 0 }],
 }
 
+const YES: StaysOnLine = { state: 'yes', why: null, fix: null }
+export const FINE: StaysOn = { sleep: YES, restart: YES, power: YES, signIn: YES, signInEndsAt: null, battery: false, sleptAt: null, changes: true }
+export const ENDS: Pick<StaysOn, 'signIn' | 'signInEndsAt'> = { signIn: { state: 'no', why: 'sign_in_ends', fix: 'keep_signed_in' }, signInEndsAt: new Date(2027, 5, 10, 9).toISOString() }
+
 export type Shows = { path?: string; computers?: Computer[]; hubs?: Hub[]; runs?: AgentRun[]; accounts?: HeldAccount[]; signedIn?: AgentAccount[]; routes?: SourceRoutes; calls?: Partial<Calls> }
 export const dayOf = ({ path = '/router/hub/desktop', computers = FOUR, hubs = [hubOf()], runs = RUNS, accounts = THREE, signedIn = [], routes = {}, calls = {} }: Shows = {}) => [path, {
   setup: () => update(s => ({ computer: { ...s.computer, routes }, computers, hubs, hubUses: [], agentAccounts: signedIn, agentRuns: runs, agentSessions: runs.map(({ id, session }) => ({ id: session, title: TITLES[id] ?? id, issue: null, document: null, project: null, agent: 'claude' as const, createdAt: ago(60), activities: [], runs: [], plan: null, sessionId: null })) })),
   beforeEach: () => {
     const before = { ...hubCalls }
     Object.assign(hubCalls, {
-      open: async () => true, asking: async () => ({ not: null, requests: [] }), accounts: async () => ({ accounts, shares: false }), onTimes: async () => TIMES, hours: async () => HOURS, signInEnd: async () => ({ endsAt: new Date(2027, 5, 10, 9).toISOString() }), usage: async () => WEEK, ...calls,
+      open: async () => true, asking: async () => ({ not: null, requests: [] }), accounts: async () => ({ accounts, shares: false }), onTimes: async () => TIMES, hours: async () => HOURS, staysOn: async () => ({ ...FINE, ...ENDS }), usage: async () => WEEK, ...calls,
     } satisfies Partial<Calls>)
     return () => { Object.assign(hubCalls, before) }
   },

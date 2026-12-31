@@ -1,30 +1,41 @@
-import type { OnTimes, Silence, TailscaleSignInEnd } from '../../../../../shared/index.ts'
+import type { OnTimes, Silence } from '../../../../../shared/index.ts'
+import { capital } from '../../../lib/hubs/hubs.ts'
 import { whenText } from '../../../lib/when.ts'
 import type { HubView } from '../hubFacts.ts'
+import { staysOnRows, withSleep, type Asked, type Known as StaysOnComputer, type StaysOnId, type StaysOnNow, type StaysOnRow } from '../staysOn.ts'
 import { lastingOf, onFor, spanText, type Week } from './onWeek.ts'
 import { isToday, shortName } from './tableFacts.ts'
 
-export type Stay = { id: 'week' | 'sign_in'; ok: boolean | null; name: string; says: string; week: Week | null }
+export type Stay = { id: StaysOnId | 'week' | 'unknown'; ok: boolean | null; name: string; says: string; lines: readonly string[]; week: Week | null; act: Pick<StaysOnRow, 'fix' | 'action' | 'going' | 'problem' | 'command'> | null }
 
 export type Standing = { on: boolean; title: string; status: string; more: string | null; since: string | null; gone: string | null; text: string | null }
 
 const LINE = 'The last seven days'
 
-export function staysOf(name: string, times: OnTimes | null, signIn: TailscaleSignInEnd | null | undefined, now: Date): Stay[] {
-  const lasting = times && lastingOf(times, shortName(name), now)
-  const stays: Stay[] = []
-  if (lasting) stays.push({ id: 'week', ok: lasting.week.says === 'New here' ? null : lasting.good, name: lasting.week.says === 'New here' ? 'Its first day with Legan' : lasting.week.says, says: LINE, week: lasting.week })
-  if (signIn) {
-    const { endsAt } = signIn
-    const over = endsAt !== null && Date.parse(endsAt) <= now.getTime()
-    stays.push({ id: 'sign_in', ok: endsAt === null, name: 'Tailscale sign-in', says: endsAt === null ? 'Doesn’t end' : `${over ? 'Ended' : 'Ends'} ${dayText(endsAt, now)}`, week: null })
-  }
-  return stays
-}
+const SHORT: Record<StaysOnId, string> = { sleep: 'sleep', restart: 'after a restart', power: 'power', signIn: 'Tailscale sign-in' }
 
-function dayText(at: string, now: Date): string {
-  const day = whenText(at, { day: true, mid: true, now })
-  return /^[A-Z]/.test(day) ? `on ${day}` : day
+const BY_SLEEP: ReadonlySet<Silence> = new Set(['asleep', 'not_heard'])
+
+const LIKELY = 'Likely why it went off'
+
+const plain = ({ id, state, label, says, lines, fix, action, going, problem, command }: StaysOnRow): Stay =>
+  ({ id, ok: state === 'yes' ? true : state === 'no' ? false : null, name: label, says, lines, week: null, act: { fix, action, going, problem, command } })
+
+export type StaysAsk = { holder: StaysOnComputer; times: OnTimes | null; facts: StaysOnNow | null; asked: Asked; isOffline: boolean; need: string | null; now: Date }
+
+export function staysOf({ holder, times, facts: known, asked, isOffline, need, now }: StaysAsk): Stay[] {
+  const computer = { ...holder, name: shortName(holder.name) }
+  const lasting = times && lastingOf(times, computer.name, now)
+  const week: Stay[] = lasting ? [{ id: 'week', ok: lasting.isNew || lasting.good ? null : false, name: lasting.isNew ? 'Its first day with Legan' : lasting.week.says, says: LINE, lines: [], week: lasting.week, act: null }] : []
+  if (!known) return week
+  const facts = withSleep(known, lasting ? lasting.sleptAt : known.sleptAt)
+  const rows = staysOnRows(facts, computer, now, asked).map(plain)
+  const isLikely = isOffline && facts.sleep.why === 'idle' && BY_SLEEP.has(times?.computer.at(-1)?.ended ?? 'not_heard')
+  const said = rows.map((row): Stay => row.id === 'signIn' && need ? { ...row, ok: false, name: 'Tailscale sign-in', says: `${need}. What to do stands at the top.`, lines: [], act: null }
+    : row.id === 'sleep' ? { ...row, ...(isLikely && { says: LIKELY }), week: facts.sleptAt && lasting ? lasting.week : null } : row)
+  const same = said.filter(({ ok, says, lines, act }) => ok === null && !lines.length && !act?.command && says === said.find(one => one.ok === null && one.id !== 'signIn')?.says)
+  const lines = same.length < 2 ? said : [...said.filter(row => !same.includes(row)), { ...same[0]!, id: 'unknown' as const, name: capital(new Intl.ListFormat('en').format(same.map(({ id }) => SHORT[id as StaysOnId]))) }]
+  return [...lines, ...(facts.sleptAt ? [] : week)]
 }
 
 const pointText = (at: string, now: Date): string => isToday(at, now) ? whenText(at, { short: true, now }) : whenText(at, { mid: true, now })

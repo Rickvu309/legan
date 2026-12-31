@@ -114,6 +114,37 @@ Legan never signs a computer out of Tailscale, never moves it to another network
 
 There is one exception. If Tailscale's automatic updates are off on the computer, a sign-in sets them back to the default of its network. The page says so before you press **Approve**. To turn them off again afterwards, run `tailscale set --auto-update=false` on that computer.
 
+## Keep it on all day
+
+While a hub is off or asleep, no computer can use its accounts. The hub's page in **Router** shows what keeps it from staying on, under **Stays on 24/7**. The runner checks it every ten minutes. A line has a check mark only while Legan knows that it's true. What Legan can't read, or can't know because the computer is offline, shows as **Can't tell**. You see the same facts about sleep and battery before you choose a computer as the hub.
+
+| Line | What to do if it has no check mark |
+| --- | --- |
+| **Never sleeps** | On a Mac with the current version of Legan, turn on the hub. While it's on, the Mac is asked to stay awake on mains power. An earlier version doesn't do this yet, and the page says how it updates. On Linux, press **Keep awake**. It changes the setting of your own desktop, so it counts while you're signed in there. After a restart, the setting of the sign-in screen counts. The command on the page keeps the computer awake then too |
+| **Starts after a restart** | On Linux, press **Start by itself**. If the computer asks for its password, run the command on the page once. On a Mac, sign in once after each restart, because Tailscale and the hub start then. With FileVault on, a Mac can't sign in by itself. If the disk of a Linux computer is encrypted and asks for a passphrase, the hub waits until someone types it |
+| **On mains power** | Connect the computer to mains power |
+| **Tailscale sign-in** | A sign-in ends on the day the page shows. Press **Keep signed in**, and turn off the key expiry of that computer on Tailscale's page |
+
+A Mac with the current version of Legan is asked to stay awake on mains power while its hub is on. This ends when the hub is turned off or stops, and no setting of the Mac changes.
+
+On Linux, a button changes a setting of the computer. Legan only does this when you press it, and never asks for a password. It doesn't change the setting back when you turn off the hub. To undo it, run one of these on that computer:
+
+```bash
+gsettings reset org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type
+loginctl disable-linger
+```
+
+The command that turns off sleep for the whole computer, on Linux and on a Mac, also has a way back. `10` is the number of minutes until the Mac sleeps, so use the number you had:
+
+```bash
+sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target
+sudo pmset -c sleep 10
+```
+
+If the computer slept in the last seven days, the page says when, also if it is set to stay awake. The small boxes show when it was on. The buttons need a runner that is new enough. If it is too old, the page says so and shows the command.
+
+A MacBook sleeps when its lid is closed, also on mains power. Many Linux laptops do too.
+
 ## Choose the form
 
 A program and a provider must speak the same form. The hub never translates between them.

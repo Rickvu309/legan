@@ -1,10 +1,12 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { HubHours, OnTimes, TailscaleSignInEnd } from '../../../../../shared/index.ts'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import type { HubHours, OnTimes, StaysOn } from '../../../../../shared/index.ts'
 import { hubCalls } from '../hubCalls.ts'
+import { askSoon, nowOf, type StaysOnNow } from '../staysOn.ts'
+import type { HubView } from '../hubFacts.ts'
 
 const ASK_AGAIN_MS = 5 * 60_000
 const LOOK_AGAIN_MS = 30_000
-const WAIT_FOR_WEEKS_MS = 2000
+const WAIT_FOR_ALL_MS = 2000
 
 const isShown = (): boolean => typeof document === 'undefined' || document.visibilityState === 'visible'
 
@@ -43,7 +45,7 @@ export type Asked<T> = { answer: T | null; busy: boolean; failed: boolean; again
 function useAsked<T>(read: (id: string) => Promise<T | null>, id: string, changes: string): Asked<T> {
   const [asks, setAsks] = useState(0)
   const [got, setGot] = useState<{ answer: T | null; busy: boolean; failed: boolean }>({ answer: null, busy: true, failed: false })
-  const again = () => setAsks(n => n + 1)
+  const again = useCallback(() => setAsks(n => n + 1), [])
   useEvery(ASK_AGAIN_MS, again)
   useEffect(() => {
     let here = true
@@ -58,29 +60,43 @@ function useAsked<T>(read: (id: string) => Promise<T | null>, id: string, change
 
 const onTimes = (id: string): Promise<OnTimes | null> => hubCalls.onTimes(id)
 const hours = (id: string): Promise<HubHours | null> => hubCalls.hours(id)
-const signIn = (id: string): Promise<TailscaleSignInEnd | null> => hubCalls.signInEnd(id)
+const staysOn = (id: string): Promise<StaysOn | null> => hubCalls.staysOn(id)
 
 export const useOnTimes = (id: string, changes: string): Asked<OnTimes> => useAsked(onTimes, id, changes)
 export const useHours = (id: string, changes: string): Asked<HubHours> => useAsked(hours, id, changes)
-export const useSignInEnd = (id: string, changes: string): Asked<TailscaleSignInEnd> => useAsked(signIn, id, changes)
 
-export function useWeeks(ids: readonly string[]): Readonly<Record<string, OnTimes>> | null {
-  const [weeks, setWeeks] = useState<Readonly<Record<string, OnTimes>> | null>(null)
+export function useStaysOn(id: string, state: HubView['state'], changes: string): Asked<StaysOnNow> {
+  const { answer, ...asked } = useAsked(staysOn, id, changes)
+  return { ...asked, answer: answer && nowOf(answer, state) }
+}
+
+export function useSoon(again: () => void, waits: boolean) {
+  const shown = useShown()
+  useEffect(() => waits && shown ? askSoon(again) : undefined, [again, waits, shown])
+}
+
+type Each<T> = Readonly<Record<string, T>>
+
+function useEach<T>(read: (id: string) => Promise<T | null>, ids: readonly string[], changes: string): Each<T> | null {
+  const [asks, setAsks] = useState(0)
+  const [answers, setAnswers] = useState<Each<T> | null>(null)
   const all = ids.join(' ')
+  useEvery(ASK_AGAIN_MS, () => setAsks(n => n + 1))
   useEffect(() => {
     let here = true
-    const found: Record<string, OnTimes> = {}
-    const show = () => { if (here) setWeeks({ ...found }) }
-    const asked = all.split(' ').filter(Boolean).map(id => hubCalls.onTimes(id).then(times => { if (times) found[id] = times }, () => {}))
-    const timer = setTimeout(show, WAIT_FOR_WEEKS_MS)
-    void Promise.all(asked).then(() => {
+    const found: Record<string, T> = {}
+    const timer = setTimeout(() => { if (here) setAnswers(before => before ?? { ...found }) }, WAIT_FOR_ALL_MS)
+    void Promise.all(all.split(' ').filter(Boolean).map(id => read(id).then(answer => { if (answer) found[id] = answer }, () => {}))).then(() => {
       clearTimeout(timer)
-      show()
+      if (here) setAnswers(found)
     })
     return () => {
       here = false
       clearTimeout(timer)
     }
-  }, [all])
-  return weeks
+  }, [read, all, changes, asks])
+  return answers
 }
+
+export const useWeeks = (ids: readonly string[], changes: string): Each<OnTimes> | null => useEach(onTimes, ids, changes)
+export const useEachStaysOn = (ids: readonly string[], changes: string): Each<StaysOn> | null => useEach(staysOn, ids, changes)

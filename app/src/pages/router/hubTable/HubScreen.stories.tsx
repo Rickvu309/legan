@@ -5,7 +5,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
-import { AWAY, CHATGPT, CLAUDE, DEEPSEEK, DESKTOP, GONE, HOURS, LAPTOP, LONG, MINI, NOW, RUNS, STUDIO, TEN, THREE, THROUGH, TIMES, WAITING, WEEK, ago, at, dayOf, heading, held, hour, hubOf, jobs, left, list, part, run, type Shows, words } from './testing/hubDay.ts'
+import { AWAY, CHATGPT, CLAUDE, DEEPSEEK, DESKTOP, FINE, GONE, HOURS, LAPTOP, LONG, MINI, NOW, RUNS, STUDIO, TEN, THREE, THROUGH, TIMES, WAITING, WEEK, ago, at, dayOf, heading, held, hour, hubOf, jobs, left, list, part, run, type Shows, words } from './testing/hubDay.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-screen', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -36,6 +36,7 @@ export const On: Story = {
     await expect(day.getByRole('img', { name: /^12:00 AM, 60,000 tokens in 18 requests\..*1:00 PM, 120,000 tokens in 64 requests$/ })).toBeVisible()
     const stays = part(canvasElement, 'Stays on 24/7')
     await expect(stays.getByText('On all week')).toBeVisible()
+    await expect(stays.getByText('3 of 4 ready')).toBeVisible()
     await expect(stays.getByText('Ends on Jun 10, 2027')).toBeVisible()
   },
 }
@@ -106,7 +107,7 @@ export const AddsAccount: Story = {
   },
 }
 export const Quiet: Story = {
-  ...shows({ runs: [], calls: { hours: async () => ({ today: [], yesterday: [], notCounted: 0, known: true }), signInEnd: async () => ({ endsAt: null }), usage: async () => ({ ...WEEK, rows: [] }) } }),
+  ...shows({ runs: [], calls: { hours: async () => ({ today: [], yesterday: [], notCounted: 0, known: true }), staysOn: async () => FINE, usage: async () => ({ ...WEEK, rows: [] }) } }),
   name: 'A hub on a day without work',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('No job uses the hub now.')).toBeVisible()
@@ -116,7 +117,7 @@ export const Quiet: Story = {
   },
 }
 export const NotKnown: Story = {
-  ...shows({ calls: { onTimes: async () => { throw new Error('away') }, hours: async () => { throw new Error('away') }, signInEnd: async () => null, usage: async () => null } }),
+  ...shows({ calls: { onTimes: async () => { throw new Error('away') }, hours: async () => { throw new Error('away') }, staysOn: async () => null, usage: async () => null } }),
   name: 'What nobody knows yet is left out',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -156,6 +157,8 @@ export const Off: Story = {
     await expect(jobs(canvasElement, 'Waiting for the hub')).toEqual(['Q3 board deckLaptop, starts by itself when the hub is back', 'Pricing page, second draftStudio, starts by itself when the hub is back'])
     await expect(await c.findByText('Hub off')).toBeVisible()
     await expect(c.getByText('4.2M yesterday')).toBeVisible()
+    await expect(await part(canvasElement, 'Stays on 24/7').findByText('Can’t tell. Desktop is offline.')).toBeVisible()
+    await expect(part(canvasElement, 'Stays on 24/7').queryByText(/^Never sleeps|of 4 ready/)).toBeNull()
     await expect(canvasElement.querySelectorAll('.hubt-pulse')).toHaveLength(0)
   },
 }
