@@ -1,1 +1,1 @@
-{ "product": "task", "pages": ["work", "agent", "documents-and-decks", "files", "templates", "labels-and-lists", "search"] }
+{ "product": "task", "pages": ["work", "agent", "sub-agents", "documents-and-decks", "files", "templates", "labels-and-lists", "search"] }
