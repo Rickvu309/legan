@@ -80,7 +80,7 @@ async function sample(who: Person, words: typeof MARKED) {
   const drawn = await start({ sessionId: `${name}-slides`, message: 'Make slides' })
   await draws(drawn.spec, words.document)
   await computer.report(drawn.spec, { type: 'started' }, { type: 'done', text: 'Drawn.', files: [] })
-  const open = await start({ sessionId: `${name}-open`, files: [{ fileId: at('file') }] })
+  const open = await start({ sessionId: `${name}-workplace`, files: [{ fileId: at('file') }] })
   await computer.report(open.spec, { type: 'started' }, { type: 'text', text: words.chat })
   startsParts(true)
   await put('settings', 'computer', { agent: 'claude', models: {}, subagents: { on: true } })
@@ -89,9 +89,11 @@ async function sample(who: Person, words: typeof MARKED) {
   const { run: partRun } = part.subagent
   await computer.report(await computer.next(({ id }) => id === partRun), { type: 'started' }, { type: 'done', text: words.chat, files: [] })
   startsParts(false)
+  const { waiting } = await ok<{ waiting: { id: string } }>('POST', '/runs', { requestId: `${name}-later`, sessionId: `${name}-workplace`, message: words.chat, waits: true })
+  Object.assign(ids, { waiting: waiting.id, later: `${name}-later` })
   ids['wish'] = `wish_${name}`
-  await wantsToAsk(platform, { id: at('wish'), person: who.accountId, main: `${name}-open`, asked: at('session'), run: open.id as RunId, message: words.chat })
-  Object.assign(ids, { part: part.subagent.session, main: `${name}-open`, run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
+  await wantsToAsk(platform, { id: at('wish'), person: who.accountId, main: `${name}-workplace`, asked: at('session'), run: open.id as RunId, message: words.chat })
+  Object.assign(ids, { part: part.subagent.session, main: `${name}-workplace`, run: done.id, waits: waits.id, open: open.id, drawn: drawn.id, deck: `deck-${drawn.id}`, report: `doc-${record.id}` })
 
   platform.clock.advance(61_000)
   await testSignIn(app, platform, `${name}@kestrel.example`)
@@ -153,6 +155,9 @@ const WAYS = [
   way('POST /api/subagents/chats/:id/wishes/:wish/yes', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/yes` })),
   way('POST /api/subagents/chats/:id/wishes/:wish/no', at => ({ path: `/subagents/chats/${at('main')}/wishes/${at('wish')}/no` })),
   way('POST /api/subagents/chats/:id/wishes/:wish/no', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/no` })),
+  way('GET /api/runs/waiting/:id', at => ({ path: `/runs/waiting/${at('waiting')}` })),
+  way('POST /api/runs/waiting/:id/send', at => ({ path: `/runs/waiting/${at('waiting')}/send`, body: {} })),
+  way('POST /api/runs/waiting/:id/remove', at => ({ path: `/runs/waiting/${at('waiting')}/remove`, body: {} })),
   way('POST /api/runs/:id/stop', at => ({ path: `/runs/${at('open')}/stop`, body: {} })),
   way('POST /api/documents/:id/ask', (at, own) => asking(own, { sessionId: at('second') })),
   way('POST /api/runs', at => run({ files: [{ fileId: at('file') }] })),
@@ -166,6 +171,9 @@ const WAYS = [
   way('POST /api/runs', at => run({ quote: { run: null, document: at('plan') } })),
   way('POST /api/runs', at => run({ sessionId: at('session'), insteadOf: [at('request')] })),
   way('POST /api/runs', at => run({ requestId: at('request') })),
+  way('POST /api/runs', at => run({ sessionId: at('main'), waits: true })),
+  way('POST /api/runs', at => run({ insteadOf: [at('later')], waits: true })),
+  way('POST /api/runs', at => run({ requestId: at('later'), waits: true })),
   way('POST /api/runs/resolve', at => choice({ issueId: at('issue') })),
   way('POST /api/runs/resolve', at => choice({ documentId: at('plan') })),
   way('POST /api/runs/resolve', at => choice({ projectId: at('portal') })),

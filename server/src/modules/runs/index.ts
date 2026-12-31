@@ -7,7 +7,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import { cut, HttpError, newId, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type Queryable, type RunId, whole, type Tx } from '../../platform/index.ts'
-import type { OrderAccounts, SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
+import type { OrderAccounts, SourcePick, WaitingAnswer, WaitingText, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
@@ -15,13 +15,14 @@ import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
 import { filesBehind, runReader } from './reader.ts'
+import { createOwnLine, lineIn, type OwnLine, type Sent } from './ownLine.ts'
 import { createLine, forgetLine, NEXT_TOPIC, type Line, type StartNext } from './waiting.ts'
 import { LOOK_TOPIC, type Brings, type SubagentsLook } from './brings.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
 import { whoMay, type HeldText, type WhoMay } from './reach.ts'
 import { readPick } from './choose.ts'
-import { accountsToOrder, withCosts, type Mark } from './accountOrder.ts'
+import { accountsToOrder, holds as holdsSource, withCosts, type Mark } from './accountOrder.ts'
 import { closedChoice } from './closedChoice.ts'
 import { holdsFor } from '../../platform/holders/holders.ts'
 import { eachOf, orderChoice } from './orderChoice.ts'
@@ -192,6 +193,7 @@ export type RunsHandle = {
 const SWEEP_EVERY_MS = 1000
 const EVENTS_HOLD_MS = 25_000
 const REASONS_EVERY = 5
+const START_TRIES = 3
 const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'code', 'testResult', 'done', 'failed', 'stopped', 'question'] as const
 const MAX_MESSAGE_BODY = 1_000_000
 const MAX_EVENT_BYTES = 256 * 1024
@@ -288,6 +290,7 @@ const resolveBody = z.object({ quote: quote.optional(), kind: z.enum(['chat', 'd
 const startBody = z.object({
   requestId,
   insteadOf: z.array(requestId).max(100).optional(),
+  waits: z.boolean().optional(),
   sessionId: recordId,
   ...about,
   addedByHand: sources,
@@ -378,7 +381,7 @@ export const runs: Module<RunsHandle> = {
         const shared = await accounts.isShared(tx, reader.workspace)
         return new Map(rows.flatMap(row => (row.data ? [[row, shared ? { ...row.data, mine: true } : row.data]] : [])))
       },
-      undeleted: async (tx, accountId, sessionId, last) => ({ ...('wishes' in last && { wishes: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...('wishes' in last && { wishes: [] }), ...('line' in last && { line: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
@@ -420,6 +423,8 @@ export const runs: Module<RunsHandle> = {
       const saving = fifth ? await store.sweepSaving() : 0
       const compacted = fifth ? await store.sweepStreamed() : 0
       if (fifth) await sweepQuiet(platform.db)
+      if (fifth) await line.own.tidy()
+      if (fifth) await line.startsLeft()
       return { lost, shown, reasons, saving, compacted }
     }
     let sweeping: Promise<unknown> = Promise.resolve()
@@ -507,7 +512,100 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    const line = createLine({ platform, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), hasChat: async (tx, accountId, id) => !!(await records.get(accountId, SESSIONS_COLLECTION, id, { tx }))?.data, start })
+    const inputOf = async (accountId: AccountId, sent: Omit<Sent, 'costs'>, insteadOf: readonly string[] = []): Promise<Partial<StartInput>> => {
+      const { inputs, missing } = await attached(accountId, sent.files)
+      if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+      return {
+        insteadOf,
+        issueId: sent.issueId ?? null,
+        documentId: sent.documentId ?? null,
+        projectId: sent.projectId ?? null,
+        quote: sent.quote,
+        pick: sent.pick,
+        ...(sent.agent && { agent: sent.agent }),
+        model: sent.model ?? null,
+        machineId: sent.machineId ?? null,
+        sources: sent.sources ?? [],
+        chosen: 'by the person in the app',
+        addedByHand: sent.addedByHand ?? [],
+        inputs,
+        factory: sent.factory ?? null,
+        tool: sent.tool ?? null,
+      }
+    }
+
+    const costsOf = async (q: Queryable, accountId: AccountId, source: string | null): Promise<boolean | null> => {
+      if (!source) return null
+      const { places, named } = await accountsOf(q, accountId)
+      const found = [...places, ...named].filter(place => holdsSource(place, source))
+      return found.length ? found.some(place => place.costs !== false) : null
+    }
+
+    const hasChat = async (tx: Tx, accountId: AccountId, id: string) => !!(await records.get(accountId, SESSIONS_COLLECTION, id, { tx }))?.data
+
+    const behindQuotes = async (tx: Tx, accountId: AccountId, sent: Sent | null) => {
+      const quoted = sent?.quote ?? []
+      const runIds = quoted.flatMap(from => from.run ?? [])
+      const named = [...new Set([...quoted.flatMap(from => from.document ?? []), ...[sent?.issueId, sent?.documentId, ...sent?.sources ?? []].filter(id => typeof id === 'string')])]
+      return { runIds, named, ids: [...new Set([...named, ...await store.givenTo(accountId, runIds, { tx })])] }
+    }
+    const isIssue = async (tx: Tx, accountId: AccountId, id: string) => !!(await records.get(accountId, 'issues', id, { tx }))?.data
+
+    const ownLine = (deps: Pick<Parameters<typeof createOwnLine>[0], 'hold' | 'goesOn'>): OwnLine => createOwnLine({
+      platform, ...deps, hasChat, show: lineIn(records, platform), member: store.holdStarter, costs: costsOf,
+      async hasLeft(tx, accountId, person) {
+        const members = await accounts.membersIn(tx, accountId)
+        return members.length > 0 && !members.some(one => one.person === person)
+      },
+      async mayOpen(accountId, person, sessionId) {
+        const { rows: [last] } = await platform.db.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1', [accountId, sessionId])
+        return !!last && await store.accessFor({ workspace: accountId, person }, last.id) === 'starter'
+      },
+      async issuesBehind(tx, accountId, sent) {
+        const { ids } = await behindQuotes(tx, accountId, sent)
+        const issues: string[] = []
+        for (const id of ids) if (await isIssue(tx, accountId, id)) issues.push(id)
+        return issues
+      },
+      async closed(tx, accountId, { sent, sentAt, person }) {
+        const { runIds, named, ids } = await behindQuotes(tx, accountId, sent)
+        for (const id of sent?.issues ?? []) if (!await isIssue(tx, accountId, id)) return true
+        if ((await records.closedRefs(accountId, ids.map(id => ({ id, at: sentAt })), { includeDeletedDocuments: true, tx })).length) return true
+        if (runIds.length && (await store.closedRuns(accountId, runIds, { tx })).size) return true
+        if (!await accounts.isShared(tx, accountId)) return false
+        const reader = { workspace: accountId, person }
+        const isShut = await records.closedSources(reader, named, { tx })
+        if (named.some(id => isShut(id))) return true
+        const openRuns = await store.openRuns(tx, reader, runIds as RunId[])
+        return runIds.some(id => !openRuns.has(id))
+      },
+      async resolves(accountId, person, sessionId, sent) {
+        const { inputs, missing } = await attached(accountId, sent.files)
+        if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+        const { chosen, refused } = await store.resolve(accountId, {
+          sessionId, kind: sent.factory ? 'factory_chat' : sent.documentId ? 'document' : 'chat', pick: sent.pick ?? null, quote: sent.quote ?? undefined,
+          issueId: sent.issueId ?? null, documentId: sent.documentId ?? null, projectId: sent.projectId ?? null, sources: sent.sources ?? [], inputs, chosen: 'by the person in the app',
+        }, { person })
+        if (refused) throw new HttpError(409, refused.reason, refused.text)
+        return costsOf(platform.db, accountId, chosen?.source ?? null)
+      },
+      named: (accountId, listed) => Promise.all(listed.map(async ({ fileId: id }) => {
+        const meta = await stored.meta(accountId, id)
+        return { fileId: id, ...(meta && { name: meta.name, size: meta.size }) }
+      })),
+      async tellRefused(tx, accountId, sessionId, { id, says }) {
+        const { rows: [last] } = await tx.query<{ id: RunId; issueId: string | null; createdAt: Date; person: AccountId }>(
+          'select id, issue_id as "issueId", created_at as "createdAt", coalesce(started_by, account_id) as person from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1', [accountId, sessionId])
+        if (!last) return
+        await records.notify(accountId, 'server:runs', {
+          ...(last.person !== accountId && { person: last.person }),
+          mutationId: `runs:${id}:refused:${platform.clock.now().getTime()}`, id: sessionId,
+          notice: { outcome: 'failed', session: sessionId, issue: await store.issueOf(accountId, last, { tx }), run: last.id, at: platform.clock.now().toISOString(), says },
+        }, { tx })
+      },
+    })
+
+    const line = createLine({ platform, show: lineIn(records, platform), own: ownLine, input: inputOf, hasChat, lock: lockSession, holdWorkspace: (tx, accountId) => records.mutate(accountId, 'server:runs', [], { tx }), start })
     platform.outbox.on<StartNext>(NEXT_TOPIC, ({ payload }) => line.begin(payload))
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still }: { still?: Still } = {}): Promise<RunView> => {
@@ -831,33 +929,38 @@ export const runs: Module<RunsHandle> = {
           const { workspace: accountId, person } = await accounts.requireReader(c)
           const body = startBody.parse(whole(await c.req.json()))
           await handle.checkStart(accountId, body)
-          const { inputs, missing } = await attached(accountId, body.files)
-          if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
           const page = pageAgents(c)
-          const run = await start(accountId, {
-            knows: page.knows,
-            requestId: body.requestId,
-            insteadOf: body.insteadOf ?? [],
-            sessionId: body.sessionId,
-            issueId: body.issueId ?? null,
-            documentId: body.documentId ?? null,
-            projectId: body.projectId ?? null,
-            title: body.title ?? null,
-            message: body.message ?? '',
-            quote: body.quote,
-            pick: body.pick,
-            ...(body.agent && { agent: body.agent }),
-            model: body.model ?? null,
-            machineId: body.machineId ?? null,
-            sources: body.sources ?? [],
-            chosen: 'by the person in the app',
-            addedByHand: body.addedByHand ?? [],
-            inputs,
-            factory: body.factory ?? null,
-            tool: body.tool ?? null,
-            startedBy: person,
-          })
-          return c.json({ run: page.run(run) })
+          const { requestId: id, sessionId, waits = false, insteadOf = [], title = null, message, ...sent } = body
+          const own = { session: sessionId, person, requestId: id, insteadOf }
+          const answered = async (known: WaitingAnswer | null) => {
+            const run = known?.run ? await store.find(accountId, known.run as RunId) : null
+            return run ? { run: page.run(run) } : known && { waiting: known }
+          }
+          for (let tries = 1; ; tries++) {
+            const known = waits ? await answered(await line.own.known(accountId, person, id)) : null
+            if (known) return c.json(known)
+            try {
+              const run = await start(accountId, { ...await inputOf(accountId, sent, insteadOf), knows: page.knows, requestId: id, sessionId, title, message: message ?? '', startedBy: person }, { also: line.own.direct(accountId, own, waits) })
+              return c.json({ run: page.run(run) })
+            } catch (error) {
+              if (!waits || !(error instanceof HttpError) || error.code !== 'session_busy') throw error
+              const put = await answered(await line.own.put(accountId, { ...own, message: message ?? '', sent }))
+              if (put) return c.json(put)
+              if (tries === START_TRIES) throw error
+            }
+          }
+        })
+        app.get('/runs/waiting/:id', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          return c.json(await line.own.read(accountId, person, c.req.param('id')) satisfies WaitingText, 200, { 'cache-control': 'no-store' })
+        })
+        app.post('/runs/waiting/:id/send', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          return c.json(await line.own.send(accountId, person, c.req.param('id')) satisfies WaitingAnswer)
+        })
+        app.post('/runs/waiting/:id/remove', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          return c.json(await line.own.remove(accountId, person, c.req.param('id')) satisfies WaitingText, 200, { 'cache-control': 'no-store' })
         })
         app.post('/runs/resolve', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

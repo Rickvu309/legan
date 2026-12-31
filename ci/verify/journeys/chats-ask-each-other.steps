@@ -43,5 +43,5 @@ type {stand-in:talk:asks} Ask my chat about the shop corner where the tea and th
 press Enter
 url /work/
 see Together: The tea is in box 41. The rice is in box 72.
-note every AI asks every AI
+note every AI asks every AI, and a chat goes on by itself with an answer that came late
 every-pair-talks
