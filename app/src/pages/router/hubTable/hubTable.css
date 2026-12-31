@@ -8,7 +8,7 @@
 .hubt-intro[data-wide] { max-width: min(640px, calc(100% - 64px)); }
 .hubt-intro h1 { margin: 0; font: var(--weight-semibold) var(--text-3xl)/38px var(--font-sans); letter-spacing: -.028em; color: var(--heading); outline: none; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .hubt-intro[data-wide] h1 { white-space: normal; text-wrap: balance; }
-.hubt-intro p { margin: var(--space-2) 0 0; font-size: var(--text-md); line-height: 21px; color: var(--muted); text-wrap: pretty; }
+.hubt-intro p { margin: var(--space-2) 0 0; font-size: var(--text-md); line-height: 21px; color: var(--muted); overflow-wrap: break-word; text-wrap: pretty; }
 .hubt-intro .hubt-status { display: flex; gap: var(--space-4); min-width: 0; }
 .hubt-news p { margin: var(--space-2-5) 0 var(--space-3); max-width: 430px; }
 .hubt-news .btn { pointer-events: auto; }
@@ -135,14 +135,13 @@
 .hubt-parts h2 { flex: none; margin: 0; font: var(--weight-semibold) var(--text-md)/20px var(--font-sans); letter-spacing: -.006em; color: var(--heading); }
 .hubt-checks { margin: 0; padding: 0; list-style: none; }
 .hubt-checks li { display: flex; align-items: center; gap: 11px; min-height: 35px; padding-block: 7px; }
-.hubt-checks li > span:not(.ico) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
+.hubt-checks li > span:not(.ico, .hubt-week) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
 .hubt-checks b { font: var(--weight-medium) var(--text-sm)/18px var(--font-sans); color: var(--heading); }
 .hubt-checks .ico { flex: none; color: var(--muted); }
 .hubt-checks [data-ok] > .ico { color: var(--accent-text); }
 .hubt-checks .btn { flex: none; max-width: 55%; }
 .hubt-row-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .hubt-checks [data-late] > .ico { color: var(--hub-late); }
-.hubt-checks .hubt-week { flex: none; }
 .hubt-checks li:has(> .hubt-stay-more) { flex-wrap: wrap; row-gap: var(--space-1); }
 .hubt-stay-more { flex: 0 0 100%; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); min-width: 0; padding-inline-start: 27px; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
 .hubt-stay-more p { margin: 0; }

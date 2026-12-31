@@ -791,7 +791,11 @@ export const WorstOff: Story = {
 export const WorstOffline: Story = {
   ...shows([FULL], { computers: [{ ...HOLDER, ...AWAY }, LAPTOP, { ...STUDIO, name: 'J' }] }),
   name: 'Worst case, an offline hub with an unbroken name and a computer with one letter',
-  play: ({ canvasElement }) => whole(canvasElement, /^The hub is offline$/),
+  play: async ({ canvasElement }) => {
+    await whole(canvasElement, /^The hub is offline$/)
+    const sentence = within(canvasElement).getByText(/^Legan hasn’t heard from WAREHOUSE/)
+    await expect(sentence.scrollWidth).toBeLessThanOrEqual(sentence.clientWidth)
+  },
 }
 
 export const WorstHappened: Story = {

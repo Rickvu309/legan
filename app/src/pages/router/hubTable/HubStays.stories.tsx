@@ -21,6 +21,19 @@ const shows = (staysOn: Calls['staysOn'], given: Shows = {}) => {
 const MAC = { ...DESKTOP, os: 'macOS 16.2' }
 const TITLE = 'Stays on 24/7'
 const stands = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll('[data-part^="stays-on:"] b')].map(words)
+const drawsWeek = async (root: ParentNode) => {
+  const row = await waitFor(() => {
+    const found = root.querySelector('[data-part="stays-on:week"]')
+    if (!found) throw new Error('No row of the week yet')
+    return found
+  })
+  const strip = row.querySelector('.hubt-week')!
+  const [first, last] = [strip.firstElementChild!.getBoundingClientRect(), strip.lastElementChild!.getBoundingClientRect()]
+  await expect(first.height, 'the height of a bar').toBeGreaterThan(10)
+  await expect(strip.getBoundingClientRect().width, 'the strip is as wide as its bars').toBeLessThanOrEqual(last.right - first.left + 3)
+  await expect(last.right, 'the strip ends inside its row').toBeLessThanOrEqual(row.getBoundingClientRect().right)
+  for (const box of [row, ...row.querySelectorAll('b, b + span')]) await expect(box.scrollWidth, box.textContent).toBeLessThanOrEqual(box.clientWidth)
+}
 
 const REPAIRS: StaysOn = { ...FINE, ...ENDS, sleep: { state: 'no', why: 'idle', fix: 'keep_awake' }, restart: { state: 'no', why: 'at_sign_in', fix: 'start_after_restart' } }
 
@@ -30,6 +43,7 @@ export const AllDay: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(stands(canvasElement)).toEqual(['Never sleeps, OK', 'Starts after a restart, OK', 'On mains power, OK', 'Tailscale sign-in, OK', 'On all week']))
     await expect(part(canvasElement, TITLE).getByText('4 of 4 ready')).toBeVisible()
+    await drawsWeek(canvasElement)
   },
 }
 export const Repairs: Story = {
@@ -44,16 +58,25 @@ export const Repairs: Story = {
   },
 }
 export const RepairsDark: Story = { ...shows(async () => REPAIRS), globals: { theme: 'dark' } }
-const onPhone = (id: string, name: string): Story => ({
+const onPhone = (id: string, name: string, ready = /Keep signed in/): Story => ({
   ...inFrame(`pages-router-hub-stays--${id}`, 320, name),
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, `pages-router-hub-stays--${id}`, found => /Keep signed in/.test(found.body.textContent ?? ''))
+    const { doc } = await frameReady(canvasElement, `pages-router-hub-stays--${id}`, found => ready.test(found.body.textContent ?? ''))
     await waitFor(() => expect(cut(doc)).toEqual([]))
     const body = doc.querySelector('.hubt-parts')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
   },
 })
 export const RepairsPhone: Story = onPhone('repairs', 'Three things to change, on a phone')
+export const AllDayPhone: Story = onPhone('all-day', 'A hub that stays on all day, on a phone', /On all week/)
+export const AllDayBesideDetails: Story = {
+  ...shows(async () => FINE, { path: '/router/hub/desktop?open=hub' }),
+  name: 'A hub that stays on all day, beside its open details',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('complementary')).toBeVisible()
+    await drawsWeek(canvasElement)
+  },
+}
 export const RepairsPhoneDark: Story = onPhone('repairs-dark', 'Three things to change, on a phone in the dark')
 export const LongName: Story = { ...shows(async () => ({ ...REPAIRS, changes: false, battery: true }), { computers: LONG }), name: 'A long name, a lid and commands' }
 export const LongNamePhone: Story = onPhone('long-name', 'A long name, a lid and commands, on a phone')
@@ -136,8 +159,16 @@ export const OffAndAway: Story = {
   play: async ({ canvasElement }) => {
     await expect(await (await partSoon(canvasElement, TITLE)).findByText('Can’t tell. Desktop is offline.')).toBeVisible()
     await expect(canvasElement.querySelector('[data-part^="stays-on:"][data-ok]')).toBeNull()
+    await drawsWeek(canvasElement)
   },
 }
+export const OffAndAwayPhone: Story = onPhone('off-and-away', 'A hub that is off on a computer that is away, on a phone', /Desktop was on all week/)
+export const OffLongName: Story = {
+  ...shows(async () => FINE, { computers: LONG, hubs: [hubOf('desktop', ['laptop'], { on: false })], runs: [] }),
+  name: 'A hub that is off on a computer with a long name: its week is drawn beside the name',
+  play: ({ canvasElement }) => drawsWeek(canvasElement),
+}
+export const OffLongNamePhone: Story = onPhone('off-long-name', 'A hub that is off on a computer with a long name, on a phone', /was on all week/)
 export const SetupWithHubOff: Story = {
   ...shows(async () => REPAIRS, { accounts: [], hubs: [hubOf('desktop', [], { on: false, accounts: [] })], runs: [] }),
   name: 'While the setup goes on, the part isn’t there, also with the hub off',
