@@ -69,4 +69,5 @@ test('mutants', { timeout: 2_000_000 }, async () => {
     }
   }
   await Promise.all([work(), work(), work()])
+  throw new Error('Red on purpose, so that the lines above are printed')
 })
