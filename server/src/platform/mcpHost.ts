@@ -10,16 +10,18 @@ const WINDOW_MS = 60_000
 const BODY_MS = 10_000
 const PIECE_BYTES = 16 * 1024
 const REMEMBERED = 10_000
-const OF_CONNECTION = 3
 const COUNTED = 100_000
 const WAIT_MS = 3000
 const LOOK_UPS = { each: 4, all: 8 }
+const OF_CONNECTION = { tokens: 3, asks: 600, bodies: 2 }
 const OF_PERSON = { asks: 1200, bodies: 4, bodiesOfAll: 1024 }
 const PACE = { fromSeconds: 3, bytesPerSecond: 32 * 1024 }
 const BEARER = /^Bearer +([\w-]{43})$/i
 
 type Bodies = { each: number; all: number }
 type Kind = { asks: number; bodies: Bodies }
+type Holder = { person: AccountId; connection: string }
+type Limit = (caller: string | null) => number
 
 const CALLS: Kind = { asks: 1200, bodies: { each: 32, all: 1024 } }
 const SIGN_INS: Kind = { asks: 300, bodies: { each: 32, all: 1024 } }
@@ -56,7 +58,7 @@ export function callerOf(said: string): string | null {
   return groups[0] === '2002' ? ipv4(1) : `${groups.slice(0, 4).join(':')}::`
 }
 
-export function createLimit({ each, ms }: { each: number; ms: number }, now: () => number): (caller: string | null) => number {
+export function createLimit({ each, ms }: { each: number; ms: number }, now: () => number): Limit {
   let from = -Infinity
   const asked = new Map<string, number>()
   return caller => {
@@ -166,15 +168,16 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
   const sharesOf = ({ asks, bodies }: Kind) => ({ wait: createLimit({ each: asks, ms: WINDOW_MS }, now), enter: createPlaces(bodies) })
   const kinds = new Map([CALLS, SIGN_INS, REGISTRATIONS].map(kind => [kind, sharesOf(kind)]))
   const open = new Map(Object.entries(OPEN).map(([route, kind]) => [route, kinds.get(kind)]))
+  const ofConnection = createLimit({ each: OF_CONNECTION.asks, ms: WINDOW_MS }, now)
   const ofPerson = createLimit({ each: OF_PERSON.asks, ms: WINDOW_MS }, now)
   const lookUps = createTurns(WAIT_MS)
   const uploads = createTurns(WAIT_MS)
-  const known = new Map<string, { person: AccountId; connection: string }>()
-  const remember = (key: string, holder: { person: AccountId; connection: string }) => {
+  const known = new Map<string, Holder>()
+  const remember = (key: string, holder: Holder) => {
     if (!known.delete(key)) {
       const [oldest] = known.keys()
       const [oldestOfConnection, ...others] = [...known].flatMap(([other, { connection }]) => (connection === holder.connection ? [other] : []))
-      if (oldestOfConnection && others.length + 1 >= OF_CONNECTION) known.delete(oldestOfConnection)
+      if (oldestOfConnection && others.length + 1 >= OF_CONNECTION.tokens) known.delete(oldestOfConnection)
       else if (oldest && known.size >= REMEMBERED) known.delete(oldest)
     }
     known.set(key, holder)
@@ -214,14 +217,14 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
     for (const header of dropped) headers.delete(header)
     if (caller === null) headers.delete('x-real-ip')
     else headers.set('x-real-ip', caller)
-    let person = holder?.person
+    let signedIn = holder
     c.set('token', token)
-    const count = (id: AccountId) => {
-      const seconds = ofPerson(id)
+    const count = ({ person, connection }: Holder) => {
+      const seconds = ofConnection(connection) || ofPerson(person)
       if (seconds) throw later(c, seconds)
     }
     c.set('found', async look => {
-      if (holder) count(holder.person)
+      if (holder) count(holder)
       const network = `look-ups of ${caller}`
       const leave = holder ? () => {} : await lookUps(network, [[network, LOOK_UPS.each], ['look-ups', LOOK_UPS.all]], raw.signal)
       if (!leave) throw later(c, WAIT_MS / 1000)
@@ -230,14 +233,19 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
         if (key) known.delete(key)
         return null
       }
-      person = grant.person
-      if (!holder) count(person)
-      if (key) remember(key, { person, connection: grant.id })
+      signedIn = { person: grant.person, connection: grant.id }
+      if (!holder) count(signedIn)
+      if (key) remember(key, signedIn)
       return grant
     })
     const body = raw.body && arriving(raw.body, async giveWay => {
-      const leave = person ? await uploads(person, [[person, OF_PERSON.bodies], ['bodies', OF_PERSON.bodiesOfAll]], raw.signal) : kind.enter(caller, giveWay)
-      return leave && { leave, isPaced: person !== undefined }
+      if (!signedIn) {
+        const leave = kind.enter(caller, giveWay)
+        return leave && { leave, isPaced: false }
+      }
+      const { person, connection } = signedIn
+      const leave = await uploads(person, [[connection, OF_CONNECTION.bodies], [person, OF_PERSON.bodies], ['bodies', OF_PERSON.bodiesOfAll]], raw.signal)
+      return leave && { leave, isPaced: true }
     }, how => {
       if (how === 'cut') return refuse(c, 400, 'cut_off', 'The request ended before all of it arrived. Send it again.')
       if (pathname.startsWith('/oauth/')) return later(c, BODY_MS / 1000, 503)

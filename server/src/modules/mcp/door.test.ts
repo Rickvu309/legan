@@ -176,17 +176,18 @@ test('without a good token no byte of a body is read', async t => {
   assert.deepEqual(await sent(token), [200, 1])
 })
 
-test('people behind one address do not use up each other’s share, and strangers there do not either', async t => {
+test('people behind one address and the apps of one person do not use up each other’s share, and strangers there do not either', async t => {
   const d = await doorway(t, [echo])
-  const [one, two] = [await d.connect(await d.person()), await d.connect(await d.person())]
+  const who = await d.person()
+  const [one, two, other] = [await d.connect(who), await d.connect(await d.person()), await d.connect(who)]
   const from = { 'x-real-ip': '198.51.100.7' }
   const ping = { jsonrpc: '2.0', method: 'notifications/initialized' }
   const says = async (token: string | null) => (await d.post(token, ping, from)).status
-  assert.deepEqual([await says(one.token), await says(two.token)], [202, 202])
-  for (let n = 0; n < 1198; n++) await d.post(null, '{}', from)
+  assert.deepEqual([await says(one.token), await says(two.token), await says(other.token)], [202, 202, 202])
+  for (let n = 0; n < 1197; n++) await d.post(null, '{}', from)
   assert.deepEqual([await says(null), await says(one.token), await says(two.token)], [429, 202, 202])
-  for (let n = 2; n < 1200; n++) assert.equal(await says(one.token), 202, String(n))
-  assert.deepEqual([await says(one.token), await says(two.token)], [429, 202])
+  for (let n = 2; n < 600; n++) assert.equal(await says(one.token), 202, String(n))
+  assert.deepEqual([await says(one.token), await says(two.token), await says(other.token)], [429, 202, 202])
   await two.end()
   assert.equal(await says(two.token), 401)
   assert.equal(await says(two.token), 429, 'a token that ended counts with the strangers again')
