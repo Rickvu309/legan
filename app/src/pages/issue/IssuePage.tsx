@@ -934,7 +934,7 @@ const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside
       {editing != null
         ? <Textarea bare autoSize autoFocus className="cm-body cm-edit" rows={1} aria-label="Edit comment" value={editing} onChange={e => setEditing(e.target.value)}
             onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); saveEdit(); focusOptions() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); focusOptions() } }} onBlur={saveEdit} />
-        : c.who === 'legan' ? <div className="cm-body legan" data-comment={c.id}><Markdown text={c.text as string} breaks /></div> : <div className="cm-body" data-comment={c.id}>{c.text}<Edited line={c} /></div>}
+        : c.who === 'legan' ? <div className="cm-body legan" data-comment={c.id}><Markdown text={c.text as string} breaks /></div> : <div className="cm-body" data-comment={c.id}><Markdown text={c.text as string} breaks /></div>}
       {!!c.attach?.length && <Files names={c.attach} />}
       {c.unsent === true && (
         <Callout tone="pending" size="sm" icon="agent" title="Not sent to Legan yet" className="cm-unsent">

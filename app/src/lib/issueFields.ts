@@ -87,7 +87,7 @@ export function issueIdSource({ issues, teams, retiredIssues = [], issueNumbers 
   const keys = new Map<string | null | undefined, string>(teams.map(t => [t.id, t.key]))
   const last = new Map(Object.entries(issueNumbers))
   const inQuestion = askedChanges.flatMap(ask => (ask.collection === 'issues' ? [ask.record, ...ask.stays?.issues ?? []] : []))
-  for (const id of [...issues.map(i => i.id), ...retiredIssues, ...inQuestion]) {
+  for (const id of [...issues.map(i => i.id), ...inQuestion]) {
     const match = /^(.+)-(\d+)$/.exec(id)
     if (match) last.set(match[1]!, Math.max(last.get(match[1]!) || 0, Number(match[2])))
   }

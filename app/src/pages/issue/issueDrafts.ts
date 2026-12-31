@@ -71,11 +71,11 @@ export function asked({ tool, description, outside }: Draft): string {
 }
 
 export const inTeam = (form: Draft, team: string, projects: readonly Pick<Project, 'id' | 'team'>[]): Draft =>
-  ({ ...form, team, project: projects.find(p => p.id === form.project)?.team === team ? form.project : null })
+  ({ ...form, team, project: projects.find(p => p.id === form.project)?.team ? form.project : null })
 
 export const issueOf = (form: Draft, { id, creator, files }: { id: string; creator: string; files: IssueFile[] }): NewIssueInput => ({
-  id, team: form.team, title: form.title.trim(), description: asked(form), status: form.status, priority: form.priority,
-  assignee: form.assignee, creator, labels: form.labels, project: form.project, ...dueFields(form.due), parent: form.parent, ...followed(), links: form.links,
+  id, team: form.team, title: form.title, description: asked(form), status: form.status, priority: form.priority,
+  assignee: form.assignee, creator, labels: form.labels, project: form.project, ...dueFields(form.due), parent: form.parent, subscribed: true, links: form.links,
   ...(form.outside && { outside: true }), ...(form.importedPrivate && { importedPrivate: true }), ...(files.length > 0 && { files }),
 })
 

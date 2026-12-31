@@ -26,7 +26,7 @@ export function issueDefaults<O extends Options>(state: AppState, { path, query 
     status: teamIssues && tab === 'active' ? 'todo' : 'backlog',
     ...options,
     project: project?.id || null,
-    team: teams.find(t => t.id === preferred)?.id || teams.find(t => t.joined)?.id || teams[0]?.id,
+    team: teams.find(t => t.id === preferred)?.id || teams[0]?.id,
   }
 }
 
