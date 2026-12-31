@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createLimit, newId } from '../../platform/index.ts'
+import { createLimit, createTurns, newId } from '../../platform/index.ts'
 import { fixedClock } from '../../platform/testing/index.ts'
 import { createLimits, createPlaces } from './limits.ts'
 
@@ -30,7 +30,7 @@ type Ask = { id: ReturnType<typeof newId<'grant'>>; person: ReturnType<typeof ne
 const settled = () => new Promise(resolve => setImmediate(resolve))
 
 test('a connection runs two changes and six reads at once, a person eight calls over all connections, and the next in line starts when one ends', async () => {
-  const enter = createPlaces()
+  const enter = createPlaces({ connections: 100 })
   const { signal } = new AbortController()
   const [person, other] = [newId('acct'), newId('acct')]
   const [one, two] = [newId('grant'), newId('grant')]
@@ -38,9 +38,9 @@ test('a connection runs two changes and six reads at once, a person eight calls 
   const ask = (id: Ask['id'], writes: boolean, who = person, count = 10) => {
     const all = { id, person: who, writes }
     for (let n = 0; n < count; n++) {
-      void enter(all, writes, signal).then(leave => {
-        if (leave) started.push({ ask: all, leave })
-        return leave
+      void enter(all, writes, signal).then(place => {
+        if (place) started.push({ ask: all, leave: place.ended })
+        return place
       })
     }
   }
@@ -68,7 +68,7 @@ test('a connection runs two changes and six reads at once, a person eight calls 
 
 test('a call waits three seconds for its turn and no longer, and one whose caller goes away leaves the line', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const enter = createPlaces()
+  const enter = createPlaces({ connections: 100 })
   const { signal } = new AbortController()
   const asked: Omit<Ask, 'writes'> = { id: newId('grant'), person: newId('acct') }
   const [first] = [await enter(asked, true, signal), await enter(asked, true, signal)]
@@ -88,6 +88,69 @@ test('a call waits three seconds for its turn and no longer, and one whose calle
   assert.equal(answered, false)
   t.mock.timers.tick(1)
   assert.equal(await late, null)
-  first()
+  first.ended()
   assert.ok(await enter(asked, true, signal), 'nobody who gave up holds a place')
+})
+
+test('all agents together hold half of the connections to the database, and the people in line take turns', async () => {
+  const enter = createPlaces({ connections: 20 })
+  const { signal } = new AbortController()
+  const got: { who: string; ended: () => void }[] = []
+  const ask = (who: string, count: number) => {
+    const person = newId('acct')
+    for (let n = 0; n < count; n++) {
+      void enter({ id: newId('grant'), person }, false, signal).then(place => {
+        if (place) got.push({ who, ended: place.ended })
+        return place
+      })
+    }
+  }
+  ask('first', 8)
+  ask('second', 5)
+  ask('third', 3)
+  ask('fourth', 1)
+  await settled()
+  const names = () => got.map(({ who }) => who)
+  assert.deepEqual(names(), [...Array<string>(8).fill('first'), 'second', 'second'])
+  for (let n = 0; n < 5; n++) got[n]?.ended()
+  await settled()
+  assert.deepEqual(names().slice(10), ['second', 'third', 'fourth', 'second', 'third'])
+  assert.ok(await createPlaces({ connections: 1 })({ id: newId('grant'), person: newId('acct') }, false, signal), 'one connection still serves one call')
+})
+
+test('a line is 100 long for one caller and 1,000 for all, and past it a caller is refused at once', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const enter = createTurns(3000)
+  const { signal } = new AbortController()
+  const leave = await enter('holder', [['all', 1]], signal)
+  assert.ok(leave)
+  let refused = 0
+  let entered = 0
+  const ask = (line: string, count: number) => {
+    for (let n = 0; n < count; n++) {
+      void enter(line, [['all', 1]], signal).then(next => {
+        if (next) entered++
+        else refused++
+        return next
+      })
+    }
+  }
+  ask('one', 101)
+  await settled()
+  assert.equal(refused, 1)
+  for (let n = 0; n < 9; n++) ask(`line ${n}`, 100)
+  await settled()
+  assert.equal(refused, 1)
+  ask('late', 1)
+  await settled()
+  assert.equal(refused, 2)
+  leave()
+  await settled()
+  assert.equal(entered, 1)
+  ask('late', 1)
+  await settled()
+  assert.equal(refused, 2, 'one that started has left the line')
+  t.mock.timers.tick(3000)
+  await settled()
+  assert.equal(refused, 1002)
 })
