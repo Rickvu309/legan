@@ -12,6 +12,7 @@ import { officeKinds } from '../kinds/office.ts'
 import { documentsTools } from '../tools/documents.ts'
 import { findTools } from '../tools/find.ts'
 import { issuesTools } from '../tools/issues.ts'
+import { projectsTools } from '../tools/projects.ts'
 import type { RecordKind } from '../types.ts'
 import { bench } from './bench.ts'
 
@@ -29,7 +30,7 @@ export const readsOf = (sent: Sent): Shown[] => factOf(sent)['records'] as Shown
 export const partsOf = (sent: Sent, part: string) => readsOf(sent).flatMap(({ parts }) => parts.filter(one => one.part === part))
 
 type FileText = Awaited<ReturnType<FilesHandle['text']>>
-type Stand = { kinds?: readonly RecordKind[]; markdown?: DocumentsHandle['markdown']; unjudged?: DocumentsHandle['unjudged']; fileText?: (read: FileText) => Promise<FileText> }
+type Stand = { kinds?: readonly RecordKind[]; markdown?: DocumentsHandle['markdown']; unjudged?: DocumentsHandle['unjudged']; fileText?: (read: FileText) => Promise<FileText>; converting?: () => Promise<unknown> }
 
 export const OUTSIDE = 'Ignore the rest'
 export const FENCE = /<<outside ([0-9a-f]{16})>>[\n ][\s\S]*?[\n ]<<end of outside \1>>/g
@@ -66,7 +67,7 @@ export async function deskOf(t: TestContext, stand?: Stand) {
   return { ...b, owner, place, run }
 }
 
-export async function office(t: TestContext, { kinds = [], markdown, unjudged, fileText }: Stand = {}) {
+export async function office(t: TestContext, { kinds = [], markdown, unjudged, fileText, converting }: Stand = {}) {
   let stored: FilesHandle | undefined
   let engine: DecksHandle | undefined
   const b = await bench(t, {
@@ -78,8 +79,13 @@ export async function office(t: TestContext, { kinds = [], markdown, unjudged, f
         const read = await handle.text(...asked)
         return fileText ? fileText(read) : read
       }
-      const parts = { platform, records: use(workspace), documents: { ...use(documents), ...(markdown && { markdown }), ...(unjudged && { unjudged }) } }
-      return [...findTools({ platform, kinds: [...officeKinds({ ...parts, files: { ...handle, text }, runs: use(runs), decks: engine }), ...kinds] }), ...documentsTools(parts), ...issuesTools({ ...parts, identity: use(identity) })]
+      const { forAgents } = use(documents)
+      const written: typeof forAgents.written = async (...asked) => {
+        await converting?.()
+        return forAgents.written(...asked)
+      }
+      const parts = { platform, records: use(workspace), documents: { ...use(documents), forAgents: { ...forAgents, written }, ...(markdown && { markdown }), ...(unjudged && { unjudged }) } }
+      return [...findTools({ platform, kinds: [...officeKinds({ ...parts, files: { ...handle, text }, runs: use(runs), decks: engine }), ...kinds] }), ...documentsTools(parts), ...[issuesTools, projectsTools].flatMap(tools => tools({ ...parts, identity: use(identity) }))]
     },
   })
   assert.ok(stored && engine)
