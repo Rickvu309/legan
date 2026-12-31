@@ -141,6 +141,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       return db.tx(async tx => {
         await still?.(tx)
         await look(tx)
+        await records.mutate(accountId, ORIGIN, [], { tx })
         await store.lock(tx, accountId)
         let answer = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (!answer) {
