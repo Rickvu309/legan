@@ -282,13 +282,15 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       }, async (tx, copy) => {
         await store.addAsk(tx, accountId, { mainSession: main, key, startedBy: person, mainRun: run, requestRun: request, asked, talk: about.talk, run: copy, at: clock.now() })
         await also(tx)
+        await lookLater(tx, accountId, main, new Date(clock.now().getTime() + NOT_TAKEN_MS))
       })
     },
 
     async again(chat) {
       const rows = (await store.asks(db, chat.accountId, chat.main)).filter(row => row.tries < MOST_TRIES)
       const ends = await asks.read(db, chat.accountId, rows.map(row => row.run))
-      for (const row of rows) await retry(chat, row, ends.get(row.run))
+      const now = clock.now().getTime()
+      for (const row of rows) await (ends.get(row.run)?.state === 'queued' && row.tries === 1 && now - row.at.getTime() >= NOT_TAKEN_MS ? elsewhere(chat, row) : retry(chat, row, ends.get(row.run)))
     },
 
     async stop(accountId, main, which) {
