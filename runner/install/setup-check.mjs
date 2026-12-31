@@ -172,7 +172,11 @@ try {
   row('a chat with tools has the tool it was given', tools.tools.includes('mcp__legan__find_chats') && !plain.tools.includes('mcp__legan__find_chats'))
   row('a chat with tools starts with no plugin of the person', toolsOffIn(tools.first) === null && toolsOffIn(ownSetupTools.first) === null)
   row('a plugin that stays on is seen in the first message', toolsOffIn(company.first) === 'setup_stays')
-  row('this check sees the setup of the person where it is on', ['Rule of the person', 'Style of the person', 'Memory of the person'].every(words => ownSetup.lines.some(line => line.includes(words))) && ['bought', 'kept', 'inline', 'person'].every(who => ownSetup.started.some(line => line.startsWith(who))) && ownSetup.started.includes('bought words server'))
+  const unseen = [
+    ...['Rule of the person', 'Style of the person', 'Memory of the person'].filter(words => !ownSetup.last.some(line => line.includes(words))),
+    ...['person', 'bought', 'kept', 'inline'].map(who => `${who} SessionStart`).concat('bought words server').filter(name => !ownSetup.started.includes(name)),
+  ]
+  row('this check sees the setup of the person where it is on', !unseen.length, unseen)
 } finally {
   rmSync(base, REMOVE)
 }
