@@ -75,7 +75,9 @@
     "`work-order:${records.replayKey(actor, requestId)}`": ["requestId"],
     "`links:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
     "`pins:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
-    "`${move}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"]
+    "`${move}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`change:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`${act}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"]
   },
   "factory/agentTests.ts": {
     "pressKey(id, request)": ["request"],
