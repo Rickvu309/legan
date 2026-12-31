@@ -103,7 +103,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return send(res, 200, { token, machineId, ...(sameAccount !== undefined && { sameAccount: earlier ? sameAccount : false }) })
     }
     const machineId = machineOf(req)
-    log.push({ route, machineId, at: Date.now() })
+    log.push({ route, machineId, at: Date.now(), line: req.socket.remotePort })
     if (!machineId) return send(res, 401, error('device_unauthorized', 'This computer is not linked to Legan, or it was removed.'))
     const machine = machines.get(machineId)
 
@@ -187,6 +187,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       if (looking || (looked && looked.agoMs <= at - lookGivenAt)) lookGivenAt = null
       if (tellsHeard && lookGivenAt !== null) commands.push({ type: 'look' })
       const mode = pollModes.shift()
+      if (mode === 'closes') res.once('finish', () => req.socket.destroy())
       if (mode === 'silent') return
       if (refused) return send(res, 400, error('invalid', 'Not this agent.'))
       if (mode?.status) return send(res, mode.status, error('gap', 'Not now.'))
@@ -215,7 +216,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         if (command.type === 'stop') Object.assign(runs.get(command.runId) ?? {}, { stopSentAt: tellsHeard ? at : Date.now() })
         if (command.type !== 'run') continue
         const run = runs.get(command.run.id)
-        Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId, claimedAt: Date.now() })
+        Object.assign(run, { status: 'running', leaseUntil: Date.now() + leaseMs, machineId, claimedAt: Date.now(), broughtOver: req.socket.remotePort })
       }
       changed()
       if (out.length) await answers.hold
@@ -364,7 +365,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         id: spec.id ?? id('run'), leaseToken: randomBytes(16).toString('hex'), status: 'queued',
         events: new Map(), uploads: [], duplicates: 0, posts: 0, refused: 0, givenOut: 0, onEvent: [], onPost: [], target,
       }
-      run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], ...spec }
+      run.spec = { id: run.id, leaseToken: run.leaseToken, sessionId: 'ses_1', agent: 'claude', model: null, folder: 'work-1', inputs: [], noSkills: false, ...spec }
       runs.set(run.id, run)
       commands.push({ type: 'run', run: run.spec })
       wake()

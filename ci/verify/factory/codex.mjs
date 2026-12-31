@@ -6,7 +6,7 @@ import { readCalls } from '../core/call-log.mjs'
 import { logCall } from './state.mjs'
 import { rememberedIn, talk, talkStep } from './talk.mjs'
 import { doPart, partStep } from './team.mjs'
-import { toolsAt } from './tools.mjs'
+import { toolsAt, toolsOver } from './tools.mjs'
 import { logTo } from './work.mjs'
 
 const home = process.env.STAND_IN_HOME
@@ -47,10 +47,14 @@ const timedId = () => {
 
 const SERVER = 'legan_work'
 
+let closeTools = () => {}
+
 async function openTools() {
   const start = `mcp_servers.${SERVER}.`
   const set = Object.fromEntries(args.filter(arg => arg.startsWith(start)).map(arg => [arg.slice(start.length, arg.indexOf('=')), JSON.parse(arg.slice(arg.indexOf('=') + 1))]))
-  const tools = toolsAt({ url: set.url, headers: { authorization: `Bearer ${process.env[set.bearer_token_env_var]}` }, allowed: set.enabled_tools })
+  const { send, close } = toolsOver(set.command, set.args)
+  closeTools = close
+  const tools = toolsAt({ send, allowed: set.enabled_tools })
   await tools.open()
   let used = 0
   return async (name, input) => {
@@ -79,6 +83,7 @@ async function work() {
     events.forEach(out)
     log({ ended: true, code })
     process.exitCode = code
+    closeTools()
   }
   const fails = message => end(1, { type: 'turn.failed', error: { message } })
   if (!step && !talks) return fails('The stand-in Codex answers only the parts of a team and chats that ask each other.')

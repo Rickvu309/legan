@@ -113,7 +113,7 @@ export function createStart({ platform, store, records, machines, runs, lookLate
     return { ok: true, subagent: subagentOf(subagent), isNew, ...(said && { note: said }) }
   }
 
-  return async function start(accountId: AccountId, sent: StartAsk): Promise<StartAnswer> {
+  return async function start(accountId: AccountId, sent: StartAsk, done?: (tx: Tx, note: string | undefined) => Promise<void>): Promise<StartAnswer> {
     try {
       checkAsk(sent, runs.chats.messageLimit)
       const ask = whole(sent)
@@ -144,6 +144,7 @@ export function createStart({ platform, store, records, machines, runs, lookLate
         also: async (tx, run) => {
           number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun: first, isNext: ask.to !== undefined, asked: named, each: !!ask.each, at: platform.clock.now() })
           await lookLater(tx, accountId, main.sessionId, new Date(platform.clock.now().getTime() + CANT_START_MS))
+          await done?.(tx, chosen.note)
         },
       })
       return await answered(accountId, named, { session, run: view.id, title, number }, true, chosen.note)

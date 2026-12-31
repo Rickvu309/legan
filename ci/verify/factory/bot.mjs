@@ -1,6 +1,6 @@
 import { runTools } from './chat.mjs'
 
-const TURN = /\/bot\/tools$/
+const ONLY_THERE = 'mcp__legan__continue_work'
 const TAG = /\[stand-in:bot:([a-z]+)\\?\]/g
 const QUESTIONS = 'Answer these now'
 const ITEM = /^\s*- ([A-Z][A-Z0-9]*-\d+) /gm
@@ -12,7 +12,7 @@ export const BOT = {
 
 const asked = prompt => prompt.split(QUESTIONS).at(-1)
 
-export const botStep = (prompt, toolsUrl) => (TURN.test(toolsUrl ?? '') ? [...asked(prompt).matchAll(TAG)].at(-1)?.[1] ?? null : null)
+export const botStep = (prompt, allowed) => (allowed?.split(' ').includes(ONLY_THERE) ? [...asked(prompt).matchAll(TAG)].at(-1)?.[1] ?? null : null)
 
 export const messageOf = prompt => [...asked(prompt).matchAll(/\bmessage (ent_\w+):/g)].at(-1)?.[1] ?? null
 

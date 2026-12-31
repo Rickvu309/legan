@@ -8,7 +8,7 @@ import { AGENTS } from '../agents.mjs'
 import { ownPlugins } from '../own-setup.mjs'
 import { claudeTools } from '../tools.mjs'
 
-const GIVEN = { allow: ['mcp__legan__find_chats'], url: 'https://legan.example/api/runs/tools', key: 'runs_only-this-run' }
+const GIVEN = { allow: ['mcp__legan__find_chats'], file: '/made-up/run-one/tools.json' }
 const plugin = name => JSON.stringify({ name })
 
 function folder(files) {

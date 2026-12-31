@@ -2,6 +2,7 @@ import type { AskEnd, AskWay } from './fromRuns.ts'
 import type { AskRow } from './store.ts'
 import { cut, type RunId } from '../../platform/index.ts'
 import { ANSWER_CHARS } from './limits.ts'
+import { refusedBecause } from './workText.ts'
 
 export type Before = { question: string; answer: string }
 
@@ -48,6 +49,8 @@ export const waitsText = (name: string): string => `${name} has the question, bu
 export const heldText = (name: string): string => `${name} has answered, but its answer holds text from someone else, and this turn may use the web. So the answer comes with your next turn, which can’t use the web. End your turn when you have nothing else to do.`
 export const closedText = (name: string): string => `${name} has answered, but its answer came from something that was deleted or that this chat may no longer read. So it is left out.`
 export const stoppedText = (name: string): string => `The question to ${name} was stopped before it had an answer.`
+export const askRefusal = (reason: string): { reason: string; error: string } => ({ reason, error: `It didn’t get the question, because ${refusedBecause(reason)}.` })
+export const notArrivedText = (name: string, reason: string | null): string => `${name} didn’t get your question, because ${refusedBecause(reason)}. Don’t send it again. Go on without the answer, or tell the person.`
 export const failedText = (name: string, error: string | null): string => `${name} couldn’t answer: ${error?.trim() || 'something went wrong.'} Don’t ask it the same again. You can read it with read_chat.`
 
 export function answeredText(name: string, text: string, marked: (text: string) => string, { outside, note, asksInCall }: { outside: boolean; note: string; asksInCall: number }): string {
