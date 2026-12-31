@@ -300,6 +300,14 @@ export const OneBlocked: Story = {
     await expect(mains(canvasElement)).toEqual(['Try again: Studio'])
   },
 }
+export const MacAsksFirst: Story = {
+  ...table([entry('laptop', 'blocked', 'tailscale_unreadable'), entry('studio', 'blocked', 'tailscale_unreadable')], FOUR.slice(0, 3)),
+  name: 'A Mac asks its person first, and on Linux the same state stays a fault',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    await expect(await others(canvasElement)).toEqual(['LaptopOpen Tailscale thereTry again', 'StudioCan’t read TailscaleTry again'])
+  },
+}
 export const AllLeftOut: Story = {
   ...table(EVERY_REASON, REASONS, { uses: [LENT] }),
   name: 'All computers are left out, three can still be brought in, and none of them is asked for',
@@ -374,7 +382,7 @@ export const AsksAgain: Story = {
     const laptop = within(await within(canvasElement).findByRole('complementary', { name: 'Laptop' }))
     await userEvent.click(laptop.getByRole('button', { name: 'Approve: Laptop' }))
     await expect(await laptop.findByText('Asks again by itself')).toBeVisible()
-    await expect(laptop.getByText('Legan can’t read Tailscale on Laptop now, so it asks again by itself.')).toBeVisible()
+    await expect(laptop.getByText('Legan can’t read Tailscale on Laptop yet. Open it there and allow what macOS asks. Legan asks again by itself.')).toBeVisible()
     update({ hubPlans: [] })
     await waitFor(() => expect(laptop.queryByText('Asks again by itself')).toBeNull())
   },

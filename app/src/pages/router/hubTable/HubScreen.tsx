@@ -108,7 +108,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const power = powerOf(answer ?? { requests: [] }, hub.on, name, pressed)
   const turning = power.going ?? (!hub.on && plan?.hub.state === 'turning_on' && holder?.status === 'online' ? 'hub_on' : null)
   const unturned = power.failed
-  const planned = hubText(hub.on ? undefined : plan, shortName(name), holder?.status === 'online')
+  const planned = hubText(hub.on ? undefined : plan, shortName(name), holder?.status === 'online', holder?.os)
   const mayTurn = answer?.not === null && holder?.status === 'online'
 
   const resuming = useAsking()
