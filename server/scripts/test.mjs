@@ -12,7 +12,7 @@ checkDeckEngine(serverDir)
 const userArgs = process.argv.slice(2)
 const reporters = ['spec', join(import.meta.dirname, 'ran.mjs')].flatMap(name => [`--test-reporter=${name}`, '--test-reporter-destination=stdout'])
 const inPart = userArgs[0] === '--shard'
-const testArgs = ['--test', '--test-timeout=60000', ...reporters, ...(inPart ? filesOf(...userArgs.slice(1)) : userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
+const testArgs = ['--test-timeout=60000', ...reporters, ...(inPart ? filesOf(...userArgs.slice(1)) : userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
 const heavySlotScript = join(import.meta.dirname, '../../app/scripts/heavy-slot.mjs')
 const postgresWatcher = join(import.meta.dirname, '../src/platform/testing/postgres-watcher.ts')
 
@@ -35,6 +35,7 @@ function runNode(args, env) {
     const forward = signal => {
       child.kill(signal)
     }
+    setTimeout(() => child.kill('SIGKILL'), 300_000).unref()
     process.on('SIGINT', forward)
     process.on('SIGTERM', forward)
     child.on('error', error => {
