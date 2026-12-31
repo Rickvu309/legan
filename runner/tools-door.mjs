@@ -5,7 +5,8 @@ import { createServer } from 'node:http'
 import { START_MS } from './tools.mjs'
 
 const PATH = '/tools'
-const NEWEST = '2025-11-25'
+const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26']
+const [NEWEST] = VERSIONS
 const HEADERS = { accept: 'application/json', 'content-type': 'application/json' }
 const LOG = process.env.LEGAN_DOOR_LOG
 const note = one => { if (LOG) appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), ...one })}\n`) }
@@ -51,8 +52,8 @@ export function grokToolsDoor({ url, key }) {
       const done = way => note({ method, way, version, agent, ms: Date.now() - from, ...(method === 'tools/call' && { name: params?.name }) })
       if (id === undefined) { done('door'); return say(202) }
       if (method === 'server/discover') { done('door'); return say(200, { jsonrpc: '2.0', id, error: { code: -32601, message: `${method} is not available here.` } }) }
-      const result = Object.hasOwn(known, method) && (method !== 'initialize' || params?.protocolVersion === NEWEST) ? await known[method] : null
-      if (result) { done('door'); return say(200, { jsonrpc: '2.0', id, result }) }
+      const result = Object.hasOwn(known, method) && (method !== 'initialize' || VERSIONS.includes(params?.protocolVersion)) ? await known[method] : null
+      if (result) { done('door'); return say(200, { jsonrpc: '2.0', id, result: method === 'initialize' ? { ...result, protocolVersion: version } : result }) }
       const answer = await ask(text, left.signal, version)
       const said = await answer.text()
       done('server')
