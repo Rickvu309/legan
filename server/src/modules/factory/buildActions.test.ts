@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { test } from 'node:test'
-import { newId, type RunId, type Tx } from '../../platform/index.ts'
+import { newId, ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
 import { inThisOrder, untilWaiting } from '../../platform/testing/index.ts'
+import type { BuildPlace } from './actor.ts'
 import { setupConnection } from './testing/connection.ts'
 import { REPO } from './testing/builds.ts'
 import { orderIn } from './testing/presses.ts'
@@ -145,6 +146,20 @@ test('an order of a press whose repository the connection may not use is refused
   const answer = await s.builds.startMany(s.agent, { requestId: 'many', project: 'portal', orders: [barred, free, waits], pick: s.pick })
   assert.deepEqual([answer.press.started, answer.press.waiting, answer.press.refused.map(({ order, reason }) => [order, reason])], [[free], [waits], [[barred, 'not_in_scope']]])
   assert.deepEqual((await s.attemptOf(free))?.startedBy, { by: s.accountId, ...STEP })
+})
+
+test('an order that goes into the line is asked about too, and a no in words refuses that order only', async t => {
+  const s = await setupConnection(t)
+  const [barred, no, free, noInLine, waits] = [await s.add([s.id]), await s.add(), await s.add(), await s.add([s.id]), await s.add([s.id])]
+  await s.bar(barred)
+  const by = { ...s.agent, mayBuild: async (tx: Tx, place: BuildPlace) => {
+    if (place.order === no || place.order === noInLine) throw new ToolRefused('This connection may not build that.')
+    await s.agent.mayBuild(tx, place)
+  } }
+  const { press } = await s.builds.startMany(by, { requestId: 'many', project: 'portal', orders: [barred, no, free, noInLine, waits], pick: s.pick })
+  const said = { reason: 'connection_not_allowed', text: 'This connection may not build that.' }
+  assert.deepEqual([press.started, press.waiting, press.refused], [[free], [waits], [{ order: barred, reason: 'not_in_scope', text: 'For the agent only.' }, { order: no, ...said }, { order: noInLine, ...said }]])
+  assert.deepEqual((await s.desk.claim()).map(orderIn), [free])
 })
 
 test('Go on with the same request id is done once', async t => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { HttpError } from '../../platform/index.ts'
+import { HttpError, ToolRefused } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
 import { setupConnection } from './testing/connection.ts'
 import { orderIn } from './testing/presses.ts'
@@ -119,6 +119,47 @@ test('a fault while the connection is looked up keeps the orders in line, and th
   await s.merge()
   for (const id of s.orders) assert.deepEqual([await s.stage(id), (await s.why(id))?.kind], ['ready', 'merge'])
   await s.platform.db.query('alter table away rename to connection')
+  await s.later()
+  for (const id of s.orders) assert.equal(await s.builtOnce(id), true)
+})
+
+test('a look-up that refuses takes the order out of the line like an ended connection, and one that fails keeps it', async t => {
+  const s = await waiting(t, { registered: false })
+  const [first, second] = s.orders
+  let isDown = true
+  s.builds.connections(async (_who, order) => {
+    if (isDown) throw new HttpError(503, 'too_busy', 'Try again.')
+    throw order === first ? new HttpError(403, 'connection_ended', 'For the agent only.') : new ToolRefused('For the agent only.')
+  })
+  await s.merge()
+  await s.later()
+  for (const id of s.orders) assert.deepEqual([await s.stage(id), (await s.why(id))?.kind], ['ready', 'merge'])
+  isDown = false
+  await s.later()
+  for (const id of s.orders) assert.deepEqual([await s.stage(id), await s.why(id), (await s.orderOf(id)).data.line?.left], ['ready', ENDED, true])
+  assert.deepEqual([await s.ended(), await s.events()], [[true], [first, second].map(id => s.refused(id, 'connection_ended'))])
+})
+
+test('a no of the connection after the look at a waiting order takes that order out of the line', async t => {
+  const s = await waiting(t, { registered: false })
+  s.builds.connections(async (_who, _order, work) => {
+    await work(s.agent)
+    throw new ToolRefused('For the agent only.')
+  })
+  await s.later()
+  for (const id of s.orders) assert.deepEqual([(await s.orderOf(id)).data.attempts, await s.why(id)], [0, NOT_ALLOWED])
+  assert.deepEqual(await s.ended(), [true])
+})
+
+test('an order stays in line when nobody could look whether the connection may build it', async t => {
+  const s = await waiting(t, { registered: false })
+  let isDown = true
+  s.register({ mayBuild: async () => {
+    if (isDown) throw new HttpError(503, 'too_busy', 'Try again.')
+  } })
+  await s.merge()
+  for (const id of s.orders) assert.deepEqual([(await s.why(id))?.kind, (await s.orderOf(id)).data.line?.left], ['merge', undefined])
+  isDown = false
   await s.later()
   for (const id of s.orders) assert.equal(await s.builtOnce(id), true)
 })
