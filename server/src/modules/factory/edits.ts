@@ -97,7 +97,7 @@ function withKeptIds(before: readonly Criterion[], sent: readonly Criterion[], f
   return sent.map(({ id, text }, at) => ({ id: kept[at] ?? take(taken.has(id) ? freshId() : id), text }))
 }
 
-const readable = (criteria: unknown): Criterion[] => (Array.isArray(criteria) ? criteria.filter((one: Partial<Criterion> | null) => typeof one?.id === 'string' && typeof one.text === 'string') : [])
+const readable = (criteria: unknown): Criterion[] => (criteria ?? []) as Criterion[]
 
 const criteriaOf = ({ platform }: Parts, before: unknown, sent: readonly Criterion[] | undefined) =>
   sent && { criteria: withKeptIds(readable(before), sent, () => newId('crt', platform.clock.now().getTime())) }
@@ -110,7 +110,7 @@ export async function changeRequirementIn(factory: Parts, tx: Tx, actor: Actor, 
 export async function changeBlueprintIn(factory: Parts, tx: Tx, actor: Actor, id: string, { version, ...fields }: Edit<typeof blueprintEdit>): Promise<Blueprint> {
   const draft = await open(factory, tx, actor, 'blueprints', id, version)
   const before: unknown = draft.data.requirements
-  await linked(factory, tx, actor.workspace, draft.data.project, (fields.requirements ?? []).filter(one => !Array.isArray(before) || !before.includes(one)))
+  await linked(factory, tx, actor.workspace, draft.data.project, (fields.requirements ?? []).filter(one => !(before as string[]).includes(one)))
   return save(factory, tx, actor, 'blueprints', draft, fields as Partial<Blueprint>)
 }
 

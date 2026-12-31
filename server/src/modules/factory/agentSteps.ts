@@ -26,7 +26,7 @@ export function editedSince(before: Data | null, next: Data): { textBy?: TextAut
 
 const blocksOf = (data: Data): Block[] => {
   const { body } = data as { body?: unknown }
-  return Array.isArray(body) ? body.filter(one => typeof one === 'object' && one !== null) : []
+  return (body ?? []) as Block[]
 }
 
 export const authorshipOf: NonNullable<Policy['derived']> = (next, before, { person, agent }) =>
