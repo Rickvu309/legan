@@ -17,6 +17,7 @@ import { HEARD_WORDS, MOST_COUNTED, isMoment, limitWords, moment, readLimit, use
 import { createHub } from './hub-listen.mjs'
 import { hubRun } from './hub-run.mjs'
 import { LIMITS } from './hub.mjs'
+import { HEAR_WORDS, createWait } from './hub-wait.mjs'
 import { endLeft, hubLoop, hubServiceOf, isStill, recordOf } from './hub-service.mjs'
 import { hubStore, stillHere } from './hub-store.mjs'
 import { usedOf } from './hub-usage.mjs'
@@ -55,6 +56,7 @@ const REFUSED = {
   forwarded: 'the request came through another program',
   browser: 'the request came from a web page',
   busy: 'it had too many requests open at once',
+  waits: 'this hub waited to hear from Legan',
   not_heard: `this hub had not heard from Legan for ${HEARD_WORDS}`,
 }
 
@@ -121,10 +123,10 @@ function newVersion(home, own) {
   return current && current !== own && dirname(current) === dirname(own) && existsSync(join(current, 'cli.mjs')) ? basename(current) : null
 }
 
-export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname), myRecord = () => recordOf(process.pid) }) {
+export async function hubService({ home, store, network, log, wait, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname), myRecord = () => recordOf(process.pid) }) {
   const settings = store.settings()
   if (!settings.on) { log('The hub is off.'); return 0 }
-  const hub = createHub({ home, network, log })
+  const hub = createHub({ home, network, log, wait: createWait({ store, log, ...wait }) })
   const ending = new AbortController()
   const end = () => ending.abort()
   process.on('SIGTERM', end)
@@ -230,6 +232,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     await guestStatus()
     const result = await actions.status()
     const code = said(result)
+    if (result.state === 'on' && store.waiting()) print(`It has just started or its computer slept, so it waits up to ${HEAR_WORDS} to hear from Legan before it answers.`)
     if (result.state === 'on' && hasGuests()) sayUnheard()
     return code
   }
