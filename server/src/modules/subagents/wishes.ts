@@ -1,0 +1,209 @@
+import type { AgentId, SubagentsWish, SubagentsWishAnswer, SubagentsWishKind, SubagentsWishState } from '../../../../shared/index.ts'
+import { newId, type AccountId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
+import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
+import { reachIn } from './rights.ts'
+import { requestOf, type Store } from './store.ts'
+import { closedTo } from './titles.ts'
+
+type Refusal = { reason: string; text: string }
+export type NewWish = { accountId: AccountId; person: AccountId; main: string; asked: string; kind: SubagentsWishKind; message: string; run: RunId; request: RunId; agent: AgentId }
+export type Wish = NewWish & { id: string; state: SubagentsWishState; at: Date }
+export type Opened = { is: 'open'; id: string } | { is: 'allowed' | 'no' | 'another_open' | 'full' }
+export type SendWish = (wish: Wish, inIts: { still(tx: Tx): Promise<void>; also(tx: Tx): Promise<void> }) => Promise<void>
+
+type Deps = {
+  platform: Pick<Platform, 'db' | 'clock'>
+  store: Pick<Store, 'on' | 'hold'>
+  records: Pick<WorkspaceHandle, 'get'>
+  runs: Pick<RunsHandle, 'chats' | 'closedRuns' | 'search'>
+  send: SendWish
+}
+
+export const MOST_OPEN = 5
+const COVERS: Record<SubagentsWishKind, number> = { read: 0, ask: 1, work: 2 }
+const FIELDS = 'id, account_id as "accountId", person_id as person, main_session as main, asked_session as asked, kind, message, main_run as run, request_run as request, agent, state, created_at as at'
+
+const GONE = {
+  off: { reason: 'off', text: 'Agents can’t use your other chats now, so this wasn’t sent.' },
+  chat_gone: { reason: 'chat_gone', text: 'That chat is no longer there, so this wasn’t sent.' },
+  stopped: { reason: 'stopped', text: 'You stopped this.' },
+  only_named: { reason: 'only_named', text: 'Your settings now let agents use only chats that you name. Name the chat with @ in a message.' },
+  closed: { reason: 'closed', text: 'Something in this request was deleted or is private now, so this wasn’t sent.' },
+} as const satisfies Record<string, Refusal>
+
+const ALREADY: Record<'sent' | 'no' | 'gone', Refusal> = {
+  sent: { reason: 'already_sent', text: 'You already sent this.' },
+  no: { reason: 'already_no', text: 'You already said no to this.' },
+  gone: { reason: 'gone', text: 'This is no longer open.' },
+}
+
+export class WishRefused extends Error {
+  readonly refusal: Refusal
+  readonly stays: boolean
+  constructor(refusal: Refusal, { stays = false }: { stays?: boolean } = {}) {
+    super(refusal.text)
+    this.refusal = refusal
+    this.stays = stays
+  }
+}
+
+class Settled extends Error {}
+
+const settled = (state: Exclude<SubagentsWishState, 'open'>, wanted: 'sent' | 'no'): SubagentsWishAnswer => (state === wanted ? { state } : { state, refused: ALREADY[state] })
+
+const rowsOf = async (q: Queryable, accountId: AccountId, main: string): Promise<Wish[]> =>
+  (await q.query<Wish>(`select ${FIELDS} from subagents_wishes where account_id = $1 and main_session = $2 order by n`, [accountId, main])).rows
+
+const byId = async (q: Queryable, accountId: AccountId, id: string): Promise<Wish | null> =>
+  (await q.query<Wish>(`select ${FIELDS} from subagents_wishes where account_id = $1 and id = $2`, [accountId, id])).rows[0] ?? null
+
+const openRows = async (q: Queryable, accountId: AccountId, main: string): Promise<Wish[]> => (await rowsOf(q, accountId, main)).filter(row => row.state === 'open')
+
+export function createWishes({ platform: { db, clock }, store, records, runs, send }: Deps) {
+  const turnsOf = (q: Queryable, { accountId, main }: Pick<Wish, 'accountId' | 'main'>) => runs.chats.progress(q, accountId, [main])
+
+  async function sign(tx: Tx, { accountId, main }: Pick<Wish, 'accountId' | 'main'>, key: string): Promise<void> {
+    await runs.chats.showWishes(tx, accountId, main, (await openRows(tx, accountId, main)).map(({ id }) => id), key)
+  }
+
+  async function settle(tx: Tx, wish: Wish, state: Exclude<SubagentsWishState, 'open'>, reason: string | null = null): Promise<void> {
+    const last = (await turnsOf(tx, wish)).at(-1)
+    const { rowCount } = await tx.query(
+      `update subagents_wishes set state = $3, reason = $4, message = '', request_run = $5, ended_at = $6 where account_id = $1 and id = $2 and state = 'open'`,
+      [wish.accountId, wish.id, state, reason, last ? requestOf(last) : wish.request, clock.now()],
+    )
+    if (rowCount) await sign(tx, wish, `${wish.id}:${state}`)
+  }
+
+  async function why(tx: Tx, wish: Wish): Promise<Refusal | null> {
+    const { accountId, person, main, asked, run } = wish
+    if (!store.on(accountId) || person !== accountId) return GONE.off
+    const turns = await turnsOf(tx, wish)
+    if (turns.slice(Math.max(0, turns.findIndex(turn => turn.runId === run))).some(turn => turn.stopAsked || turn.state === 'stopped')) return GONE.stopped
+    if (!(await records.get(accountId, 'agentSessions', main, { tx }))?.data || !(await runs.search.glance(tx, { workspace: accountId, person }, [{ sessionId: asked }])).length) return GONE.chat_gone
+    if ((await closedTo(runs, { accountId, person, documentId: null }, [run], { tx })).size) return GONE.closed
+    return reachIn((await records.get(accountId, 'settings', 'computer', { tx }))?.data) === 'named' ? GONE.only_named : null
+  }
+
+  async function held(tx: Tx, wish: Wish): Promise<Wish> {
+    await store.hold(tx, wish.accountId, wish.main)
+    const now = await byId(tx, wish.accountId, wish.id)
+    if (now?.state !== 'open') throw new Settled()
+    return now
+  }
+
+  const inIts = (wish: Wish): Parameters<SendWish>[1] => ({
+    async still(tx) {
+      const refusal = await why(tx, await held(tx, wish))
+      if (refusal) throw new WishRefused(refusal)
+    },
+    also: tx => settle(tx, wish, 'sent'),
+  })
+
+  const mine = async ({ workspace, person }: Reader, main: string, id: string): Promise<Wish | null> => {
+    const wish = await byId(db, workspace, id)
+    return wish?.person === person && wish.main === main ? wish : null
+  }
+
+  async function afterRace(wish: Wish, wanted: 'sent' | 'no'): Promise<SubagentsWishAnswer | null> {
+    const now = await byId(db, wish.accountId, wish.id)
+    return now && now.state !== 'open' ? settled(now.state, wanted) : null
+  }
+
+  async function yes(reader: Reader, main: string, id: string): Promise<SubagentsWishAnswer | null> {
+    const wish = await mine(reader, main, id)
+    if (!wish) return null
+    if (wish.state !== 'open') return settled(wish.state, 'sent')
+    const own = inIts(wish)
+    try {
+      if (wish.kind === 'read') await db.tx(async tx => {
+        await own.still(tx)
+        await own.also(tx)
+      })
+      else await send(wish, own)
+      return { state: 'sent' }
+    } catch (error) {
+      if (error instanceof Settled) return afterRace(wish, 'sent')
+      if (!(error instanceof WishRefused)) throw error
+      if (error.stays) return { state: 'open', refused: error.refusal }
+      try {
+        await db.tx(async tx => settle(tx, await held(tx, wish), 'gone', error.refusal.reason))
+      } catch (late) {
+        if (late instanceof Settled) return afterRace(wish, 'sent')
+        throw late
+      }
+      return { state: 'gone', refused: error.refusal }
+    }
+  }
+
+  async function no(reader: Reader, main: string, id: string): Promise<SubagentsWishAnswer | null> {
+    const wish = await mine(reader, main, id)
+    if (!wish) return null
+    try {
+      await db.tx(async tx => settle(tx, await held(tx, wish), 'no'))
+      return { state: 'no' }
+    } catch (error) {
+      if (error instanceof Settled) return afterRace(wish, 'no')
+      throw error
+    }
+  }
+
+  async function close(accountId: AccountId, main: string, reason: keyof typeof GONE, which: (rows: readonly Wish[], tx: Tx) => readonly Wish[] | Promise<readonly Wish[]>): Promise<void> {
+    await db.tx(async tx => {
+      await store.hold(tx, accountId, main)
+      for (const wish of await which(await openRows(tx, accountId, main), tx)) await settle(tx, wish, 'gone', reason)
+    })
+  }
+
+  return {
+    yes,
+    no,
+
+    async open(tx: Tx, wish: NewWish): Promise<Opened> {
+      const { accountId, person, main, asked, kind, message, run, request, agent } = wish
+      await store.hold(tx, accountId, main)
+      const rows = await rowsOf(tx, accountId, main)
+      const same = rows.filter(row => row.asked === asked)
+      const now = same.filter(row => row.request === request)
+      if (now.some(({ state }) => state === 'no')) return { is: 'no' }
+      if (now.some(row => row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])) return { is: 'allowed' }
+      const open = same.find(({ state }) => state === 'open')
+      if (open) return open.kind === kind && open.message === message ? { is: 'open', id: open.id } : { is: 'another_open' }
+      if (rows.filter(({ state }) => state === 'open').length >= MOST_OPEN) return { is: 'full' }
+      const id = newId('wish', clock.now().getTime())
+      await tx.query(
+        'insert into subagents_wishes (id, account_id, person_id, main_session, asked_session, kind, message, main_run, request_run, agent, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)',
+        [id, accountId, person, main, asked, kind, message, run, request, agent, clock.now()],
+      )
+      await sign(tx, wish, `${id}:open`)
+      return { is: 'open', id }
+    },
+
+    async shown({ workspace, person }: Reader, main: string): Promise<SubagentsWish[]> {
+      const rows = (await openRows(db, workspace, main)).filter(row => row.person === person)
+      if (!rows.length) return []
+      const from = [...new Set(rows.map(({ run }) => run))]
+      const [closed, outside, chat] = await Promise.all([closedTo(runs, { accountId: workspace, person, documentId: null }, from), runs.chats.outsideNow(workspace, from), runs.chats.holdOutside(db, workspace, [main])])
+      return rows.map(({ id, asked, kind, message, run, agent, at }) => ({ id, chat: asked, kind, text: closed.has(run) ? null : message, outside: outside.has(run) || chat.has(main), agent, at: at.toISOString() }))
+    },
+
+    stopped: (accountId: AccountId, main: string, upTo?: RunId): Promise<void> =>
+      close(accountId, main, 'stopped', async (rows, tx) => {
+        if (!upTo || !rows.length) return rows
+        const until = await runs.chats.notAfter(tx, accountId, upTo, rows.map(({ run }) => run))
+        return rows.filter(({ run }) => until.has(run))
+      }),
+
+    async removed(accountId: AccountId, session: string): Promise<void> {
+      await db.tx(async tx => {
+        await store.hold(tx, accountId, session)
+        await tx.query('delete from subagents_wishes where account_id = $1 and main_session = $2', [accountId, session])
+      })
+      const { rows } = await db.query<{ main: string }>(`select distinct main_session as main from subagents_wishes where account_id = $1 and asked_session = $2 and state = 'open' order by 1`, [accountId, session])
+      for (const { main } of rows) await close(accountId, main, 'chat_gone', open => open.filter(({ asked }) => asked === session))
+    },
+  }
+}
+
+export type Wishes = ReturnType<typeof createWishes>

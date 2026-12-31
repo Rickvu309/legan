@@ -179,6 +179,7 @@ export type AgentSession = {
   creator?: string | null
   model?: string
   parent?: string | null
+  wishes?: string[]
   seenAt?: string
   doneAt?: string | null
   snooze?: string | null
@@ -268,7 +269,7 @@ export type LocalAgentCheck = {
 
 export type SubagentSettings = { on: boolean; agent?: AgentId; source?: string; model?: string; not?: string[] }
 
-export type OtherChats = 'named'
+export type OtherChats = 'named' | 'ask'
 
 export type ThisComputer = {
   status: 'online' | 'not_connected'
