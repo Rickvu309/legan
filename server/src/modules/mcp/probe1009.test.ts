@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { endRun } from '../runs/testing/turns.ts'
 import { MISSING } from './scope.ts'
-import { evidence, factoryDesk } from './testing/factoryDesk.ts'
+import { factoryDesk } from './testing/factoryDesk.ts'
 import { idsOf } from './testing/office.ts'
 
 type Any = any
