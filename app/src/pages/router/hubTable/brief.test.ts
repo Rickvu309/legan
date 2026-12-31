@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { brief, fitting } from './brief.ts'
+import { ACCOUNT_STATES, REFUSED } from './tableFacts.ts'
+
+const MOST = 13
+
+test('on a phone every fixed line under a computer or an account is short enough to be read whole', () => {
+  const lines = [...Object.values(REFUSED), ...Object.values(ACCOUNT_STATES).map(({ text }) => text), 'Joins when it’s back', 'Uses another hub', 'Couldn’t connect', 'Its key has expired', 'Only for your own tools', 'Not used this week', 'Limit has reset', 'Couldn’t check it']
+  for (const line of lines) assert.ok(brief(line).length <= MOST, `${line}: ${brief(line)}`)
+})
+
+test('a line with a number, a time or a name keeps that and drops the rest', () => {
+  assert.equal(brief('62% left at 1:20 PM'), '62% left')
+  assert.equal(brief('1.2M tokens this week'), '1.2M tokens')
+  assert.equal(brief('Rests until 4:00 PM'), 'Until 4:00 PM')
+  assert.equal(brief('Rests until tomorrow, 9:00 AM'), 'Until tomorrow')
+  assert.equal(brief('Uses DeepSeek'), 'DeepSeek')
+  assert.equal(brief('Connected'), 'Connected')
+})
+
+test('beside an open pane a line that has no room is said briefly, and one that fits stays whole', () => {
+  assert.equal(fitting('Joins when it’s back', 104, true), 'Joins later')
+  assert.equal(fitting('Connected', 104, true), 'Connected')
+  assert.equal(fitting('383.5K tokens this week', 138, false), '383.5K tokens')
+  assert.equal(fitting('62% left at 1:20 PM', 138, false), '62% left at 1:20 PM')
+})

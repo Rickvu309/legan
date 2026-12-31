@@ -1,5 +1,5 @@
 .hubt-row { --hubt-faded: grayscale(.5) contrast(.4) brightness(1.5); display: flex; height: 100%; overflow: hidden; }
-.hubt { flex: 1; min-width: 0; overflow: hidden auto; scrollbar-gutter: stable; container: hubt / inline-size; }
+.hubt { flex: 1; min-width: 0; overflow: hidden auto; container: hubt / inline-size; }
 [data-theme="dark"] .hubt-row { --hubt-faded: grayscale(.4) brightness(.42); }
 .hubt-top { position: relative; overflow: hidden; background: radial-gradient(120% 90% at 58% 55%, var(--hub-light), var(--hub-floor) 72%); }
 .hubt-top[data-off] { background: var(--hub-shut); }
@@ -40,25 +40,30 @@
 .hubt-sprite img[data-shown] { opacity: 1; }
 :is(.hubt-thing, .hubt-account)[data-dim] .hubt-sprite, .hubt-account[data-off] .hubt-sprite { filter: var(--hubt-faded); }
 .hubt-account:is([data-dim], [data-off]) .hubt-mark { opacity: .5; }
-.btn.hubt-open { position: absolute; min-width: 0; padding: 0; border-radius: var(--r-composer); }
+.btn.hubt-open { position: absolute; min-width: 0; padding: 0; border: 0; border-radius: var(--r-composer); }
 .hubt-thing > .btn.hubt-open:hover { background: none; }
-.btn.hubt-open[aria-expanded=true], .hubt-thing > .btn.hubt-open[aria-expanded=true] { background: var(--hover-row); box-shadow: inset 0 0 0 1px var(--rule); }
-.hubt-account[data-off] .hubt-meter i { background: var(--muted); }
+.btn.hubt-open[aria-expanded=true], .hubt-thing > .btn.hubt-open[aria-expanded=true] { background: none; box-shadow: inset 0 0 0 1.5px var(--accent-dot); }
+.hubt-account[data-off] { --meter-left: var(--muted); }
 .hubt-spill { position: absolute; width: 330px; height: 150px; inset-inline-start: -190px; inset-block-start: -26px; border-radius: 50%; background: radial-gradient(closest-side, var(--hub-spill), transparent); pointer-events: none; }
 
 .hubt-under { position: absolute; inset-inline-start: 0; width: max-content; transform: translateX(-50%); display: grid; grid-template-columns: minmax(0, max-content); justify-content: center; justify-items: center; gap: var(--space-0-5); font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
-.hubt-under > * { max-width: 100%; }
+.hubt-under > *, .hubt-under [role=status] { max-width: 100%; }
+.hubt-under { pointer-events: none; }
+.hubt-under :is(.btn, [data-tells]) { pointer-events: auto; }
 .hubt-under > .btn { margin-block-start: var(--space-0-5); }
 .hubt-under b { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; font: var(--weight-semibold) var(--text-md)/19px var(--font-sans); color: var(--heading); letter-spacing: -.006em; }
 .hubt-under > b:not(:has(> *)), .hubt-under > b > span:not(.hubt-tag) { display: block; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .hubt-tag { flex: none; padding-inline: var(--space-1-5); border-radius: var(--r-sm); font-size: var(--text-2xs); line-height: 16px; letter-spacing: 0; background: var(--accent); color: var(--on-accent); }
 .hubt-tag[data-later], [data-off] .hubt-tag { background: var(--pressed); color: var(--muted); }
 .hubt-top[data-small] .hubt-thing[data-hub] .hubt-under b { padding: 1px var(--space-2); border-radius: var(--r-md); background: var(--hub-light); }
-.hubt-dot { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; font-size: inherit; line-height: inherit; color: var(--muted); }
+.hubt-dot { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; vertical-align: top; font-size: inherit; line-height: inherit; color: var(--muted); }
 .hubt-status .hubt-dot { color: var(--body); }
 .hubt-dot > :first-child { flex: none; }
 .hubt-says { font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
 .hubt-under :is(.hubt-says, .hubt-dot > :last-child), .hubt-acc :is(.hubt-says, .hubt-dot > :last-child) { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+
+.hubt-choice .hubt-under .hubt-says, .hubt-acc .hubt-whole.hubt-says { white-space: normal; text-wrap: pretty; }
+.hubt-choice .hubt-under { text-align: center; }
 
 .hubt-hit { position: absolute; border-radius: var(--r-composer); }
 .hubt-choice:has(:focus-visible) .hubt-hit { outline: 2px solid var(--accent-dot); outline-offset: 2px; }
@@ -67,10 +72,10 @@
 .hubt-choice input:disabled { opacity: .4; }
 .hubt-week { display: flex; gap: 1px; height: 14px; margin-block: var(--space-1) 1px; }
 .hubt-week i { width: 2px; border-radius: 1px; background: var(--hub-groove-out); }
-.hubt-week i[data-on] { background: var(--accent-dot); }
+.hubt-week i[data-on] { background: var(--week-on, var(--accent-dot)); }
 .hubt-week i[data-unknown] { opacity: .45; }
 .hubt-week i[data-day] { margin-inline-end: 2px; }
-.hubt-choice:not([data-chosen]) .hubt-week i[data-on] { background: color-mix(in srgb, var(--accent-dot) 55%, var(--hub-floor)); }
+.hubt-choice:not([data-chosen]) .hubt-week { --week-on: color-mix(in srgb, var(--accent-dot) 55%, var(--hub-floor)); }
 
 .btn.hubt-more { position: absolute; min-width: 0; padding: 0; border: 1.5px dashed var(--control-off); border-radius: 20px / 13px; font-size: var(--text-md); color: var(--muted); }
 .btn.hubt-add { border-color: color-mix(in srgb, var(--accent-dot) 60%, transparent); color: var(--accent-text); }
@@ -80,14 +85,15 @@
 .hubt-acc { position: absolute; inset-inline-start: 62px; inset-block-start: -29px; display: grid; gap: var(--space-1); }
 .hubt-acc b { display: flex; align-items: baseline; gap: 7px; min-width: 0; font: var(--weight-semibold) var(--text-md)/19px var(--font-sans); color: var(--heading); white-space: nowrap; }
 .hubt-acc b { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
-.hubt-acc b span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; font: var(--weight-normal) var(--text-xs)/17px var(--font-sans); color: var(--muted); }
+.hubt-acc b > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
+.hubt-acc b > span + span { flex-shrink: 99; font: var(--weight-normal) var(--text-xs)/17px var(--font-sans); color: var(--muted); }
 .hubt-acc .hubt-dot { font-size: var(--text-xs); line-height: 17px; }
 .hubt-acc[data-tight] { inset-inline-start: 40px; }
 .hubt-acc[data-small] { inset-inline-start: 0; inset-block-start: -66px; width: max-content; transform: translateX(-50%); justify-items: center; gap: 0; }
 .hubt-acc[data-small] > * { max-width: 100%; }
 .hubt-acc[data-small] b { display: block; }
 .hubt-meter { display: block; max-width: 168px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 11%, transparent); overflow: hidden; }
-.hubt-meter i { display: block; height: 100%; background: var(--accent-dot); transform-origin: left; transition: transform var(--duration-spring) var(--ease-out); }
+.hubt-meter i { display: block; height: 100%; background: var(--meter-left, var(--accent-dot)); transform-origin: left; transition: transform var(--duration-spring) var(--ease-out); }
 .hubt-meter[data-low] i { background: var(--hub-late); }
 
 .hubt-decide { position: absolute; inset-inline: var(--space-8); inset-block-end: var(--space-7); display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
@@ -119,7 +125,7 @@
 .hubt-parts > section + section { border-inline-start: 1px solid var(--separator); }
 .hubt-parts header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 24px; margin-block-end: var(--space-2); font-size: var(--text-xs); color: var(--caption); }
 .hubt-parts header .btn { margin-inline-end: calc(-1 * var(--space-2)); }
-.hubt-parts h2 { margin: 0; font: var(--weight-semibold) var(--text-md)/20px var(--font-sans); letter-spacing: -.006em; color: var(--heading); }
+.hubt-parts h2 { flex: none; margin: 0; font: var(--weight-semibold) var(--text-md)/20px var(--font-sans); letter-spacing: -.006em; color: var(--heading); }
 .hubt-checks { margin: 0; padding: 0; list-style: none; }
 .hubt-checks li { display: flex; align-items: center; gap: 11px; min-height: 35px; padding-block: 7px; }
 .hubt-checks li > span:not(.ico) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; }
@@ -173,15 +179,14 @@
 .hubt-pane .setlist-desc { font-size: var(--text-xs); line-height: 17px; }
 .hubt-pane h3 { margin: var(--space-2) 0 0; font: var(--weight-medium) var(--text-xs)/17px var(--font-sans); color: var(--caption); }
 .hubt-facts { display: grid; gap: var(--space-1-5); margin: 0; }
-.hubt-facts > div { display: flex; justify-content: space-between; gap: var(--space-4); }
+.hubt-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(66%); gap: var(--space-4); }
 .hubt-facts :is(dt, dd) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.hubt-facts dt { flex: 0 1 auto; }
 .hubt-facts dd { text-align: end; font-variant-numeric: tabular-nums; color: var(--heading); }
 .hubt-limit { display: grid; gap: var(--space-1); }
 .hubt-limit + .hubt-limit { margin-block-start: var(--space-2); }
 .hubt-pane .hubt-limit p { margin: 0; font-size: var(--text-xs); line-height: 17px; }
 .hubt-pane .hubt-limit p:first-child { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); line-height: 19px; color: var(--body); }
-.hubt-limit b { font-weight: var(--weight-medium); color: var(--heading); }
+.hubt-limit b { flex: none; font-weight: var(--weight-medium); color: var(--heading); }
 .hubt-limit .hubt-meter { max-width: none; }
 .hubt-do { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-3); font-size: var(--text-sm); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .hubt-do :is(p, h3) { margin: 0; }
@@ -210,4 +215,14 @@
 @media (prefers-reduced-motion: reduce) {
   .hubt-pulse { display: none; }
   .hubt-thing, .hubt-account, .hubt-slab > div, .hubt-meter i { transition: none; }
+}
+@media (forced-colors: active) {
+  .btn.hubt-open[aria-expanded=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .hubt-tag { border: 1px solid CanvasText; }
+  .hubt-dot > .badge-dot, .hubt-hour i, .hubt-week i[data-on] { background: CanvasText; }
+  .hubt-week i:not([data-on]) { align-self: end; height: 3px; background: GrayText; }
+  .hubt-meter { outline: 1px solid CanvasText; }
+  .hubt-meter i, .hubt-meter[data-low] i { background: Highlight; }
+  .hubt-gone { outline: 1px dashed CanvasText; outline-offset: -1px; }
+  .hubt-slab > div { background: Canvas; }
 }
