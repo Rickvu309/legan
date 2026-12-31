@@ -110,7 +110,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
         if (hasWritten && !word) throw new Error(`The tool ${tool.name} wrote something without a word to the log in the same transaction.`)
         await word?.mark(tx)
       }
-      const call = writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn, tell, begin: part => void (nextId = createNewIds(grant, part)), isFactory: tool.app === 'factory', name: tool.name })
+      const call = writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn, tell, begin: () => void (nextId = createNewIds(grant, request_id)), isFactory: tool.app === 'factory', name: tool.name })
       return db.during(judge, () => tool.write(asked, call))
     })
     if (fault !== undefined && !isStop(fault, signal)) noted(grant, tool, fault)
