@@ -17,8 +17,8 @@ function SignIn() {
   const allowed = useStore(canInvite)
   if (!allowed) return null
   return <div className="invitation-signin">
-    <p>They must sign in with the invited email.</p>
-    <Button onClick={() => copyWithToast(location.origin, 'Link copied')}>Copy sign-in link</Button>
+    <p>Send them this link. They must sign in with the invited email.</p>
+    <Button onClick={() => copyWithToast(location.origin, 'Link copied')}>Copy link</Button>
   </div>
 }
 
@@ -97,7 +97,6 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
       <div className="olabel">Role</div>
       <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
       {role === 'Admin' && <p className="mem-muted">Admins can invite and remove people.</p>}
-      {!sent && <p className="mem-muted">No email is sent.</p>}
       {saysWhatTheySee({ people, me, role }) && warning}
     </div>
   </Dialog>
@@ -119,7 +118,7 @@ function Withdraw({ id, detail }: { id: string; detail: boolean }) {
         setBusy(false)
         return
       }
-      toast('Invitation no longer open')
+      toast('Invitation already closed')
     }
     if (detail) navigate('/members')
     refresh()
