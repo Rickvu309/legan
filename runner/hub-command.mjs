@@ -21,6 +21,7 @@ import { HEAR_WORDS, createWait } from './hub-wait.mjs'
 import { endLeft, hubLoop, hubServiceOf, isStill, recordOf } from './hub-service.mjs'
 import { hubStore, stillHere } from './hub-store.mjs'
 import { usedOf } from './hub-usage.mjs'
+import { createKeepAwake } from './keep-awake.mjs'
 import { real } from './reach.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { UPDATE_EXIT } from './update.mjs'
@@ -123,7 +124,7 @@ function newVersion(home, own) {
   return current && current !== own && dirname(current) === dirname(own) && existsSync(join(current, 'cli.mjs')) ? basename(current) : null
 }
 
-export async function hubService({ home, store, network, log, wait, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname), myRecord = () => recordOf(process.pid) }) {
+export async function hubService({ home, store, network, log, wait, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname), myRecord = () => recordOf(process.pid), awake = createKeepAwake({ log }) }) {
   const settings = store.settings()
   if (!settings.on) { log('The hub is off.'); return 0 }
   const hub = createHub({ home, network, log, wait: createWait({ store, log, ...wait }) })
@@ -174,11 +175,18 @@ export async function hubService({ home, store, network, log, wait, finishMs = F
       log(`An earlier hub can’t be ended (process ${stuck.pid}), so this one doesn’t start.`)
       return 1
     }
-    if (!ending.signal.aborted && wanted() && !await another()) await hub.start()
-    while (!ending.signal.aborted && wanted() && !(moving = mayMove()) && !await another()) await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
+    if (!ending.signal.aborted && wanted() && !await another()) {
+      awake.keep()
+      await hub.start()
+    }
+    while (!ending.signal.aborted && wanted() && !(moving = mayMove()) && !await another()) {
+      awake.keep()
+      await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
+    }
     log('The hub takes no new requests and finishes the open ones.')
   } finally {
     await hub.close({ waitMs: finishMs })
+    awake.end()
     process.off('SIGTERM', end)
     process.off('SIGINT', end)
     process.off('uncaughtException', fail)
