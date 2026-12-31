@@ -3,7 +3,7 @@ import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
 import { HttpError, newId, takesUpTo, type AccountId, type Tx } from '../../platform/index.ts'
 import type { AgentStep, Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SpecKind, SpecVersion, SuggestedChange, SuggestedRecord, SuggestionState, TextAuthor } from '../../../../shared/index.ts'
-import type { Actor } from './actor.ts'
+import type { About, Actor } from './actor.ts'
 import { stepOf, versionTextOf } from './agentSteps.ts'
 import { createBlueprintIn } from './blueprints.ts'
 import { outdated, type Checked } from './caseLinks.ts'
@@ -266,6 +266,8 @@ const isSpecKind = (kind: FactoryKind): kind is SpecKind => kind === 'requiremen
 const sameConnection = (a: AgentStep | undefined, b: AgentStep | undefined): boolean => a?.agent.id === b?.agent.id && a?.by === b?.by
 
 type SuggestionSteps = {
+  about(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<About>
+  aboutDecision(tx: Tx, accountId: AccountId, decision: string): Promise<About>
   decide(tx: Tx, actor: Actor, decision: 'accept' | 'reject', asked: Pick<z.infer<typeof decideInput>, 'requestId' | 'items'>): Promise<DecideResult[]>
   undo(tx: Tx, actor: Actor, decision: string): Promise<void>
 }
@@ -277,6 +279,21 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
   const read = async (tx: Tx, accountId: AccountId, id: string): Promise<FactorySuggestion | null> => {
     const found = await records.get(accountId, SUGGESTIONS, id, { tx })
     return found?.data && !found.deleted ? ({ ...found.data, id } as FactorySuggestion) : null
+  }
+
+  const about: SuggestionSteps['about'] = async (tx, accountId, ids) => {
+    const found = await records.list(accountId, SUGGESTIONS, { tx, ids: [...ids], fields: ['kind', 'of', 'made'] })
+    const named: Record<string, readonly string[]> = { [SUGGESTIONS]: ids }
+    for (const [kind, collection] of KINDS) {
+      const linked = found.flatMap(({ data }) => (data?.kind === kind ? [data.of, data.made].filter(id => typeof id === 'string') : []))
+      if (linked.length) named[collection] = (await records.list(accountId, collection, { tx, ids: linked, fields: ['project'] })).flatMap(({ id, data, deleted }) => (data && !deleted ? [id] : []))
+    }
+    return named
+  }
+
+  const aboutDecision: SuggestionSteps['aboutDecision'] = async (tx, accountId, decision) => {
+    const { rows } = await tx.query<{ undo: Done }>('select undo from factory_decisions where account_id = $1 and id = $2', [accountId, decision])
+    return about(tx, accountId, rows[0]?.undo.settled.map(({ id }) => id) ?? [decision])
   }
 
   const refOf = async (tx: Tx, accountId: AccountId, kind: FactoryKind, id: string | null): Promise<DecideResult['record']> => {
@@ -534,7 +551,7 @@ export function createSuggestionSteps(factory: Factory): SuggestionSteps {
     await tx.query('update factory_decisions set undone_at = $3 where account_id = $1 and id = $2', [accountId, id, platform.clock.now()])
   }
 
-  return { decide, undo }
+  return { about, aboutDecision, decide, undo }
 }
 
 export function createSuggestionLane({ requireReader, actions: { suggest } }: WithActions): Lane {

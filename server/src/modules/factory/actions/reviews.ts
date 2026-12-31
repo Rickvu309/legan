@@ -1,21 +1,23 @@
 import type { z } from 'zod'
 import type { GuidanceNote, SpecProposal, WorkDelivery, WorkReview } from '../../../../../shared/index.ts'
-import { keyOf, type Actor } from '../actor.ts'
+import type { Tx } from '../../../platform/index.ts'
+import { keyOf, type About, type Actor, type Builder } from '../actor.ts'
 import type { Factory } from '../context.ts'
 import { createDeliverySteps, deliveryInput } from '../deliveries.ts'
-import { acceptInput, answerInput, changesInput, createReviewSteps, proposalInput } from '../reviews.ts'
+import { factIn } from '../feedback.ts'
+import { acceptInput, answerInput, changesInput, COLLECTION, createReviewSteps, proposalInput } from '../reviews.ts'
 import { idFrom } from '../store.ts'
 import { stopAtOnce } from '../unwanted.ts'
 
 export type ReviewActions = {
-  accept(actor: Actor, attempt: string, input: z.input<typeof acceptInput>): Promise<WorkReview>
-  requestChanges(actor: Actor, attempt: string, input: z.input<typeof changesInput>): Promise<WorkReview>
+  accept(by: Builder, attempt: string, input: z.input<typeof acceptInput>): Promise<WorkReview>
+  requestChanges(by: Builder, attempt: string, input: z.input<typeof changesInput>): Promise<WorkReview>
   acceptProposal(actor: Actor, id: string, input: z.input<typeof proposalInput>): Promise<SpecProposal>
   dismissProposal(actor: Actor, id: string, input: z.input<typeof answerInput>): Promise<SpecProposal>
   keepLesson(actor: Actor, id: string, input: z.input<typeof answerInput>): Promise<GuidanceNote>
   dismissLesson(actor: Actor, id: string, input: z.input<typeof answerInput>): Promise<GuidanceNote>
-  deliver(actor: Actor, attempt: string, input: z.input<typeof deliveryInput>): Promise<WorkDelivery>
-  checkPullRequest(actor: Actor, delivery: string, input: z.input<typeof deliveryInput>): Promise<{ run: string }>
+  deliver(by: Builder, attempt: string, input: z.input<typeof deliveryInput>): Promise<WorkDelivery>
+  checkPullRequest(by: Builder, delivery: string, input: z.input<typeof deliveryInput>): Promise<{ run: string }>
 }
 
 export function createReviewActions(factory: Factory): ReviewActions {
@@ -23,53 +25,78 @@ export function createReviewActions(factory: Factory): ReviewActions {
   const steps = createReviewSteps(factory)
   const deliveries = createDeliverySteps(factory)
 
-  const review = async (actor: Actor, given: string, { requestId, ...input }: Parameters<typeof steps.review>[3]): Promise<WorkReview> => {
+  const orderOf = async (tx: Tx, { workspace }: Actor, attempt: string) => (await factIn(records, tx, workspace, 'workAttempts', attempt))?.order
+
+  const aboutAttempt = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
+    const order = await orderOf(tx, actor, id)
+    return { workAttempts: [id], ...(order && { workOrders: [order] }) }
+  }
+
+  const aboutProposal = (actor: Actor, id: string, isAccepted: boolean) => async (tx: Tx): Promise<About> => {
+    const proposal = await factIn(records, tx, actor.workspace, 'specProposals', id)
+    return { specProposals: [id], ...(proposal && { workOrders: [proposal.order], ...(isAccepted && { [COLLECTION[proposal.kind]]: [proposal.of] }) }) }
+  }
+
+  const aboutLesson = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
+    const note = await factIn(records, tx, actor.workspace, 'guidanceNotes', id)
+    return { guidanceNotes: [id], ...(note && { workOrders: [note.order] }) }
+  }
+
+  const aboutDelivery = (actor: Actor, id: string) => async (tx: Tx): Promise<About> => {
+    const delivery = (await records.get(actor.workspace, 'workDeliveries', id, { tx }))?.data
+    return { workDeliveries: [id], ...(delivery && { workOrders: [delivery.order], workAttempts: [delivery.attempt] }) }
+  }
+
+  const review = async (by: Builder, given: string, { requestId, ...input }: Parameters<typeof steps.review>[3]): Promise<WorkReview> => {
     const id = idFrom(given)
-    const written = await store.once(actor, `review:${id}:${records.replayKey(actor, requestId)}`, tx => steps.review(tx, actor, id, { requestId, ...input }))
-    await stopAtOnce(factory, actor, written.order)
+    const written = await store.once(by, `review:${id}:${records.replayKey(by, requestId)}`, tx => steps.review(tx, by, id, { requestId, ...input }), { about: aboutAttempt(by, id) })
+    await stopAtOnce(factory, by, written.order)
     return written
   }
 
   const decideLesson = async (actor: Actor, given: string, action: 'keep' | 'dismiss', input: z.input<typeof answerInput>): Promise<GuidanceNote> => {
     const id = idFrom(given)
     const { requestId } = answerInput.parse(input)
-    return store.once(actor, `guidance-${action}:${id}:${records.replayKey(actor, requestId)}`, tx => steps.decideLesson(tx, actor.workspace, id, action === 'keep' ? 'kept' : 'dismissed'))
+    return store.once(actor, `guidance-${action}:${id}:${records.replayKey(actor, requestId)}`, tx => steps.decideLesson(tx, actor.workspace, id, action === 'keep' ? 'kept' : 'dismissed'), { about: aboutLesson(actor, id) })
   }
 
   return {
-    accept: async (actor, id, input) => review(actor, id, { ...acceptInput.parse(input), decision: 'accepted' }),
-    requestChanges: async (actor, id, input) => review(actor, id, { ...changesInput.parse(input), decision: 'changes_requested' }),
+    accept: async (by, id, input) => review(by, id, { ...acceptInput.parse(input), decision: 'accepted' }),
+    requestChanges: async (by, id, input) => review(by, id, { ...changesInput.parse(input), decision: 'changes_requested' }),
     async acceptProposal(actor, given, input) {
       const id = idFrom(given)
       const { requestId, mark } = proposalInput.parse(input)
-      return store.once(actor, `proposal-accept:${id}:${records.replayKey(actor, requestId)}`, tx => steps.acceptProposal(tx, actor, id, mark))
+      return store.once(actor, `proposal-accept:${id}:${records.replayKey(actor, requestId)}`, tx => steps.acceptProposal(tx, actor, id, mark), { about: aboutProposal(actor, id, true) })
     },
     async dismissProposal(actor, given, input) {
       const id = idFrom(given)
       const { requestId } = answerInput.parse(input)
-      return store.once(actor, `proposal-dismiss:${id}:${records.replayKey(actor, requestId)}`, tx => steps.dismissProposal(tx, actor.workspace, id))
+      return store.once(actor, `proposal-dismiss:${id}:${records.replayKey(actor, requestId)}`, tx => steps.dismissProposal(tx, actor.workspace, id), { about: aboutProposal(actor, id, false) })
     },
     keepLesson: (actor, id, input) => decideLesson(actor, id, 'keep', input),
     dismissLesson: (actor, id, input) => decideLesson(actor, id, 'dismiss', input),
-    async deliver(actor, given, input) {
+    async deliver(by, given, input) {
       const id = idFrom(given)
       const { requestId } = deliveryInput.parse(input)
-      const ready = await deliveries.prepareToDeliver(actor.workspace, id).catch(async (error: unknown) => {
-        if (actor.agent) {
+      const about = aboutAttempt(by, id)
+      const ready = await deliveries.prepareToDeliver(by.workspace, id).catch(async (error: unknown) => {
+        if (by.agent) {
           await platform.db.tx(async tx => {
-            await actor.still(tx)
-            await store.letIn(tx, actor)
+            await by.still(tx, await about(tx))
+            await store.letIn(tx, by)
+            const order = await orderOf(tx, by, id)
+            if (order) await store.askFor(tx, by, order)
           })
         }
         throw error
       })
-      return store.once(actor, `delivery:${id}:${records.replayKey(actor, requestId)}`, tx => deliveries.deliver(tx, actor, ready))
+      return store.once(by, `delivery:${id}:${records.replayKey(by, requestId)}`, tx => deliveries.deliver(tx, by, ready), { about })
     },
-    async checkPullRequest(actor, given, input) {
+    async checkPullRequest(by, given, input) {
       const id = idFrom(given)
       const { requestId } = deliveryInput.parse(input)
-      const request = records.replayKey(actor, requestId)
-      return store.once(actor, `delivery-refresh:${id}:${request}`, async tx => ({ run: (await deliveries.check(tx, actor.workspace, actor.person, id, keyOf(actor, `refresh:${id}:${request}`))).id }))
+      const request = records.replayKey(by, requestId)
+      return store.once(by, `delivery-refresh:${id}:${request}`, async tx => ({ run: (await deliveries.check(tx, by, id, keyOf(by, `refresh:${id}:${request}`))).id }), { about: aboutDelivery(by, id) })
     },
   }
 }

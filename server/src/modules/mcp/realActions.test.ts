@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncResource } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
 import { z } from 'zod'
 import { factory, type FactoryHandle } from '../factory/index.ts'
@@ -14,8 +15,9 @@ type Given = { id: string; named: Named; more: More }
 
 const input = { id: z.string(), named: z.record(z.string(), z.array(z.string())), more: z.record(z.string(), z.unknown()).default({}) }
 const FAULT = /^Something went wrong in Legan/
+const AT = '2025-12-10T08:00:00.000Z'
 
-const actionsOf = ({ plan, builds }: FactoryHandle): Record<string, Act> => ({
+const actionsOf = ({ plan, builds, reviews, suggest }: FactoryHandle): Record<string, Act> => ({
   start: (by, id, more) => builds.start(by, id, more),
   start_many: (by, project, more) => builds.startMany(by, { orders: [], ...more, project }),
   run_checks: (by, id, more) => builds.runChecks(by, id, more),
@@ -38,17 +40,40 @@ const actionsOf = ({ plan, builds }: FactoryHandle): Record<string, Act> => ({
   add_requirement: (by, project, more) => plan.createRequirement(by, { title: 'Made', ...more, project }),
   add_blueprint: (by, project, more) => plan.createBlueprint(by, { title: 'Made', ...more, project }),
   add_order: (by, project, more) => plan.createWorkOrder(by, { title: 'Made', ...more, project }),
+  accept: (by, id, more) => reviews.accept(by, id, { after: null, changesShown: true, acceptUnproved: true, ...more }),
+  request_changes: (by, id, more) => reviews.requestChanges(by, id, { after: null, changesShown: true, note: 'Once more', ...more }),
+  accept_proposal: (by, id, more) => reviews.acceptProposal(by, id, { mark: 'an earlier one', ...more }),
+  dismiss_proposal: (by, id, more) => reviews.dismissProposal(by, id, more),
+  keep_lesson: (by, id, more) => reviews.keepLesson(by, id, more),
+  dismiss_lesson: (by, id, more) => reviews.dismissLesson(by, id, more),
+  deliver: (by, id, more) => reviews.deliver(by, id, more),
+  check_pull_request: (by, id, more) => reviews.checkPullRequest(by, id, more),
+  accept_suggestion: (by, id, more) => suggest.accept(by, { items: [{ suggestion: id }], ...more }),
+  reject_suggestion: (by, id, more) => suggest.reject(by, { items: [{ suggestion: id }], ...more }),
+  undo_decision: (by, id, more) => suggest.undo(by, { ...more, decision: id }),
 })
 
 const tool = (name: string, write: (given: Given, call: WriteCall) => Promise<unknown>) => ({
   name, title: name, words: name, app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true, input, write,
   answer: async ({ records }: { records: readonly { kind: string; id: string }[] }) => ({ text: records.map(({ kind, id }) => `${kind} ${id}`).join(), data: {} }),
 }) as unknown as AgentTool
-const by = (actor: JudgedActor) => ({ ...actor, mayBuild: async () => {} })
-
 async function studio(t: TestContext) {
   const s = await builtFrom({ mcp: { mode: 'on', host: 'mcp.legan.test' } })
   const { accountId } = s.person
+  const at: { look?: (() => Promise<unknown>) | undefined; order?: (() => Promise<unknown>) | undefined } = {}
+  const now = async (moment: keyof typeof at) => {
+    const work = at[moment]
+    delete at[moment]
+    await work?.()
+  }
+  const by = (actor: JudgedActor) => ({
+    ...actor,
+    still: async (...asked: Parameters<JudgedActor['still']>) => {
+      await now('look')
+      await actor.still(...asked)
+    },
+    mayBuild: () => now('order'),
+  })
   const b = await bench(t, {
     platform: s.platform,
     tools({ db }, use): AgentTool[] {
@@ -84,9 +109,9 @@ async function studio(t: TestContext) {
     const first = await use(name, given)
     assert.equal(first.isError, undefined, `${name}: ${first.content[0].text}`)
     const before = await s.records.everyId(accountId, 'activity')
-    const at = await revisions()
+    const held = await revisions()
     assert.deepEqual(await use(name, given), first, name)
-    assert.deepEqual([await s.records.everyId(accountId, 'activity'), await revisions()], [before, at], name)
+    assert.deepEqual([await s.records.everyId(accountId, 'activity'), await revisions()], [before, held], name)
     return first.content[0].text
   }
   const revisions = async () => (await s.records.snapshot(accountId)).records.map(({ collection, id, rev }) => `${collection} ${id} ${rev}`).toSorted()
@@ -107,7 +132,24 @@ async function studio(t: TestContext) {
     const ends = async () => assert.equal(await s.desk.report(run, [{ seq: 1, type: 'stopped' }]), 200)
     return { running, queued, ends }
   }
-  return { ...s, use, twice, runOf, stage, revOf, revisions, going }
+  const claimed = async () => {
+    const [run, ...others] = await s.desk.claim()
+    assert.ok(run && !others.length)
+    return run
+  }
+  const reviewable = async () => {
+    const order = await s.add()
+    await twice('start', order, { workOrders: [order] }, { pick: s.pick })
+    assert.equal(await s.built(await claimed()), 200)
+    return { order, attempt: `${order}:1` }
+  }
+  const factOf = async (collection: string, id: unknown) => (await s.record(collection, String(id)))?.data ?? {}
+  const put = (collection: string, id: string, data: More) => s.records.mutate<string>(accountId, 'server:factory', [{ mutationId: `factory:${id}`, collection, id, op: 'put', data }])
+  const suggested = (id: string, project: string, of: string, before: string, after: string) => put('factorySuggestions', id, {
+    project, session: null, run: null, kind: 'blueprint', of, why: 'It was unclear.', state: 'open', record: null, made: null, at: AT, updatedAt: AT, decidedAt: null,
+    changes: [{ id: `${id}-title`, state: 'open', decidedAt: null, part: 'title', before, after }],
+  })
+  return { ...s, use, twice, runOf, stage, revOf, revisions, going, at, claimed, reviewable, factOf, put, suggested }
 }
 
 test('an agent cancels, stops and stops all of a queued and of a running build, and a repeat of each does nothing more', async t => {
@@ -145,6 +187,79 @@ test('an agent makes, edits, approves, marks ready and starts several, and a rep
   for (const id of [first, second, third]) assert.deepEqual([await s.stage(id), (await s.orderOf(id)).data.attempts], ['queued', 1])
 })
 
+test('an agent reviews, decides about proposals and lessons, delivers and looks at the pull request, and a repeat of each does nothing more', async t => {
+  const s = await studio(t)
+  const { id: blueprint } = s.blueprint
+  const { order, attempt } = await s.reviewable()
+  const [named, word] = [{ workAttempts: [attempt] }, `work_order ${order}`]
+  const review = async (title: string) => {
+    const { review: after } = await s.factOf('workAttempts', attempt)
+    const change = { kind: 'blueprint', of: blueprint, title, body: [{ id: 'n', type: 'p', text: title }], why: 'It was unclear.' }
+    assert.equal(await s.twice('request_changes', attempt, named, { after, change, lesson: title }), word)
+    return s.factOf('workReviews', (await s.factOf('workAttempts', attempt))['review'])
+  }
+  const [first, second] = [await review('One reminder'), await review('No reminder')]
+  assert.deepEqual([first['decision'], (first['agent'] as { name: string }).name, await s.stage(order)], ['changes_requested', 'Stand-in', 'changes_requested'])
+  const mark = (await s.marks(s.person, blueprint))[blueprint]
+  assert.equal(await s.twice('accept_proposal', String(first['proposal']), { specProposals: [String(first['proposal'])] }, { mark }), `${word},blueprint ${blueprint}`)
+  assert.equal(await s.twice('dismiss_proposal', String(second['proposal']), { specProposals: [String(second['proposal'])] }), word)
+  assert.equal(await s.twice('keep_lesson', String(first['guidance']), { guidanceNotes: [String(first['guidance'])] }), word)
+  assert.equal(await s.twice('dismiss_lesson', String(second['guidance']), { guidanceNotes: [String(second['guidance'])] }), word)
+  const states = async (collection: string, field: string) => Promise.all([first, second].map(async one => (await s.factOf(collection, one[field]))['state']))
+  assert.deepEqual([await states('specProposals', 'proposal'), await states('guidanceNotes', 'guidance'), (await s.factOf('blueprints', blueprint))['title']], [['accepted', 'dismissed'], ['kept', 'dismissed'], 'One reminder'])
+
+  assert.equal(await s.twice('accept', attempt, named, { after: second['id'] }), word)
+  assert.equal(await s.stage(order), 'accepted')
+  assert.equal(await s.twice('deliver', attempt, named), word)
+  assert.equal(await s.opened(await s.claimed(), 'open'), 200)
+  const delivery = (await s.orderOf(order)).data.latestDelivery ?? ''
+  const stateOf = async () => ((await s.factOf('workDeliveries', delivery))['pullRequest'] as { state: string } | null)?.state
+  assert.deepEqual([await s.stage(order), await stateOf()], ['delivered', 'open'])
+  assert.equal(await s.twice('check_pull_request', delivery, { workDeliveries: [delivery] }), word)
+  assert.equal(await s.opened(await s.claimed(), 'merged'), 200)
+  assert.deepEqual([await stateOf(), await s.desk.claim()], ['merged', []])
+})
+
+test('an agent accepts, undoes and rejects a suggestion, and a repeat of each does nothing more', async t => {
+  const s = await studio(t)
+  const { id: blueprint, title } = s.blueprint
+  await s.suggested('sug-near', 'portal', blueprint, title, 'Near')
+  const named = { factorySuggestions: ['sug-near'] }
+  const now = async () => [(await s.factOf('blueprints', blueprint))['title'], (await s.factOf('factorySuggestions', 'sug-near'))['state']]
+  assert.equal(await s.twice('accept_suggestion', 'sug-near', named), `blueprint ${blueprint}`)
+  assert.deepEqual(await now(), ['Near', 'accepted'])
+  const [decision, ...more] = await s.decisions()
+  assert.ok(decision && !more.length)
+  assert.equal(await s.twice('undo_decision', decision, named), `blueprint ${blueprint}`)
+  assert.deepEqual(await now(), [title, 'open'])
+  await s.twice('reject_suggestion', 'sug-near', named)
+  assert.deepEqual(await now(), [title, 'rejected'])
+})
+
+test('a review, a delivery and a look write nothing when their order is moved outside before or after the connection is asked', async t => {
+  const s = await studio(t)
+  const moments: [name: string, moment: 'look' | 'order'][] = [['accept', 'look'], ['accept', 'order'], ['request_changes', 'look'], ['request_changes', 'order'], ['deliver', 'look'], ['deliver', 'order'], ['check_pull_request', 'look']]
+  for (const [name, moment] of moments) {
+    const { order, attempt } = await s.reviewable()
+    let id = attempt
+    if (name === 'deliver' || name === 'check_pull_request') await s.twice('accept', attempt, { workAttempts: [attempt] })
+    if (name === 'check_pull_request') {
+      await s.twice('deliver', attempt, { workAttempts: [attempt] })
+      assert.equal(await s.opened(await s.claimed(), 'open'), 200)
+      id = (await s.orderOf(order)).data.latestDelivery ?? ''
+    }
+    const others = async () => (await s.revisions()).filter(one => !one.startsWith(`workOrders ${order} `))
+    const before = await others()
+    let isMoved = false
+    s.at[moment] = AsyncResource.bind(async () => {
+      const [moved] = await s.records.mutate<string>(s.person.accountId, 'server:factory', [{ mutationId: `factory:move-${order}`, collection: 'workOrders', id: order, op: 'patch', data: { project: 'later' } }])
+      isMoved = moved?.status === 'applied'
+    })
+    assert.deepEqual(await s.use(name, { id, named: { projects: ['portal'] } }), refusal(MISSING), `${name} ${moment}`)
+    assert.deepEqual([isMoved, await others(), await s.desk.claim()], [true, before, []], `${name} ${moment}`)
+  }
+})
+
 test('an action that names one record and acts on another is answered like a missing record, and nothing is changed', async t => {
   const s = await studio(t)
   const near = await s.add()
@@ -155,18 +270,30 @@ test('an action that names one record and acts on another is answered like a mis
     { mutationId: 'factory:attempt', collection: 'workAttempts', id: attempt, op: 'put', data: { project: 'later', order, n: 1, state: 'done', said: { alsoFound: [{ text: 'More' }] } } },
     { mutationId: 'factory:phase', collection: 'factoryPhases', id: 'phase-far', op: 'put', data: { project: 'later', name: 'Far' } },
   ])
+  await s.put('workDeliveries', 'delivery-far', { order, attempt, n: 1, state: 'delivered', pullRequest: { number: 7, title: 'Far' } })
+  await s.put('specProposals', 'proposal-far', { project: 'later', order, attempt, kind: 'blueprint', of: blueprint, state: 'proposed', title: 'Far', body: [], criteria: [] })
+  await s.put('guidanceNotes', 'lesson-far', { project: 'later', order, attempt, state: 'proposed', text: 'Far' })
+  await s.suggested('sug-far', 'later', blueprint, 'Outside', 'Far')
+  await s.suggested('sug-near', 'portal', s.blueprint.id, s.blueprint.title, 'Near')
+  await s.decided('decision-far', 'sug-far')
   const before = await s.revisions()
   const named = { projects: ['portal'], workOrders: [near] }
   const refuses = async (name: string, id: string, more: More = {}) => assert.deepEqual(await s.use(name, { id, named, more }), refusal(MISSING), `${name} ${id}`)
   const places: [far: string, names: string[]][] = [
     [order, ['start', 'leave_line', 'cancel', 'ready', 'link', 'pin', 'edit_order', 'restore_order']],
-    [attempt, ['stop', 'run_checks']],
+    [attempt, ['stop', 'run_checks', 'accept', 'request_changes', 'deliver']],
+    ['delivery-far', ['check_pull_request']],
+    ['proposal-far', ['accept_proposal', 'dismiss_proposal']],
+    ['lesson-far', ['keep_lesson', 'dismiss_lesson']],
+    ['sug-far', ['accept_suggestion', 'reject_suggestion']],
+    ['decision-far', ['undo_decision']],
     [blueprint, ['approve', 'edit_blueprint']],
     [requirement, ['edit_requirement', 'archive_requirement']],
     ['later', ['stop_all', 'add_requirement', 'add_blueprint', 'add_order']],
   ]
   for (const [far, names] of places) for (const name of names) for (const id of [far, 'nowhere']) await refuses(name, id)
   for (const id of [order, 'nowhere']) await refuses('start_many', 'portal', { orders: [near, id], pick: s.pick })
+  for (const id of ['sug-far', 'nowhere']) for (const name of ['accept_suggestion', 'reject_suggestion']) await refuses(name, 'sug-near', { items: [{ suggestion: 'sug-near' }, { suggestion: id }] })
   await refuses('go_on', 'nowhere')
   await refuses('start_many', 'later', { orders: [order], pick: s.pick })
   for (const id of [requirement, 'nowhere']) await refuses('add_requirement', 'portal', { parent: id })

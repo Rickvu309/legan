@@ -5,13 +5,14 @@ import type { AccountId, RunId, Tx } from '../../platform/index.ts'
 import { inThisOrder, untilWaiting } from '../../platform/testing/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import type { RunSpec } from '../machines/index.ts'
-import type { Actor, FactoryHandle } from './index.ts'
+import type { Builder } from './actor.ts'
+import type { FactoryHandle } from './index.ts'
 import { markOf } from './revisions.ts'
 import { afterTheCommit } from './testing/afterTheCommit.ts'
 import { setupAgent } from './testing/agent.ts'
 import { CRITERIA } from './testing/bench.ts'
 import { branchOf, evidence, HEAD } from './testing/builds.ts'
-import { connect, ENDED, LOCKS } from './testing/caller.ts'
+import { connect, ENDED, LOCKS, NOT_ALLOWED } from './testing/caller.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { withHandle } from './testing/handle.ts'
 import { setupPresses } from './testing/presses.ts'
@@ -31,10 +32,10 @@ async function reviewing(t: TestContext, options?: Options, opensOwn?: () => Pro
   let asked = 0
   const next = () => `ask-${++asked}`
   const { reviews } = s.handle
-  const accept = (actor: Actor, after: string | null, requestId = next(), attempt = s.attemptId) => s.settle(reviews.accept(actor, attempt, { requestId, after, note: 'One more thing', changesShown: true, acceptUnproved: true, criteria: VERDICTS }))
-  const change = (actor: Actor, after: string | null, requestId = next(), attempt = s.attemptId) => s.settle(reviews.requestChanges(actor, attempt, { requestId, after, changesShown: true, note: 'One more thing' }))
-  const send = (actor: Actor, requestId = next()) => s.settle(reviews.deliver(actor, s.attemptId, { requestId }))
-  const look = (actor: Actor, delivery: string, requestId = next()) => s.settle(reviews.checkPullRequest(actor, delivery, { requestId }))
+  const accept = (actor: Builder, after: string | null, requestId = next(), attempt = s.attemptId) => s.settle(reviews.accept(actor, attempt, { requestId, after, note: 'One more thing', changesShown: true, acceptUnproved: true, criteria: VERDICTS }))
+  const change = (actor: Builder, after: string | null, requestId = next(), attempt = s.attemptId) => s.settle(reviews.requestChanges(actor, attempt, { requestId, after, changesShown: true, note: 'One more thing' }))
+  const send = (actor: Builder, requestId = next()) => s.settle(reviews.deliver(actor, s.attemptId, { requestId }))
+  const look = (actor: Builder, delivery: string, requestId = next()) => s.settle(reviews.checkPullRequest(actor, delivery, { requestId }))
   const all = async <T>(collection: string) => (await s.records.snapshot(home)).records.filter(one => one.collection === collection && !one.deleted).map(one => one.data as unknown as T)
   const runOf = async (id: string) => s.runs.get(home, id as RunId)
   const report = async (more: Partial<PullRequest> = {}) => s.desk.report(await s.claimed(), [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest(more) }])
@@ -89,7 +90,7 @@ test('accepting, asking for changes and delivering are actions of their own, and
   assert.equal((await s.order()).acceptedAttempt, null)
 })
 
-type Refused = [name: string, code: string, options: Options, ready: (s: Bench) => Promise<unknown>, path: (s: Bench) => string, body: object, act: (s: Bench, actor: Actor, requestId: string) => Promise<unknown>]
+type Refused = [name: string, code: string, options: Options, ready: (s: Bench) => Promise<unknown>, path: (s: Bench) => string, body: object, act: (s: Bench, actor: Builder, requestId: string) => Promise<unknown>]
 
 const reviewPath = (s: Bench) => `/factory/attempts/${s.attemptId}/review`
 const deliverPath = (s: Bench) => `/factory/attempts/${s.attemptId}/deliver`
@@ -185,7 +186,7 @@ test('an agent delivers only from a computer of its own person, and the job is t
   assert.deepEqual((await jobsOf(s, 'deliver')).map(job => job.person), [colleague])
 })
 
-type Act = (s: Bench, actor: Actor, requestId: string) => Promise<unknown>
+type Act = (s: Bench, actor: Builder, requestId: string) => Promise<unknown>
 
 const ACTS: Record<string, [options: Options, act: Act]> = {
   accept: [{}, (s, actor, requestId) => s.accept(actor, 'review-1', requestId)],
@@ -238,11 +239,34 @@ for (const [name, [options, act]] of Object.entries(ACTS)) {
     const before = await rev()
     const [first, again] = [await act(s, s.agent, 'same'), await act(s, s.agent, 'same')]
     assert.deepEqual(again, first)
-    const changed = name === 'checkPullRequest' || name === 'accept' ? [] : [{ kind: 'work_order', id: s.id, before, after: await rev() }]
-    if (name === 'accept') assert.equal(await rev(), before)
+    const after = await rev()
+    assert.equal(after === before, name === 'accept' || name === 'checkPullRequest')
+    const changed = [{ kind: 'work_order', id: s.id, before, after }]
     assert.deepEqual(s.told, [changed, changed])
   })
+
+  test(`${name} names its records to the connection, and says nothing about an order that the connection may not build`, async t => {
+    const s = await reviewing(t, options)
+    await readyFor(s, name)
+    s.barred.add(s.id)
+    const before = await s.records.snapshot(s.home)
+    await assert.rejects(act(s, s.agent, 'barred'), NOT_ALLOWED)
+    assert.deepEqual(await s.records.snapshot(s.home), before)
+    const about = { workAttempts: [s.attemptId], workOrders: [s.id] }
+    assert.deepEqual(s.abouts, [name === 'checkPullRequest' ? { workDeliveries: [await latest(s)], ...about } : about])
+    if (name !== 'checkPullRequest') {
+      await cancel(s)
+      await assert.rejects(act(s, s.agent, 'canceled'), NOT_ALLOWED)
+    }
+  })
 }
+
+test('a refusal of what was read before a delivery comes after the connection was asked about the order', async t => {
+  const s = await reviewing(t, { decision: 'changes_requested' })
+  s.barred.add(s.id)
+  await assert.rejects(s.send(s.agent), NOT_ALLOWED)
+  assert.deepEqual(s.abouts, [{ workAttempts: [s.attemptId], workOrders: [s.id] }])
+})
 
 test('a connection that ended learns nothing from what was read before the delivery', async t => {
   const s = await reviewing(t, { decision: 'changes_requested' })
@@ -358,7 +382,7 @@ test('a delivery that an agent asks for again gets its first answer, and is refu
 const changing = { after: 'review-1', changesShown: true, note: 'One more thing' }
 const taking = { after: 'review-1', changesShown: true, acceptUnproved: true }
 
-async function decideOnce(s: Bench, who: 'page' | 'agent', decide: (actor: Actor) => Promise<unknown>) {
+async function decideOnce(s: Bench, who: 'page' | 'agent', decide: (actor: Builder) => Promise<unknown>) {
   if (who === 'page') return void await decide(s.page)
   await afterTheCommit(s, () => decide(s.agent))
   assert.equal(s.looks.count, 1)
@@ -498,10 +522,15 @@ test('an agent decides about a proposal and a lesson once, with the refusals of 
   await assert.rejects(s.reviews.acceptProposal(s.agent, first.proposal ?? '', { requestId: 'late', mark: 'any' }), { status: 409, code: 'already_decided' })
   assert.deepEqual([(await proposalOf(first.proposal)).state, (await proposalOf(second.proposal)).state], ['dismissed', 'proposed'])
   const lesson = second.guidance ?? ''
+  const place = { workOrders: [s.id] }
+  assert.deepEqual(s.abouts.slice(2), [
+    { specProposals: [first.proposal], ...place, requirements: [s.requirement.id] }, { specProposals: [first.proposal], ...place }, { specProposals: [first.proposal], ...place, requirements: [s.requirement.id] },
+  ])
   assert.equal((await s.reviews.keepLesson(s.agent, lesson, { requestId: 'keep' })).state, 'kept')
   assert.equal((await s.reviews.dismissLesson(s.agent, lesson, { requestId: 'keep' })).state, 'dismissed')
   assert.equal((await s.reviews.keepLesson(s.agent, lesson, { requestId: 'keep' })).state, 'kept')
   assert.equal((await s.saved('guidanceNotes', lesson))?.['state'], 'dismissed')
+  assert.deepEqual(s.abouts.at(-1), { guidanceNotes: [lesson], ...place })
   await s.end()
   await assert.rejects(s.reviews.keepLesson(s.agent, lesson, { requestId: 'keep' }), ENDED)
 })
@@ -548,7 +577,9 @@ test('two connections and the page decide about suggestions under one request id
   assert.deepEqual([accepted, rejected, page].map(([one]) => one?.outcome), ['accepted', 'rejected', 'accepted'])
   assert.deepEqual([page[0]?.decision, new Set([accepted, rejected, page].map(([one]) => one?.decision)).size], ['same', 3])
   assert.deepEqual([(await s.readRequirement()).title, await s.stateOf('one'), await s.stateOf('two'), await s.stateOf('three')], ['Third title', 'accepted', 'accepted', 'rejected'])
+  assert.deepEqual(s.abouts.at(-1), { factorySuggestions: ['three'], requirements: [s.requirementId] })
   await s.actions.undo(s.agentOf('two'), { requestId: 'undo', decision: rejected[0]?.decision ?? '' })
+  assert.deepEqual(s.abouts.at(-1), { factorySuggestions: ['three'], requirements: [s.requirementId] })
   await afterTheCommit(s, () => s.actions.undo(s.agentOf(), { requestId: 'undo', decision: 'same' }))
   assert.deepEqual([(await s.readRequirement()).title, await s.stateOf('two'), await s.stateOf('three')], ['Second title', 'open', 'open'])
   const { versions } = (await s.call<{ versions: { reason: string; by: string; agent?: object; acceptedBy?: string }[] }>(s.person, 'GET', `/factory/versions/${s.requirementId}`)).body
@@ -564,6 +595,7 @@ test('a decision about a suggestion is refused after a disconnect, with the Fact
   assert.deepEqual(page.map(([said]) => said), ['stale', 'blocked'])
   assert.deepEqual((await s.actions.accept(s.agentOf(), ask)).map(({ outcome: said, message }) => [said, message]), page)
   await assert.rejects(s.actions.undo(s.agentOf(), { requestId: 'undo', decision: 'none' }), MISSING)
+  assert.deepEqual(s.abouts, [{ factorySuggestions: ['one', 'gone'], requirements: [s.requirementId] }, { factorySuggestions: ['none'] }])
   await s.turn(s.person, false)
   await assert.rejects(s.actions.reject(s.agentOf(), { ...ask, requestId: 'off' }), { status: 403, code: 'factory_off' })
   await s.end()
