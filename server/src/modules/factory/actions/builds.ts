@@ -120,7 +120,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
     },
     goOn: async (by, given, input) => {
       const { requestId: request = newId('req') } = goOnInput.parse(input)
-      const { answer, isNew } = await act(by, 'go-on', given, { requestId: request }, async (tx, id) => {
+      const { answer, isNew } = await act(by, 'go-on', given, { requestId: `${request}${newId('req')}` }, async (tx, id) => {
         await holds.goOn(tx, by.workspace, id)
         return { hold: id }
       }, { whileOff: false })
