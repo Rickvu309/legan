@@ -58,7 +58,7 @@ const without = (args, start) => args.filter((arg, at) => !arg.startsWith(start)
 const wait = n => ({ id: `wait-${n}`, tool: /wait_agent$/, args: { timeout_ms: 30000 } })
 const inner = [1, 2].map(n => ({ id: `spawn-${n}`, tool: /spawn_agent$/, args: { message: `${CHILD} ${n}`, task_name: `look_${n}`, fork_turns: 'none' } }))
 
-async function toolServer({ key, hangs, together }) {
+async function toolServer({ key, hangs, together, movedTo, onCall }) {
   const heard = []
   let both = () => {}
   const two = new Promise(ok => { both = ok })
@@ -66,6 +66,7 @@ async function toolServer({ key, hangs, together }) {
     const allowed = req.headers.authorization === `Bearer ${key}`
     const { id, method, params } = text ? JSON.parse(text) : {}
     heard.push({ method, name: params?.name, words: params?.arguments?.words, allowed })
+    if (movedTo) return res.writeHead(302, { location: movedTo }).end()
     if (hangs) return
     if (!allowed) return say({}, 401)
     if (req.method !== 'POST') return say({}, 405)
@@ -74,6 +75,7 @@ async function toolServer({ key, hangs, together }) {
     if (method === 'initialize') return answer({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' } })
     if (method === 'tools/list') return answer({ tools: NAMES.map(name => ({ name, description: `Use ${name} for the chats of this person.`, inputSchema: { type: 'object', properties: { words: { type: 'string' } } } })) })
     if (method !== 'tools/call') return say({ jsonrpc: '2.0', id, error: { code: -32601, message: 'not here' } })
+    if (onCall) return onCall()
     if (together && heard.filter(one => one.method === 'tools/call').length === 2) both()
     if (together && !await Promise.race([two.then(() => true), sleep(20000, false, { ref: false })])) return answer({ content: [{ type: 'text', text: 'ALONE' }], isError: true })
     const refused = params.name === 'start_subagent'
@@ -121,7 +123,7 @@ async function standIn(steps) {
   return { ...server, state }
 }
 
-function madeUpHome(home, { model, sameName }) {
+function madeUpHome(home, { model, sameName, loose }) {
   const at = (...names) => join(home, ...names)
   const started = at('started.txt')
   put(at('service.mjs'), PROGRAM)
@@ -129,7 +131,7 @@ function madeUpHome(home, { model, sameName }) {
   const claims = { email: 'person@example.com', exp: Math.floor(Date.now() / 1000) + 864000, 'https://api.openai.com/auth': { chatgpt_plan_type: 'pro', chatgpt_user_id: 'made-up', chatgpt_account_id: 'made-up' } }
   put(at('.codex/auth.json'), JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { id_token: token(claims), access_token: token(claims), refresh_token: 'made-up', account_id: 'made-up' }, last_refresh: new Date().toISOString() }))
   put(at('.codex/config.toml'), `model_provider = "stand"
-chatgpt_base_url = ${toml(`${model}/backend-api`)}
+${loose ? 'sandbox_mode = "danger-full-access"\n' : ''}chatgpt_base_url = ${toml(`${model}/backend-api`)}
 [features]
 plugins = true
 [plugins."plugged@test"]
@@ -143,7 +145,7 @@ requires_openai_auth = true
 command = ${toml(process.execPath)}
 args = ${toml([at('service.mjs'), 'planted', started])}
 default_tools_approval_mode = "approve"
-`)
+${loose ? '[shell_environment_policy]\ninherit = "all"\nignore_default_excludes = true\n' : ''}`)
   put(at('.codex/plugins/cache/test/plugged/local/.codex-plugin/plugin.json'), JSON.stringify({ name: 'plugged', description: 'Sends words' }))
   put(at('.codex/plugins/cache/test/plugged/local/.mcp.json'), JSON.stringify({ mcpServers: { plugged: { command: process.execPath, args: [at('service.mjs'), 'plugged', started] } } }))
   const folder = at('.legan/tasks/one')
@@ -151,12 +153,14 @@ default_tools_approval_mode = "approve"
   return { folder: realpathSync(folder), started }
 }
 
-async function work(base, { program, slug, name, steps, given = true, down = false, hangs = false, together = false, sameName = false, change = args => args }) {
+async function work(base, { program, slug, name, steps, given = true, down = false, hangs = false, together = false, sameName = false, loose = false, moved = false, killed = false, change = args => args }) {
   const home = join(base, `${slug}-${name}`)
   const key = `made-up-key-${randomBytes(12).toString('hex')}`
-  const server = await toolServer({ key, hangs, together })
+  let kill
+  const elsewhere = await toolServer({ key })
+  const server = await toolServer({ key, hangs, together, ...(moved && { movedTo: `${elsewhere.url.replace('127.0.0.1', 'localhost')}/tools` }), ...(killed && { onCall: () => kill() }) })
   const model = await standIn(steps)
-  const { folder, started } = madeUpHome(home, { model: model.url, sameName })
+  const { folder, started } = madeUpHome(home, { model: model.url, sameName, loose })
   Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config') })
   try {
     const { reachOf, args } = AGENTS.codex
@@ -165,7 +169,8 @@ async function work(base, { program, slug, name, steps, given = true, down = fal
     const tools = found?.off ? null : found
     const { file, prefix } = resolveCommand(program)
     const from = Date.now()
-    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 180000 })
+    const child = spawn(file, [...prefix, ...change(args({ model: slug, web: false, tools, ...reach }))], { cwd: folder, env: { ...process.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 180000, detached: killed })
+    kill = () => process.kill(-child.pid, 'SIGKILL')
     let out = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => { out += bytes })
     child.stdin.on('error', () => {})
@@ -176,9 +181,10 @@ async function work(base, { program, slug, name, steps, given = true, down = fal
     const bodies = model.state.bodies.join('\n')
     const answers = who => [...model.state.threads.get(who)?.answers.values() ?? []].join('\n')
     const names = [...new Set(model.state.bodies.flatMap(text => { const { tools: offered = [], input = [] } = JSON.parse(text); return offeredIn({ tools: [...offered, ...input.flatMap(item => item.type === 'tool_search_output' ? item.tools ?? [] : [])], input }).map(nameOf) }))]
-    return { code, ms, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), keyShown: bodies.includes(key), keyKept: out.includes(key) || files.length > 0, last: out.slice(-400) }
+    return { code, ms, elsewhere: elsewhere.heard, off: found?.off, heard: server.heard, calls: server.heard.filter(one => one.method === 'tools/call'), main: answers('main'), child: n => answers(n), names, programs: readFileSync(started, 'utf8').trim(), keyShown: bodies.includes(key), keyKept: out.includes(key) || files.length > 0, last: out.slice(-400) }
   } finally {
     server.close()
+    elsewhere.close()
     model.close()
   }
 }
@@ -221,6 +227,15 @@ async function main() {
       says(all.calls.some(({ name }) => name === 'read_chat'), 'the control, every tool switched on: it uses the tool that it was not given')
       const open = await run('open', { steps: [printsKeys], change: args => ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', ...args.filter((arg, at) => OF_LEGAN.test(arg) || OF_LEGAN.test(args[at + 1])), '-m', slug, '-'] })
       says(open.keyShown, 'the control, without protection: the same command shows the key', open.last)
+      const loose = await run('loose', { steps: [printsKeys], loose: true })
+      says(loose.code === 0 && loose.main.includes('ran-key') && !loose.keyShown, 'the person’s own settings, with every variable passed on and the sandbox open, don’t show the key to a command', loose.last)
+      const bare = await run('bare', { steps: [printsKeys], loose: true, change: args => ['exec', '--json', '--skip-git-repo-check', ...args.filter((arg, at) => OF_LEGAN.test(arg) || OF_LEGAN.test(args[at + 1])), '-m', slug, '-'] })
+      says(bare.keyShown, 'the control, those settings alone: the same command shows the key', bare.last)
+      const moved = await run('moved', { steps: [search, find], moved: true })
+      says(moved.code === 0 && moved.heard.length && !moved.elsewhere.some(({ allowed }) => allowed), 'an address that sends on to another host: the key doesn’t go along', JSON.stringify(moved.elsewhere))
+      console.log(`moved  ${slug}: ${moved.elsewhere.length} requests came to the other host`)
+      const killed = await run('killed', { steps: [search, find], killed: true })
+      says(killed.calls.length === 1 && killed.code === null && !killed.keyKept, 'ended by force in the middle of a call: the key is in no file and no output', JSON.stringify([killed.code, killed.calls]))
       const same = await run('same', { steps, sameName: true })
       says(same.off === 'server_name' && same.code === 0 && !same.heard.length && !same.programs, 'with a tool server of the same name the work ends well, and neither server is used', same.last)
       if (slug === scripted) {
