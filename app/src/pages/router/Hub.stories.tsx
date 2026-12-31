@@ -425,7 +425,7 @@ export const TwoHubs: Story = {
 }
 
 export const Gone: Story = {
-  ...shows([]),
+  ...shows([], { computers: [LAPTOP, STUDIO] }),
   name: 'An address of a hub that is not there',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Hub not found')).toBeVisible()
