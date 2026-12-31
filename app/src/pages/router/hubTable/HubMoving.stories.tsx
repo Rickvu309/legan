@@ -339,7 +339,7 @@ export const TurnOffWhoLoses: Story = {
 }
 const MANY_LOSE = moves({
   from: { ...BEFORE, accounts: PAIRS },
-  hubs: [{ ...OLD, guests: [...TEAM, guest('g-ann', 'Ann'), guest('g-ben', 'Ben'), guest('g-ida', 'Ida')], allowed: ['Tablet', 'Kiosk', 'Printer room', 'Workbench'].map(name => ({ id: `a-${name}`, name })) }, READY[1]!],
+  hubs: [{ ...OLD, guests: [...TEAM, guest('g-ann', 'Ann'), guest('g-ben', 'Ben'), guest('g-ida', 'Ida')], allowed: ['Tablet', 'Kiosk', 'Printer room', 'Reception'].map(name => ({ id: `a-${name}`, name })) }, READY[1]!],
 })
 export const ManyLose: Story = {
   ...MANY_LOSE,
@@ -347,7 +347,7 @@ export const ManyLose: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('Maya, Tom, Ann, Ben and Ida use Desktop and need a new code each for Studio.')).toBeVisible()
-    await expect(c.getByText(/^Tablet, Kiosk, Printer room and Workbench can use Desktop with a key of their own/)).toBeVisible()
+    await expect(c.getByText(/^Tablet, Kiosk, Printer room and Reception can use Desktop with a key of their own/)).toBeVisible()
   },
 }
 export const ManyLoseView: Story = { ...MANY_LOSE, name: 'Moving the hub: many need a new code or key' }
