@@ -56,7 +56,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   async function mayStart(tx: Tx, { chat: { accountId, main }, person, asked }: { chat: Chat; person: AccountId; asked?: string }): Promise<void> {
     if (!store.on(accountId) || !await settingOf(records, accountId, { tx })) throw no('Sub-agents are turned off, so you can’t ask another chat. The person can turn them on in Settings.')
     if (!(await records.get(accountId, 'agentSessions', main, { tx }))?.data) throw closed()
-    const only = asked ? await namedOnly(tx, { records, runs, store }, { workspace: accountId, person, session: main }) : null
+    const only = asked ? await namedOnly(tx, { runs, store }, { workspace: accountId, person, session: main }) : null
     if (asked && only && !only.chats.includes(asked)) throw no(ONLY_NAMED)
   }
 
