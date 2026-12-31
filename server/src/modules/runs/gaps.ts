@@ -49,7 +49,6 @@ const NO_TOOLS: Readonly<Record<string, (at: At) => string>> = {
     return `${file ? 'This project' : `${name} on ${computer}`} already has a tool server named “${prefix.replace(/^mcp__|__$/g, '')}”${file ? ` in ${file}` : ''}, and Legan needs that name. Rename it there, then try again.`
   },
   setup_unknown: ({ name, computer }) => `Legan couldn’t read the settings of ${name} on ${computer}. Correct its settings file there, then try again.`,
-  setup_stays: ({ name, computer }) => `${name} on ${computer} has plugins that Legan can’t turn off, for example because a company set them. With those plugins it gets no tools of Legan. Choose another computer or agent.`,
 }
 
 export const hasSentence = (reason: string): boolean => Object.hasOwn(NO_TOOLS, reason)

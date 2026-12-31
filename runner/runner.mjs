@@ -43,7 +43,7 @@ import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } f
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
-import { STARTS_AGAIN, WHY_NOT, givenTools, promptWith } from './tools.mjs'
+import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
 import { createLeftovers } from './leftovers.mjs'
@@ -76,7 +76,6 @@ const GATHER_MS = 3000
 export const KNOWN_EVERYWHERE = ['claude', 'codex']
 const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
 const MOST_AT_ONCE = 3
-const TOOLS_OFF_MS = 60 * 60 * 1000
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
@@ -116,7 +115,6 @@ export function createRunner({
   const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), shut, ...(grokMs && { grokMs }) })
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
-  const toolsStayOff = new Map()
   const fetched = new Map()
   const signedIn = async signal => {
     const found = await Promise.all(Object.keys(AGENTS).filter(agent => isKnown({ agent })).map(async agent => ({ agent, now: await shut(agent) ? null : await signedInNow(agent, { command: commands[agent], home, signal }) })))
@@ -792,17 +790,6 @@ export function createRunner({
   function goOn(run, before) {
     log(`run ${run.id}: ${AGENTS[run.agent].name} is started again, because its sign-in ran out or was refused.`)
     run.goneOn = true
-    return startAgain(run, before)
-  }
-
-  function withoutTools(run, why) {
-    log(`run ${run.id}: ${AGENTS[run.agent].name} is started again without the tools of Legan, because ${WHY_NOT[why]}.`)
-    toolsStayOff.set(run.agent, { why, until: clock() + TOOLS_OFF_MS })
-    run.toolsOff = why
-    return startAgain(run, {})
-  }
-
-  function startAgain(run, before) {
     run.stop = () => queueMicrotask(() => {
       run.work.abort()
       dispatch(run, { type: 'closed' })
@@ -827,7 +814,7 @@ export function createRunner({
       const { problem, kept: found } = await run.checked
       kept = found
       if (lifetime.signal.aborted) return
-      if (problem && before && goesOn) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
+      if (problem && before) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
@@ -836,8 +823,6 @@ export function createRunner({
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     }
     const { temp } = reach
-    const off = toolsStayOff.get(run.agent)
-    if (run.tools && off?.until > clock()) run.toolsOff ??= off.why
     const found = toolsFor(run, api.origin, reach)
     const tools = found?.off ? null : found
     if (found?.key) hide([run.toolsKey = found.key])
@@ -923,7 +908,6 @@ export function createRunner({
     let lingering = null
     let held = null
     let cut = null
-    let retry = null
     let silent = 0
     const quietMs = mostSilentMs && (silentMs ?? mostSilentMs)
     const everyMs = quietMs / 60
@@ -932,7 +916,7 @@ export function createRunner({
       const now = performance.now()
       silent = parse.working() ? 0 : silent + Math.min(now - looked, 2 * everyMs)
       looked = now
-      if (silent < quietMs || differs || cut || retry || run.state !== 'running') return
+      if (silent < quietMs || differs || cut || run.state !== 'running') return
       differs = { error: `${name} gave no sign of work for ${Math.round(quietMs / 60000)} minutes, so Legan ended this work. If it changed files, they were not sent. Start the work again.` }
       kill(run)
     }, everyMs) : null
@@ -971,13 +955,11 @@ export function createRunner({
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
       silent = 0
-      if (differs || cut || retry) return
+      if (differs || cut) return
       differs = differsIn(line)
       if (differs) return kill(run)
       if (source?.refuses(line)) kill(run)
       const events = parse(line)
-      retry = (tools && events.find(({ type, toolsOff }) => type === 'started' && STARTS_AGAIN.has(toolsOff))?.toolsOff) ?? null
-      if (retry) return kill(run)
       if (goesOn && !source && !ending.outcome && run.state === 'running' && parse.refused()) {
         lingering = setTimeout(kill, failedEndsMs, run)
         accounts.ended(run.agent, events.find(({ type }) => type === 'failed').error)
@@ -1046,12 +1028,6 @@ export function createRunner({
         snapshot()
       }
       if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
-      if (retry && !differs && run.state === 'running' && !lifetime.signal.aborted) {
-        await drop()
-        if (run.state === 'running') return withoutTools(run, retry)
-        run.work.abort()
-        return dispatch(run, { type: 'closed' })
-      }
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
       if (request === 'unclear') differs = goesOn.unclear
       else if (cut && run.state === 'running' && !lifetime.signal.aborted) {

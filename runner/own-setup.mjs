@@ -48,7 +48,3 @@ export function ownPlugins(env = process.env) {
     return null
   }
 }
-
-const isBuiltIn = plugin => plugin?.path === 'builtin' && String(plugin.source).endsWith('@builtin')
-
-export const hasOwnPlugins = plugins => Array.isArray(plugins) && !plugins.every(isBuiltIn)

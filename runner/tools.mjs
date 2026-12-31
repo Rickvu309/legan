@@ -1,4 +1,4 @@
-import { hasOwnPlugins, ownPlugins } from './own-setup.mjs'
+import { ownPlugins } from './own-setup.mjs'
 import { readReal } from './real-files.mjs'
 import { firstNames } from './toml-keys.mjs'
 
@@ -18,16 +18,12 @@ export const WHY_NOT = {
   servers_unknown: 'Legan couldn’t read which other tool servers this agent has here',
   server_name: 'another tool server on this computer or in this project has the name that Legan uses',
   setup_unknown: 'Legan couldn’t read the settings of this agent on this computer',
-  setup_stays: 'this agent has plugins here that Legan can’t turn off for its work',
 }
 
-export const STARTS_AGAIN = new Set(['setup_stays'])
-
-export function givenTools({ tools, toolsOff }, server) {
+export function givenTools({ tools }, server) {
   if (!tools) return null
   const { path, token, allow } = tools
   const key = typeof token === 'string' && token ? token : null
-  if (toolsOff) return { off: toolsOff, ...(key && { key }) }
   if (!key || typeof path !== 'string' || !path.startsWith('/') || !Array.isArray(allow) || !allow.every(name => NAMED.test(name))) return { off: 'not_understood', ...(key && { key }) }
   return { allow, url: server + path, key }
 }
@@ -41,12 +37,7 @@ export function promptWith(prompt, found, search) {
   return (search ? prompt.replace(`${search}\n`, () => '') : prompt) + offNote(found.off)
 }
 
-export function toolsOffIn({ mcp_servers: servers, plugins }) {
-  const ours = Array.isArray(servers) ? servers.find(server => server?.name === 'legan') : null
-  if (!ours) return null
-  if (hasOwnPlugins(plugins)) return 'setup_stays'
-  return ours.status === 'connected' ? null : 'no_answer'
-}
+export const toolsOffIn = servers => Array.isArray(servers) && servers.some(server => server?.name === 'legan' && server.status !== 'connected') ? 'no_answer' : null
 
 const isOn = value => /^(1|true|yes|on)$/i.test(value ?? '')
 const inEnv = ({ url, key }) => ({ [URL_NAME]: url, [KEY_NAME]: key })

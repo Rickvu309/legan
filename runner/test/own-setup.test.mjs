@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { AGENTS } from '../agents.mjs'
-import { hasOwnPlugins, ownPlugins } from '../own-setup.mjs'
-import { claudeTools, toolsOffIn } from '../tools.mjs'
+import { ownPlugins } from '../own-setup.mjs'
+import { claudeTools } from '../tools.mjs'
 
 const GIVEN = { allow: ['mcp__legan__find_chats'], url: 'https://legan.example/api/runs/tools', key: 'runs_only-this-run' }
 const plugin = name => JSON.stringify({ name })
@@ -48,12 +48,4 @@ test('with tools a chat has the plain output style, no memory and no plugin of t
   assert.deepEqual([outputStyle, enabledPlugins], ['default', { 'fonts@shop': false }])
   assert.deepEqual([tools.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, tools.env.CLAUDE_CODE_PLUGIN_DIRS], ['1', ''])
   assert.deepEqual(Object.keys(settings(undefined)), ['permissions'])
-})
-
-test('a plugin that is still on is seen in the first message, and one that comes with Claude Code is not meant', () => {
-  const builtIn = { name: 'own', path: 'builtin', source: 'own@builtin' }
-  const own = { name: 'fonts', path: '/plugins/fonts', source: 'fonts@shop' }
-  assert.deepEqual([undefined, [], [builtIn], [builtIn, own], [{ ...own, source: 'fonts@builtin' }]].map(hasOwnPlugins), [false, false, false, true, true])
-  const mcp_servers = [{ name: 'legan', status: 'connected' }]
-  assert.deepEqual([{ mcp_servers, plugins: [own] }, { mcp_servers, plugins: [builtIn] }, { mcp_servers: [], plugins: [own] }, { mcp_servers: [{ name: 'legan', status: 'failed' }], plugins: [] }].map(toolsOffIn), ['setup_stays', null, null, 'no_answer'])
 })

@@ -83,7 +83,7 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
     if (message.type === 'stream_event') return early(message.event, message.parent_tool_use_id ?? '')
     if (message.type === 'rate_limit_event') return [{ type: 'limits', ...claudeLimits(message.rate_limit_info) }]
     if (message.type === 'system') {
-      return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id, model: message.model, ...(toolsOffIn(message) && { toolsOff: toolsOffIn(message) }) }] : []
+      return message.subtype === 'init' ? [{ type: 'started', sessionId: message.session_id, model: message.model, ...(toolsOffIn(message.mcp_servers) && { toolsOff: toolsOffIn(message.mcp_servers) }) }] : []
     }
     if (message.type === 'assistant' && message.message?.model !== '<synthetic>') {
       const parent = message.parent_tool_use_id ?? ''

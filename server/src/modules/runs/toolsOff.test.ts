@@ -25,7 +25,6 @@ test('a person reads what was missing, why, and what to do', () => {
   assert.equal(saysToolsOff(off({ reason: 'windows' }), 'codex'), `${MISSING} “Desk” runs Windows, and Codex can’t use Legan’s tools there yet. Use Codex on a computer with Linux or macOS, or choose another agent.`)
   assert.match(saysToolsOff(off({ reason: 'server_name' }), 'codex')!, /a tool server named “legan_work”, and Legan needs that name\. Rename it there/)
   assert.match(saysToolsOff(off({ gap: { needs: 'other_agent' }, reason: 'no_answer' }), 'grok')!, /Grok Build can’t use Legan’s tools yet\. Choose another agent\.$/)
-  assert.equal(saysToolsOff(off({ reason: 'setup_stays' }), 'claude'), `${MISSING} Claude Code on “Desk” has plugins that Legan can’t turn off, for example because a company set them. With those plugins it gets no tools of Legan. Choose another computer or agent.`)
   assert.equal(saysToolsOff(off({ reason: 'setup_unknown' }), 'claude'), `${MISSING} Legan couldn’t read the settings of Claude Code on “Desk”. Correct its settings file there, then try again.`)
   assert.match(lacksText(['slides', 'subagents']), /use its slide tools.*start sub-agents.*read your other chats/)
 })

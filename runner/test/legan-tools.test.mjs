@@ -158,22 +158,6 @@ for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) te
   assert.deepEqual([after.filter(name => !before.includes(name)), before.filter(name => !after.includes(name))], [[...env.more].sort(), env.less])
 })
 
-test('Claude Code starts again without the tools when a plugin stays on, says why, and the next work starts once', async t => {
-  const { heard, answersTools } = toolServer()
-  const { run, dir, lines } = await computer(t, 'claude', answersTools)
-  const calls = () => linesOf(dir, 'tool-users.calls').map(argv => argv.includes('--mcp-config'))
-  const first = await run({ prompt: '[plugin] Find the chat about prices' })
-  assert.deepEqual([first.said.offered, first.began.toolsOff, calls()], [[], 'setup_stays', [true, false]])
-  assert.equal(first.events.filter(({ type }) => type === 'started').length, 1)
-  assert.ok(first.said.prompt.endsWith(`because ${WHY_NOT.setup_stays}. Do not look for them.`), first.said.prompt)
-  assert.ok(lines.some(line => line.includes('is started again without the tools of Legan')))
-  const asked = heard.length
-  const next = await run()
-  assert.deepEqual([next.said.offered, next.began.toolsOff, calls(), heard.length], [[], 'setup_stays', [true, false, false], asked])
-  const without = await run({ prompt: '[plugin] Hello', tools: undefined })
-  assert.deepEqual([without.began.toolsOff, calls().length], [undefined, 4])
-})
-
 const OFF = process.platform === 'win32' ? [['[]', 'windows']] : [['fail', 'servers_unknown'], [JSON.stringify([{ name: 'legan_work' }]), 'server_name']]
 
 test('Codex works without the tools when it can’t have them, and is told why', async t => {

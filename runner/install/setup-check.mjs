@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { AGENTS } from '../agents.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { REMOVE } from '../test/remove.mjs'
-import { claudeTools, toolsOffIn } from '../tools.mjs'
+import { claudeTools } from '../tools.mjs'
 
 const PROGRAM = process.env.LEGAN_CLAUDE
 const MANAGED = '/etc/claude-code/managed-settings.json'
@@ -99,6 +99,8 @@ async function aiService(task, asked) {
   })
 }
 
+const addedPlugins = ({ plugins }) => plugins.filter(({ path }) => path !== 'builtin').map(({ name }) => name).join()
+
 const HEADING = '# MCP Server Instructions'
 function linesOf(body, home) {
   const { tools, ...rest } = body
@@ -171,8 +173,8 @@ async function check() {
     same('a chat, and the same chat with tools', plain, tools)
     same('a chat, and with tools for a person who turned safe mode off', plain, ownSetupTools)
     row('a chat with tools has the tool it was given', tools.tools.includes('mcp__legan__find_chats') && !plain.tools.includes('mcp__legan__find_chats'))
-    row('a chat with tools starts with no plugin of the person', toolsOffIn(tools.first) === null && toolsOffIn(ownSetupTools.first) === null)
-    row('a plugin that stays on is seen in the first message', toolsOffIn(company.first) === 'setup_stays')
+    row('a chat with tools starts with no plugin of the person', !addedPlugins(tools.first) && !addedPlugins(ownSetupTools.first))
+    row('known difference: with tools, a plugin that a company set is there, and no other', addedPlugins(company.first) === 'set', [addedPlugins(company.first)])
     const unseen = [
       ...['Rule of the person', 'Style of the person', 'Memory of the person'].filter(words => !ownSetup.last.some(line => line.includes(words))),
       ...['person', 'bought', 'kept', 'inline'].map(who => `${who} SessionStart`).filter(name => !ownSetup.started.includes(name)),
