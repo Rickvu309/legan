@@ -65,7 +65,7 @@ export async function runChecksIn({ records, machines, runs, orders, buildGate }
   }, { tx })
   const { state, reason, error } = triedOf(started)
   const startedBy = stepOf(records, by)
-  const pressed: WorkAttempt = { ...attempt, press: { run: started.id, ...(startedBy && { startedBy }), at: started.createdAt, state, install: !!install, reason, error } }
+  const pressed: WorkAttempt = { ...attempt, press: { run: started.id, ...(startedBy && !id && { startedBy }), at: started.createdAt, state, install: !!install, reason, error } }
   await orders.record(tx, accountId, { attempt: pressed })
   return pressed
 }

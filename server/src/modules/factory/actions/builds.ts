@@ -50,7 +50,7 @@ export function createBuildActions(factory: Factory, connections: Connections): 
       isFirst = true
       return ask()
     })
-    return { answer, isNew: isNew && isFirst }
+    return { answer, isNew: isNew || isFirst }
   }
 
   const act = <T>(by: Builder, name: string, given: string, input: Action, make: (tx: Tx, id: string) => Promise<T>, options = { whileOff: true }) => {

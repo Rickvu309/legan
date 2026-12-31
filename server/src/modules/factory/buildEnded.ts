@@ -34,7 +34,7 @@ export async function tellLeft(platform: Pick<Platform, 'outbox' | 'clock'>, tx:
 export async function tellLine(platform: Pick<Platform, 'outbox' | 'clock'>, tx: Tx, accountId: AccountId, order: string, before: WorkLine, now: WorkLine | null, attempt: string | null): Promise<void> {
   if (now?.press !== before.press) {
     const { rowCount } = await tx.query('select 1 from factory_attempts where account_id = $1 and id = $2 and press = $3', [accountId, attempt, before.press])
-    if (rowCount) await takeOut(tx, accountId, before.press, order)
+    if (rowCount && !order) await takeOut(tx, accountId, before.press, order)
     else await tellLeft(platform, tx, accountId, order, before.press)
     return
   }

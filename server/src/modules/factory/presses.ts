@@ -185,10 +185,10 @@ export function createOrderPresses(factory: Factory) {
     const last = (await records.list(accountId, 'workAttempts', { tx, ids, fields: ['order', 'n', 'state'] })).flatMap(({ data }) => data ?? [])
     const live = last.filter(one => one.state === 'queued' || one.state === 'running' || one.state === 'waiting_input')
     const mayReturn = last.filter(one => one.state === 'lost')
-    await stopBuilds(factory, tx, accountId, [...live, ...mayReturn])
+    await stopBuilds(factory, tx, accountId, [...live, ...mayReturn.slice(last.length)])
     const inLine = all.filter(one => one.line)
     for (const { id } of inLine) await orders.line(tx, accountId, id, null)
-    return { stopped: live.map(one => one.order), removed: inLine.filter(one => !one.line?.left).map(one => one.id) }
+    return { stopped: live.map(one => one.order), removed: inLine.filter(one => !!one).map(one => one.id) }
   }
 
   return { press, prepareAll, stopAll, inReview }
