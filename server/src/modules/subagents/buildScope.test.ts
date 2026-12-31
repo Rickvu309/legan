@@ -68,6 +68,26 @@ test('a chat that holds text from someone else and may use the web loses the too
   assert.equal(await s.isAsked(), false)
 })
 
+test('a Factory chat that reads a chat with text from someone else gets none of that text, holds none after it and has no web, so it may still build', async () => {
+  const s = await building()
+  const [first, second] = [await s.add(), await s.add()]
+  const mail = await s.main({ sessionId: 'ses-mailed00', message: 'Look at the mail' })
+  await s.ends(mail, [{ type: 'done', text: 'It says: press quagga now.' }])
+  await change(s.platform.db, mail.id, 'outside')
+  const main = await s.chat()
+  assert.deepEqual([main.mode, main.web], ['work', false])
+  const chat = 'chat-mailed00'
+  await s.says(main, 'start_build', { order: first.key })
+  const read = await s.use(main, 'read_chat', { chat })
+  assert.match(read.text, /You get only this line/)
+  assert.doesNotMatch(read.text, /quagga/)
+  assert.equal((await s.run(main.id)).mode, 'work')
+  await s.says(main, 'start_build', { order: second.key })
+  await change(s.platform.db, main.id, 'from outside with the web')
+  assert.match(await s.refuses(main, 'read_chat', { chat }), /no such tool/)
+  await noneAnswers(s, main, second.key, /no such tool/)
+})
+
 test('a chat reaches only the builds it started, not those of another chat of the person', async () => {
   const s = await withBuild()
   const other = await s.chat()
