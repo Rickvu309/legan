@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
-import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
+import { rememberCopies } from '../copies.mjs'
 import { claudeArgs, codexArgs, forks, grokArgs } from '../agents.mjs'
 import { CHECK_FILE } from '../files.mjs'
 import { COPY_FOLDER } from '../copy.mjs'
-import { grokHome, openGrokHome } from '../grok-home.mjs'
+import { clearLeft, grokHome, openGrokHome } from '../grok-home.mjs'
 import { copyConversation } from '../grok-session.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
 import { eventually, setup } from './harness.mjs'
@@ -25,7 +27,7 @@ const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : 
 const forked = args.includes('--fork-session')
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
-  out({ type: 'system', subtype: 'init', session_id: forked ? '${OTHER}' : resume ?? '${FIRST}', model: 'haiku' })
+  out({ type: 'system', subtype: 'init', session_id: forked && !prompt.includes('[stays]') ? '${OTHER}' : resume ?? '${FIRST}', model: 'haiku' })
   const hold = /\\[until (\\S+)\\]/.exec(prompt)?.[1]
   if (hold) { fs.writeFileSync(hold + '.waits', ''); while (!fs.existsSync(hold)) await new Promise(ok => setTimeout(ok, 20)) }
   if (prompt.includes('[write]')) fs.writeFileSync('made.md', '# Made')
@@ -86,15 +88,50 @@ test('whatever comes with a question, its copy only reads, and what lies in the 
 test('a second question goes to the same copy, and a copy answers one question at a time', async t => {
   const { ask, over, queue, held } = await talking(t)
   await over(queue({ prompt: 'Hello' }))
+  await ask()
   const second = await held('second', { prompt: 'And then?', ask: 'again', resumeSessionId: OTHER })
   const [again, fresh] = [last(await ask({ ask: 'again', resumeSessionId: OTHER })), last(await ask())]
   assert.deepEqual([again.type, again.reason, fresh.type], ['failed', 'folder_busy', 'done'])
   second.open()
   const chat = await held('chat', { prompt: 'Go on', resumeSessionId: FIRST })
-  assert.equal(last(await ask({ ask: 'again', resumeSessionId: FIRST })).reason, 'folder_busy', 'a question never goes into a conversation that works')
+  assert.equal(last(await ask({ ask: 'again', resumeSessionId: FIRST })).reason, 'not_a_copy', 'a question never goes into the chat itself')
   chat.open()
   const { args } = JSON.parse(last(await over(second.run)).text)
   assert.deepEqual([after(args, '--resume'), args.includes('--fork-session')], [OTHER, false])
+})
+
+test('a question goes on only in a copy that this runner made with this agent, also after a restart', async t => {
+  const { ask, over, queue, runner, start, home } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  const refused = async spec => (await ask({ ask: 'again', ...spec })).map(({ type, reason }) => [type, reason])
+  const NOT_A_COPY = [['failed', 'not_a_copy']]
+  assert.deepEqual([await refused({ resumeSessionId: FIRST }), await refused({ resumeSessionId: OTHER })], [NOT_A_COPY, NOT_A_COPY])
+  assert.equal(last(await ask()).type, 'done')
+  await runner.close()
+  assert.deepEqual(Object.keys(home.readState().copies), [`claude/${OTHER}`])
+  start()
+  const { args } = JSON.parse(last(await ask({ ask: 'again', resumeSessionId: OTHER })).text)
+  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session')], [OTHER, false])
+  assert.deepEqual([await refused({ resumeSessionId: FIRST }), await refused({ agent: 'codex', resumeSessionId: OTHER }), await refused({ agent: 'codex', resumeSessionId: FIRST })], [NOT_A_COPY, NOT_A_COPY, NOT_A_COPY])
+})
+
+test('an agent that goes on in the chat instead of a copy is stopped, and the chat never counts as a copy', async t => {
+  const { ask, over, queue } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  const events = await ask({ prompt: '[stays]' })
+  assert.deepEqual(events.map(({ type, reason }) => [type, reason]), [['failed', 'not_a_copy']])
+  assert.equal(last(await ask({ ask: 'again', resumeSessionId: FIRST })).reason, 'not_a_copy')
+})
+
+test('a copy counts for 30 days after its last question', () => {
+  const day = 24 * 60 * 60 * 1000
+  let now = 100 * day
+  const copies = rememberCopies({ [`claude/${FIRST}`]: 75 * day, [`codex/${FIRST}`]: 'later' }, () => now)
+  assert.deepEqual([copies.has('claude', FIRST), copies.has('codex', FIRST), copies.has('claude', OTHER)], [true, false, false])
+  copies.use('claude', OTHER)
+  now += 10 * day
+  assert.deepEqual([copies.has('claude', FIRST), copies.has('claude', OTHER)], [false, true])
+  assert.deepEqual(rememberCopies(copies.saved(), () => now).saved(), { [`claude/${FIRST}`]: 75 * day, [`claude/${OTHER}`]: 100 * day })
 })
 
 test('a question that is stopped leaves the chat at work', async t => {
@@ -184,6 +221,77 @@ test('a conversation with Grok Build that is gone has no copy, and nothing is le
   assert.deepEqual([last(events).type, last(events).reason], ['failed', 'conversation_gone'])
   assert.deepEqual(readdirSync(join(grokHome(), 'conversations')), kept)
   await assert.rejects(openGrokHome({ command: 'grok', cwd: home.home, conversation: first, copyOf: first }), /not valid/)
+})
+
+test('a question never opens the conversation of a chat with Grok Build itself', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  start()
+  const first = (await run({ prompt: 'Say hello', folder: 'one' })).events.find(({ type }) => type === 'started').sessionId
+  const beside = join(grokHome(), 'conversations', first, 'beside.txt')
+  writeFileSync(beside, 'stays')
+  const before = calls(dir, 'grok').length
+  const { events } = await run({ prompt: 'What was it?', folder: 'one', ask: 'again', resumeSessionId: first })
+  assert.deepEqual([events.map(({ type, reason }) => [type, reason]), readFileSync(beside, 'utf8'), calls(dir, 'grok').length], [[['failed', 'not_a_copy']], 'stays', before])
+})
+
+async function grokTalk(t) {
+  const ctx = await withGrok(t)
+  const { runner } = ctx.start()
+  const first = (await ctx.run({ prompt: 'Say hello', folder: 'one' })).events.find(({ type }) => type === 'started').sessionId
+  const [talks, runs, used] = ['conversations', 'runs', 'used'].map(name => join(grokHome(), name))
+  const sessions = join(talks, first, 'sessions')
+  const talk = readdirSync(sessions).map(name => join(sessions, name, first)).find(path => existsSync(path))
+  const lying = () => [talks, runs, used].map(path => readdirSync(path).sort())
+  return { ...ctx, runner, first, talk, runs, lying, copy: { command: ctx.commands.grok, cwd: join(ctx.home.tasks, 'one'), conversation: OTHER, copyOf: first, closed: true } }
+}
+
+test('a copy with Grok Build that fails half-way leaves nothing behind', UNIX, async t => {
+  const { runner, lying, copy } = await grokTalk(t)
+  await runner.close()
+  const before = lying()
+  const write = fs.writeFileSync
+  let written = 0
+  t.mock.method(fs, 'writeFileSync', (path, ...rest) => {
+    write(path, ...rest)
+    if (!String(path).includes('/sessions/')) return
+    written++
+    throw Object.assign(new Error('The disk is full.'), { code: 'ENOSPC' })
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  await assert.rejects(openGrokHome(copy), { code: 'ENOSPC' })
+  assert.deepEqual([written, lying()], [1, before])
+})
+
+test('a copy with Grok Build whose runner is killed half-way is removed later, and never counts as a conversation', UNIX, async t => {
+  const { runner, runs, lying, copy } = await grokTalk(t)
+  await runner.close()
+  const before = lying()
+  const { signal, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { openGrokHome } = await import(${JSON.stringify(new URL('../grok-home.mjs', import.meta.url).href)})
+const write = fs.writeFileSync
+fs.writeFileSync = (path, ...rest) => { write(path, ...rest); if (String(path).includes('/sessions/')) process.kill(process.pid, 'SIGKILL') }
+syncBuiltinESMExports()
+await openGrokHome(${JSON.stringify(copy)})`], { encoding: 'utf8' })
+  assert.equal(signal, 'SIGKILL', stderr)
+  const [talks, left, used] = lying()
+  assert.deepEqual([talks, left.length, used], [before[0], before[1].length + 1, before[2]])
+  assert.ok(left.some(name => existsSync(join(runs, name, 'sessions'))), 'half of the copy lies there')
+  await clearLeft()
+  assert.deepEqual(lying(), before)
+})
+
+test('a chat that is too long for a copy is said so, and nothing is copied', UNIX, async t => {
+  const { run, first, talk, lying } = await grokTalk(t)
+  const before = lying()
+  for (const name of ['one.jsonl', 'two.jsonl']) {
+    writeFileSync(join(talk, name), '')
+    truncateSync(join(talk, name), 200 * 1024 * 1024)
+  }
+  const { events } = await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })
+  assert.deepEqual([last(events).type, last(events).reason, lying()], ['failed', 'conversation_too_large', before])
+  assert.match(last(events).error, /more than 256 MB/)
 })
 
 test('a conversation that is copied while it is written loses only its half last line', UNIX, async t => {

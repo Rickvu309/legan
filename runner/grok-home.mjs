@@ -24,6 +24,8 @@ const MODEL_NAME = /^(?=.{1,100}$)[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]
 const OF_THE_RUNNER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 export const UNUSED_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
+const MB = 1024 * 1024
+const MOST_IN_A_COPY = 256 * MB
 const ONLY_AN_ANSWER = `said=$("$1" "$2" "$3") || exit 2
 case "$said" in
 '{"decision":"allow"}' | '{"decision":"deny","reason":"'*'"}') printf %s "$said"; exit 0 ;;
@@ -179,20 +181,39 @@ export async function clearLeft({ waitMs = OTHERS_END_MS } = {}) {
   } finally { dropUse(use, mark) }
 }
 
-function copyInto(home, conversation) {
+function copyIn(runs, conversation) {
   const from = join(grokHome(), 'conversations', conversation)
-  if (isOwnFolder(from) && copyConversation(from, home, conversation)) return
-  remove(home)
-  throw problem('The conversation of this chat is no longer on this computer, so Legan couldn’t answer from a copy of it.', 'conversation_gone')
+  const copy = folderAt(join(runs, newRun()))
+  try {
+    if (isOwnFolder(from) && copyConversation(from, copy, conversation, MOST_IN_A_COPY)) return copy
+    throw problem('The conversation of this chat is no longer on this computer, so Legan couldn’t answer from a copy of it.', 'conversation_gone')
+  } catch (error) {
+    remove(copy)
+    throw error.code === 'TOO_LARGE' ? problem(`Grok Build has saved more than ${MOST_IN_A_COPY / MB} MB for this chat, so Legan didn’t copy it to answer the question.`, 'conversation_too_large') : error
+  }
+}
+
+function placeCopy(copy, conversation, home) {
+  let use
+  try {
+    use = using(conversation, home, true)
+    renameSync(copy, home)
+    return use
+  } catch (error) {
+    remove(copy)
+    use?.ended()
+    throw error
+  }
 }
 
 function makeHome(conversation, limits, model, copyOf) {
   const all = folderAt(grokHome())
   const runs = folderAt(join(all, 'runs'))
   removeLeft(runs)
-  const home = folderAt(conversation === undefined ? join(runs, newRun()) : join(folderAt(join(all, 'conversations')), conversation))
-  if (copyOf !== undefined) copyInto(home, copyOf)
-  const { signed, ended } = conversation === undefined ? { signed: limits.signed, ended() {} } : using(conversation, home, limits.signed)
+  const place = conversation === undefined ? join(runs, newRun()) : join(folderAt(join(all, 'conversations')), conversation)
+  const home = copyOf === undefined ? folderAt(place) : place
+  const { signed, ended } = copyOf !== undefined ? placeCopy(copyIn(runs, copyOf), conversation, home)
+    : conversation === undefined ? { signed: limits.signed, ended() {} } : using(conversation, home, limits.signed)
   if (conversation === undefined) open.add(home)
   else clear(home)
   for (const name of ['', 'home', 'hooks', 'tmp']) folderAt(join(home, name))

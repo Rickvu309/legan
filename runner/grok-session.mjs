@@ -105,25 +105,28 @@ function wholeLines(bytes) {
   return bytes
 }
 
-function copyReal(home, from, to) {
+function copyReal(home, from, to, room) {
   for (const entry of orNothing(() => readdirSync(from, { withFileTypes: true })) ?? []) {
     const [source, target] = [join(from, entry.name), join(to, entry.name)]
     if (entry.isDirectory()) {
       mkdirSync(target, { mode: 0o700 })
-      copyReal(home, source, target)
+      copyReal(home, source, target, room)
     } else if (entry.isFile() && !PASSING.test(entry.name)) {
-      const bytes = orNothing(() => readReal(home, relative(home, source)))
-      if (bytes) writeFileSync(target, entry.name.endsWith('.jsonl') ? wholeLines(bytes) : bytes, { mode: 0o600, flag: 'wx' })
+      const bytes = orNothing(() => readReal(home, relative(home, source), room.left))
+      if (!bytes) continue
+      room.left -= bytes.length
+      writeFileSync(target, entry.name.endsWith('.jsonl') ? wholeLines(bytes) : bytes, { mode: 0o600, flag: 'wx' })
     }
   }
 }
 
-export function copyConversation(from, to, sessionId) {
+export function copyConversation(from, to, sessionId, most = Infinity) {
+  const room = { left: most }
   const places = placesOf(from, sessionId).filter(place => orNothing(() => lstatSync(place))?.isDirectory())
   for (const place of places) {
     const copy = join(to, 'sessions', basename(dirname(place)), sessionId)
     mkdirSync(copy, { recursive: true, mode: 0o700 })
-    copyReal(from, place, copy)
+    copyReal(from, place, copy, room)
   }
   return places.length > 0
 }

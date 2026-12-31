@@ -8,6 +8,7 @@ import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
+import { rememberCopies } from './copies.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
@@ -71,6 +72,8 @@ const MOST_AT_ONCE = 3
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const ASKS = ['fork', 'again']
 const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
+const NOT_A_COPY = { error: 'This question names a conversation that isn’t a copy Legan made on this computer in the last 30 days, so no agent was started. Ask the chat itself again.', reason: 'not_a_copy' }
+const NOT_COPIED = { error: 'The agent went on in the chat itself instead of a copy, so Legan stopped it.', reason: 'not_a_copy' }
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
@@ -92,6 +95,7 @@ export function createRunner({
   const log = line => print(redact(line, secrets))
   const state = home.readState()
   state.folders ??= {}
+  const talkCopies = rememberCopies(state.copies, clock)
   const runs = new Map()
   const jobs = new Set()
   const saving = new Set()
@@ -138,7 +142,8 @@ export function createRunner({
   let snapshotted = null
 
   function snapshot() {
-    const next = { folders: state.folders, ...(agents && { agents }), ...(blocked !== undefined && { blocked }) }
+    const made = talkCopies.saved()
+    const next = { folders: state.folders, ...(made && { copies: made }), ...(agents && { agents }), ...(blocked !== undefined && { blocked }) }
     const text = JSON.stringify(next)
     if (text === snapshotted) return
     home.writeState(next)
@@ -420,6 +425,7 @@ export function createRunner({
     run.cwd = join(home.tasks, run.folder)
     const problem = hubProblem(run) ?? askProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
     if (problem) return dispatch(run, { type: 'fail', error: problem })
+    if (run.ask === 'again' && !talkCopies.has(run.agent, run.resumeSessionId)) return dispatch(run, { type: 'fail', ...NOT_A_COPY })
     if (run.hub && run.agent !== 'claude') return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code, then start it again.`, reason: 'source_unsupported' })
     const waiting = [...saving].filter(r => (!run.ask && !r.ask && r.folder === run.folder) || (run.resumeSessionId && talksOf(r).includes(run.resumeSessionId)))
     if (waiting.length) run.after = Promise.all([run.after, ...waiting.map(r => r.over)])
@@ -944,7 +950,17 @@ export function createRunner({
           if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && !run.ask && run.state === 'running') run.early ??= uploadEarly(run)
         }
         else {
-          if (event.type === 'started') run.sessionId = event.sessionId
+          if (event.type === 'started') {
+            if (fork && event.sessionId === sessionId) {
+              differs = NOT_COPIED
+              return kill(run)
+            }
+            run.sessionId = event.sessionId
+            if (run.ask && run.sessionId) {
+              talkCopies.use(run.agent, run.sessionId)
+              snapshot()
+            }
+          }
           if (event.type === 'started' && before?.told) continue
           const shown = watchCheck(run, named(event))
           if (shown) emit(run, shown)
