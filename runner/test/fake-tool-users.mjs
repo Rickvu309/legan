@@ -25,7 +25,7 @@ async function talk({ url, authorization, prefix, asks, close, secret }) {
     const steps = []
     if (process.env.LEGAN_FAKE_LATE) {
       const say = word => require('node:fs').appendFileSync(process.env.LEGAN_FAKE_LATE, word + '\\n')
-      process.on('SIGTERM', () => ask('tools/call', { name: 'find_chats', arguments: {} }).then(() => say('reached'), () => say('closed')).finally(() => process.exit()))
+      for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => ask('tools/call', { name: 'find_chats', arguments: {} }).then(() => say('reached'), () => say('closed')).finally(() => process.exit()))
       say('ready')
       await new Promise(done => setTimeout(done, 30000))
     }

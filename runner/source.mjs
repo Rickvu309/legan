@@ -130,7 +130,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
     },
     usedBy(pid) { try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
     settings(own) {
-      const env = { ...own.env, ...added, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
+      const env = { ...own.env, ...added, ...pastProxies(address, loads, own.env), ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
       writeFileSync(settingsFile, JSON.stringify({ ...own, customHeadersHelper: '', apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
@@ -170,13 +170,13 @@ const PROXIES = /^(?:https?|all)_proxy$/i
 
 export const hasProxies = files => Object.entries(Object.assign({}, process.env, ...files.map(envIn))).some(([name, value]) => PROXIES.test(name) && value)
 
-function pastProxies(address, files) {
+function pastProxies(address, files, own) {
   const host = new URL(address).hostname
-  return loopback(host) ? aroundProxies([host, host.replace(/^\[|\]$/g, ''), '127.0.0.1'], files) : {}
+  return loopback(host) ? aroundProxies([host, host.replace(/^\[|\]$/g, '')], files, own) : {}
 }
 
-export function aroundProxies(hosts, files) {
-  const set = Object.assign({}, process.env, ...files.map(envIn))
+export function aroundProxies(hosts, files, own) {
+  const set = Object.assign({}, process.env, ...files.map(envIn), own)
   const except = list => {
     const own = String(list ?? '').trim()
     return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), ...hosts])].join(',')

@@ -13,6 +13,7 @@ const MOST_ASKED = 2_000_000
 const MOST_AT_ONCE = 32
 const MOST_OPEN = 64
 const READ_MS = 25_000
+const HELLO_MS = START_MS - 1000
 const AGAIN_MS = 300
 const BROKEN = new Set([502, 503, 504])
 const QUESTIONS = {
@@ -58,7 +59,7 @@ export function toolsDoor({ ask, folder: all, againMs = AGAIN_MS }) {
 
   async function question(method) {
     const { params, isRight } = QUESTIONS[method]
-    const { status, text } = await readOnly(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), { signal: AbortSignal.any([over.signal, AbortSignal.timeout(START_MS)]) })
+    const { status, text } = await readOnly(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), { signal: AbortSignal.any([over.signal, AbortSignal.timeout(HELLO_MS)]) })
     const result = status === 200 ? parsed(text)?.result : null
     if (!isRight(result)) return null
     if (method === 'tools/list') reads = new Set(result.tools.filter(tool => tool?.annotations?.readOnlyHint === true).map(({ name }) => name))

@@ -101,6 +101,11 @@ test('every address of this computer is left out of a proxy, and no other addres
     return env.NO_PROXY
   }
   for (const [address, host] of Object.entries({ 'http://127.0.0.1:1': '127.0.0.1', 'http://127.9.8.7:1/v1': '127.9.8.7', 'http://LOCALHOST:1': 'localhost', 'https://localhost': 'localhost', 'http://[::1]:1': '[::1],::1', 'http://[0:0:0:0:0:0:0:1]:1': '[::1],::1' })) assert.equal(exceptions(address), `own.example,${host}`, address)
+  for (const [address, list] of [['http://localhost:1', 'mine.example,127.0.0.1,localhost'], ['https://models.example', 'mine.example,127.0.0.1']]) {
+    const opened = openSource({ address, key: KEY }, { sources: place(t), managed: null })
+    const { env } = JSON.parse(readFileSync(opened.settings({ env: { NO_PROXY: 'mine.example,127.0.0.1', no_proxy: 'mine.example,127.0.0.1' } }), 'utf8'))
+    assert.deepEqual([env.NO_PROXY, env.no_proxy], [list, list], `the exceptions that Legan names itself stay, with ${address}`)
+  }
   for (const address of ['http://192.168.1.4:1', 'http://100.64.0.9:1', 'http://desk.local:1', 'http://desk.example.ts.net:1', 'https://models.example']) assert.equal(exceptions(address), undefined, address)
 })
 

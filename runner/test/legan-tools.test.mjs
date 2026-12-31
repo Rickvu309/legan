@@ -108,7 +108,7 @@ for (const [id, answer] of answers) if (answer && !answer.off && worksOn(id)) {
     const { run, dir, backend } = await computer(t, id, answersTools)
     const { said: { prompt, offered }, began: { sessionId: made } } = await run()
     const args = () => JSON.parse(readFileSync(join(dir, 'tool-users.calls'), 'utf8').trim().split('\n').at(-1))
-    const about = given => given.filter(arg => /legan_work|mcp-config|mcp_optional|shell_snapshot|MCPTool/.test(arg)).map(arg => arg.replace(/run-\w{6}/, 'run'))
+    const about = given => given.filter(arg => /legan_work|^--mcp-config|mcp_optional|shell_snapshot|MCPTool/.test(arg)).map(arg => arg.replace(/run-\w{6}/, 'run'))
     const first = about(args())
     assert.ok(first.length > 0)
     const question = { prompt: 'What was it?', ask: 'fork' }
@@ -239,6 +239,7 @@ test('a proxy of the person does not stand between Claude Code and its tools, an
   const person = mkdtempSync(join(tmpdir(), 'legan-person-'))
   t.after(() => rmSync(person, { recursive: true, force: true }))
   withEnv(t, { ...Object.fromEntries(names.map(name => [name, ''])), CLAUDE_CONFIG_DIR: person })
+  for (const name of names) delete process.env[name]
   const envWith = tools => { const args = AGENTS.claude.args({ web: true, tools }); return JSON.parse(args[args.indexOf('--settings') + 1]).env }
   const given = claudeTools(GIVEN, { env: {} })
   assert.equal(envWith(given), undefined)

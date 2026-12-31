@@ -50,7 +50,7 @@ const inner = (port, name) => `(trap '' INT; exec socat TCP-LISTEN:${port},bind=
 n=0; until socat -u OPEN:/dev/null TCP:127.0.0.1:${port} 2>/dev/null; do n=$((n+1)); [ $n -lt ${TRIES} ] || exit 1; sleep 0.02; done
 `
 
-function nameTools(file, { url, secret }) {
+export function nameTools(file, { url, secret }) {
   writeFileSync(file, readFileSync(file, 'utf8').replace('${LEGAN_TOOLS_URL}', url).replace('${LEGAN_TOOLS_TOKEN}', secret))
 }
 
