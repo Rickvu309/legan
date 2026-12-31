@@ -1222,11 +1222,14 @@ export type WorkInput = {
 
 export type WorkAttemptRef = Pick<BuildSpec, 'order' | 'attempt'>
 
-export type Still = (tx: Tx) => Promise<void>
+export type Still = (tx: Tx, runs?: readonly RunId[]) => Promise<void>
 export type Also = (tx: Tx, run: RunView) => Promise<void>
+export type Done = (tx: Tx, touched: readonly { kind: 'run'; id: RunId; before: number | null; after: number }[]) => Promise<void>
+export type Judged = { still?: Still | undefined; done?: Done | undefined }
 
 export type QueueInput = {
   still?: Still
+  done?: Done
   also?: Also
   parent?: string
   carries?: readonly RunId[]
@@ -1326,6 +1329,7 @@ function unfinishedOf<R extends EndedRun & Pick<RunRow, 'sources'>>(input: Pick<
 
 type SourceKinds = Readonly<Record<string, readonly SourceKind[]>>
 const ANY_SOURCE = ['documents', 'issues'] as const
+export type OpenSources = WorkspaceHandle['openRunSources']
 
 type WaitingRow = RunRow & { given: string[] | null; kinds: SourceKinds | null; quote: QuoteSource[] | null }
 type Rewrite = { row: WaitingRow; removed: string[]; without: RunId[]; outside: boolean; web: boolean }
@@ -1361,13 +1365,12 @@ export type Store = {
   noticeSources: Parameters<WorkspaceHandle['onNoticeSources']>[0]
   departure: ReturnType<typeof departure>
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
-  queueWork(tx: Tx, accountId: AccountId, input: WorkInput): Promise<RunView>
+  queueWork(tx: Tx, accountId: AccountId, input: WorkInput, options?: Pick<Judged, 'done'> & { also?: Also | undefined }): Promise<RunView>
   resolve: Resolve
   choices(accountId: AccountId, person: AccountId, outside: boolean): Promise<Choices>
-  answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, still?: Still): Promise<RunView>
+  answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, judged?: Judged): Promise<RunView>
   buildStarters: typeof buildStarters
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
-  openRuns(tx: Tx, reader: Reader, ids: readonly RunId[]): Promise<ReadonlySet<string>>
   accessFor(reader: Reader, runId: RunId, issueOnly?: boolean): Promise<'starter' | 'source' | 'state' | null>
   ownRuns(accountId: AccountId, person: AccountId, ids: string[], tx?: Tx): Promise<Set<string>>
   answersOf(q: Queryable, accountId: AccountId, order: string, person: AccountId): Promise<WorkAnswer[]>
@@ -1385,11 +1388,12 @@ export type Store = {
   ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]>
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
+  openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[], within?: OpenSources): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
   move(accountId: AccountId, person: AccountId, runId: RunId, pick: SourcePick, ifWaiting?: boolean): Promise<RunView>
-  stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null>
+  stop(accountId: AccountId, runId: RunId, person: AccountId | null, judged?: Judged): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
@@ -2390,7 +2394,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return new Set([...Map.groupBy(rows, run => run.session_id)].flatMap(([id, runs]) => (cleanRuns(runs).size === runs.length && !runs.some(run => run.has_file) ? [id] : [])))
   }
 
-  type Given = Pick<RunRow, 'started_by' | 'project_id' | 'issue_id' | 'id' | 'session_id' | 'created_at' | 'without' | 'document_id' | 'read_runs'> & { n: string; given: string[]; named: string[]; documents: string[]; sources: string[]; kinds: SourceKinds | null }
+  type Given = Pick<RunRow, 'started_by' | 'project_id' | 'issue_id' | 'id' | 'session_id' | 'created_at' | 'without' | 'document_id' | 'read_runs'> & { n: string; saw_chats: boolean; given: string[]; named: string[]; documents: string[]; sources: string[]; kinds: SourceKinds | null }
 
   const handedTo = async (accountId: AccountId, runIds: readonly RunId[], tx: Queryable = db) => {
     const out: Awaited<ReturnType<(typeof rules.handed)[number]>> = []
@@ -2401,7 +2405,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function givenIn(accountId: AccountId, runIds: readonly string[], tx: Queryable = db): Promise<Given[]> {
     if (!runIds.length) return []
     const { rows } = await tx.query<Given>(
-      `select id, session_id, n, created_at, without, document_id, read_runs, ${STARTER}, project_id, issue_id, coalesce(given, named) as given, named, documents, sources, kinds
+      `select id, session_id, n, created_at, without, document_id, read_runs, saw_chats, ${STARTER}, project_id, issue_id, coalesce(given, named) as given, named, documents, sources, kinds
        from runs_runs cross join lateral (select array(
          select document_id where document_id is not null and (given is null or document_id = any(given))
          union select input ->> 'document' from jsonb_array_elements(inputs) as input where input ->> 'document' is not null
@@ -2418,6 +2422,25 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     })
   }
 
+  async function withRead(accountId: AccountId, runIds: readonly string[], tx: Queryable): Promise<Given[]> {
+    const rows: Given[] = []
+    const asked = new Set<string>()
+    for (let next = [...runIds]; next.length;) {
+      for (const id of next) asked.add(id)
+      const held = new Set(rows.map(({ id }) => id))
+      const more = (await givenIn(accountId, next, tx)).filter(({ id }) => !held.has(id))
+      rows.push(...more)
+      next = [...new Set(more.flatMap(row => row.read_runs))].filter(id => !asked.has(id))
+    }
+    return rows
+  }
+
+  function behindOf(rows: readonly Given[], runId: string): readonly string[] {
+    const behind = new Set([runId])
+    for (const id of behind) for (const turn of upTo(rows, id)) for (const read of turn.read_runs) behind.add(read)
+    return [...behind]
+  }
+
   const upTo = (rows: readonly Given[], runId: string): Given[] => {
     const asked = rows.find(({ id }) => id === runId)
     return asked ? rows.filter(row => row.session_id === asked.session_id && Number(row.n) <= Number(asked.n) && !asked.without.includes(row.id)) : []
@@ -2432,58 +2455,84 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return kinds.size ? [...kinds] : ANY_SOURCE
   }
 
-  async function readableRuns(tx: Tx, reader: Reader, ids: ReadonlySet<string>, extra: readonly string[] = [], editing?: string | null) {
-    const rows = await givenIn(reader.workspace, [...ids], tx)
+  async function readableRuns(tx: Tx, reader: Reader, ids: ReadonlySet<string>, extra: readonly string[] = [], editing?: string | null, within?: OpenSources) {
+    const rows = await (within ? withRead : givenIn)(reader.workspace, [...ids], tx)
     const refs = rows.flatMap(row => [...row.given, ...row.named, ...(row.project_id ? [row.project_id] : [])])
-    const open = await records.openRunSources(tx, reader, [...new Set([...refs, ...extra])])
+    const open = await (within ?? records.openRunSources)(tx, reader, [...new Set([...refs, ...extra])])
     const sourceOpen = (row: Given, id: string) => open(id, ...kindsOf(row, id))
     const origins = editing && open(editing, 'documents') && rows.some(row => row.given.some(id => !sourceOpen(row, id)))
       ? new Set(await records.withOrigins(reader.workspace, [editing], { tx })) : null
+    const hasPlace = (row: Given) => row.project_id !== null || row.named.length > 0 || row.given.length > 0
     const sourcesOpen = (row: Given) =>
+      (!within || (hasPlace(row) && (!row.saw_chats || row.read_runs.length > 0))) &&
       (row.project_id === null || open(row.project_id, 'projects')) &&
       (row.issue_id === null || open(row.issue_id, 'issues')) &&
       row.documents.every(id => open(id, 'documents')) &&
       row.named.every(id => sourceOpen(row, id)) &&
       row.given.every(id => sourceOpen(row, id) || (row.document_id === editing && origins?.has(id)))
+    const isWholeOpen = (id: string) => {
+      const turns = upTo(rows, id)
+      return turns.length > 0 && turns.every(sourcesOpen)
+    }
     const allowed = new Map<string, Given>()
     for (const row of rows) {
       if (!ids.has(row.id)) continue
-      const turns = upTo(rows, row.id)
-      if (turns.includes(row) && turns.every(sourcesOpen)) allowed.set(row.id, row)
+      if (upTo(rows, row.id).includes(row) && (within ? behindOf(rows, row.id) : [row.id]).every(isWholeOpen)) allowed.set(row.id, row)
     }
     return { allowed, open }
   }
 
-  async function accessIn(tx: Tx, reader: Reader, runId: RunId, issueOnly = false): ReturnType<Store['accessFor']> {
-    const member = await accounts.membershipIn(tx, reader)
-    if (!member || member.role === 'Guest') return null
-    const { workspace, person } = reader
-    const row = (await tx.query<Pick<RunRow, 'id' | 'account_id' | 'started_by' | 'issue_id' | 'document_id' | 'turn' | 'work' | 'factory'>>(
-      `select id, account_id, ${STARTER}, issue_id, document_id, turn, work, factory from runs_runs where account_id = $1 and id = $2`,
-      [workspace, runId],
-    )).rows[0]
-    if (!row || (issueOnly && !row.issue_id)) return null
-    if (row.started_by === person) return await sourceClosed(tx, row) ? null : 'starter'
-    if (row.turn || row.work || row.factory) return null
-    const { allowed } = await readableRuns(tx, reader, new Set([runId]))
-    const source = allowed.get(runId)
-    if (!source) return null
-    if (!source.named.length) return 'state'
-    const files = await filesBehind(tx, workspace, runId)
-    if (files.length) {
-      const open = await stored.openIn(tx, reader, files)
-      if (files.some(file => !open.has(file))) return null
+  type AccessRow = Pick<RunRow, 'id' | 'account_id' | 'started_by' | 'issue_id' | 'document_id' | 'turn' | 'work' | 'factory'>
+  type Access = Awaited<ReturnType<Store['accessFor']>>
+
+  async function openToStarter(tx: Tx, reader: Reader, rows: readonly AccessRow[], allowed: ReadonlyMap<string, Given>): Promise<ReadonlySet<string>> {
+    const isFree = (row: AccessRow) => !!(row.work || row.turn || row.factory) || allowed.has(row.id)
+    const open = new Set<string>(rows.filter(isFree).map(({ id }) => id))
+    const ofDocument = Map.groupBy(rows.filter(row => !isFree(row) && row.document_id), row => row.document_id)
+    for (const [document, waiting] of ofDocument) {
+      const again = await readableRuns(tx, reader, new Set(waiting.map(({ id }) => id)), [], document)
+      for (const id of again.allowed.keys()) open.add(id)
     }
-    return 'source'
+    return open
   }
 
-  const openRuns: Store['openRuns'] = async (tx, reader, ids) => {
-    if (!(await accounts.isShared(tx, reader.workspace))) return new Set(ids)
+  async function accessesIn(tx: Tx, reader: Reader, runIds: readonly RunId[], issueOnly = false): Promise<ReadonlyMap<string, Access>> {
     const member = await accounts.membershipIn(tx, reader)
-    return !member || member.role === 'Guest' ? new Set() : new Set((await readableRuns(tx, reader, new Set(ids))).allowed.keys())
+    if (!member || member.role === 'Guest' || !runIds.length) return new Map()
+    const { workspace, person } = reader
+    const { rows: all } = await tx.query<AccessRow>(
+      `select id, account_id, ${STARTER}, issue_id, document_id, turn, work, factory from runs_runs where account_id = $1 and id = any($2)`,
+      [workspace, runIds],
+    )
+    const rows = issueOnly ? all.filter(row => row.issue_id) : all
+    const [own, others] = [rows.filter(row => row.started_by === person), rows.filter(row => row.started_by !== person && !row.turn && !row.work && !row.factory)]
+    const isShared = await accounts.isShared(tx, workspace)
+    const asked = [...(isShared ? own : []), ...others].map(({ id }) => id)
+    const allowed = asked.length ? (await readableRuns(tx, reader, new Set(asked))).allowed : new Map<string, Given>()
+    const started = isShared ? await openToStarter(tx, reader, own, allowed) : new Set(own.map(({ id }) => id))
+    const behind = await filesBehind(tx, workspace, others.flatMap(({ id }) => (allowed.get(id)?.named.length ? [id] : [])))
+    const files = [...new Set([...behind.values()].flat())]
+    const open = files.length ? await stored.openIn(tx, reader, files) : new Set<FileId>()
+    const accessOf = (id: RunId): Access => {
+      const source = allowed.get(id)
+      if (!source) return null
+      if (!source.named.length) return 'state'
+      return (behind.get(id) ?? []).every(file => open.has(file)) ? 'source' : null
+    }
+    return new Map([...own.map(({ id }) => [id, started.has(id) ? 'starter' : null] as const), ...others.map(({ id }) => [id, accessOf(id)] as const)])
   }
+
+  const accessIn = async (tx: Tx, reader: Reader, runId: RunId, issueOnly?: boolean): Promise<Access> => (await accessesIn(tx, reader, [runId], issueOnly)).get(runId) ?? null
 
   const accessFor: Store['accessFor'] = (reader, runId, issueOnly) => db.tx(tx => accessIn(tx, reader, runId, issueOnly))
+
+  const openRuns: Store['openRuns'] = async (tx, reader, runIds, within) => {
+    const isAlone = !(await accounts.isShared(tx, reader.workspace))
+    const open = isAlone
+      ? new Set<string>(reader.person === reader.workspace ? runIds : [])
+      : new Set<string>([...(await accessesIn(tx, reader, runIds))].flatMap(([id, access]) => (access === 'starter' || access === 'source' ? [id] : [])))
+    return within ? new Set((await readableRuns(tx, reader, open, [], null, within)).allowed.keys()) : open
+  }
 
   const requireAccess = async (tx: Tx, reader: Reader, runId: RunId) => {
     if (await accounts.isShared(tx, reader.workspace) && !(await accessIn(tx, reader, runId))) throw notFound()
@@ -2982,9 +3031,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return row
   }
 
+  async function doneWith(tx: Tx, row: RunRow, done: Done | undefined, before: number | null = row.rev): Promise<RunView> {
+    await done?.(tx, [{ kind: 'run', id: row.id, before, after: row.rev }])
+    return view(row)
+  }
+
   const sentBefore = (accountId: AccountId, input: QueueInput) => db.tx(async tx => {
     await input.still?.(tx)
-    return byRequest(tx, accountId, input)
+    const repeat = await byRequest(tx, accountId, input)
+    return repeat && doneWith(tx, repeat, input.done)
   })
 
   async function queueOnce(accountId: AccountId, sent: QueueInput): Promise<RunView | null> {
@@ -2994,7 +3049,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         `select state, ${STARTER} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, sent.sessionId])
       if (last && last.started_by !== sent.startedBy) {
         const repeat = await sentBefore(accountId, sent)
-        if (repeat) return view(repeat)
+        if (repeat) return repeat
         if (last.state === 'waiting_input') requireStarter(last.started_by, sent.startedBy, 'answer')
         throw notFound()
       }
@@ -3006,7 +3061,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const denied = gathered.denied ?? (refused && new HttpError(409, refused.reason, refused.text))
     if (denied) {
       const repeat = await sentBefore(accountId, input)
-      if (repeat) return view(repeat)
+      if (repeat) return repeat
       throw denied
     }
     const groundless = await groundlessOf(accountId, earlier)
@@ -3033,7 +3088,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await holdStarter(tx, accountId, input.startedBy)
       await lockSession(tx, accountId, input.sessionId)
       const repeat = await byRequest(tx, accountId, input)
-      if (repeat) return view(repeat)
+      if (repeat) return doneWith(tx, repeat, input.done)
       const deniedNow = await deniedSources(tx, accountId, input, read)
       if (deniedNow) throw deniedNow
       if (input.previous) await requireAccess(tx, { workspace: accountId, person: input.startedBy }, input.previous as RunId)
@@ -3119,7 +3174,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (!inserted) {
         const first = await byRequest(tx, accountId, input)
         if (!first) throw new Error('A run with this request id vanished.')
-        return view(first)
+        return doneWith(tx, first, input.done)
       }
       const byPerson = input.chosen === 'by the person in the app' || !!input.repeats || !!input.previous
       if (byPerson && await sourceClosed(tx, inserted)) throw notFound()
@@ -3138,14 +3193,14 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       else await wake.notify(tx, accountId)
       await input.also?.(tx, view(inserted))
       logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, mode: reach.mode, web: reach.web, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
-      return view(inserted)
+      return doneWith(tx, inserted, input.done, null)
     }).catch((error: unknown) => {
       if (error instanceof AnswerEnded) return null
       throw error
     })
   }
 
-  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, looks = looksIn(tx, accountId, input.startedBy), sessionsHeld = false }: { answers?: RunId | null; looks?: Looks; sessionsHeld?: boolean } = {}): Promise<RunView> {
+  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, looks = looksIn(tx, accountId, input.startedBy), sessionsHeld = false, done, also }: { answers?: RunId | null; looks?: Looks; sessionsHeld?: boolean; done?: Done | undefined; also?: Also | undefined } = {}): Promise<RunView> {
     await requireFactoryOwner(accountId, input.startedBy, tx)
     const held = await looks.mayClaim(input.machineId)
     await holdStarter(tx, accountId, input.startedBy)
@@ -3170,7 +3225,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       requireStarter(asked.started_by, input.startedBy, 'answer')
     }
     const repeat = await byRequest(tx, accountId, input, answers !== null)
-    if (repeat) return view(repeat)
+    if (repeat) return doneWith(tx, repeat, done)
     const computers = await looks.computers()
     const removed = () => new HttpError(409, machines.removed.reason, answers ? 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.' : machines.removed.text)
     if (!held || !mayUse(held, input.startedBy) || !computers.some(c => c.id === input.machineId)) throw removed()
@@ -3239,11 +3294,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     await showNew(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
     await notice(tx, inserted, 'inbox-start')
     await wake.notify(tx, accountId)
+    await also?.(tx, view(inserted))
     logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, work: input.work.action, attempt: input.work.attempt, ...(answers && { previousRunId: answers }) })
-    return view(inserted)
+    return doneWith(tx, inserted, done, null)
   }
 
-  async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, still?: Still): Promise<RunView> {
+  async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, { still, done }: Judged = {}): Promise<RunView> {
     return db.tx(async tx => {
       await still?.(tx)
       const asked = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
@@ -3254,7 +3310,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       return queueWork(tx, accountId, {
         sessionId: asked.session_id, requestId: answer.requestId, projectId: asked.project_id, title: null, message: answer.text,
         prompt: answeredPrompt(asked.prompt, asked.question ?? '', answer.text), otherPrompt: asked.other_prompt && answeredPrompt(asked.other_prompt, asked.question ?? '', answer.text), agent: asked.agent, model: asked.model, machineId: machine, work: resumed, pick: null, startedBy: person,
-      }, { answers: asked.id })
+      }, { answers: asked.id, done })
     })
   }
 
@@ -3338,13 +3394,14 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     })
   }
 
-  async function stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null> {
+  async function stop(accountId: AccountId, runId: RunId, person: AccountId | null, { still, done }: Judged = {}): Promise<RunView | null> {
     return db.tx(async tx => {
-      await still?.(tx)
+      await still?.(tx, [runId])
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
       if (!row || (person !== null && (row.started_by !== person || await sourceClosed(tx, row)))) return null
+      const { rev } = row
       await stopRow(tx, row)
-      return view(row)
+      return doneWith(tx, row, done, rev)
     })
   }
 

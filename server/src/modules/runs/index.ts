@@ -63,11 +63,12 @@ import {
   type RunView,
   type StartInput,
   type Also,
-  type Still,
+  type Judged,
   type QuoteSource,
   type Handed,
   type WebBehind,
   type NamedFiles,
+  type OpenSources,
   type Written,
   type HasMoreResults,
   type SlidesReady,
@@ -108,7 +109,7 @@ export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; q
 export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
-  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; still?: Still; also?: Also }): Promise<RunView>
+  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; also?: Also } & Judged): Promise<RunView>
   chats: Chats
   issueInputs(accountId: AccountId, issueId: string, options?: { person?: AccountId; projects?: readonly string[] }): Promise<{ sources: string[]; inputs: RunFile[]; leftOut: number } | null>
   resolve: Resolve
@@ -116,9 +117,9 @@ export type RunsHandle = {
   outsideFor(accountId: AccountId): { holds(agent: string): boolean; who(agent: string): WhoMay }
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
-  answer(accountId: AccountId, runId: RunId, input: AnswerInput, options?: { still?: Still }): Promise<RunView>
+  answer(accountId: AccountId, runId: RunId, input: AnswerInput, options?: Judged): Promise<RunView>
   rerun(accountId: AccountId, runId: RunId, input: RerunInput): Promise<RunView>
-  stop(accountId: AccountId, runId: RunId, options?: { still?: Still }): Promise<RunView | null>
+  stop(accountId: AccountId, runId: RunId, options?: Judged): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target' | 'owns'> & { start(input: StartInput): Promise<RunView> }>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
@@ -144,6 +145,7 @@ export type RunsHandle = {
   askedBy(tx: Tx, accountId: AccountId, runId: RunId): Promise<Reader | null>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
+  openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[], within?: OpenSources): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
@@ -422,12 +424,12 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; also?: Also } = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; also?: Also } & Judged = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = async (tx: Tx) => {
           await options.still?.(tx)
-          return store.queueWork(tx, accountId, workOf(input))
+          return store.queueWork(tx, accountId, workOf(input), { done: options.done, also: options.also })
         }
         return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
       }
@@ -457,6 +459,7 @@ export const runs: Module<RunsHandle> = {
         sources: input.sources ?? [],
         ...(options.replyToRun && { replyToRun: options.replyToRun }),
         ...(options.still && { still: options.still }),
+        ...(options.done && { done: options.done }),
         ...(options.also && { also: options.also }),
         ...(input.parent && { parent: input.parent }),
         ...((input.carries || input.writtenBy?.by === 'agent') && { carries: [...input.carries ?? [], ...(input.writtenBy?.by === 'agent' ? [input.writtenBy.run] : [])] }),
@@ -475,21 +478,23 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still }: { still?: Still } = {}): Promise<RunView> => {
+    const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput, { still, done }: Judged = {}): Promise<RunView> => {
       const person = input.startedBy
+      if (still) await platform.db.tx(tx => still(tx, [runId]))
       const { run, starter } = await store.forAction(accountId, runId, person)
       requireStarter(starter, person, 'answer')
       mustKnow(input.knows, run.agent)
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
       if (run.work && input.sources?.length) throw new HttpError(422, 'build_takes_no_sources', 'A build can’t read documents or issues with an answer. Write the answer as text.')
-      if (run.work) return store.answerWork(accountId, person, runId, { text: input.text.trim(), requestId: input.requestId ?? null }, still)
+      if (run.work) return store.answerWork(accountId, person, runId, { text: input.text.trim(), requestId: input.requestId ?? null }, { still, done })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       const { message, shift } = withoutEdges(input.text)
       const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
         ...(input.knows && { knows: input.knows }),
         ...(still && { still }),
+        ...(done && { done }),
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
         issueId: run.issueId,
@@ -649,7 +654,7 @@ export const runs: Module<RunsHandle> = {
       },
       answer,
       rerun,
-      stop: (accountId, runId, { still } = {}) => store.stop(accountId, runId, null, still),
+      stop: (accountId, runId, judged) => store.stop(accountId, runId, null, judged),
       stopTogether: store.stopTogether,
       async holdBuilds(tx, accountId, person, sessionIds, builds) {
         const { resolve, target, owns, queue } = await store.holdBuilds(tx, accountId, person, sessionIds, builds)
@@ -678,10 +683,11 @@ export const runs: Module<RunsHandle> = {
       wroteOutside: store.wroteOutside,
       cleanSessions: store.cleanSessions,
       givenTo: store.givenTo,
-      filesBehind: (tx, accountId, runId) => filesBehind(tx, accountId, runId),
+      filesBehind: async (tx, accountId, runId) => (await filesBehind(tx, accountId, [runId])).get(runId) ?? [],
       askedBy: (tx, accountId, runId) => runReader(tx, accountId, runId),
       issueOf: store.issueOf,
       closedRuns: store.closedRuns,
+      openRuns: store.openRuns,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildStarters: store.buildStarters,
