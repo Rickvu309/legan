@@ -378,6 +378,24 @@ test('once its end has passed work starts no query, and a transaction that hides
   assert.deepEqual((await platform.db.query('select name from kept')).rows, [{ name: 'first' }])
 })
 
+test('work that has to end and is looked at before it is saved has both, whichever was set first', async t => {
+  const { db } = await impatient(t, { queryMs: 20_000 })
+  let looks = 0
+  const look = async () => void looks++
+  const save = async (name: string, waitMs = 0) => {
+    await pause(waitMs)
+    await db.tx(tx => tx.query('insert into kept values ($1)', [name]))
+  }
+  const end = () => performance.now() + 300
+  await db.endingAt(end(), () => db.during(look, () => save('one')))
+  await db.during(look, () => db.endingAt(end(), () => save('two')))
+  assert.equal(looks, 2)
+  await assert.rejects(db.endingAt(end(), () => db.during(look, () => save('three', 400))), kindOf('query'))
+  await assert.rejects(db.during(look, () => db.endingAt(end(), () => save('four', 400))), kindOf('query'))
+  assert.equal(looks, 2)
+  assert.deepEqual((await db.query('select name from kept order by name')).rows, [{ name: 'first' }, { name: 'one' }, { name: 'two' }])
+})
+
 test('a listener first opened by work that has to end goes on without that end', async t => {
   const { platform, db } = await impatient(t, {})
   const heard = Promise.withResolvers<unknown>()
