@@ -24,7 +24,7 @@ type Row = { id: string; rev: number; data: Readonly<Record<string, unknown>> }
 
 type Listed = { id: string; rev: number; key: string; title: string; status: string; also: string[]; project: string; assignee: string | null; isArchived: boolean; outside: boolean }
 
-type Spec<C extends 'requirements' | 'blueprints'> = Draft<C> & { words: string; mark: string; outside: boolean }
+type Spec<C extends 'requirements' | 'blueprints'> = Draft<C> & { words: string; mark: string; textMark: string; outside: boolean }
 
 type AttemptRead = {
   attempt: WorkAttempt
@@ -46,7 +46,8 @@ export type ReadActions = {
   idOf(tx: Tx, caller: Caller, kind: Kind, name: string): Promise<string | null>
   requirement(tx: Tx, caller: Caller, id: string): Promise<Spec<'requirements'> | null>
   blueprint(tx: Tx, caller: Caller, id: string): Promise<Spec<'blueprints'> | null>
-  workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; cannotStart: string | null; hasSteps: boolean; outside: boolean } | null>
+  workOrder(tx: Tx, caller: Caller, id: string, openOf: (orders: readonly string[]) => Promise<ReadonlySet<string>>): Promise<{ order: WorkOrder; rev: number; mark: string; textMark: string; cannotStart: string | null; hasSteps: boolean; outside: boolean } | null>
+  textMark(tx: Tx, caller: Caller, kind: 'requirement' | 'blueprint' | 'work_order', id: string): Promise<string | null>
   attempt(tx: Tx, caller: Caller, id: string): Promise<AttemptRead | null>
   review(tx: Tx, caller: Caller, id: string): Promise<{ review: WorkReview; rev: number; attempt: Pick<WorkAttempt, 'id' | 'n' | 'title' | 'criteria'>; order: string; gaps: AttemptRead['gaps']; hasSteps: boolean; own: ReadonlySet<string> } | null>
   delivery(tx: Tx, caller: Caller, id: string): Promise<{ delivery: WorkDelivery; rev: number; order: string } | null>
@@ -63,6 +64,11 @@ const listed = ({ id, rev, data }: Row, status: string, outside: boolean, also: 
 })
 
 const toldGap = (gap: ReviewGap): AttemptRead['gaps'][number] => ({ gap, words: gapWords(gap) })
+
+const textMarkOf = (data: object): string => {
+  const { outOfScope, repository, pins } = data as Partial<WorkOrder>
+  return contentMark([markOf(data), outOfScope ?? '', repository ?? '', pins ?? null])
+}
 
 const dataOf = ({ data }: Row) => data as unknown as Draft<'blueprints'>['data']
 
@@ -128,11 +134,11 @@ export function createReadActions(factory: Factory): ReadActions {
     }
   }
 
-  async function readOwn<C extends 'requirements' | 'blueprints' | 'workOrders'>(tx: Tx, accountId: AccountId, collection: C, id: string): Promise<(Draft<C> & { mark: string; outside: boolean }) | null> {
+  async function readOwn<C extends 'requirements' | 'blueprints' | 'workOrders'>(tx: Tx, accountId: AccountId, collection: C, id: string): Promise<(Draft<C> & { mark: string; textMark: string; outside: boolean }) | null> {
     const found = await store.read(accountId, collection, id, tx)
     if (!found) return null
     requireReadable({ ...found.data })
-    return { ...found, mark: markOf(found.data), outside: (await othersWords(records, tx, accountId))(id, { ...found.data }) }
+    return { ...found, mark: markOf(found.data), textMark: textMarkOf(found.data), outside: (await othersWords(records, tx, accountId))(id, { ...found.data }) }
   }
 
   async function behind(tx: Tx, accountId: AccountId, id: string): Promise<{ order: string; hasSteps: boolean; own: ReadonlySet<string> }> {
@@ -181,7 +187,12 @@ export function createReadActions(factory: Factory): ReadActions {
 
     workOrder: whenOn(async (tx, accountId, id: string, openOf: Parameters<ReadActions['workOrder']>[3]) => {
       const found = await readOwn(tx, accountId, 'workOrders', id)
-      return found && { order: { ...found.data, id }, rev: found.rev, mark: found.mark, outside: found.outside, hasSteps: tellsSteps(found.data), cannotStart: await cannotStart(tx, accountId, id, openOf) }
+      return found && { order: { ...found.data, id }, rev: found.rev, mark: found.mark, textMark: found.textMark, outside: found.outside, hasSteps: tellsSteps(found.data), cannotStart: await cannotStart(tx, accountId, id, openOf) }
+    }),
+
+    textMark: whenOn(async (tx, accountId, kind: 'requirement' | 'blueprint' | 'work_order', id: string) => {
+      const found = await store.read(accountId, COLLECTIONS[kind], id, tx)
+      return found && textMarkOf(found.data)
     }),
 
     attempt: whenOn(async (tx, accountId, id: string) => {

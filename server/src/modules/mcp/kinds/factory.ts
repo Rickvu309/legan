@@ -131,21 +131,21 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
     async requirement({ tx, actor }, id) {
       const found = await reads.requirement(tx, actor, id)
       if (!found) return null
-      const { data, rev, words, mark, outside } = found
-      return { title: data.title, status: words, rev, project: data.project, outside, facts: { mark: { own: mark }, ...archivedFact(data.archivedAt), test_cases: { own: NO_CASES } }, body: data.body, parts: criteriaParts(data.criteria ?? [], () => outside), links: specLinks('requirement', { parent: data.parent }), sent: { what: 'text', record: id, version: mark } }
+      const { data, rev, words, mark, textMark, outside } = found
+      return { title: data.title, status: words, rev, project: data.project, outside, facts: { mark: { own: mark }, ...archivedFact(data.archivedAt), test_cases: { own: NO_CASES } }, body: data.body, parts: criteriaParts(data.criteria ?? [], () => outside), links: specLinks('requirement', { parent: data.parent }), sent: { what: 'text', record: id, version: textMark } }
     },
 
     async blueprint({ tx, actor }, id) {
       const found = await reads.blueprint(tx, actor, id)
       if (!found) return null
-      const { data, rev, words, mark, outside } = found
-      return { title: data.title, status: words, rev, project: data.project, outside, facts: { mark: { own: mark }, ...archivedFact(data.archivedAt) }, body: data.body, parts: [], links: specLinks('blueprint', data), sent: { what: 'text', record: id, version: mark } }
+      const { data, rev, words, mark, textMark, outside } = found
+      return { title: data.title, status: words, rev, project: data.project, outside, facts: { mark: { own: mark }, ...archivedFact(data.archivedAt) }, body: data.body, parts: [], links: specLinks('blueprint', data), sent: { what: 'text', record: id, version: textMark } }
     },
 
     async work_order({ tx, actor, scope }, id) {
       const found = await reads.workOrder(tx, actor, id, async orders => new Set((await openIn(scope, 'work_order', orders.map(one => ({ id: one })))).map(one => one.id)))
       if (!found) return null
-      const { order, rev, mark, cannotStart, outside, hasSteps } = found
+      const { order, rev, mark, textMark, cannotStart, outside, hasSteps } = found
       return {
         title: order.title, status: order.stage, rev, project: order.project, outside, ...(hasSteps ? { left: HELD_ORDER } : { body: order.body }),
         facts: { mark: { own: mark }, repository: outside || !order.repository ? order.repository : { own: order.repository }, attempts: order.attempts, ...(cannotStart && { cannot_start: { own: cannotStart } }), ...archivedFact(order.archivedAt), test_cases: { own: NO_CASES } },
@@ -158,7 +158,7 @@ export const factoryKinds: Kinds = ({ platform: { db }, records, files, document
           ...(order.acceptedAttempt ? [{ part: 'accepted attempt', kind: 'attempt' as const, id: order.acceptedAttempt }] : []),
           ...(order.latestDelivery ? [{ part: 'latest delivery', kind: 'delivery' as const, id: order.latestDelivery }] : []),
         ],
-        sent: { what: 'text', record: id, version: mark },
+        sent: { what: 'text', record: id, version: textMark },
       }
     },
 

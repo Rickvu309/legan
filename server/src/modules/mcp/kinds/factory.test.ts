@@ -233,7 +233,7 @@ test('why a work order can’t start names no order that is not open to the conn
 })
 
 test('a text leaves out the issue of another project, says so, and then does not count as sent', async t => {
-  const { c, page, put, place, near, full, served, readOne } = await factoryDesk(t)
+  const { c, page, put, place, near, full, served, readOne, textMark } = await factoryDesk(t)
   await put(place, [['issues', 'A-1', { title: 'Near', team: null, status: 'todo', project: 'launch', labels: [] }], ['issues', 'A-2', { title: 'Far', team: null, status: 'todo', project: 'later', labels: [] }]])
   const { requirement } = await page('/requirements', { project: 'launch', title: 'One', body: [{ id: 'b0', type: 'p', text: 'Words' }, { id: 'b1', type: 'issue', ref: 'A-1' }, { id: 'b2', type: 'issue', ref: 'A-2' }] })
   const [all, some] = [await readOne('REQ-1'), await readOne('REQ-1', undefined, near)]
@@ -241,7 +241,8 @@ test('a text leaves out the issue of another project, says so, and then does not
   assert.match(textsIn(some, 'text').join(), /Words[^]*A-1/)
   assert.doesNotMatch(JSON.stringify(some), /A-2/)
   assert.deepEqual([all['note'], some['note']], [undefined, 'A part of this text names a record that is gone or not open to this connection, so that part was left out.'])
-  const counts = (connection: typeof full.id) => c.db.tx(tx => served.wasWholeTextWithThisMarkSentTo(tx, connection, { id: requirement.id, mark: String(all['mark']) }))
+  const now = await textMark('requirement', requirement.id)
+  const counts = (connection: typeof full.id) => c.db.tx(tx => served.wasWholeTextWithThisMarkSentTo(tx, connection, { id: requirement.id, textMark: now }))
   assert.deepEqual([await counts(full.id), await counts(near.id)], [true, false])
 })
 
