@@ -1,9 +1,7 @@
-import { spawn } from 'node:child_process'
 import { userInfo } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { quiet } from './agents.mjs'
-import { endTree, resolveCommand } from './launch.mjs'
-import { TAILSCALE_APP } from './tailscale.mjs'
+import { endTree } from './launch.mjs'
+import { TAILSCALE_APP, askTailscale, startTailscale } from './tailscale.mjs'
 
 export const SIGN_IN_MS = 10 * 60_000
 const LOOK_MS = 2000
@@ -67,7 +65,7 @@ export function createBlocks(onBlock) {
 }
 
 async function json(command, args) {
-  const { failed, stdout } = await quiet(command, args, undefined, 5000)
+  const { failed, stdout } = await askTailscale(command, args)
   if (failed) return null
   try {
     const read = JSON.parse(stdout)
@@ -78,9 +76,8 @@ async function json(command, args) {
 }
 
 function up(command, args, { me, onBlock = () => {} }) {
-  const resolved = resolveCommand(command)
-  if (!resolved) return null
-  const child = spawn(resolved.file, [...resolved.prefix, 'up', ...args], { env: { ...process.env, USER: me }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  const child = startTailscale(command, ['up', ...args], { USER: me })
+  if (!child) return null
   let complaint = ''
   child.stdout.setEncoding('utf8').on('data', createBlocks(onBlock))
   child.stderr.setEncoding('utf8').on('data', text => { complaint = (complaint + text).slice(0, MOST_SAID) })
