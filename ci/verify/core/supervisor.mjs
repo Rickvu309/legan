@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
 import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
-import { changeRemote, CHECKS, makeBench, pullRequests } from '../factory/bench.mjs'
+import { changeRemote, CHECKS, checkoutThere, makeBench, pullRequests } from '../factory/bench.mjs'
 import { logsWith, standInModel } from '../factory/hub.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
 import { legan } from '../../../runner/home.mjs'
@@ -369,9 +369,11 @@ async function main() {
       setMode(there ? bench.computers.account.home : computer.home, tool, mode)
       return { tool, mode, what: TOOLS[tool][mode] }
     },
-    'POST /repository': async ({ action }) => {
+    'POST /repository': async ({ action, second: there }) => {
       const said = []
-      const child = runnerCli(['repo', action, bench.checkout, ...(action === 'add' ? [CHECKS.passing, CHECKS.failing].flatMap(check => ['--check', check]) : [])], 'runner-repo.log')
+      const at = there && { env: bench.computers.account.env, into: seconds, at: bench.computers.account }
+      const checkout = there ? checkoutThere(bench) : bench.checkout
+      const child = runnerCli(['repo', action, checkout, ...(action === 'add' ? [CHECKS.passing, CHECKS.failing].flatMap(check => ['--check', check]) : [])], there ? 'second.log' : 'runner-repo.log', at || {})
       child.stdout.on('data', chunk => said.push(chunk))
       const [exit] = await once(child, 'close')
       return exit === 0 ? { key: bench.key } : { error: `legan repo ${action} exited ${exit}: ${said.join('')}` }

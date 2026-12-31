@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { devNull } from 'node:os'
 import { join } from 'node:path'
 import { capture } from './checks.mjs'
@@ -94,10 +94,10 @@ async function tidy(dir, contained, saved) {
   }
 }
 
-export function keptFor(kept, dir) {
+export function keptFor(kept, dir, { commit, install }) {
   try {
     const note = JSON.parse(readFileSync(join(kept, NOTE), 'utf8'))
-    if (note.place !== dir) return null
+    if (note.place !== dir || note.commit !== commit || (install && note.install !== install)) return null
     utimesSync(kept, new Date(), new Date())
     return note
   } catch {
@@ -110,6 +110,7 @@ export async function keepPackages(place, kept, note) {
   for (const folder of [making, join(making, 'code'), join(making, 'home')]) mkdirSync(folder, { mode: 0o700 })
   await place.keepInstalled(making)
   writeFileSync(join(making, NOTE), JSON.stringify({ ...note, place: place.dir }), { mode: 0o600 })
+  rmSync(join(kept, NOTE), { force: true })
   await removeTree(kept)
   renameSync(making, kept)
 }

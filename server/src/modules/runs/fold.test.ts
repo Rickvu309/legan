@@ -41,6 +41,13 @@ test('a file being written shows its line count growing, and the finished step k
   assert.ok(!JSON.stringify(foldRun(RUN, 'running', null, done)).includes('Two'), 'the written text is not copied into the session')
 })
 
+test('a step that is told again shows its newest detail while it goes on, and stays as it ended after that', () => {
+  const step = { type: 'step', id: 'legan-code', tool: 'Legan', label: 'Getting the code of attempt 1' }
+  const going = [{ type: 'started' }, { ...step, detail: '' }, { ...step, detail: '3.0 MB so far' }, { ...step, detail: '9.0 MB so far' }]
+  assert.deepEqual(view(stored(...going)), [[`${RUN}:legan-code`, 'action', '9.0 MB so far', 'active']])
+  assert.deepEqual(view(stored(...going, { ...step, type: 'stepDone', ok: true, detail: '' }, { ...step, detail: 'late' })), [[`${RUN}:legan-code`, 'action', '9.0 MB so far', 'done']])
+})
+
 test('written text with no step, and a step cut off before its result, end honestly', () => {
   const events = stored({ type: 'started' }, { type: 'writeDelta', id: 'toolu_9', text: 'orphan' }, { type: 'step', id: 'toolu_2', tool: 'Write', label: 'Writing half.md', detail: '' }, { type: 'stepDone', id: 'toolu_2', ok: false }, { type: 'done', text: 'Done.' })
   assert.deepEqual(view(events, 'done'), [[`${RUN}:toolu_2`, 'action', '', 'failed'], [`${RUN}-end`, 'response', 'Done.', undefined]])

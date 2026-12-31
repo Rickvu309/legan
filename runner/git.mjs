@@ -129,6 +129,8 @@ export async function builtCommits(folder, options) {
 
 export const builtHere = async (folder, commit, options) => !!(await builtCommits(folder, options))?.has(commit)
 
+export const isWhole = async (folder, commit) => (await git(['rev-list', '--objects', '--quiet', commit, `^${commit}^1`], { cwd: folder })).ok
+
 export async function keepBuilt(folder, branch, commit) {
   const { branches, kept } = await buildRefs(folder)
   const stale = [...kept].filter(([name]) => !branches.has(name))

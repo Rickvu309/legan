@@ -50,6 +50,12 @@ export function makeComputer(home, { address = loopback(1), name = 'build-comput
   }
 }
 
+function settings(checkout, ssh) {
+  git(checkout, 'config', 'core.sshCommand', quote(ssh))
+  git(checkout, 'config', 'user.name', 'Stock Room Owner')
+  git(checkout, 'config', 'user.email', 'owner@stock-room.test')
+}
+
 export function makeRepository(dir, { ssh }) {
   const remotes = join(dir, 'remotes')
   const remote = join(remotes, `${REPOSITORY}.git`)
@@ -62,9 +68,7 @@ export function makeRepository(dir, { ssh }) {
   chmodSync(hook, 0o755)
   cpSync(TEMPLATE, checkout, { recursive: true })
   git(checkout, 'init', '-q', '-b', 'main')
-  git(checkout, 'config', 'core.sshCommand', quote(ssh))
-  git(checkout, 'config', 'user.name', 'Stock Room Owner')
-  git(checkout, 'config', 'user.email', 'owner@stock-room.test')
+  settings(checkout, ssh)
   git(checkout, 'remote', 'add', 'origin', `git@github.com:${REPOSITORY}.git`)
   git(checkout, 'add', '-A', ':!checks')
   git(checkout, 'commit', '-qm', 'Count the stock')
@@ -86,6 +90,15 @@ export function makeBench(path) {
   const names = COMPUTERS.map((name, i) => ({ name: `${name}-computer`, address: loopback(i + 1, block) }))
   const computers = Object.fromEntries(COMPUTERS.map((name, i) => [name, makeComputer(join(dir, name), { ...names[i], remotes, person: i === 0 ? 'owner' : 'partner', peers: names.filter((_, other) => other !== i) })]))
   return { dir, ...makeRepository(dir, { ssh: join(dir, 'build/bin/ssh') }), computers }
+}
+
+export function checkoutThere({ dir, remote }) {
+  const checkout = join(dir, 'stock-room-there')
+  if (existsSync(checkout)) return checkout
+  git(dir, 'clone', '-q', '--no-local', remote, checkout)
+  settings(checkout, join(dir, 'account/bin/ssh'))
+  git(checkout, 'remote', 'set-url', 'origin', `git@github.com:${REPOSITORY}.git`)
+  return checkout
 }
 
 function elsewhere(dir, act) {

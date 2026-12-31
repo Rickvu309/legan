@@ -174,7 +174,7 @@ export type RunsHandle = {
 const SWEEP_EVERY_MS = 1000
 const EVENTS_HOLD_MS = 25_000
 const REASONS_EVERY = 5
-const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'testResult', 'done', 'failed', 'stopped', 'question'] as const
+const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'code', 'testResult', 'done', 'failed', 'stopped', 'question'] as const
 const MAX_MESSAGE_BODY = 1_000_000
 const MAX_EVENT_BYTES = 256 * 1024
 const MAX_EVENTS_BODY = 4 * 1024 * 1024
@@ -319,7 +319,7 @@ const workOf = (input: StartInput): WorkInput => {
   const { message } = withoutEdges(input.message ?? '')
   if (!work || !message || !computer) throw new Error('A work run needs a message and a computer.')
   return {
-    sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
+    sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '', otherPrompt: input.otherPrompt,
     agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, openBuilds: input.openBuilds, pick: input.pick ?? null, startedBy: input.startedBy,
   }
 }
@@ -878,6 +878,11 @@ export const runs: Module<RunsHandle> = {
           const machine = await computers.requireMachine(c)
           const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
+        })
+        app.post('/runner/runs/:id/code', async c => {
+          const machine = await computers.requireMachine(c)
+          const { leaseToken } = namesBody.parse(whole(await c.req.json()))
+          return c.json(await store.codeFor(machine, runParam(c), leaseToken))
         })
         app.post('/runner/runs/:id/events', takesUpTo(MAX_EVENTS_BODY, 'Send fewer events at once.', 'events_too_large'), async c => {
           const machine = await computers.requireMachine(c)

@@ -132,9 +132,9 @@ export function foldMore(fold: RunFold, events: readonly StoredEvent[]): void {
     fold.at = at
     if (event.type === 'step') {
       const id = `${runId}:${str(data['id'])}`
-      if (!indexById.has(id)) {
-        push({ id, runId, at, type: 'action', action: { tool: str(data['tool']), label: str(data['label']), detail: str(data['detail']), state: 'active' } })
-      }
+      const shown = activities[indexById.get(id) ?? -1]
+      if (!indexById.has(id)) push({ id, runId, at, type: 'action', action: { tool: str(data['tool']), label: str(data['label']), detail: str(data['detail']), state: 'active' } })
+      else if (shown?.action?.state === 'active' && str(data['detail'])) shown.action = { ...shown.action, detail: str(data['detail']) }
     } else if (event.type === 'stepDone') {
       const id = `${runId}:${str(data['id'])}`
       const idx = indexById.get(id)

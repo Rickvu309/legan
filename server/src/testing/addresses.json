@@ -77,6 +77,7 @@
   "GET /api/runner/runs/:id/inputs/:fileId": ["computer", "the bytes of a run's input"],
   "POST /api/runner/runs/:id/artifacts": ["computer", "a file's id"],
   "POST /api/runner/runs/:id/names": ["computer", "names of files"],
+  "POST /api/runner/runs/:id/code": ["computer", "a permission to get the code of an earlier build"],
   "POST /api/runner/runs/:id/events": ["computer", "what was taken, what to do next"],
   "POST /api/runs": ["signed-in", "a run", "office"],
   "POST /api/runs/resolve": ["signed-in", "which agent, account and computer would work", "office"],

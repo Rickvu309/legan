@@ -46,6 +46,7 @@ export const SMALLEST = {
   started: ({ sessionId, model, read }) => some({ type: 'started', sessionId, model, read }),
   step: ({ id }) => ({ type: 'step', id, tool: 'Legan', label: NOT_SHOWN, detail: '' }),
   stepDone: ({ id, ok }) => ({ type: 'stepDone', id, ok }),
+  code: ({ how, from, why }) => some({ type: 'code', how, from, why }),
   text: ({ id }) => some({ type: 'text', id, text: NOT_SHOWN }),
   textDelta: ({ id }) => ({ type: 'textDelta', id, text: '' }),
   writeDelta: ({ id }) => ({ type: 'writeDelta', id, text: '' }),

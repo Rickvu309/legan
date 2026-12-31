@@ -26,6 +26,7 @@ import { createStore } from './store.ts'
 import { createVersions, savedVersions } from './versions.ts'
 import { createSuggestionLane } from './suggestions.ts'
 import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './switch.ts'
+import { createWorkGrants } from './workGrants.ts'
 import { createResults } from './results.ts'
 import { createTests } from './tests.ts'
 import { createTries } from './tries.ts'
@@ -80,7 +81,7 @@ export const factory: Module<FactoryHandle> = {
     const context = { ...parts, membershipIn, starts: createStarts(parts), holds: createHolds(parts) }
     context.machines.workSwitch(createSwitch(records))
     context.machines.buildGate(context.buildGate)
-    context.runs.workGrants(context.machines.grants)
+    context.runs.workGrants(createWorkGrants(context.machines))
     context.runs.buildGate(context.buildGate)
     const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
     lanes.push(context.holds.lane)

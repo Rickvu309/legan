@@ -603,3 +603,20 @@ test('a test is refused through a hub, with an address of the person’s own and
 test('a test with Codex is refused, however it was asked for', () => {
   for (const pick of [{ source: CODEX, machine: 'desktop' }, { agent: 'codex' as const, machine: 'desktop' }]) assert.deepEqual(told(asTest({ machine: 'desktop', pick }, facts(place(), codexOnDesktop))), { refused: 'needs_claude', waits: null })
 })
+
+const goes = (given: RuleFacts, machine = 'desktop') => {
+  const decision = decide(ask('build', { earlier: { source: CLAUDE, agent: 'claude', model: null, machine, code: 'studio' } }), given)
+  return 'refused' in decision ? decision.refused : [decision.machine, decision.because]
+}
+
+test('the computer that has the code of the earlier build only decides between computers that are equal otherwise', () => {
+  const studio = { own: 'agac_studio/1', machine: 'studio', machineName: 'Studio' }
+  const all = (states: Partial<Record<'laptop' | 'desktop' | 'studio', SourcePlace['state']>> = {}): RuleFacts => ({
+    ...facts(place({ state: states.laptop ?? 'ready' }), place({ ...onDesktop, state: states.desktop ?? 'ready' }), place({ ...studio, state: states.studio ?? 'ready' })),
+    computers: [...computers, computer('studio', 'Studio')],
+  })
+  assert.deepEqual(goes(all()), ['desktop', 'holds_conversation'])
+  assert.deepEqual(goes(all({ desktop: 'offline' })), ['laptop', 'your_default'])
+  assert.deepEqual(goes({ ...all(), home: null }, 'gone'), ['studio', 'has_repository'])
+  assert.deepEqual(goes({ ...all({ studio: 'offline' }), home: null }, 'gone'), ['laptop', 'has_repository'])
+})

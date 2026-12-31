@@ -97,7 +97,7 @@ export const GRAMMAR = [
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
   ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish; in a chat it has written the first half of its answer by then'],
-  ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in and no repository'],
+  ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in, and no repository until repository add there'],
   ['second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off', 'kill the second computer, start it again, or run legan proxy on, legan proxy off, legan account login claude, legan hub on or legan hub off on it; hub-on also adds a stand-in provider with a made-up key; the stack needs --on hub'],
   ['hub-key-hidden', "check that the stand-in provider was asked with its made-up key, and that the key is in no log of the stack and not on the page"],
   ['hub-asked <n>', 'wait until the stand-in provider behind the hub has answered at least that many requests since the stack started, and the hub has saved their count'],
@@ -105,7 +105,7 @@ export const GRAMMAR = [
   ['jobs-started <n> here, <n> there', 'the same count for every job of the stand-in: chats, work on issues, tools and builds'],
   ['pull-requests <n> [with <words>]', 'wait until GitHub holds exactly that many pull requests, and one of them has the words in its title or text'],
   ['stand-in <tool> <mode> [there]', `change what a stand-in on the connected computer, or there on the second one, answers from now on: ${Object.entries(TOOLS).map(([tool, modes]) => `${tool} ${Object.keys(modes).join('|')}`).join(', ')}`],
-  ['repository add|remove', 'on the connected computer, let Legan build in the stock-room repository with its two checks, or stop letting it'],
+  ['repository add|remove [there]', 'on the connected computer, or there on the second one, which has its own clone, let Legan build in the stock-room repository with its two checks, or stop letting it'],
   ['remote <action> [<branch>]', `change the stock-room repository's remote: ${Object.keys(REMOTE).join(', ')}`],
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
@@ -441,8 +441,9 @@ const PARSERS = {
     return { n: Number(found[1]), words: found[2] ?? null }
   },
   repository: rest => {
-    if (!['add', 'remove'].includes(rest)) refuse(`"repository ${rest}" reads as repository add or repository remove`)
-    return { action: rest }
+    const [action, there, ...more] = rest.split(' ')
+    if (more.length || (there !== undefined && there !== 'there') || !['add', 'remove'].includes(action)) refuse(`"repository ${rest}" reads as repository add or repository remove, with there for the second computer`)
+    return { action, ...(there && { second: true }) }
   },
   remote: rest => {
     const [action, branch = null, ...more] = rest.split(' ')
