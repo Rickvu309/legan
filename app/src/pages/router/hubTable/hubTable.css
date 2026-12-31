@@ -135,7 +135,7 @@
 .hubt-parts h2 { flex: none; margin: 0; font: var(--weight-semibold) var(--text-md)/20px var(--font-sans); letter-spacing: -.006em; color: var(--heading); }
 .hubt-checks { margin: 0; padding: 0; list-style: none; }
 .hubt-checks li { display: flex; align-items: center; gap: 11px; min-height: 35px; padding-block: 7px; }
-.hubt-checks li > span:not(.ico) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; }
+.hubt-checks li > span:not(.ico) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
 .hubt-checks b { font: var(--weight-medium) var(--text-sm)/18px var(--font-sans); color: var(--heading); }
 .hubt-checks .ico { flex: none; color: var(--muted); }
 .hubt-checks [data-ok] > .ico { color: var(--accent-text); }
