@@ -56,7 +56,7 @@ function setup(t, world, more = {}) {
   const calls = () => lines('calls').map(line => JSON.parse(line))
   const [said, logged] = [[], []]
   const lifetime = new AbortController()
-  t.after(() => { lifetime.abort(); rmSync(dir, { recursive: true, force: true }) })
+  t.after(() => { lifetime.abort(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) })
   const signIn = createTailscaleSignIn({
     network: tailnetOf('https://legan.app', program), log: line => logged.push(line), signal: lifetime.signal, platform: 'linux', me: 'mira', root: false,
     lookMs: 20, linkMs: 3000, startMs: 3000, signInMs: 20_000, tell: async json => { said.push(json) }, ...more,
