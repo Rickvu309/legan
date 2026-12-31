@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { AccountId, Db, Queryable, RunId } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type Db, type Queryable, type RunId } from '../../../platform/index.ts'
 
 export const LINE_ENDS = JSON.parse(readFileSync(new URL('../lineEnds.json', import.meta.url), 'utf8')) as readonly string[]
 
@@ -54,4 +54,17 @@ export const askRowOf = async (q: Queryable, run: RunId): Promise<AskRow> =>
 
 export async function markUsedWeb(db: Db, run: RunId): Promise<void> {
   await db.query('update runs_runs set used_web = true where id = $1', [run])
+}
+
+export function startSays(db: Db, code: string, text = ''): () => void {
+  const { tx } = db
+  db.tx = async <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(async held => {
+    const query = held.query.bind(held)
+    held.query = ((sql: string, values?: unknown[]) => {
+      if (String(sql).includes('insert into runs_runs') && values?.some(value => typeof value === 'string' && value.includes(text))) throw new HttpError(409, code, 'No.')
+      return query(sql, values)
+    }) as typeof held.query
+    return work(held)
+  }, ...more)
+  return () => { db.tx = tx }
 }

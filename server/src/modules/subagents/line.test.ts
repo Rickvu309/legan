@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { turnsIn } from '../runs/testing/turns.ts'
+import { startSays, turnsIn } from '../runs/testing/turns.ts'
 import { asker, oldChat } from './testing/asks.ts'
 import { bench, type Bench } from './testing/bench.ts'
 import { beside, firstThen, type Other } from './testing/sideBySide.ts'
@@ -83,6 +83,66 @@ async function twoServers(t: { after(work: () => unknown): void }) {
   t.after(() => other.platform.close())
   return { s, main, other }
 }
+
+test('a first message that is refused or stopped passes the line on to the next one', async () => {
+  for (const how of ['refused', 'stopped'] as const) {
+    const { s, main } = await office()
+    const works = await asker(s, { sessionId: TO, message: 'Go' })
+    const { message: first } = await put(s, s.me, main, 'One')
+    await put(s, s.me, main, 'Two')
+    await s.done(works)
+    if (how === 'refused') startSays(s.platform.db, 'not_found', 'One')
+    else assert.deepEqual(await s.platform.db.tx(tx => s.runs.line.stop(tx, s.me, [first.id], 'taken')), [first.id])
+    await s.drain()
+    await s.drain()
+    assert.deepEqual((await lineOf(s, main)).map(([, state]) => state), [how, 'started'])
+    assert.deepEqual((await messages(s)).slice(2), ['Two'])
+  }
+})
+
+test('a chat that says it is busy although nothing works is tried again', async () => {
+  const { s, main } = await office()
+  await put(s, s.me, main, 'One')
+  const works = startSays(s.platform.db, 'session_busy')
+  await s.drain()
+  works()
+  assert.deepEqual(await lineOf(s, main), [['One', 'waiting', null]])
+  s.platform.clock.advance(10 * 60_000)
+  await s.drain()
+  assert.deepEqual(await lineOf(s, main), [['One', 'started', null]])
+})
+
+test('a turn of the person that fails between the end and the start holds the line', async () => {
+  const { s, main } = await office()
+  const works = await asker(s, { sessionId: TO, message: 'Go' })
+  await put(s, s.me, main, 'One')
+  await s.done(works)
+  await s.report(await asker(s, { sessionId: TO, message: 'The person first' }), [{ type: 'failed', error: 'It broke.' }])
+  await s.drain()
+  assert.deepEqual(await lineOf(s, main), [['One', 'waiting', null]])
+})
+
+test('a message that is stopped just as it starts passes the line on to the next one', async t => {
+  const { s, main, other } = await twoServers(t)
+  const works = await asker(s, { sessionId: TO, message: 'Go' })
+  const { message: first } = await put(s, s.me, main, 'One')
+  await put(s, s.me, main, 'Two')
+  await s.done(works)
+  const { tx } = s.platform.db
+  const at = { stopped: false }
+  s.platform.db.tx = async <R>(...[work, ...more]: Parameters<typeof tx<R>>) => tx<R>(async held => {
+    if (!at.stopped && (await turnsIn(held, s.me, TO)).at(-1)?.message === 'Go') {
+      at.stopped = true
+      await other.platform.db.tx(own => other.runs.line.stop(own, s.me, [first.id], 'taken'))
+    }
+    return work(held)
+  }, ...more)
+  await s.runs.line.begin({ order: 'none', owner: s.me, session: TO, after: works.id as RunId })
+  s.platform.db.tx = tx
+  await s.drain()
+  assert.ok(at.stopped)
+  assert.deepEqual((await lineOf(s, main)).map(([, state]) => state), ['stopped', 'started'])
+})
 
 test('a server that stops between the end of a turn and the start of the next message: another one starts it, once', async t => {
   const { s, main, other } = await twoServers(t)
