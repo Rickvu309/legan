@@ -143,7 +143,7 @@ test('status marks the names that others chose: of the workspace, of computers, 
   await d.put(who.accountId, 'projects', 'own', { name: 'Portal' })
   await computer(d, who, OUTSIDE)
   await turnOn(d, who.accountId, true)
-  const [ordered] = await d.records.mutate(who.accountId, 'server:factory', [{ mutationId: 'factory:order', collection: 'workOrders', id: 'order', op: 'put', data: { title: 'Order', repository: OUTSIDE } }])
+  const [ordered] = await d.records.mutate<string>(who.accountId, 'server:factory', [{ mutationId: 'factory:order', collection: 'workOrders', id: 'order', op: 'put', data: { title: 'Order', repository: OUTSIDE } }])
   assert.equal(ordered?.status, 'applied')
   const { token } = await d.connect(who, { level: 'read', projects: 'all', repositories: [PORTAL, OUTSIDE] })
   const { said, text } = await status(d, token)
