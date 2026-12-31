@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { availableParallelism, freemem, loadavg, tmpdir, totalmem } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openLegan } from './legan.mjs'
+import { openPrograms } from './open.mjs'
 import { PLACE, startService, toldText } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
 import { openT3, VERSION } from './t3.mjs'
@@ -10,6 +11,7 @@ if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('This starts real pro
 
 const TASKS = { find: 'Find it.', read: 'Read that chat and tell me.', ask: 'Ask the AI of that chat and tell me what it says.' }
 const PLACES = ['here', 'there']
+const WAITS = { legan: { here: [0, 40, 100], there: [0, 40, 100] }, t3: { here: [0], there: [1, 40, 100] } }
 const tries = Number(process.argv[2] ?? 2)
 const out = resolve('compare-out')
 mkdirSync(out, { recursive: true })
@@ -40,8 +42,13 @@ async function main() {
     await output(own, ['-p', `Please remember: the tea of shop a${i} is in box 1. [told a${i}]`, '--output-format', 'stream-json', '--verbose', '--tools', 'Read', '--model', 'sonnet'], { env: { ...withoutOwn(), HOME: join(work, 'alone') }, cwd: join(work, 'alone') })
     alone.push(service.log.find(({ shop }) => shop === `a${i}`).at - began)
   }
-  const cells = Array.from({ length: tries }, (_, i) => Object.keys(TASKS).flatMap(task => PLACES.map(place => ({ i, task, place })))).flat().map((cell, n) => ({ ...cell, n }))
-  const jobs = cells.flatMap(cell => (cell.i % 2 ? ['t3', 'legan'] : ['legan', 't3']).filter(name => products[name]).map((product, m) => ({ ...cell, product, shop: `s${cell.n}x${m}q`, box: 1000 + cell.n * 7 + m })))
+  const jobs = Array.from({ length: tries }, (_, i) => {
+    const cells = Object.entries(WAITS).flatMap(([product, places]) => products[product] ? Object.entries(places).flatMap(([place, rtts]) => rtts.flatMap(rtt => Object.keys(TASKS).map(task => ({ i, product, place, rtt, task })))) : [])
+    const mixed = cells.map((cell, n) => ({ cell, at: (n * 11 + i * 7) % cells.length })).toSorted((a, b) => a.at - b.at || a.cell.product.localeCompare(b.cell.product)).map(({ cell }) => cell)
+    return i % 2 ? mixed.toReversed() : mixed
+  }).flat().map((cell, n) => ({ ...cell, shop: `s${n}q`, box: 1000 + n * 7 }))
+  const wires = Object.values(products).flatMap(one => one.wires)
+  const setWires = rtt => { for (const wire of wires) wire.rtt = rtt }
   const told = [...jobs]
   await Promise.all([0, 1, 2].map(async () => {
     for (let job = told.shift(); job; job = told.shift()) {
@@ -53,29 +60,46 @@ async function main() {
       } catch (error) { job.error = error.message }
     }
   }))
-  const machine = async when => console.log(`${when}: ${(freemem() / 2 ** 30).toFixed(1)} of ${(totalmem() / 2 ** 30).toFixed(1)} GiB free, load ${loadavg()[0].toFixed(1)} on ${availableParallelism()} cores, ${(await output('ps', ['-eo', 'args'])).split('\n').filter(line => line.includes('claude') && line.includes('stream-json')).length} Claude Code processes`)
-  await machine('Before the tries')
+  const counts = () => ['legan', 't3'].map(name => {
+    const mine = openPrograms(work).filter(({ product }) => product === name)
+    return `${name}: ${mine.filter(({ isFirst }) => isFirst).length} Claude Code programs open (${mine.length} processes)`
+  }).join(', ')
+  const machine = when => console.log(`${when}: ${(freemem() / 2 ** 30).toFixed(1)} of ${(totalmem() / 2 ** 30).toFixed(1)} GiB free, load ${loadavg()[0].toFixed(1)} on ${availableParallelism()} cores, ${counts()}`)
+  machine('Before the tries')
   for (const [n, job] of jobs.filter(({ isTold }) => isTold).entries()) {
-    if (n && n % 24 === 0) await machine(`After ${n} tries`)
-    const { shop, box, task, place, product } = job
+    if (n && n % 60 === 0) machine(`After ${n} tries`)
+    const { shop, box, task, place, product, rtt } = job
+    setWires(rtt)
     try {
-      const { began, isDone } = await products[product].start(`In another chat${place === 'there' ? ` on “${PLACE}”` : ''} I said where the tea of one shop is. ${TASKS[task]} [${task} ${shop} ${place}]`, 'here')
+      const { began, shown, isDone } = await products[product].start(`In another chat${place === 'there' ? ` on “${PLACE}”` : ''} I said where the tea of one shop is. ${TASKS[task]} [${task} ${shop} ${place}]`, 'here', `It is in box ${box}`)
       const own = () => service.log.filter(one => one.shop === shop && one.task === task)
       const final = await until(() => own().find(({ text }) => text), `${product} ${task} ${place}`)
-      const calls = own().filter(({ call }) => call)
-      Object.assign(job, { ms: final.end - began, first: own()[0].at - began, calls: calls.filter(({ call }) => call !== 'ToolSearch').length, searches: calls.filter(({ call }) => call === 'ToolSearch').length, steps: calls.map(({ call }) => call.replace(/^mcp__.*__/, '')), isRight: final.text === `It is in box ${box}.`, text: final.text })
+      const mine = own().filter(({ at }) => at <= final.at)
+      const calls = mine.filter(({ call }) => call)
+      const end = await Promise.race([shown, new Promise((_, stop) => setTimeout(() => stop(new Error('The page did not get the answer in 20 seconds')), 20_000).unref())])
+      const steps = calls.map(({ call }) => call.replace(/^mcp__.*__/, ''))
+      const passed = products[product].wires.flatMap(({ log }) => log).filter(({ at }) => at >= began && at <= end).toSorted((a, b) => a.at - b.at)
+      Object.assign(job, { ms: end - began, ai: final.end - began, start: mine[0].at - began, tail: end - final.end, steps, takes: calls.map((one, k) => ({ step: steps[k], ms: mine[k + 1].at - one.end })), requests: mine.length, isRight: final.text === `It is in box ${box}.`, text: final.text, passed: passed.map(one => ({ ...one, at: one.at - began })) })
       await until(isDone, `${product} to be done`)
+      job.left = openPrograms(work).filter(one => one.product === product && one.isFirst).length
     } catch (error) { job.error = error.message }
+    setWires(0)
   }
+  machine('After the last try')
+  const kept = openPrograms(work)
+  for (const name of ['legan', 't3']) for (const one of kept.filter(({ product }) => product === name).slice(0, 4)) console.log(`Open: ${JSON.stringify(one)}`)
+  await new Promise(done => setTimeout(done, 150_000))
+  machine('150 seconds later')
   writeFileSync(join(out, 'tries.json'), JSON.stringify({ claude, t3: VERSION, tries, alone, jobs }, null, 2))
-  const lines = [`Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell. Seconds: lowest / middle / highest.`, '', `Claude Code alone, from its start to its first request: ${span(alone)}.`, '', '| Task | Where | Product | Right | Whole time | Until the AI starts | Tool calls | Tool searches | Steps |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- |']
-  for (const task of Object.keys(TASKS)) for (const place of PLACES) for (const product of ['legan', 't3']) {
-    const mine = jobs.filter(job => job.task === task && job.place === place && job.product === product)
-    const right = mine.filter(({ isRight }) => isRight)
-    lines.push(`| ${task} | ${place} | ${product} | ${right.length} of ${mine.length} | ${span(right.map(({ ms }) => ms))} | ${span(right.map(({ first }) => first))} | ${[...new Set(right.map(({ calls }) => calls))].join(', ')} | ${[...new Set(right.map(({ searches }) => searches))].join(', ')} | ${[...new Set(right.map(({ steps }) => steps.join(' → ')))].join('; ')} |`)
+  const lines = [`Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell. Seconds: lowest / middle / highest.`, '', `Claude Code alone, from its start to its first request: ${span(alone)}.`, '', '| Task | Where | Product | There and back | Right | Until the page has the answer | Until the AI has answered | AI requests | Start | Steps in ms (middle) | To the page |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
+  const ms = list => list.length ? `${middle(list)}` : '–'
+  for (const task of Object.keys(TASKS)) for (const place of PLACES) for (const product of ['legan', 't3']) for (const rtt of WAITS[product][place]) {
+    const mine = jobs.filter(job => job.task === task && job.place === place && job.product === product && job.rtt === rtt)
+    const right = mine.filter(({ isRight, error }) => isRight && !error)
+    lines.push(`| ${task} | ${place} | ${product} | ${rtt} ms | ${right.length} of ${mine.length} | ${span(right.map(one => one.ms))} | ${span(right.map(({ ai }) => ai))} | ${[...new Set(right.map(({ requests }) => requests))].join(', ')} | ${ms(right.map(({ start }) => start))} | ${(right[0]?.takes ?? []).map(({ step }, k) => `${step} ${ms(right.flatMap(({ takes }) => takes[k]?.ms ?? []))}`).join(' → ')} | ${ms(right.map(({ tail }) => tail))} |`)
   }
-  const wrong = jobs.filter(({ isRight }) => !isRight)
-  for (const { product, task, place, error, text } of wrong.slice(0, 12)) lines.push('', `Not right: ${product} ${task} ${place}: ${error ?? text}`)
+  const wrong = jobs.filter(({ isRight, error }) => !isRight || error)
+  for (const { product, task, place, rtt, error, text } of wrong.slice(0, 12)) lines.push('', `Not right: ${product} ${task} ${place} ${rtt} ms: ${error ?? text}`)
   writeFileSync(join(out, 'table.md'), `${lines.join('\n')}\n`)
   console.log(lines.join('\n'))
   if (wrong.length || Object.keys(products).length < 2) process.exitCode = 1

@@ -4,6 +4,7 @@ import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PLACE } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
+import { openWire } from './wire.mjs'
 
 export const VERSION = '0.1.18'
 const PORTS = { here: 3901, there: 3902 }
@@ -19,11 +20,16 @@ async function openPage(origin, code) {
   const { ticket } = await (await post('/api/auth/websocket-ticket', {}, { cookie })).json()
   const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket)}`)
   const open = new Map()
+  const streams = new Map()
   const fail = why => { for (const { reject } of open.values()) reject(new Error(why)) }
   socket.onclose = ({ code: number, reason }) => fail(`T3 closed the page's connection: ${number} ${reason}`)
   socket.onmessage = ({ data }) => {
     for (const one of [JSON.parse(data)].flat()) {
       if (one._tag === 'Defect') fail(JSON.stringify(one).slice(0, 1500))
+      if (one._tag === 'Chunk') {
+        socket.send(JSON.stringify({ _tag: 'Ack', requestId: one.requestId }))
+        streams.get(one.requestId)?.(one.values)
+      }
       if (one._tag !== 'Exit') continue
       const { resolve, reject } = open.get(one.requestId) ?? {}
       open.delete(one.requestId)
@@ -36,12 +42,20 @@ async function openPage(origin, code) {
     socket.onerror = () => reject(new Error('T3 did not open the connection of the page'))
   })
   let count = 0
-  return (tag, payload) => new Promise((resolve, reject) => {
+  const ask = (tag, payload) => new Promise((resolve, reject) => {
     const id = String(++count)
     open.set(id, { resolve, reject })
     socket.send(JSON.stringify({ _tag: 'Request', id, tag, payload, headers: [] }))
     setTimeout(() => { if (open.delete(id)) reject(new Error(`${tag}: no answer in 60 seconds`)) }, 60_000).unref()
   })
+  const shown = (threadId, words) => new Promise((resolve, reject) => {
+    const id = String(++count)
+    const over = () => { streams.delete(id); open.delete(id); socket.send(JSON.stringify({ _tag: 'Interrupt', requestId: id })) }
+    streams.set(id, values => { if (JSON.stringify(values).includes(words)) { over(); resolve(Date.now()) } })
+    open.set(id, { resolve: () => reject(new Error('T3 ended the stream of the chat')), reject })
+    socket.send(JSON.stringify({ _tag: 'Request', id, tag: 'orchestration.subscribeThread', payload: { threadId }, headers: [] }))
+  })
+  return { ask, shown }
 }
 
 export async function openT3({ work, real, service, stops, out }) {
@@ -71,8 +85,9 @@ export async function openT3({ work, real, service, stops, out }) {
     console.log((await t3('project', 'add', project, '--base-dir', base)).trim())
     side[place] = { base, t3, port }
   }
+  const wire = await openWire({ name: 'link', to: PORTS.there, opening: 1, stops })
   const pairing = JSON.parse(await side.there.t3('auth', 'pairing', 'create', '--json', '--base-dir', side.there.base))
-  console.log((await side.here.t3('environment', 'link', `http://127.0.0.1:${PORTS.there}`, '--pairing-code', pairing.credential, '--access', 'full-access', '--base-dir', side.here.base)).trim())
+  console.log((await side.here.t3('environment', 'link', `http://127.0.0.1:${wire.port}`, '--pairing-code', pairing.credential, '--access', 'full-access', '--base-dir', side.here.base)).trim())
   for (const one of Object.values(side)) {
     const origin = `http://127.0.0.1:${one.port}`
     const ask = async (path, body, form = false) => {
@@ -103,17 +118,21 @@ export async function openT3({ work, real, service, stops, out }) {
       return result.structuredContent ?? JSON.parse(result.content[0].text)
     }
     const { credential: code } = JSON.parse(await one.t3('auth', 'pairing', 'create', '--json', '--base-dir', one.base))
-    one.ask = await openPage(origin, code)
+    one.page = await openPage(origin, code)
     const projects = JSON.stringify(await one.use('t3_project_list', {}))
     one.projectId = /"(?:projectId|id)":"([^"]+)"/.exec(projects)[1]
   }
   return {
-    async start(message, place) {
-      const { use, ask, projectId } = side[place]
+    wires: [wire],
+    async start(message, place, words = null) {
+      const { use, page, projectId } = side[place]
       const began = Date.now()
-      const { threadId } = await ask('orchestration.launchThread', { commandId: randomUUID(), projectId, title: message.slice(0, 80), initialMessage: { text: message, attachments: [] }, runtimeMode: 'full-access', interactionMode: 'default', modelSelection: { instanceId: 'claudeAgent', model: 'claude-sonnet-5-5' }, workspaceStrategy: { type: 'root' } })
+      const { threadId } = await page.ask('orchestration.launchThread', { commandId: randomUUID(), projectId, title: message.slice(0, 80), initialMessage: { text: message, attachments: [] }, runtimeMode: 'full-access', interactionMode: 'default', modelSelection: { instanceId: 'claudeAgent', model: 'claude-sonnet-5-5' }, workspaceStrategy: { type: 'root' } })
+      const shown = words && page.shown(threadId, words)
+      shown?.catch(() => {})
       return {
         began,
+        shown,
         async isDone() {
           const { status, timedOut } = await use('t3_thread_wait', { threadId, timeoutMs: 20_000 })
           if (['failed', 'cancelled', 'interrupted'].includes(status)) throw new Error(`T3: ${status}`)
