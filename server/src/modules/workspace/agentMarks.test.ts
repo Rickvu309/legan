@@ -65,6 +65,9 @@ const WRITES: readonly (readonly [name: string, collection: string, before: Data
   ['the summary of a project', 'projects', { name: 'Launch', team: 'open' }, { summary: 'All of it' }, true],
   ['the description of a project', 'projects', { name: 'Launch', team: 'open' }, { description: 'All of it' }, true],
   ['the text blocks of a project', 'projects', { name: 'Launch', team: 'open' }, { descriptionBody: [{ id: 'b-1', type: 'p', text: 'All of it' }] }, true],
+  ['the name of a milestone', 'projects', { name: 'Launch', team: 'open', milestones: [{ id: 'm-1', name: 'Draft', date: '' }] }, { milestones: [{ id: 'm-1', name: 'First draft', date: '' }] }, true],
+  ['the date of a milestone', 'projects', { name: 'Launch', team: 'open', milestones: [{ id: 'm-1', name: 'Draft', date: '' }] }, { milestones: [{ id: 'm-1', name: 'Draft', date: 'Jan 15' }] }, false],
+  ['a removed milestone', 'projects', { name: 'Launch', team: 'open', milestones: [{ id: 'm-1', name: 'Draft', date: '' }] }, { milestones: [] }, false],
   ['the status of a project', 'projects', { name: 'Launch', team: 'open', status: 'planned' }, { status: 'active' }, false],
 ]
 
@@ -75,6 +78,15 @@ for (const [name, collection, before, change, isOutside] of WRITES) test(`${name
     assert.equal(await s.write(by, 'patch', collection, id, change), 'applied')
   }
   assert.deepEqual([(await s.data(collection, 'r-person'))?.['outside'], (await s.data(collection, 'r-agent'))?.['outside']], [undefined, isOutside || undefined])
+})
+
+test('a line in the activity of a project carries its agent, whoever saves the project later, and a line of a person none', async t => {
+  const s = await setup(t)
+  const line = (id: string, more: Data = {}): Data => ({ id, who: s.member, text: `Step ${id}`, time: '2026-12-30T10:00:00.000Z', ...more })
+  await s.put('projects', 'p-1', { name: 'Launch', team: 'open', activity: [line('a-1')] })
+  assert.equal(await s.write(agent, 'patch', 'projects', 'p-1', { activity: [line('a-2'), line('a-1')] }), 'applied')
+  assert.equal(await s.write(null, 'patch', 'projects', 'p-1', { activity: [line('a-3'), line('a-2', { agent }), line('a-1')] }), 'applied')
+  assert.deepEqual((await s.data('projects', 'p-1'))?.['activity'], [line('a-3'), line('a-2', { agent }), line('a-1')])
 })
 
 test('a label keeps the mark of the agent that named it, and has none after another colour or a name from its owner', async t => {
