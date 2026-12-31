@@ -26,7 +26,7 @@ function message(answer: Answer): string {
     case 'invalid': return 'Check the email address.'
     case 'wait': {
       const minutes = Math.max(1, Math.ceil(answer.retryAfter / 60))
-      return 'Too many invitations. Try again in ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.')
+      return 'Try again in ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.')
     }
     default: return 'Try again.'
   }
@@ -47,7 +47,7 @@ export async function sendInvitations(list: string[], role: 'Member' | 'Admin', 
       if (answer.status === 'wait') break
     } catch (error) {
       const status = error && typeof error === 'object' && 'status' in error && error.status
-      results.push({ address, sent: false, message: status === 403 ? 'Only an Owner or Admin can invite people.' : status === 404 ? 'Invitations are closed.' : 'Couldn’t create the invitation. Try again.' })
+      results.push({ address, sent: false, message: status === 403 ? 'Only an Owner or Admin can invite people.' : status === 404 ? 'Invitations are closed.' : 'Couldn’t invite. Try again.' })
       if (status === 403 || status === 404) break
     }
   }

@@ -129,7 +129,7 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
     <Stack gap={2}>
       <Text as="h1" variant="title" tone="heading" tabIndex={-1} ref={heading}>{selected ? <>Join <bdi>{selected.workspace}</bdi></> : items.length ? 'Invitations' : 'No invitations'}</Text>
       {selected && <Text as="p" size="md" tone="muted">{description(selected)}</Text>}
-      {!items.length && <Text as="p" size="md" tone="muted">Invited with another email? Sign in with that one.</Text>}
+      {!items.length && <Text as="p" size="md" tone="muted">Invited with another email?</Text>}
     </Stack>
     {selected ? <Stack as="form" gap={3} noValidate onSubmit={event => { event.preventDefault(); void respond(true) }}>
       <Field error={error}>

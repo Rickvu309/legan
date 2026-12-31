@@ -77,7 +77,7 @@ export const FirstInvitation: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     await expect(await screen.findByLabelText(nameLabel)).toHaveValue('')
-    await expect(screen.getByText(/They’ll see past work/)).toHaveTextContent('your Legan chats about it')
+    await expect(screen.getByText(/They’ll see past work/)).toHaveTextContent('your chats about it')
   },
 }
 
@@ -151,7 +151,7 @@ export const FirstInvitationRetry: Story = {
     const field = screen.getByLabelText('Email addresses')
     await userEvent.type(field, 'one@example.test, two@example.test')
     await userEvent.click(screen.getByRole('button', { name: 'Create 2 invitations' }))
-    await waitFor(() => expect(screen.getByText('Too many invitations. Try again in 1 minute.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('Try again in 1 minute.')).toBeVisible())
     await expect(field).toHaveValue('two@example.test')
     await expect(screen.queryByLabelText(nameLabel)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Create invitation' }))
@@ -229,7 +229,7 @@ export const MixedAnswers: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     const field = await screen.findByLabelText('Email addresses')
-    await expect(screen.getByText(/They’ll see past work/)).toHaveTextContent('your Legan chats about it')
+    await expect(screen.getByText(/They’ll see past work/)).toHaveTextContent('your chats about it')
     await userEvent.click(field)
     await userEvent.paste('new@example.test, team@example.test, wait@example.test')
     await userEvent.click(await screen.findByRole('button', { name: 'Create 3 invitations' }))
@@ -257,7 +257,7 @@ export const MixedAnswersRetry: Story = {
     await userEvent.click(field)
     await userEvent.paste([...sent, ...remaining].join(', '))
     await userEvent.click(screen.getByRole('button', { name: 'Create 5 invitations' }))
-    await waitFor(() => expect(screen.getByText('Too many invitations. Try again in 2 minutes.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('Try again in 2 minutes.')).toBeVisible())
     await expect(calls).toEqual([...sent, remaining[0]])
     await expect(field).toHaveValue(remaining.join(', '))
     limited = false
@@ -330,7 +330,7 @@ export const RoleChoice: Story = {
     const screen = within(canvasElement.ownerDocument.body)
     await userEvent.click(await screen.findByRole('button', { name: 'Member, change role for Mai' }))
     await expect(await screen.findByRole('menuitemcheckbox', { name: 'Member' })).toBeChecked()
-    await waitFor(() => expect(screen.getByText('Admins can invite, change roles and remove members.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('Admins can invite and remove people.')).toBeVisible())
   },
 }
 
@@ -371,13 +371,11 @@ function departure(leave: boolean): Story {
       await userEvent.click(await screen.findByText(leave ? 'Leave workspace' : 'Remove from workspace'))
       const question = await screen.findByRole('alertdialog', { name: leave ? 'Leave workspace?' : 'Remove Mai?' })
       const dialog = within(question)
-      await expect(question).toHaveAccessibleDescription(leave ? /You lose access to .+ until you’re invited again\./ : /Mai loses access to .+ right away\./)
-      await expect(question).toHaveAccessibleDescription(leave ? /Your unfinished jobs stop/ : /Their unfinished jobs stop/)
-      await expect(question).toHaveAccessibleDescription(/computers disconnect\./)
-      await expect(question).toHaveAccessibleDescription(/Issues, projects and documents stay/)
-      await expect(question).toHaveAccessibleDescription(leave ? /Your private documents stay closed until then/ : /Their private documents stay closed unless they rejoin/)
+      await expect(question).toHaveAccessibleDescription(leave ? /You lose access to .+ until you’re invited again\./ : /Mai loses access to .+ now\./)
+      await expect(question).toHaveAccessibleDescription(/Unfinished jobs stop\./)
+      await expect(question).toHaveAccessibleDescription(leave ? /Your work stays, but nobody can open your private documents\./ : /Their work stays, but nobody can open their private documents\./)
       await waitFor(() => expect(dialog.getByText('Autumn launch')).toBeVisible())
-      await waitFor(() => expect(dialog.getByText('Private teams without members')).toBeVisible())
+      await waitFor(() => expect(dialog.getByText('Private teams without members:')).toBeVisible())
     },
   }
 }

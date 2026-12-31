@@ -36,7 +36,7 @@ test('each distinct address gets its own answer and only unsent ones stay in the
     return { status: address === 'b' ? 'member' : address === 'c' ? 'invalid' : address === 'd' ? 'full' : 'sent' }
   })
   assert.deepEqual(calls, ['a@example.test', 'b', 'c', 'd', 'e'])
-  assert.deepEqual(results.map(r => r.message), ['Invitation created', 'Already a member', 'Check the email address.', '50 invitations are open. Withdraw one first.', 'Too many invitations. Try again in 2 minutes.'])
+  assert.deepEqual(results.map(r => r.message), ['Invitation created', 'Already a member', 'Check the email address.', '50 invitations are open. Withdraw one first.', 'Try again in 2 minutes.'])
   assert.equal(remaining, 'b, c, d, e')
 })
 
@@ -47,7 +47,7 @@ test('a sender limit pauses the batch and keeps the remaining addresses for retr
     return address === 'b' ? { status: 'wait', retryAfter: 90 } : { status: 'sent' }
   })
   assert.deepEqual(calls, ['a', 'b'])
-  assert.deepEqual(reply.results.map(r => r.message), ['Invitation created', 'Too many invitations. Try again in 2 minutes.'])
+  assert.deepEqual(reply.results.map(r => r.message), ['Invitation created', 'Try again in 2 minutes.'])
   assert.equal(reply.remaining, 'b, c')
 })
 
