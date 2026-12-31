@@ -12,13 +12,13 @@ import { ADDRESS, connections, EVERYWHERE, type Connections } from '../grants/te
 import { membersFor } from '../identity/testing/members.ts'
 import type { Reader } from '../workspace/index.ts'
 import type { Sent } from './answers.ts'
-import { createActionLog, type Run } from './log.ts'
+import { createActionLog, PartlyDone, type Run } from './log.ts'
 import { EVERY_MODULE, LATER, serverOn, type Point, type Server } from './testing/writes.ts'
 import type { Stopped } from './testing/stopped.ts'
 import type { Outcome } from './types.ts'
 
 type Given = Record<string, unknown>
-type Tool = 'issue' | 'again' | 'project' | 'halfway' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'early' | 'run' | 'silent' | 'returns' | 'unmarked' | 'doubled' | 'twice'
+type Tool = 'issue' | 'again' | 'project' | 'halfway' | 'several' | 'papers' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'early' | 'run' | 'silent' | 'returns' | 'unmarked' | 'doubled' | 'twice'
 
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
@@ -130,6 +130,8 @@ const STOPS: readonly (readonly [tool: Tool, point: Point, where: string, made: 
   ['requirement', 'between', 'after the Factory committed its record with the mark', 1, 'answers'],
   ['requirement', 'answering', 'before the answer of a Factory call', 1, 'answers'],
   ['pair', 'between', 'between two parts of a Factory call', 1, 'waits', 2],
+  ['several', 'between', 'between two parts of an office call', 1, 'waits', 2],
+  ['papers', 'between', 'between two parts that give ids to new documents', 1, 'waits', 2],
   ['run', 'held', 'before a run starts', 0, 'waits'],
   ['run', 'marked', 'after a run and its mark and before the commit of both', 0, 'waits'],
   ['run', 'committed', 'after the commit of a run and its mark', 1, 'answers'],
@@ -339,8 +341,11 @@ for (const [why, fault, words] of [
       const answer = await s.ask(s.first, 'halfway', { title: 'Saffron' })
       const [row] = await s.rows()
       assert.ok(row)
-      const [[record] = []] = row['parts'] as Outcome['records'][]
-      assert.ok(record)
+      const [part, ...more] = row['parts'] as { part: string; records: Outcome['records'] }[]
+      const record = part?.records[0]
+      assert.ok(part && record)
+      assert.match(part.part, /^mcp:[\w-]{43}$/)
+      assert.deepEqual(more, [])
       assert.deepEqual([record.kind, record.before, row['outcome'], row['held_until'], await s.made('halfway')], ['requirement', null, null, null, 1])
       assert.equal(answer.isError, true)
       assert.ok(answer.content[0].text.startsWith(`Part of this work was done and stays: requirement ${record.id}. The rest was not done. To try the rest again, send the same call with the same request_id`), answer.content[0].text)
@@ -351,6 +356,86 @@ for (const [why, fault, words] of [
     assert.deepEqual([row?.['parts'], recordsIn(row).length, await s.made('halfway')], [[], 2, 2])
   })
 }
+
+async function stoppedAfterOne(s: Awaited<ReturnType<typeof setup>>, tool: 'several' | 'papers', parts: readonly string[]) {
+  let begun = 0
+  s.first.at.parts = parts
+  s.first.at.reached = async point => {
+    if (point === 'refusing' && ++begun > 1) throw new ToolRefused('Not now.')
+  }
+  const sent = await s.ask(s.first, tool, { title: 'Saffron' })
+  assert.match(sent.content[0].text, /^Part of this work was done and stays: .* Not now\.$/)
+}
+
+const madeIn = async (s: Awaited<ReturnType<typeof setup>>, collection: string) => (await s.first.records.list<string>(s.owner.workspace, collection)).filter(({ data }) => data?.['project'] === 'launch')
+const titlesIn = async (s: Awaited<ReturnType<typeof setup>>, collection: string) => (await madeIn(s, collection)).map(({ data }) => String(data?.['title'])).toSorted()
+
+for (const [parts, made] of [
+  [['a', 'b', 'c'], ['a', 'b', 'c']],
+  [['b', 'c'], ['a', 'b', 'c']],
+  [['c', 'b', 'a'], ['a', 'b', 'c']],
+  [['b', 'd', 'e', 'a'], ['a', 'b', 'd', 'e']],
+  [['b', 'c', 'd'], ['a', 'b', 'c', 'd']],
+  [['a'], ['a']],
+  [[], ['a']],
+] as const) {
+  test(`a call whose part a was done goes on with what the repeat finds (${parts.join() || 'nothing'}), and does each part once wherever it stands`, async t => {
+    for (const [tool, collection] of [['several', 'issues'], ['papers', 'documents']] as const) {
+      const s = await setup(t)
+      await stoppedAfterOne(s, tool, ['a', 'b', 'c'])
+      s.second.at.parts = parts
+      const answer = await s.ask(s.second, tool, { title: 'Saffron' })
+      assert.equal(answer.isError, undefined, answer.content[0].text)
+      assert.deepEqual(await titlesIn(s, collection), made)
+      const [row] = await s.rows()
+      const ids = (await madeIn(s, collection)).map(({ id }) => id).toSorted()
+      assert.deepEqual([row?.['parts'], recordsIn(row).map(({ id }) => id).toSorted()], [[], ids])
+      assert.deepEqual(await s.ask(s.first, tool, { title: 'Saffron' }), answer)
+    }
+  })
+}
+
+test('a part whose record is gone does not stop the rest and is not made again', async t => {
+  const s = await setup(t)
+  await stoppedAfterOne(s, 'several', ['a', 'b'])
+  const [gone] = await s.first.records.mutate<string>(s.owner, 'browser', [{ mutationId: 'delete', collection: 'issues', id: 'LEG-1', op: 'delete' }])
+  assert.equal(gone?.status, 'applied')
+  s.second.at.parts = ['a', 'b']
+  assert.equal((await s.ask(s.second, 'several', { title: 'Saffron' })).isError, undefined)
+  assert.deepEqual([await titlesIn(s, 'issues'), recordsIn((await s.rows())[0]).length], [['b'], 2])
+})
+
+test('repeats at the same moment on two servers do the rest of a call once', async t => {
+  const s = await setup(t)
+  await stoppedAfterOne(s, 'several', ['a', 'b', 'c'])
+  for (const { at } of [s.first, s.second]) {
+    at.parts = ['a', 'b', 'c']
+    at.reached = async () => {}
+  }
+  const answers = await Promise.all(Array.from({ length: 10 }, (_, i) => s.ask(i % 2 ? s.first : s.second, 'several', { title: 'Saffron' })))
+  const answer = await s.ask(s.first, 'several', { title: 'Saffron' })
+  assert.equal(answer.isError, undefined)
+  for (const one of answers) assert.deepEqual(one, one.isError ? RUNNING : answer)
+  assert.deepEqual(await titlesIn(s, 'issues'), ['a', 'b', 'c'])
+})
+
+test('a repeat that stops too still tells of the part that an earlier try did', async t => {
+  const s = await setup(t)
+  await stoppedAfterOne(s, 'several', ['a', 'b'])
+  s.second.at.reached = async point => {
+    if (point === 'refusing') throw new ToolRefused('Not yet.')
+  }
+  s.second.at.parts = ['a', 'b']
+  assert.match((await s.ask(s.second, 'several', { title: 'Saffron' })).content[0].text, /^Part of this work was done and stays: issue LEG-1\. .* Not yet\.$/)
+  assert.deepEqual(await titlesIn(s, 'issues'), ['a'])
+})
+
+test('two parts with one name are a fault before the first of them starts', async t => {
+  const s = await setup(t)
+  s.first.at.parts = ['a', 'b', 'a']
+  assert.ok(isFault(await s.ask(s.first, 'several', { title: 'Saffron' })))
+  assert.deepEqual(await titlesIn(s, 'issues'), [])
+})
 
 test('a call that loses its hold between two parts says only that the call is running', async t => {
   const s = await setup(t)
@@ -385,6 +470,24 @@ async function onTheLog(t: TestContext) {
   return { ...s, write, mark }
 }
 
+test('a part whose commit was made but never confirmed is told as done, and the next try finds it', async t => {
+  const { c: { platform: { db } }, write, mark } = await onTheLog(t)
+  const records = [{ kind: 'issue', id: 'LEG-1', before: null, after: 1 }]
+  const stopped = write(async run => {
+    await db.tx((tx: Tx) => run.part({ query: tx.query.bind(tx), afterCommit() {} } as unknown as Tx, 'one', records))
+    throw new Error('The connection to the database was lost.')
+  })
+  await assert.rejects(stopped, (error: unknown) => {
+    assert.ok(error instanceof PartlyDone)
+    assert.deepEqual(error.records, records)
+    return true
+  })
+  await write(async run => {
+    assert.deepEqual(run.finished, [{ part: 'one', records }])
+    await mark(run, 'LEG-2')
+  })
+})
+
 test('a mark is never written over, not even by its own call', async t => {
   const s = await onTheLog(t)
   const { outcome } = await s.write(async run => {
@@ -400,7 +503,7 @@ test('a try that was taken over marks neither the outcome nor a part of the newe
     await s.later(30 * SECOND)
     await s.write(async now => {
       await assert.rejects(s.mark(old, 'LEG-1'), ToolRefused)
-      await assert.rejects(s.c.db.tx(tx => old.part(tx, 1, [])), ToolRefused)
+      await assert.rejects(s.c.db.tx(tx => old.part(tx, 'one', [])), ToolRefused)
       const [row] = await s.rows()
       assert.deepEqual([row?.['outcome'], row?.['parts'], row?.['attempt']], [null, [], 2])
       await s.mark(now, 'LEG-2')

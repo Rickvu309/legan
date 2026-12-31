@@ -4,7 +4,7 @@ import type { Grant } from '../grants/index.ts'
 import type { Run } from './log.ts'
 import { joined } from './outcome.ts'
 import { namedWith, namesNothing, type WriteScope } from './scope.ts'
-import type { Outcome, WriteCall } from './types.ts'
+import type { NamedPart, Outcome, WriteCall } from './types.ts'
 
 type Records = Outcome['records']
 
@@ -14,16 +14,21 @@ type Path = Pick<WriteCall, 'actor' | 'signal' | 'key'> & {
   name: string
   isFactory: boolean
   db: Pick<Db, 'tx'>
-  run: Pick<Run, 'part' | 'done'>
+  run: Pick<Run, 'finished' | 'part' | 'done'>
+  begin(part: string): void
   scopeIn(tx: Tx): Promise<WriteScope>
   tell(tx: Tx, word: Told): Promise<void>
 }
 
+const digestOf = (...of: readonly (string | number)[]) => `mcp:${createHash('sha256').update(JSON.stringify(of)).digest('base64url')}`
+
+export const partKey = (key: string, about: string): string => digestOf('legan.mcp.part', 1, key, about)
+
 export function keysOf(connection: Grant['id'], requestId: string): Pick<WriteCall, 'key'> {
-  return { key: `mcp:${createHash('sha256').update(JSON.stringify(['legan.mcp.key', 1, connection, requestId])).digest('base64url')}` }
+  return { key: digestOf('legan.mcp.key', 1, connection, requestId) }
 }
 
-export function writingWith({ actor, signal, key, name, isFactory, db, run, scopeIn: open, tell }: Path): WriteCall {
+export function writingWith({ actor, signal, key, name, isFactory, db, run, begin, scopeIn: open, tell }: Path): WriteCall {
   const holding = new Set<Tx>()
   const hold = (tx: Tx) => {
     if (holding.has(tx)) return
@@ -71,21 +76,32 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, scop
       useOnce()
       await db.tx(async tx => done(tx, await work(tx, await scopeIn(tx))))
     },
-    async act(...parts) {
+    async act(...given: readonly (NamedPart | NamedPart['write'])[]) {
       useOnce()
-      let records: Records = []
-      for (const [at, part] of parts.entries()) {
+      const parts = given.map(part => (typeof part === 'function' ? { about: '', write: part } : part)).map(({ about, write }) => ({ write, key: partKey(key, about) }))
+      if (new Set(parts.map(part => part.key)).size < parts.length) throw new Error(`Two parts of the tool ${name} have the same name. Name each part after the one change it makes.`)
+      const finished = new Set(run.finished.map(({ part }) => part))
+      const left = parts.filter(part => !finished.has(part.key))
+      let records = run.finished.reduce<Records>((all, one) => joined(all, one.records), [])
+      if (finished.size && !left.length) {
+        await db.tx(async tx => {
+          await scopeIn(tx)
+          await tell(tx, { records: [], mark: now => run.done(now, { records, facts: {} }) })
+        })
+      }
+      for (const [at, part] of left.entries()) {
         let isTold = false
         const actorFor = actorWith(async (tx, touched) => {
           if (isTold) throw new Error(`One part of the tool ${name} made two changes. Give each change a part of its own.`)
           const all = joined(records, touched)
-          await tell(tx, { records: touched, mark: now => (at === parts.length - 1 ? run.done(now, { records: all, facts: {} }) : run.part(now, at + 1, touched)) })
+          await tell(tx, { records: touched, mark: now => (at === left.length - 1 ? run.done(now, { records: all, facts: {} }) : run.part(now, part.key, touched)) })
           tx.afterCommit(() => {
             isTold = true
             records = all
           })
         })
-        await part({ actorFor, key: `${key}.${at + 1}` })
+        begin(part.key)
+        await part.write({ actorFor, key: part.key })
         if (!isTold) throw new Error(`A part of the tool ${name} ended without a word to the log about what it changed.`)
       }
     },

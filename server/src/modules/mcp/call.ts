@@ -80,7 +80,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     }
     const { request_id, ...asked } = parsed(writeInput(tool), args)
     const { request_id: _sent, ...given } = args as Record<string, unknown>
-    const nextId = createNewIds(grant, request_id)
+    let nextId = createNewIds(grant, request_id)
     const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tx, tool, await grants[by](tx, grant.id))
     const { outcome, isRepeat, fault } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
       const opened = new WeakMap<Tx, ReturnType<typeof writeScope>>()
@@ -110,7 +110,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
         if (hasWritten && !word) throw new Error(`The tool ${tool.name} wrote something without a word to the log in the same transaction.`)
         await word?.mark(tx)
       }
-      const call = writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn, tell, isFactory: tool.app === 'factory', name: tool.name })
+      const call = writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn, tell, begin: part => void (nextId = createNewIds(grant, part)), isFactory: tool.app === 'factory', name: tool.name })
       return db.during(judge, () => tool.write(asked, call))
     })
     if (fault !== undefined && !isStop(fault, signal)) noted(grant, tool, fault)

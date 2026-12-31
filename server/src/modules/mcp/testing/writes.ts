@@ -18,7 +18,7 @@ import { createCalls, type Calls } from '../call.ts'
 import { mcp } from '../index.ts'
 import { createActionLog } from '../log.ts'
 import { MISSING, type WriteScope } from '../scope.ts'
-import type { Call, JudgedActor, Outcome, WriteCall, WritePart, WriteTool } from '../types.ts'
+import type { Call, JudgedActor, NamedPart, Outcome, WriteCall, WritePart, WriteTool } from '../types.ts'
 
 export const LATER: readonly Module[] = [files, machines, runs, decks, documents, factory, needs, bot, mcp]
 export const EVERY_MODULE: readonly Module[] = [identity, workspace, grants, ...LATER]
@@ -33,16 +33,18 @@ export type Server = {
   records: WorkspaceHandle
   calls: Calls
   jobs: readonly Job[]
-  at: { reached(point: Point): Promise<void> }
+  at: { reached(point: Point): Promise<void>; parts: readonly string[] }
   made(place: AccountId, tool: string): Promise<number>
 }
+
+const called = (about: string, write: NamedPart['write']): NamedPart => ({ about, write })
 
 export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Server {
   const handles = startModules(EVERY_MODULE, platform)
   const handleOf = <H extends object>(module: Module<H>) => handles[EVERY_MODULE.indexOf(module)] as H
   const [records, connected, work, { plan: planning }] = [handleOf(workspace), handleOf(grants), handleOf(runs), handleOf(factory)]
   const { db } = platform
-  const at: Server['at'] = { reached: async () => {} }
+  const at: Server['at'] = { reached: async () => {}, parts: ['one', 'two'] }
   const labels = { title: 'Stand-in', words: 'Stands in.', app: 'office', level: 'act', writes: true, destructive: false, idempotent: true } as const
 
   const issueInput = {
@@ -103,15 +105,28 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
   }
   const plan = (title: string) => planAs(title)
   const named = (title: string) => planAs(title, actor => ({ ...actor, done: (tx, touched) => actor.done(tx, touched && touched.map(one => ({ ...one, kind: title }))) }))
+  const makePaper = async (tx: Tx, scope: WriteScope, title: string, project: string, key: string): Promise<Outcome['records']> => scope.change({ projects: [project] }, async newId => {
+    const id = await newId('documents')
+    const [result] = await records.mutate<string>(scope.grant, 'browser', [{ mutationId: key, collection: 'documents', id, op: 'put', data: { title, owner: scope.grant.person, visibility: 'Workspace', project } }], { tx })
+    assert.equal(result?.status, 'applied')
+    return [{ kind: 'document', id, before: null, after: result.record.rev }]
+  })
+  const partOf = (call: WriteCall, name: string, make: typeof makePaper): NamedPart => called(name, async ({ actorFor, key }) => {
+    await at.reached('refusing')
+    await db.tx(async tx => actorFor({ projects: ['launch'] }).done(tx, await make(tx, await call.scopeIn(tx), name, 'launch', key)))
+    await at.reached('between')
+  })
   const acts = [
     acting('requirement', 'factory', (title, call) => call.act(plan(title))),
-    acting('pair', 'factory', (title, call) => call.act(plan(title), plan(title))),
-    acting('halfway', 'factory', (title, call) => call.act(plan(title), async part => {
+    acting('pair', 'factory', (title, call) => call.act(called('one', plan(title)), called('two', plan(title)))),
+    acting('halfway', 'factory', (title, call) => call.act(called('one', plan(title)), called('two', async part => {
       await at.reached('refusing')
       await plan(title)(part)
-    })),
+    }))),
+    acting('several', 'office', (_title, call) => call.act(...at.parts.map(name => partOf(call, name, makeIssue)))),
+    acting('papers', 'office', (_title, call) => call.act(...at.parts.map(name => partOf(call, name, makePaper)))),
     acting('named', 'factory', (title, call) => call.act(named(title))),
-    acting('early', 'factory', (title, call) => call.act(named(title), plan(title))),
+    acting('early', 'factory', (title, call) => call.act(called('one', named(title)), called('two', plan(title)))),
     acting('run', 'office', (_title, call) => call.act(async ({ actorFor, key }) => {
       const { workspace: place, person, still, done } = actorFor({})
       await work.start(place, { requestId: key, sessionId: `session-${randomUUID()}`, agent: 'claude', message: 'Plan', startedBy: person }, { still, done })
@@ -120,15 +135,15 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
       await db.tx(async tx => makeIssue(tx, await call.scopeIn(tx), title, 'launch'))
     })),
     acting('returns', 'office', async () => ({ records: [{ kind: 'issue', id: 'LEG-1', before: null, after: 1 }], facts: {} })),
-    acting('unmarked', 'factory', (title, call) => call.act(async () => {}, plan(title))),
-    acting('doubled', 'factory', (title, call) => call.act(({ actorFor }) => db.tx(async tx => {
+    acting('unmarked', 'factory', (title, call) => call.act(called('one', async () => {}), called('two', plan(title)))),
+    acting('doubled', 'factory', (title, call) => call.act(called('one', ({ actorFor }) => db.tx(async tx => {
       const scope = await call.scopeIn(tx)
       for (const n of [1, 2]) await actorFor({ projects: ['launch'] }).done(tx, await makeIssue(tx, scope, `${title} ${n}`, 'launch'))
-    }), plan(title))),
-    acting('twice', 'factory', (title, call) => call.act(async ({ actorFor, key }) => {
+    })), called('two', plan(title)))),
+    acting('twice', 'factory', (title, call) => call.act(called('one', async ({ actorFor, key }) => {
       await plan(title)({ actorFor, key })
       await plan(title)({ actorFor, key: `${key}.again` })
-    }, plan(title))),
+    }), called('two', plan(title)))),
   ]
   const again: typeof issue = {
     ...issue, name: 'again',
@@ -169,6 +184,7 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
   const calls = createCalls({ platform: { ...platform, db: seen }, records, runs: work, grants: looking, identity: handleOf(identity), factory: handleOf(factory), log }, tools)
   const made: Server['made'] = async (place, tool) => {
     if (tool === 'run') return (await work.latest(place)).length
+    if (tool === 'papers') return (await records.list<string>(place, 'documents')).filter(({ data }) => data?.['project'] === 'launch').length
     return (await records.list<string>(place, ['requirement', 'pair', 'halfway', 'twice'].includes(tool) ? 'requirements' : 'issues')).length
   }
   return { platform, handles, records, calls, jobs, at, made }
