@@ -45,6 +45,8 @@ function changedWords(now: { rev: number; fields: readonly string[] | null }, ex
   return `This project is at revision ${now.rev} now, so nothing was changed. ${since} Read it again, then call again with expected ${now.rev}.`
 }
 
+const held = (ids: readonly string[] | undefined, names: ReadonlyMap<string, Marked>): Marked[] => (ids ?? []).map(id => names.get(id) ?? { id, name: '', outside: false })
+
 function changedList(stored: readonly string[] | undefined = [], added: readonly string[] = [], removed: readonly string[] = []): string[] | undefined {
   if (added.some(id => removed.includes(id))) throw new ToolRefused(BOTH_WAYS)
   return added.length || removed.length ? [...stored, ...added].filter(id => !removed.includes(id)) : undefined
@@ -150,7 +152,6 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
     const personOf = (asked: string) => (asked === 'me' ? me : choosePerson(asked))
     const allLabels = [labels, added, removed].some(asked => asked?.length) ? await namesIn(tx, grant, 'labels') : new Map<string, Marked>()
     const labelOf = chooser('label', [...allLabels.values()])
-    const held = (ids: readonly string[] | undefined, names: ReadonlyMap<string, Marked>): Marked[] => (ids ?? []).map(id => names.get(id) ?? { id, name: '', outside: false })
     const memberOf = chooser('person', held(project?.members, known))
     const leads = lead ? personOf(lead) : lead
     const chosen = project ? changedList(project.members, joining?.map(personOf), leaving?.map(asked => (asked === 'me' ? me : memberOf(asked)))) : members?.map(personOf)

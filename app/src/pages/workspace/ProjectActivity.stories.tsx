@@ -63,6 +63,7 @@ export const ProjectLatestUpdateByAgent: Story = {
   name: 'Project page, the latest update by an agent names the agent and the person',
   play: async ({ canvasElement }) => {
     const card = await within(canvasElement).findByRole('button', { name: /The landing page is ready for review/ })
+    card.scrollIntoView({ block: 'center' })
     await expect(card.querySelector('header b')).toHaveTextContent(`Claude Code for ${getState().people.find(({ id }) => id === 'mv')!.name}`)
     await expect(card.querySelector('.byline-mark')).toBeVisible()
   },
