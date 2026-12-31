@@ -529,12 +529,12 @@ test('a repository that Git opens for the person works on both sides, and one th
   const back = gitInstead(t, desk.dir, real => `export GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_NOSYSTEM=1\nexec '${real}' "$@"`)
   t.after(() => { process.env.HOME = HOME; if (XDG_CONFIG_HOME !== undefined) process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME })
   const allow = (...folders) => writeFileSync(join(home, '.gitconfig'), folders.map(folder => `[safe]\n\tdirectory = ${folder}\n`).join(''))
-  for (const [index, folders] of [[], [desk.laptop], [desk.desktop]].entries()) {
+  for (const [index, [folders, reason]] of [[[], 'repo_missing'], [[desk.laptop], 'proxy_cut'], [[desk.desktop], 'repo_missing']].entries()) {
     const tip = desk.first
     process.env.HOME = home
     delete process.env.XDG_CONFIG_HOME
     allow(...folders)
-    await assert.rejects(desk.get(head, { grant: grantOf(String(index)), tip }), error => ['commit_gone', 'proxy_cut'].includes(error.reason))
+    await assert.rejects(desk.get(head, { grant: grantOf(String(index)), tip }), refused(reason))
     assert.deepEqual(readdirSync(desk.temp), [])
   }
   allow(desk.laptop, desk.desktop)
