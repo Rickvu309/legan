@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { Blueprint, Criterion, Requirement, WorkOrder } from '../../../../../shared/index.ts'
-import { editedWords } from '../../factory/blueprints.ts'
 import type { Sent } from '../answers.ts'
 import { MISSING } from '../scope.ts'
 import { CRITERIA, factoryDesk, words } from '../testing/factoryDesk.ts'
@@ -24,6 +23,15 @@ const refused = (sent: Sent, said: RegExp | string, code?: string) => {
   if (typeof said === 'string') assert.equal(sent.content[0].text, said)
   else assert.match(sent.content[0].text, said)
   assert.deepEqual(sent.structuredContent, code === undefined ? undefined : { code })
+}
+
+const wasEdited = (key: string) => `${key} was edited after revision 1 of BP-1 was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve BP-1 again first.`
+
+async function timed(ask: () => Promise<Sent>) {
+  const started = performance.now()
+  const made = factOf(await ask())
+  assert.ok(performance.now() - started < 8_000, `${Math.round(performance.now() - started)} ms`)
+  return made
 }
 
 async function desk(t: TestContext) {
@@ -118,7 +126,7 @@ test('a repository that the connection may not use is refused when it is saved, 
   assert.deepEqual(await d.everything(), before)
   const own = factOf(await elsewhere.use('save_record', made))
   assert.equal((await d.orderOf(String(own['id']))).data.repository, OTHER)
-  d.halfway.reached = async () => void await d.c.platform.db.query('update grants_grants set repositories = $2 where id = $1', [elsewhere.id, [REPO]])
+  d.halfway.reached = async () => elsewhere.narrow({ repositories: [REPO] })
   refused(await elsewhere.use('save_record', { ...made, title: 'Late' }), NO_REPOSITORY)
   assert.equal((await d.everything()).length, before.length + 1)
 })
@@ -131,8 +139,7 @@ test('a blueprint that was edited after its approval gives no work order, in the
   assert.equal(factOf(await use('save_record', make))['change'], 'created')
   await d.save('patch', 'requirements', requirement.id, { title: 'Edited' })
   const before = await d.everything()
-  const [byRequirement, byBlueprint] = ['REQ-1', 'BP-1'].map(edited => editedWords('BP-1', 1, edited)) as [string, string]
-  assert.equal(byRequirement, 'REQ-1 was edited after revision 1 of BP-1 was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve BP-1 again first.')
+  const [byRequirement, byBlueprint] = [wasEdited('REQ-1'), wasEdited('BP-1')]
   refused(await use('save_record', make), byRequirement, 'blueprint_edited')
   assert.deepEqual(await d.everything(), before)
   await d.save('patch', 'blueprints', blueprint.id, { title: 'Edited too' })
@@ -223,7 +230,7 @@ test('every link stays inside one project and makes no loop, and a link the conn
 test('an id or key outside the scope is answered like a missing one, in every field, and a scope that narrows before the write holds', async t => {
   const d = await desk(t)
   const [near, far] = [await d.plan('launch'), await d.plan('later')]
-  const { use, id: connection } = await d.connect(d.owner, { level: 'act', projects: ['launch'] })
+  const { use, narrow } = await d.connect(d.owner, { level: 'act', projects: ['launch'] })
   await d.put(d.place, [['issues', 'A-1', { title: 'Far', team: null, status: 'todo', project: 'later', labels: [] }]])
   const before = await d.everything()
   const make = (kind: string, more: Data) => use('save_record', { kind, project: 'launch', title: 'Made', ...more })
@@ -244,7 +251,7 @@ test('an id or key outside the scope is answered like a missing one, in every fi
   const { rev } = await d.orderOf(near.order.id)
   d.halfway.reached = async () => void await d.save('patch', 'workOrders', near.order.id, { project: 'later' })
   refused(await use('save_record', { kind: 'work_order', id: near.order.id, revision: rev, title: 'Moved' }), MISSING)
-  d.halfway.reached = async () => void await d.c.platform.db.query('update grants_grants set projects = $2 where id = $1', [connection, ['later']])
+  d.halfway.reached = async () => narrow({ projects: ['later'] })
   refused(await use('save_record', { kind: 'requirement', id: near.requirement.id, revision: (await d.stored('requirements', near.requirement.id)).rev, title: 'Narrowed' }), MISSING)
   assert.deepEqual([(await d.orderOf(near.order.id)).data.title, (await d.stored('requirements', near.requirement.id)).data['title']], ['Order of launch', 'Requirement of launch'])
 })
@@ -339,12 +346,6 @@ test('the longest text, a hundred full criteria and two hundred blockers are sav
   const line = 'A client gets one reminder in the morning, and nobody gets two.'
   const text = `${line}\n\n`.repeat(Math.floor(190_000 / (line.length + 2)))
   const criteria = Array.from({ length: 100 }, (_, n) => ({ text: `${n} ${'word '.repeat(395)}` }))
-  const timed = async (ask: () => Promise<Sent>) => {
-    const started = performance.now()
-    const made = factOf(await ask())
-    assert.ok(performance.now() - started < 8_000, `${Math.round(performance.now() - started)} ms`)
-    return made
-  }
   const made = await timed(() => use('save_record', { kind: 'work_order', project: 'launch', title: 'Long', text, criteria, blocked_by: ids, repository: REPO }))
   const { data } = await d.orderOf(String(made['id']))
   assert.deepEqual([data.criteria.length, data.blockedBy?.length], [100, 200])

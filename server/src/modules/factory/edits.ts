@@ -4,14 +4,14 @@ import { HttpError, newId, type Tx } from '../../platform/index.ts'
 import type { Blueprint, Criterion, DataOf, Requirement, WorkOrder } from '../../../../shared/index.ts'
 import type { Actor } from './actor.ts'
 import { blueprintInput, linked } from './blueprints.ts'
-import { requestId, version } from './content.ts'
+import { requestId, versionInput } from './content.ts'
 import type { Factory } from './context.ts'
 import { mayArchiveOrder, mayChangeTarget } from './orderLocks.ts'
 import { requirementInput } from './requirements.ts'
 import { ORIGIN, type Draft } from './store.ts'
 import { workOrderInput } from './workOrders.ts'
 
-const asked = { requestId, version }
+const asked = { requestId, version: versionInput }
 const isChange = (input: object) => Object.entries(input).some(([field, value]) => !(field in asked) && value !== undefined)
 const NOTHING_SENT = 'Send at least one field to change.'
 
