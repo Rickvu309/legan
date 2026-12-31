@@ -141,7 +141,7 @@ const File = memo(function File({ id, entry, layout, top, unnamed, renewed, from
         {unnamed && <span className="fac-cg-file-hint is-unnamed">Not explained</span>}
         {renewed && <span className="fac-cg-file-hint is-renewed">New changes</span>}
         <span className={`diffv-status is-${entry.change}`}>{CHANGE_WORD[entry.change]}</span>
-        {!open && (entry.shown === 'none' || entry.shown === 'part') && <span className="fac-cg-file-hint">{entry.shown === 'none' ? 'Not shown here' : 'Shown in part'}</span>}
+        {!open && (entry.shown === 'none' || entry.shown === 'part') && <span className="fac-cg-file-hint">{entry.shown === 'none' ? 'Not shown here' : entry.mayGoOn ? 'May go on' : 'Shown in part'}</span>}
         <ChangeCounts added={entry.added} removed={entry.removed} />
       </span>
     </>

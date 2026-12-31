@@ -19,13 +19,14 @@ export type ChangeEntry = {
   columns: number
   mixedEndings: boolean
   cut: boolean
+  mayGoOn: boolean
   whole: boolean
 }
 
-type Body = Pick<ChangeEntry, 'shown' | 'notes' | 'hunks' | 'cut'>
+type Body = Pick<ChangeEntry, 'shown' | 'notes' | 'hunks' | 'cut' | 'mayGoOn'>
 
 const NOT_HERE = 'The diff was cut short, so this file isn’t shown here.'
-const EMPTY: Omit<Body, 'notes'> = { shown: 'none', hunks: [], cut: false }
+const EMPTY: Omit<Body, 'notes'> = { shown: 'none', hunks: [], cut: false, mayGoOn: false }
 
 const NO_TEXT = 'No text to show for this file.'
 const signed = (added: number, removed: number) => `+${added.toLocaleString('en-US')} −${removed.toLocaleString('en-US')}`
@@ -64,17 +65,19 @@ function bodyOf(file: ChangedFile, sections: PatchFile[], cutPatch: boolean, isL
   const notes: string[] = []
   if (sections.length > 1) notes.push('The diff lists this file more than once. Every part is shown.')
   if (binary) notes.push(NO_TEXT)
-  if (sections.some(section => section.broken)) return { shown: 'part', hunks, cut, notes: [...notes, 'Part of this file’s diff couldn’t be read, so not all of it is shown.'] }
-  if (cut && hunks.length && (differs || file.added == null || !isListed)) return { shown: 'part', hunks, cut, notes: [...notes, 'The diff was cut short, so only the start of this file’s change is shown.'] }
+  if (sections.some(section => section.broken)) return { shown: 'part', hunks, cut, mayGoOn: false, notes: [...notes, 'Part of this file’s diff couldn’t be read, so not all of it is shown.'] }
+  const uncounted = file.added == null || !isListed
+  if (cut && hunks.length && uncounted && !sections.some(section => section.midway)) return { shown: 'part', hunks, cut: false, mayGoOn: true, notes: [...notes, 'The diff was cut after this, so this file’s change may go on.'] }
+  if (cut && hunks.length && (differs || uncounted)) return { shown: 'part', hunks, cut, mayGoOn: false, notes: [...notes, 'The diff was cut short, so only the start of this file’s change is shown.'] }
   if (!binary && differs) {
     if (cutPatch && !hunks.length) return { ...EMPTY, notes: [NOT_HERE] }
-    return { shown: 'part', hunks, cut: false, notes: [...notes, `The computer reported ${signed(file.added!, file.removed!)}, but this diff has ${signed(added, removed)}.`] }
+    return { shown: 'part', hunks, cut: false, mayGoOn: false, notes: [...notes, `The computer reported ${signed(file.added!, file.removed!)}, but this diff has ${signed(added, removed)}.`] }
   }
   for (const section of sections) {
     if (section.hunks.length || section.binary) notes.push(...modeNotes(section))
     else notes.push(...emptyNotes(section))
   }
-  return { shown: 'whole', hunks, cut: false, notes }
+  return { shown: 'whole', hunks, cut: false, mayGoOn: false, notes }
 }
 
 function measure(hunks: PatchHunk[]) {
@@ -166,5 +169,13 @@ export function buildEntries(files: readonly ChangedFile[], patch: Patch | null,
 }
 
 export const totalOf = (entries: readonly ChangeEntry[], files: readonly ChangedFile[], left = 0): number => Math.max(entries.length, new Set(files.map(file => file.path)).size + left)
+
+export function cutText(entries: readonly ChangeEntry[], total: number): string {
+  const inFull = entries.filter(entry => entry.shown === 'whole').length
+  const unsure = entries.some(entry => entry.mayGoOn)
+  const here = inFull + (unsure ? 1 : 0)
+  const files = `${count(here)} of ${count(total)} ${total === 1 ? 'file' : 'files'} ${here === 1 ? 'is' : 'are'} shown`
+  return `${files} ${unsure ? `here, ${here === 1 ? '' : 'the last one '}maybe not in full` : 'in full here'}.`
+}
 
 export const allShown = (patch: Patch | null, entries: readonly ChangeEntry[], total: number): boolean => !!patch && !patch.cut && entries.length === total && entries.every(entry => entry.whole)

@@ -20,6 +20,7 @@ export type PatchFile = {
   removed: number
   broken: boolean
   cut: boolean
+  midway: boolean
 }
 
 export type Patch = { files: PatchFile[]; cut: boolean }
@@ -177,7 +178,7 @@ type Open = {
 
 function open(names: string, path: string | null): Open {
   return {
-    file: { path: '', from: null, change: 'modified', oldMode: null, newMode: null, binary: false, hunks: [], added: 0, removed: 0, broken: false, cut: false },
+    file: { path: '', from: null, change: 'modified', oldMode: null, newMode: null, binary: false, hunks: [], added: 0, removed: 0, broken: false, cut: false, midway: false },
     names, path, renamedTo: null, renamed: null, before: null, after: null, data: false,
   }
 }
@@ -291,6 +292,7 @@ export function parsePatch(text: string, truncated = false): Patch {
     const file = close(current)
     if (cut) {
       file.cut = true
+      file.midway = oldLeft > 0 || newLeft > 0 || !text.endsWith('\n')
       file.broken = false
     }
     files.push(file)

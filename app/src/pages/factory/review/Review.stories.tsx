@@ -123,9 +123,12 @@ export const NewSinceCut: Story = {
     const files = within(c.getByRole('region', { name: 'Changed files' }))
     await expect(await files.findByRole('heading', { name: '4 files changed' })).toBeVisible()
     await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
-    await expect(await files.findByText(/^The changes were too large to send in full\./)).toBeVisible()
+    const notice = await files.findByText('The changes were too large to send in full. 2 of 40 files are shown here, the last one maybe not in full. The rest is on Studio Mac, in legan/wo-7-attempt-2.')
+    await expect(notice).toBeVisible()
     await userEvent.click(files.getByRole('radio', { name: 'All changes' }))
     await expect(files.queryByText('New changes')).toBeNull()
+    await userEvent.click(files.getByRole('radio', { name: 'New since attempt 1' }))
+    await expect(await files.findByText('The diff was cut after this, so this file’s change may go on.')).toBeVisible()
   },
 }
 

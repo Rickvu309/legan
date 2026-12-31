@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { env, threadCpuUsage } from 'node:process'
 import { dirname, join } from 'node:path'
 import type { ChangedFile } from '../../../../../../shared/index.ts'
-import { allShown, buildEntries, FILE_ROWS, totalOf } from './entries.ts'
+import { allShown, buildEntries, cutText, FILE_ROWS, totalOf } from './entries.ts'
 import { parsePatch, visibleParts, visibleText, type PatchFile, squeezed } from './parse.ts'
 
 type Repo = { write: (path: string, content: string | Uint8Array) => void; path: (name: string) => string; commit: () => void; diff: (...flags: string[]) => string }
@@ -86,6 +86,16 @@ test('real git: a file that only the diff names is shown in part when the diff e
   const shown = (diff: string, cut: boolean) => buildEntries([], parsePatch(diff, cut), 2).map(entry => [entry.path, entry.shown, entry.notes.length])
   assert.deepEqual(shown(text, false), [['a.txt', 'whole', 0], ['b.txt', 'whole', 0]])
   assert.deepEqual(shown(text.slice(0, text.indexOf('+TWO')), true), [['a.txt', 'whole', 0], ['b.txt', 'part', 1]])
+  const said = (diff: string, total: number) => {
+    const entries = buildEntries([], parsePatch(diff, true), total)
+    return [entries.at(-1)!.notes[0], entries.at(-1)!.cut, cutText(entries, totalOf(entries, [], total))]
+  }
+  const mayGoOn = 'The diff was cut after this, so this file’s change may go on.'
+  const started = 'The diff was cut short, so only the start of this file’s change is shown.'
+  assert.deepEqual(said(text, 40), [mayGoOn, false, '2 of 40 files are shown here, the last one maybe not in full.'])
+  assert.deepEqual(said(text.slice(0, text.lastIndexOf('diff --git')), 1), [mayGoOn, false, '1 of 1 file is shown here, maybe not in full.'])
+  assert.deepEqual(said(text.slice(0, text.indexOf('+TWO')), 40), [started, true, '1 of 40 files is shown in full here.'])
+  assert.deepEqual(said(text.slice(0, -2), 40), [started, true, '1 of 40 files is shown in full here.'])
 }))
 
 test('real git: content that looks like diff headers stays content', () => inRepo(repo => {
