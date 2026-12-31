@@ -44,7 +44,7 @@ function outcomeOf(kind: 'issue' | 'comment', id: string, result: Awaited<Return
   return { records: [{ kind, id, before: null, after: result.record.rev }], facts }
 }
 
-export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'platform' | 'records'>): readonly AgentTool[] {
+export function issuesTools({ platform: { db }, identity: { canBeSeen }, records }: Pick<ToolParts, 'platform' | 'identity' | 'records'>): readonly AgentTool[] {
   const { isOutside, namesIn, openProjects } = createNames(records)
   const { forAgents } = records
 
@@ -58,7 +58,7 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
 
   const named = z.string().trim().min(1).max(LONGEST_NAME)
   const issueInput = {
-    title: z.string().trim().min(1, 'Give the issue a title.').max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.'),
+    title: z.string().trim().max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.').refine(canBeSeen, 'Give the issue a title.'),
     description: z.string().optional().describe('Markdown. It is kept as you write it.'),
     team: named.optional().describe('Id or name. Left out: the team of the project or parent, or else the first one.'),
     project: named.nullable().optional().describe('Id or name. Left out: the project of the parent.'),
@@ -113,7 +113,7 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
 
   const commentInput = {
     issue: named.describe('Id of the issue, such as LEG-12.'),
-    text: z.string().trim().min(1, 'Write something in the comment.').describe('It is shown as you write it.'),
+    text: z.string().refine(canBeSeen, 'Write something in the comment.').describe('It is shown as you write it.'),
   }
   const comment: WriteTool<typeof commentInput> = {
     name: 'comment', title: 'Comment', app: 'office', level: 'suggest', writes: true, destructive: false, idempotent: true, input: commentInput, facts: { issue: 'id' },

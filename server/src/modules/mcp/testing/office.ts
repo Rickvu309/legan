@@ -4,6 +4,7 @@ import type { AccountId, FileId } from '../../../platform/index.ts'
 import { decks, type DecksHandle } from '../../decks/index.ts'
 import { documents, type DocumentsHandle } from '../../documents/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
+import { identity } from '../../identity/index.ts'
 import { runs } from '../../runs/index.ts'
 import { workspace } from '../../workspace/index.ts'
 import type { Sent } from '../answers.ts'
@@ -78,7 +79,7 @@ export async function office(t: TestContext, { kinds = [], markdown, unjudged, f
         return fileText ? fileText(read) : read
       }
       const parts = { platform, records: use(workspace), documents: { ...use(documents), ...(markdown && { markdown }), ...(unjudged && { unjudged }) } }
-      return [...findTools({ platform, kinds: [...officeKinds({ ...parts, files: { ...handle, text }, runs: use(runs), decks: engine }), ...kinds] }), ...documentsTools(parts), ...issuesTools(parts)]
+      return [...findTools({ platform, kinds: [...officeKinds({ ...parts, files: { ...handle, text }, runs: use(runs), decks: engine }), ...kinds] }), ...documentsTools(parts), ...issuesTools({ ...parts, identity: use(identity) })]
     },
   })
   assert.ok(stored && engine)
