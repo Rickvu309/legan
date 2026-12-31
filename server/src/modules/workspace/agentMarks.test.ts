@@ -77,6 +77,20 @@ for (const [name, collection, before, change, isOutside] of WRITES) test(`${name
   assert.deepEqual([(await s.data(collection, 'r-person'))?.['outside'], (await s.data(collection, 'r-agent'))?.['outside']], [undefined, isOutside || undefined])
 })
 
+test('a label keeps the mark of the agent that named it, and has none after another colour or a name from its owner', async t => {
+  const s = await setup(t)
+  const write = async (by: typeof agent | null, id: string, change: Data) => {
+    const [answer] = await s.records.mutate(s.readerOf(s.owner), 'browser', s.mutations([['patch', 'labels', id, change]]), by ? { agent: by } : {})
+    assert.equal(answer?.status, 'applied')
+    return (await s.data('labels', id))?.['outside']
+  }
+  await s.put('labels', 'l-1', { name: 'Paid', color: 'red' })
+  assert.equal(await write(agent, 'l-1', { color: 'blue' }), undefined)
+  assert.equal(await write(null, 'l-1', { name: 'Paid late' }), undefined)
+  assert.equal(await write(agent, 'l-1', { name: 'Paid twice' }), true)
+  assert.equal(await write(null, 'l-1', { color: 'green' }), true)
+})
+
 test('a new issue by an agent is marked, and words from an agent end a permission to use the web', async t => {
   const s = await setup(t)
   assert.equal(await s.write(agent, 'put', 'issues', 'i-2', { title: 'New', team: 'open' }), 'applied')

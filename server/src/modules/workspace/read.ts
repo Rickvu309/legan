@@ -472,6 +472,18 @@ export async function readLastData(q: Queryable, accountId: AccountId, collectio
   return new Map(rows.map(({ id, data }) => [id, data]))
 }
 
+export async function readLastChanges(q: Queryable, accountId: AccountId, collection: string, ids: readonly string[]): Promise<ReadonlyMap<string, { at: Date; seq: number }>> {
+  if (!ids.length) return new Map()
+  const { rows } = await q.query<{ id: string; at: Date; seq: string }>(
+    `select asked.id, last.created_at as at, last.seq from unnest($2::text[]) as asked(id)
+     cross join lateral (
+       select created_at, seq from workspace_changes where account_id = $1 and collection = '${collection}' and id = asked.id order by seq desc limit 1
+     ) as last`,
+    [accountId, ids],
+  )
+  return new Map(rows.map(({ id, at, seq }) => [id, { at, seq: Number(seq) }]))
+}
+
 export const UNKNOWN_ORIGIN = 'unknown'
 
 async function hadPrivateIssue(q: Queryable, accountId: AccountId): Promise<boolean> {
