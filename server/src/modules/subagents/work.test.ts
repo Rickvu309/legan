@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HttpError, type RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { asker } from './testing/asks.ts'
+import { asker, wakesOf } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { calm, give, isRefused, news, newsTurn, PRICES, takeBack, TASK, TO, turnsOf, working, workplace } from './testing/work.ts'
 
@@ -202,6 +202,61 @@ test('work whose question the person answered still goes on, so a later turn doe
   assert.match(await give(s, next), /has this work already/)
 })
 
+async function lose(s: Bench): Promise<void> {
+  while ((await turnsOf(s)).at(-1)?.state !== 'lost') {
+    s.platform.clock.advance(10_000)
+    await s.runs.sweep()
+  }
+  s.platform.clock.advance(60_000)
+}
+
+async function sentBesideLost() {
+  const { s, main } = await workplace()
+  const busy = await asker(s, { sessionId: TO, message: 'Go' })
+  await give(s, main)
+  await s.done(main)
+  await lose(s)
+  const next = await newsTurn(s, main)
+  assert.match(await give(s, next), /starts now/)
+  const before = (await wakesOf(s, main)).length
+  const heard = async () => (await news(s, main)).slice(before)
+  const tasks = async () => (await turnsOf(s)).filter(({ message }) => message === TASK).length
+  return { s, busy, next, heard, tasks }
+}
+
+for (const [how, event] of [
+  ['fails', { type: 'failed', error: 'It broke.' }],
+  ['is stopped by its computer', { type: 'stopped' }],
+] as const) test(`work sent again beside a lost turn that comes back and ${how} before the work starts: the work starts once, and the chat that gave it hears nothing else`, async () => {
+  const { s, busy, next, heard, tasks } = await sentBesideLost()
+  await s.report(busy, [event])
+  await s.done(next)
+  assert.deepEqual(await heard(), [])
+  assert.equal(await tasks(), 1)
+})
+
+test('work sent again beside a lost turn that comes back and asks the person before the work starts: the chat that gave it hears that it waits, once', async () => {
+  const { s, busy, next, heard, tasks } = await sentBesideLost()
+  await s.report(busy, [{ type: 'question', text: 'Which one?' }])
+  await s.done(next)
+  const [wake, ...more] = await heard()
+  assert.equal(more.length, 0)
+  assert.match(wake!, /it asks the person something, and that comes first/)
+  assert.equal(await tasks(), 0)
+})
+
+test('a second start notice does nothing after the first one found the lost turn at work again', async () => {
+  const { s, busy, next, heard, tasks } = await sentBesideLost()
+  await s.report(busy, [])
+  await s.runs.line.begin({ order: 'none', owner: s.me, session: TO, after: busy.id as RunId })
+  await s.report(busy, [{ type: 'failed', error: 'It broke.' }])
+  await s.done(next)
+  const [wake, ...more] = await heard()
+  assert.equal(more.length, 0)
+  assert.match(wake!, /its last turn failed\. Send the same message again/)
+  assert.equal(await tasks(), 0)
+})
+
 for (const [how, event, why] of [
   ['fails', { type: 'failed', error: 'It broke.' }, /its last turn failed/],
   ['asks the person', { type: 'question', text: 'Which one?' }, /it asks the person something, and that comes first/],
@@ -211,14 +266,7 @@ for (const [how, event, why] of [
   const busy = await asker(s, { sessionId: TO, message: 'Go' })
   await give(s, main)
   await s.done(main)
-  const lose = async () => {
-    while ((await turnsOf(s)).at(-1)?.state !== 'lost') {
-      s.platform.clock.advance(10_000)
-      await s.runs.sweep()
-    }
-    s.platform.clock.advance(60_000)
-  }
-  await lose()
+  await lose(s)
   const next = await newsTurn(s, main)
   await give(s, next)
   await s.report(busy, [])
@@ -228,7 +276,7 @@ for (const [how, event, why] of [
   const before = (await news(s, main)).length
   assert.equal((await turnsOf(s)).at(-1)?.id, busy.id)
   if (event) await s.report(busy, [event])
-  else await lose()
+  else await lose(s)
   const after = await news(s, main)
   assert.equal(after.length, before + 1)
   assert.match(after.at(-1)!, why)
