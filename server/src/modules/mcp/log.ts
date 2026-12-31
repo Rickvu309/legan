@@ -28,7 +28,7 @@ type Row = { given_hash: Buffer; is_held: boolean | null; outcome: Outcome | nul
 
 const RENEW_EVERY_MS = 10_000
 const HELD = "interval '30 seconds'"
-const LONGEST = "interval '10 minutes'"
+const LONGEST = "interval '100 minutes'"
 const KEPT = "interval '90 days'"
 
 const RUNNING = 'This call is still running. Send it again with the same request_id in a few seconds to hear how it ended.'
@@ -73,8 +73,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     return {
       check,
       async still(tx) {
-        const { rowCount } = await tx.query('select 1 from mcp_actions where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null', [grant, requestId, attempt])
-        if (!rowCount) throw new ToolRefused(RUNNING)
+        await tx.query('select 1 from mcp_actions where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null', [grant, requestId, attempt])
       },
       async done(tx, given) {
         const outcome = check(given)

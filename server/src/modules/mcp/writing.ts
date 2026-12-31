@@ -11,7 +11,7 @@ function joined(earlier: Records, later: Records): Records {
   const all = new Map(earlier.map(record => [`${record.kind} ${record.id}`, record]))
   for (const record of later) {
     const key = `${record.kind} ${record.id}`
-    all.set(key, { ...record, before: (all.get(key) ?? record).before })
+    all.set(key, { ...record, before: record.before })
   }
   return [...all.values()]
 }
