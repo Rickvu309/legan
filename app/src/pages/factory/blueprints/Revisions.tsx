@@ -22,7 +22,7 @@ function causeOf(revision: SpecRevision, { revisions, orders, person }: Facts): 
   const approval = revision.kind === 'blueprint' ? approvalStepOf(revision) : undefined
   const by = approval && actorOf(approval, person)
   const approved = approval && (by ? `Approved by ${by}` : 'Approved')
-  if (revision.cause === 'proposal') return approved ? `From a review. ${approved}` : 'From a review'
+  if (revision.cause === 'proposal') return approved ? `From a review` : 'From a review'
   if (approved) return approved
   const has = (pins: readonly SpecPin[]) => pins.some(pin => pin.id === revision.of && pin.revision === revision.n)
   const user = revision.cause === 'approved'
