@@ -22,10 +22,12 @@ const hooks = registerHooks({
     return next(url, context)
   },
 })
-const { getState, update } = await import('../../lib/store.ts')
+const { getState, subscribe, update } = await import('../../lib/store.ts')
 const { followUp } = await import('./sessions.ts')
 const { scriptLocks } = await import('./sendLock.ts')
-const { discardReply, keptReplies, needsEdit, olderKey, scriptRuns } = await import('./replies.ts')
+const { discardReply, editReply, keptReplies, needsEdit, olderKey, replyDraftKey, scriptRuns } = await import('./replies.ts')
+const { saveDraft } = await import('../../lib/drafts.ts')
+const { endDrafts, keepDrafts } = await import('../../lib/remote/testing/unsent.ts')
 const { forgetWaiting, goesOnByItself } = await import('./waitingReplies.ts')
 hooks.deregister()
 
@@ -45,7 +47,7 @@ const sub = chatOf([{ id: 'sub-1', state: 'done', by: { by: 'agent', chat: ID } 
 function open(t: { after(fn: () => void): void }, ...turns: Turn[]) {
   const stored = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: Object.defineProperties({}, {
-    getItem: { value: (key: string) => stored.get(key) ?? null }, setItem: { value: (key: string, value: string) => stored.set(key, value) }, removeItem: { value: (key: string) => stored.delete(key) },
+    length: { get: () => stored.size }, key: { value: (i: number) => [...stored.keys()][i] ?? null }, getItem: { value: (key: string) => stored.get(key) ?? null }, setItem: { value: (key: string, value: string) => stored.set(key, value) }, removeItem: { value: (key: string) => stored.delete(key) },
   }) })
   const sent: { requestId: string; message: string }[] = []
   const server = { busy: false }
@@ -56,6 +58,7 @@ function open(t: { after(fn: () => void): void }, ...turns: Turn[]) {
     return { id: `run-of-${input.requestId}`, state: 'queued' }
   } } as unknown as Parameters<typeof scriptRuns>[0])
   t.after(() => {
+    endDrafts()
     for (const [, { requestId }] of keptReplies(getState())) forgetWaiting(requestId)
     update({ composerDrafts: {}, agentSessions: [] })
     scriptRuns(null)
@@ -73,7 +76,25 @@ function open(t: { after(fn: () => void): void }, ...turns: Turn[]) {
     for (const [, { requestId }] of keptReplies(getState())) forgetWaiting(requestId)
     update({ pendingReplies: {}, olderReplies: {} })
   }
-  return { sent, server, now, kept, reload, texts: () => sent.map(({ message }) => message) }
+  let page = new EventTarget()
+  const openPage = () => {
+    page = new EventTarget()
+    keepDrafts({ store: { getState, subscribe, update: next => update(next as Parameters<typeof update>[0]) }, storage: localStorage, account: 'mv', page })
+  }
+  const closePage = () => {
+    page.dispatchEvent(new Event('pagehide'))
+    endDrafts()
+    const requests = keptReplies(getState()).map(([, { requestId }]) => requestId)
+    update({ agentSessions: [], composerDrafts: {}, pendingReplies: {}, olderReplies: {}, remote: { status: 'offline' } } as unknown as Parameters<typeof update>[0])
+    requests.forEach(forgetWaiting)
+  }
+  const openAgain = async (...next: Turn[]) => {
+    openPage()
+    await now(...next)
+    update({ remote: { status: 'live' } } as unknown as Parameters<typeof update>[0])
+    await settled()
+  }
+  return { sent, server, now, kept, reload, openPage, closePage, openAgain, texts: () => sent.map(({ message }) => message) }
 }
 
 test('words written while Legan goes on by itself wait, and go once when it is done', async t => {
@@ -150,6 +171,53 @@ test('a page that opens after the turn ended sends no old words by itself', asyn
   update({ remote: { status: 'live' } } as unknown as Parameters<typeof update>[0])
   await settled()
   assert.deepEqual([kept(), texts()], [[['Prefer the train', null]], []])
+})
+
+const box = () => getState().composerDrafts[replyDraftKey(ID)] ?? ''
+const WORDS = 'Ưu tiên tàu hỏa,\nkhông bay trước 7 giờ'
+
+test('a page closed right after the words were written has them again when it opens, still waiting, and they go once', async t => {
+  const { sent, now, kept, texts, openPage, closePage, openAgain } = open(t, FIRST, own('running'))
+  openPage()
+  saveDraft(replyDraftKey(ID), WORDS)
+  followUp(ID, WORDS, { sources: ['doc-1'], files: [{ fileId: 'file-1', name: 'stock.csv' }] })
+  assert.equal(box(), '')
+  closePage()
+  assert.deepEqual([kept(), texts()], [[], []])
+  await openAgain(FIRST, own('running'))
+  assert.deepEqual([kept(), box(), texts()], [[[WORDS, 'waits']], '', []])
+  closePage()
+  await openAgain(FIRST, own('running'))
+  await now(FIRST, own('done'))
+  await now(FIRST, own('done'))
+  assert.deepEqual([kept(), texts()], [[], [WORDS]])
+  const { sources, files } = sent[0] as unknown as { sources: string[]; files: { fileId: string }[] }
+  assert.deepEqual([sources, files.map(({ fileId }) => fileId)], [['doc-1'], ['file-1']])
+})
+
+test('a page opened after that turn ended shows the words as not sent, and they can go back into the box', async t => {
+  const { kept, texts, openPage, closePage, openAgain } = open(t, FIRST, own('running'))
+  openPage()
+  followUp(ID, WORDS)
+  closePage()
+  await openAgain(FIRST, own('done'))
+  assert.deepEqual([kept(), texts()], [[[WORDS, null]], []])
+  closePage()
+  await openAgain(FIRST, own('done'))
+  assert.deepEqual([kept(), texts()], [[[WORDS, null]], []])
+  editReply(ID, keptReplies(getState())[0]![1].requestId)
+  assert.deepEqual([kept(), box()], [[], WORDS])
+})
+
+test('words written during an ordinary turn stay in the box, also when the page is closed', async t => {
+  const { kept, texts, openPage, closePage, openAgain } = open(t, { id: 'run-1', state: 'running' })
+  openPage()
+  saveDraft(replyDraftKey(ID), WORDS)
+  assert.equal(followUp(ID, WORDS), false)
+  closePage()
+  assert.equal(box(), '')
+  await openAgain({ id: 'run-1', state: 'done' })
+  assert.deepEqual([box(), kept(), texts()], [WORDS, [], []])
 })
 
 test('a page that was open and lost its connection sends them when it is back', async t => {
