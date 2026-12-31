@@ -48,13 +48,17 @@ export async function asks({ products, service, tries, out, head }) {
       setWires(RTT)
       const { began, shown, isDone } = await products[product].start(`In another chat${place === 'there' ? ` on “${PLACE}”` : ''} I said where the tea of one shop is. ${WAYS[way]} [${task} ${shop} ${place}]`, 'here', `It is in box ${box}`)
       const own = () => of(task)
-      const final = await until(() => own().find(({ text }) => text), `${way} ${place}`, 150_000)
+      let final = await until(() => own().find(({ text }) => text), `${way} ${place}`, 150_000)
       const mine = own().filter(({ at }) => at <= final.at)
       const calls = mine.filter(({ call }) => call)
       const steps = calls.map(({ call }) => call.replace(/^mcp__.*__/, ''))
+      if (final.text === 'LATER') {
+        job.firstTurn = final.end - began
+        final = await until(() => own().findLast(({ text }) => text?.startsWith('It is in box')), `${way} ${place} to go on`, 240_000)
+      }
       const isRight = final.text === `It is in box ${box}.`
       const late = new Promise(done => setTimeout(done, 20_000).unref())
-      const end = isRight ? await Promise.race([shown, late]) : null
+      const end = isRight && !job.firstTurn ? await Promise.race([shown, late]) : null
       const work = of('work')
       Object.assign(job, { ms: (end ?? final.end) - began, ai: final.end - began, isRight, text: final.text, steps, takes: calls.map((_, k) => mine[k + 1].at - calls[k].end), requests: mine.length, stillWorked: state === 'works' ? !work.some(({ text, at }) => text && at < final.at) : null })
       setWires(0)
@@ -88,6 +92,7 @@ export async function asks({ products, service, tries, out, head }) {
     const count = key => state === 'works' ? `${fine.filter(job => job[key]).length} of ${fine.length}` : ''
     lines.push(`| ${state} | ${place} | ${way} | ${mine.filter(({ isRight, error }) => isRight && !error).length} of ${mine.length} | ${span(fine.map(({ ms }) => ms))} | ${[...new Set(fine.map(({ requests }) => requests))].join(', ')} | ${count('stillWorked')} | ${count('isInTheChat')} | ${(fine[0]?.steps ?? []).map((step, k) => `${step} ${middle(fine.map(({ takes }) => takes[k]).filter(Boolean))}`).join(' → ')} |`)
   }
+  for (const { way, state, firstTurn, ms } of jobs) if (firstTurn) lines.push('', `${way}, ${state}: the first turn ended without the answer after ${(firstTurn / 1000).toFixed(2)} s, the answer came by itself after ${(ms / 1000).toFixed(2)} s`)
   const wrong = jobs.filter(({ isRight, error }) => !isRight || error)
   for (const text of new Set(wrong.map(({ way, state, place, error, text }) => `${way}, ${state}, ${place}: ${(error ?? text)?.slice(0, 700)}`))) lines.push('', `No answer: ${text}`)
   writeFileSync(join(out, 'table.md'), `${lines.join('\n')}\n`)

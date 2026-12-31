@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
-import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { PLACE } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
@@ -86,7 +85,8 @@ export async function openT3({ work, real, service, stops, out }) {
     console.log((await t3('project', 'add', project, '--base-dir', base)).trim())
     side[place] = { base, t3, port, child }
   }
-  const host = Object.values(networkInterfaces()).flat().find(({ family, internal }) => family === 'IPv4' && !internal).address
+  const host = '100.101.102.103'
+  await output('sudo', ['ip', 'address', 'add', `${host}/32`, 'dev', 'lo'])
   const wire = await openWire({ name: 'link', to: PORTS.there, opening: 1, stops, host })
   const pairing = JSON.parse(await side.there.t3('auth', 'pairing', 'create', '--json', '--base-dir', side.there.base))
   console.log((await side.here.t3('environment', 'link', `http://${host}:${wire.port}`, '--pairing-code', pairing.credential, '--access', 'full-access', '--base-dir', side.here.base)).trim())

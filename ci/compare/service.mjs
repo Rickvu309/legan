@@ -47,6 +47,7 @@ const LEGAN = {
     if (!found) return ['find_chats', { words: words(shop) }]
     const chat = found.text.split('\n\n').filter(part => part.includes(`Please remember: the ${words(shop)}`)).map(part => /\b(chat-[a-z0-9]{1,8}) ·/.exec(part)?.[1]).find(Boolean)
     if ((task === 'read' || (task === 'find' && !FACT(shop).test(found.text))) && !last(results, 'read_chat')) return ['read_chat', { chat }]
+    if (/answer comes with your next turn/.test(last(results, 'message_chat')?.text ?? '')) return { over: 'LATER' }
     if (task === 'ask' && !last(results, 'message_chat')) return ['message_chat', { chat, message: QUESTION(shop) }]
     return null
   },
@@ -105,6 +106,9 @@ export function answerTo(body) {
     return { task: 'work', shop, sawQuestion, text: answer ?? 'I am through.' }
   }
   const turn = turnOf(body.messages)
+  const lastResult = all.findLastIndex(({ type }) => type === 'tool_result')
+  const later = turn && ['ask', 'copy'].includes(turn.task) && turn.results.some(({ text }) => /answer comes with your next turn/.test(text)) && new RegExp(`The tea of shop ${turn.shop} is in box (\\d+)`).exec(all.slice(lastResult + 1).map(({ text }) => text ?? '').join('\n'))?.[1]
+  if (later) return { ...turn, results: [], text: `It is in box ${later}.` }
   if (!turn) return { side: true, text: 'ok' }
   const { task, shop, results } = turn
   if (task === 'told') return { task, shop, text: 'Noted.' }
