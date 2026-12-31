@@ -3,7 +3,7 @@ export { createDb, DatabaseTimeout, retryLocks, type Db, type Queryable, type Ro
 export { migrate, type MigrationSource } from './migrate.ts'
 export { createApp, HttpError, takesUpTo, type ErrorBody } from './http.ts'
 export { createLog, type Log, type LogFields } from './log.ts'
-export { newId, parseId, type AccountId, type FileId, type Id, type InboundId, type MachineId, type RequestId, type RunId } from './ids.ts'
+export { newId, parseId, type AccountId, type FileId, type Id, type InboundId, type MachineId, type RunId } from './ids.ts'
 export type { Clock } from './clock.ts'
 export { intervals, type Every } from './every.ts'
 export { createOutbox, type Outbox, type OutboxHandler, type OutboxMessage } from './outbox.ts'
