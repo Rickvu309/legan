@@ -1,6 +1,6 @@
 import type { Computer, TailscaleOnComputer, TailscaleSignIn } from '../../../../shared/index.ts'
 import { isWindows } from '../../lib/agent/computer.ts'
-import { blocksJoining, isAsked } from './tailscaleSignIn.ts'
+import { blocksJoining, isAsked, waitsForMac } from './tailscaleSignIn.ts'
 
 export const GOING_MS = 1000
 export const SOON_MS = 10_000
@@ -35,11 +35,11 @@ export function tailscaleBook(ask: (machine: string, signal: AbortSignal) => Pro
   let runs = false
   let all: AllTold = {}
 
-  const paceOf = ({ computer: { id, name, status } }: Page): number | null => {
+  const paceOf = ({ computer: { id, name, os, status } }: Page): number | null => {
     if (!runs || status !== 'online') return null
     const [state, open] = [all[id]?.state, watched.has(id)]
     if (open && isAsked(state)) return GOING_MS
-    return blocksJoining(state, name) || (open && (!state || state.tailscale === 'unreadable')) ? SOON_MS : LATER_MS
+    return blocksJoining(state, name) || waitsForMac(state?.tailscale, os) || (open && (!state || state.tailscale === 'unreadable')) ? SOON_MS : LATER_MS
   }
   const pace = (page: Page) => {
     const every = paceOf(page)

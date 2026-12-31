@@ -80,6 +80,17 @@ test('a sign-in that ends is known after five minutes at the latest, also the hu
   assert.deepEqual([book.told()['desktop']?.state, book.told()['c3']?.state, heard], [ENDED, ENDED, 2])
 })
 
+test('a Mac that waits for its person is looked at again soon, also when its details are closed', async t => {
+  const unread: TailscaleOnComputer = { ...FINE, tailscale: 'unreadable', network: null }
+  const { book, states, during, of, settle } = setUp(t, [computer('mini', { os: 'macOS 26.1' }), computer('studio')], { mini: unread, studio: unread })
+  await settle()
+  await during(SOON_MS * 3)
+  assert.deepEqual([of('mini'), of('studio')], [3, 0])
+  states['mini'] = ENDED
+  await during(SOON_MS)
+  assert.equal(book.told()['mini']?.state, ENDED)
+})
+
 test('a hidden tab and a page that was left read nothing, and coming back reads once', async t => {
   const { book, reads, tab, during, settle, stop } = setUp(t, TWENTY, { c0: ENDED })
   await settle()
