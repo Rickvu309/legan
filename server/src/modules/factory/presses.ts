@@ -155,7 +155,7 @@ export function createOrderPresses(factory: Factory) {
           await parts.starts.start(tx, accountId, person, id, asStart(pick), prepared.get(id), { builds, press: pressed.id, by })
           return null
         }
-        await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
+        if (!id) await by?.mayBuild?.(tx, { order: id, project: order.project, repository })
         const own = await keptPick(builds, sessions.get(id)!, repository, pick)
         await parts.orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
         return { order: id, pick: own }
@@ -303,7 +303,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
         await takeFor({ ...heldTo(by), ...asked }, open, waiting)
       })
     } catch (error) {
-      if (!(error instanceof Barred || isRefusal(error))) throw error
+      if (!(error instanceof Barred || error instanceof ToolRefused)) throw error
       const { why } = error instanceof Barred ? error : (isKnown ? mayNot : hasEnded)(agent)
       await leave(accountId, open.id, waiting.order, why)
     }

@@ -19,7 +19,7 @@ export const laterThan = (attempt: Pick<WorkAttempt, 'order' | 'n'>, attempts: r
 
 export const isLastFinished = (attempt: Pick<WorkAttempt, 'order' | 'n'>, attempts: readonly WorkAttempt[]): boolean => laterThan(attempt, attempts).every(one => ENDED_EMPTY.has(one.state))
 
-const MAY_RETURN: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 'waiting_input', 'lost'])
+const MAY_RETURN: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 'waiting_input'])
 
 const stopRuns = async ({ runs }: Stops, accountId: AccountId, ids: readonly string[]): Promise<void> => {
   for (const run of ids.flatMap(id => parseId('run', id) ?? [])) await runs.stop(accountId, run)
@@ -36,7 +36,6 @@ export async function stopBuilds<One extends Built>({ runs }: Pick<Factory, 'run
     }
     return found
   }
-  await runs.stopTogether(tx, accountId, (await now()).map(one => one.run), () => false)
   const held = await now()
   const stopped = new Set((await runs.stopTogether(tx, accountId, held.map(one => one.run), () => true)).map(one => one.asked))
   return held.flatMap(one => (stopped.has(one.run) ? [one.attempt] : []))
