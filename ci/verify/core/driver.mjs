@@ -661,6 +661,13 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return { picked: 'the server answered 404' }
       }
       case 'invitations-open': return ask('/invitations')
+      case 'silence-over': return ask('/silence-over', {})
+      case 'subagents-on': return ask('/subagents')
+      case 'woken': {
+        let times = null
+        await waitFor(async () => (times = await ask('/team-times')).isDone, 'the next turn of the chat with sub-agents', Math.max(timeout, 120_000)).catch(error => { throw new Error(`${error.message}; ${times ? `${times.starts.length} sub-agents started` : 'nothing started'}`, { cause: error }) })
+        return { ...times, picked: `sub-agents started ${times.starts.join(', ')} ms after the call; the next turn started ${times.wakes} ms after the last one ended` }
+      }
       case 'wait-run': {
         if (!runsSeen) throw new Error('wait run settled needs a page of the site opened earlier in this drive, to know which runs were there before')
         const since = runsSeen === baseline ? 'since the drive began' : 'since the last wait run settled'
@@ -754,6 +761,11 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         if (logs.length) throw new Error(`the provider's key is in ${logs.join(', ')}`)
         if ((await page.text()).includes(key)) throw new Error("the provider's key is on the page")
         return { picked: `${withKey} requests had the key; no log and not this page` }
+      }
+      case 'agents-working': {
+        let now = null
+        await waitFor(async () => (now = await ask('/agents-working')).here === step.here && now.there === step.there, 'the agents', Math.max(timeout, 30_000)).catch(() => { throw new Error(`${now.here} agents work here and ${now.there} there, not ${step.here} and ${step.there}`) })
+        return
       }
       case 'jobs-started':
       case 'agents-ran': {

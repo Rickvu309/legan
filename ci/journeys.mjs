@@ -24,6 +24,7 @@ export async function runLane({ io, journeys: asked = LANE, up = stackUp, down =
     const lines = []
     const code = await driveSteps([run, '--steps', name], { out: line => lines.push(line), err: line => lines.push(line), env: process.env, cwd: process.cwd() })
     if (code !== 0) for (const line of lines.filter(l => !l.startsWith('ok '))) io.out(`  ${line.replaceAll('\n', '\n  ')}`)
+    for (const line of lines.filter(l => l.startsWith('ok   woken '))) io.out(`  ${name}: ${line.split(' | ')[1]}`)
     nameDrive(evidence, before, name, code === 0)
     io.out(`${code === 0 ? 'pass' : 'FAIL'} ${name} in ${seconds(at)} (${lines.filter(l => l.startsWith('ok ')).length} steps passed)`)
     return code === 0
@@ -37,23 +38,23 @@ export async function runLane({ io, journeys: asked = LANE, up = stackUp, down =
   const groups = []
   for (const name of journeys) {
     const needs = stackNeeds(parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false)))
-    if (needs.twoAddresses || needs.invitations) groups.push({ names: [name], ...needs })
+    if (needs.twoAddresses || needs.invitations || needs.switches) groups.push({ names: [name], ...needs })
     else together.push(name)
   }
   if (together.length) groups.unshift({ names: together, twoAddresses: false, invitations: false })
   const failed = []
   const evidence = []
-  for (const { names, twoAddresses, invitations } of groups) {
+  for (const { names, twoAddresses, invitations, switches } of groups) {
     const at = Date.now()
     let stack
     try {
-      stack = await up({ build: build && !evidence.length, twoAddresses, invitations })
+      stack = await up({ build: build && !evidence.length, twoAddresses, invitations, ...(switches && { switches }) })
     } catch (error) {
       io.err(`no stack for ${names.join(', ')} after ${seconds(at)}: ${error.message}`)
       return 2
     }
     evidence.push(stack.evidence)
-    io.out(`stack ${stack.run}${twoAddresses ? ' with two addresses' : ''}${invitations ? ' with open invitations' : ''} up in ${seconds(at)}`)
+    io.out(`stack ${stack.run}${twoAddresses ? ' with two addresses' : ''}${invitations ? ' with open invitations' : ''}${switches ? ` with ${switches.join(' and ')} on` : ''} up in ${seconds(at)}`)
     try {
       for (const name of names) if (!(await driveOne(stack, name))) failed.push(name)
     } finally {
