@@ -162,8 +162,10 @@ test('a wrong key is refused at once and never held', async t => {
 
 test('a question for the model gets its refusal at once, so a job can tell that the hub is there', async t => {
   const w = await desk(t)
-  const answer = await within(2000, w.send({ method: 'GET', path: '/legan/model', body: '' }), 'the word of the hub')
-  assert.deepEqual([answer.status, answer.headers['x-legan-hub']], [503, 'waits'])
+  for (const path of ['/legan/model', '/legan/use/a1/model']) {
+    const answer = await within(2000, w.send({ method: 'GET', path, body: '' }), 'the word of the hub')
+    assert.deepEqual([answer.status, answer.headers['x-legan-hub']], [503, 'waits'], path)
+  }
 })
 
 test('when Legan can’t be reached, the hub serves its owner’s computers after the wait, and no teammate', async t => {
@@ -274,10 +276,10 @@ test('a hub that stops still gives its word to a request that is at the door', a
   assert.equal((await answered).status, 503)
 })
 
-async function job(t, w, limits) {
+async function job(t, w, limits, chosen = null) {
   const home = legan(join(w.dir, 'laptop'))
   hubUse(home).save({ join: 'join-1', name: 'Desktop', address: `${HERE}:${w.port}`, device: { id: DEVICE.id, user: DEVICE.user }, key: w.key })
-  const door = await openNear({ home, join: 'join-1', kind: 'build', network, limits })
+  const door = await openNear({ home, join: 'join-1', kind: 'build', chosen, network, limits })
   t.after(() => door.close())
   const facts = []
   door.ended.then(fact => facts.push(fact))
@@ -300,9 +302,9 @@ test('a running job lives through the wait, also when the hub refuses it and sta
   assert.deepEqual(at.facts, [])
 })
 
-test('a job that names no model waits with its start until the hub may name one', async t => {
+for (const chosen of [null, 'a1']) test(`a job that names no model waits with its start until the hub may name one (${chosen ? 'a chosen account' : 'any account'})`, async t => {
   const w = await desk(t)
-  const at = await job(t, w, { modelMs: 300 })
+  const at = await job(t, w, { modelMs: 300 }, chosen)
   const told = at.door.asks(new AbortController().signal)
   await sleep(900)
   w.store.confirm(w.store.waiting())

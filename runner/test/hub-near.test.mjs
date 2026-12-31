@@ -877,6 +877,17 @@ test('a job that names an account of the hub is answered by that one, and one th
   }
 })
 
+test('work in OpenAI’s form for a chosen account hears that account’s model and is answered by it alone', async t => {
+  const provider = await standInProvider(t)
+  const accounts = [['first', 'model-1'], ['second', 'model-2']].map(([id, name]) => ({ id, label: `${id} key`, form: 'responses', address: provider.address, key: `made-up-${id}-key`, models: [name], on: true }))
+  const { door, port, headers, paths } = await chain(t, { accounts: [...accounts, TWO(provider.address)[0]], chosen: 'second' })
+  const told = form => door.asks(new AbortController().signal, form)
+  assert.deepEqual([await told('responses'), await told('anthropic')], [{ model: 'model-2', older: null }, { model: null, older: null }])
+  for (const path of ['/v1/responses', '/v1/responses/compact']) assert.equal((await ask(port, { path, headers: { authorization: `Bearer ${headers['x-api-key']}` }, body: '{"model":"model-2"}' })).status, 200, path)
+  assert.deepEqual(paths.slice(2), ['POST /legan/use/second/v1/responses', 'POST /legan/use/second/v1/responses/compact'])
+  assert.deepEqual(provider.requests.map(({ path, headers: { authorization } }) => [path, authorization]), [['/v1/responses', 'Bearer made-up-second-key'], ['/v1/responses/compact', 'Bearer made-up-second-key']])
+})
+
 test('an account that is off or gone is never replaced by another one of the hub', async t => {
   for (const chosen of ['third', 'gone']) {
     const provider = await standInProvider(t)
