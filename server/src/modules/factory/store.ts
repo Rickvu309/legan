@@ -64,6 +64,8 @@ export const idIn = (c: Context): string => idFrom(c.req.param('id'))
 const TEXT = ['title', 'body', 'criteria']
 const SIGNED: readonly string[] = ['requirements', 'blueprints']
 
+const withoutEmpty = <T extends object>(data: T): T => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)) as T
+
 const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
   record?.data && !record.deleted ? { id: record.id, rev: record.rev, data: record.data } : null
 
@@ -190,7 +192,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       const record = await write(tx, accountId, collection, id, 'patch', before ? { ...data, ...editedSince(before, { ...before, ...data }) } : data, also)
       const draft = live(record)
       if (!draft) throw notFound()
-      return draft
+      return { ...draft, data: withoutEmpty(draft.data) }
     },
 
     async remove(tx, accountId, collection, id) {
