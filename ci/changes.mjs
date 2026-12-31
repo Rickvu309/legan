@@ -66,7 +66,7 @@ const ROWS = [
   },
   { name: 'server tests', match: p => p.startsWith('server/src/') && p.endsWith('.test.ts'), selects: { lanes: ['server', 'runner'], stories: null } },
   { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null } },
-  { name: 'build permissions, hub counts, the times a computer was on and the link to sign in to Tailscale, whose times the Privacy page states', match: p => /^server\/src\/modules\/machines\/(grants|hub-usage|on-times|tailscale-sign-in)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
+  { name: 'build permissions, hub counts, the times a computer was on, the link to sign in to Tailscale and a plan for a hub, whose times the Privacy page states', match: p => /^server\/src\/modules\/machines\/(grants|hub-usage|on-times|tailscale-sign-in|hub-plan)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
   {
     name: 'the readers of a runner’s report',
     match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources|stays-on)\.ts$/.test(p),

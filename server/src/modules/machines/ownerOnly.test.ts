@@ -15,6 +15,7 @@ const ROUTES: Array<[string, string, object?]> = [
   ['GET', '/on-times'],
   ['GET', '/hub/hours?zone=UTC'],
   ['GET', '/hub/requests'],
+  ['GET', '/hub/plan'],
   ['GET', '/hub/accounts'],
   ['POST', '/hub/requests', { action: 'hub_on' }],
   ['GET', '/tailscale'],
@@ -82,8 +83,10 @@ test('a hub lives in a person’s own workspace: for a computer in a joined one 
     assert.deepEqual([await asked(member, desktop), await asked(member, laptop), await asked(owner, laptop)], [nobody, nobody, nobody], role)
     for (const [path, status] of await asked(owner, desktop)) assert.ok(Number(status) < 300, `${path} ${status}`)
   }
+  const plan = async (who: TestSignIn, { machineId }: Paired) => (await call(who, 'PUT', '/hub-plan', { hub: machineId, computers: [] })).status
+  assert.deepEqual([await plan(member, laptop), await plan(member, desktop), await plan(owner, laptop), await plan(owner, desktop)], [404, 404, 404, 200])
   assert.deepEqual([await kept(desktop), await kept(laptop)], [stored, nothing])
-  const { rows: turned } = await platform.db.query<{ machine_id: MachineId }>('select machine_id from machines_hubs where turned_at is not null')
+  const { rows: turned } = await platform.db.query<{ machine_id: MachineId }>('select machine_id from machines_hubs where turned_at is not null or turned is not null')
   assert.deepEqual(turned, [{ machine_id: desktop.machineId }])
 })
 
