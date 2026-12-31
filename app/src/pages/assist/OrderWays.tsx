@@ -1,9 +1,9 @@
-import type { AgentId, QueuedCause, WorkKind } from '../../../../shared/index.ts'
+import type { AgentId, AgentRun, QueuedCause, WorkKind } from '../../../../shared/index.ts'
 import { Button, Menu, usePopover } from '../../design-system/index.ts'
 import { choicesFor, useAccounts } from '../../lib/accounts/accounts.ts'
 import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
-import { waitsForYes } from '../../lib/order/order.ts'
+import { heldAt, waitsForYes, type WaitsAt } from '../../lib/order/order.ts'
 import { CHANGE_ORDER } from '../../lib/order/orderWords.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
 import { actions } from '../../shell/actions.ts'
@@ -18,8 +18,14 @@ export function useWaitsForYes(wait: Waits | null): AgentId | null {
   return wait?.agent && waitsForYes({ cause: wait.cause, agent: wait.agent, source: wait.source }, order, accounts) ? wait.agent : null
 }
 
+export function useHeldAt(run: Pick<AgentRun, 'agent' | 'choice' | 'work'> | null | undefined, asks: boolean): WaitsAt | null {
+  const { order, accounts } = useOrder(asks)
+  return asks && run?.choice && !run.work ? heldAt({ agent: run.agent, source: run.choice.source, label: run.choice.label }, order, accounts) : null
+}
+
 export function ChangeOrder({ agent }: { agent: AgentId | null }) {
-  if (!agent || !actions.openOrder) return null
+  const { known } = useOrder(false)
+  if (!agent || !known || !actions.openOrder) return null
   return <Button size="sm" aria-label={`${CHANGE_ORDER}: ${AGENT_NAME[agent]}`} onClick={() => actions.openOrder!(agent)}>{CHANGE_ORDER}</Button>
 }
 

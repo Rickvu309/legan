@@ -15,6 +15,7 @@ dependencies:
   - app/src/lib/importText
   - app/src/lib/keptField
   - app/src/lib/notYet
+  - app/src/lib/order
   - app/src/lib/pastedLines
   - app/src/lib/phaseNames
   - app/src/lib/places

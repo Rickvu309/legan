@@ -77,9 +77,10 @@ const still = () => () => {}
 
 export type OrderRead = OrderNow & { accounts: readonly OrderAccount[]; read: boolean; failed: boolean; names: ReadonlyMap<string, string>; at: Date }
 
-export function useOrder(wanted = true): OrderRead {
+export function useOrder(asked = true): OrderRead {
   const now = useSyncExternalStore(book.subscribe, book.now)
-  const asked = useSyncExternalStore(wanted ? accounts.subscribe : still, accounts.now)
+  const wanted = asked && now.known
+  const answer = useSyncExternalStore(wanted ? accounts.subscribe : still, accounts.now)
   const about = useStore(s => wanted ? changesIn(s) : '')
   useEffect(() => {
     if (!wanted) return
@@ -92,10 +93,10 @@ export function useOrder(wanted = true): OrderRead {
       document.removeEventListener('visibilitychange', ask)
     }
   }, [wanted, about])
-  const list = asked.accounts ?? NONE
+  const list = (now.known && answer.accounts) || NONE
   const at = useTimePassed(list.map(({ restsUntil }) => restsUntil))
   const names = useMemo(() => namesOf(list), [list])
-  return { ...now, accounts: list, read: asked.accounts !== null, failed: asked.failed, names, at }
+  return { ...now, accounts: list, read: answer.accounts !== null, failed: answer.failed, names, at }
 }
 
 export const changeOrder: ReturnType<typeof createOrderBook>['change'] = (agent, make) => book.change(agent, make)

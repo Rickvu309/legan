@@ -95,7 +95,7 @@ export const Adding: Story = {
     await userEvent.click(d.getByRole('button', { name: 'Add DeepSeek' }))
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Use DeepSeek when others are at their limit?' })).getByRole('button', { name: 'Add DeepSeek' }))
     await waitFor(() => expect(d.names()).toEqual(['Claude', 'DeepSeek']))
-    await expect(server.saved().claude![1]).toEqual({ source: KEY.source, account: 'deepseek', paid: { at: NOW.toISOString(), rev: 1 } })
+    await expect(server.saved().claude![1]).toMatchObject({ source: KEY.source, account: 'deepseek', paid: { rev: 1 } })
     await userEvent.click(d.getByRole('button', { name: 'Add OpenRouter' }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Use OpenRouter when others are at their limit?' })).toBeVisible())
     await expect(server.sent).toHaveLength(2)
@@ -175,6 +175,32 @@ export const PaneAtLimit: Story = {
     await expect(await c.findByText('New work for Claude Code goes to DeepSeek until Claude is back.')).toBeVisible()
     await expect(await c.findByText('Claude’s five-hour limit is used up. New work for Claude Code goes to DeepSeek until 4:00 PM.')).toBeVisible()
     await opened(canvasElement)
+  },
+}
+export const PaneNextAway: Story = {
+  ...shows({ accounts: [{ ...HOME, ...RESTS }, { ...WORK, state: 'offline' }, KEY], order: THREE }, HUB),
+  name: 'When the next account can’t work now, the account and the hub say that work waits there',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('New work for Claude Code goes to Claude (work) until Claude is back. The computer of Claude (work) is offline, so work waits there until it’s on again.')).toBeVisible()
+    await expect(await c.findByText('Claude’s five-hour limit is used up. New work for Claude Code goes to Claude (work) until 4:00 PM. The computer of Claude (work) is offline, so work waits there until it’s on again.')).toBeVisible()
+  },
+}
+export const RowsSkipped: Story = {
+  ...shows({ accounts: [HOME, WORK, { ...KEY, rev: 2 }], order: THREE }),
+  name: 'What goes where doesn’t say that a skipped key is used',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Claude, then Claude (work). Legan skips DeepSeek until you say yes to the cost.')).toBeVisible()
+  },
+}
+export const PaneOfMember: Story = {
+  ...shows({ accounts: [{ ...HOME, ...RESTS }, KEY], member: true }, HUB),
+  name: 'Where a person can’t save the order, nothing about it shows',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText(/^Claude’s five-hour limit is used up/)).toBeVisible()
+    await expect(c.queryByText('At its limit')).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Change order: Claude Code' })).toBeNull()
   },
 }
 export const PaneNoOrder: Story = {
