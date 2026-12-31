@@ -108,3 +108,37 @@ test('undoing project deletion restores its activity comment unless a newer one 
   assert.equal(getState().composerDrafts[key], 'Newer')
   saveDraft(key, '')
 })
+
+test('beside others the server takes the updates along, so the page sends none of them', () => {
+  const before = { ...state(), workspace: { isShared: true } }
+  const detached = detachProject(before, 'p')
+  assert.ok(detached)
+  assert.equal('updates' in detached.changes, false)
+  const back = detached.restore(apply(before, detached.changes))
+  assert.ok(back && !('updates' in back))
+  assert.ok('projects' in back && 'issues' in back)
+})
+
+test('beside others only the Owner takes a project out of its initiative and puts it back with Undo', () => {
+  for (const [role, changes] of [['Owner', true], ['Admin', false], ['Member', false]] as const) {
+    const before = { ...state(), workspace: { isShared: true, role } }
+    const detached = detachProject(before, 'p')
+    assert.ok(detached)
+    assert.equal('initiatives' in detached.changes, changes)
+    const after = apply(before, detached.changes)
+    assert.equal(after.projects.some(x => x.id === 'p'), false)
+    const restored = detached.restore(after)
+    assert.ok(restored)
+    assert.equal('initiatives' in restored, changes)
+    assert.deepEqual(apply(after, restored).projects, before.projects)
+  }
+})
+
+test('a deleted project changes no document that the person may only view', () => {
+  const before = state()
+  const detached = detachProject(before, 'p', doc => doc.id !== 'd1')
+  assert.ok(detached)
+  const after = apply(before, detached.changes)
+  assert.deepEqual(after.documents, before.documents)
+  assert.deepEqual(apply(after, detached.restore(after)).documents, before.documents)
+})

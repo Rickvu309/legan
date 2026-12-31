@@ -1,11 +1,11 @@
 import { isIP } from 'node:net'
 import { z } from 'zod'
 import type { AddressCheck, AddressPlace, AddressState, AddressStates, NetworkFacts } from '../../../../shared/index.ts'
-import { HttpError, parseId, type AccountId, type MachineId } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId } from '../../platform/index.ts'
 import { isCheckId, newCheckId } from './checkIds.ts'
 import { freshness } from './freshness.ts'
 import type { Part, PartContext } from './parts.ts'
-import { CHECK, REVOKED_CHANNEL } from './store.ts'
+import { CHECK, ownComputer, REVOKED_CHANNEL } from './store.ts'
 
 const SEND_WITHIN_MS = 30_000
 const ANSWER_WITHIN_MS = 45_000
@@ -75,7 +75,7 @@ function shown(row: Row, now: Date): AddressState[] {
   return [{ source: row.id, text: row.kind === 'local' ? null : placeText(place, row.host, row.name), warning: place.open ? OPEN : null, mayCheck: online(row, now), check: checkOf(row, now) }]
 }
 
-export function createAddressing({ platform, requireAccount, requireMachine }: PartContext, inUse: (accountId: AccountId) => boolean): Addressing {
+export function createAddressing({ platform, requireReader, requireMachine }: PartContext, inUse: (accountId: AccountId) => boolean): Addressing {
   const { db, clock } = platform
 
   const rowsOf = async (accountId: AccountId, machineId: MachineId) => (!inUse(accountId) ? [] : (await db.query<Row>(
@@ -99,15 +99,15 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
     part: {
       routes(app) {
         app.get('/machines/:id/addresses', async c => {
-          const accountId = await requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
+          const { workspace: accountId, person } = await requireReader(c)
+          const machineId = await ownComputer(db, accountId, person, c.req.param('id'))
           const rows = machineId ? await rowsOf(accountId, machineId) : []
           const now = clock.now()
           return c.json({ addresses: rows.flatMap(row => shown(row, now)) } satisfies AddressStates, 200, { 'cache-control': 'no-store' })
         })
         app.post('/machines/:id/sources/:sourceId/check', async c => {
-          const accountId = await requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
+          const { workspace: accountId, person } = await requireReader(c)
+          const machineId = await ownComputer(db, accountId, person, c.req.param('id'))
           const row = machineId && (await rowsOf(accountId, machineId)).find(({ id }) => id === c.req.param('sourceId'))
           if (!row) throw new HttpError(404, 'not_found', 'Nothing is here.')
           const now = clock.now()

@@ -235,6 +235,7 @@ function PinnedTeams({ is, route, teamOpen, toggle }: PinnedTeamsProps) {
 }
 
 export function HomeSidebar() {
+  const conversation = useStore(s => available('conversation', s))
   const label = useNavigationLabel()
   const route = useRoute()
   const { path } = route
@@ -280,7 +281,7 @@ export function HomeSidebar() {
       </div>
       {menu.open && actions.homeMenu?.(menu)}
       <NavItem is={is} to="/issues" icon="issues" current={path === '/issues' || path === '/'} tip={label('Go to my issues')} keys="G then M">{label('My issues')}</NavItem>
-      {available('conversation') && <NavItem is={is} to="/bot" icon="agent" tip={label('Talk to Legan')}>{label('Bot')}</NavItem>}
+      {conversation && <NavItem is={is} to="/bot" icon="agent" tip={label('Talk to Legan')}>{label('Bot')}</NavItem>}
       {nav('documents')}
 
       <SidebarSection open={open.workspace} onToggle={() => setOpen(o => ({ ...o, workspace: !o.workspace }))}>{label('Workspace')}</SidebarSection>

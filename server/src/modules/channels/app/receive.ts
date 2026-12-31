@@ -18,13 +18,20 @@ export const messageBody = z.object({
   answer: z.object({ to: z.string().max(64), is: z.enum(['yes', 'no']) }).nullable().default(null),
 }).refine(({ text, files }) => text.trim() || files.length, 'Write a message or attach a file.')
 
-export async function receiveApp(platform: Platform, conversation: BotHandle, stored: Pick<FilesHandle, 'meta'>, { person: accountId, workspace }: Reader, said: z.infer<typeof messageBody>): Promise<Stored> {
+export async function receiveApp(platform: Platform, conversation: BotHandle, stored: Pick<FilesHandle, 'meta' | 'openIn'>, reader: Reader, said: z.infer<typeof messageBody>): Promise<Stored> {
+  const { person: accountId, workspace } = reader
   if (!conversation.isOn(accountId)) throw new HttpError(403, 'conversation_off', 'You can’t write to Legan here yet.')
   const files: AppPayload['files'] = []
-  for (const fileId of said.files) {
-    const meta = await stored.meta(accountId, fileId as FileId)
-    if (!meta) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
-    files.push({ fileId: meta.id, name: meta.name })
+  if (said.files.length) {
+    const ids = said.files as FileId[]
+    const open = await platform.db.tx(tx => stored.openIn(tx, reader, ids))
+    const gone = new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+    if (ids.some(id => !open.has(id))) throw gone
+    for (const id of ids) {
+      const meta = await stored.meta(reader.workspace, id)
+      if (!meta) throw gone
+      files.push({ fileId: meta.id, name: meta.name })
+    }
   }
   const typed = said.text.trim()
   const words = said.answer ? null : newIn(typed)

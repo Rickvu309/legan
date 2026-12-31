@@ -297,7 +297,7 @@ for (const what of ['its own private issue', 'an earlier private issue', 'an ear
     if (earlier) {
       const [made] = await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'earlier', collection: 'issues', id: 'OLD-1', op: 'put', data: { title: 'Salary review', description: 'Private figures', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
       assert.equal(made?.status, 'applied')
-      await c.s.runs.start(c.accountId, { sessionId: c.run.sessionId, issueId: 'OLD-1', agent: 'claude', message: 'Read this too' })
+      await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: c.run.sessionId, issueId: 'OLD-1', agent: 'claude', message: 'Read this too' })
       const [other] = await c.computer.claim()
       assert.ok(other)
       await c.computer.finish(other, 'Nine.')
@@ -348,7 +348,7 @@ test('a new offer after an attachment closes keeps the inbox read and the Bot qu
   assert.equal(made?.status, 'applied')
   const first = await begins()
   await computer.ask(await claimed(), 'Which year?')
-  const next = await s.runs.answer(accountId, first.id, { text: 'Next year', sources: ['ABC-13'] })
+  const next = await s.runs.answer(accountId, first.id, { startedBy: accountId, text: 'Next year', sources: ['ABC-13'] })
   const offered = await claimed()
   assert.equal(offered.id, next.id)
   const [hidden] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'private', collection: 'issues', id: 'ABC-13', op: 'patch', data: { importedPrivate: true } }])

@@ -9,7 +9,7 @@ Legan is the agent in your workspace. You ask it in plain words, and it does the
 | Part | What it does |
 | --- | --- |
 | **Agent panel** | Ask Legan from any page, about what is on screen. Opens with <Kbd>⌘</Kbd> <Kbd>J</Kbd>. |
-| **Work** | Every chat and run in one place, with its steps, files and replies. |
+| **Work** | <When held="invitations">Every chat and run in one place, with its steps, files and replies.</When><When open="invitations">The chats and runs you can open, with their steps, files and replies.</When> |
 | **Chat** | One piece of work Legan does. It holds every run, follow-up and file. |
 | **Legan agent page** | Your computers, the agents on them, what Legan may read and your recent work. |
 
@@ -33,7 +33,7 @@ The panel header has **Chat history** and **New chat**. On an issue, a document 
 
 ## Work
 
-**Work** in the left rail (<Kbd>G</Kbd> then <Kbd>W</Kbd>) lists every chat. Select **New chat** to start one there. Each row shows its state, so you can see what is running, what needs you and what is done.
+**Work** in the left rail (<Kbd>G</Kbd> then <Kbd>W</Kbd>) <When held="invitations">lists every chat.</When><When open="invitations">lists the chats you can open.</When> Select **New chat** to start one there. Each row shows its state, so you can see what is running, what needs you and what is done.
 
 From an issue, **Build** starts a chat for that issue. See [Hand an issue to Legan](/product/work#hand-an-issue-to-legan).
 
@@ -45,18 +45,26 @@ From an issue, **Build** starts a chat for that issue. See [Hand an issue to Leg
 
 Each time Legan works, it makes a run. The run shows its steps as it goes: the files it searched, the pages it read and the documents it wrote. Once it ends, select the **Worked for** line to open the steps again.
 
+<When open="invitations">
+These are the states and actions for your own runs.
+</When>
+
 | State | What it means |
 | --- | --- |
 | **Starting** | The run is queued and waits for your computer to pick it up. |
 | **Waiting** | No computer can take it yet. The line says why, such as **Waiting for a computer to come online**. |
 | **Working** | Legan is doing the work on your computer. |
 | **Needs input** | Legan asked you a question. Reply to let it continue. |
-| **Stopping** | You asked it to stop and it is finishing the current step. |
+| **Stopping** | <When held="invitations">You asked it to stop and it is finishing the current step.</When><When open="invitations">Legan is finishing the current step before it stops.</When> |
 | **Done** | The run finished. Its reply and files are in the chat. |
 | **Failed** | Legan couldn't finish. Select **Try again** to run it again. |
-| **Stopped** | You stopped the run. Select **Continue** to pick it up again. |
+| **Stopped** | <When held="invitations">You stopped the run.</When><When open="invitations">The run stopped.</When> Select **Continue** to pick it up again. |
 | **Stopped before finishing** | The run ended before the work was done. Select **Continue** to go on. |
 | **Lost contact** | The computer stopped answering in the middle of the run. The run may go on when the computer is back. If it shouldn't, select **Stop**. To run the request again, select **Run again** once the computer is back. |
+
+<When open="invitations">
+Only the person who started a run can answer its questions or continue it. They can stop it. The workspace Owner can also stop it if they can open it. A chat with no work attached stays private to the person who started it.
+</When>
 
 To stop a run, select **Stop responding** in the message box. To repeat a finished run, open **Chat options** on the chat's page and select **Run again**. On the chat's card inside an issue, the same menu is **More for this chat**. It also has **Copy response**.
 
@@ -64,9 +72,13 @@ To stop a run, select **Stop responding** in the message box. To repeat a finish
 
 ## Send a follow-up
 
-When a run ends, type in the reply box and press <Kbd>↵</Kbd>. The follow-up runs in the same chat, so Legan sees what it did before, the files it wrote and any edits you made since.
+<When open="invitations">
+If you write in a colleague’s chat about work, you start a new run with your own account. The same happens if you select **Try again** on a colleague’s work on a shared issue.
+</When>
 
-When Legan shows **Legan needs your input**, it has paused on a question. Answer it in the reply box and the run continues.
+<When held="invitations">When a run ends,</When><When open="invitations">When your run ends,</When> type in the reply box and press <Kbd>↵</Kbd>. The follow-up runs in the same chat, so Legan sees what it did before, the files it wrote and any edits you made since.
+
+<When held="invitations">When Legan shows</When><When open="invitations">When your run shows</When> **Legan needs your input**, it has paused on a question. Answer it in the reply box and the run continues.
 
 <Callout tone="accent" title="Reply to one message">
 To answer one message in a long chat, hover it and select **Reply**. Legan gets that message quoted with yours.

@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, createSession } from '../../lib/agent/agentSession.ts'
+import { startStore, update } from '../../lib/store.ts'
 import { panelHistory } from './panelHistory.ts'
+import { ownSessions } from './workList.ts'
 import type { AgentSession } from '../../../../shared/index.ts'
+
+globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
+startStore([])
 
 const NOW = '2026-12-18T15:00:00.000Z'
 type Chat = Parameters<typeof panelHistory>[0]['runs'][number]
@@ -79,4 +84,21 @@ test('Find a chat puts titles with the typed accents first before the limit and 
   assert.deepEqual(matches('báo', 1), ['accented'])
   assert.deepEqual(matches('BÁO'.normalize('NFD')), ['accented', 'older-accented', 'plain', 'older-plain'])
   assert.deepEqual(matches('bao'), ['plain', 'older-plain', 'accented', 'older-accented'])
+})
+
+test('beside others a colleague’s conversation leaves one’s own lists and stays on its issue, and one with a run of one’s own stays everywhere', () => {
+  const at = '2026-12-18T10:00:00.000Z'
+  const run = { id: 'r1', state: 'done', startedAt: at, endedAt: at }
+  const colleague = { id: 'theirs', issue: 'ACC-10', document: null, project: null, createdAt: at, activities: [], runs: [run] }
+  const shared = { ...colleague, id: 'both', runs: [run, { ...run, id: 'r2', agent: 'claude' }] }
+  const own = session('mine', at)
+  const all = [colleague, shared, own] as unknown as AgentSession[]
+  assert.deepEqual(ownSessions(all, true).map(one => one.id), ['both', 'mine'])
+  assert.equal(ownSessions(all, false), all)
+  const listed = (isShared: boolean, about: object = {}) => {
+    update(s => ({ workspace: { ...s.workspace, isShared } }))
+    return ids(panelHistory({ ...base, runs: [], agentSessions: all }, { now: NOW, ...about })).flat().sort()
+  }
+  assert.deepEqual([listed(true), listed(true, { issue: 'ACC-10' }), listed(false)], [['both', 'mine'], ['both', 'theirs'], ['both', 'mine', 'theirs']])
+  update(s => ({ workspace: { ...s.workspace, isShared: false } }))
 })

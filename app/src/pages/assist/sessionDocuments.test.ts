@@ -39,6 +39,11 @@ test('places each document in the run that made or changed it', () => {
   assert.deepEqual(byRun.get('run-2')!.map(x => [x.id, x.kind, x.n, x.created]), [['doc-a', 'document', 3, false], ['deck-b', 'deck', 1, true]])
 })
 
+test('only version 1 of a document was created, also when the list begins later', () => {
+  const made = (n: number) => runDocuments([report], [{ document: 'doc-a', n, run: 'run-1' }, { document: 'doc-a', n: 4, run: null }]).get('run-1')![0]!.created
+  assert.deepEqual([made(1), made(2)], [true, false])
+})
+
 test('says when Legan kept its result as a separate version', () => {
   const byRun = runDocuments([report], [{ document: 'doc-a', n: 4, run: 'run-3', applied: false }, { document: 'doc-a', n: 2, run: null }])
   assert.deepEqual(byRun.get('run-3'), [{ id: 'doc-a', title: 'Q1 review', kind: 'document', n: 4, created: false, applied: false }])
@@ -140,6 +145,19 @@ test('a document nothing in the session touched is linked to the first run, and 
   const edited = { ...report, updatedBy: 'mv', updatedAt: '2026-12-16T10:05:00.000Z' }
   assert.deepEqual(did([edited], { runs, activities: [] }), { byRun: { 'run-1': ['doc-a Linked'] }, loose: [] })
   assert.deepEqual(did([edited], { runs: [], activities: [] }), { byRun: {}, loose: ['doc-a'] })
+})
+
+test('beside others a document of a run the page isn’t told about is not called linked', () => {
+  const said = (doc: Docs[number], versions: Parameters<typeof runDocuments>[1], isBeside = true) => unversionedDocuments([doc], { runs, activities: [] }, versions, isBeside).byRun.get('run-1')![0]!.did
+  const made = { ...report, createdBy: 'legan' }
+  const changed = [{ document: 'doc-a', n: 2, run: null, reason: 'agent' }]
+  assert.deepEqual([said(made, []), said(report, changed), said(made, [{ document: 'doc-a', n: 1, run: 'run-9', reason: 'agent' }]), said(report, [])], [undefined, undefined, 'Linked', 'Linked'])
+  assert.deepEqual([said(made, [], false), said(report, changed, false)], ['Linked', 'Linked'])
+})
+
+test('a version put back from one that isn’t in the list still names its number', () => {
+  const byRun = runDocuments([report], [{ document: 'doc-a', n: 4, run: 'run-1' }, { document: 'doc-a', n: 5, run: null, reason: 'restore', restoredFrom: 3, by: 'td' }])
+  assert.deepEqual(byRun.get('run-1')![0]!.restored, { from: 3, by: 'td' })
 })
 
 test('a kept version is marked used once a later restore brings it back', () => {

@@ -68,7 +68,7 @@ test('each account and address is ready exactly when the page would start work t
   for (const outside of [false, true]) for (const computer of await listed(s, outside)) for (const choice of computer.agents) {
     if (choice.source === null) continue
     const pick: SourcePick = { source: choice.source, machine: computer.id }
-    const page = await s.runs.resolve(accountId, { kind: 'chat', pick, ...(outside && { inputs: [{ fileId: newId('file'), path: 'letter.pdf' }] }) })
+    const page = await s.runs.resolve(accountId, { kind: 'chat', pick, ...(outside && { inputs: [{ fileId: newId('file'), path: 'letter.pdf' }] }) }, { person: accountId })
     assert.equal(choice.state === 'ready', !!page.chosen && !page.waiting, `${computer.name}, ${choice.agent}, ${choice.kind}, ${choice.state}: ${JSON.stringify(page)}`)
     seen.add(choice.state)
     compared++

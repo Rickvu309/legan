@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AccountId } from '../../platform/index.ts'
 import './index.ts'
+import { testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { issueInputs, type InputState } from './issueInputs.ts'
 import table from './issueInputs.json' with { type: 'json' }
-import { newAccount, setup } from './testing/setup.ts'
+import { setup } from './testing/setup.ts'
 
 type Scoped = { projects: string[]; outside?: true; sources?: string[]; leftOut?: number }
 
@@ -21,10 +22,11 @@ test('an issue that is not there gives nothing', () => {
 
 async function office() {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId, headers } = await testSignIn(s.app, s.platform)
+  assert.equal((await s.request('POST', '/api/auth/workspace', { headers, body: { name: 'Studio' } })).status, 201)
   const put = (collection: string, id: string, data: object) => s.records.mutate(accountId, 'browser', [{ mutationId: `${collection}-${id}`, collection, id, op: 'put', data: { ...data } }])
   const file = async (name: string) => (await s.files.put(accountId, { name, body: new TextEncoder().encode(name), source: 'upload' })).id
-  await put('teams', 'open', { name: 'Open' })
+  await put('teams', 'open', { name: 'Open', access: 'open', members: [accountId] })
   await put('projects', 'launch', { name: 'Launch', team: 'open', resources: ['guide'] })
   return { ...s, accountId, put, file }
 }
@@ -48,15 +50,22 @@ test('the stored issue gives its documents and files, ready for a start', async 
 
 test('another person of the workspace gives only what they may open', async () => {
   const s = await office()
-  const colleague: AccountId = newAccount()
-  await s.put('issues', 'ADV-1', { title: 'Report', project: 'launch' })
+  const { accountId: colleague } = await testSignIn(s.app, s.platform)
+  await s.put('issues', 'ADV-1', { title: 'Report', team: 'open', project: 'launch' })
   await s.put('documents', 'private', { title: 'Mine', issue: 'ADV-1', owner: s.accountId, visibility: 'Only you', body: [] })
-  await s.put('documents', 'outline', { title: 'Outline', issue: 'ADV-1', body: [] })
-  const sourcesOf = async (person: AccountId) => (await s.runs.issueInputs(s.accountId, 'ADV-1', { person }))?.sources
+  await s.put('documents', 'outline', { title: 'Outline', issue: 'ADV-1', owner: s.accountId, visibility: 'Workspace', body: [] })
+  await s.put('teams', 'quiet', { name: 'Quiet', access: 'invite', members: [s.accountId] })
+  await s.put('issues', 'ADV-2', { title: 'Quiet report', team: 'quiet' })
+  await s.put('documents', 'beside', { title: 'Beside', issue: 'ADV-2', owner: s.accountId, visibility: 'Workspace', body: [] })
+  const sourcesOf = async (person: typeof colleague, issue = 'ADV-1') => (await s.runs.issueInputs(s.accountId, issue, { person }))?.sources
   assert.deepEqual(await sourcesOf(s.accountId), ['outline', 'private'])
-  assert.deepEqual(await sourcesOf(colleague), [])
+  assert.equal(await sourcesOf(colleague), undefined)
+  const members = membersFor(s.platform.db, s.accountId)
+  await members.allowSeveral()
+  await members.join(colleague, 'Member')
   await s.put('people', colleague, { name: 'Ann', role: 'Member' })
   assert.deepEqual(await sourcesOf(colleague), ['outline'])
+  assert.deepEqual([await sourcesOf(s.accountId, 'ADV-2'), await sourcesOf(colleague, 'ADV-2')], [['beside'], undefined])
 })
 
 test('a stored list that is not a list counts as empty', async () => {

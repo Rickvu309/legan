@@ -13,13 +13,14 @@ export async function createRequirementIn({ store }: Pick<Factory, 'store'>, tx:
 }
 
 export function createRequirements(factory: Factory): Lane {
-  const { requireAccount, store } = factory
+  const { requireReader, records, store } = factory
   return {
     routes(app) {
       app.post('/factory/requirements', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const input = createBody.parse(await c.req.json())
-        const requirement = await store.once(accountId, `requirement:${input.requestId}`, tx => {
+        const requirement = await store.once(accountId, `requirement:${records.replayKey(reader, input.requestId)}`, tx => {
           const { requestId: _request, ...fields } = input
           return createRequirementIn(factory, tx, accountId, fields)
         })

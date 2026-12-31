@@ -9,7 +9,7 @@ import { downloadsIn, freshDownload } from './downloads.mjs'
 import { readForward } from './forward.mjs'
 import { notReady } from './ready.mjs'
 import { client } from './session.mjs'
-import { serverSnapshot } from './snapshot.mjs'
+import { serverSnapshot, workspaceAt, workspaceSlug } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
 import { LOCAL_ONLY, PLACES, nearest } from './steps.mjs'
 
@@ -272,7 +272,14 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     return { shot: `${base}.png`, ...(crowded.length ? { picked: crowded.map(p => `label ${p.number} ${p.tier}: no free spot near it; crop wider or annotate less`).join('; ') } : {}) }
   }
   const shot = async name => (await capture(name)).shot
-  const snapshot = async () => serverSnapshot(site, await page.session(site))
+  const places = new Map()
+  const snapshotReader = async () => {
+    const at = await page.js('location.href').catch(() => null)
+    const workspace = await workspaceAt(site, await page.session(site), at)
+    if (workspace) places.set(workspaceSlug(site, at), workspace)
+    return async () => serverSnapshot(site, await page.session(site), { workspace })
+  }
+  const snapshot = async () => (await snapshotReader())()
   const write = async mutation => {
     const { status, data } = await client(site, await page.session(site)).json('POST', '/sync/mutations', { clientId: 'verify-elsewhere', mutations: [{ mutationId: randomBytes(8).toString('hex'), ...mutation }] })
     const result = data?.results?.[0]?.status
@@ -625,10 +632,11 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         if (step.fresh && !baseline) throw new Error('server new needs a page of the site opened earlier in this drive, to know which records were there before')
         let rows = []
         const words = step.words.includes('{today}') ? step.words.replaceAll('{today}', await page.js(BROWSER_TODAY)) : step.words
+        const read = await snapshotReader()
         const holds = row => JSON.stringify(row.data ?? {}).toLowerCase().includes(words.toLowerCase())
         try {
           await waitFor(async () => {
-            const answer = await snapshot()
+            const answer = await read()
             if (!Array.isArray(answer)) throw new Error(`the server copy answered ${answer.status}; is the page signed in?`)
             rows = answer.filter(r => r.collection === step.collection && (!step.fresh || changed(baseline, r)))
             return step.absent ? !rows.some(holds) : step.once ? rows.filter(holds).length === 1 : rows.some(holds)
@@ -641,14 +649,27 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         const of = `${rows.length}${step.fresh ? ' new' : ''} ${step.collection}`
         return { records: rows.length, matched: hits.length, id: hits[0]?.id ?? null, picked: hits.length ? `${hits.length} of ${of} hold it; one is ${hits[0].id}` : `none of ${of} hold it` }
       }
+      case 'server-refuses': {
+        const workspace = places.get(new URL(linked()).pathname.split('/')[1])
+        if (!workspace) throw new Error('the server gave this drive no id for the workspace of {link}; put a server step on one of its pages first, while the person belongs to it and to another')
+        let answered = null
+        await waitFor(async () => {
+          const answer = await serverSnapshot(site, await page.session(site), { workspace })
+          answered = Array.isArray(answer) ? 200 : answer.status
+          return answered === 404
+        }, 'the server to refuse that workspace').catch(error => { throw new Error(`${error.message}; it answered ${answered}`, { cause: error }) })
+        return { picked: 'the server answered 404' }
+      }
+      case 'invitations-open': return ask('/invitations')
       case 'wait-run': {
         if (!runsSeen) throw new Error('wait run settled needs a page of the site opened earlier in this drive, to know which runs were there before')
         const since = runsSeen === baseline ? 'since the drive began' : 'since the last wait run settled'
         const end = Date.now() + (slowRun ? Math.max(timeout, 60_000) : timeout)
         let run = null
         let answer = null
+        const read = await snapshotReader()
         await waitFor(async () => {
-          answer = await snapshot()
+          answer = await read()
           if (!Array.isArray(answer)) return false
           run = answer.filter(r => r.collection === 'agentRuns' && runMoved(r)).sort((a, b) => String(a.data?.createdAt ?? '').localeCompare(String(b.data?.createdAt ?? ''))).at(-1) ?? null
           if (!run && Date.now() > end) throw new Error(`no new run was started ${since}; ${answer.filter(r => r.collection === 'agentRuns').length} older runs left alone`)

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { ComponentProps } from 'react'
-import { ContextMenu, ResourceLink, openDialog, registerIcons } from '../../design-system/index.ts'
+import { ContextMenu, ResourceLink, openDialog, registerIcons, toast } from '../../design-system/index.ts'
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
+import { startDownload } from './download.ts'
 import { KINDS, fileNote, formatSize, kindOf } from './files.ts'
 import { followText } from './followText.ts'
 import { knownText, rememberText } from './knownText.ts'
@@ -44,17 +45,22 @@ registerIcons({
   fileDownload: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.25v7M4.25 6.5 7 9.25 9.75 6.5M2.25 9.25v1.5c0 .55.45 1 1 1h7.5c.55 0 1-.45 1-1v-1.5"/></g></svg>',
 })
 
-export const fileHref = (fileId: FileId, entry?: string): string | null => fileId && !available('localFiles') ? api().files.downloadUrl(fileId, entry) : null
+type FileSource = Parameters<ReturnType<typeof api>['files']['downloadUrl']>[1]
+
+export const fileHref = (fileId: FileId, source?: FileSource): string | null => fileId && !available('localFiles') ? api().files.downloadUrl(fileId, source) : null
 
 export function downloadFile({ fileId, name }: { fileId?: FileId; name: string }): void {
   const href = fileHref(fileId)
-  if (!href) return
-  const link = document.createElement('a')
-  link.href = href
-  link.download = name
-  document.body.append(link)
-  link.click()
-  link.remove()
+  if (!fileId || !href) return
+  const save = (address: string) => {
+    const link = document.createElement('a')
+    link.href = address
+    link.download = name
+    document.body.append(link)
+    link.click()
+    link.remove()
+  }
+  void startDownload({ fileId, href }, { save, missing: () => toast('This file can’t be downloaded. It may have been deleted, or you may not have access to it.', { tone: 'error' }) })
 }
 
 function useStoredText(fileId: FileId, entry?: string): TextRead | null {
@@ -102,12 +108,13 @@ function useCurrent(file: ShownFile): ShownFile {
   return waiting && asked !== waiting ? { ...file, reading: true } : file
 }
 
-export function FileRow({ file: given, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {
+export function FileRow({ file: given, used = false, onOpen: open, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {
   const file = useCurrent(given)
   const note = fileNote(file)
-  const size = formatSize(file.size)
+  const size = file.closed ? null : formatSize(file.size)
+  const onOpen = file.closed ? undefined : open
   const subtitle = note ? <>{size}{size && <span className="file-row-sep">, </span>}<span className={`reslink-dot is-${note.tone}`} aria-hidden="true" />{note.text}</> : fileSubtitle(file, { used })
-  const canDownload = !!fileHref(file.fileId)
+  const canDownload = !file.closed && !!fileHref(file.fileId)
   const menu: MenuItems = [
     ...(onOpen ? [{ id: 'open', label: 'Preview', icon: 'file', onSelect: onOpen }] : []),
     ...(canDownload ? [{ id: 'download', label: 'Download', icon: 'fileDownload', onSelect: () => downloadFile(file) }] : []),

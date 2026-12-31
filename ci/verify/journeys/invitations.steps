@@ -1,0 +1,196 @@
+sign-in colleague@verify-legan.test
+invitations-open
+tab B in another browser
+sign-in
+url /workspace
+copy-link
+go /documents
+click button New document
+click menuitem ~New document
+url /document/
+click textbox Title
+type Private agenda notes
+click textbox Text
+type Reserved for Taylor
+server documents has Reserved for Taylor
+server documents has Private agenda notes
+go /documents
+see Private agenda notes
+go /members
+click button Invite
+fill textbox Your colleagues will see you as = Taylor
+fill textbox Email addresses = colleague@verify-legan.test
+click button Send invitation
+click button Done
+see colleague@verify-legan.test
+tab A
+open /app/invitations
+see Taylor invited you as a Member
+fill textbox Your name = Alex Birch
+click button Join
+url {path}
+go /members
+see Alex Birch
+find-no button Invite
+go /documents
+find button New document
+see-no Private agenda notes
+server people has Alex Birch
+server documents has no Private agenda notes
+tab B
+go /documents
+click button New document
+click menuitem ~New document
+url /document/
+click textbox Title
+type Shared agenda
+click textbox Text
+type Topics for Friday
+server documents has Topics for Friday
+click button Share
+find dialog Share
+fill combobox Add people = outside@verify-legan.test
+see No matching workspace members.
+find-no option ~Invite
+fill combobox Add people = Alex Birch
+click option ~Alex Birch
+see Shared with Alex Birch
+press Escape
+server new documents has Can edit
+go /teams
+click button Create team
+find dialog New team
+fill textbox Team name = Quiet planning
+click button Private
+in dialog New team: click button Create team
+server teams has Quiet planning
+find cell ~Quiet planning
+tab A
+reload
+click link Shared agenda
+url /document/
+see Topics for Friday
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as Word
+see-download docx
+click button Share
+find dialog Share
+see People with access
+see-no General access
+find-no button ~Move document
+find-no button ~Access for Alex
+press Escape
+click textbox Title
+press Mod+a
+type Agenda for Friday
+tab B
+server documents has Agenda for Friday
+go /documents
+see Agenda for Friday
+tab A
+go /teams
+find button Create team
+see-no Quiet planning
+server teams has no Quiet planning
+go /documents
+see Agenda for Friday
+see-no Private agenda notes
+server documents has Agenda for Friday
+server documents has no Private agenda notes
+click button ~Workspace menu for
+click menuitem ~Switch workspace
+click menuitemradio ~Owner
+url /workspace
+click button ~Workspace menu for
+click menuitem ~Switch workspace
+click menuitemradio ~Member
+url {path}
+go /issues
+click button New issue
+fill textbox Issue title = Set an agenda
+click button Create issue
+find-no dialog New issue
+click button Set an agenda
+url /issue/
+server activity has created the issue
+fill textbox Leave a comment… = Please add Friday’s topics.
+click button Comment
+server activity has Please add Friday’s topics.
+reload
+see Please add Friday’s topics.
+go /settings/documents
+find heading Documents
+find-no switch Allow export
+go /settings/factory
+see Only the workspace owner can manage Software factory settings.
+tab B
+server issues has Set an agenda
+server activity has Please add Friday’s topics.
+go /members
+click button Member, change role for Alex Birch
+click menuitemcheckbox Admin
+see Role updated
+find button Admin, change role for Alex Birch
+tab A
+go /members
+find button Invite
+go /teams
+find button Create team
+see-no Quiet planning
+server teams has no Quiet planning
+go /documents
+find button New document
+see-no Private agenda notes
+server documents has Agenda for Friday
+server documents has no Private agenda notes
+tab B
+click button More for Alex Birch
+click menuitem Remove from workspace
+in alertdialog Remove Alex Birch?: click button Remove
+see Member removed
+find-no button More for Alex Birch
+tab A
+url /workspace
+reload
+url /workspace
+click button ~Workspace menu for
+find menuitem ~Log out
+find-no menuitem ~Switch workspace
+press Escape
+open {link}
+see This link doesn’t lead to a workspace you can open
+press Escape
+see-no This link doesn’t lead to a workspace you can open
+server-refuses {link}
+tab B
+click button Invite
+fill textbox Your colleagues will see you as = Taylor
+fill textbox Email addresses = colleague@verify-legan.test
+click button Send invitation
+click button Done
+tab A
+open /app/invitations
+see Taylor invited you as a Member
+fill textbox Your name = Avery Birch
+click button Join
+url {path}
+go /members
+see Avery Birch
+find-no button Invite
+see-no Alex Birch
+go /teams
+find button Create team
+see-no Quiet planning
+server teams has no Quiet planning
+go /documents
+find button New document
+see-no Private agenda notes
+server people has Avery Birch
+server issues has Set an agenda
+server documents has no Private agenda notes
+tab B
+reload
+find button Member, change role for Avery Birch
+see-no Alex Birch

@@ -288,12 +288,13 @@ export const decks: Module<DecksHandle> = {
       routes(app) {
         app.all('/decks/tools', takesUpTo(MAX_REQUEST_BYTES, 'This change to the deck is too large. Make it in smaller steps.'), c => tools(c))
         app.get('/decks/runs/:id', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const runId = parseId('run', c.req.param('id'))
-          const found = runId && (await draft(accountId, runId))
+          const found = runId && (await agentRuns.openToStarter(accountId, runId, person)) && (await draft(accountId, runId))
           if (!found) throw notFound()
           c.header('cache-control', 'no-store')
           const [drawn, outline] = await Promise.all([paint(accountId, `run:${runId}:${found.rev}`, found.deck), outlineOf(accountId, `${runId}:${found.rev}`, found.deck)])
+          if (!await agentRuns.openToStarter(accountId, runId, person)) throw notFound()
           const ready = new Set(outline.filter(slide => slide.texts.length > 1).map(slide => slide.id))
           return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(({ texts: _texts, charts: _charts, ...slide }) => ({ ...slide, ready: ready.has(slide.id) })) })
         })

@@ -4,11 +4,20 @@ import { fresh, seed } from '../data/seed.ts'
 import { withDemoTimes } from './demoTimes.ts'
 import { remoteMode } from './mode.ts'
 
-type Session = ReturnType<typeof seed>['session']
+type Session = ReturnType<typeof seed>['session'] & { email?: string; invited?: boolean }
 
 type FreshInfo = Parameters<typeof fresh>[1]
 
-type WorkspaceEntry = { id: string; name: string; initials: string; color?: string }
+type WorkspaceEntry = {
+  id: string
+  name: string
+  initials: string
+  color?: string
+  slug?: string
+  role?: 'Owner' | 'Admin' | 'Member'
+  own?: true
+  current?: boolean
+}
 
 type Quote = { label: string; text: string; runId?: string | undefined; documentId?: string | undefined }
 
@@ -52,6 +61,7 @@ type IssueDraft = {
   team: string
   outside?: true
   importedPrivate?: true
+  filled?: true
   status: string
   priority: string
   assignee: string | null
@@ -121,10 +131,11 @@ type LaterState = {
   rerunning?: Record<string, Rerun | null>
   remote?: { status: string }
   conversation?: boolean
+  workspaceInvites?: boolean
   subagentsHere?: boolean
 }
 
-export type AppState = Synced & AreaState & LaterState
+export type AppState = Synced & AreaState & LaterState & { workspace: { isShared?: boolean; role?: 'Owner' | 'Admin' | 'Member' } }
 
 type WorkspaceSnapshot = Omit<AppState, 'session' | 'workspaces' | 'workspaceSnapshots'>
 
@@ -177,7 +188,7 @@ export function update(fn: Patch | ((s: AppState) => Patch)): void {
 
 export function freshState(info: FreshInfo): AppState {
   const base = initial()
-  const next: AppState = { ...base, ...fresh(base, { ...info, signedIn: remoteMode() }), session: { ...base.session, signedIn: state.session.signedIn } }
+  const next: AppState = { ...base, ...fresh(base, { ...info, signedIn: remoteMode() }), session: { ...base.session, ...(info.me && { me: info.me }), signedIn: state.session.signedIn } }
   for (const mod of areas) {
     if (!mod.fresh) continue
     Object.assign(next, mod.fresh(next, info))

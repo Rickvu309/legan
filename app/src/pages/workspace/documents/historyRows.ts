@@ -115,7 +115,8 @@ export function restoreSentence(name: string, { takesOut, bringsBack, rewrites, 
   return `Restoring ${name} ${list}.`
 }
 
-export const changedSentence = (name: string, previous?: string | false | null): string => previous ? `What ${name} changed from ${previous}.` : `${capital(name)} is the first version.`
+export const changedSentence = (name: string, previous?: string | false | null, isFirst = true): string =>
+  previous ? `What ${name} changed from ${previous}.` : `${capital(name)} is the ${isFirst ? 'first version' : 'earliest version in this list'}.`
 
 export const versionTitle = (v: VersionRow, time?: string | null): string => capital(versionName(v, time))
 

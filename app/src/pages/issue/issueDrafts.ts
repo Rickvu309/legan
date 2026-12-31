@@ -19,7 +19,7 @@ export function startForm(drafts: Drafts | undefined, opts: Opened, chosen: obje
   const blank: Draft = {
     team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
     project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: opts.title || '', description: opts.description || '',
-    delegate: false, links: [], subs: [], ...(opts.outside && { outside: true }), ...(opts.importedPrivate && { importedPrivate: true }),
+    delegate: false, links: [], subs: [], ...(opts.outside && { outside: true }), ...(opts.importedPrivate && { importedPrivate: true }), ...((opts.title || opts.description) && { filled: true }),
   }
   const slot = (blank.title || blank.description ? freeSlot : savedSlot)(drafts ?? {}, opts.team)
   const saved = drafts?.[slot]
@@ -42,7 +42,7 @@ export function keptForm(drafts: Drafts | undefined, slot: string, form: Draft |
 
 export function fromTemplate(form: Draft, { team, subject, body }: IssueTemplate): Draft {
   const title = subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim()
-  return { ...form, ...(team && team !== form.team && { team, project: null }), title, description: body || '', tool: null }
+  return { ...form, ...(team && team !== form.team && { team, project: null }), title, description: body || '', tool: null, filled: true }
 }
 
 export type Replaced = { before: Draft; applied: Draft }
@@ -53,8 +53,9 @@ export function undone(now: Draft, { before, applied }: Replaced): Draft {
   const known = [applied.description, now.description, ...Object.values(tool?.values ?? {})]
   const inputs = Object.entries(now.tool?.values ?? {}).filter(([, value]) => value.trim() && !known.includes(value))
   const files = (now.tool?.files ?? []).filter(file => !tool?.files.some(({ key }) => key === file.key))
+  const { filled: _filled, ...remaining } = now
   return {
-    ...now, ...(now.team === applied.team && now.project === applied.project && { team: before.team, project: before.project }),
+    ...remaining, ...(before.filled && { filled: true }), ...(now.team === applied.team && now.project === applied.project && { team: before.team, project: before.project }),
     title: own ? before.title : typed('title'),
     description: [before.description, own && typed('title'), typed('description'), ...(tool ? inputs.filter(([id]) => isWords(id)).map(([, value]) => value) : [])].filter(text => text.trim()).join('\n\n'),
     tool: tool ? { ...tool, files: [...tool.files, ...files] } : now.tool && (inputs.length || files.length) ? now.tool : before.tool ?? null,

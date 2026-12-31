@@ -6,6 +6,10 @@ icon: attach
 
 If you already track work in a spreadsheet, you can bring it into Legan as issues. Export the sheet as a CSV file, match its columns to issue fields, and Legan creates one issue per row. Imported issues stay private until you share them with Legan or add them to a project. While an issue is private, Legan starts no work on it, and doesn't read it for other new work or to answer you. If you added an issue to a project without sharing it, it becomes private again once it is in no project. See [Hand an issue to Legan](/product/work#hand-an-issue-to-legan).
 
+<When open="invitations">
+Only the workspace Owner can import an issue as private outside a project. Only the Owner can open it, and if it’s in a private team, the Owner must be on that team.
+</When>
+
 ## Prepare the file
 
 The file is text, with a comma, a semicolon or a tab between the columns: `.csv`, `.tsv` or `.txt`. In Excel, save it as **CSV UTF-8** or **Unicode Text**. In another program, choose UTF-8. The first row must hold column names. Each row after it becomes one issue. Legan reads these fields:

@@ -64,6 +64,24 @@ for (const [here, there] of PAIRS) {
   })
 }
 
+for (const [here, there] of PAIRS) test(`text of a joined workspace in ${APPS[there]} is in the question of ${APPS[here]}: stay keeps it, lose deletes it`, async () => {
+  const JOINED = 'legan.drafts.acct_1~acct_2'
+  const text = JSON.stringify({ composerDrafts: { [TEXT[there]!]: 'Unsent' } })
+  const browser = split()
+  browser.at(there).storage.set(JOINED, text)
+  const [a] = await open(browser, here) as [Page]
+  for (const answer of ['stay', 'lose'] as const) {
+    const done = a.logOut()
+    await browser.clock.run(1500)
+    assert.deepEqual([a.leaving?.state, a.leaving?.left.map(({ collection, app }) => [collection, app])], ['asking', [['other', APPS[there]]]], answer)
+    assert.equal(browser.at(there).storage.get(JOINED), text)
+    a[answer]()
+    await browser.clock.run(2500)
+    assert.equal(await done, answer === 'lose')
+  }
+  assert.deepEqual([a.path, browser.left(here), browser.left(there), browser.at(there).storage.has(JOINED)], ['/logout', [], [], false])
+})
+
 for (const [here, there] of PAIRS) {
   test(`when the server refuses, both apps go on and nothing is lost, from ${APPS[here]}`, async () => {
     const browser = split()

@@ -1,13 +1,14 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { Computer, HubJoinState, HubRefusalReason, NetworkFacts, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
-import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { LEGAN } from './availability.ts'
 import { checksFrom, connectionOf, type Way } from './connections.ts'
 import { freshness } from './freshness.ts'
 import { isBehind, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
+import { ownComputer } from './store.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 const EXPIRES_SOON_MS = 14 * DAY_MS
@@ -139,7 +140,7 @@ type JoinRow = HubJoin & { hub: MachineId }
 
 export type Networks = { part: Part; others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> }
 
-export function createNetworks({ platform, requireAccount, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean, addressesInUse: (accountId: AccountId) => boolean): Networks {
+export function createNetworks({ platform, requireReader, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean, addressesInUse: (accountId: AccountId) => boolean): Networks {
   const { db, clock } = platform
 
   async function others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> {
@@ -191,8 +192,9 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
     },
     routes(app) {
       app.get('/machines/:id/others', async c => {
-        const accountId = await requireAccount(c)
-        const answer = await db.tx(tx => others(tx, accountId, parseId('mach', c.req.param('id'))))
+        const { workspace: accountId, person } = await requireReader(c)
+        const machineId = await ownComputer(db, accountId, person, c.req.param('id'))
+        const answer = machineId ? await db.tx(tx => others(tx, accountId, machineId)) : null
         if (!answer) throw new HttpError(404, 'not_found', 'Nothing is here.')
         return c.json(answer, 200, { 'cache-control': 'no-store' })
       })

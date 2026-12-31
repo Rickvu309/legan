@@ -4,9 +4,10 @@ import { readFileSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { test, type TestContext } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
-import { newAccount, setup } from './testing/setup.ts'
+import { setup } from './testing/setup.ts'
 
 const body = readFileSync(new URL('./fixtures/report.docx', import.meta.url))
 const path = 'inputs/report.docx'
@@ -16,7 +17,7 @@ const paths = (run: RunSpec) => run.inputs.map(file => file.path).toSorted()
 
 async function earlier(t: TestContext, { question = false, privateSource = false, ready = true, upload = false, onTime = false, usedWeb = false } = {}) {
   const s = await setup()
-  const account = newAccount()
+  const { accountId: account } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(account)
   await s.poll(token)
   const write = async (collection: string, id: string, data: Record<string, unknown>, op: 'put' | 'patch' = 'put') => {
@@ -105,7 +106,7 @@ test('trying the message again brings its earlier file and copy again', async t 
   const s = await earlier(t)
   const next = await s.send()
   await s.end(await s.take(), { type: 'failed', error: 'Try again' })
-  const retry = await s.runs.rerun(s.account, next.id)
+  const retry = await s.runs.rerun(s.account, next.id, { startedBy: s.account })
   assert.deepEqual(paths(await s.take()), pair)
   assert.deepEqual(retry.inputs, [])
 })
@@ -198,7 +199,7 @@ for (const onTime of [true, false]) test(`a project conversation can use the web
 
 test('an answer brings the text of the earlier file', async t => {
   const s = await earlier(t, { question: true })
-  await s.runs.answer(s.account, s.first.id, { text: 'Summarize' })
+  await s.runs.answer(s.account, s.first.id, { startedBy: s.account, text: 'Summarize' })
   const run = await s.take()
   assert.deepEqual(paths(run), pair)
   assert.match(run.prompt, /now read.*report\.docx/)

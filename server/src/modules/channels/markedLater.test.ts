@@ -11,7 +11,7 @@ test('work of Codex whose file turns out to be from someone else says which agen
   const plan = (outside: boolean) => s.files.put(accountId, { name: 'plan.txt', body: Buffer.from('The plan'), source: 'run', outside, idempotencyKey: 'plan' })
   const { id: fileId } = await plan(false)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'project', op: 'put', collection: 'projects', id: 'p-1', data: { name: 'Letters', status: 'active', files: [{ id: fileId, fileId, name: 'plan.txt', usedByLegan: true }] } as never }])
-  const { id } = await s.runs.start(accountId, { sessionId: 'ses-1', agent: 'codex', title: 'Letters', message: 'Sum up the plan', projectId: 'p-1' })
+  const { id } = await s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-1', agent: 'codex', title: 'Letters', message: 'Sum up the plan', projectId: 'p-1' })
   const seen = async () => (await s.runs.get(accountId, id))!
   assert.deepEqual([(await seen()).state, (await seen()).mode], ['queued', 'work'])
   await plan(true)

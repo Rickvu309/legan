@@ -69,8 +69,7 @@ export function toReadRules(given: readonly GivenFile[], unread: readonly DocSta
   ].filter(Boolean).join('\n')
 }
 
-export function unchangedLine(titles: readonly string[]): string | null {
-  if (!titles.length) return null
-  const names = titles.map(quote)
+export function unchangedLine(names: readonly string[]): string | null {
+  if (!names.length) return null
   return `Legan didn’t change ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}.`
 }

@@ -28,6 +28,11 @@ test('words the line with the kind, the outcome and the version', () => {
   assert.deepEqual(resultLine({ ...doc, n: 2, applied: false, used: { by: 'p1' } }, { ...said, restorer: 'Ana' }), ['Document', 'Applied', 'Ana used version 2'])
 })
 
+test('a version put back by somebody the page doesn’t know names nobody', () => {
+  assert.deepEqual(resultLine({ ...doc, n: 2, applied: true, restored: { from: 1, by: null } }, said), ['Document', 'Replaced', 'Version 1 was restored'])
+  assert.deepEqual(resultLine({ ...doc, n: 2, applied: false, used: { by: null } }, said), ['Document', 'Applied', 'Version 2 was used'])
+})
+
 test('says when the check of a report did not finish, whatever became of the version', () => {
   assert.deepEqual(resultLine({ ...doc, n: 1, created: true, unchecked: true }, said), ['Document', 'Created', 'Version 1', 'Check not finished'])
   assert.deepEqual(resultLine({ ...doc, n: 2, applied: false, why: 'Edited meanwhile.', unchecked: true }, said), ['Document', 'Kept as version 2', 'Check not finished'])

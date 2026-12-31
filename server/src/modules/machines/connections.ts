@@ -8,7 +8,7 @@ import { freshness } from './freshness.ts'
 import { CONNECT_FROM, isBehind } from './install.ts'
 import type { Side } from './network.ts'
 import type { Part, PartContext } from './parts.ts'
-import { CHECK, REVOKED_CHANNEL } from './store.ts'
+import { CHECK, ownComputer, REVOKED_CHANNEL } from './store.ts'
 
 const START_WITHIN_MS = 7_000
 const ANSWER_WITHIN_MS = 20_000
@@ -119,7 +119,7 @@ export type Connecting = { part: Part; asks(machineId: MachineId, checking: read
 
 type Others = (tx: Tx, accountId: AccountId, machineId: MachineId | null) => Promise<OtherComputers | null>
 
-export function createConnecting({ platform, requireAccount, requireMachine }: PartContext, others: Others): Connecting {
+export function createConnecting({ platform, requireReader, requireMachine }: PartContext, others: Others): Connecting {
   const { db, clock } = platform
 
   const start = (machineId: MachineId, id: string): Promise<ConnectionStart | null> => db.tx(async tx => {
@@ -156,9 +156,10 @@ export function createConnecting({ platform, requireAccount, requireMachine }: P
       },
       routes(app) {
         app.post('/machines/:id/connections/:holderId/check', async c => {
-          const accountId = await requireAccount(c)
-          const callerId = parseId('mach', c.req.param('id'))
+          const { workspace: accountId, person } = await requireReader(c)
+          const callerId = await ownComputer(db, accountId, person, c.req.param('id'))
           const holderId = parseId('mach', c.req.param('holderId'))
+          if (!callerId || !holderId) throw new HttpError(404, 'not_found', 'Nothing is here.')
           const { way } = pressBody.parse(await c.req.json())
           await db.tx(async tx => {
             const { rowCount: here } = await tx.query('select 1 from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for share', [accountId, [callerId, holderId]])

@@ -4,6 +4,7 @@ import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, t
 import type { AgentAccount, AgentId, PlansLeft, SourceFacts, SourcePlace, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
+import { departure } from './departure.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
@@ -75,6 +76,10 @@ export type PollRequest = {
 type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
 
 export type MachinesHandle = {
+  departure: typeof departure & {
+    withRuns(): void
+    removeOwn(tx: Tx, workspace: AccountId, person: AccountId): Promise<void>
+  }
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string }>
   onPoll(handler: PollHandler): void
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
@@ -185,13 +190,13 @@ export const machines: Module<MachinesHandle> = {
       mayBuild: async (tx, accountId) => (await switchedOff(tx, accountId)) ?? buildGate(tx, accountId),
       platform,
       records,
-      requireAccount: accounts.requireAccount,
+      requireReader: accounts.requireReader,
       requireMachine,
       computer: (accountId, machineId) => store.get(accountId, machineId),
     }
-    const pageFor = async (c: Context<Env>, accountId: AccountId): Promise<PageAgents> => {
+    const pageFor = async (c: Context<Env>, reader: { workspace: AccountId; person: AccountId }): Promise<PageAgents> => {
       const page = pageAgents(c)
-      return page.key === null ? page : page.open(await accounts.openAgents({ workspace: accountId, person: accountId }))
+      return page.key === null ? page : page.open(await accounts.openAgents(reader))
     }
 
     const signIns = createAccounts(context)
@@ -385,9 +390,40 @@ export const machines: Module<MachinesHandle> = {
       return c.body(beatUntil(answer, beatMs, () => left.abort()), 200, POLL_STREAM_HEADERS)
     }
 
-    const myComputers = async (accountId: AccountId) => (await store.list(accountId)).filter(({ owner }) => owner === accountId)
+    const myComputers = async ({ workspace: accountId, person }: { workspace: AccountId; person: AccountId }) => (await store.list(accountId)).filter(({ owner }) => owner === person)
+
+    let runsPresent = false
+    async function removeOwn(tx: Tx, left: AccountId, person: AccountId) {
+      if (left === person) throw new Error('The Owner’s computers stay with their workspace.')
+      const owned = await departure.computers(tx, person, left)
+      for (const { id: machineId, name, revoked_at } of owned) {
+        if (revoked_at) continue
+        await store.drop(tx, { accountId: left, machineId, name }, () => endHeld(machineId))
+      }
+      const ids = owned.map(row => row.id)
+      await tx.query('delete from machines_grants where account_id = $1 and (caller_id = any($2) or holder_id = any($2))', [left, ids])
+      await tx.query('delete from machines_pairing_codes where account_id = $1 and coalesce(owner_id, account_id) = $2', [left, person])
+      await tx.query('delete from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2', [left, person])
+    }
+    accounts.departures({
+      async beforeMembers(tx, left, person) {
+        if (runsPresent) return
+        await departure.pair(tx, [left])
+        await departure.lock(tx, (await departure.computers(tx, person, left)).map(row => row.id))
+      },
+      async beforeLeaving(tx, left, person) {
+        if (runsPresent) return
+        await departure.lockLinks(tx, left, person)
+        await removeOwn(tx, left, person)
+      },
+    })
 
     return {
+      departure: {
+        ...departure,
+        withRuns() { runsPresent = true },
+        removeOwn,
+      },
       erase: {
         lockFirst: [
           "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || (select id from erasing), 0))",
@@ -480,58 +516,63 @@ export const machines: Module<MachinesHandle> = {
       switchedOff: (tx, accountId) => switchedOff(tx, accountId),
       revoke: async (accountId, machineId) => (await store.revoke(accountId, machineId, () => endHeld(machineId))) !== null,
       routes(app) {
-        app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
+        app.post('/machines/pairing', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          return c.json(await store.createPairingCode(accountId, person))
+        })
         app.get('/machines', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const page = await pageFor(c, accountId)
-          return c.json({ computers: (await myComputers(accountId)).map(computer => forPage(computer, page)), hubs: hubs.open(accountId) })
+          const reader = await accounts.requireReader(c)
+          const page = await pageFor(c, reader)
+          return c.json({ computers: (await myComputers(reader)).map(computer => forPage(computer, page)), hubs: hubs.open(reader.workspace) })
         })
         app.get('/machines/targets', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const page = await pageFor(c, accountId)
+          const reader = await accounts.requireReader(c)
+          const page = await pageFor(c, reader)
           const repository = c.req.query('repository')?.slice(0, 200) || null
-          const [computers, connected] = await Promise.all([myComputers(accountId), records.list(accountId, 'agentAccounts')])
-          const hubsOfMine = (await hubPlaces.places(platform.db, accountId, computers)).filter(({ owner }) => owner === accountId)
-          return c.json(await ownSources.targets(platform.db, accountId, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []).filter(({ agent }) => page.knows(agent)), repository, hubsOfMine), page.knows) satisfies WorkTargets)
+          const [computers, connected] = await Promise.all([myComputers(reader), records.list(reader.workspace, 'agentAccounts')])
+          const mine = new Set<string>(computers.map(({ id }) => id))
+          const hubsOfMine = (await hubPlaces.places(platform.db, reader.workspace, computers)).filter(({ owner }) => owner === reader.person)
+          return c.json(await ownSources.targets(platform.db, reader.workspace, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []).filter(({ machine, agent }) => mine.has(machine) && page.knows(agent)), repository, hubsOfMine), page.knows) satisfies WorkTargets)
         })
         app.delete('/machines/:id', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const machineId = await ownComputer(platform.db, accountId, person, c.req.param('id'))
           const revoked = machineId && (await store.revoke(accountId, machineId, () => endHeld(machineId)))
           if (!revoked) throw new HttpError(404, 'not_found', 'Nothing is here.')
           if (revoked.pairedAgain) throw new HttpError(409, 'computer_paired_again', PAIRED_AGAIN)
           return c.body(null, 204)
         })
         app.put('/machines/:id/paused', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const reader = await accounts.requireReader(c)
           const { paused } = pauseBody.parse(await c.req.json())
-          const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
-          const computer = machineId && (await store.setPaused(accountId, machineId, paused))
+          const machineId = await ownComputer(platform.db, reader.workspace, reader.person, c.req.param('id'))
+          const computer = machineId && (await store.setPaused(reader.workspace, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer, await pageFor(c, accountId)) })
+          return c.json({ computer: forPage(computer, await pageFor(c, reader)) })
         })
         app.post('/machines/:id/same', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const { earlier, same } = sameBody.parse(await c.req.json())
-          const answer = !machineId ? 'gone' : same ? await store.joins(accountId, machineId, earlier, endHeld) : (await store.differs(accountId, machineId, earlier)) ? 'differs' : 'gone'
+          const machineId = await ownComputer(platform.db, accountId, person, c.req.param('id'))
+          const earlierId = await ownComputer(platform.db, accountId, person, earlier)
+          const answer = !machineId || !earlierId ? 'gone' : same ? await store.joins(accountId, machineId, earlierId, endHeld) : (await store.differs(accountId, machineId, earlierId)) ? 'differs' : 'gone'
           if (answer === 'gone') throw new HttpError(404, 'not_found', 'Nothing is here.')
           if (answer === 'busy') throw new HttpError(409, 'computer_busy', 'A job is using this computer’s accounts or waiting for them. Answer again when it has ended.')
           return c.body(null, 204)
         })
         app.post('/machines/:id/look', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          const machineId = await ownComputer(platform.db, accountId, person, c.req.param('id'))
           if (!machineId || !(await store.askToLook(accountId, machineId))) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.body(null, 202)
         })
         app.put('/machines/:id/at-once', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const reader = await accounts.requireReader(c)
           const { atOnce } = atOnceBody.parse(await c.req.json())
-          const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
-          const computer = machineId && (await store.setAtOnce(accountId, machineId, atOnce))
+          const machineId = await ownComputer(platform.db, reader.workspace, reader.person, c.req.param('id'))
+          const computer = machineId && (await store.setAtOnce(reader.workspace, machineId, atOnce))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer, await pageFor(c, accountId)) })
+          return c.json({ computer: forPage(computer, await pageFor(c, reader)) })
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())

@@ -30,6 +30,7 @@ const sync = (mutationId: string, collection: string, id: string, data: unknown)
 assert.equal((await post('/sync/mutations', JSON.stringify(sync('on', 'storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })))).status, 200)
 assert.equal((await post('/sync/mutations', JSON.stringify(sync('project', 'projects', 'portal', { id: 'portal', name: 'Client portal' })))).status, 200)
 assert.equal((await post('/sync/mutations', JSON.stringify(sync('document', 'documents', 'plan', { id: 'plan', title: 'Plan', body: [] })))).status, 200)
+assert.equal((await post('/sync/mutations', JSON.stringify(sync('deck', 'documents', 'deck', { id: 'deck', kind: 'deck', title: 'Deck', slides: [] })))).status, 200)
 
 const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
 await once(server, 'listening')
@@ -164,7 +165,7 @@ const made = { requestId: 'request-1', project: 'portal', title: 'Remind clients
 const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: number]> = [
   ['POST /api/sync/mutations', '/sync/mutations', sync('theme', 'storeValues', 'theme', { value: 'dark' }), 200],
   ['POST /api/documents/:id/save', '/documents/plan/save', { requestId: 'save-1', baseRev: 0, title: 'Plan', body: [] }, 200],
-  ['POST /api/documents/:id/slides/edit', '/documents/none/slides/edit', { requestId: 'edit-1', edit: { kind: 'text', node: 'n1', was: 'a', text: 'b' } }, 404],
+  ['POST /api/documents/:id/slides/edit', '/documents/deck/slides/edit', { requestId: 'edit-1', edit: { kind: 'text', node: 'n1', was: 'a', text: 'b' } }, 404],
   ['POST /api/documents/:id/ask', '/documents/none/ask', { requestId: 'ask-1', sessionId: 'session-1', message: 'Make it shorter.' }, 404],
   ['POST /api/runs', '/runs', { requestId: 'run-1', sessionId: 'session-1', message: 'Hello', files: [{ fileId: 'file_00000000000000000000000000' }] }, 404],
   ['POST /api/runs/:id/answer', '/runs/run_00000000000000000000000000/answer', { requestId: 'answer-1', text: 'Yes.' }, 404],

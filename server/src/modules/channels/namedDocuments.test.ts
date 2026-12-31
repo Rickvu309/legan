@@ -858,7 +858,7 @@ for (const [has, isOwn] of [['its own result', true], ['a file of the person', f
   await c.computer.finish(made, 'Done.', [{ path: 'report.md', content: '# Opening hours\n\nOpen at eight.\n' }])
   await c.settle()
   const item = String((await c.runs.get(c.accountId, made.id))?.issueId)
-  if (has === 'a file of the person') await c.put('activity', 'later', { issue: item, kind: 'comment', who: c.accountId, text: 'See this', at: c.platform.clock.now().toISOString(), replies: [], attach: [{ fileId: 'file_1', path: 'hours.pdf', name: 'hours.pdf' }] })
+  if (has === 'a file of the person') await c.put('activity', 'later', { issue: item, kind: 'comment', who: c.accountId, text: 'See this', at: c.platform.clock.now().toISOString(), replies: [], attach: [{ fileId: (await c.files.put(c.accountId, { name: 'hours.pdf', body: Buffer.from('Open at nine'), source: 'upload', uploader: c.accountId })).id, path: 'hours.pdf', name: 'hours.pdf' }] })
   const look = await c.request(`How is ${item}?`)
   const read = await look.use('read_work', { id: item })
   assert.deepEqual([...read.matchAll(/^File file_\S+ \| (.*)$/gm)].map(([, name]) => name), has === 'a file of the person' ? ['[link]', 'hours.pdf'] : ['[link]'])

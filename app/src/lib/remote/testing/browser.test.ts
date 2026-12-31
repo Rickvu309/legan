@@ -270,7 +270,8 @@ export class Browser {
     if (!this.cookie || this.over) return { status: 401, body: {} }
     if (page.account && page.account !== this.account) return path === '/auth/sign-out' ? { status: 409, body: { error: { code: 'another_account' } } } : { status: 401, body: {} }
     page.account = this.account
-    if (path === '/auth/session') return { status: 200, body: { account: { id: this.account, email: 'linh@example.com' }, workspace: { slug: 'linh-law', name: 'Linh Law' }, ...(this.opening !== undefined && { signIn: this.opening }) } }
+    if (path === '/auth/workspaces') return { status: 404, body: {} }
+    if (path === '/auth/session') return { status: 200, body: { alone: true, account: { id: this.account, email: 'linh@example.com' }, workspace: { slug: 'linh-law', name: 'Linh Law' }, ...(this.opening !== undefined && { signIn: this.opening }) } }
     if (path === '/auth/sign-out') {
       this.overSince = this.clock.now
       if (page.pressedAt < this.signedInAt) this.endedNew.push(page.id)

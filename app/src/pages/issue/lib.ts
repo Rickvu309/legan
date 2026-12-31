@@ -1,4 +1,4 @@
-import type { Issue, NewActivityItem } from '../../../../shared/index.ts'
+import type { Issue, IssueStatusLabel, NewActivityItem } from '../../../../shared/index.ts'
 import { getState, update, patch, insert, uid, useStore } from '../../lib/store.ts'
 import { logAudit } from '../../lib/audit.ts'
 import { nowIso } from '../../lib/feed.ts'
@@ -7,8 +7,12 @@ import { LABEL_COLORS, STATUSES, PRIORITIES, toast } from '../../design-system/i
 import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, dueISO, issueIdSource } from '../../lib/issueFields.ts'
 import { labelId, projectId } from './creation.ts'
+import { may } from '../../lib/rights/rights.ts'
 export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.ts'
 export { useDraft } from '../../lib/drafts.ts'
+
+type PageStatus = typeof STATUSES[number]['label']
+const issueStatuses: [IssueStatusLabel, PageStatus] extends [PageStatus, IssueStatusLabel] ? typeof STATUSES : never = STATUSES
 
 type ActivityExtra = { link?: { label: string; to: string } }
 
@@ -29,10 +33,10 @@ export function usePersonName(): typeof personName {
 const issueOf = (id: string): Issue | undefined => getState().issues.find(i => i.id === id)
 
 
-export const isSubscribed = (issue: Pick<Issue, 'subscribed' | 'assignee' | 'creator'>, who: string = me()): boolean => issue.subscribed ?? (issue.assignee === who || issue.creator === who)
+export const isSubscribed = (issue: Pick<Issue, 'subscribed' | 'assignee' | 'creator'>, who: string = me()): boolean => (may('subscriptions') ? issue.subscribed : undefined) ?? (issue.assignee === who || issue.creator === who)
 
 export function logActivity(issueId: string, text: string, extra: ActivityExtra = {}): void {
-  const entry = { id: uid('act'), kind: 'event', who: me(), text, ...stamp(), ...extra } satisfies NewActivityItem
+  const entry = { id: uid('act'), issue: issueId, kind: 'event', who: me(), text, ...stamp(), ...extra } satisfies NewActivityItem
   update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), entry] } }))
 }
 
@@ -47,7 +51,7 @@ function changeAll(ids: readonly string[], change: (issue: Issue, undo: Undo) =>
 }
 
 function writeStatus(i: Issue, status: string, finishedAt?: string | null): void {
-  const label = STATUSES.find(s => s.id === status)?.label ?? status
+  const label = issueStatuses.find(s => s.id === status)?.label ?? status
   const reopened = i.finishedAt && status !== 'done' && status !== 'canceled'
   patch('issues', i.id, { status, ...(reopened ? { finishedAt: null } : finishedAt && { finishedAt }) })
   logAudit(me(), 'Changed status to ' + label, i.id)

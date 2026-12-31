@@ -8,6 +8,7 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib#testing
+  - app/src/lib/rights
   - app/src/lib/accounts
   - app/src/lib/files
   - app/src/lib/firstPick

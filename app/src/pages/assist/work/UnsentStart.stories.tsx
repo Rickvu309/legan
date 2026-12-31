@@ -6,6 +6,7 @@ import { demoComputer } from '../../../lib/agent/computer.ts'
 import { navigate, getRoute } from '../../../lib/router.ts'
 import { scriptFiles } from '../../../lib/uploads/testing/keptUploads.ts'
 import { followUp, retryStart } from '../sessions.ts'
+import { scriptDraftOwner } from '../putBackOnce.ts'
 import { scriptLocks } from '../sendLock.ts'
 import { replyDraftKey, scriptRuns } from '../replies.ts'
 import { extrasKey, extrasOf, keepExtras } from '../keptExtras.ts'
@@ -43,10 +44,11 @@ const unsentStory = (name: string, files: Input['files'], play: Story['play'], a
     },
     beforeEach: () => {
       server = { calls: [], answer }
+      scriptDraftOwner('story')
       scriptLocks(null)
       scriptRuns({ start: (input: Input) => { server.calls.push(input); return server.answer() } } as unknown as Scripted)
       scriptFiles(async fileId => fileId === 'file-gone')
-      return () => { scriptRuns(null); scriptFiles(null); scriptLocks(undefined) }
+      return () => { scriptRuns(null); scriptFiles(null); scriptLocks(undefined); scriptDraftOwner(undefined) }
     },
   }),
   name,

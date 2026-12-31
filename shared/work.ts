@@ -1,3 +1,5 @@
+export type IssueStatusLabel = 'Triage' | 'Backlog' | 'Todo' | 'In Progress' | 'In Review' | 'Done' | 'Canceled'
+
 export type IssueDraftRef = { name: string; revision: number }
 
 export type IssueReviewer = { person: string; role: string }
@@ -105,7 +107,7 @@ export type ActivityItem = {
 
 export type NewActivityReply = ActivityReply & { at: string }
 
-export type NewActivityItem = ActivityItem & { at: string; replies?: NewActivityReply[] }
+export type NewActivityItem = ActivityItem & { issue: string; at: string; replies?: NewActivityReply[] }
 
 export type RunOutcome = 'queued' | 'working' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'lost'
 

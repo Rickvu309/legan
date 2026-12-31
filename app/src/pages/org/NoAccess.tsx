@@ -2,16 +2,20 @@ import { useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
 import { Input, Button, Icon, Avatar, toast, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { useStore, update } from '../../lib/store.ts'
 import { nowLabel } from './common.tsx'
 
 export function NoAccess({ docId, docTitle = 'this document', owner, team }: { docId?: string; docTitle?: string; owner?: string | Person | null; team?: string | undefined }) {
   const people = useStore(s => s.people)
   const requests = useStore(s => s.accessRequests) || {}
-  const person = typeof owner === 'object' && owner ? owner : people.find(p => p.id === owner) || people.find(p => p.id === 'hp') || people[0]
+  const isBeside = useStore(besideOthers)
+  const named = typeof owner === 'object' && owner ? owner : people.find(p => p.id === owner)
+  const person = named || (isBeside ? undefined : people.find(p => p.id === 'hp') || people[0])
   const [note, setNote] = useState('')
   const requestKey = docId || docTitle
-  const sent = requests[requestKey]
+  const asks = useStore(s => may('accessRequests', 'create', s))
+  const sent = asks ? requests[requestKey] : undefined
 
   const request = () => {
     update(s => ({ accessRequests: { ...s.accessRequests, [requestKey]: { at: nowLabel(), note: note.trim() } } }))
@@ -40,12 +44,12 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
           <p style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)', marginTop: 9, lineHeight: '16px' }}>
             {sent ? 'You’ll get an email when the owner replies.' : `Ask the owner to share ${what}.`}
           </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 30, fontSize: 13, fontWeight: 500, color: 'var(--heading)' }}>
+          {(person || !isBeside) && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 30, fontSize: 13, fontWeight: 500, color: 'var(--heading)' }}>
             <Avatar person={person} size={24} />
             <span>{person?.name}, owner</span>
             {sent && <span style={{ marginLeft: 'auto', fontWeight: 400, color: 'var(--muted)' }}>Today at {sent.at}</span>}
-          </div>
-          {!sent && (
+          </div>}
+          {asks && !sent && (
             <Input style={{ marginTop: 16 }}
               value={note} onChange={e => setNote(e.target.value)} placeholder="Add a note (optional)" aria-label="Add a note"
               onKeyDown={e => { if (e.key === 'Enter') request() }} />
@@ -58,7 +62,7 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
               </>
             ) : (
               <>
-                <Button kind="primary" onClick={request}>Request access</Button>
+                {asks && <Button kind="primary" onClick={request}>Request access</Button>}
                 <Button onClick={() => navigate('/issues')}>Back to issues</Button>
               </>
             )}

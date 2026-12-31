@@ -41,13 +41,16 @@ const USE_COLUMNS = 'machine_id, mark, name, state, forms, limited'
 const shown = ({ machine_id, mark: by, name: called, state, forms, limited }: UseRow): Omit<HubUse, 'id'> => ({ machine: machine_id, mark: by, name: called, state, forms, limited })
 
 export async function usesOf(q: Queryable, accountId: AccountId, machineIds: readonly string[] | null, lock: '' | 'for share'): Promise<UseRow[]> {
-  const { rows } = await q.query<UseRow>(`select ${USE_COLUMNS} from machines_hub_uses where account_id = $1 and ($2::text[] is null or machine_id = any($2)) order by machine_id ${lock}`, [accountId, machineIds])
+  const { rows } = await q.query<UseRow>(`select ${USE_COLUMNS} from machines_hub_uses u
+     where account_id = $1 and ($2::text[] is null or machine_id = any($2))
+       and exists (select 1 from machines_computers c where c.id = u.machine_id and coalesce(c.owner_id, c.account_id) = $1)
+     order by machine_id ${lock}`, [accountId, machineIds])
   return rows
 }
 
 type WeekRow = { first: string | null; hubs: HubUsedWeek['hubs'] | null; rows: HubUsedWeek['rows'] | null }
 
-export function createHubUses({ platform, records, requireAccount }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
+export function createHubUses({ platform, records, requireReader }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
   const { db, clock, log } = platform
 
   async function mirror(tx: Tx, accountId: AccountId, machineId: MachineId, next: UseRow | null) {
@@ -107,7 +110,7 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
       const field = fieldSchema.safeParse(hub)
       if (!field.success) return
       const { uses } = field.data
-      if (!uses || !open(accountId)) return end(tx, accountId, machineId)
+      if (!uses || !open(accountId) || await computerOwner(tx, accountId, machineId) !== accountId) return end(tx, accountId, machineId)
       const [before] = await usesOf(tx, accountId, [machineId], '')
       const forms = uses.forms ?? (before?.mark === uses.mark ? before.forms : [])
       const next: UseRow = { machine_id: machineId, ...uses, forms }
@@ -142,9 +145,9 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
         return c.json({ ok: true })
       })
       app.get('/machines/:id/hub/used', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         if (!open(accountId)) throw closed()
-        return c.json(await week(accountId, accountId, c.req.param('id'), weekQuery.parse(c.req.query()).from))
+        return c.json(await week(accountId, person, c.req.param('id'), weekQuery.parse(c.req.query()).from))
       })
     },
   }

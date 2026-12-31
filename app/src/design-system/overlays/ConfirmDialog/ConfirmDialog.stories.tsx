@@ -81,11 +81,15 @@ export const Playground: Story = {}
 export const Default: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Archive project' }))
+    c.getByRole('button', { name: 'Archive project' }).focus()
+    await userEvent.keyboard('{Enter}')
     const dialog = await screen.findByRole('dialog', { name: 'Archive Tax alert?' })
     await expect(dialog).toHaveAccessibleDescription(/leaves the sidebar/)
-    await expect(within(dialog).getByRole('button', { name: 'Archive' })).toHaveClass('btn', 'primary')
-    await expect(screen.getByRole('button', { name: 'Archive' })).toHaveFocus()
+    const confirm = within(dialog).getByRole('button', { name: 'Archive' })
+    await expect(confirm).toHaveClass('btn', 'primary')
+    await expect(confirm).toHaveFocus()
+    await expect(await fireEvent.keyDown(confirm, { key: 'Enter', repeat: true })).toBe(false)
+    await expect(args.onConfirm).not.toHaveBeenCalled()
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(c.getByRole('status')).toHaveTextContent('Confirmed'))
     await expect(args.onConfirm).toHaveBeenCalledTimes(1)

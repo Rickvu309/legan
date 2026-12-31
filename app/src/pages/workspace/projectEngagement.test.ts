@@ -46,6 +46,15 @@ test('a file Legan sees only the name of does not count as read, a picture and a
   assert.equal(engagement({ id: 'p', files: all }, [], [], access).reads, 2)
 })
 
+test('beside others the number Legan reads is given only when every file in use says how it was read', () => {
+  const read = (files: ProjectFile[], isBeside: boolean) => engagement({ id: 'p', resources: ['brief'], files }, documents, [], access, [], isBeside).reads
+  assert.equal(read([file('a', true, { text: 'ok' }), file('b')], true), null)
+  assert.equal(read([file('a', true, { text: 'ok' }), file('b')], false), 3)
+  assert.equal(read([file('a', true, { text: 'ok' }), file('b', true, { text: 'failed' })], true), 2)
+  assert.equal(read([file('off', false), file('photo', true, { kind: 'img' })], true), 2)
+  assert.equal(read([], true), 1)
+})
+
 test('files Legan could not read sort after the ones it reads', () => {
   const { sources } = engagement({ id: 'p', files: [file('broken', true, { text: 'failed' }), file('fine')] }, [], [], access)
   assert.deepEqual(sources.map(s => s.kind === 'file' && s.file.id), ['fine', 'broken'])

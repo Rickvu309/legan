@@ -112,7 +112,7 @@ export const STRICT: Partial<Record<string, readonly string[]>> = {
 }
 
 export const JOINED: Partial<Record<string, readonly string[]>> = {
-  activity: ['replies', 'reactions'],
+  activity: ['text', 'replies', 'reactions'],
   issues: ['reactions', 'labels', 'files', 'links'],
   projects: ['comments', 'activity', 'milestones', 'files', 'resources', 'labels', 'members'],
   initiatives: ['comments', 'activity', 'projects'],

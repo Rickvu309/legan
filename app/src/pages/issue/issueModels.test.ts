@@ -178,3 +178,18 @@ test('a branch name keeps the words of a title and never ends with a hyphen', ()
   assert.equal(branchName('Minh', 'ADV-3', '年度報告 🎉'), 'minh/adv-3')
   assert.equal(branchName(undefined, 'ADV-4', 'Email'), 'me/adv-4-email')
 })
+
+test('beside others the server takes chats, reviews, comments and history along, so the page sends none of them', () => {
+  const issue = issues[2]!
+  const s = asState({
+    session: { ...session, workspace: 'a' }, workspace: { isShared: true }, issues: [issue], activity: { [issue.id]: ['changed'] }, inbox: [{ issue: issue.id, read: false }],
+    runs: [{ issue: issue.id }], agentSessions: [{ id: 'ses-1', issue: issue.id }], reviews: [{ issue: issue.id }], favorites: [],
+  })
+  const { changes, restore } = detachIssue(s, issue)
+  const left = ['activity', 'runs', 'agentSessions', 'reviews', 'reviewsPending']
+  assert.deepEqual(left.filter(key => key in changes), [])
+  assert.deepEqual([changes.issues, changes.inbox, changes.inboxUnread], [[], [], 0])
+  const back = restore({ ...s, ...changes })!
+  assert.deepEqual(left.filter(key => key in back), [])
+  assert.deepEqual([ids(back.issues!), back.inboxUnread], [[issue.id], 1])
+})
