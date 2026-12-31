@@ -1,19 +1,19 @@
 import { parseSync } from 'oxc-parser'
 
-type Node = { type: string; start: number; end: number; [name: string]: unknown }
+export type Node = { type: string; start: number; end: number; [name: string]: unknown }
 
 const REQUEST = /(?:^|\.)(?:request|requestId|request_id)$/
 const KEY_ARGUMENT: Readonly<Record<string, number>> = { once: 1, onceAsked: 1, remember: 2, remembered: 2 }
 const isNode = (value: unknown): value is Node => typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
-const nodesOf = (value: unknown): Node[] => (Array.isArray(value) ? value : [value]).filter(isNode)
+export const nodesOf = (value: unknown): Node[] => (Array.isArray(value) ? value : [value]).filter(isNode)
 const childrenOf = (node: Node): Node[] => Object.values(node).flatMap(nodesOf)
-const nameOf = (value: unknown): string => (isNode(value) && value.type === 'Identifier' ? String(value['name']) : '')
-const calledIn = (node: Node): string => {
+export const nameOf = (value: unknown): string => (isNode(value) && value.type === 'Identifier' ? String(value['name']) : '')
+export const calledIn = (node: Node): string => {
   const [callee] = nodesOf(node['callee'])
   return callee?.type === 'MemberExpression' ? nameOf(callee['property']) : nameOf(callee)
 }
 
-function visit(node: Node, above: readonly Node[], see: (node: Node, above: readonly Node[]) => void): void {
+export function visit(node: Node, above: readonly Node[], see: (node: Node, above: readonly Node[]) => void): void {
   see(node, above)
   const path = [...above, node]
   for (const child of childrenOf(node)) visit(child, path, see)
