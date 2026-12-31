@@ -65,6 +65,8 @@ const personal = [
   'GET /api/machines/:id/on-times',
   'GET /api/machines/:id/hub/requests',
   'POST /api/machines/:id/hub/requests',
+  'DELETE /api/machines/:id/hub/requests/:request',
+  'PUT /api/machines/:id/hub/costs',
   'GET /api/machines/:id/hub/accounts',
   'GET /api/machines/:id/tailscale',
   'POST /api/machines/:id/tailscale/sign-in',
@@ -73,6 +75,7 @@ const personal = [
   'GET /api/machines/:id/hub/plan',
   'PUT /api/hub-plan',
   'POST /api/hub-plan/:id/again',
+  'POST /api/hub-plan/:id/now',
   'DELETE /api/hub-plan/:id',
   'GET /api/auth/workspaces',
   'GET /api/auth/invitations',
@@ -200,6 +203,9 @@ const requireReader = [
   'GET /api/documents/:id/slides',
   'POST /api/documents/:id/slides/edit',
   'POST /api/documents/:id/ask',
+  'GET /api/subagents/chats/:id',
+  'POST /api/subagents/chats/:id/stop',
+  'POST /api/subagents/chats/:id/stop-all',
 ]
 
 test('every signed-in address names the person or the workspace reader', async t => {

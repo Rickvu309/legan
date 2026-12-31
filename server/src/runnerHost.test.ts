@@ -31,6 +31,7 @@ const SERVED = [
   ['GET', '/api/runner/hub', 200],
   ['POST', '/api/runner/hub/offer', 400],
   ['POST', '/api/runner/hub/answer', 400],
+  ['POST', '/api/runner/hub/moved', 400],
   ['POST', '/api/runner/hub/usage', 400],
   ['POST', '/api/runner/hub/used', 200],
   ['POST', '/api/runner/hub/requests/start', 409],

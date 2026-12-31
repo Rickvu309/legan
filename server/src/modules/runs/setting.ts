@@ -10,7 +10,7 @@ const route = z.object({ agent, source: z.string().min(1).max(200).nullable(), m
 
 const SET_BY: Partial<Record<WorkKind, AiKind>> = { test: 'build' }
 
-const part = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined)
+export const part = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined)
 
 export function defaultAgent(settings: unknown, only?: AgentId): { agent: AgentId; model: string | null } {
   const chosen = only ?? agent.catch('claude').parse(part(settings, 'agent'))
@@ -40,7 +40,7 @@ export function settingFor(kind: WorkKind, settings: unknown, outside: Holds | n
 type Named = { source: string; agent: AgentId }
 type Moved = { routes?: SourceRoutes; order?: AccountOrder }
 
-const listOf = (settings: unknown, agentOf: string): unknown[] => {
+export const listOf = (settings: unknown, agentOf: string): unknown[] => {
   const list = part(part(settings, 'order'), agentOf)
   return Array.isArray(list) ? list : []
 }

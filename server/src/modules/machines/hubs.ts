@@ -3,12 +3,13 @@ import { isIPv4, isIPv6 } from 'node:net'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import type { Hub, HubJoinState, HubLimit, HubRefusal, HubReport, HubWanted } from '../../../../shared/index.ts'
+import type { Hub, HubJoinState, HubLimit, HubReason, HubRefusal, HubReport, HubWanted } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { heldEntry } from './entries.ts'
 import { HUB_ENDS_GUESTS_FROM, isBehind } from './install.ts'
 import { cleanName, holdsKey, strangerName, TEAMMATE } from './names.ts'
-import type { HubPressing, MachineRef, Part, PartContext } from './parts.ts'
+import { movedAsks, shownAsks } from './hub-asks.ts'
+import type { HubFollowers, HubPressing, MachineRef, Part, PartContext } from './parts.ts'
 import { hostAndPort, text, type Report } from './poll.ts'
 import { computerOwner, REVOKED_CHANNEL, sameOwner } from './store.ts'
 
@@ -28,11 +29,12 @@ const MAX_LET_IN = 500
 
 type JoinId = Id<'join'>
 type Shown = Omit<Hub, 'id'>
-type JoinRow = { id: JoinId; account_id: AccountId; caller_id: MachineId; hub_id: MachineId; state: HubJoinState; hash: string | null; address: string | null; refused_by: HubRefusal['by'] | null; refusal: HubRefusal['reason'] | null }
+export type JoinPlace = 'current' | 'next' | 'leaving'
+type JoinRow = { id: JoinId; place: JoinPlace; go: boolean; account_id: AccountId; caller_id: MachineId; hub_id: MachineId; state: HubJoinState; hash: string | null; address: string | null; refused_by: HubRefusal['by'] | null; refusal: HubRefusal['reason'] | null }
 type Guest = NonNullable<HubReport['guests']>[number]
 type Change = NonNullable<HubWanted['limits']>[number]
-type Link = Pick<JoinRow, 'id' | 'caller_id' | 'hub_id' | 'state' | 'hash' | 'address'> & { caller: string; hub: string; hub_address: string | null }
-type Standing = { answering: boolean | null; listed: boolean; report: HubReport | null; links: Link[]; removed: string[]; limits: Change[]; let_in: string[]; own: boolean }
+type Link = Pick<JoinRow, 'id' | 'place' | 'go' | 'caller_id' | 'hub_id' | 'state' | 'hash' | 'address'> & { caller: string; hub: string; hub_address: string | null }
+type Standing = { turn: string | null; off: HubWanted['off'] | null; answering: boolean | null; listed: boolean; report: HubReport | null; links: Link[]; removed: string[]; limits: Change[]; let_in: string[]; own: boolean }
 
 const refusalReason = z.enum(['other_user', 'tagged', 'subnet_router', 'not_found', 'tailscale_off', 'other_device', 'removed_on_hub', 'too_old', 'windows_hub'])
 
@@ -95,12 +97,16 @@ const fieldSchema = z.looseObject({ rev: z.string().max(64).nullable().catch(nul
 
 export const hubIsSetOn = (hub: unknown): boolean | null => fieldSchema.safeParse(hub).data?.on ?? null
 
+export const KEPT_ENDS: readonly HubReason[] = ['is_off', 'turned_off', 'codes_kept', 'turned_on_since']
+export const isKept = (row: string): string => `${row}.kept and (${row}.answered_at is null or ${row}.reason is not null and ${row}.reason not in (${KEPT_ENDS.map(reason => `'${reason}'`).join(', ')}))`
+
 const deviceAddress = (loopback: boolean) =>
   z.string().max(45).refine(value => (isIPv4(value) || isIPv6(value)) && hostAndPort(loopback).safeParse(`${isIPv6(value) ? `[${value}]` : value}:1`).success, 'must be this computer’s own Tailscale address')
 
 const limitBody = z.object({ limit: limitSchema })
 const chooseBody = z.object({ hub: z.string() })
 const offerBody = (loopback: boolean) => z.object({ join: z.string(), hash: z.string().length(64).regex(/^[0-9a-f]+$/), address: deviceAddress(loopback) })
+const movedBody = z.object({ join: z.string() })
 const answerBody = z.union([z.object({ join: z.string(), joined: z.literal(true) }), z.object({ join: z.string(), refused: refusalReason })])
 
 export const closed = () => new HttpError(403, 'hub_closed', 'Hubs are not open for this workspace yet.')
@@ -111,12 +117,18 @@ const listUnknown = () => new HttpError(503, 'hub_list_unknown', 'The hub hasn�
 const guestGone = () => new HttpError(404, 'hub_guest_gone', 'This person no longer uses the hub.')
 const alreadyRefused = () => new HttpError(409, 'hub_join_refused', 'This request was refused. Choose the hub again in Legan to start a new one.')
 
+const halfOf = ({ id, hub, hub_address, state, hash }: Link) => ({ id, hub: { name: hub, address: hub_address ?? '' }, state, hash })
+
 function wantedOf(machineId: MachineId, { links, removed, limits }: Pick<Standing, 'links' | 'removed' | 'limits'>): HubWanted {
   const callers = links.flatMap(link => (link.hub_id === machineId && link.hash && link.address ? [{ join: link.id, name: link.caller, hash: link.hash, address: link.address, state: link.state }] : []))
-  const own = links.find(link => link.caller_id === machineId)
-  const join = own ? { id: own.id, hub: { name: own.hub, address: own.hub_address ?? '' }, state: own.state, hash: own.hash } : null
+  const mine = links.filter(link => link.caller_id === machineId)
+  const own = mine.find(({ place }) => place === 'current')
+  const next = mine.find(({ place }) => place === 'next')
+  const leaving = mine.flatMap(({ id, place }) => (place === 'leaving' ? [id] : []))
+  const join = own ? halfOf(own) : null
+  const moves = { ...(next && { next: { ...halfOf(next), go: next.go } }), ...(leaving.length && { leaving }) }
   const ends = { ...(removed.length && { removed }), ...(limits.length && { limits }) }
-  return { rev: createHash('sha256').update(JSON.stringify([callers, join, ...removed, ...limits])).digest('hex').slice(0, 32), callers, join, ...ends }
+  return { rev: createHash('sha256').update(JSON.stringify([callers, join, ...removed, ...limits, ...(Object.keys(moves).length ? [moves] : [])])).digest('hex').slice(0, 32), callers, join, ...moves, ...ends }
 }
 
 type Heirs = Record<string, string[]>
@@ -146,9 +158,9 @@ const removedNow = (guests: string, heirs: string) => `array(select id from (
 
 async function standings(db: Queryable, machineIds: readonly MachineId[]): Promise<Map<MachineId, Standing>> {
   const { rows } = await db.query<Standing & { machine_id: MachineId }>(
-    `select m.id as machine_id, h.answering, h.shown is not null as listed, h.report, coalesce(h.removed, '{}') as removed, coalesce(h.limits, '[]') as limits, coalesce(h.let_in, '{}') as let_in,
+    `select m.id as machine_id, h.turn, (select jsonb_build_object('request', r.id, 'turn', r.turn) from machines_hub_requests r where r.machine_id = m.id and ${isKept('r')}) as off, h.answering, h.shown is not null as listed, h.report, coalesce(h.removed, '{}') as removed, coalesce(h.limits, '[]') as limits, coalesce(h.let_in, '{}') as let_in,
        coalesce((select coalesce(c.owner_id, c.account_id) = c.account_id from machines_computers c where c.id = m.id), true) as own, coalesce((
-       select jsonb_agg(jsonb_build_object('id', j.id, 'caller_id', j.caller_id, 'hub_id', j.hub_id, 'state', j.state, 'hash', j.hash, 'address', j.address,
+       select jsonb_agg(jsonb_build_object('id', j.id, 'place', j.place, 'go', j.go, 'caller_id', j.caller_id, 'hub_id', j.hub_id, 'state', j.state, 'hash', j.hash, 'address', j.address,
          'caller', caller.name, 'hub', holder.name, 'hub_address', at.report->>'address') order by j.id)
        from machines_hub_joins j
        join machines_computers caller on caller.id = j.caller_id
@@ -161,7 +173,7 @@ async function standings(db: Queryable, machineIds: readonly MachineId[]): Promi
   return new Map(rows.map(({ machine_id, ...each }) => [machine_id, each]))
 }
 
-const NOTHING: Standing = { answering: null, listed: false, report: null, links: [], removed: [], limits: [], let_in: [], own: true }
+const NOTHING: Standing = { turn: null, off: null, answering: null, listed: false, report: null, links: [], removed: [], limits: [], let_in: [], own: true }
 
 const standing = async (db: Queryable, machineId: MachineId): Promise<Standing> => (await standings(db, [machineId])).get(machineId) ?? NOTHING
 
@@ -199,9 +211,14 @@ export type HubHold = { signal: AbortSignal; news(): { hub?: string }; end(): vo
 
 const UNTOLD: HubHold = { signal: new AbortController().signal, news: () => ({}), end: () => {} }
 
+async function letGo(tx: Tx, callerId: MachineId, joinId: string) {
+  const { rows } = await tx.query<JoinRow>("update machines_hub_joins set go = true where caller_id = $1 and id = $2 and place = 'next' and state = 'joined' and not go returning *", [callerId, joinId])
+  if (rows.length) await touch(tx, [callerId])
+}
+
 export type Hubs = ReturnType<typeof createHubs>
 
-export function createHubs({ platform, records, requireReader, requireMachine }: PartContext, pressing: HubPressing) {
+export function createHubs({ platform, records, requireReader, requireMachine }: PartContext, pressing: HubPressing, costs: () => HubFollowers['costs']) {
   const { db, clock, log, config } = platform
   const holding = new Map<MachineId, Set<Hold>>()
   const reported = reportSchema(config.loopbackProxies)
@@ -257,8 +274,8 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
   }
 
   async function reconcile(tx: Tx, machineId: MachineId) {
-    const { rows } = await tx.query<{ account_id: AccountId; answering: boolean; report: HubReport | null; shown: Shown | null; removed: string[]; limits: Change[] }>(
-      'select account_id, answering, report, shown, removed, limits from machines_hubs where machine_id = $1 for update',
+    const { rows } = await tx.query<{ account_id: AccountId; answering: boolean; report: HubReport | null; shown: Shown | null; removed: string[]; limits: Change[]; leaving: boolean }>(
+      'select account_id, answering, report, shown, removed, limits, exists (select 1 from machines_hub_plans p where p.from_id = machine_id) as leaving from machines_hubs where machine_id = $1 for update',
       [machineId],
     )
     const row = rows[0]
@@ -275,15 +292,17 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
        join machines_computers holder on holder.id = t.hub_id and ${sameOwner('c', 'holder')} where t.hub_id = $1 order by c.id`,
       [machineId],
     )
-    const report = row.answering || joins.length ? row.report : null
+    const report = row.answering || joins.length || row.leaving ? row.report : null
+    const asks = report ? await shownAsks(tx, machineId, report.accounts, costs()) : []
     const next: Shown | null = report && open(row.account_id) ? {
       machine: machineId, on: row.answering, address: report.address, version: report.version, accounts: report.accounts,
-      callers: joins.map(join => {
+      callers: joins.filter(({ place }) => place === 'current').map(join => {
         const heard = report.callers.find(caller => caller.join === join.id)
         const refusal: HubRefusal | null = join.refused_by && join.refusal ? { by: join.refused_by, reason: join.refusal } : heard?.refused ? { by: 'hub', reason: heard.refused } : null
         return { join: join.id, machine: join.caller_id, name: join.name, state: join.state, refusal, lastUsedAt: heard?.lastUsedAt ?? null }
       }),
       ...(report.allowed && { allowed: report.allowed }),
+      ...(asks.length > 0 && { asks }),
       ...(out.length > 0 && { leftOut: out.map(({ id }) => id) }),
       ...(report.guests && { guests: report.guests.map(one => {
         const { change: _, before: _before, ...guest } = one
@@ -298,7 +317,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     if (!same || kept !== row.report) await tx.query('update machines_hubs set report = $2, shown = $3 where machine_id = $1', [machineId, kept && JSON.stringify(kept), next && JSON.stringify(next)])
   }
 
-  async function choose(tx: Tx, accountId: AccountId, person: AccountId, from: string, to: string) {
+  async function mayUse(tx: Tx, accountId: AccountId, person: AccountId, from: string, to: string) {
     if (!open(accountId)) throw closed()
     const [callerId, hubId] = [parseId('mach', from), parseId('mach', to)]
     if (!callerId || !hubId) throw notFound()
@@ -319,7 +338,12 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     }
     if (!hub.answering) throw new HttpError(409, 'hub_off', `${hub.name} isn’t a hub now. Turn its hub on, then try again.`)
     const { rowCount: wasOut } = await tx.query('delete from machines_hub_taken_out where machine_id = $1 and hub_id = $2', [caller.id, hub.id])
-    const { rows: [before] } = await tx.query<JoinRow>('select * from machines_hub_joins where caller_id = $1 for update', [caller.id])
+    return { caller, hub, wasOut: wasOut > 0 }
+  }
+
+  async function choose(tx: Tx, accountId: AccountId, person: AccountId, from: string, to: string) {
+    const { caller, hub, wasOut } = await mayUse(tx, accountId, person, from, to)
+    const { rows: [before] } = await tx.query<JoinRow>("select * from machines_hub_joins where caller_id = $1 and place = 'current' for update", [caller.id])
     const turnedAway = before?.state === 'refused' || (before?.state === 'joined' && hub.heard?.some(({ join, refused }) => join === before.id && refused))
     if (before?.hub_id === hub.id && !turnedAway) {
       if (wasOut) await reconcile(tx, hub.id)
@@ -342,13 +366,58 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     return db.tx(tx => pressing(tx, accountId, person, [callerId, hubId], async () => ({ result: await choose(tx, accountId, person, callerId, hubId), press: { computer: callerId, hub: hubId } })))
   }
 
-  async function endJoin(tx: Tx, callerId: MachineId, how: 'taken out' | 'dropped' = 'dropped') {
-    const { rows: [join] } = await tx.query<JoinRow>('delete from machines_hub_joins where caller_id = $1 returning *', [callerId])
-    if (!join) return
-    if (how === 'taken out') await takenOut(tx, join.account_id, callerId, join.hub_id)
-    await remember(tx, join)
-    await reconcile(tx, join.hub_id)
-    await touch(tx, [join.caller_id, join.hub_id])
+  async function joinsChanged(tx: Tx, joins: readonly JoinRow[], isOver: boolean) {
+    const hubIds = [...new Set(joins.map(join => join.hub_id))].toSorted()
+    await lockHubs(tx, hubIds)
+    if (isOver) for (const join of joins) await remember(tx, join)
+    for (const hubId of hubIds) await reconcile(tx, hubId)
+    await touch(tx, joins.flatMap(join => [join.caller_id, join.hub_id]))
+  }
+
+  async function endJoins(tx: Tx, callerId: MachineId, places: readonly JoinPlace[], how: 'taken out' | 'dropped' = 'dropped') {
+    const { rows } = await tx.query<JoinRow>('delete from machines_hub_joins where caller_id = $1 and place = any($2) returning *', [callerId, places])
+    if (how === 'taken out') for (const join of rows) await takenOut(tx, join.account_id, callerId, join.hub_id)
+    if (rows.length) await joinsChanged(tx, rows, true)
+  }
+
+  async function prepare(tx: Tx, accountId: AccountId, person: AccountId, from: string, to: string) {
+    const { caller, hub } = await mayUse(tx, accountId, person, from, to)
+    await endJoins(tx, caller.id, ['next'])
+    const id = newId('join', clock.now().getTime())
+    const { rows } = await tx.query<JoinRow>("insert into machines_hub_joins (id, account_id, caller_id, hub_id, state, place) values ($1, $2, $3, $4, 'asked', 'next') returning *", [id, accountId, caller.id, hub.id])
+    await joinsChanged(tx, rows, false)
+    return { id, hub: hub.id, state: 'asked' as const }
+  }
+
+  async function goBack(tx: Tx, callerId: MachineId) {
+    const { rows } = await tx.query<JoinRow>(
+      `update machines_hub_joins set place = 'current' where caller_id = $1 and place = 'leaving'
+       and not exists (select 1 from machines_hub_joins own where own.caller_id = $1 and own.place = 'current') returning *`,
+      [callerId],
+    )
+    if (rows.length) await joinsChanged(tx, rows, false)
+  }
+
+  async function changedOver(machineId: MachineId, asked: string) {
+    const id = parseId('join', asked)
+    if (!id) throw gone()
+    const { rows: at } = await db.query<Pick<JoinRow, 'account_id' | 'hub_id'> & { person: AccountId }>(
+      'select j.account_id, j.hub_id, coalesce(c.owner_id, c.account_id) as person from machines_hub_joins j join machines_computers c on c.id = j.caller_id where j.caller_id = $1 order by j.id',
+      [machineId],
+    )
+    const [first] = at
+    if (!first) throw gone()
+    return db.tx(tx => pressing(tx, first.account_id, first.person, [machineId, ...at.map(({ hub_id }) => hub_id)], async () => {
+      const { rows: joins } = await tx.query<JoinRow>('select * from machines_hub_joins where caller_id = $1 order by id for update', [machineId])
+      const inPlace = (place: JoinPlace) => joins.find(join => join.place === place)
+      const [now, next] = [inPlace('current'), inPlace('next')]
+      if (now?.id === id) return { result: { join: id, state: now.state }, press: null }
+      if (next?.id !== id || !next.go || inPlace('leaving')) throw gone()
+      if (now) await tx.query("update machines_hub_joins set place = 'leaving' where id = $1", [now.id])
+      await tx.query("update machines_hub_joins set place = 'current', go = false where id = $1", [id])
+      await joinsChanged(tx, [next, ...(now ? [now] : [])], false)
+      return { result: { join: id, state: next.state }, press: null }
+    }))
   }
 
   async function stop(accountId: AccountId, person: AccountId, from: string) {
@@ -357,7 +426,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     await db.tx(tx => pressing(tx, accountId, person, [callerId], async () => {
       const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, callerId])
       if (!rowCount) throw notFound()
-      await endJoin(tx, callerId, 'taken out')
+      await endJoins(tx, callerId, ['current', 'next', 'leaving'], 'taken out')
       return { result: null, press: { computer: callerId, hub: null } }
     }))
   }
@@ -466,6 +535,8 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
         if (now.answering !== null) await forget(tx, accountId, machineId)
         return tell(machineId, wantedNow(accountId, machineId, { ...now, removed: [], limits: [] }).rev)
       }
+      const { turn } = field.data
+      if (turn !== null && now.answering !== null && String(turn) !== now.turn) await tx.query('update machines_hubs set turn = $2 where machine_id = $1', [machineId, turn])
       const state = reported.parse(field.data['state'] ?? null)
       const guests = state?.guests ?? now.report?.guests
       const report = state ? { ...state, ...(guests && { guests }) } : now.report
@@ -497,6 +568,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
       if (now.report?.address !== report?.address) await touch(tx, now.links.flatMap(link => (link.hub_id === machineId ? [link.caller_id] : [])))
     },
     async replaced(tx, before, after) {
+      await movedAsks(tx, before.machineId, after.machineId)
       const { rows: [earlier] } = await tx.query<{ shown: Shown | null }>(
         `select h.shown from machines_hubs h join machines_computers c on c.id = h.machine_id
          where h.machine_id = $1 and c.account_id = $2 and coalesce(c.owner_id, c.account_id) = (select coalesce(owner_id, account_id) from machines_computers where id = $3)`,
@@ -509,6 +581,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
       await touch(tx, [after.machineId])
     },
     async returned(tx, before, after) {
+      await movedAsks(tx, before.machineId, after.machineId)
       await tx.query('update machines_hubs set machine_id = $2 where machine_id = $1', [before.machineId, after.machineId])
     },
     async changed(tx, { accountId, machineId }, change) {
@@ -546,7 +619,13 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
       })
       app.get('/runner/hub', async c => {
         const { machineId, accountId } = await requireMachine(c)
-        return c.json(wantedNow(accountId, machineId, await standing(db, machineId)))
+        const now = await standing(db, machineId)
+        return c.json({ ...wantedNow(accountId, machineId, now), ...(now.off && open(accountId) && { off: now.off }) } satisfies HubWanted)
+      })
+      app.post('/runner/hub/moved', async c => {
+        const { machineId, accountId, body } = await fromMachine(c, movedBody)
+        if (!open(accountId)) throw closed()
+        return c.json(await changedOver(machineId, body.join))
       })
       app.post('/runner/hub/offer', async c => {
         const { machineId, accountId, body } = await fromMachine(c, offered)
@@ -567,7 +646,10 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     fromMachine,
     hold,
     choose,
-    endJoin,
+    endJoins,
+    prepare,
+    letGo,
+    goBack,
     reconcile,
     async lock(tx: Tx, machineIds: readonly MachineId[]) {
       const { rows } = await tx.query<Pick<JoinRow, 'hub_id'>>('select hub_id from machines_hub_joins where caller_id = any($1) or hub_id = any($1) order by id for update', [machineIds])

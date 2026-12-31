@@ -5,6 +5,7 @@ import { getState, update } from '../../../lib/store.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { markSeen } from '../sessions.ts'
+import { countOf, stillWorks, subagentsOf } from '../subagents.ts'
 
 type Kind = 'session' | 'chat'
 
@@ -38,11 +39,16 @@ export function patchItem(id: string, changes: Changes | ((item: Item) => Change
 
 export const markDone = (id: string, done = true): void => patchItem(id, done ? { doneAt: now(), snooze: null } : { doneAt: null })
 
+const stillWorking = (id: string): string => {
+  const n = subagentsOf(getState().agentSessions, id).filter(one => stillWorks(one)).length
+  return n ? `. ${countOf(n)} still ${n === 1 ? 'works' : 'work'}.` : ''
+}
+
 export function markDoneWithUndo(id: string): void {
   if (!isMine(getState(), id)) return
   const snoozed = itemOf(getState(), id)?.snooze ?? null
   markDone(id)
-  toast('Marked as done', { action: 'Undo', onAction: () => patchItem(id, { doneAt: null, snooze: snoozed }) })
+  toast(`Marked as done${stillWorking(id)}`, { action: 'Undo', onAction: () => patchItem(id, { doneAt: null, snooze: snoozed }) })
 }
 
 export function snooze(id: string, until: string, label?: string): void {
@@ -61,12 +67,27 @@ export function markUnread(id: string, on = true): void {
 
 export function archive(id: string): void {
   if (!isMine(getState(), id)) return
-  const doneAt = itemOf(getState(), id)?.doneAt ?? null
-  patchItem(id, { archivedAt: now() })
-  toast('Archived', { action: 'Undo', onAction: () => patchItem(id, { archivedAt: null, doneAt }) })
+  const state = getState()
+  const doneAt = itemOf(state, id)?.doneAt ?? null
+  const subagents = subagentsOf(state.agentSessions, id).filter(one => one.parent === id && !one.archivedAt)
+  const going = subagents.filter(one => stillWorks(one)).length
+  const at = now()
+  for (const one of [id, ...subagents.map(({ id: sub }) => sub)]) patchItem(one, { archivedAt: at })
+  toast(subagents.length ? `Archived with ${countOf(subagents.length)}.${going ? ` ${going} still ${going === 1 ? 'works' : 'work'}.` : ''}` : 'Archived', {
+    action: 'Undo',
+    onAction: () => {
+      patchItem(id, { archivedAt: null, doneAt })
+      for (const one of subagents) patchItem(one.id, { archivedAt: null })
+    },
+  })
 }
 
-export const unarchive = (id: string): void => patchItem(id, { archivedAt: null, doneAt: null })
+export function unarchive(id: string): void {
+  const state = getState()
+  const at = itemOf(state, id)?.archivedAt
+  for (const one of subagentsOf(state.agentSessions, id)) if (at && one.archivedAt === at) patchItem(one.id, { archivedAt: null })
+  patchItem(id, { archivedAt: null, doneAt: null })
+}
 
 export const rename = (id: string, title: string): void => patchItem(id, { title })
 export const setProject = (id: string, project: string | null): void => patchItem(id, { project })
