@@ -264,7 +264,7 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
   async function wantBack(tx: Tx, plan: PlanRow, computers: readonly MachineId[]) {
     const { rowCount } = await tx.query('delete from machines_hub_taken_out where hub_id = $1 and machine_id = any($2)', [plan.hub_id, computers])
     if (rowCount) await hubs.reconcile(tx, plan.hub_id)
-    await tx.query('update machines_hub_plan_computers set tried = null, again = true, stays_out = false, seen_join = null where plan_id = $1 and machine_id = any($2)', [plan.id, computers])
+    await tx.query('update machines_hub_plan_computers set tried = null, again = true, stays_out = false where plan_id = $1 and machine_id = any($2)', [plan.id, computers])
   }
 
   async function takeTurnOnBack(tx: Tx, plan: PlanRow) {
