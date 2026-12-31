@@ -3300,7 +3300,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     }
     const kind = KIND_OF[input.work.action]
     const answered = answers && latest ? latest : null
-    const before = answered ?? (kind === 'build' && !input.pick ? await latestBuildOf(tx, accountId, input.sessionId) : null)
+    const before = answered ?? (kind === 'build' && (platform.config.router || !input.pick) ? await latestBuildOf(tx, accountId, input.sessionId) : null)
     const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
     const pick = input.pick ? await looks.pick(input.pick, input.startedBy) : (platform.config.router || !hub ? null : { source: hub, model: input.model, machine: input.machineId })
     const known = platform.config.router || hub || kind === 'test' ? await looks.known() : null
@@ -4058,10 +4058,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       if (mayClaim) {
         const { rows: queuedHere, known, looks, refused, closed, placed } = early && !unsent.rows.length && !held.rows.length ? early : await takeable(early?.known)
-        const looked = new Map(queuedHere.map(row => [row.id, { agent: row.agent, bound: JSON.stringify(row.bound) }]))
+        const askedOf = (row: Pick<RunRow, 'bound' | 'picked_account'>) => JSON.stringify([row.bound, row.picked_account])
+        const looked = new Map(queuedHere.map(row => [row.id, { agent: row.agent, asked: askedOf(row) }]))
         const asLooked = (row: RunRow) => {
           const before = looked.get(row.id)
-          return before && (!row.turn || row.agent === before.agent) && JSON.stringify(row.bound) === before.bound
+          return before && (!row.turn || row.agent === before.agent) && askedOf(row) === before.asked
         }
         const endings = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where id = any($1) and state = 'queued' order by n for update skip locked`, [refused.map(row => row.id)])
         for (const row of endings.rows) if (asLooked(row)) await endWithoutRunner(tx, row, hubRefusal(row.bound?.source) ?? (row.work ? removed : { reason: 'not_your_source', error: NOT_YOUR_SOURCE }))
