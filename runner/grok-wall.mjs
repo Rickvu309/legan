@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from 'no
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
+import { grokToolsDoor } from './grok-tools-door.mjs'
 import { everyBuildReads, grokFile, grokHomes, holds, landing, real } from './reach.mjs'
 import * as sandbox from './sandbox.mjs'
 
@@ -14,6 +15,7 @@ const MADE = ['config.toml', 'limits.json', 'hooks']
 const WRITABLE = ['home', 'tmp', 'sessions']
 const LOCK = 'managed_config.lock'
 const INNER = 18080
+const INNER_TOOLS = 18081
 const TRIES = 200
 const PROXIES = /^(?:https?|all|no)_proxy$/i
 const NOT_STARTED = 'Legan works with Grok Build only inside the safety sandbox of this computer, so the work didn’t start.'
@@ -59,7 +61,7 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   const program = grokFile(file)
   if (!program) throw new Error('Couldn’t start Grok Build: it isn’t installed on this computer in a way Legan can start.')
   if (!MADE.every(name => existsSync(join(home, name)))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
-  if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || port === INNER)) throw new Error('A port of this run is not one that Legan can open to it.')
+  if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || [INNER, INNER_TOOLS].includes(port))) throw new Error('A port of this run is not one that Legan can open to it.')
   const writes = [...WRITABLE, LOCK].map(name => join(landing(home), name))
   for (const path of writes) {
     if (!path.endsWith(LOCK)) mkdirSync(path, { recursive: true, mode: 0o700 })
@@ -67,18 +69,20 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
     if (landing(path) !== path) throw problem(`${NOT_STARTED} ${path} is a link. Remove it and start the work again.`, 'computer_folder')
   }
   const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
-  const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
+  const tools = env.LEGAN_TOOLS_URL ? grokToolsDoor({ url: env.LEGAN_TOOLS_URL, key: env.LEGAN_TOOLS_TOKEN }) : null
+  const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, tools: tools?.server, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
   try {
     const at = MAC ? door.port : INNER
-    const ways = MAC ? '' : [[INNER, 'door'], ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')
+    const toolsAt = MAC ? door.toolsPort : INNER_TOOLS
+    const ways = MAC ? '' : [[INNER, 'door'], ...(tools ? [[INNER_TOOLS, 'tools']] : []), ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')
     const start = contained(`${ways}exec "$@"`, {
       words: [program, ...args],
-      folder, temp, ownHome: join(home, 'home'), writes, online: false, ports: [at, ...ports],
+      folder, temp, ownHome: join(home, 'home'), writes, online: false, ports: [at, ...(tools ? [toolsAt] : []), ...ports],
       reads: [landing(home), program, dirname(process.execPath), import.meta.dirname, others.GROK_AUTH_PATH, ...reads.map(path => landing(path))].filter(Boolean),
     })
     const address = `http://127.0.0.1:${at}`
     return {
-      start: { ...start, env: { ...others, PATH: WALL_PATH, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
+      start: { ...start, env: { ...others, ...tools?.env(toolsAt), PATH: WALL_PATH, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
       trouble: door.trouble, close: door.close,
     }
   } catch (error) {
