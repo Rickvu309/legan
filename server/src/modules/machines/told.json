@@ -31,6 +31,7 @@
       "sources": "An AI address of your own is saved",
       "sourcesHeld": "Only that there is one",
       "network": "Whether Tailscale works on the computer",
+      "staysOn": "Whether the computer can stay on all day",
       "checking": "that it is still running"
     }
   },
@@ -50,6 +51,23 @@
       "mark": "a scrambled mark of your Tailscale network",
       "sharing": "whether it shares its accounts",
       "addresses": "whether it is on that computer or on another of your devices"
+    }
+  },
+  "stays-on.ts staysOnSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "sleep": "whether it sleeps when nobody uses it",
+      "restart": "whether a hub on it would start again after a restart",
+      "power": "whether it runs on mains power",
+      "battery": "whether it has a battery"
+    }
+  },
+  "stays-on.ts lineSchema": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "state": "yes, no or not known",
+      "why": "one word for the reason",
+      "fix": "one word for what would change it"
     }
   },
   "addresses.ts answerBody": {

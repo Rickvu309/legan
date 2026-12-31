@@ -69,6 +69,7 @@ const personal = [
   'GET /api/machines/:id/tailscale',
   'POST /api/machines/:id/tailscale/sign-in',
   'POST /api/machines/:id/tailscale/link',
+  'GET /api/machines/:id/stays-on',
   'GET /api/auth/workspaces',
   'GET /api/auth/invitations',
   'POST /api/auth/invitations/:id',

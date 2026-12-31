@@ -37,6 +37,7 @@ import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { createSilence } from './silence.mjs'
+import { hubMark, staysOnOf, watchStaysOn } from './stays-on.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
@@ -95,7 +96,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, quickAnswerMs = 1000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sweepLeftMs = 30_000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, sweepLeftMs = 30_000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), lookAtStaysOn = () => staysOnOf({ home }), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -123,6 +124,7 @@ export function createRunner({
   const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
   const connections = createConnections({ home, network, api })
   const hubRequests = createHubRequests({ home, network, api, log, signal: lifetime.signal, onNetwork: async () => { await around.again(); refreshPoll() } })
+  const stays = watchStaysOn({ look: lookAtStaysOn, open: async () => (await api.me())?.hub === true, hub: () => hubMark(home) })
   let visit = null
   let gitHub = null
   let probing = null
@@ -1526,6 +1528,7 @@ export function createRunner({
       last += passed
       if (passed < wakeCheckMs + wokeAfterMs) return
       log('This computer was asleep. Polling again.')
+      stays.again()
       woke.abort()
       for (const run of runs.values()) beat(run)
     }, wakeCheckMs).unref()
@@ -1584,7 +1587,7 @@ export function createRunner({
         const left = accounts.left().filter(isKnown).map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
         const checking = [...(near.checking ?? []), ...connections.checking(), ...hubRequests.working()]
-        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
+        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...stays.report(), ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
         told = report.agents
         named = { held: !!report.agentsHeld, later: !!report.agentsHeld || !!report.agents?.some(({ id }) => !KNOWN_EVERYWHERE.includes(id)) }

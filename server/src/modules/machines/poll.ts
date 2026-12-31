@@ -7,6 +7,7 @@ import type { ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { readableSources } from './own-sources.ts'
 import { readableNetwork } from './network.ts'
+import { readableStaysOn } from './stays-on.ts'
 
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
@@ -100,6 +101,7 @@ export const pollBody = (loopback: boolean) => z.object({
   hub: z.unknown().optional(),
   checking: z.array(z.string().max(64)).max(200).optional().catch(undefined).transform(value => value ?? []),
   network: z.unknown().optional().transform(readableNetwork),
+  staysOn: z.unknown().optional().transform(readableStaysOn),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 

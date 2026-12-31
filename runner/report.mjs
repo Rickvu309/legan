@@ -57,6 +57,8 @@ const daysOf = total => list(record({ day: exact(DATE) }, { totals: list(total) 
 
 const limit = unlessNull(record({ tokens: unlessNull(record({ max: number, per: exact(WORD) })), requests: unlessNull(number) }))
 
+const stays = record({ state: exact(WORD) }, { why: orNull(exact(WORD)), fix: orNull(exact(WORD)) })
+
 const dropped = channel('legan.report.unnamed')
 const told = new Set()
 export const unnamed = log => path => {
@@ -96,6 +98,7 @@ export const pollReport = record({}, {
   closes: flag,
   looked: record({ mark: number, agoMs: number }),
   network: record({ tailscale: exact(WORD), sharing: flag }, { keyExpiresAt: orNull(exact(DATE)), blocksIncoming: orNull(flag), mark: orNull(exact(HEX)), addresses: list(record({ id: exact(ID), rev: number, on: exact(WORD), open: orNull(flag) })) }),
+  staysOn: record({ sleep: stays, restart: stays, power: stays }, { battery: orNull(flag) }),
   checking: list(exact(ID)),
   running: list(exact(ID)),
   stopping: list(exact(ID)),

@@ -55,7 +55,7 @@ function claimOf(c: Context<Env>): { name: AccountId | '' | null; conflict: bool
 const noWorkspace = () => new HttpError(404, 'not_found', 'Nothing is here.')
 
 const ownOnly = [
-  /^\/api\/machines\/:id\/(?:hub|tailscale)(?:\/|$)/,
+  /^\/api\/machines\/:id\/(?:hub|tailscale|stays-on)(?:\/|$)/,
   /^\/api\/factory(?:\/|$)/,
   /^\/api\/channels(?:\/|$)/,
   /^\/api\/needs$/,
