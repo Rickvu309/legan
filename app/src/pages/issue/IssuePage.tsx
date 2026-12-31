@@ -44,7 +44,7 @@ import { IssueWeb } from './IssueWeb.tsx'
 import { showsActivity } from './feed.ts'
 import { commentPrompt, threadSessions, type Thread } from './threadSessions.ts'
 import { commentPath, commentSeeker } from './commentPlace.ts'
-import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
+import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, saveDescription, saveTitle, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
 import { followed, may } from '../../lib/rights/rights.ts'
@@ -397,7 +397,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
               const t = titleCanceled.current ? '' : title.trim()
               titleCanceled.current = false
               if (!t) setTitle(issue.title)
-              else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t })
+              else saveTitle(issue, t)
             }} /></Field>
           <IssueSource issue={issue} />
           <IssueWeb issue={issue} project={project?.name ?? null} />
@@ -432,7 +432,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
           ) : <>
           <Textarea bare autoSize className="iss-desc type-reading" rows={1} value={desc} aria-label="Description" placeholder="Add description…"
             onChange={e => setDesc(e.target.value)}
-            onBlur={() => { if (desc !== (issue.description || '')) patch('issues', id, { description: desc.trim() }) }} />
+            onBlur={() => saveDescription(issue, desc)} />
 
           {(links.length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
