@@ -500,15 +500,15 @@ async function signingIn(t: TestContext, look?: (n: number) => Promise<void>) {
 
 const settled = () => new Promise(resolve => setTimeout(resolve, 50))
 
-test('200 people who send slowly leave room for one more, a person has four bodies on the way, and one that does not keep its pace is cut', async t => {
+test('200 people who send slowly leave room for one more, a person has four bodies on the way and each connection two of them, and one that does not keep its pace is cut', async t => {
   const { app, give, use } = await signingIn(t)
   const length = 400_000
   const send = async (n: number, body: ReadableStream<Uint8Array>, size = length) =>
     (await app.request('/mcp', { method: 'POST', headers: { host: NAME, 'x-real-ip': networkOf(n), authorization: `Bearer ${tokenOf(n)}`, 'content-length': String(size) }, body, duplex: 'half' } as RequestInit)).status
   const started = performance.now()
-  for (let n = 0; n <= 201; n++) give(n)
+  for (let n = 0; n <= 201; n++) give(300 + n, give(n).person)
   let opened = 0
-  const slow = Array.from({ length: 800 }, (_, n) => send(n % 200, new ReadableStream({ pull: () => { opened++; return new Promise(() => {}) } }, { highWaterMark: 0 })))
+  const slow = Array.from({ length: 800 }, (_, n) => send((n % 200) + (n < 400 ? 0 : 300), new ReadableStream({ pull: () => { opened++; return new Promise(() => {}) } }, { highWaterMark: 0 })))
   let left = 80
   const steady = send(200, new ReadableStream({
     async pull(controller) {
@@ -564,18 +564,32 @@ test('a connection has three remembered tokens, all together 10,000, and the one
   assert.deepEqual([await use(1, full), await use(3, full), await use(4, full), await use(10_002, full)], [202, 429, 202, 202])
 })
 
-test('a token is remembered only when its person still has calls left', async t => {
+test('two slow bodies of one app leave room for another app of the same person', async t => {
+  const { app, give, use } = await signingIn(t)
+  const { person } = give(1)
+  give(2, person)
+  let opened = 0
+  const slow = Array.from({ length: 4 }, async () => (await app.request('/mcp', { method: 'POST', headers: { host: NAME, authorization: `Bearer ${tokenOf(1)}`, 'content-length': '9' }, body: new ReadableStream({ pull: () => { opened++; return new Promise(() => {}) } }, { highWaterMark: 0 }), duplex: 'half' } as RequestInit)).status)
+  await waitFor('two bodies on their way', () => opened === 2)
+  assert.equal(await use(2, networkOf(2)), 202)
+  assert.equal(opened, 2)
+  assert.deepEqual([...new Set(await Promise.all(slow))].filter(status => status !== 429), [408])
+})
+
+test('an app takes only its own 600 calls of a minute, and a token is remembered only when its person still has calls left', async t => {
   const { platform, give, use, fill, looked } = await signingIn(t)
   const { person } = give(1)
   give(2, person)
-  for (let n = 0; n < 1200; n++) await use(1, networkOf(1))
-  assert.equal(looked(), 1200)
+  give(3, person)
+  for (let n = 0; n < 600; n++) await use(1, networkOf(1))
+  assert.equal(looked(), 600)
   assert.equal(await use(1, networkOf(1)), 429)
-  assert.equal(looked(), 1200, 'a known person past the limit is refused before a look-up')
-  assert.equal(await use(2, networkOf(2)), 429)
+  assert.equal(looked(), 600, 'a known connection past its limit is refused before a look-up')
+  for (let n = 0; n < 600; n++) assert.equal(await use(2, networkOf(2)), 202, 'another app of the same person')
+  assert.equal(await use(3, networkOf(3)), 429)
   platform.clock.advance(60_000)
   await fill(networkOf(9))
-  assert.deepEqual([await use(1, networkOf(9)), await use(2, networkOf(9))], [202, 429])
+  assert.deepEqual([await use(1, networkOf(9)), await use(2, networkOf(9)), await use(3, networkOf(9))], [202, 202, 429])
 })
 
 test('four look-ups of one network and eight of all run at once, and the others wait their turn', async t => {
@@ -599,11 +613,11 @@ test('a request that is answered while its body waits for a place takes none whe
   let opened = 0
   const slow = () => app.request('/mcp', { method: 'POST', headers: { host: NAME, 'x-real-ip': networkOf(1), authorization: `Bearer ${tokenOf(1)}`, 'content-length': '9' }, body: new ReadableStream({ pull: () => { opened++; return new Promise(() => {}) } }, { highWaterMark: 0 }), duplex: 'half' } as RequestInit)
   const early = () => app.request('/mcp', { method: 'POST', headers: { host: NAME, 'x-real-ip': networkOf(1), authorization: `Bearer ${tokenOf(1)}`, 'mcp-early': '1' }, body: '{}' })
-  const first = Array.from({ length: 4 }, slow)
-  await waitFor('four bodies on their way', () => opened === 4)
+  const first = Array.from({ length: 2 }, slow)
+  await waitFor('two bodies on their way', () => opened === 2)
   await new Promise(resolve => setTimeout(resolve, 1000))
   assert.deepEqual((await Promise.all(Array.from({ length: 4 }, early))).map(({ status }) => status), [202, 202, 202, 202])
-  assert.deepEqual((await Promise.all(first)).map(({ status }) => status), [408, 408, 408, 408])
+  assert.deepEqual((await Promise.all(first)).map(({ status }) => status), [408, 408])
   await settled()
   assert.equal(await use(1, networkOf(1)), 202)
 })
