@@ -216,7 +216,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
-      builtOn: before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport }), review: null, ...(startedBy && { startedBy }), startedAt: run.createdAt, ...outcomeOf(run),
+      builtOn: before && builtOnAt({ ...before, comes: !!otherPrompt, noReport: !!other?.noReport }), review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
     await tx.query('insert into factory_attempts (account_id, id, body, press, asked_run, asked_chat) values ($1, $2, $3, $4, $5, $6)', [accountId, attempt.id, JSON.stringify(body), press ?? null, chat?.run, chat?.session])

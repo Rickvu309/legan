@@ -206,7 +206,6 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         const order = await lock(tx, accountId, attempt.order)
         const before = await read(tx, accountId, 'workAttempts', attempt.id)
         const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
-        if (before) await tellAttempt(platform, tx, accountId, before, next)
         return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {
