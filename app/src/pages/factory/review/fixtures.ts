@@ -62,6 +62,32 @@ const FILES: ChangedFile[] = [
   { path: 'app/public/mail-logo.png', change: 'added', added: null, removed: null },
 ]
 
+const SINCE_PATCH = `diff --git a/server/jobs/invoiceReminders.ts b/server/jobs/invoiceReminders.ts
+index 77e0c11..3f1c2aa 100644
+--- a/server/jobs/invoiceReminders.ts
++++ b/server/jobs/invoiceReminders.ts
+@@ -4,7 +4,9 @@ import { sendReminder } from 'portal/mail'
+ export async function invoiceReminders(now: Date) {
+   const due = await db.invoices.dueIn(3, now)
+   for (const invoice of due) {
++    const claimed = await db.reminders.claim(invoice.id, 'before-due')
++    if (!claimed) continue
+     await sendReminder(invoice)
+   }
+   return due.length
+ }
+diff --git a/server/schedule.ts b/server/schedule.ts
+index 90ab12c..33cc44d 100644
+--- a/server/schedule.ts
++++ b/server/schedule.ts
+@@ -10,4 +10,4 @@ export const jobs = [
+   hourly(cleanUploads),
+   daily(closeInvoices),
+-  daily(invoiceReminders),
++  hourly(invoiceReminders),
+ ]
+`
+
 const TEXT_PATCH = PATCH.slice(0, PATCH.indexOf('diff --git a/app/public'))
 
 const LINT_LOG = `$ npm run lint
@@ -107,6 +133,7 @@ export function showReview({ attempts, reviews = [], order = {} }: { attempts: W
   storedTexts.clear()
   storedTexts.put('text-patch', PATCH)
   storedTexts.put('text-only', TEXT_PATCH)
+  storedTexts.put('text-since', SINCE_PATCH)
   storedTexts.put('text-lint', LINT_LOG)
   const latest = attempts.at(-1)
   const decided = reviews.find(item => item.id === latest?.review)

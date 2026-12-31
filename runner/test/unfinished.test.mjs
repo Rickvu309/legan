@@ -191,6 +191,7 @@ test('the next build goes on from it here, and the reference goes when that buil
   const task = b.order("throw new Error('the other instruction')", { attempt: 2, code })
   const done = await b.last(task, SLOW_BUILD)
   assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path), done.evidence?.base], ['done', ['half.js', 'src/sum.js'], b.first], JSON.stringify(done))
+  assert.equal(done.evidence.since, undefined)
   await eventually(() => !b.refs().length, 'the reference to go')
   const gone = b.order(FIX, { attempt: 3, code: { ...code, commit: 'c'.repeat(40), prompt: "throw new Error('no code here')" } })
   assert.equal((await b.last(gone, SLOW_BUILD)).type, 'done')

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { bootOf, startOf, startOfLiving } from './family.mjs'
 import { fence } from './grok-fence.mjs'
 import { GROK_MISSING, grokUse } from './grok-account.mjs'
+import { copyConversation } from './grok-session.mjs'
 import { allowVersion, refuseOld } from './grok-versions.mjs'
 import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
 import { closedPlaces, folderProblem, grokFile, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv } from './reach.mjs'
@@ -23,6 +24,8 @@ const MODEL_NAME = /^(?=.{1,100}$)[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]
 const OF_THE_RUNNER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 export const UNUSED_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
+const MB = 1024 * 1024
+const MOST_IN_A_COPY = 256 * MB
 const ONLY_AN_ANSWER = `said=$("$1" "$2" "$3") || exit 2
 case "$said" in
 '{"decision":"allow"}' | '{"decision":"deny","reason":"'*'"}') printf %s "$said"; exit 0 ;;
@@ -178,30 +181,84 @@ export async function clearLeft({ waitMs = OTHERS_END_MS } = {}) {
   } finally { dropUse(use, mark) }
 }
 
-function makeHome(conversation, limits, model) {
+const NOT_COPIED = {
+  TOO_LARGE: [`Grok Build has saved more than ${MOST_IN_A_COPY / MB} MB for this chat, so Legan didn’t copy it to answer the question.`, 'conversation_too_large'],
+  NOT_REAL: ['Grok Build’s saved conversation of this chat has a link, or something else that is not a plain file, in it. Legan can’t copy that, so it didn’t answer the question.', 'conversation_not_copied'],
+}
+
+async function copyIn(conversation, signal) {
+  const from = join(folderAt(grokHome()), 'conversations', conversation)
+  const copy = join(folderAt(runsOf()), newRun())
+  open.add(copy)
+  try {
+    if (isOwnFolder(from) && await copyConversation(from, folderAt(copy), conversation, { most: MOST_IN_A_COPY, signal })) return copy
+    throw problem('The conversation of this chat is no longer on this computer, so Legan couldn’t answer from a copy of it.', 'conversation_gone')
+  } catch (error) {
+    dropCopy(copy)
+    throw NOT_COPIED[error.code] ? problem(...NOT_COPIED[error.code]) : error
+  }
+}
+
+function dropCopy(copy) {
+  open.delete(copy)
+  remove(copy)
+}
+
+function placeCopy(copy, conversation, home) {
+  const use = using(conversation, home, true)
+  try {
+    renameSync(copy, home)
+    open.delete(copy)
+    return use
+  } catch (error) {
+    use.ended()
+    throw error
+  }
+}
+
+function makeHome(conversation, limits, model, copy) {
   const all = folderAt(grokHome())
   const runs = folderAt(join(all, 'runs'))
   removeLeft(runs)
-  const home = folderAt(conversation === undefined ? join(runs, newRun()) : join(folderAt(join(all, 'conversations')), conversation))
-  const { signed, ended } = conversation === undefined ? { signed: limits.signed, ended() {} } : using(conversation, home, limits.signed)
-  if (conversation === undefined) open.add(home)
-  else clear(home)
-  for (const name of ['', 'home', 'hooks', 'tmp']) folderAt(join(home, name))
-  const put = (name, text) => writeFileSync(join(home, name), text, { mode: 0o600, flag: 'wx' })
+  const place = conversation === undefined ? join(runs, newRun()) : join(folderAt(join(all, 'conversations')), conversation)
+  const home = copy ? place : folderAt(place)
+  const { signed, ended } = copy ? placeCopy(copy, conversation, home)
+    : conversation === undefined ? { signed: limits.signed, ended() {} } : using(conversation, home, limits.signed)
   const empty = conversation === undefined ? remove : clear
   const mine = JSON.stringify({ ...limits, signed })
   const isMine = () => { try { return readFileSync(join(home, 'limits.json'), 'utf8') === mine } catch (error) { return error.code === 'ENOENT' } }
-  const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits.json'), ONLY_A_CHANGE], timeout: GUARD_MS / 1000, failClosed: true }
-  put('limits.json', mine)
-  put('config.toml', model ? `${CONFIG}[model."${model}"]\nmodel = "${model}"\n` : CONFIG)
-  put(join('hooks', HOOK_FILE), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [guard] }] } }))
-  return {
-    home,
-    close() {
-      try { if (isMine()) empty(home) } catch {}
-      open.delete(home)
-      try { ended() } catch {}
-    },
+  const close = () => {
+    try { if (isMine()) empty(home) } catch {}
+    open.delete(home)
+    try { ended() } catch {}
+  }
+  const undo = () => {
+    if (copy) remove(home)
+    close()
+  }
+  try {
+    if (conversation === undefined) open.add(home)
+    else clear(home)
+    for (const name of ['', 'home', 'hooks', 'tmp']) folderAt(join(home, name))
+    const put = (name, text) => writeFileSync(join(home, name), text, { mode: 0o600, flag: 'wx' })
+    const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits.json'), ONLY_A_CHANGE], timeout: GUARD_MS / 1000, failClosed: true }
+    put('limits.json', mine)
+    put('config.toml', model ? `${CONFIG}[model."${model}"]\nmodel = "${model}"\n` : CONFIG)
+    put(join('hooks', HOOK_FILE), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [guard] }] } }))
+  } catch (error) {
+    undo()
+    throw error
+  }
+  return { home, close, undo }
+}
+
+async function makeHomeOfCopy(copyOf, conversation, limits, model, signal) {
+  const copy = await copyIn(copyOf, signal)
+  try {
+    return makeHome(conversation, limits, model, copy)
+  } catch (error) {
+    dropCopy(copy)
+    throw error
   }
 }
 
@@ -248,9 +305,9 @@ const isMissing = path => { try { lstatSync(path); return false } catch (error) 
 const MOST_FOR_RULES = 450_000
 const onTheLine = args => args.reduce((all, one) => all + Buffer.byteLength(one) + 9, 0)
 
-export async function openGrokHome({ command, cwd, conversation, model, web = false, closed = false, reads = [], tools = [], signed = false, checking = false, prove, signal }) {
+export async function openGrokHome({ command, cwd, conversation, copyOf, model, web = false, closed = false, reads = [], tools = [], signed = false, checking = false, prove, signal }) {
   signal?.throwIfAborted()
-  if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
+  if ([conversation, copyOf].some(id => id !== undefined && !(typeof id === 'string' && OF_THE_RUNNER.test(id))) || (copyOf !== undefined && (conversation === undefined || conversation === copyOf))) throw new Error('The conversation has an id that is not valid.')
   if (model != null && !(typeof model === 'string' && MODEL_NAME.test(model))) throw problem('Legan can’t give the name of this model to Grok Build, so the work didn’t start. Choose another model, then try again.', 'model')
   if (process.platform === 'win32') throw problem('Legan doesn’t work with Grok Build on Windows. Choose another agent on this computer.', 'computer_folder')
   const file = grokFile(command)
@@ -267,7 +324,8 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
     .filter((place, _, all) => !all.some(other => place.startsWith(`${other}.`) || (other !== place && holds(other, place))))
   const args = fence({ read, write: closed ? [] : [folder], never: shut }).flatMap(rule => ['--deny', rule])
   if (onTheLine(args) > MOST_FOR_RULES) throw problem('The path to the folder of this work is too long for Grok Build, so the work didn’t start. Move or rename the folder so that its path is shorter, set LEGAN_HOME to a shorter path if it is Legan’s own, or choose another agent.', 'computer_folder')
-  const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, signed: signed === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() }, model)
+  const limits = { folder, reads: given, writes: !closed, web: web === true, signed: signed === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() }
+  const { home, close, undo } = copyOf === undefined ? makeHome(conversation, limits, model) : await makeHomeOfCopy(copyOf, conversation, limits, model, signal)
   try {
     const env = grokEnv(home)
     const inspected = await printed(file, ['inspect', '--json'], { cwd: folder, env, signal })
@@ -278,7 +336,7 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
     await allowVersion(version, { command: file, record: join(grokHome(), 'checked.json'), checking, prove, signal })
     return { file, env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, folder, reads: given, home, temp: env.TMPDIR, close, clears: cleared(home) }
   } catch (error) {
-    close()
+    undo()
     throw error
   }
 }
