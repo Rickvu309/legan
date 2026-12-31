@@ -33,9 +33,10 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const review = slots.useReview(order, attempts, edits.saved)
   const delivery = slots.useDelivery(order, attempts, edits.saved)
   const both = order.stage === 'failed' && review && build ? { primary: <>{build.primary}{review.primary}</>, note: <><p>{review.note}</p>{build.note}</> } : null
-  if (build && saved.line && !isInLine(saved)) return { step: ownStep(order, action, edits.edit) ?? { ...build, note: <><p>{row.why}</p>{build.note}</> }, buildAgain: build.buildAgain }
-  const line = saved.line && row.why ? { primary: <><Button kind="primary" onClick={() => openPress({ project: saved.project, orders: [saved.id], now: true })}>Build anyway…</Button><LeaveLine order={saved} /></>, note: lineNote(row) } : null
-  return { step: ownStep(order, action, edits.edit) ?? line ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
+  const line = isInLine(saved) && row.why ? { primary: <><Button kind="primary" onClick={() => openPress({ project: saved.project, orders: [saved.id], now: true })}>Build anyway…</Button><LeaveLine order={saved} /></>, note: lineNote(row) } : null
+  const next = ownStep(order, action, edits.edit) ?? line ?? delivery ?? both ?? review ?? build
+  const hasLeft = !!saved.line && !isInLine(saved)
+  return { step: hasLeft ? { primary: next?.primary, note: <><p>{row.why}</p>{next?.note}</> } : next, buildAgain: build?.buildAgain }
 }
 
 function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit']): Step | null {
