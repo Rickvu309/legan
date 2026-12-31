@@ -12,6 +12,7 @@ import { splitAddress, withPort } from './tailscale.mjs'
 
 const AGAIN_MS = 250
 const TELL_MS = 5000
+const WORK = new Set(['/v1/messages', '/v1/responses', '/v1/responses/compact'])
 const BEARER = /^Bearer +(\S+)$/i
 
 const opens = ({ host, port }, connectMs) => new Promise(ok => {
@@ -166,7 +167,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
 
   const pause = (fact, then) => (session && !over ? answerOf(503, fact) : end(fact, then))
 
-  function ofHub(answer) {
+  function ofHub(answer, works) {
     if (!answer) return pause(facts.off)
     const { statusCode: status, headers } = answer
     if (status === 401) return end(facts.refused)
@@ -174,11 +175,11 @@ export async function openNear({ home, join, kind, session = false, network, lim
     if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers, home.secrets()))
     if (status === 429 && headers[OWN] === 'person_limit') return pause(limitOf(headers, hub), { first: pass })
     if (status !== 403) {
-      noted = null
+      if (works) noted = null
       return null
     }
     const fact = headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
-    noted = fact
+    if (works) noted = fact
     return answerOf(402, fact)
   }
 
@@ -194,13 +195,15 @@ export async function openNear({ home, join, kind, session = false, network, lim
     return good && !over
   }
 
-  const model = stopped => within(modelMs, stopped, async over => {
+  const model = (stopped, form = 'anthropic') => within(modelMs, stopped, async over => {
     while (!over.aborted && going() && joined()) {
       const now = use.read()
       const at = splitAddress(now.address)
       if (!at || !await isHub(at.host, now.device, () => going() && !over.aborted) || over.aborted) return null
       try {
-        const name = (await askModel({ ...at, key: now.key, signal: over }))?.model
+        const told = await askModel({ ...at, key: now.key, signal: over })
+        const name = told?.[form === 'anthropic' ? 'model' : form]
+        if (told && name === undefined) return undefined
         return typeof name === 'string' && MODEL.test(name) ? name : null
       } catch {
         await sleep(AGAIN_MS, null, { signal: over })
@@ -242,7 +245,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
     const again = () => mayUse(res, at.host, now.device)
     if (!await again()) return (over || session) && no(pause(facts.off))
     const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}`, key: now.key, headers: kind ? { 'x-legan-work': kind } : {} }
-    const send = () => forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: ofHub, again, heard: watch.heard })
+    const send = () => forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: answer => ofHub(answer, WORK.has(route.path)), again, heard: watch.heard })
     const { outcome } = await (session ? send() : watch.during(res, { at, device: now.device, key: now.key }, send))
     if (outcome === 'cut' && !session && !await reached(at, now.device)) end(facts.off)
   }
