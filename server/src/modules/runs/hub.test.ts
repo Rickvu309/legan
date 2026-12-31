@@ -1549,7 +1549,6 @@ test('yes holds the account’s pairing, computers, hub join and use, live and l
   assert.deepEqual(joined.locks, joined.sorted)
   assert.deepEqual(joined.kinds, ['pairing', 'computers', 'joins', 'uses', 'runs', 'workspace'])
   assert.deepEqual(joined.locks.filter(lock => lock.kind === 'runs').map(lock => JSON.parse(lock.key)), [
-    [accountId, [machine, now.machineId], machine],
-    [accountId, [machine, now.machineId]],
+    [accountId, [machine, now.machineId], machine, [], new Date(s.platform.clock.now().getTime() - 3 * 24 * 60 * 60_000).toISOString()],
   ])
 })

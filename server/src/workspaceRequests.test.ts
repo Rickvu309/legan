@@ -61,6 +61,7 @@ const personal = [
   'GET /api/machines/:id/hub/used',
   'GET /api/machines/:id/hub/former',
   'DELETE /api/machines/:id/hub/former/:guest/name',
+  'GET /api/machines/:id/hub/hours',
   'GET /api/auth/workspaces',
   'GET /api/auth/invitations',
   'POST /api/auth/invitations/:id',

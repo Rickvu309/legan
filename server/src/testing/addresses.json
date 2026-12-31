@@ -49,6 +49,7 @@
   "DELETE /api/machines/:id/hub": ["signed-in", "nothing (204)", "computers"],
   "DELETE /api/machines/:id/hub/guests/:guest": ["signed-in", "nothing (204)", "computers"],
   "PUT /api/machines/:id/hub/guests/:guest/limit": ["signed-in", "nothing (204)", "computers"],
+  "GET /api/machines/:id/hub/hours": ["signed-in", "the work of a hub by hour, today and yesterday", "computers"],
   "GET /api/machines/:id/hub/usage": ["signed-in", "a week of counts with callers and accounts", "computers"],
   "GET /api/machines/:id/hub/used": ["signed-in", "a week of counts by hub", "computers"],
   "GET /api/machines/:id/hub/former": ["signed-in", "former guests", "computers"],

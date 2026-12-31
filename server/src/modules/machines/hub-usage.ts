@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { HubUsageWeek } from '../../../../shared/index.ts'
 import { HttpError, parseId, takesUpTo, type AccountId, type MachineId } from '../../platform/index.ts'
+import { hoursSchema, type SaveHours } from './hub-hours.ts'
 import { closed, heldEntry, MAX_GUESTS, notFound, type Hubs } from './hubs.ts'
 import { GUEST, TEAMMATE } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
@@ -38,6 +39,7 @@ const usageBody = z.object({
   ledger: z.string().regex(LEDGER),
   names: z.record(id, text(100)).refine(names => Object.keys(names).length <= MAX_PER_CALL, 'too many names').default({}),
   days: daysOf(total, keyOf),
+  hours: hoursSchema.default([]),
 })
 
 export const weekQuery = z.object({ from: z.iso.date() })
@@ -61,14 +63,14 @@ const STAYS = (caller: string) => `(not l.whole or ${caller} = any(l.removed) or
 type Former = { id: string; name: string }
 type WeekRow = { first: string | null; callers: (Omit<HubUsageWeek['callers'][number], 'former'> & { former: boolean })[] | null; accounts: HubUsageWeek['accounts'] | null; rows: HubUsageWeek['rows'] | null }
 
-export function createHubUsage({ platform, requireReader }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
+export function createHubUsage({ platform, requireReader }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>, saveHours: SaveHours): Part {
   const { db, clock, log } = platform
 
   const deleteOld = () =>
     db.query("delete from machines_hub_usage where day < $1::timestamptz at time zone 'UTC'", [keptFrom(clock.now())]).catch((error: unknown) => log.warn('machines.hub_usage_not_deleted', { error }))
   platform.every(DAY_MS, deleteOld, { atOnce: true })
 
-  async function save(accountId: AccountId, hubId: MachineId, { ledger, names, days }: z.output<typeof usageBody>) {
+  async function save(accountId: AccountId, hubId: MachineId, { ledger, names, days, hours }: z.output<typeof usageBody>) {
     inRange(days, clock.now())
     const totals = days.flatMap(({ day, totals: all }) => all.map(({ notCounted, kind, ...each }) => ({
       ...each, day, kind: kind ?? '', not_counted: notCounted, caller_name: names[each.caller] ?? null, account_name: names[each.account] ?? null,
@@ -103,6 +105,7 @@ export function createHubUsage({ platform, requireReader }: PartContext, { open,
       )
       const { rowCount: full } = await tx.query('select 1 from machines_hub_usage where hub_id = $1 and day = any($2::date[]) group by day having count(*) > $3', [hubId, days.map(({ day }) => day), MAX_KEPT_PER_DAY])
       if (full) throw tooMany()
+      await saveHours(tx, { hubId, accountId, ledger }, hours)
     })
   }
 
