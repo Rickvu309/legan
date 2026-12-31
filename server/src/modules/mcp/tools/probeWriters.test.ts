@@ -26,10 +26,10 @@ test('many writers', { timeout: 900_000 }, async t => {
     const { rev, data } = await docOf()
     await sleep(Math.random() * 60)
     const mine = word(name)
-    const answer = await c.visit(who, 'POST', '/documents/doc/save', { requestId: `p-${mine}`, baseRev: rev, body: [...data.body ?? [], para(`i${made}`, mine)], ...(Math.random() < 0.2 && { newVersion: true }) })
+    const answer = await c.visit(who, 'POST', '/documents/doc/save', { requestId: `p-${++made}`, baseRev: rev, body: [...data.body ?? [], para(`i${made}`, mine)], ...(Math.random() < 0.2 && { newVersion: true }) })
     count(`${name} ${answer.status} ${answer.body?.status ?? answer.body?.error?.code}`)
     if (answer.status === 200) accepted.add(mine)
-    else if (answer.status >= 500) errors.push(JSON.stringify(answer))
+    else if (answer.status !== 200) errors.push(JSON.stringify(answer))
   }
   const agent = async (by: typeof one, name: string) => {
     const read = await by.use('read', { ids: ['doc'] })
@@ -102,8 +102,8 @@ test('many writers', { timeout: 900_000 }, async t => {
     const by = await b.connect(kind === 'close' || kind === 'view only' ? member : owner, kind === 'move' ? { projects: [`pr${n}`] } : { level: 'act' })
     const { revision } = await by.use('read', { ids: [id] }).then(sent => ({ revision: readsOf(sent)[0]?.rev }))
     const act = async () => {
-      await sleep((n % 12) * 9)
-      const mutate = (collection: string, at: string, op: string, data?: object) => c.visit(owner, 'POST', '/sync/mutations', { mutations: [{ mutationId: `z-${++made}`, collection, id: at, op, ...(data && { data }) }] })
+      await sleep((n % 8) * 45)
+      const mutate = (collection: string, at: string, op: string, data?: object) => c.visit(owner, 'POST', '/sync/mutations', { mutations: [{ mutationId: `z-${++made}`, collection, id: at, op, ...(op === 'patch' && { baseRev: revision }), ...(data && { data }) }] })
       if (kind === 'delete') return mutate('documents', id, 'delete')
       if (kind === 'move') return mutate('documents', id, 'patch', { project: 'hidden' })
       if (kind === 'close') return mutate('documents', id, 'patch', { visibility: 'Only you', project: null })

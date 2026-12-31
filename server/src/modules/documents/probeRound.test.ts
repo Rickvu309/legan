@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { test } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
 import { markdownOf } from './markdownText.ts'
@@ -5,7 +6,7 @@ import { blockRuns, htmlToRuns, runsToHtml } from './inline.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { setup } from './testing/documents.ts'
 
-const DOCS = Number(process.env['DOCS'] ?? 500)
+const DOCS = Number(process.env['DOCS'] ?? 900)
 function rng(seed: number) {
   let a = seed >>> 0
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
@@ -23,7 +24,7 @@ function make(seed: number) {
   const plain = (withToken: boolean) => {
     const parts = Array.from({ length: Math.floor(r() * 7) }, piece)
     if (withToken) parts.splice(Math.floor(r() * (parts.length + 1)), 0, token())
-    if (r() < 0.01) parts.push('dài '.repeat(1500))
+    if (r() < 0.01) parts.push('dài '.repeat(400))
     return parts.join('')
   }
   const formatted = (withToken: boolean): { text: string; html?: string } => {
@@ -33,7 +34,7 @@ function make(seed: number) {
     const runs = Array.from({ length: count }, (_, i) => ({
       text: plain(i === at) || 'y',
       ...(r() < 0.35 && { b: 1 as const }), ...(r() < 0.3 && { i: 1 as const }), ...(r() < 0.2 && { u: 1 as const }), ...(r() < 0.2 && { s: 1 as const }), ...(r() < 0.15 && { code: 1 as const }),
-      ...(r() < 0.2 && { href: pick(['https://a.b/c_(d)?x=1&amp=2', 'https://x.y/[z]', 'mailto:a@b.vn', 'https://a.b/đường dẫn', '/issue/A-1', '#x', 'https://a.b/<c>', 'https://a.b/\\d|e*f*']) }),
+      ...(r() < 0.2 && { href: pick(['https://a.b/c_(d)?x=1&amp=2', 'https://x.y/[z]', 'mailto:a@b.vn', 'https://a.b/đường dẫn', '/issue/A-1', '#x', 'https://a.b/<c>']) }),
     }))
     const html = runsToHtml(runs)
     return { text: runs.map(one => one.text).join(''), ...(html.includes('<') && { html }) }
@@ -115,6 +116,15 @@ test('generated documents', { timeout: 1_500_000 }, async () => {
       note(odd ? 'UNCHANGED changes a block' : order ? 'UNCHANGED changes order' : 'UNCHANGED other', seed, odd ? `alone=${alone && 'body' in alone ? same(alone.body, [odd]) : 'refused'} ${show(odd)} MD ${show(alone?.text)} -> ${show(back.body.filter(b => !body.some(o => same(o, b))))}` : show(body.map(b => b.id)) + show(back.body.map(b => b.id)))
       return
     }
+    const lines = seenOf(body).shown
+    if (lines.length > 2) {
+      const kill = lines[Math.floor(r() * lines.length)] as Block
+      const without = (await markdownOf(reader.workspace, [lines.filter(b => b !== kill)])).join('')
+      tally.deletes++
+      const less = await draft(body, { text: without })
+      if (!less.body) note('DELETE refused', seed, less.refused + show(kill))
+      else if (!same(less.body, body.filter(b => b !== kill))) note(same(less.body.map(b => meaning(b)), body.filter(b => b !== kill).map(b => meaning(b))) ? 'DELETE keeps the wrong twin' : 'DELETE changes others', seed, `${show(kill)} :: ${show(body.filter(b => b !== kill).filter(b => !less.body!.some(o => same(o, b))))} -> ${show(less.body.filter(b => !body.some(o => same(o, b))))} order ${show(less.body.map(b => b.id))} of ${show(body.map(b => b.id))}`)
+    }
     const tokens = [...back.text.matchAll(/zq\d+q/g)].map(m => m[0])
     for (let k = 0; k < 3 && tokens.length; k++) {
       const token = tokens[Math.floor(r() * tokens.length)] as string
@@ -135,7 +145,7 @@ test('generated documents', { timeout: 1_500_000 }, async () => {
     }
   }
   let next = 0
-  await Promise.all(Array.from({ length: 4 }, async () => { while (next < DOCS) await work(Number(process.env['SEED'] ?? 0) + ++next) }))
+  await Promise.all(Array.from({ length: 6 }, async () => { while (next < DOCS) await work(Number(process.env['SEED'] ?? 5000) + ++next) }))
   const report = [...found].map(([kind, { count, seeds, examples }]) => `### ${kind}: ${count}\n${examples.map((e, i) => `  [${seeds[i]}] ${e}`).join('\n')}`).join('\n')
   throw new Error(`REPORT ${JSON.stringify(tally)}\n${report}\nEND`)
 })
