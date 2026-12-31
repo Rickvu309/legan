@@ -21,10 +21,15 @@ import type { HoldsRead } from '../hubHolds.ts'
 import { HUB_WORDS, figure, requestCount } from '../hubTokens.ts'
 import type { WeekRead } from '../hubUsage.tsx'
 import { useMyComputers, useMyHubs } from '../mine.ts'
+import { useTailscale, type OnTailscale } from '../tailscaleAsking.ts'
+import { blocksJoining } from '../tailscaleSignIn.ts'
 import { ROUTER, computerPath } from '../moved.ts'
+import { SignInPart } from './HubSignIn.tsx'
 import { Dot, Meter } from './HubThings.tsx'
 import type { TableDoes } from './HubTable.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
+import type { TailscaleBook } from '../tailscaleBook.ts'
+import type { Look } from './looks.ts'
 import { approvedOn, usedIn, type Pane } from './panes.ts'
 import type { Standing } from './stays.ts'
 import type { AccountTile, Failed, HubTable, Says } from './tableFacts.ts'
@@ -43,6 +48,9 @@ export type HubNow = {
   startedAt: string | null
   now: Date
   does: TableDoes
+  own: OnTailscale
+  look: Look
+  book: TailscaleBook
   part: string | undefined
   allCounts: () => void
   invite: () => void
@@ -196,7 +204,7 @@ function AccountPane({ id, at }: { id: string; at: HubNow }) {
   return held.agent !== null && <SignInPane account={held as SignIn} tile={tile} at={at} />
 }
 
-function CallerActs({ id, name, at, act, children }: { id: string; name: string; at: HubNow; act: string | null; children?: ReactNode }) {
+function CallerActs({ id, name, at, act, blocked = false, children }: { id: string; name: string; at: HubNow; act: string | null; blocked?: boolean; children?: ReactNode }) {
   const [failed, setFailed] = useState<string | null>(null)
   const keeps = useKeepsFocus<HTMLDivElement>()
   const { hub, table, does } = at
@@ -207,7 +215,7 @@ function CallerActs({ id, name, at, act, children }: { id: string; name: string;
   const going = at.going.has(id) || state === 'joining' || state === 'waits'
   const cancels = going || row?.actions.includes('cancel')
   const stops = !going && row?.actions.includes('stop')
-  const uses = !going && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? 'Try again' : null
+  const uses = !going && !blocked && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? 'Try again' : null
   const cancel = async () => {
     setFailed(null)
     setFailed(await cancelJoin(id))
@@ -229,22 +237,36 @@ const NOT_USED = 'Doesn’t use this hub'
 
 const REACH = { part: 'hub', list: ROUTER, one: computerPath } as const
 
+function SignInBox({ id, look: { turn, take }, children }: { id: string; look: Look; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!take(id, box.current!)) return
+    const target = box.current!.querySelector<HTMLElement>('.hubt-acts button') ?? box.current!.querySelector<HTMLElement>('b[tabindex]')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest' })
+  }, [turn, take, id])
+  return <div ref={box} className="hubt-pane-sign" data-part={`tailscale:${id}`}>{children}</div>
+}
+
 function ComputerPane({ id, at }: { id: string; at: HubNow }) {
-  const { hub, table, week, standing, now, view } = at
+  const { hub, table, week, standing, now, view, look, book } = at
   const computer = table.computers.find(one => one.id === id)
-  const os = useMyComputers().find(one => one.id === id)?.os
+  const known = useMyComputers().find(one => one.id === id)
+  const on = useTailscale(book, { computer: known, machine: id, name: known?.name ?? '', hub: table.name })
   const { Computers: Reach } = actions
   if (!computer) return null
   const { name, state, says, why, act } = computer
+  const blocked = !!blocksJoining(on.state, name)
   const title = says ? <SaysText says={says} /> : NOT_USED
   const caller = hub.callers.find(({ machine }) => machine === id)
   const joined = caller?.state === 'joined'
   const approved = joined ? approvedOn(caller.join, now) : null
   return (
     <>
-      <Top mark={<Icon name="computer" size={20} />} title={title}>{os && <span>{os}</span>}</Top>
+      <Top mark={<Icon name="computer" size={20} />} title={title}>{known?.os && <span>{known.os}</span>}</Top>
       {joined && view.state !== 'online' && <Callout tone="pending" size="sm">{name} can’t use your AI accounts until the hub on {table.name} is back.</Callout>}
-      <CallerActs key={id} id={id} name={name} at={at} act={act}>{why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}</CallerActs>
+      {known && on.view && <SignInBox id={id} look={look}><SignInPart on={on} computer={known} /></SignInBox>}
+      <CallerActs key={id} id={id} name={name} at={at} act={act} blocked={blocked}>{!blocked && why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}</CallerActs>
       {!joined && state !== 'unable' && <p>{joiningTrusts()}</p>}
       {approved && <Section title="Access"><Facts rows={[['Approved', approved]]} /></Section>}
       {joined && Reach && <Reach at={REACH} id={id} />}
@@ -254,19 +276,20 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
 }
 
 function HubPane({ at }: { at: HubNow }) {
-  const { hub, view, table, held, read, week, standing, going, failed, startedAt, now, allCounts, invite, unnamed } = at
+  const { hub, view, table, held, read, week, standing, going, failed, startedAt, now, allCounts, invite, unnamed, own, look } = at
   const { name } = table
   const time = useTime()
-  const os = useMyComputers().find(({ id }) => id === hub.machine)?.os
+  const holder = useMyComputers().find(({ id }) => id === hub.machine)
   const keeps = useKeepsFocus<HTMLDivElement>()
   const kinds = useStore(s => kindsUsing(hubSources(hub.machine), s.computer?.routes))
   const serves = hub.accounts.some(servesLegan) || held.some(works)
   const local = hub.accounts.filter(({ kind, on }) => on && kind === 'local').map(({ label }) => label)
   const self = hub.callers.find(({ machine }) => machine === hub.machine)
-  const problem = self && !going.has(hub.machine) ? failed[hub.machine]?.text ?? (self.refusal && refusalText(self.refusal, name, name)) : null
+  const problem = self && !table.need && !going.has(hub.machine) ? failed[hub.machine]?.text ?? (self.refusal && refusalText(self.refusal, name, name)) : null
   return (
     <>
-      <Top mark={<Icon name="server" size={20} />} title={<Dot tone={standing.on ? 'review' : 'pending'}>{time(standing.on ? 'On' : standing.since ?? 'Off')}</Dot>}>{os && <span>{os}</span>}</Top>
+      <Top mark={<Icon name="server" size={20} />} title={<Dot tone={standing.on ? 'review' : 'pending'}>{time(standing.on ? 'On' : standing.since ?? 'Off')}</Dot>}>{holder?.os && <span>{holder.os}</span>}</Top>
+      {holder && own.view && <SignInBox id={hub.machine} look={look}><SignInPart on={own} computer={holder} /></SignInBox>}
       <div className="hubt-pane-way" {...keeps}>
         <p>{time(view.line)}</p>
         {read.failed && <Callout tone="error" size="sm" title="Couldn’t load the signed-in accounts"><span role="alert">{read.failed}</span> <Button size="sm" onClick={read.again}>Try again</Button></Callout>}

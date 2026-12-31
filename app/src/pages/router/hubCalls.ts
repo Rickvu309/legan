@@ -1,5 +1,7 @@
-import type { BotNotices, BotNoticesChange, HubAction, HubHolds, HubHours, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, OnTimes, OtherComputers, StaysOn, TailscaleSignInEnd, TokenWeek } from '../../../../shared/index.ts'
+import type { BotNotices, BotNoticesChange, HubAction, HubHolds, HubHours, HubLimit, HubRequest, HubRequests, HubUsageWeek, HubUsedWeek, OnTimes, OtherComputers, StaysOn, TailscaleLink, TailscaleOnComputer, TailscaleSignIn, TailscaleSignInEnd, TokenWeek } from '../../../../shared/index.ts'
 import { api, remote, type ApiError } from '../../lib/remote/index.ts'
+
+export type Confirm = { confirmed: true } | { confirmed: false; to: string; sent: boolean; wait: number }
 
 export type Former = { id: string; name: string }
 export type HubMessages = { on: boolean; byMail: boolean }
@@ -14,6 +16,7 @@ export function nothingThere(error: unknown): null {
   if ((error as Partial<ApiError>).status === 404) return null
   throw error
 }
+const tailscaleAt = (machine: string): string => `${one(machine)}/tailscale`
 
 export const hubCalls = {
   countsAfterMs: 6 * 60_000,
@@ -26,6 +29,11 @@ export const hubCalls = {
   onTimes: async (machine: string): Promise<OnTimes | null> => remote() ? api().request<OnTimes>('GET', `${one(machine)}/on-times`).catch(nothingThere) : null,
   hours: async (hub: string): Promise<HubHours | null> => remote() ? api().request<HubHours>('GET', `${at(hub)}/hours?${new URLSearchParams({ zone: zone() })}`).catch(nothingThere) : null,
   signInEnd: async (machine: string): Promise<TailscaleSignInEnd | null> => remote() ? (await api().request<OtherComputers>('GET', `${one(machine)}/others`)).signIn ?? null : null,
+  tailscale: async (machine: string, hub?: string, signal?: AbortSignal): Promise<TailscaleOnComputer | null> => remote() ? api().request<TailscaleOnComputer>('GET', `${tailscaleAt(machine)}${hub === undefined ? '' : `?${new URLSearchParams({ hub })}`}`, { signal }) : null,
+  signIn: async (machine: string): Promise<TailscaleSignIn> => (await api().request<{ signIn: TailscaleSignIn }>('POST', `${tailscaleAt(machine)}/sign-in`)).signIn,
+  link: async (machine: string): Promise<TailscaleLink> => api().request<TailscaleLink>('POST', `${tailscaleAt(machine)}/link`),
+  confirm: async (): Promise<Confirm> => api().request<Confirm>('POST', '/auth/confirm', { json: {} }),
+  confirmCode: async (code: string): Promise<void> => { await api().request('POST', '/auth/confirm/verify', { json: { code } }) },
   use: async (machine: string, hub: string): Promise<string> => (await api().request<{ join: { id: string } }>('PUT', at(machine), { json: { hub } })).join.id,
   usage: async (hub: string, from: string): Promise<HubUsageWeek | null> => remote() ? api().request<HubUsageWeek>('GET', `${at(hub)}/usage?from=${from}`) : null,
   used: async (machine: string, from: string): Promise<HubUsedWeek | null> => remote() ? api().request<HubUsedWeek>('GET', `${at(machine)}/used?from=${from}`) : null,

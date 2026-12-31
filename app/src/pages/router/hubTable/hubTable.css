@@ -159,7 +159,7 @@
 .hubt-counts .setlist-head { padding-inline: 0; }
 
 .hubt-pane { font-size: var(--text-sm); line-height: 19px; color: var(--muted); }
-.hubt-pane > :is(p, .callout, .hubt-pane-top, .hubt-pane-way, .hubt-pane-acts, .hubt-pane-ask, .hubt-pane-end) { margin: 0 var(--space-4) var(--space-3); }
+.hubt-pane > :is(p, .callout, .hubt-pane-top, .hubt-pane-way, .hubt-pane-acts, .hubt-pane-ask, .hubt-pane-sign, .hubt-pane-end) { margin: 0 var(--space-4) var(--space-3); }
 .hubt-pane p { margin-block: 0; text-wrap: pretty; }
 .hubt-pane p + p { margin-block-start: var(--space-2); }
 .hubt-pane > p { margin-block-end: var(--space-3); }
@@ -171,6 +171,8 @@
 .hubt-pane-way { display: grid; gap: var(--space-3); }
 .hubt-pane-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .hubt-pane-ask { display: grid; gap: var(--space-3); padding: var(--space-3); border-radius: var(--r-card); background: var(--pressed); }
+.hubt-pane-sign { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); padding: var(--space-3); border-radius: var(--r-card); background: var(--pressed); overflow-wrap: anywhere; text-wrap: pretty; }
+.hubt-pane-sign b { font-weight: var(--weight-medium); color: var(--heading); }
 .hubt-pane-ask b { display: block; font-weight: var(--weight-medium); color: var(--heading); }
 .hubt-pane > .hubt-pane-end { margin-block: var(--space-4); }
 .hubt-pane .setlist-section { gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4) var(--space-4); border-block-start: .5px solid var(--separator); }

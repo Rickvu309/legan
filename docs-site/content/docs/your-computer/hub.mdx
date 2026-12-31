@@ -34,7 +34,7 @@ Tailscale's free plan is for non-commercial use, so a team that uses it for work
 
 ## Turn it on
 
-In Router, **Set up a hub** helps you choose the computer. Then press **Turn on**. Tailscale has to run on that computer, signed in as you. If Legan there is too old for the button, the page shows the command instead. When the hub is on, the page goes on by itself: bring in each of your other computers with **Approve**, then add an account.
+In Router, **Set up a hub** helps you choose the computer. If Tailscale isn't ready there, the page first shows [the one thing to do for it](#connect-a-computer-to-tailscale-in-router). Then press **Turn on**. If Legan there is too old for the button, the page shows the command instead. When the hub is on, the page goes on by itself: bring in each of your other computers with **Approve**, then add an account.
 
 You can also do it without Router:
 
@@ -73,6 +73,22 @@ You can also do this from any of your computers or your phone. Open **Router**, 
 The page shows what the computer reports. If the computer doesn't answer within a minute, the page says so, and you can try again. Only the owner of the computer sees this menu. The runner on that computer must be new enough. If it is too old, you get the command to run there instead.
 
 You add accounts and keys only on the computer itself.
+
+### Connect a computer to Tailscale in Router
+
+If Tailscale isn't ready on a computer, the hub's page says so and shows one thing to do for it. You see it when you choose the hub, when you press **Approve** beside a computer, and when you open a computer's details. A computer that already uses the hub but can't be reached over Tailscale isn't shown as connected: the page says what is wrong, and **See what to do** opens the way out.
+
+- If Tailscale is missing, the page shows one command to run on that computer.
+- **Start Tailscale** starts Tailscale when it's only off.
+- **Approve** with the computer's name asks Tailscale for a sign-in. Then press **Open Tailscale**, and approve the computer on Tailscale's own page. Use the same Tailscale account for all your computers.
+
+Whoever approves decides whose network the computer joins. So Legan shows the button to open the page only to the owner of the computer. If you signed in to Legan more than an hour ago, Legan first sends a code to the email address of your account. Type it on the same page, and you go on. It counts for an hour, in that browser only. The button works for 10 minutes. After that, press **Approve** again.
+
+On Linux, Legan may lack the right to start the sign-in. Then the page shows one command to run on that computer once, and goes on by itself. From then on, your user there can control Tailscale without the password of that computer. To take that back, run `sudo tailscale set --operator=` there.
+
+Legan never signs a computer out of Tailscale, never moves it to another network and never asks for a Tailscale password or key. If a computer has Tailscale settings that a sign-in could reset, Legan changes nothing and says so. Then sign in on that computer itself.
+
+There is one exception. If Tailscale's automatic updates are off on the computer, a sign-in sets them back to the default of its network. The page says so before you press **Approve**. To turn them off again afterwards, run `tailscale set --auto-update=false` on that computer.
 
 ## Choose the form
 

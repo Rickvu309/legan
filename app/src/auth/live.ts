@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
+import { codeDigits } from '../lib/mailCode/index.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import type { Join } from './join/Join.tsx'
 import { PRODUCT_AT, type Product } from './products.ts'
-import { COPY, UNREACHABLE, cleanSlug, codeDigits, codeFailure, emailProblem, startMessage } from './copy.ts'
+import { COPY, UNREACHABLE, cleanSlug, codeFailure, emailProblem, startMessage } from './copy.ts'
 
 export type Step = 'join' | 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
 
