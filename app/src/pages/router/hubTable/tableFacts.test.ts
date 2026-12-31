@@ -116,7 +116,7 @@ test('the steps follow what is there', () => {
   assert.deepEqual(steps(hub([caller('laptop')], { accounts: [key] }), [DESKTOP, LAPTOP]), [
     [true, 'Desktop is on it, through Tailscale', null], [true, 'Laptop joined', null], [true, 'Studio key, kept on Desktop', 'Add another'],
   ])
-  assert.deepEqual(steps(hub([], { accounts: [{ ...key, form: 'responses' }] }))[2]!.slice(0, 2), [false, 'None of the accounts on the hub can do Legan’s work now'])
+  assert.deepEqual(steps(hub([], { accounts: [{ ...key, form: 'chat' }] }))[2]!.slice(0, 2), [false, 'None of the accounts on the hub can do Legan’s work now'])
   assert.equal(readyLine(table(hub([caller('laptop')], { accounts: [key] }))), 'Laptop can use Studio key now.')
   assert.equal(readyLine(table(hub([caller('laptop')]))), null)
   assert.equal(readyLine(table(hub(['laptop', 'studio', 'kitchen'].map(id => caller(id)), { accounts: [key] }), [DESKTOP, LAPTOP, STUDIO, computer('kitchen')])), '3 computers can use Studio key now.')
@@ -170,12 +170,12 @@ test('a long name is cut everywhere it stands in a sentence', () => {
 })
 
 test('the accounts are the ones the hub names, and until it has answered the ones Legan knows', () => {
-  const one = hub([], { accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }, { id: 'g', label: 'GPT key', kind: 'key', form: 'responses', on: true }] })
+  const one = hub([], { accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }, { id: 'g', label: 'GPT key', kind: 'key', form: 'responses', on: true }, { id: 'n', label: 'Notes key', kind: 'key', form: 'chat', on: true }] })
   const signIn = { id: 'agac_1', machine: 'desktop', agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@k•••.com', person: null, source: 'claude/mark/one', state: 'expired', connectedAt: at(9), checkedAt: at(1), expiresAt: null } as AgentAccount
   const before = heldOn(one, null, [signIn, { ...signIn, id: 'agac_2', machine: 'laptop' }])
-  assert.deepEqual(before.map(({ id, name, agent, state }) => [id, name, agent, state]), [['agac_1', 'Claude', 'claude', 'expired'], ['k', 'Studio key', 'claude', 'ready'], ['g', 'GPT key', null, 'ready']])
+  assert.deepEqual(before.map(({ id, name, agent, state }) => [id, name, agent, state]), [['agac_1', 'Claude', 'claude', 'expired'], ['k', 'Studio key', 'claude', 'ready'], ['g', 'GPT key', 'codex', 'ready'], ['n', 'Notes key', null, 'ready']])
   const answer = [held(), held({ id: 'k', kind: 'key', name: 'Studio key', source: null }), held({ id: 'g', kind: 'key', name: 'GPT key', agent: null, source: null })]
-  assert.deepEqual(heldOn(one, { accounts: answer, shares: false }, [signIn]).map(({ id, agent }) => [id, agent]), [['a', 'claude'], ['k', 'claude'], ['g', null]])
+  assert.deepEqual(heldOn(one, { accounts: answer, shares: false }, [signIn]).map(({ id, agent }) => [id, agent]), [['a', 'claude'], ['k', 'claude'], ['g', 'codex'], ['n', null]])
   const changed = { ...one, accounts: [{ ...one.accounts[0]!, on: false }, { ...one.accounts[0]!, id: 'new', label: 'New key' }] }
   assert.deepEqual(heldOn(changed, { accounts: answer, shares: false }).map(({ id, state }) => [id, state]), [['a', 'ready'], ['k', 'off'], ['new', 'ready']])
 })

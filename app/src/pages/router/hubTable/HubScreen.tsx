@@ -18,7 +18,7 @@ import { HUB_ACTIONS, powerOf } from '../hubRequests.ts'
 import { thisWeek } from '../hubTokens.ts'
 import { useCountsAfter, useHubWeek } from '../hubUsage.tsx'
 import { useMayHaveHub } from '../mayHave.ts'
-import { useMyComputers, useMyHubs } from '../mine.ts'
+import { useIsJoined, useMyComputers, useMyHubs } from '../mine.ts'
 import { ROUTER, hubPath, type HubQuery } from '../moved.ts'
 import { CountsDialog, InviteDialog, PowerDialog } from './HubDialogs.tsx'
 import { AccountsDialog, ComputersDialog } from './HubMore.tsx'
@@ -197,11 +197,13 @@ export function HubScreen({ id, query }: { id: string | undefined; query: HubQue
   const { open: mayHave, failed, again } = useMayHaveHub(!hubs.length)
   const first = id ? undefined : hubs[0]?.machine
   useLayoutEffect(() => { if (first) navigate(hubPath(first), { replace: true }) }, [first])
+  const joined = useIsJoined()
   const shut = !hubs.length && mayHave === false
   const waits = !!first || (!hubs.length && mayHave === null && !failed)
   return (
     <div ref={setRow} className="hubt-row"><div ref={ref} className="hubt" aria-busy={waits || undefined}>
-      {shut ? <EmptyState title="Hubs aren’t open for this workspace" text="Legan opens them to some workspaces first." action={<Button to={ROUTER}>Back to Router</Button>} />
+      {joined ? <EmptyState title="A hub belongs to your own workspace" text="Switch to your own workspace to open or set up a hub." action={<Button to={ROUTER}>Back to Router</Button>} />
+        : shut ? <EmptyState title="Hubs aren’t open for this workspace" text="Legan opens them to some workspaces first." action={<Button to={ROUTER}>Back to Router</Button>} />
         : !hubs.length && mayHave === null && failed ? <EmptyState title="Couldn’t open this page" text={failed} action={<Button onClick={again}>Try again</Button>} />
         : room && row && !waits && <Phase id={id} room={room} row={row} query={query} />}
     </div></div>

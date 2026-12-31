@@ -1,5 +1,6 @@
 import type { AgentRun, AgentSession, Computer, HeldAccount, Hub, WorkKind } from '../../../../../shared/index.ts'
 import { whenText } from '../../../lib/when.ts'
+import { hubSources } from '../../../lib/hubs/hubs.ts'
 import { jobPath, jobTitle } from '../jobs.ts'
 import { spanText } from './onWeek.ts'
 import { accountTile, and, idsOf, isOver, isToday, type HubTable, type Says } from './tableFacts.ts'
@@ -29,28 +30,31 @@ const SHORT: Partial<Record<NonNullable<Run['queuedCause']>, string>> = { plan_l
 const minutesText = (ms: number): string => ms < 60_000 ? 'Just started' : spanText(ms).replace(/ (?:minutes?)$/, ' min')
 
 export function workOn({ hub, held, runs, sessions, computers, factory, now }: WorkAsk): HubWork {
-  const through = `claude/hub/${hub.machine}`
+  const through = new Set<string>(hubSources(hub.machine))
   const own = idsOf(hub)
   const signIns = new Map(held.flatMap(({ source, id }) => !own.has(id) && source ? [[source, id] as const] : []))
   const keys = held.filter(account => own.has(account.id) && accountTile(account, null, now, undefined, true).usable)
-  const onlyKey = keys.length === 1 ? keys[0]!.id : null
+  const keyFor = (agent: string): string | null => {
+    const [first, second] = keys.filter(key => key.agent === agent)
+    return first && !second ? first.id : null
+  }
   const mine = runs.filter(({ choice, machine, requestedMachine }) => {
     const source = choice?.source
-    return !!source && (source === through || (signIns.has(source) && (machine ?? requestedMachine ?? hub.machine) === hub.machine))
+    return !!source && (through.has(source) || (signIns.has(source) && (machine ?? requestedMachine ?? hub.machine) === hub.machine))
   })
   const jobOf = (run: Run, says: string, time: string | null, { forHub = false, alone = false } = {}): HubJob => {
     const session = sessions.find(({ id }) => id === run.session)
     const at = run.machine ?? run.requestedMachine
-    const isKey = run.choice!.source === through
+    const isKey = through.has(run.choice!.source!)
     const where = at === null ? null : computers.find(({ id }) => id === at)?.name ?? null
     return {
       id: run.id, title: jobTitle(run, session?.title), to: jobPath(run, !!session, factory), agent: run.agent, computer: at === hub.machine ? null : at,
-      account: isKey ? onlyKey : signIns.get(run.choice!.source!) ?? null, says: alone ? says : [where, says].filter(Boolean).join(', '), time, forHub,
+      account: isKey ? keyFor(run.agent) : signIns.get(run.choice!.source!) ?? null, says: alone ? says : [where, says].filter(Boolean).join(', '), time, forHub,
     }
   }
   const waitingJob = (run: Run): HubJob => {
     const { queuedCause: cause, queuedReason: reason } = run
-    const own = run.choice!.source !== through && (run.machine ?? run.requestedMachine ?? hub.machine) === hub.machine
+    const own = !through.has(run.choice!.source!) && (run.machine ?? run.requestedMachine ?? hub.machine) === hub.machine
     if (cause === 'hub_off' || (own && (cause === 'chosen_offline' || cause === 'all_offline'))) return jobOf(run, 'starts by itself when the hub is back', null, { forHub: true })
     return reason ? jobOf(run, reason, null, { alone: true }) : jobOf(run, (cause && SHORT[cause]) ?? 'waits', null)
   }
