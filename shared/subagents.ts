@@ -25,4 +25,6 @@ export type SubagentsWish = { id: string; chat: string; kind: SubagentsWishKind;
 
 export type SubagentsWishAnswer = { state: SubagentsWishState; refused?: { reason: string; text: string } }
 
-export type SubagentsChat = { main: SubagentsOfChat; wishes?: SubagentsWish[] } | { wishes: SubagentsWish[] } | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null } }
+export type MessagesUsed = { run: string; messages: number }
+
+export type SubagentsChat = { main: SubagentsOfChat; wishes?: SubagentsWish[]; messagesUsed?: MessagesUsed } | { wishes: SubagentsWish[]; messagesUsed?: MessagesUsed } | { messagesUsed: MessagesUsed } | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null } }
