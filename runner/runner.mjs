@@ -315,7 +315,7 @@ export function createRunner({
         if ((batch.at(-1)?.seq ?? 0) > run.savedSeq) save(run)
         let answer
         try {
-          answer = await api.events(run.id, run.leaseToken, batch, batch.length ? {} : { timeout: beatTimeoutMs })
+          answer = await api.events(run.id, run.leaseToken, batch, { line: run.line, ...(!batch.length && { timeout: beatTimeoutMs }) })
         } catch (error) {
           const refused = batch.length > 0 && refusesEvents(error)
           if (refused || (error instanceof Unreachable && (batch.length || run.pending.length || !run.confirmed))) {
@@ -429,7 +429,7 @@ export function createRunner({
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
       prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
-      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
+      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(), line: api.takeLine(),
     }
     run.work.signal.addEventListener('abort', run.heard.resolve, { once: true })
     runs.set(run.id, run)
