@@ -11,6 +11,7 @@ import { workspace } from '../../workspace/index.ts'
 import type { Sent } from '../answers.ts'
 import { officeKinds } from '../kinds/office.ts'
 import { findTools } from '../tools/find.ts'
+import { issuesTools } from '../tools/issues.ts'
 import type { RecordKind } from '../types.ts'
 import { bench } from './bench.ts'
 
@@ -77,7 +78,8 @@ export async function office(t: TestContext, { kinds = [], markdown, unjudged, f
         const read = await handle.text(...asked)
         return fileText ? fileText(read) : read
       }
-      return findTools({ platform, kinds: [...officeKinds({ platform, records: use(workspace), files: { ...handle, text }, documents: { ...use(documents), ...(markdown && { markdown }), ...(unjudged && { unjudged }) }, runs: use(runs), decks: engine }), ...kinds] })
+      const about = { platform, records: use(workspace) }
+      return [...issuesTools(about), ...findTools({ platform, kinds: [...officeKinds({ ...about, files: { ...handle, text }, documents: { ...use(documents), ...(markdown && { markdown }), ...(unjudged && { unjudged }) }, runs: use(runs), decks: engine }), ...kinds] })]
     },
   })
   assert.ok(stored && engine)

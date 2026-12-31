@@ -6,16 +6,15 @@ import type { Call, Find, Found, Parts, RecordKind } from '../types.ts'
 import { isNamed, matcher } from './matching.ts'
 import { oneLine } from '../names.ts'
 import { isFree, lineOf, printed, shownFact, type Fact, type Marked } from './facts.ts'
+import { createListed, OUTSIDE_FIELDS, type Names } from './listed.ts'
 import { pieceOf, type Part, type Whole } from './pieces.ts'
 
 type Collection = 'issues' | 'documents' | 'projects'
 type Row<T> = { id: string; rev: number; data: T }
-type Names = ReadonlyMap<string, Marked>
 type File = { id: string; name: string }
 
 const LEGAN = 'legan'
 const LONGEST_TITLE = 2_000
-const OUTSIDE_FIELDS = ['outside', 'source']
 
 const filesOf = (given: readonly unknown[] | undefined): File[] =>
   (given ?? []).flatMap(file => (typeof file === 'object' && file !== null && 'fileId' in file && typeof file.fileId === 'string' ? [{ id: file.fileId, name: 'name' in file ? String(file.name) : '' }] : []))
@@ -55,17 +54,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
   const rowsIn = async <T>(tx: Tx, workspace: AccountId, collection: string, options: { ids?: readonly string[]; fields?: readonly string[]; issue?: string } = {}): Promise<Row<T>[]> =>
     (await records.list(workspace, collection, { ...options, tx })).flatMap(({ id, rev, data }) => (data ? [{ id, rev, data: data as T }] : []))
 
-  const isOutside = (data: object): boolean => records.isOutside(data as Record<string, unknown>)
-
-  async function namesIn(tx: Tx, { grant }: Scope, collection: 'people' | 'labels'): Promise<Names> {
-    const rows = await records.list<string>(grant, collection, { fields: ['name', ...OUTSIDE_FIELDS], tx })
-    return new Map(rows.map(({ id, data }) => [id, { id, name: oneLine(String(data?.['name'] ?? id)), outside: collection === 'people' || isOutside(data ?? {}) }]))
-  }
-
-  async function openProjects(tx: Tx, scope: Scope): Promise<Names> {
-    const rows = await rowsIn<Pick<Project, 'name'>>(tx, scope.grant.workspace, 'projects', { fields: ['name', ...OUTSIDE_FIELDS] })
-    return new Map((await scope.keep(rows, ({ id }) => ({ projects: [id] }))).map(({ id, data }) => [id, { id, name: oneLine(data.name), outside: isOutside(data) }]))
-  }
+  const { isOutside, namesIn, openProjects } = createListed(records)
 
   async function openFiles(tx: Tx, { grant }: Scope, listed: readonly File[]): Promise<ReadonlySet<string>> {
     return listed.length ? files.openIn(tx, grant, [...new Set(listed.map(({ id }) => id as FileId))]) : new Set<string>()
