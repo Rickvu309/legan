@@ -21,7 +21,7 @@ import { lineAfter, stopLine, tellWriters } from './waiting.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
 import { afterEnd, beginMove, cancelMove, createMoved, endMoved, isMoving, isMovingIn, LEFT_MOVING, markIn, MOVE_TOPIC, samePlace, saysMoved, shownMove, shownState, stopsMove, type MoveAsked, type Moving, type StartMoved, withAccount } from './moves.ts'
-import { countedCode, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
+import { countedCode, lacksUnfinished, NOT_HERE, permitCode, startAtClaim, startedFrom, usesEarlier, withCode, type CodeAsk } from './codeStart.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
@@ -1011,7 +1011,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     ...(row.factory && { closed: true as const }),
     ...(own && { source: own }),
     ...(row.read && reads(row.read) && { read: { repository: row.read.repository } }),
-    ...(row.work && { work: hasAgent(row.work) ? { ...withCode(withoutOrder(row.work), row.other_prompt, version), proxy } : row.work }),
+    ...(row.work && { work: hasAgent(row.work) ? { ...withCode(withoutOrder(row.work), row.other_prompt), proxy } : row.work }),
     ...(hub && { hub: { ...hub, kind: kindOf(row) } }),
     ...askSpec(row),
   }
@@ -1062,7 +1062,6 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
       Object.assign(row, { cost_usd: num(event['costUsd']), ...unfinished() })
       return end('stopped')
     case 'code':
-      row.code_start = startedFrom(row.work, event) ?? row.code_start
       return { ended: false, significant: true }
     case 'testPlan':
       row.tests = row.work && plannedBy(row.work, row.tests, event)
@@ -1090,6 +1089,7 @@ function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>
     || (event.type === 'testResult' && !ranBy(row.tests, event, isUploaded))
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
   if (row.stop_requested_at && (unreadable || event.type === 'failed' || event.type === 'question')) return { seq: event.seq, type: 'stopped', ...cost }
+  if (event.type === 'code' && !row.stop_requested_at && lacksUnfinished(row)) return { seq: event.seq, type: 'failed', ...NOT_HERE }
   if (row.factory && event.type === 'question') return withChoices(event)
   if (row.note && event.type === 'done') return { ...event, text: [str(event['text'], 199_000)?.trim(), row.note].filter(Boolean).join('\n\n') }
   return unreadable ? { seq: event.seq, type: 'failed', ...UNREADABLE, ...cost } : event
@@ -4230,6 +4230,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           }
           const hub = hubFor(row)
           if (isHubKey(row.source) && !hub) continue
+          row.code_start = startAtClaim(row.work, poll.version)
+          if (lacksUnfinished(row)) {
+            await endWithoutRunner(tx, row, NOT_HERE)
+            continue
+          }
           const grant = await grantFor(tx, row, poll.machineId)
           if (grant && 'reason' in grant) {
             await endWithoutRunner(tx, row, grant)
@@ -4254,7 +4259,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           const next = lease()
           const signIn = signInUsed(row, signInOf(row))
           const onPlan = own ? false : signIn && (await machines.account(tx, row.account_id, signIn))?.plan
-          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null, code_start: startAtClaim(row.work, poll.version) })
+          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
@@ -4435,10 +4440,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       for (const given of heard) {
         if (closed) break
         if (ended) throw new HttpError(422, 'events_after_end', 'A batch may not carry events after the run ended.')
+        if (given.type === 'code') row.code_start = startedFrom(row.work, given) ?? row.code_start
         const { usedWeb: _usedWeb, ...event } = readable(row, given, files, now)
         fresh.push(event)
         const outcome = apply(row, event, files, now, aside)
-        if (event.type === 'code' && row.code_start) log.info('runs.code_started', countedCode(row.code_start))
+        if (given.type === 'code' && row.code_start) log.info('runs.code_started', countedCode(row.code_start))
         ended = outcome.ended
         closed = ended && !ENDS.has(given.type)
         significant ||= outcome.significant

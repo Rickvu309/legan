@@ -1,5 +1,5 @@
 import type { WorkAttempt, WorkBuiltOn, WorkOrder } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import type { Factory } from './context.ts'
 import { factIn } from './feedback.ts'
 
@@ -10,11 +10,13 @@ export const keptOf = ({ unfinished }: Pick<WorkAttempt, 'unfinished'>, now: Dat
   unfinished && 'commit' in unfinished && new Date(unfinished.until) > now ? unfinished : null
 
 async function newestKept({ records, platform }: Pick<Factory, 'records' | 'platform'>, tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; kept: Kept } | null> {
+  const gone = new Set<number>()
   for (let n = order.attempts; n > 0; n--) {
     const attempt = await factIn(records, tx, accountId, 'workAttempts', `${order.id}:${n}`)
     if (!attempt || attempt.evidence) return null
+    if (attempt.builtOn?.unfinished && attempt.builtOn.why === 'commit_missing') gone.add(attempt.builtOn.attempt)
     const kept = keptOf(attempt, platform.clock.now())
-    if (kept) return { attempt, kept }
+    if (kept && !gone.has(n)) return { attempt, kept }
   }
   return null
 }
@@ -23,7 +25,10 @@ export async function unfinishedFor(factory: Pick<Factory, 'records' | 'platform
   const found = await newestKept(factory, tx, accountId, order)
   const machine = found && (await factory.machines.followed(tx, accountId, person, found.attempt.target)).machine
   if (!found || !machine || !await factory.machines.ownComputer(tx, accountId, person, machine)) throw new HttpError(409, 'unfinished_gone', `The unfinished code of ${order.key} is no longer there. Start fresh.`)
-  return { ...found, here: machine === target, machine: found.attempt.target.machine, computer: found.attempt.target.machineName }
+  const here = machine === target
+  const closed = here ? null : await factory.machines.code.unfinishedWay(tx, { owner: accountId, person, caller: target as MachineId, holder: machine as MachineId })
+  if (closed) throw new HttpError(409, 'unfinished_out_of_reach', `The unfinished code of attempt ${found.attempt.n} can’t get to the computer you chose. ${closed.error}`)
+  return { ...found, here, machine: found.attempt.target.machine, computer: found.attempt.target.machineName }
 }
 
 export const goesOnFrom = ({ attempt: { n: attempt }, here, computer }: Unfinished): WorkBuiltOn =>

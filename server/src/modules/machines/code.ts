@@ -6,7 +6,7 @@ import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId,
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { LEGAN } from './availability.ts'
 import { freshness } from './freshness.ts'
-import { CODE_FROM, isBehind, waitsForCommand } from './install.ts'
+import { CODE_FROM, isBehind, UNFINISHED_CODE_FROM, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 
 const OPEN_WITHIN_MS = 10 * 60_000
@@ -19,6 +19,7 @@ export type CodeRequest = { run: RunId; owner: AccountId; person: AccountId; cal
 export type CodeSource = { machine: MachineId; address: string; grant: string }
 export type CodeGrants = {
   issue(tx: Tx, request: CodeRequest): Promise<{ code: CodeSource } | Refusal>
+  unfinishedWay(tx: Tx, who: Pick<CodeRequest, 'owner' | 'person' | 'caller' | 'holder'>): Promise<Refusal | null>
   end(tx: Tx, run: RunId): Promise<void>
   keeps(tx: Tx, who: { owner: AccountId; person: AccountId; machine: MachineId }): Promise<Refusal | null>
 }
@@ -52,10 +53,10 @@ const unknown = () => refusal('grant_refused', 'Legan gave no permission to get 
 const used = () => refusal('grant_refused', 'This permission to get the code was used already, or the build has ended.')
 const late = () => refusal('grant_refused', 'The permission to get this code ran out.')
 
-const sideRefusal = ({ name, revoked, paused, runner_version: version, not_taken: notTaken }: Side): Refusal | null => {
+const sideRefusal = ({ name, revoked, paused, runner_version: version, not_taken: notTaken }: Side, from = CODE_FROM): Refusal | null => {
   if (revoked) return refusal('machine_revoked', `${name} was removed from Legan.`)
   if (paused) return refusal('machine_paused', `${name} is paused in Legan.`)
-  if (isBehind(version, CODE_FROM)) return refusal('runner_outdated', `Legan on ${name} is too old to pass on the code of a build. ${howItUpdates('idle_or_there', waitsForCommand(version, notTaken))}`)
+  if (isBehind(version, from)) return refusal('runner_outdated', `Legan on ${name} is too old to pass on the code of a build. ${howItUpdates('idle_or_there', waitsForCommand(version, notTaken))}`)
   return null
 }
 
@@ -63,7 +64,7 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
   const { db, clock } = platform
   const since = (at: Date) => clock.now().getTime() - at.getTime()
 
-  async function standing(tx: Tx, { account_id: owner, person_id: person, caller_id: callerId, holder_id: holderId }: Parties): Promise<{ refusal: Refusal } | { refusal: null; holder: Side; address: string }> {
+  async function standing(tx: Tx, { account_id: owner, person_id: person, caller_id: callerId, holder_id: holderId }: Parties, from = CODE_FROM): Promise<{ refusal: Refusal } | { refusal: null; holder: Side; address: string }> {
     const closed = await mayBuild(tx, owner)
     if (closed) return { refusal: closed }
     const { rows } = await tx.query<Side>(
@@ -74,7 +75,7 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
     const caller = rows.find(({ id }) => id === callerId)
     const holder = rows.find(({ id }) => id === holderId)
     if (!caller || !holder || caller === holder || caller.owner !== person || holder.owner !== person) return { refusal: unknown() }
-    const problem = sideRefusal({ ...caller, paused: false }) ?? sideRefusal(holder)
+    const problem = sideRefusal({ ...caller, paused: false }, from) ?? sideRefusal(holder, from)
     if (problem) return { refusal: problem }
     if (freshness(holder.last_seen_at, clock.now()).status !== 'online') return { refusal: refusal('machine_offline', `${holder.name} is offline.`) }
     if (!holder.address) return { refusal: refusal('proxy_off', `The proxy is off on ${holder.name}. To turn it on, run ${LEGAN} proxy on there.`) }
@@ -129,6 +130,9 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
         [newId('lgg', now.getTime()), sha256(token), owner, person, run, caller, holder, repository, commit, secret(), now],
       )
       return { code: { machine: holder, address: found.address, grant: token } }
+    },
+    async unfinishedWay(tx, { owner, person, caller, holder }) {
+      return (await standing(tx, { account_id: owner, person_id: person, caller_id: caller, holder_id: holder }, UNFINISHED_CODE_FROM)).refusal
     },
     async keeps(tx, { owner, person, machine }) {
       const closed = await mayBuild(tx, owner)
