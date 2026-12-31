@@ -12,6 +12,7 @@ import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, checkoutThere, makeBench, pullRequests } from '../factory/bench.mjs'
 import { logsWith, standInModel } from '../factory/hub.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
+import { teamTimes } from '../factory/team.mjs'
 import { legan } from '../../../runner/home.mjs'
 import { hubStore } from '../../../runner/hub-store.mjs'
 import { readTotals } from '../../../runner/hub-usage.mjs'
@@ -110,6 +111,18 @@ function postEmail(serverUrl, raw, { from, to }) {
   })
 }
 
+const signalled = (pid, signal) => {
+  try {
+    return process.kill(pid, signal)
+  } catch {
+    return false
+  }
+}
+const working = file => {
+  const all = agentCalls(file)
+  return all.filter(call => !call.ended && !all.some(other => other.ended && other.pid === call.pid)).map(call => call.pid)
+}
+
 const alive = child => child.exitCode === null && child.signalCode === null
 
 async function main() {
@@ -150,7 +163,7 @@ async function main() {
   const listed = { builder: newAccountIds(), bot: newAccountIds() }
   const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), ...startOptions(options), say })
   const mail = mailbox(server.mailLog)
-  const bench = makeBench(join(work, 'bench'))
+  const bench = makeBench(join(work, 'bench'), { codex: !!options.switches?.includes('subagents') })
   const computer = bench.computers.build
   const calls = join(work, 'agent-calls.jsonl')
   const newBot = () => ({ token: `7${randomInt(1_000_000_000)}:${randomBytes(27).toString('base64url')}`, user: 700_000_000 + randomInt(1_000_000) })
@@ -189,9 +202,26 @@ async function main() {
     const mine = new Set([site.origin, ...Object.values(site.apps ?? {})])
     return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))
   }
+  const secondId = () => JSON.parse(readFileSync(join(bench.computers.account.env.LEGAN_HOME, 'runner.json'), 'utf8')).machineId
+  const stillWorking = file => [...new Set(working(file).filter(pid => signalled(pid, 0)))]
+  const secondWorking = () => stillWorking(bench.computers.account.calls)
+  const secondDelivered = async () => {
+    for (let tries = 0; tries < 100; tries++) {
+      const [{ n }] = await read("select count(*)::int as n from runs_runs where state in ('running', 'stopping') and claimed_by = $1", [secondId()])
+      if (n === secondWorking().length) return true
+      await sleep(100)
+    }
+    return false
+  }
   const routes = {
     'GET /health': async () => ({ ok: true, runners: runners.filter(alive).map(c => c.pid) }),
     'GET /invitations': async () => (options.invitations ? { open: true } : { error: 'invitations are closed on this stack; start it with node ci/verify.mjs stack up --invitations' }),
+    'GET /subagents': async () => (options.switches?.includes('subagents') ? { on: true } : { error: 'no chat may start sub-agents on this stack; start it with node ci/verify.mjs stack up --on subagents' }),
+    'GET /team-times': async () => teamTimes([calls, bench.computers.account.calls].flatMap(agentCalls)) ?? { error: 'no chat started sub-agents yet' },
+    'GET /agents-working': async () => {
+      const count = file => stillWorking(file).length
+      return { here: count(calls), there: count(bench.computers.account.calls) }
+    },
     'GET /story': async () => stackStory(work),
     'GET /mail': async () => mail.all().map(m => ({ at: m.at, to: m.body.to, subject: m.body.subject, key: m.key, files: (m.body.attachments ?? []).map(a => a.filename) })),
     'POST /mail/code': async ({ to, after = 0 }) => {
@@ -207,6 +237,11 @@ async function main() {
       return hit ? { subject: hit.body.subject, links: leganLinks(hit.body), seen: mail.to(to).length } : { waiting: true }
     },
     'POST /mail/later': async ({ to }) => ({ moved: await write("update identity_sign_ins set created_at = created_at - interval '1 hour' where email = $1", [to]) }),
+    'POST /silence-over': async () => {
+      if (!second || alive(second)) return { error: 'the second computer is not lost; second-computer lose first' }
+      const ended = await write("update runs_runs set lease_expires_at = now() where state = 'running' and claimed_by = $1", [secondId()])
+      return ended ? { ended } : { error: 'the second computer had no run when it was lost' }
+    },
     'POST /listed': async ({ email, list }) => {
       const account = listed[list].pop()
       if (!account) return { error: `all ${LISTED} accounts on the ${list} list are taken; start a new stack` }
@@ -348,10 +383,12 @@ async function main() {
         if (!alive(second)) second = runnerCli(['start'], 'second.log', options)
         return { started: true }
       }
+      if (action === 'lose' && !(await secondDelivered())) return { error: 'the server does not have the end of each run that ended on the second computer' }
       if (alive(second)) {
         second.kill('SIGKILL')
         await once(second, 'exit')
       }
+      if (action === 'lose') for (const pid of secondWorking()) signalled(pid, 'SIGKILL')
       return { stopped: true }
     },
     'GET /agents-ran': async () => {

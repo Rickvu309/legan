@@ -411,8 +411,9 @@ test('the copies of a build are removed also when the command that tidies it can
   const asked = await b.last(b.order("done('LEGAN_QUESTION: Which rounding?')"))
   assert.equal(asked.type, 'question', asked.error)
   const [folder] = readdirSync(b.home.work).filter(name => name.startsWith('order-'))
+  await eventually(() => refused.length, 'the tidying to be refused')
   assert.deepEqual(refused, [{ folder, copies: ['tmp', 'home'] }])
-  assert.deepEqual(readdirSync(join(b.home.work, folder)).filter(name => /^(?:aside-|keeping|kept|tmp|home)/.test(name)), [], 'no copy is left')
+  await eventually(() => !readdirSync(join(b.home.work, folder)).some(name => /^(?:aside-|keeping|kept|tmp|home)/.test(name)), 'every copy to go')
 })
 
 test('a build with Codex says why its commands can’t start when a folder is the reason', UNIX, async t => {

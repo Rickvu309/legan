@@ -7,6 +7,7 @@ import { firstPart, lastPart } from './cut.mjs'
 import { holds, namesOf, newTests, rulesOf, touchedBy } from './facts.mjs'
 import { trialMerges } from './fits.mjs'
 import { findCode, startAsked } from './code-start.mjs'
+import { dropUnfinished, keepUnfinished, unfinishedHere } from './unfinished.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 import { capture, runCheck, saveLog } from './checks.mjs'
 import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
@@ -116,10 +117,10 @@ async function fetchBase(repo, signal, log) {
 
 const newestTip = (repo, signal, log) => alone(repo.path, () => fetchBase(repo, signal, log))
 
-async function startingPoint(repo, from, signal, log) {
+async function startingPoint(repo, from, signal, log, unfinished = false) {
   const tip = await newestTip(repo, signal, log)
   if (!from) return tip
-  if (!await builtHere(repo.path, from)) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
+  if (!await builtHere(repo.path, from) && !(unfinished && await unfinishedHere(repo.path, from))) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
   const base = await must(['rev-parse', '--verify', `${from}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')
   return { base, start: from, defaultBranch: tip.defaultBranch }
 }
@@ -140,18 +141,13 @@ async function copyCommits(objects, own, commits, signal) {
   writeFileSync(join(own, 'shallow'), `${only.toSorted().join('\n')}\n`)
 }
 
-export async function checkout(repo, dir, { base, start, earlier }, branch, { signal, contain, reads: tools }) {
+export async function openPlace(repo, dir, branch, { signal, contain, reads: tools = [] }) {
   const ask = (...args) => must(['rev-parse', '--path-format=absolute', ...args], { cwd: repo.path, signal }, 'Couldn’t read the repository')
   const [objects, format] = await Promise.all([ask('--git-path', 'objects'), ask('--show-object-format')])
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
-  for (const folder of [code, temp, ownHome, join(dir, 'out')]) mkdirSync(folder)
-  await must(['init', '-q', '--bare', '--template=', `--object-format=${format}`, own], { env: PRIVATE, signal }, 'Couldn’t prepare the build folder')
-  await copyCommits(objects, own, [base, start, ...(earlier ? [earlier] : [])], signal)
   const reads = [join(own, 'objects'), ...tools]
-  mkdirSync(join(own, 'info'), { recursive: true })
-  writeFileSync(join(own, 'info/attributes'), '* !diff\n')
   const env = { ...PRIVATE, GIT_DIR: own, GIT_WORK_TREE: code }
-  const mine = (args, what = 'Couldn’t prepare the build folder', more = {}) => must(args, { cwd: own, env: { ...env, ...more.env }, timeout: FETCH_MS, signal }, what)
+  const mine = (args, what = 'Couldn’t prepare the build folder', more = {}) => must(args, { cwd: own, env: { ...env, ...more.env }, timeout: FETCH_MS, signal, ...(more.input !== undefined && { input: more.input }) }, what)
 
   async function inside(script, given, what = 'Couldn’t prepare the build folder', { alsoReads = [], alsoWrites = [] } = {}) {
     if (![code, temp, ownHome].every(isFolder)) throw new Error(`${what}: a command replaced the build folder`)
@@ -198,12 +194,24 @@ export async function checkout(repo, dir, { base, start, earlier }, branch, { si
     return aside
   }
 
-  await putBack(start, { ignored: true })
-  await showCommit(start)
-  return { dir, code, own, temp, ownHome, env, mine, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
+  return { dir, code, own, temp, ownHome, objects, format, env, mine, inside, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
 }
 
-async function identity(repo) {
+export async function checkout(repo, dir, { base, start, earlier }, branch, options) {
+  const place = await openPlace(repo, dir, branch, options)
+  const { code, own, temp, ownHome, objects, format } = place
+  const { signal } = options
+  for (const folder of [code, temp, ownHome, join(dir, 'out')]) mkdirSync(folder)
+  await must(['init', '-q', '--bare', '--template=', `--object-format=${format}`, own], { env: PRIVATE, signal }, 'Couldn’t prepare the build folder')
+  await copyCommits(objects, own, [base, start, ...(earlier ? [earlier] : [])], signal)
+  mkdirSync(join(own, 'info'), { recursive: true })
+  writeFileSync(join(own, 'info/attributes'), '* !diff\n')
+  await place.putBack(start, { ignored: true })
+  await place.showCommit(start)
+  return place
+}
+
+export async function identity(repo) {
   const [name, email] = await Promise.all(['user.name', 'user.email'].map(key => must(['config', '--get', key], { cwd: repo.path }, 'Git has no name and email for this repository')))
   return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email }
 }
@@ -228,7 +236,7 @@ async function commit(repo, job, { mine, own, saveFiles }, { base, start }, bran
   const nested = staged.split('\n').find(line => line.startsWith('160000 '))
   if (nested) throw new WorkError('patch_refused', `The agent left another Git repository inside the work, in ${nested.split('\t')[1]}, so Legan can’t save it as a commit.`)
   const treeOf = commit => mine(['rev-parse', `${commit}^{tree}`])
-  const unchanged = tree === await treeOf(start)
+  const unchanged = !job.code?.unfinished && tree === await treeOf(start)
   if (tree === await treeOf(base) || (unchanged && !(job.from && job.acceptUnchanged === true))) return null
   const place = `${job.key}, attempt ${job.attempt}`
   const subject = typeof job.title === 'string' && job.title.replace(/\s+/g, ' ').trim()
@@ -501,25 +509,27 @@ async function withStart(job, prompt, dir, context) {
   const keep = finish => alone(repo.path, async () => {
     signal.throwIfAborted()
     await finish()
-    if (!await builtHere(repo.path, code.commit)) await newBranch(repo, branch, code.commit, true).catch(error => { throw new ProxyFailure('code_not_kept', error.message, { cause: error }) })
+    const name = code.unfinished ? () => keepUnfinished(repo.path, branch, code.commit) : async () => { if (!await builtHere(repo.path, code.commit)) await newBranch(repo, branch, code.commit, true) }
+    await name().catch(error => { throw new ProxyFailure('code_not_kept', error.message, { cause: error }) })
   })
   const from = await findCode(code, { repo, dir, tip: async () => (await newestTip(repo, signal, log)).base, context, step, keep })
   return { job: { ...job, from }, prompt: promptFor(from) }
 }
 
 export async function build(asked, context) {
-  const { agent, model, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onSpent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
+  const { agent, model, repo, blocked, signal, runAgent, agentEnded, limited, onLimits, emit, onAgent, onSpent, onDone, onBuilt, onEnded = left => left.release(), log, limitMs, contained, secrets = [] } = context
   await mayBuild(asked, context, agent === 'codex' && !asked.proxy?.address)
   const wanted = branchOf(asked)
-  const { dir, kept, release } = await claimFolder(asked, context)
+  const { dir, kept, leave, release } = await claimFolder(asked, context)
   let saved = null
+  let finished = false
   try {
     log(`builds ${asked.key}, attempt ${asked.attempt}, in ${dir}`)
     const { job, prompt } = await withStart(asked, context.prompt, dir, context)
     const tools = openedTools(repo, log)
     const contain = blocked ? uncontained : contained
     const { base, start, defaultBranch, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
-      const { base, start, defaultBranch } = await startingPoint(repo, job.from, signal, log)
+      const { base, start, defaultBranch } = await startingPoint(repo, job.from, signal, log, job.code?.unfinished)
       const problem = await unsupported(repo.path, start)
       if (problem) throw new WorkError('repo_unsupported', problem)
       return { base, start, defaultBranch, place: await checkout(repo, dir, { base, start }, wanted, { signal, contain, reads: tools }) }
@@ -527,7 +537,7 @@ export async function build(asked, context) {
     const packages = await packagesFor(job, base, place, kept, context)
     const agentHome = packages && await place.giveAgentHome(packages, agent)
 
-    onAgent()
+    onAgent({ dir, base, start, branch: wanted })
     place.used = true
     const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log })
     const cost = spentOf(outcome)
@@ -540,11 +550,17 @@ export async function build(asked, context) {
     if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${firstPart(redact(report, secrets), 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
-    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, ...(start !== base && !saved.unchanged && { earlier: start }), text: report, ...(said && { said }), ...cost }
+    const built = { job: { action, order, key, attempt, repository }, base, defaultBranch, ...saved, ...(start !== base && !saved.unchanged && !job.code?.unfinished && { earlier: start }), text: report, ...(said && { said }), ...cost }
     onBuilt(built)
-    return await checked(built, place, packages, context)
+    const result = await checked(built, place, packages, context)
+    if (job.from && job.code?.unfinished) await dropUnfinished(repo.path, job.from)
+    finished = true
+    return result
   } finally {
-    await release(!!saved)
+    leave()
+    const over = { release: () => release(!!saved) }
+    if (finished) await over.release()
+    else await onEnded(over)
   }
 }
 
