@@ -264,7 +264,16 @@
     "says": {
       "ledger": "The token counts of each day",
       "names": "with the names of those computers and accounts",
-      "days": "The token counts of each day"
+      "days": "The token counts of each day",
+      "hours": "The tokens and the number of requests of each quarter of an hour of today and yesterday"
+    }
+  },
+  "hub-hours.ts quarter": {
+    "page": "your-computer/hub",
+    "says": {
+      "at": "each quarter of an hour of today and yesterday",
+      "tokens": "The tokens and the number of requests",
+      "requests": "The tokens and the number of requests"
     }
   },
   "hub-usage.ts total": {

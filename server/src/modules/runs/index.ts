@@ -88,7 +88,7 @@ import {
 import { createOtherChats, type OtherChats } from './otherChats.ts'
 import { chatName, createSearch, type Search } from './search.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
-import { tokenWeek } from './tokens.ts'
+import { jobHours, tokenWeek } from './tokens.ts'
 import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { BuildHold, HeldFor } from './holds.ts'
@@ -368,6 +368,7 @@ export const runs: Module<RunsHandle> = {
       const { rows } = await tx.query<{ source: string | null }>('select source from runs_runs where id = $1 and account_id = $2', [run, owner])
       return rows[0]?.source
     })
+    computers.jobHours((accountId, ask) => jobHours(platform.db, accountId, ask))
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
     computers.onJoining((tx, joining) => store.computersJoin(tx, joining))

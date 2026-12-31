@@ -108,6 +108,7 @@ export const pairing = record({ name: text(), os: text() })
 export const hubCount = record({ ledger: exact(ID) }, {
   names: table(text(100)),
   days: daysOf(record({ caller: exact(ID), account: exact(ID), ...counted }, counts)),
+  hours: list(record({ at: exact(DATE), tokens: number, requests: number })),
 })
 
 export const hubUsed = record({ mark: exact(ID), ledger: exact(ID) }, { name: text(60), days: daysOf(record(counted, counts)) })

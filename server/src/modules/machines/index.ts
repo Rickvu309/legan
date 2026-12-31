@@ -18,6 +18,7 @@ import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
+import { createHubHours, type ReadJobHours } from './hub-hours.ts'
 import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
@@ -104,6 +105,7 @@ export type MachinesHandle = {
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
+  jobHours(read: ReadJobHours): void
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
   holdsSource(signIn: SignInNow, source: string): boolean
   costsMoney(place: SourcePlace, signIns: readonly SignInNow[]): boolean
@@ -169,6 +171,8 @@ function reportFor({ agents, accounts, sources, left }: Told, os: string, open: 
   }
 }
 
+const noJobHours: ReadJobHours = async () => []
+
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
   migrations: new URL('./migrations/', import.meta.url),
@@ -186,6 +190,7 @@ export const machines: Module<MachinesHandle> = {
     const joiningHandlers: JoiningHandler[] = []
     let switchedOff = neverOn
     let buildGate = neverOn
+    let jobHours = noJobHours
     const context: PartContext = {
       mayBuild: async (tx, accountId) => (await switchedOff(tx, accountId)) ?? buildGate(tx, accountId),
       platform,
@@ -204,12 +209,13 @@ export const machines: Module<MachinesHandle> = {
     const permits = createGrants(context, signIns.now)
     const codeGrants = createCodeGrants(context)
     const hubs = createHubs(context)
+    const hubHours = createHubHours(context, hubs, (accountId, ask) => jobHours(accountId, ask))
     const hubPlaces = createHubPlaces(hubs.open, platform.clock)
     const addressing = createAddressing(context, ownSources.inUse)
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
     const plansLeft = createPlansLeft(platform)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -509,6 +515,9 @@ export const machines: Module<MachinesHandle> = {
       onJoining: joining => void joiningHandlers.push(joining),
       workSwitch(read) {
         switchedOff = read
+      },
+      jobHours(read) {
+        jobHours = read
       },
       buildGate(read) {
         buildGate = read

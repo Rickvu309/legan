@@ -243,6 +243,7 @@ export type RunRow = {
   web: boolean
   note: string | null
   sign_in: string | null
+  on_plan: boolean | null
   kind: WorkKind | null
   source: string | null
   source_label: string | null
@@ -796,11 +797,11 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, chosen, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web, given_again, chats, read_runs, other_prompt, code_start, build_lease, unfinished, jsonb_path_query_first(quote, '$[*].wrote') as written_by`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, on_plan, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web, given_again, chats, read_runs, other_prompt, code_start, build_lease, unfinished, jsonb_path_query_first(quote, '$[*].wrote') as written_by`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web', 'given_again', 'code_start', 'build_lease', 'unfinished',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'on_plan', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web', 'given_again', 'code_start', 'build_lease', 'unfinished',
 ] as const
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'bound', 'plan_limit', 'read', 'tokens', 'tests', 'late', 'code_start', 'unfinished'])
@@ -1626,9 +1627,11 @@ async function forgetConversation(tx: Tx, records: WorkspaceHandle, row: RunRow)
 
 class EarlierInUse extends Error {}
 
+const EARLIER_ORDER = "state = 'lost' and lease_hash is null, n"
+
 const holdEarlier = (tx: Tx, accountId: AccountId, sessionIds: readonly string[], job: RunId | null = null) => tx.query(
   `select id from runs_runs where account_id = $1 and session_id = any($2) and (id = $4 or (not (state = any($3)) and (agent_session_id is not null or state = 'lost')))
-   order by state = 'lost' and lease_hash is null, n for update`,
+   order by ${EARLIER_ORDER} for update`,
   [accountId, sessionIds, LIVE, job],
 )
 
@@ -1836,7 +1839,9 @@ async function retryRun(once: () => Promise<RunView | 'news' | null>): Promise<R
   throw busy()
 }
 
-async function computersJoin(tx: Tx, { accountId, from, to, kept: pairs }: Joining): Promise<{ busy: boolean }> {
+const SHOWN_HOURS_MS = 3 * 24 * 60 * 60_000
+
+async function computersJoin(tx: Tx, { accountId, from, to, kept: pairs }: Joining, now: Date): Promise<{ busy: boolean }> {
   const ids = [...pairs.keys()]
   const { rows: [using] } = await tx.query(
     `select 1 from runs_runs where account_id = $1
@@ -1846,15 +1851,15 @@ async function computersJoin(tx: Tx, { accountId, from, to, kept: pairs }: Joini
     [accountId, to, ids],
   )
   if (using) return { busy: true }
-  const { rows: open } = await tx.query<{ id: RunId; sign_in: string | null }>(
+  const { rows: held } = await tx.query<{ id: RunId; sign_in: string | null }>(
     `select id, sign_in from runs_runs where account_id = $1
-       and ((claimed_by = any($2) and (state in ('running', 'stopping') or (state = 'lost' and lease_hash is not null))) or (machine_id = $3 and state = 'queued'))
-     order by n for update`,
-    [accountId, [from, to], from],
+       and ((claimed_by = any($2) and (state in ('running', 'stopping') or (state = 'lost' and lease_hash is not null) or ${LATE_OPEN}))
+         or (machine_id = $3 and state = 'queued') or (sign_in = any($4) and ended_at >= $5))
+     order by ${EARLIER_ORDER} for update`,
+    [accountId, [from, to], from, ids, new Date(now.getTime() - SHOWN_HOURS_MS)],
   )
-  const { rows: late } = await tx.query<{ id: RunId; sign_in: string | null }>(`select id, sign_in from runs_runs where account_id = $1 and claimed_by = any($2) and ${LATE_OPEN} order by n for update`, [accountId, [from, to]])
   for (const [dropped, id] of pairs) {
-    const mine = [...open, ...late].filter(row => row.sign_in === dropped).map(row => row.id)
+    const mine = held.filter(row => row.sign_in === dropped).map(row => row.id)
     if (mine.length) await tx.query('update runs_runs set sign_in = $2 where id = any($1)', [mine, id])
   }
   return { busy: false }
@@ -4050,7 +4055,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             row.read = repository ? readHere(repository, poll.version, builder?.data ?? null, known, row.started_by, row.agent) : null
           }
           const next = lease()
-          Object.assign(row, { state: 'running', sign_in: own?.used ?? signInUsed(row, signInOf(row)), claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null, code_start: startAtClaim(row.work, poll.version) })
+          const signIn = signInUsed(row, signInOf(row))
+          const onPlan = own ? false : signIn && (await machines.account(tx, row.account_id, signIn))?.plan
+          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null, code_start: startAtClaim(row.work, poll.version) })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
@@ -5173,7 +5180,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     askPerson,
     reportEnd,
     computerChanged,
-    computersJoin,
+    computersJoin: (tx, joining) => computersJoin(tx, joining, clock.now()),
     computerReplaced,
     hubMoved,
     sourceMoved,

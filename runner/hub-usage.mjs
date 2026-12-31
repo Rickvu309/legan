@@ -17,7 +17,7 @@ const TIDY_MS = 60 * 60_000
 const AGAIN_MS = 20
 const GIVE_UP_MS = 1000
 const HELD = ['EPERM', 'EACCES', 'EBUSY']
-const COUNTS = ['fresh', 'cached', 'written', 'output']
+export const COUNTS = ['fresh', 'cached', 'written', 'output']
 const NOTHING = { fresh: 0, cached: 0, written: 0, output: 0 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -40,12 +40,12 @@ const parsed = text => {
   }
 }
 
-const missing = otherwise => error => {
+export const missing = otherwise => error => {
   if (error.code === 'ENOENT') return otherwise
   throw error
 }
 
-const pathsOf = home => {
+export const pathsOf = home => {
   const folder = join(home.home, 'hub', 'usage')
   return { records: join(folder, 'records'), days: join(folder, 'days'), ledger: join(folder, 'ledger.json'), stopped: join(folder, 'stopped') }
 }
@@ -114,7 +114,7 @@ function addTo(totals, { caller, account, model, kind, counted, ...record }) {
 
 const sizeOf = record => COUNTS.reduce((sum, name) => sum + record[name], isCount(record.guess) ? record.guess : 0)
 
-function createLines(running = new Map()) {
+export function createLines(running = new Map()) {
   const ended = new Set()
   return line => {
     const row = line && parsed(line)
