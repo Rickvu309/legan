@@ -284,7 +284,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     }
     return {
       ...by,
-      still: tx => orBarred(by.still(tx).then(() => store.letIn(tx, by))),
+      still: tx => orBarred(store.letIn(tx, by)),
       mayBuild: (tx, build) => orBarred(by.mayBuild(tx, build)),
     }
   }
@@ -293,7 +293,7 @@ export function createLine(factory: WithActions & { connections: Connections }):
     const { who, agent, askedRun } = open
     const asked = askedRun && { askedBy: askedRun }
     if (!agent) return takeFor({ workspace: accountId, person: who, ...asked }, open, waiting)
-    if (!connections.act) return
+    if (!connections.act) return takeFor({ workspace: accountId, person: who, ...asked }, open, waiting)
     try {
       await connections.act({ workspace: accountId, person: who, agent }, waiting.order, async by => {
         if (!by) throw hasEnded(agent)
