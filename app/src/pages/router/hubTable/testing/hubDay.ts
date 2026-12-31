@@ -1,4 +1,4 @@
-import { within } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import type { AgentAccount, AgentRun, Computer, HeldAccount, Hub, HubCaller, HubHour, HubHours, HubUsageWeek, OnTimes, RunChoice, SourceRoutes, StaysOn, StaysOnLine } from '../../../../../../shared/index.ts'
 import { update } from '../../../../lib/store.ts'
 import { hubCalls } from '../../hubCalls.ts'
@@ -83,3 +83,14 @@ export const list = (canvasElement: HTMLElement, name: string) => [...within(can
 export const part = (canvasElement: HTMLElement, name: string) => within(within(canvasElement).getByRole('region', { name }))
 export const partSoon = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('region', { name }))
 export const jobs = (canvasElement: HTMLElement, name: string) => part(canvasElement, name).getAllByRole('listitem').map(words)
+const LINES = ':is(.hubt-under, .hubt-acc) :is(.hubt-says, .hubt-dot > :last-child)'
+const isCut = (line: Element) => {
+  const text = line.ownerDocument.createRange()
+  text.selectNodeContents(line)
+  return text.getBoundingClientRect().width > line.getBoundingClientRect().width + 0.1
+}
+export const linesWhole = async (doc: Document, atLeast = 3) => {
+  await doc.fonts.ready
+  await waitFor(() => expect(doc.querySelectorAll('[aria-label="Your other computers"] .hubt-under').length).toBeGreaterThanOrEqual(atLeast))
+  await waitFor(() => expect([...doc.querySelectorAll(LINES)].filter(isCut).map(line => line.textContent)).toEqual([]))
+}
