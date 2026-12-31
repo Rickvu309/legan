@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from 'no
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
-import { grokToolsDoor } from './grok-tools-door.mjs'
+import { grokToolsDoor } from './tools-door.mjs'
 import { everyBuildReads, grokFile, grokHomes, holds, landing, real } from './reach.mjs'
 import * as sandbox from './sandbox.mjs'
 
@@ -70,6 +70,7 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   }
   const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
   const tools = env.LEGAN_TOOLS_URL ? grokToolsDoor({ url: env.LEGAN_TOOLS_URL, key: env.LEGAN_TOOLS_TOKEN }) : null
+  if (tools) tools.server.isInside = true
   const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, tools: tools?.server, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
   try {
     const at = MAC ? door.port : INNER

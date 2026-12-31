@@ -43,6 +43,7 @@ import { arrangedState, codexProblem, contained, sandboxProblem, uncontained } f
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
+import { openToolsDoor } from './tools-door.mjs'
 import { WHY_NOT, givenTools, promptWith } from './tools.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, identity, invalidJob, mayBuild, openPlace, tryChecks } from './work.mjs'
@@ -809,6 +810,8 @@ export function createRunner({
     let usual = null
     let reach
     let kept
+    const real = givenTools(run, api.origin)
+    const toolsDoor = real?.url && run.agent !== 'grok' ? await openToolsDoor(real) : null
     try {
       const { problem, kept: found } = await run.checked
       kept = found
@@ -822,7 +825,7 @@ export function createRunner({
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     }
     const { temp } = reach
-    const found = toolsFor(run, api.origin, reach)
+    const found = toolsDoor ? toolsFor({ ...run, tools: { ...run.tools, path: toolsDoor.path, token: toolsDoor.own } }, toolsDoor.origin, reach) : toolsFor(run, api.origin, reach)
     const tools = found?.off ? null : found
     if (found?.key) hide([run.toolsKey = found.key])
     if (found?.off) log(`run ${run.id}: ${name} works without the tools of Legan, because ${WHY_NOT[found.off]}.`)
@@ -833,6 +836,7 @@ export function createRunner({
     let hearEnded = () => {}
     const drop = () => {
       unwatch()
+      toolsDoor?.close()
       source?.close()
       outer?.close()
       if (reach.close) return reach.close()
