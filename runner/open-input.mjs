@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+export const LONGEST_MESSAGE = 100_000
 export const MIDWAY = 'A message that was written while you work:'
 const midway = text => `${MIDWAY}\n\n${text}`
 
@@ -123,6 +124,11 @@ export function openInput({ stdin, words, onState = () => {}, onWrite = () => {}
       isResting = !isBroken && unread()
       if (!isResting) close()
       return isResting ? 'more' : 'over'
+    },
+    leave() {
+      const hard = unread()
+      close()
+      return { hard }
     },
     close,
   }

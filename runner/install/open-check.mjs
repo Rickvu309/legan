@@ -14,6 +14,7 @@ const KEEPS = /^(?:PATH|SystemRoot|TEMP|TMP|TMPDIR|LANG|ComSpec|PATHEXT|windir)$
 const ARRIVES_MS = 700
 const STARTS_MS = 3000
 const QUESTIONS = 4
+const STOPS = 2
 const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 const midway = text => `${MIDWAY}\n\n${text}`
 const times = (body, text) => JSON.stringify(body?.messages ?? []).split(JSON.stringify(text).slice(1, -1)).length - 1
@@ -34,6 +35,7 @@ async function work({ program, home, folder, name, isOpen, prompt, steps, text, 
   child.stderr.on('data', bytes => { wrong = (wrong + bytes).slice(-1500) })
   const input = isOpen ? openInput({ stdin: child.stdin, words: CLAUDE_OPEN, onState: (id, state) => { run.states.push(`${id} ${state}`); run.messages.set(id, { ...run.messages.get(id), state }) }, onWrite: (uuid, id) => { if (id) run.messages.set(id, { state: 'taken', uuid }); else run.opening = uuid } }) : null
   run.input = input
+  run.stop = () => kept.stop(input.leave())
   createInterface({ input: child.stdout }).on('line', line => {
     input?.hear(line)
     const event = parsed(line)
@@ -43,10 +45,7 @@ async function work({ program, home, folder, name, isOpen, prompt, steps, text, 
     }
     if (event?.type !== 'result') return
     run.results.push(event)
-    if (input?.ended() === 'more' && isCut) {
-      input.close()
-      kept.stop({ hard: true })
-    }
+    if (input?.ended() === 'more' && isCut) run.stop()
   })
   if (!isOpen) child.stdin.end(prompt)
   else if (prompt) input.first(prompt)
@@ -57,16 +56,16 @@ async function work({ program, home, folder, name, isOpen, prompt, steps, text, 
   return Object.assign(run, { code, wrong, answers: model.state.answers, bodies: model.state.bodies.map(parsed) })
 }
 
-async function asked({ program, base, folder, name }) {
+async function cutShort({ program, base, folder, name, text, hold }) {
   const home = join(base, name)
   mkdirSync(home)
   const each = { program, home, folder }
-  const run = await work({ ...each, name, isOpen: true, isCut: true, prompt: 'FIRST-REQUEST Ask.', text: 'LEGAN_QUESTION: Which one?', async hold({ input }) { input.say({ id: 'left', text: 'NOT-THE-ANSWER' }); await sleep(ARRIVES_MS) } })
+  const run = await work({ ...each, name, isOpen: true, isCut: true, prompt: 'FIRST-REQUEST Ask.', text, hold })
   process.env.CLAUDE_CONFIG_DIR = join(home, '.claude')
   const [[, { state } = {}] = []] = await whatWasRead({ messages: [...run.messages], opening: run.opening, sessionId: run.sessionId, kept: CLAUDE_OPEN.kept })
   const next = await work({ ...each, name: `${name}-next`, isOpen: false, from: run.sessionId, prompt: 'NEXT-REQUEST' })
   const [body] = next.bodies
-  return { state, results: run.results.length, knowsMessage: times(body, 'NOT-THE-ANSWER') > 0, knowsQuestion: times(body, 'LEGAN_QUESTION: Which one?') === 1, code: next.code, wrong: next.wrong }
+  return { state, states: run.states, isAsked: JSON.stringify(run.bodies).includes('NOT-THE-ANSWER'), knowsRequest: JSON.stringify(body?.messages ?? []).includes('FIRST-REQUEST'), knowsMessage: JSON.stringify(body?.messages ?? []).includes('NOT-THE-ANSWER'), knowsQuestion: times(body, 'LEGAN_QUESTION: Which one?') === 1, code: next.code, wrong: next.wrong }
 }
 
 async function main() {
@@ -125,9 +124,20 @@ async function main() {
   const [one, two] = open.results.map(outputOf)
   row('the counts of each model are a running total', one === 2 && two === 3, [one, two])
   const cut = []
-  for (let i = 0; i < QUESTIONS; i++) cut.push(await asked({ program, base, folder, name: `asked-${i}` }))
+  const leaves = async ({ input }) => {
+    input.say({ id: 'left', text: 'NOT-THE-ANSWER' })
+    await sleep(ARRIVES_MS)
+  }
+  for (let i = 0; i < QUESTIONS; i++) cut.push(await cutShort({ program, base, folder, name: `asked-${i}`, text: 'LEGAN_QUESTION: Which one?', hold: leaves }))
   row('a question that ends the program stays in the chat', cut.every(({ knowsQuestion, code }) => knowsQuestion && code === 0), cut)
   row('a message that the question left unread is told as unread, and the chat doesn’t know it', cut.every(({ state, knowsMessage }) => state === 'unread' && !knowsMessage), cut)
+  const [stopped, alone] = [[], []]
+  for (let i = 0; i < STOPS; i++) {
+    stopped.push(await cutShort({ program, base, folder, name: `stopped-${i}`, async hold(run) { await leaves(run); run.stop() } }))
+    alone.push(await cutShort({ program, base, folder, name: `alone-${i}`, async hold(run) { await sleep(ARRIVES_MS); run.stop() } }))
+  }
+  row('a message that a stop left unread is never read, and the chat goes on without it', stopped.every(({ state, states, isAsked, knowsRequest, knowsMessage, code }) => state === 'unread' && !states.length && !isAsked && knowsRequest && !knowsMessage && code === 0), stopped)
+  row('a chat goes on after a stop with nothing unread', alone.every(({ knowsRequest, code }) => knowsRequest && code === 0), alone)
   console.log(`${rows.filter(Boolean).length} of ${rows.length} pass`)
   if (rows.includes(false)) process.exitCode = 1
   try { rmSync(base, REMOVE) } catch {}

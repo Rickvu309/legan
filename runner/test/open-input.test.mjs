@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { open as openFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { takesMessages } from '../agents.mjs'
-import { CLAUDE_OPEN, MIDWAY, byWhatWasRead, openInput, whatWasRead } from '../open-input.mjs'
+import { CLAUDE_OPEN, LONGEST_MESSAGE, MIDWAY, byWhatWasRead, openInput, whatWasRead } from '../open-input.mjs'
 import { wholeOf } from '../tokens.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { eventually, setup, types, withEnv } from './harness.mjs'
@@ -225,7 +225,11 @@ const reader = log => `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv.includes('auth')) { console.log(JSON.stringify({ loggedIn: true })); process.exit(0) }
 const out = m => console.log(JSON.stringify(m))
-process.on('SIGINT', () => {})
+process.on('SIGINT', () => {
+  fs.appendFileSync(${JSON.stringify(log)}, 'SIGINT\\n')
+  take()
+  process.exit(0)
+})
 const args = process.argv.slice(2)
 const after = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
 const pause = ms => new Promise(ok => setTimeout(ok, ms))
@@ -508,13 +512,55 @@ for (const [how, words, reason] of [['fails', '[fails]', /It went wrong/], ['end
   })
 }
 
-test('a stop ends the work also while a message waits', async t => {
-  const { backend, held, say, over, messages } = await working(t)
+test('a stop ends the work also while a message waits, and the agent never reads it', async t => {
+  const { backend, held, say, over, messages, heard } = await working(t)
   const { run } = await held('tool')
   await say(run, 'msg_1', 'More')
   backend.askStop(run.id)
   const { last } = await over(run)
-  assert.deepEqual([last.type, messages(run), last.messages.unread], ['stopped', ['msg_1 taken'], ['msg_1']])
+  assert.deepEqual([last.type, messages(run), last.messages], ['stopped', ['msg_1 taken'], { read: [], unread: ['msg_1'], unclear: [] }])
+  assert.ok(!heard().includes('SIGINT'), 'the program is not asked to end, it is ended')
+})
+
+test('a stop with nothing unread is the usual one, and the chat goes on after it', async t => {
+  const { backend, held, queue, say, over, told, heard, dir } = await working(t)
+  const { run, open } = await held('tool', { prompt: `[answer ${join(dir, 'gate-second')}]` })
+  await say(run, 'msg_1', 'More')
+  open()
+  await told(run, 'msg_1 read')
+  backend.askStop(run.id)
+  const { events, last } = await over(run)
+  assert.deepEqual([last.type, last.messages], ['stopped', { read: ['msg_1'], unread: [], unclear: [] }])
+  if (process.platform !== 'win32') assert.ok(heard().includes('SIGINT'))
+  const { sessionId } = events.find(({ type }) => type === 'started')
+  const next = await over(queue({ prompt: 'Go on', resumeSessionId: sessionId }))
+  assert.deepEqual([next.last.type, answerOf(next.last).read], ['done', ['Go on']], JSON.stringify(next.last))
+})
+
+for (const [how, lose] of [['lost lease', (backend, run) => backend.loseLease(run.id)], ['lost right', backend => backend.revoke()]]) {
+  test(`after a ${how}, a message that waits is never read`, async t => {
+    const { backend, runner, held, say, heard } = await working(t)
+    const { run } = await held('tool')
+    await say(run, 'msg_1', 'More')
+    lose(backend, run)
+    await eventually(() => !runner.runs.has(run.id) && !runner.busy().length, 'the end of the program')
+    assert.ok(!heard().includes('SIGINT'), 'the program is not asked to end, it is ended')
+    const { uuid } = JSON.parse(heard().trim().split('\n').at(-1))
+    const talks = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'folder')
+    assert.ok(readdirSync(talks).every(name => !readFileSync(join(talks, name), 'utf8').includes(uuid)))
+  })
+}
+
+test('a message that is too long for a chat is late, and the longest one goes in', async t => {
+  const { backend, held, say, over, told, heard, messages } = await working(t)
+  const { run, open } = await held('tool')
+  backend.send({ type: 'say', runId: run.id, message: 'msg_1', text: 'x'.repeat(LONGEST_MESSAGE + 1) })
+  await told(run, 'msg_1 late')
+  await say(run, 'msg_2', 'y'.repeat(LONGEST_MESSAGE))
+  open()
+  const { last } = await over(run)
+  assert.deepEqual([last.type, last.messages, messages(run)[0]], ['done', { read: ['msg_2'], unread: ['msg_1'], unclear: [] }, 'msg_1 late'])
+  assert.ok(!heard().includes('xxx'))
 })
 
 test('after a restart of the runner, a message that was not read is told as taken, once', async t => {

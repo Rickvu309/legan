@@ -24,7 +24,7 @@ import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
-import { byWhatWasRead, openInput, whatWasRead } from './open-input.mjs'
+import { LONGEST_MESSAGE, byWhatWasRead, openInput, whatWasRead } from './open-input.mjs'
 import { removeReal } from './real-files.mjs'
 import { errorLine, hiding, redact, redactAll, shownError } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
@@ -281,7 +281,8 @@ export function createRunner({
     }
     if (typeof text !== 'string' || !text.trim() || run.heardOf.has(id)) return
     run.heardOf.add(id)
-    if (run.input && run.state === 'running') say(run, id, text)
+    if (text.length > LONGEST_MESSAGE) tellMessage(run, id, 'late')
+    else if (run.input && run.state === 'running') say(run, id, text)
     else if (WAITS_FOR_INPUT.has(run.state)) run.toSay.set(id, text)
     else tellMessage(run, id, 'late')
   }
@@ -1037,8 +1038,7 @@ export function createRunner({
       if (event.type === 'done') answered(run)
       if (!run.input || run.state !== 'running' || (event.type !== 'done' && event.type !== 'failed') || run.input.ended() === 'over') return false
       if (event.type === 'failed' || questionOf(event.text)) {
-        run.input.close()
-        kill(run, { hard: true })
+        kill(run)
         return false
       }
       halfway = event
@@ -1344,10 +1344,10 @@ export function createRunner({
     }
   }
 
-  function kill(run, how) {
+  function kill(run) {
     if (run.job) return run.work.abort()
     run.asking?.abort()
-    run.stop?.(how)
+    run.stop?.(run.input?.leave())
   }
 
   async function killOrphan(pid, command) {
