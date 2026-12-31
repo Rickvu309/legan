@@ -203,12 +203,25 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
 
   const holding = new WeakMap<Tx, Held>()
 
+  async function leftWithoutUs(tx: Tx, plan: PlanRow) {
+    await tx.query('update machines_hub_plan_computers e set seen_join = j.id from machines_hub_joins j where e.plan_id = $1 and j.caller_id = e.machine_id and j.hub_id = $2 and e.seen_join is distinct from j.id', [plan.id, plan.hub_id])
+    const { rows } = await tx.query<{ machine_id: MachineId }>(
+      `update machines_hub_plan_computers e set seen_join = null where plan_id = $1 and seen_join is not null
+         and not exists (select 1 from machines_hub_joins j where j.caller_id = e.machine_id) returning machine_id`,
+      [plan.id],
+    )
+    if (!rows.length) return
+    await tx.query('insert into machines_hub_taken_out (machine_id, hub_id, account_id) select id, $2, $3 from unnest($1::text[]) id on conflict do nothing', [rows.map(row => row.machine_id), plan.hub_id, plan.account_id])
+    await hubs.reconcile(tx, plan.hub_id)
+  }
+
   const lockHubsOf = async (tx: Tx, plan: PlanRow | null, more: readonly MachineId[] = []) =>
     hubs.lock(tx, [...new Set([...more, ...(plan ? [plan.hub_id, ...(await entriesOf(tx, plan.id)).map(({ machine_id }) => machine_id)] : [])])])
 
   async function holdWith(tx: Tx, plan: PlanRow | null, own: readonly MachineId[]): Promise<Held> {
     const computers = new Set([...own, ...(plan ? await lockComputers(tx, plan.account_id, plan.person, 'skip locked') : [])])
     await lockHubsOf(tx, plan, own)
+    if (plan) await leftWithoutUs(tx, plan)
     const held = { computers, plan }
     holding.set(tx, held)
     return held
@@ -251,7 +264,7 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
   async function wantBack(tx: Tx, plan: PlanRow, computers: readonly MachineId[]) {
     const { rowCount } = await tx.query('delete from machines_hub_taken_out where hub_id = $1 and machine_id = any($2)', [plan.hub_id, computers])
     if (rowCount) await hubs.reconcile(tx, plan.hub_id)
-    await tx.query('update machines_hub_plan_computers set tried = null, again = true, stays_out = false where plan_id = $1 and machine_id = any($2)', [plan.id, computers])
+    await tx.query('update machines_hub_plan_computers set tried = null, again = true, stays_out = false, seen_join = null where plan_id = $1 and machine_id = any($2)', [plan.id, computers])
   }
 
   async function takeTurnOnBack(tx: Tx, plan: PlanRow) {
@@ -468,6 +481,7 @@ export function createHubPlans({ platform, records, requireReader }: PartContext
       await tx.query('update machines_hub_plans set hub_id = $3, hub_off = false where id = $1 and hub_id = $2', [plan.id, from.machineId, to.machineId])
       await tx.query('update machines_hub_plan_computers set machine_id = $3, join_id = null, tried = null where plan_id = $1 and machine_id = $2', [plan.id, from.machineId, to.machineId])
       await tx.query('delete from machines_hub_plan_computers e using machines_hub_plans p where p.id = $1 and e.plan_id = p.id and e.machine_id = p.hub_id', [plan.id])
+      await tx.query('update machines_hub_plan_computers set seen_join = null where plan_id = $1', [plan.id])
     },
     async returned(tx, from, to) {
       for (const hub of await moved(tx, from, to)) await hubs.reconcile(tx, hub)
