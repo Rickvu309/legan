@@ -21,7 +21,7 @@ export const checkTime = (checkedAt: string | null): string => checkedAt ?? 'fir
 
 function coversAll(spans: readonly Span[]): boolean {
   let end = 0
-  for (const { starts, ends } of spans.toSorted((a, b) => a.starts - b.starts)) end = Math.max(end, ends)
+  for (const { starts, ends } of spans.toSorted((a, b) => a.starts - b.starts)) if (starts >= 0) end = Math.max(end, ends)
   return end === spans[0]?.total
 }
 
