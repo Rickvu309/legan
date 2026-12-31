@@ -39,7 +39,7 @@ async function world(where: Where) {
     return { to: 'waits', choice: null }
   }
   const builds = async () => {
-    const { chosen, refused } = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
+    const { chosen, refused } = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO }, { person: s.person.accountId })
     return chosen ? `${computers.find(({ on }) => on.machineId === chosen.machine)?.name}/${chosen.agent}` : refused?.reason
   }
   const all = async () => {
@@ -167,7 +167,7 @@ test('a computer that is paired again keeps the work that names it, and other wo
 const none = { left: new Map<string, string>(), guests: () => false, ended: () => false }
 const place = (machine: string): SourcePlace => ({ source: 'mine', own: `${machine}/claude`, agent: 'claude', label: 'm', machine, machineName: machine, owner: 'me', state: 'ready', on: true, shares: false })
 const facts = (kind: Kind, machine: string, { withRepository = ['Laptop', 'Desktop'], ended = false } = {}): Known => ({
-  places: [place('Laptop'), place('Desktop')], settings: { agent: 'claude', machine: 'Laptop', routes: { [kind]: { agent: 'claude', source: 'mine', model: null, machine } } }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), ...none, forComputers: () => ({ ...none, ended: () => ended }), held: () => null,
+  places: [place('Laptop'), place('Desktop')], settings: { agent: 'claude', machine: 'Laptop', routes: { [kind]: { agent: 'claude', source: 'mine', model: null, machine } } }, blocked: new Map(), knowModes: new Set(), holds: () => false, gaps: new Map(), limits: new Map(), builders: new Set(), ...none, forComputers: () => ({ ...none, ended: () => ended }), held: () => null,
   computers: ['Laptop', 'Desktop'].map(id => ({ id, name: id, owner: 'me', state: 'ready', repositories: withRepository.includes(id) ? [REPO] : [] })),
 })
 
