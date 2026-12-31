@@ -86,6 +86,19 @@
     "`change:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
     "`${act}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"]
   },
+  "factory/actions/reviews.ts": {
+    "`review:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`guidance-${action}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`proposal-accept:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`proposal-dismiss:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`delivery:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`delivery-refresh:${id}:${request}`": ["request"],
+    "`refresh:${id}:${request}`": ["request"]
+  },
+  "factory/actions/suggest.ts": {
+    "`suggestions:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`suggestions-undo:${records.replayKey(actor, requestId)}`": ["requestId"]
+  },
   "factory/agentTests.ts": {
     "pressKey(id, request)": ["request"],
     "`test-agent:${testRun}:${request}`": ["request"],
@@ -103,11 +116,6 @@
     "`theme:${records.replayKey(reader, request)}`": ["request"],
     "`feedback-work:${records.replayKey(reader, request)}`": ["request"]
   },
-  "factory/deliveries.ts": {
-    "`delivery:${attemptId}:${request}`": ["request"],
-    "`delivery-refresh:${deliveryId}:${request}`": ["request"],
-    "`refresh:${deliveryId}:${request}`": ["request"]
-  },
   "factory/press.ts": {
     "`press:${id}:${request}`": ["request"],
     "keyOf(by, `press:${id}:${request}`)": ["request"]
@@ -118,19 +126,9 @@
   "factory/results.ts": {
     "`factory:${newId('req', platform.clock.now().getTime())}`": []
   },
-  "factory/reviews.ts": {
-    "`review:${attempt}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`proposal-accept:${key}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`proposal-dismiss:${key}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`guidance-${action}:${key}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
-  },
   "factory/store.ts": {
     "`factory:${newId('req', clock.now().getTime())}`": [],
     "keyOf(actor, name)": []
-  },
-  "factory/suggestions.ts": {
-    "`suggestions:${records.replayKey(reader, request)}`": ["request"],
-    "`suggestions-undo:${records.replayKey(reader, request)}`": ["request"]
   },
   "factory/tests.ts": {
     "`test-case:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
