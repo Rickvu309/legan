@@ -82,6 +82,8 @@ export const stoppedText = (one: Who, isStopped: boolean): string => (isStopped 
 
 export const messagedText = (one: Who, note: string | null = null): string => [`${headOf(one)} has its next task.`, note, END, `Legan starts your next turn ${wait(1)}.`].filter(Boolean).join(' ')
 
+export const messagedAgainText = (one: Who): string => `${headOf(one)} has this message already, so nothing was sent twice. ${END} Legan starts your next turn ${wait(1)}.`
+
 export const stillWorks = (one: Who): string => `${headOf(one)} still works, so it can’t take a message now. Legan starts your next turn when it is done. Send it then, or stop ${one.name} first.`
 
 export const forThePerson = (one: Who): string => `${headOf(one)} asks something that only the person can answer, and they see the question. Don’t answer for them. End your turn when you have nothing else to do.`

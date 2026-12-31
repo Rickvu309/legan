@@ -524,17 +524,17 @@ test('a poll says that an agent’s own settings stop its chats and documents wi
   for (const other of [undefined, '/home/someone', { path: '/home/someone' }]) assert.deepEqual(await kept(other), [claude])
 })
 
-test('the server knows which agents can answer from a copy of a chat, and pages are not sent it', async () => {
+test('the server knows which agents can answer from a copy of a chat and take a message while they work, and pages are not sent it', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)
   const account = newId('acct')
   const { token, machineId } = await pair(account)
   const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
-  const kept = async (forks?: unknown) => {
-    assert.equal((await poll(token, { agents: [{ ...claude, forks }], running: [] })).status, 200)
+  const kept = async (can?: unknown) => {
+    assert.equal((await poll(token, { agents: [{ ...claude, forks: can, takesMessages: can }], running: [] })).status, 200)
     return (await handle.get(account, machineId))?.agents
   }
-  assert.deepEqual(await kept(true), [{ ...claude, forks: true }])
+  assert.deepEqual(await kept(true), [{ ...claude, forks: true, takesMessages: true }])
   const { rows: [row] } = await platform.db.query<{ shown: { agents: object[] } }>('select shown from machines_computers where id = $1', [machineId])
   assert.deepEqual(row?.shown.agents, [claude])
   for (const other of [undefined, false, 'yes']) assert.deepEqual(await kept(other), [claude])

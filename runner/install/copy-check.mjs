@@ -99,7 +99,7 @@ const SAY = {
   },
 }
 
-async function modelFor(agent, { name, steps = [], text = `The answer of ${name}.`, hold, onStep }) {
+export async function modelFor(agent, { name, steps = [], text = `The answer of ${name}.`, hold, onStep }) {
   const kind = KINDS[agent]
   const state = { bodies: [], answers: {}, other: new Set() }
   let at = 0
@@ -133,7 +133,7 @@ async function modelFor(agent, { name, steps = [], text = `The answer of ${name}
       const call = kind.call(step, `${name}-${step.id}`, body)
       if (!call) { state.answers[step.id] = 'not offered'; continue }
       waiting = step.id
-      onStep?.(step.id)
+      await onStep?.(step.id)
       return SAY[agent](res, body, { call })
     }
     return SAY[agent](res, body, { text, hold })

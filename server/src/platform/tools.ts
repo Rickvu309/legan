@@ -26,16 +26,30 @@ function fieldsAt(input: z.ZodType, path: readonly PropertyKey[]): string[] {
   return Object.keys(at?.properties ?? {})
 }
 
+const named = (keys: readonly PropertyKey[]) => keys.slice(0, 5).map(key => `“${cut(String(key), 40)}”`)
+
 function wrongIn(issue: z.core.$ZodIssue, input: z.ZodType): string {
   if (issue.code !== 'unrecognized_keys') return issue.message
-  const extra = issue.keys.slice(0, 5).map(key => `“${cut(key, 40)}”`).join(', ')
   const fields = fieldsAt(input, issue.path)
-  return `Leave out ${extra}. ${fields.length ? `The only fields here are ${fields.join(', ')}.` : 'There are no fields here.'}`
+  return `Leave out ${named(issue.keys).join(', ')}. ${fields.length ? `The only fields here are ${fields.join(', ')}.` : 'There are no fields here.'}`
 }
 
-function readable(error: unknown, input: z.ZodType): string {
+const inside = (value: unknown, step: PropertyKey): unknown => (typeof value === 'object' && value !== null && Object.hasOwn(value, step) ? (value as Record<PropertyKey, unknown>)[step] : undefined)
+
+const isMissing = ({ code, path }: z.core.$ZodIssue, given: unknown): boolean =>
+  ['invalid_type', 'invalid_value', 'invalid_union'].includes(code) && typeof path.at(-1) === 'string' && path.reduce(inside, given) === undefined
+
+const place = (path: readonly PropertyKey[]) => path.join('.') || 'input'
+
+function wrongFields(issues: readonly z.core.$ZodIssue[], input: z.ZodType, given: unknown): string {
+  const missing = Map.groupBy(issues.filter(issue => isMissing(issue, given)), ({ path }) => place(path.slice(0, -1)))
+  const add = [...missing].map(([at, fields]) => `${at}: Add ${named(fields.map(({ path }) => path.at(-1)!)).join(', ').replace(/, (?=[^,]*$)/, ' and ')}.`)
+  return [...add, ...issues.filter(issue => !isMissing(issue, given)).map(issue => `${place(issue.path)}: ${wrongIn(issue, input)}`)].slice(0, 5).join('\n')
+}
+
+function readable(error: unknown, input: z.ZodType, given: unknown): string {
   if (error instanceof ToolRefused || (error instanceof HttpError && error.status !== 401 && error.status < 500)) return error.message
-  if (error instanceof z.ZodError) return error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'input'}: ${wrongIn(issue, input)}`).join('\n')
+  if (error instanceof z.ZodError) return wrongFields(error.issues, input, given)
   throw error
 }
 
@@ -63,9 +77,10 @@ export async function answerTools(body: string, tools: readonly Tool[], instruct
   if (method !== 'tools/call') return { jsonrpc: '2.0', id, error: { code: -32601, message: `${method.slice(0, 60)} is not available here.` } }
   const wanted = tools.find(one => one.name === params['name'])
   if (!wanted) return said('There is no such tool.', true)
+  const given = whole(params['arguments'] ?? {})
   try {
-    return said(await wanted.use(whole(params['arguments'] ?? {})), false)
+    return said(await wanted.use(given), false)
   } catch (error) {
-    return said(readable(error, wanted.input), true)
+    return said(readable(error, wanted.input, given), true)
   }
 }

@@ -9,7 +9,7 @@ import { answeredText, askPrompt, closedText, failedText, heldText, notesOn, sto
 import { CANT_START_MS } from './decide.ts'
 import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
 import type { Holding } from './keys.ts'
-import { ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES } from './limits.ts'
+import { ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES, NOT_TAKEN_MS } from './limits.ts'
 import { NotStarted } from './refused.ts'
 import { firstRequest, whyNot, type WhyNot } from './mayWrite.ts'
 import { givesText, ONLY_NAMED } from './rights.ts'
@@ -37,7 +37,10 @@ const SAVED_ROOM = 60_000
 const OVER: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
 const FROM_SAVED: ReadonlySet<string> = new Set(['not_a_copy', 'conversation_gone', 'ask_lost', 'agent_outdated', 'folder_busy'])
 
+class TakenAfterAll extends Error {}
+
 const no = (text: string) => new ToolRefused(text)
+const isRefusal = (error: unknown): boolean => error instanceof ToolRefused || error instanceof NotStarted || (error instanceof HttpError && error.status < 500)
 const missing = (name: string) => no(`The person has no chat named ${name} that you can ask. Use find_chats to find it by its words.`)
 
 const WHY: Record<WhyNot, () => Error> = {
@@ -48,7 +51,7 @@ const WHY: Record<WhyNot, () => Error> = {
 
 export type Asking = {
   allowed(tx: Tx, held: Holding): Promise<{ main: Asker; requestRun: RunId; first: { run: RunId; chats: ReadonlySet<string> } }>
-  ask(held: Holding, asked: string, question: string, signal: AbortSignal): Promise<string>
+  ask(held: Holding, asked: string, question: string, signal: AbortSignal, asksInCall?: number): Promise<string>
   again(chat: Chat): Promise<void>
   stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
   removed(accountId: AccountId, session: string): Promise<void>
@@ -92,7 +95,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
     await ai.checkAsked(db, accountId, plan.chosen, { main, usual, isNamed: own.includes(search.nameOf(asked)) })
   }
 
-  async function put(about: About, requestId: string, { onlySaved, replaces }: { onlySaved: boolean; replaces: RunId | null }, still: (tx: Tx) => Promise<boolean>, also: (tx: Tx, run: RunId) => Promise<void>): Promise<void> {
+  async function put(about: About, requestId: string, { onlySaved, replaces, notOn = null }: { onlySaved: boolean; replaces: RunId | null; notOn?: AskEnd['machine'] }, still: (tx: Tx) => Promise<boolean>, also: (tx: Tx, run: RunId) => Promise<void>): Promise<void> {
     const { chat, person, asked, talk, by, question, requestRun } = about
     const { accountId, main } = chat
     const reader = { workspace: accountId, person }
@@ -100,7 +103,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const whole = await db.tx(tx => search.whole(tx, reader, asked))
       if (!whole) throw missing(search.nameOf(asked))
       const { last, before } = await earlier(chat, asked, replaces)
-      const plan = await asks.plan(accountId, person, { of: asked, ...whole, by, before: replaces ? null : last, onlySaved })
+      const plan = await asks.plan(accountId, person, { of: asked, ...whole, by, before: replaces ? null : last, onlySaved, notOn })
       if ('refused' in plan) throw no(plan.refused.text)
       await costs(about, plan)
       const reading = plan.way === 'saved' ? await db.tx(tx => search.read(tx, reader, asked, null, SAVED_ROOM)) : null
@@ -130,22 +133,39 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   const rowAt = async (accountId: AccountId, main: string, key: string) => (await store.asks(db, accountId, main)).find(row => row.key === key) ?? null
 
   async function retry(chat: Chat, row: AskRow, end: AskEnd | undefined): Promise<void> {
-    const { accountId, main } = chat
     if (end?.state !== 'failed' || end.way === 'saved' || row.stoppedBy || row.tries >= MOST_TRIES || !FROM_SAVED.has(end.reason ?? '')) return
+    await anew(chat, row, end.question, { onlySaved: end.way === 'fork' || end.reason !== 'not_a_copy' }).catch(async (error: unknown) => {
+      if (!isRefusal(error)) throw error
+      await db.tx(tx => store.askedAgain(tx, chat.accountId, row.run, null))
+    })
+  }
+
+  async function elsewhere(chat: Chat, row: AskRow): Promise<void> {
+    const end = (await asks.read(db, chat.accountId, [row.run])).get(row.run)
+    if (end?.state !== 'queued' || !end.machine || row.stoppedBy || row.tries >= MOST_TRIES) return
+    await anew(chat, row, end.question, { onlySaved: true, notOn: end.machine }, async tx => {
+      if (!await asks.takeBack(tx, chat.accountId, row.run)) throw new TakenAfterAll()
+    }).catch((error: unknown) => {
+      if (!(error instanceof TakenAfterAll) && !isRefusal(error)) throw error
+    })
+  }
+
+  async function anew(chat: Chat, row: AskRow, question: string, how: { onlySaved: boolean; notOn?: AskEnd['machine'] }, before: (tx: Tx) => Promise<void> = async () => {}): Promise<void> {
+    const { accountId, main } = chat
     const by = await chats.asker(db, accountId, row.mainRun)
     if (!by) return
-    const about: About = { chat, person: row.startedBy, asked: row.asked, talk: row.talk, by: row.mainRun, question: end.question, main: by, requestRun: requestOf({ runId: row.mainRun, requestId: by.requestId }) }
+    const about: About = { chat, person: row.startedBy, asked: row.asked, talk: row.talk, by: row.mainRun, question, main: by, requestRun: requestOf({ runId: row.mainRun, requestId: by.requestId }) }
     const still = async (tx: Tx) => {
       await store.hold(tx, accountId, main)
       return (await store.asks(tx, accountId, main)).some(one => one.run === row.run && !one.stoppedBy && one.tries < MOST_TRIES)
     }
-    await put(about, askId(main, row.key, row.tries + 1), { onlySaved: end.way === 'fork' || end.reason !== 'not_a_copy', replaces: row.run }, still, (tx, run) => store.askedAgain(tx, accountId, row.run, run)).catch(async (error: unknown) => {
-      if (!(error instanceof ToolRefused) && !(error instanceof NotStarted) && !(error instanceof HttpError && error.status < 500)) throw error
-      await db.tx(tx => store.askedAgain(tx, accountId, row.run, null))
+    await put(about, askId(main, row.key, row.tries + 1), { ...how, replaces: row.run }, still, async (tx, run) => {
+      await before(tx)
+      await store.askedAgain(tx, accountId, row.run, run)
     })
   }
 
-  async function answered({ workspace: accountId, person, session: main, runId, outside, web }: Holding, row: AskRow): Promise<string | null> {
+  async function answered({ workspace: accountId, person, session: main, runId, outside, web }: Holding, row: AskRow, asksInCall: number): Promise<string | null> {
     const name = search.nameOf(row.asked)
     return db.tx(async tx => {
       await store.hold(tx, accountId, main)
@@ -163,7 +183,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       if (isClosed) return closedText(name)
       const rows = (await store.asks(tx, accountId, main)).filter(({ talk }) => talk === row.talk)
       const notes = notesOn(rows, await asks.read(tx, accountId, rows.map(({ run }) => run)))
-      return answeredText(name, end.text ?? '', search.marked, { outside: end.outside, note: notes.get(row.run) ?? '' })
+      return answeredText(name, end.text ?? '', search.marked, { outside: end.outside, note: notes.get(row.run) ?? '', asksInCall })
     })
   }
 
@@ -188,7 +208,7 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
   return {
     allowed,
 
-    async ask(held, asked, question, signal) {
+    async ask(held, asked, question, signal, asksInCall = 1) {
       const { workspace: accountId, session: main, runId } = held
       const name = search.nameOf(asked)
       if (question.length > chats.messageLimit) throw no(`The question is longer than ${chats.messageLimit.toLocaleString('en-US')} characters. Shorten it.`)
@@ -196,14 +216,21 @@ export function createAsking({ platform, store, records, machines, runs, lookLat
       const until = AbortSignal.any([signal, platform.shutdown, AbortSignal.timeout(waitMs)])
       try {
         await first(held, asked, key, question)
+        let taking = true
         for (;;) {
           const row = await rowAt(accountId, main, key)
           if (!row) throw closed()
-          await asks.wait(accountId, row.run, until)
+          const late = taking ? AbortSignal.timeout(NOT_TAKEN_MS) : null
+          await asks.wait(accountId, row.run, late ? AbortSignal.any([until, late]) : until)
           if (signal.aborted) return waitsText(name)
+          if (late?.aborted && !until.aborted) {
+            taking = false
+            await elsewhere({ accountId, main }, row)
+            continue
+          }
           await retry({ accountId, main }, row, (await asks.read(db, accountId, [row.run])).get(row.run))
           if (!until.aborted && (await rowAt(accountId, main, key))?.run !== row.run) continue
-          return await answered(held, (await rowAt(accountId, main, key)) ?? row) ?? waitsText(name)
+          return await answered(held, (await rowAt(accountId, main, key)) ?? row, asksInCall) ?? waitsText(name)
         }
       } catch (error) {
         if (error instanceof NotStarted) throw no(error.answer.text)
