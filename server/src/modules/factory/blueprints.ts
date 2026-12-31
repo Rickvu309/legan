@@ -7,6 +7,7 @@ import type { Actor } from './actor.ts'
 import type { Factory, Lane, WithActions } from './context.ts'
 import type { Made } from './requirements.ts'
 import { markOf } from './revisions.ts'
+import { blueprintApproval } from './specWords.ts'
 import { ORIGIN, idIn, notFound, type Draft } from './store.ts'
 
 const links = z.array(recordId).max(50).transform(list => [...new Set(list)])
@@ -31,6 +32,20 @@ export async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountI
     found.push(requirement)
   }
   return found
+}
+
+export const editedWords = (key: string, revision: number, edited: string): string =>
+  `${edited} was edited after revision ${revision} of ${key} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${key} again first.`
+
+export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | 'revisions'>, tx: Tx, accountId: AccountId, id: string, blueprint: Draft<'blueprints'>['data']): Promise<{ revision: number; edited: string | null } | null> {
+  const { approved, key, project } = blueprint
+  if (!approved) return null
+  const read: (Draft<'requirements'> | null)[] = []
+  for (const pin of approved.requirements) read.push(await store.read(accountId, 'requirements', pin.id, tx))
+  const pinned = read.filter(one => one !== null)
+  const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
+  const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, accountId, project) })
+  return { revision: approved.revision, edited: textChanged ? key : moved.length ? pinned.find(one => one.id === moved[0])?.data.key ?? 'A requirement' : null }
 }
 
 type NewBlueprint = { project: string; title: string; body?: Block[] | undefined; requirements?: string[] | undefined; section?: BlueprintSection | undefined; parent?: string | null | undefined; order?: number | undefined }

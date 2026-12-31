@@ -18,12 +18,15 @@ const EMPTY: DocumentBody = [{ id: 'md1', type: 'p', text: '' }]
 type LinkBlock = Extract<Block, { type: 'issue' | 'doc' }>
 type Seen = { doc: DocState; body: DocumentBody; shown: DocumentBody }
 type Asked = { title?: string | undefined; text?: string | undefined; edits?: readonly { find: string; replace: string }[] | undefined }
-type Draft = { title: string | undefined; body: DocumentBody; wasOutside: boolean; links: { issues: string[]; documents: string[] }; dropped: readonly Dropped[] }
+type TextAsked = Pick<Asked, 'text' | 'edits'> & { what: 'document' | 'requirement' | 'blueprint' | 'work order' }
+type TextRead = { body: DocumentBody; links: { issues: string[]; documents: string[] }; dropped: readonly Dropped[] }
+type Draft = TextRead & { title: string | undefined; wasOutside: boolean }
 type Place = { project: string | null; issue: string | null; team: string | null }
 type Saved = { change: 'created' | 'changed' | 'unchanged'; before: number | null; after: number; version: number | null }
 
 export type AgentDocuments = {
   open(tx: Tx, reader: Reader, id: string, revision: number, keepOpen: (links: readonly { type: 'issue' | 'doc'; ref: string }[]) => Promise<readonly object[]>): Promise<Seen>
+  text(reader: Reader, seen: Pick<Seen, 'body' | 'shown'> | null, asked: TextAsked): Promise<TextRead>
   draft(reader: Reader, seen: Seen | null, asked: Asked): Promise<Draft>
   hold(tx: Tx, reader: Reader, id: string): Promise<void>
   change(tx: Tx, reader: Reader, agent: AgentSignature, seen: Seen, draft: Draft): Promise<Saved>
@@ -37,18 +40,34 @@ const nameIn = (value: unknown): string | null => (typeof value === 'string' && 
 
 const moved = (now: number, read: number) => new ToolRefused(`This document has changed: it is at revision ${now} now, and you read revision ${read}. Nothing was saved. Read it again, then make your change in the text it has now.`)
 
-function fitting(text: string): string {
+function fitting(text: string, what: TextAsked['what']): string {
   const bytes = Buffer.byteLength(text)
-  if (bytes > MOST_BYTES) throw new ToolRefused(`This text is ${Math.ceil(bytes / 1_000)} KB. A document can take at most ${MOST_BYTES / 1_000} KB of Markdown from an agent, so nothing was saved. Split it into two documents.`)
+  if (bytes > MOST_BYTES) throw new ToolRefused(`This text is ${Math.ceil(bytes / 1_000)} KB. A ${what} can take at most ${MOST_BYTES / 1_000} KB of Markdown from an agent, so nothing was saved. Split it into two ${what}s.`)
   return text
 }
 
-const edited = (text: string, edits: NonNullable<Asked['edits']>): string => edits.reduce((now, { find, replace }) => {
+const edited = (text: string, edits: NonNullable<Asked['edits']>, what: TextAsked['what']): string => edits.reduce((now, { find, replace }) => {
   const at = now.indexOf(find)
-  if (at < 0) throw new ToolRefused(`${quoted(find)} is not in the text, so nothing was saved. Copy it exactly as the document was read, with its Markdown.`)
+  if (at < 0) throw new ToolRefused(`${quoted(find)} is not in the text, so nothing was saved. Copy it exactly as the ${what} was read, with its Markdown.`)
   if (now.indexOf(find, at + 1) >= 0) throw new ToolRefused(`${quoted(find)} occurs more than once, so nothing was saved. Add more of the text around it.`)
   return now.slice(0, at) + replace + now.slice(at + find.length)
 }, text)
+
+async function textIn({ workspace }: Reader, seen: Pick<Seen, 'body' | 'shown'> | null, { text, edits, what }: TextAsked): Promise<TextRead> {
+  const previous = seen?.shown ?? []
+  if (!parseDocumentBody(previous).ok) throw new ToolRefused(`This ${what} holds something Legan can’t read as text, so an agent can’t change it. Ask a person to change it on the page.`)
+  const markdown = fitting(edits ? edited((await markdownOf(workspace, [previous])).join(''), edits, what) : text ?? '', what)
+  const read = await blocksIn(markdown, previous, { line: 'starts', account: workspace }, what === 'document')
+  if (!read.ok) throw new ToolRefused(`This text can’t be saved: ${read.problems.map(problem => problem.replace(/^report\.md: /, '')).join(' ')}`)
+  const known = new Set(previous.map(({ id }) => id))
+  const [lost] = read.lost
+  if (lost && read.body.some(({ id }) => !known.has(id))) throw new ToolRefused(`${quoted(lost)} has formatting that Markdown can’t hold, and this change would lose it, so nothing was saved. Leave that part as it was. To replace it, first save the text without that part and with nothing new, then add your new words in a second save.`)
+  const body = seen ? withUnseen(read.body, seen) : read.body
+  const held = new Set(seen?.body)
+  const added = body.filter(isLink).filter(block => !held.has(block))
+  const refs = (type: LinkBlock['type']) => added.flatMap(block => (block.type === type ? [block.ref] : []))
+  return { body, links: { issues: refs('issue'), documents: refs('doc') }, dropped: read.dropped }
+}
 
 export function agentDocuments(store: Store, records: WorkspaceHandle, clock: Clock): AgentDocuments {
   return {
@@ -63,23 +82,15 @@ export function agentDocuments(store: Store, records: WorkspaceHandle, clock: Cl
       return { doc, body, shown: body.filter(block => !isLink(block) || open.has(block)) }
     },
 
-    async draft({ workspace }, seen, { title: sent, text, edits }) {
+    text: textIn,
+
+    async draft(reader, seen, { title: sent, text, edits }) {
+      const { workspace } = reader
       const title = sent === undefined ? undefined : records.fittedTitle(whole(sent), seen?.doc.title)
       const wasOutside = seen !== null && (seen.doc.outside || (await store.outside(workspace, seen.doc.content)))
       if (seen && text === undefined && !edits) return { title, body: seen.body, wasOutside, links: { issues: [], documents: [] }, dropped: [] }
-      const previous = seen?.shown ?? []
-      if (!parseDocumentBody(previous).ok) throw new ToolRefused('This document holds something Legan can’t read as text, so an agent can’t change it. Ask a person to change it on the page.')
-      const markdown = fitting(edits ? edited((await markdownOf(workspace, [previous])).join(''), edits) : text ?? '')
-      const read = await blocksIn(markdown, previous, { line: 'starts', account: workspace }, true)
-      if (!read.ok) throw new ToolRefused(`This text can’t be saved: ${read.problems.map(problem => problem.replace(/^report\.md: /, '')).join(' ')}`)
-      const known = new Set(previous.map(({ id }) => id))
-      const [lost] = read.lost
-      if (lost && read.body.some(({ id }) => !known.has(id))) throw new ToolRefused(`${quoted(lost)} has formatting that Markdown can’t hold, and this change would lose it, so nothing was saved. Leave that part as it was. To replace it, first save the text without that part and with nothing new, then add your new words in a second save.`)
-      const next = seen ? withUnseen(read.body, seen) : read.body
-      const held = new Set(seen?.body)
-      const added = next.filter(isLink).filter(block => !held.has(block))
-      const refs = (type: LinkBlock['type']) => added.flatMap(block => (block.type === type ? [block.ref] : []))
-      return { title, wasOutside, body: next.length || seen?.body.length === 0 ? next : EMPTY, links: { issues: refs('issue'), documents: refs('doc') }, dropped: read.dropped }
+      const { body, ...read } = await textIn(reader, seen, { text, edits, what: 'document' })
+      return { ...read, title, wasOutside, body: body.length || seen?.body.length === 0 ? body : EMPTY }
     },
 
     hold: (tx, { workspace }, id) => store.hold(tx, workspace, id),

@@ -4,7 +4,7 @@ import type { Grant } from '../grants/index.ts'
 import type { Run } from './log.ts'
 import { joined } from './outcome.ts'
 import { namedWith, namesNothing, type WriteScope } from './scope.ts'
-import type { NamedPart, Outcome, WriteCall } from './types.ts'
+import type { Facts, NamedPart, Outcome, WriteCall, WritePart } from './types.ts'
 
 type Records = Outcome['records']
 
@@ -47,7 +47,7 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, begi
     }
   }
   const done: WriteCall['done'] = (tx, outcome) => tell(tx, { records: outcome.records, mark: now => run.done(now, outcome) })
-  const actorWith = (toldOf: (tx: Tx, records: Records) => Promise<void>): WriteCall['actorFor'] => before => {
+  const actorWith = (toldOf: (tx: Tx, records: Records, facts: Facts) => Promise<void>): WritePart['actorFor'] => (before, facts = {}) => {
     if (isFactory && namesNothing(before)) throw new Error(`The tool ${name} started an action of the Factory without naming the records it is about.`)
     return {
       ...actor,
@@ -55,7 +55,7 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, begi
         if ([...holding].some(one => one !== tx)) throw new Error(`The tool ${name} ran an action of a module inside a transaction of its own, so the two could wait for each other. Give the action a part of its own: call.act with the actor of actorFor.`)
         await (await open(tx)).require(namedWith(before, about))
       },
-      done: (tx, touched) => toldOf(tx, touched ?? []),
+      done: (tx, touched) => toldOf(tx, touched ?? [], facts),
     }
   }
 
@@ -71,7 +71,7 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, begi
     key,
     scopeIn,
     done,
-    actorFor: actorWith((tx, records) => done(tx, { records, facts: {} })),
+    actorFor: actorWith((tx, records, facts) => done(tx, { records, facts })),
     async save(work) {
       useOnce()
       await db.tx(async tx => done(tx, await work(tx, await scopeIn(tx))))
@@ -91,10 +91,11 @@ export function writingWith({ actor, signal, key, name, isFactory, db, run, begi
       }
       for (const [at, part] of left.entries()) {
         let isTold = false
-        const actorFor = actorWith(async (tx, touched) => {
+        const actorFor = actorWith(async (tx, touched, facts) => {
+          if (at < left.length - 1 && Object.keys(facts).length) throw new Error(`The tool ${name} gave facts with a part that is not its last one, and they would be lost.`)
           if (isTold) throw new Error(`One part of the tool ${name} made two changes. Give each change a part of its own.`)
           const all = joined(records, touched)
-          await tell(tx, { records: touched, mark: now => (at === left.length - 1 ? run.done(now, { records: all, facts: {} }) : run.part(now, part.key, touched)) })
+          await tell(tx, { records: touched, mark: now => (at === left.length - 1 ? run.done(now, { records: all, facts }) : run.part(now, part.key, touched)) })
           tx.afterCommit(() => {
             isTold = true
             records = all
