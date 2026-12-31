@@ -357,6 +357,8 @@
   "src/modules/machines/grokKnown.test.ts": 3,
   "src/modules/machines/grokLending.test.ts": 2,
   "src/modules/machines/heldAgents.test.ts": 2,
+  "src/modules/machines/hub-requests-runner.test.ts": 25,
+  "src/modules/machines/hub-requests.test.ts": 11,
   "src/modules/machines/hub-usage.test.ts": 7,
   "src/modules/machines/hub-uses.test.ts": 3,
   "src/modules/machines/hubPlaces.test.ts": 1,

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { Hub } from '../../../../shared/index.ts'
+import type { Computer, Hub } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, toast } from '../../design-system/index.ts'
+import { isWindows } from '../../lib/agent/computer.ts'
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { STOPPING, accountLine, callerRows, hubView, servesLegan, useLabel, type CallerAction, type CallerRow, type HubView, type Mark } from './hubFacts.ts'
 import { newestOf } from './countsLater.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { Guests } from './hubGuests.tsx'
+import { HubPower, useHubRequests, type Asking } from './hubPower.tsx'
 import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { GROUPINGS, HUB_WORDS, thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useCountsAfter, useHubWeek, type WeekRead } from './hubUsage.tsx'
@@ -32,7 +34,7 @@ function useMayHaveHub(asks: boolean): boolean {
   return open
 }
 
-function Setup() {
+function Setup({ computers }: { computers: readonly Computer[] }) {
   const [shown, setShown] = useState(false)
   return (
     <SettingsCard flush>
@@ -40,7 +42,10 @@ function Setup() {
         <Button size="sm" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide setup' : 'Show setup'}</Button>
       </SettingsRow>
       {shown && <SettingsRow className="pc-row" label="Run this on a Mac or Linux computer that stays on" description={TRUST} />}
-      {shown && <Command name="Terminal" args="on" />}
+      {shown && computers.filter(computer => !isWindows(computer)).map(({ id, name }) => (
+        <SettingsRow key={id} className="pc-row" to={hubPath(id)} label={`Hub on ${name}`} description="Open it to turn it on from here."><Icon name="chevronRight" /></SettingsRow>
+      ))}
+      {shown && <Command name="Or in Terminal on that computer" args="on" />}
     </SettingsCard>
   )
 }
@@ -70,7 +75,7 @@ export function HubHome() {
           {uses.map(use => <UsedHubRow key={use.id} use={use} />)}
         </SettingsCard>
       )}
-      {starts && <Setup />}
+      {starts && <Setup computers={computers} />}
     </SettingsSection>
   )
 }
@@ -187,7 +192,20 @@ function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boole
 export function HubPage({ id }: { id: string }) {
   const computers = useMyComputers()
   const hub = useStore(s => s.hubs?.find(one => one.machine === id))
-  if (hub) return <HubDetail hub={hub} view={hubView(hub, computers)} />
+  const computer = computers.find(one => one.id === id)
+  const asking = useHubRequests(id, `${hub?.on} ${computer?.status} ${computer?.runnerVersion}`)
+  if (hub) return <HubDetail hub={hub} view={hubView(hub, computers)} asking={asking} computer={computer} />
+  if (computer && !isWindows(computer) && (asking.unread || (asking.answer !== null && asking.answer?.not !== 'not_open'))) return (
+    <SettingsPage className="s-page" title={`Hub on ${computer.name}`} above={<BackToRouter />} aria-busy={!asking.answer && !asking.unread}
+      description={asking.answer && <Inline gap={3} wrap><State tone="neutral" label="Off" /><span>No computer uses it.</span></Inline>}>
+      {asking.answer !== undefined || asking.unread ? (
+        <SettingsSection className="s-section" aria-label="Turn on the hub">
+          <HubPower asking={asking} name={computer.name} computer={computer} hub={undefined} />
+          <SettingsCard flush><SettingsRow className="pc-row" label="What goes through this computer" description={TRUST} /></SettingsCard>
+        </SettingsSection>
+      ) : null}
+    </SettingsPage>
+  )
   return (
     <SettingsPage className="s-page">
       <EmptyState title="Hub not found" text="It may be off, or its computer was removed." action={<Button to={ROUTER}>Back to Router</Button>} />
@@ -195,7 +213,7 @@ export function HubPage({ id }: { id: string }) {
   )
 }
 
-function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
+function HubDetail({ hub, view, asking, computer }: { hub: Hub; view: HubView; asking: Asking; computer: Computer | undefined }) {
   const { id, name, state, tone, label } = view
   const current = thisWeek()
   const [unnamed, setUnnamed] = useState(0)
@@ -205,10 +223,9 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
     <SettingsPage className="s-page" title={`Hub on ${name}`} above={<BackToRouter />}
       description={<Inline gap={3} wrap><State tone={tone} label={label} /><span>{withRequests(view, now)}</span></Inline>}>
       <SettingsSection className="s-section" aria-label="What goes through this computer">
-        {state !== 'online' && <SettingsCard flush>
-          {state === 'off' && <SettingsRow className="pc-row" label="Turn the hub back on" description={`Run this in Terminal on ${name}.`} />}
-          {state === 'off' && <Command name="Terminal" args="on" />}
-          {state === 'offline' && <SettingsRow className="pc-row" label={`Check ${name}`} description="Wake it, or start Legan on it again. While it sleeps or is off, no computer can use this hub." />}
+        <HubPower asking={asking} name={name} computer={computer} hub={hub} />
+        {state === 'offline' && <SettingsCard flush>
+          <SettingsRow className="pc-row" label={`Check ${name}`} description="Wake it, or start Legan on it again. While it sleeps or is off, no computer can use this hub." />
         </SettingsCard>}
         <SettingsCard flush>
           <SettingsRow className="pc-row" label="What goes through this computer" description={TRUST} />

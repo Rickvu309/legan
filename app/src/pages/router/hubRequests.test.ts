@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import type { HubAction, HubReason, HubRequest } from '../../../../shared/index.ts'
+import { REASON_TEXT, powerOf, turnOffLines } from './hubRequests.ts'
+
+const runner = (file: string) => readFileSync(new URL(`../../../../runner/${file}`, import.meta.url), 'utf8')
+const request = (action: HubAction, state: HubRequest['state'], reason: HubReason | null = null): HubRequest => ({ id: 'r', machineId: 'desktop', action, state, reason, askedAt: '2026-12-30T10:00:00.000Z' })
+const power = (requests: HubRequest[], on: boolean, pressed: HubAction | null = null) => powerOf({ requests }, on, 'Desktop', pressed)
+
+test('every reason a runner can give has a sentence on the page, and the page has none that nobody gives', () => {
+  const list = /export const HUB_REASONS = \[([^\]]+)\]/.exec(runner('hub-actions.mjs'))?.[1] ?? ''
+  const terminal = Array.from(list.matchAll(/'(\w+)'/g), match => match[1]!)
+  const asked = Array.from(runner('hub-requests.mjs').matchAll(/failed: '(\w+)'/g), match => match[1]!)
+  assert.ok(terminal.length > 20 && asked.length > 3)
+  assert.deepEqual(Object.keys(REASON_TEXT).toSorted(), [...new Set([...terminal, ...asked, 'no_answer'])].toSorted())
+})
+
+test('each sentence says something of its own and never shows the word of the runner', () => {
+  const all = Object.entries(REASON_TEXT).map(([reason, text]) => ({ reason, text: text('Desktop', 'hub_on') }))
+  assert.equal(new Set(all.map(({ text }) => text)).size, all.length)
+  for (const { reason, text } of all) {
+    assert.match(text, /^[A-Z].*\.$/, reason)
+    assert.doesNotMatch(text, /_|undefined/, reason)
+  }
+})
+
+test('the buttons follow what the computer reports, not what was asked', () => {
+  assert.deepEqual(power([], false), { going: null, failed: null, problem: null, offers: ['hub_on'] })
+  assert.deepEqual(power([request('hub_on', 'done')], false).offers, ['hub_on'])
+  assert.deepEqual(power([], true).offers, ['hub_restart', 'hub_off'])
+  assert.equal(power([request('hub_on', 'working')], false).going, 'hub_on')
+  assert.equal(power([request('hub_on', 'failed', 'stuck')], false, 'hub_on').problem, null)
+  assert.equal(power([request('hub_on', 'done'), request('hub_off', 'working')], true).going, null)
+})
+
+test('a reason goes away once the hub is as the person asked, except for codes that still work', () => {
+  assert.equal(power([request('hub_on', 'failed', 'port_taken')], false).failed, 'hub_on')
+  assert.equal(power([request('hub_on', 'failed', 'port_taken')], true).problem, null)
+  assert.equal(power([request('hub_off', 'failed', 'still_stopping')], false).problem, null)
+  assert.match(power([request('hub_off', 'failed', 'codes_kept')], false).problem ?? '', /couldn’t cancel the codes/)
+  assert.equal(power([request('hub_off', 'failed', 'codes_kept')], true).problem, null)
+  const restart = power([request('hub_restart', 'failed', 'is_off')], false)
+  assert.deepEqual([restart.failed, restart.offers], [null, ['hub_on']])
+  assert.match(restart.problem ?? '', /Turn it on instead/)
+})
+
+test('a failed restart keeps its reason only while the computer doesn’t report otherwise', () => {
+  for (const reason of ['waits_for_tailscale', 'tailscale_off', 'port_taken', 'service_refused', 'stuck', 'earlier_ending', 'not_listening', 'not_running', 'is_off', 'turned_off'] as const) {
+    assert.deepEqual([reason, power([request('hub_restart', 'failed', reason)], true).problem], [reason, null])
+    assert.notEqual(power([request('hub_restart', 'failed', reason)], false).problem, null)
+  }
+  for (const reason of ['no_answer', 'busy', 'no_tailscale', 'no_systemd'] as const) {
+    const { problem, failed } = power([request('hub_restart', 'failed', reason)], true)
+    assert.deepEqual([problem, failed], [REASON_TEXT[reason]('Desktop', 'hub_restart'), 'hub_restart'])
+  }
+})
+
+test('a hub that was turned off on the computer in the meantime is offered as off, not as something to try again', () => {
+  const { problem, failed, offers } = power([request('hub_on', 'failed', 'turned_off')], false)
+  assert.deepEqual([problem, failed, offers], ['The hub was turned off on Desktop in the meantime, so it stays off.', null, ['hub_on']])
+})
+
+test('a reason of a later version still gets a sentence', () => {
+  assert.equal(power([request('hub_on', 'failed', 'a_later_word' as HubReason)], false).problem, REASON_TEXT.failed('Desktop', 'hub_on'))
+})
+
+test('the question before turning off names who loses the accounts and only the jobs that run through this hub now', () => {
+  const caller = (machine: string, state: 'joined' | 'asked') => ({ join: machine, machine, name: machine, state, refusal: null, lastUsedAt: null })
+  const guest = (name: string, removed: boolean) => ({ id: name, by: 'code' as const, name, computer: null, lastUsedAt: null, used: null, reached: false, removed })
+  const hub = { machine: 'desktop', callers: [caller('laptop', 'joined'), caller('mini', 'asked')], guests: [guest('An', false), guest('Binh', true)] }
+  const run = (session: string, source: string, state: 'running' | 'done') => ({ session, state, choice: { kind: 'chat' as const, source, label: null, reason: null, computer: null }, work: undefined })
+  const runs = [run('a', 'claude/hub/desktop', 'running'), run('b', 'claude/hub/studio', 'running'), run('c', 'claude/hub/desktop', 'done'), run('d', 'claude/mark/desktop', 'running')]
+  const sessions = ['a', 'b', 'c', 'd'].map(id => ({ id, title: `Job ${id}` }))
+  assert.deepEqual(turnOffLines(hub, [{ id: 'laptop', name: 'Laptop' }], runs as never, sessions), [
+    'Laptop and An can’t use its accounts until you turn it on again.',
+    'This job uses it now: “Job a”. Open answers get up to 30 seconds to finish.',
+    'Teammate codes that nobody has used yet stop working.',
+  ])
+  assert.equal(turnOffLines({ machine: 'desktop', callers: [] }, [], [], [])[0], 'No computer uses it now.')
+})

@@ -89,7 +89,7 @@ function lastGood(file, key, known, log, more = '') {
 
 const DAY = String.raw`\d{4}-\d{2}-\d{2}`
 const OWN_FILES = [
-  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|seen|usage-sent)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
+  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|asked|seen|usage-sent)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
   ['usage', /^(?:ledger\.json(?:\.\d+\.tmp)?|stopped)$/],
   ['usage/days', new RegExp(`^${DAY}\\.json(?:\\.\\d+\\.tmp)?$`)],
   ['usage/records', new RegExp(`^${DAY}\\.jsonl$`)],
@@ -322,6 +322,12 @@ export function hubStore(home, log = () => {}) {
     loop,
     setLoop: ({ pid, started, start }) => write('background.json', { pid, started, start }),
     clearLoop: () => loop()?.pid === process.pid && rmSync(path('background.json'), { force: true }),
+    asked() {
+      const left = running('asked.json')
+      return isText(left?.request) && isText(left.action) && Number.isFinite(left.at) ? left : null
+    },
+    saveAsked: ({ request, action, at, hub }) => write('asked.json', { request, action, at, hub: hub && { pid: hub.pid, started: hub.started, start: hub.start } }),
+    clearAsked: () => rmSync(path('asked.json'), { force: true }),
     seen,
     keepSeen({ callers, everyMs = SEEN_MS, log }) {
       const changed = new Map()

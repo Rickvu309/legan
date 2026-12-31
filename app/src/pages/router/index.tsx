@@ -198,7 +198,7 @@ function Router({ params, path }: Route) {
   if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: hub ? crumbLabel(name) : used ? crumbLabel(owner, 'of') : id ? name ?? 'Computer' : 'Models and permissions' }]} />
   return (
     <Panel key={path} title={title} bodyClassName="s-panel">
-      {hub ? <HubPage id={id} />
+      {hub ? <HubPage key={id} id={id} />
         : used ? <UsedHubPage id={id} />
         : id ? <Parts at={AT} id={id} />
         : !synced ? <Parts at={AT} id={null} />

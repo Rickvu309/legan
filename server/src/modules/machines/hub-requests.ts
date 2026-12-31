@@ -1,0 +1,164 @@
+import { z } from 'zod'
+import type { HubAction, HubNotAsked, HubReason, HubRequest, HubRequests, HubRunnerReason } from '../../../../shared/index.ts'
+import { HttpError, type AccountId, type MachineId, type Queryable } from '../../platform/index.ts'
+import { howItUpdates } from '../../platform/updates/updates.ts'
+import { isCheckId, newCheckId } from './checkIds.ts'
+import { freshness } from './freshness.ts'
+import { closed, notFound, type Hubs } from './hubs.ts'
+import { HUB_REQUESTS_FROM, isBehind, waitsForCommand } from './install.ts'
+import type { Part, PartContext } from './parts.ts'
+import { CHECK, ownComputer, REVOKED_CHANNEL, type Computer } from './store.ts'
+
+const START_WITHIN_MS = 30_000
+const ANSWER_WITHIN_MS = 60_000
+const LATE_ANSWER_MS = 10 * 60_000
+const SHOWN_FOR_MS = 10 * 60_000
+const REPORT_WITHIN_MS = 10_000
+
+const RUNS_AFTER = { hub_on: true, hub_off: false, hub_restart: true } as const satisfies Record<HubAction, boolean>
+const ACTIONS = Object.keys(RUNS_AFTER) as HubAction[]
+
+const REASONS = Object.keys({
+  not_connected: 1, revoked: 1, legan_unreachable: 1, legan_refused: 1, not_open: 1, windows: 1,
+  no_tailscale: 1, waits_for_tailscale: 1, tailscale_off: 1, port_taken: 1, no_free_port: 1, no_start_time: 1,
+  another_legan: 1, no_systemd: 1, service_refused: 1, stuck: 1, earlier_ending: 1, not_listening: 1, not_running: 1,
+  still_stopping: 1, codes_kept: 1, is_off: 1, turned_off: 1, busy: 1, not_known: 1, failed: 1,
+} satisfies Record<HubRunnerReason, 1>) as HubRunnerReason[]
+
+const pressBody = z.object({ action: z.enum(ACTIONS) })
+const startBody = z.object({ request: z.string() })
+const answerBody = z.union([
+  z.object({ request: z.string(), done: z.literal(true) }),
+  z.object({ request: z.string(), failed: z.string().transform((word): HubRunnerReason => REASONS.find(reason => reason === word) ?? 'failed') }),
+])
+
+export type RequestRow = { id: string; machine_id: MachineId; action: HubAction; asked_at: Date; started_at: Date | null; answered_at: Date | null; reason: HubReason | null; answering: boolean; turned_at: Date | null }
+export type HubAsk = { type: 'hub_request'; request: string }
+
+type Known = Pick<Computer, 'name' | 'os' | 'lastSeenAt' | 'runnerVersion' | 'notTaken'>
+
+const ago = (now: Date, ms: number) => new Date(now.getTime() - ms)
+const over = () => new HttpError(409, 'hub_request_over', 'This request has ended, or this computer was never asked.')
+
+function stateOf({ action, asked_at, started_at, answered_at, reason, answering, turned_at }: RequestRow, now: Date): Pick<HubRequest, 'state' | 'reason'> {
+  const asWanted = answering === RUNS_AFTER[action]
+  const turnedSince = (at: Date) => turned_at !== null && turned_at > at
+  if (reason) return answered_at && reason !== 'codes_kept' && asWanted && turnedSince(answered_at) ? { state: 'done', reason: null } : { state: 'failed', reason }
+  if (answered_at) return { state: !asWanted && !turnedSince(answered_at) && now.getTime() - answered_at.getTime() < REPORT_WITHIN_MS ? 'working' : 'done', reason: null }
+  if (now.getTime() - asked_at.getTime() >= ANSWER_WITHIN_MS) return asWanted && turnedSince(asked_at) ? { state: 'done', reason: null } : { state: 'failed', reason: 'no_answer' }
+  return { state: started_at ? 'working' : 'asked', reason: null }
+}
+
+export const requestOf = (row: RequestRow, now: Date): HubRequest => ({ id: row.id, machineId: row.machine_id, action: row.action, ...stateOf(row, now), askedAt: row.asked_at.toISOString() })
+
+const isOpen = ({ state }: HubRequest): boolean => state === 'asked' || state === 'working'
+
+function whyNot(open: boolean, { os, lastSeenAt, runnerVersion }: Known, now: Date): HubNotAsked | null {
+  if (!open) return 'not_open'
+  if (/^windows\b/i.test(os)) return 'windows'
+  if (isBehind(runnerVersion, HUB_REQUESTS_FROM)) return 'too_old'
+  return freshness(lastSeenAt === null ? null : new Date(lastSeenAt), now).status === 'offline' ? 'offline' : null
+}
+
+function refusalOf(not: HubNotAsked, { name, runnerVersion, notTaken }: Known): HttpError {
+  if (not === 'not_open') return closed()
+  if (not === 'windows') return new HttpError(409, 'windows_hub', `${name} runs Windows. It can use a hub, but it can’t be one.`)
+  if (not === 'offline') return new HttpError(409, 'computer_offline', `${name} is offline. Turn it on and check that it’s connected to the internet, then try again.`)
+  return new HttpError(409, 'computer_too_old', `Legan on ${name} is too old for this. ${howItUpdates('online', waitsForCommand(runnerVersion, notTaken))}`)
+}
+
+async function rowsOf(q: Queryable, machineId: MachineId, now: Date): Promise<RequestRow[]> {
+  const { rows } = await q.query<RequestRow>(
+    `select r.id, r.machine_id, r.action, r.asked_at, r.started_at, r.answered_at, r.reason, coalesce(h.answering, false) as answering, h.turned_at
+     from machines_hub_requests r left join machines_hubs h on h.machine_id = r.machine_id
+     where r.machine_id = $1 and coalesce(r.answered_at, r.asked_at) > $2 order by r.asked_at desc, r.id`,
+    [machineId, ago(now, SHOWN_FOR_MS)],
+  )
+  return rows
+}
+
+export type HubRequesting = { part: Part; asks(machineId: MachineId, working: readonly string[]): Promise<HubAsk[]> }
+
+export function createHubRequests({ platform, requireAccount, requireMachine, computer }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): HubRequesting {
+  const { db, clock } = platform
+
+  async function known(accountId: AccountId, asked: string) {
+    const machineId = await ownComputer(db, accountId, accountId, asked, true)
+    const found = machineId && (await computer(accountId, machineId))
+    if (!machineId || !found) throw notFound()
+    return { machineId, found }
+  }
+
+  async function press(accountId: AccountId, asked: string, action: HubAction): Promise<HubRequest> {
+    const { machineId, found } = await known(accountId, asked)
+    const not = whyNot(open(accountId), found, clock.now())
+    if (not) throw refusalOf(not, found)
+    return db.tx(async tx => {
+      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and revoked_at is null for no key update', [machineId])
+      if (!rowCount) throw notFound()
+      const now = clock.now()
+      const [newest] = await rowsOf(tx, machineId, now)
+      const running = newest && isOpen(requestOf(newest, now)) ? newest : null
+      if (running?.action === action) return requestOf(running, now)
+      if (running && !running.answered_at) throw new HttpError(409, 'hub_request_open', `${found.name} is still busy with the last press. Wait until that has ended, then try again.`)
+      const id = newCheckId('hrq')
+      await tx.query(
+        `insert into machines_hub_requests (machine_id, account_id, action, id, asked_at) values ($1, $2, $3, $4, $5)
+         on conflict (machine_id, action) do update set id = excluded.id, asked_at = excluded.asked_at, started_at = null, answered_at = null, reason = null`,
+        [machineId, accountId, action, id, now],
+      )
+      await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, `${CHECK}${machineId}`])
+      return { id, machineId, action, state: 'asked', reason: null, askedAt: now.toISOString() }
+    })
+  }
+
+  return {
+    async asks(machineId, working) {
+      const { rows } = await db.query<{ id: string }>(
+        'select id from machines_hub_requests where machine_id = $1 and started_at is null and asked_at > $2 and id <> all($3) order by asked_at, id',
+        [machineId, ago(clock.now(), START_WITHIN_MS), working.filter(id => isCheckId('hrq', id))],
+      )
+      return rows.map(({ id }) => ({ type: 'hub_request', request: id }))
+    },
+    part: {
+      async changed(tx, { machineId }, change) {
+        if (change === 'revoked') await tx.query('delete from machines_hub_requests where machine_id = $1', [machineId])
+      },
+      routes(app) {
+        app.get('/machines/:id/hub/requests', async c => {
+          const accountId = await requireAccount(c)
+          const { machineId, found } = await known(accountId, c.req.param('id'))
+          const now = clock.now()
+          const not = whyNot(open(accountId), found, now)
+          return c.json({ not, requests: (await rowsOf(db, machineId, now)).map(row => requestOf(row, now)) } satisfies HubRequests, 200, { 'cache-control': 'no-store' })
+        })
+        app.post('/machines/:id/hub/requests', async c => {
+          const accountId = await requireAccount(c)
+          const { action } = pressBody.parse(await c.req.json())
+          return c.json({ request: await press(accountId, c.req.param('id'), action) }, 202)
+        })
+        app.post('/runner/hub/requests/start', async c => {
+          const { machineId, accountId } = await requireMachine(c)
+          const { request } = startBody.parse(await c.req.json())
+          const now = clock.now()
+          const { rows: [started] } = open(accountId) && isCheckId('hrq', request) ? await db.query<{ action: HubAction }>(
+            'update machines_hub_requests set started_at = $3 where id = $1 and machine_id = $2 and started_at is null and asked_at > $4 returning action',
+            [request, machineId, now, ago(now, START_WITHIN_MS)],
+          ) : { rows: [] }
+          if (!started) throw over()
+          return c.json({ action: started.action })
+        })
+        app.post('/runner/hub/requests/answer', async c => {
+          const { machineId, body } = await fromMachine(c, answerBody)
+          const now = clock.now()
+          const { rowCount } = isCheckId('hrq', body.request) ? await db.query(
+            'update machines_hub_requests set answered_at = $3, reason = $4 where id = $1 and machine_id = $2 and answered_at is null and started_at > $5',
+            [body.request, machineId, now, 'failed' in body ? body.failed : null, ago(now, LATE_ANSWER_MS)],
+          ) : { rowCount: 0 }
+          if (!rowCount) throw over()
+          return c.body(null, 204)
+        })
+      },
+    },
+  }
+}

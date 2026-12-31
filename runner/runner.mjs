@@ -30,6 +30,7 @@ import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { createConnections } from './connection.mjs'
 import { getCommit } from './code-get.mjs'
+import { createHubRequests } from './hub-requests.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
@@ -121,6 +122,7 @@ export function createRunner({
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
   const connections = createConnections({ home, network, api })
+  const hubRequests = createHubRequests({ home, network, api, log, signal: lifetime.signal })
   let visit = null
   let gitHub = null
   let probing = null
@@ -676,7 +678,7 @@ export function createRunner({
 
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
-    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(leftovers.doing().filter(([id]) => !runs.has(id)).map(([id, does]) => `${id} (${does})`), host.doing())
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(leftovers.doing().filter(([id]) => !runs.has(id)).map(([id, does]) => `${id} (${does})`), host.doing(), hubRequests.working().length ? 'a change of the hub that was asked for in Legan' : [])
   }
 
   function jobEnded(run, event) {
@@ -1541,6 +1543,7 @@ export function createRunner({
     else if (command?.type === 'look') void lookNow({ answer: true })
     else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'connect') connections.check(command).catch(error => log(`Couldn't check a connection: ${error.message}`))
+    else if (command?.type === 'hub_request') hubRequests.take(command).catch(error => log(`hub: couldn’t do what was asked in Legan: ${error.message}`))
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
       if (run) heardStop(run)
@@ -1580,7 +1583,7 @@ export function createRunner({
         const passed = notTaken()
         const left = accounts.left().filter(isKnown).map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
-        const checking = [...(near.checking ?? []), ...connections.checking()]
+        const checking = [...(near.checking ?? []), ...connections.checking(), ...hubRequests.working()]
         const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, ...silence.report(), running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
         told = report.agents
@@ -1633,6 +1636,7 @@ export function createRunner({
       openCodex(commands.codex)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()
+      hubRequests.resume().catch(error => log(`hub: couldn’t finish what was asked in Legan: ${error.message}`))
       const began = clock()
       const first = probeNow()
       if (agents) probing = first.finally(() => { probing = null })
