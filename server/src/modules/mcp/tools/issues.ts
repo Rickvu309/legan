@@ -9,7 +9,7 @@ import { MISSING, type WriteScope } from '../scope.ts'
 import type { AgentTool, Outcome, ToolParts, WriteCall, WriteTool } from '../types.ts'
 
 const LISTED = 10
-const LONGEST_NAME = 200
+const LONGEST_NAME = 2000
 const MOST_LABELS = 50
 const LONGEST_TITLE = WORKSPACE_LIMITS.titleChars
 const FIRST = 'triage'
@@ -146,7 +146,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     const { grant } = scope
     if (grant.level === 'suggest') throw new ToolRefused(ONLY_SUGGESTS)
     if (team !== undefined) throw new ToolRefused(STAYS_IN_TEAM)
-    if (labels) throw new ToolRefused(LABELS_ONE_BY_ONE)
+    
     if (Object.values(asked).every(value => value === undefined)) throw new ToolRefused(NOTHING_ASKED)
     const held = await forAgents.heldIssue(tx, grant.workspace, id)
     await scope.require({ issues: [id] })
@@ -162,7 +162,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
       inProject = chooser('project', all.filter(one => !stored.team || one.id === stored.project || teamOf.get(one.id) === stored.team))(project)
     }
     if (inProject === null && grant.projects !== 'all') throw new ToolRefused(KEEPS_A_PROJECT)
-    const aboveNow = parent === null && stored.parent && !(await openIn(scope, [stored.parent])).size ? undefined : parent
+    const aboveNow = parent
     if (parent) {
       if (!(await openIn(scope, [parent])).size) throw new ToolRefused(noSuch('parent', parent))
       if (await forAgents.isAtOrUnder(tx, grant.workspace, parent, id)) throw new ToolRefused(LOOP)

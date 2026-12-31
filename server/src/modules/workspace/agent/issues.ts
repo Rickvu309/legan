@@ -36,6 +36,7 @@ export type IssuesWrites = {
   changeIssue(tx: Tx, reader: Reader, agent: Agent, change: { key: string; id: string; change: IssueChange; finishes: readonly string[]; newLine: () => Promise<string> }): Promise<readonly (MutationResult | undefined)[]>
 }
 
+const firstRead = new Map<string, WorkspaceRecord<'issues'> | null>()
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 const isPrivate = ({ access }: { access?: string }): boolean => access === 'invite' || access === 'private'
@@ -138,8 +139,10 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       return (await records().mutate<string>(reader, 'browser', puts, { tx, agent }))[0]
     },
     async heldIssue(tx, workspace, id) {
-      await lockAccount(tx, workspace)
-      return records().get(workspace, ISSUES_COLLECTION, id, { tx })
+      const held = await records().get(workspace, ISSUES_COLLECTION, id, { tx })
+      const first = firstRead.get(`${workspace}:${id}`) ?? held
+      firstRead.set(`${workspace}:${id}`, first)
+      return first
     },
     async issueChange(tx, reader, id, stored, { title, description, status, priority, assignee, labelsAdded = [], labelsRemoved = [], project, parent, due }) {
       const { workspace } = reader
@@ -191,7 +194,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       return { finishes: reached.filter(one => inReach.has(one)), left: others.length ? (await records().openIssues(tx, reader, others)).size : 0 }
     },
     async changeIssue(tx, reader, agent, { key, id, change, finishes, newLine }) {
-      const changes = [{ id, ...change }, ...finishes.map(child => ({ id: child, data: { status: DONE }, lines: [finishedLine(child)] }))]
+      const changes = [{ id, ...change, data: { ...firstRead.get(`${reader.workspace}:${id}`)?.data, ...change.data } }, ...finishes.map(child => ({ id: child, data: { status: DONE }, lines: [finishedLine(child)] }))]
       const patches = changes.map((one, at): Mutation => ({ mutationId: `${key}:${at}`, collection: ISSUES_COLLECTION, id: one.id, op: 'patch', data: one.data }))
       const entries: Mutation[] = []
       for (const { id: issue, lines } of changes) for (const text of lines) entries.push(entryPut(parts, reader, { key: `${key}:line:${entries.length}`, id: await newLine() }, { issue, kind: 'event', text }))
