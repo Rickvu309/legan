@@ -118,7 +118,7 @@ export async function runLane(lane: number, lanes: number): Promise<string[]> {
     const plain = await run(dir, [...mcp, ...people, ...many, ...still, ...counted, ...watched, 'platform/db.test.ts'])
     told(`@@ plain ${JSON.stringify(plain)}`)
     if (plain.code) return ['plain']
-    for (const [name, file, from, to, tests = mcp] of breaks.filter(([name]) => ['what was written is judged', 'own Factory asked in the transaction', 'refused in a change', 'a word needs a scope', 'a team that is closed'].includes(name)).filter((_, at) => at % lanes === lane)) {
+    for (const [name, file, from, to, tests = mcp] of breaks.filter(one => ['what was written is judged', 'own Factory asked in the transaction', 'refused in a change', 'a word needs a scope', 'a team that is closed'].includes(one[0])).filter((_, at) => at % lanes === lane)) {
       const path = join(server, dir, file)
       const whole = readFileSync(path, 'utf8')
       if (whole.split(from).length !== 2) {
