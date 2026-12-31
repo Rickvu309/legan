@@ -1,4 +1,4 @@
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { routePath } from 'hono/route'
 import { z } from 'zod'
@@ -10,6 +10,8 @@ import { eraseLeaving } from './eraseLeaving.ts'
 import { tryEraseLock } from './eraseLock.ts'
 import { invitationService } from './invitations.ts'
 import { advanceReaders, holdAccount, type Departure } from './memberships.ts'
+import { CODE_TTL, MAIL_LIMITS, codeHash, newCode, retryAfter, tryCode } from './codes.ts'
+import { createConfirm } from './confirm.ts'
 import { createHandover, onward, startCountAgain } from './handover.ts'
 import { familyMark, readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
@@ -88,7 +90,7 @@ export type IdentityHandle = {
   hasAutomaticName(q: Queryable, person: AccountId, name: string): Promise<boolean>
   isShared(tx: Queryable, accountId: AccountId): Promise<boolean>
   requireAccount(c: Context<Env>): Promise<AccountId>
-  signedInAt(c: Context<Env>): Promise<Date>
+  confirmedLately(c: Context<Env>): Promise<boolean>
   openAgents(reader: Reader, q?: Queryable): Promise<(agent: string) => boolean>
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
   requireReader(c: Context<Env>): Promise<Reader>
@@ -111,18 +113,12 @@ export type IdentityHandle = {
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
-const SIGN_IN_TTL = 10 * MINUTE
 const SESSION_EXTEND_AFTER = HOUR
 const SESSION_CACHE_MS = 5_000
 const MAX_SESSION_CACHE = 10_000
-const MAX_CODE_TRIES = 5
 const MAX_NEXT = 2_000
 const PAGE_ACCOUNT_HEADER = 'x-legan-account'
 const PAGE_ACCOUNT_QUERY = 'account'
-const EMAIL_LIMITS = [
-  { window: MINUTE, max: 1 },
-  { window: HOUR, max: 5 },
-]
 const CLIENT_LIMITS = [
   { window: MINUTE, max: 10 },
   { window: HOUR, max: 50 },
@@ -179,25 +175,13 @@ const linkBody = z.object({ token: z.string().min(1).max(200) })
 const pageSecret = z.string().transform(asToken).optional().catch(null)
 const verifyBody = z.union([linkBody.extend({ pageSecret }), z.object({ email, code: z.string().max(32), pageSecret })])
 
-const codeHash = (signInId: string, code: string) => sha256(`${signInId}:${code}`)
 const reasonOf = (error: unknown) => (error instanceof Error && 'code' in error ? error.code : 'unknown')
-const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b)
 
 const invalidCode = () => new HttpError(400, 'auth_code_invalid', 'That code or link is wrong, used or expired. Check the newest email, or ask for a new code.')
 const tooManyTries = () => new HttpError(400, 'auth_too_many_tries', 'Too many wrong codes. Open the link in the email, or ask for a new code.')
 const unauthenticated = () => new HttpError(401, 'unauthenticated', 'Sign in to continue.')
 
 type SignInRow = { id: string; email: string; session_seed: Buffer | null; code_hash: Buffer; tries: number; expires_at: Date; closed_at: Date | null; app: string | null; next: string | null }
-
-function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): number {
-  let wait = 0
-  for (const { window, max } of limits) {
-    const inside = times.filter(time => now - time.getTime() < window)
-    const blocking = inside[max - 1]
-    if (blocking) wait = Math.max(wait, blocking.getTime() + window - now)
-  }
-  return Math.ceil(wait / 1000)
-}
 
 const pageSession = (mark: string | null, hash: Buffer) => sha256('legan page session:' + (mark ?? hash.toString('hex'))).toString('base64url')
 const setupSession = (hash: Buffer) => sha256('legan setup session:' + hash.toString('hex')).toString('base64url')
@@ -348,6 +332,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
 
   async function cleanUp(now: Date) {
     await db.query(`delete from identity_sign_ins where id in (select id from identity_sign_ins where created_at < $1 limit 500)`, [new Date(now.getTime() - DAY)])
+    await db.query(`delete from identity_confirmations where id in (select id from identity_confirmations where created_at < $1 limit 500)`, [new Date(now.getTime() - DAY)])
     await endExpiredFamilies(db, now)
     await db.query(`delete from identity_handovers where token_hash in (select token_hash from identity_handovers where expires_at <= $1 limit 500)`, [now])
   }
@@ -370,7 +355,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const ip = c.req.header('x-legan-client-ip')?.trim()
     const clientHash = ip ? sha256(`client:${ip}`) : null
 
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
+    const code = newCode()
     const token = newToken()
     const signInId = newId('signin', now.getTime())
 
@@ -379,7 +364,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       if (clientHash) await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`identity:client:${clientHash.toString('hex')}`])
       const hourAgo = new Date(now.getTime() - HOUR)
       const byEmail = await tx.query<{ created_at: Date }>(`select created_at from identity_sign_ins where email = $1 and created_at > $2 order by created_at desc`, [address, hourAgo])
-      let seconds = retryAfter(byEmail.rows.map(row => row.created_at), EMAIL_LIMITS, now.getTime())
+      let seconds = retryAfter(byEmail.rows.map(row => row.created_at), MAIL_LIMITS, now.getTime())
       if (clientHash) {
         const byClient = await tx.query<{ created_at: Date }>(`select created_at from identity_sign_ins where client_hash = $1 and created_at > $2 order by created_at desc`, [clientHash, hourAgo])
         seconds = Math.max(seconds, retryAfter(byClient.rows.map(row => row.created_at), CLIENT_LIMITS, now.getTime()))
@@ -387,7 +372,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       if (seconds > 0) return seconds
       await tx.query(
         `insert into identity_sign_ins (id, email, client_hash, code_hash, token_hash, created_at, expires_at, closed_at, closed_reason, app, next) values ($1, $2, $3, $4, $5, $6, $7, $6, 'unsent', $8, $9)`,
-        [signInId, address, clientHash, codeHash(signInId, code), sha256(token), now, new Date(now.getTime() + SIGN_IN_TTL), goal?.app ?? null, goal?.next ?? null],
+        [signInId, address, clientHash, codeHash(signInId, code), sha256(token), now, new Date(now.getTime() + CODE_TTL), goal?.app ?? null, goal?.next ?? null],
       )
       return 0
     })
@@ -447,15 +432,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       const isRepeat = row.closed_at !== null
       if (!isRepeat && row.expires_at <= now) return { error: 'invalid' as const }
       if (!byLink) {
-        if (!isRepeat && row.tries >= MAX_CODE_TRIES) return { error: 'tries' as const }
-        const code = body.code.trim()
-        if (!/^\d{6}$/.test(code)) return { error: 'invalid' as const }
-        if (!same(codeHash(row.id, code), row.code_hash)) {
-          if (isRepeat) return { error: 'invalid' as const }
-          const tries = row.tries + 1
-          await tx.query(`update identity_sign_ins set tries = $2 where id = $1`, [row.id, tries])
-          return { error: tries >= MAX_CODE_TRIES ? ('tries' as const) : ('invalid' as const) }
-        }
+        const tried = tryCode(isRepeat ? { ...row, tries: 0 } : row, body.code)
+        if (!isRepeat && (tried === 'wrong' || tried === 'last_wrong')) await tx.query(`update identity_sign_ins set tries = $2 where id = $1`, [row.id, row.tries + 1])
+        if (tried !== 'right') return { error: !isRepeat && (tried === 'spent' || tried === 'last_wrong') ? ('tries' as const) : ('invalid' as const) }
       }
       const goal = handover.goal(row.app ?? undefined, row.next ?? undefined)
       if (isRepeat) {
@@ -698,12 +677,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return { accountId, hash: sha256(token) }
   }
 
-  async function signedInAt(c: Context<Env>): Promise<Date> {
-    const { hash } = await signedInAs(c)
-    const row = (await db.query<MadeRow>(`select ${MADE} from identity_sessions s where s.token_hash = $1`, [hash])).rows[0]
-    if (!row) throw unauthenticated()
-    return row.signed_in_at
-  }
+  const confirmation = createConfirm(platform, signedInAs)
 
   async function listSessions(c: Context<Env>) {
     const { accountId, hash } = await signedInAs(c)
@@ -777,7 +751,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
-    signedInAt,
+    confirmedLately: confirmation.lately,
     async hasAutomaticName(q, person, name) {
       const [account] = (await q.query<{ email: string }>('select email from identity_accounts where id = $1', [person])).rows
       return !!account && automaticName(name, account.email)
@@ -896,6 +870,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       })
       app.delete('/members/:person', async c => changeMember(c, await this.requireReader(c)))
       app.patch('/members/:person', async c => changeMember(c, await this.requireReader(c)))
+      confirmation.routes(app)
       handover.routes(app)
     },
   }

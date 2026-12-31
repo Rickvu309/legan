@@ -3,6 +3,8 @@
   "POST /api/auth/start": ["everybody", "nothing (204); sends a mail"],
   "POST /api/auth/link": ["everybody", "the email address of a sign-in link"],
   "POST /api/auth/verify": ["everybody", "account, workspace, session cookie"],
+  "POST /api/auth/confirm": ["signed-in", "own email address, shortened; sends a mail", "office"],
+  "POST /api/auth/confirm/verify": ["signed-in", "nothing (204)", "office"],
   "POST /api/auth/sign-out": ["everybody", "nothing (204)"],
   "GET /api/auth/handover/begin": ["everybody", "a redirect"],
   "GET /api/auth/handover/issue": ["everybody", "a redirect; with a session, a handover token in it"],

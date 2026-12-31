@@ -75,6 +75,8 @@ const personal = [
   'GET /api/auth/sessions',
   'DELETE /api/auth/sessions',
   'DELETE /api/auth/sessions/:id',
+  'POST /api/auth/confirm',
+  'POST /api/auth/confirm/verify',
   'POST /api/auth/workspace',
   'GET /api/bot/history',
   'GET /api/bot/days/:day',
