@@ -521,6 +521,7 @@ test('a start of the runner takes the files of ended runs from the sources folde
   const own = ['key', 'settings.json', 'agent']
   put('run-a1B2c3', own.slice(0, 2))
   put('run-empty0', [])
+  put('run-tools0', ['tools.json'])
   put('run-mixed0', [...own.slice(0, 2), 'notes.txt'])
   put('run-mixed1', own.slice(0, 1))
   put('run-mixed1/more', ['key'])
