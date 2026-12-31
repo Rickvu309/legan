@@ -130,7 +130,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
     },
     usedBy(pid) { try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
     settings(own) {
-      const env = { ...own.env, ...added, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
+      const env = { ...own.env, ...added, ...pastProxies(address, loads, own.env), ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
       writeFileSync(settingsFile, JSON.stringify({ ...own, customHeadersHelper: '', apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
@@ -166,19 +166,26 @@ function headerValues(lines) {
 }
 export const signInValues = () => [process.env, envIn(settingsOfPerson())].flatMap(env => [...SIGN_IN_VALUES.map(name => env[name]), ...headerValues(env.ANTHROPIC_CUSTOM_HEADERS)]).flatMap(key => secretsOf({ key }))
 
-function pastProxies(address, files) {
+const PROXIES = /^(?:https?|all)_proxy$/i
+
+export const hasProxies = files => Object.entries(Object.assign({}, process.env, ...files.map(envIn))).some(([name, value]) => PROXIES.test(name) && value)
+
+function pastProxies(address, files, own) {
   const host = new URL(address).hostname
-  if (!loopback(host)) return {}
-  const set = Object.assign({}, process.env, ...files.map(envIn))
+  return loopback(host) ? aroundProxies([host, host.replace(/^\[|\]$/g, '')], files, own) : {}
+}
+
+export function aroundProxies(hosts, files, own) {
+  const set = Object.assign({}, process.env, ...files.map(envIn), own)
   const except = list => {
     const own = String(list ?? '').trim()
-    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), host, host.replace(/^\[|\]$/g, '')])].join(',')
+    return own === '*' ? own : [...new Set([...own.split(',').map(one => one.trim()).filter(Boolean), ...hosts])].join(',')
   }
   return { NO_PROXY: except(set.NO_PROXY ?? set.no_proxy), no_proxy: except(set.no_proxy ?? set.NO_PROXY) }
 }
 
 const RUN_FOLDER = /^run-[A-Za-z0-9]{6}$/
-const RUN_FILES = ['key', 'settings.json', 'agent', 'auth.json', 'auth.json.lock', 'auth.json.commit.lock']
+const RUN_FILES = ['key', 'settings.json', 'agent', 'auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'tools.json']
 
 const isRunFolder = folder => lstatSync(folder).isDirectory() && readdirSync(folder, { withFileTypes: true }).every(entry => entry.isFile() && RUN_FILES.includes(entry.name))
 

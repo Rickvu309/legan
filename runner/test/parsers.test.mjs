@@ -264,7 +264,7 @@ test('Claude Code never gets a shell', () => {
   assert.ok(!claude.some(a => /danger|bypass/.test(a)))
 })
 
-const TOOLS_OF_LEGAN = claudeTools({ allow: ['mcp__legan__read_record'], url: 'https://legan.example/api/runs/tools', key: 'made-up' }, { env: {} })
+const TOOLS_OF_LEGAN = claudeTools({ allow: ['mcp__legan__read_record'], file: '/made-up/run/tools.json' }, { env: {} })
 const closedClaude = [undefined, 'session-42'].map(sessionId => claudeArgs({ sessionId, tools: TOOLS_OF_LEGAN, closed: true }))
 const closedCodex = [undefined, CODEX_SESSION].map(sessionId => codexArgs({ sessionId, closed: true, task: TASK, servers: [] }))
 const flagOf = (args, flag) => args[args.indexOf(flag) + 1]
@@ -313,7 +313,7 @@ test('the web opens only when the server says so, and a server from before modes
 test('a closed run can’t reach the person’s own MCP servers, apps, hooks or skills', () => {
   for (const args of closedClaude) {
     assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'))
-    assert.deepEqual(Object.keys(JSON.parse(flagOf(args, '--mcp-config')).mcpServers), ['legan'])
+    assert.equal(flagOf(args, '--mcp-config'), '/made-up/run/tools.json')
     assert.equal(JSON.parse(flagOf(args, '--settings')).disableAllHooks, true)
   }
   for (const args of closedCodex) for (const wanted of ['--ignore-rules', ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
