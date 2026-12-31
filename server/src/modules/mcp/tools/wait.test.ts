@@ -133,7 +133,7 @@ test('a work order says why it waits: for a merge, for a review, for a computer 
   await line({ kind: 'refused', reason: 'other', text: 'Stand-in may no longer build this.' })
   assert.deepEqual(await waits(), { text: 'Stand-in may no longer build this.', outside: true })
   const run = await chat('ses-build')
-  await c.db.query("update runs_runs set work = $2 where id = $1", [run, JSON.stringify({ action: 'build', order: order.id, attempt: 1 })])
+  await endRun(c.db, run, { state: 'queued', work: { action: 'build', order: order.id, attempt: 1 } })
   await markWaiting(c.db, run, 'chosen_offline', '“Desk” is offline.')
   await save('patch', 'workOrders', order.id, { line: null, stage: 'queued', attempts: 1, latestAttempt: `${order.id}:1` })
   assert.deepEqual(await waits(), { text: '“Desk” is offline.', outside: true })
