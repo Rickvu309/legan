@@ -380,6 +380,11 @@ test('a run starts only when its agent can be held inside its folder', () => {
       assert.equal(codex(undefined), `Codex is too old to be kept inside the folder of its work. Update it to ${oldest} or newer on this computer.`)
       assert.equal(buildProblem({ agent: 'codex', version: oldest, commands: true }), null)
       assert.equal(buildProblem({ agent: 'codex', version: before, commands: true }).reason, 'agent_outdated')
+      for (const suffix of ['-beta.1', '+build.7']) {
+        assert.deepEqual([codex(`${oldest}${suffix}`), codex(`${before}${suffix}`)?.includes('too old')], [null, true])
+        assert.deepEqual([problem(`2.1.319${suffix}`), problem(`2.1.10${suffix}`)?.includes('too old')], [null, true])
+        assert.deepEqual([`2.1.341${suffix}`, `2.1.340${suffix}`].map(version => buildProblem({ agent: 'claude', version })?.reason ?? null), [null, 'agent_outdated'])
+      }
     }
   } finally {
     Object.defineProperty(process, 'platform', { value: real })
