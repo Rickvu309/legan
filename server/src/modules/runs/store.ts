@@ -2352,12 +2352,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   type Access = Awaited<ReturnType<Store['accessFor']>>
 
   async function openToStarter(tx: Tx, reader: Reader, rows: readonly AccessRow[], allowed: ReadonlyMap<string, Given>): Promise<ReadonlySet<string>> {
-    const isFree = (row: AccessRow) => !!(row.work || row.turn || row.factory) || allowed.has(row.id)
+    const isFree = (row: AccessRow) => allowed.has(row.id)
     const open = new Set<string>(rows.filter(isFree).map(({ id }) => id))
     const ofDocument = Map.groupBy(rows.filter(row => !isFree(row) && row.document_id), row => row.document_id)
     for (const [document, waiting] of ofDocument) {
       const again = await readableRuns(tx, reader, new Set(waiting.map(({ id }) => id)), [], document)
-      for (const id of again.allowed.keys()) open.add(id)
+      for (const id of again.allowed.keys()) open.delete(id)
     }
     return open
   }
@@ -2371,7 +2371,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       [workspace, runIds],
     )
     const rows = issueOnly ? all.filter(row => row.issue_id) : all
-    const [own, others] = [rows.filter(row => row.started_by === person), rows.filter(row => row.started_by !== person && !row.turn && !row.work && !row.factory)]
+    const [own, others] = [rows.filter(row => row.started_by === person), rows.filter(row => row.started_by !== person)]
     const isShared = await accounts.isShared(tx, workspace)
     const asked = [...(isShared ? own : []), ...others].map(({ id }) => id)
     const allowed = asked.length ? (await readableRuns(tx, reader, new Set(asked))).allowed : new Map<string, Given>()
