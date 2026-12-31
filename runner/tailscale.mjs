@@ -1,11 +1,11 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { BlockList, isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { resolveCommand } from './launch.mjs'
 
 const STAND_IN = process.env.LEGAN_TAILSCALE || null
-const APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 
 const EVERYWHERE = new Set(['0.0.0.0/0', '::/0'])
 const ASK_MS = 5000
@@ -36,25 +36,31 @@ export function tailnetOf(server, standIn = STAND_IN) {
   const allowed = address => onTailnet(address) || (local && loopback.check(plainAddress(address)))
   const held = local ? () => true : heldHere
   const command = standIn ? { command: standIn } : {}
-  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), funnel: () => funnel(command), state: () => tailscaleState(command), ping: address => ping(address, command) }
+  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), funnel: () => funnel(command), state: () => tailscaleState(command), program: () => command.command ?? installed(), ping: address => ping(address, command) }
 }
 
-const installed = () => (process.platform === 'darwin' && existsSync(APP) ? APP : 'tailscale')
+const installed = () => (process.platform === 'darwin' && existsSync(TAILSCALE_APP) ? TAILSCALE_APP : 'tailscale')
 
 export const heldHere = address => Object.values(networkInterfaces()).flat().some(own => plainAddress(own?.address) === address)
 
-function run(command, args, patienceMs = ASK_MS) {
+const asCommand = env => (process.platform === 'darwin' ? { ...env, TAILSCALE_BE_CLI: '1' } : env)
+
+export function startTailscale(command, args, env = {}) {
+  const resolved = resolveCommand(command)
+  return resolved && spawn(resolved.file, [...resolved.prefix, ...args], { env: asCommand({ ...process.env, ...env }), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+}
+
+export function askTailscale(command, args, patienceMs = ASK_MS) {
   return new Promise(ok => {
     const resolved = resolveCommand(command)
     if (!resolved) return ok({ failed: true, missing: true, stdout: '', stderr: '' })
-    const env = process.platform === 'darwin' ? { ...process.env, TAILSCALE_BE_CLI: '1' } : process.env
-    const child = execFile(resolved.file, [...resolved.prefix, ...args], { env, timeout: patienceMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => ok({ failed: !!error, missing: error?.code === 'ENOENT', stdout: String(stdout), stderr: String(stderr) }))
+    const child = execFile(resolved.file, [...resolved.prefix, ...args], { env: asCommand(process.env), timeout: patienceMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => ok({ failed: !!error, missing: error?.code === 'ENOENT', stdout: String(stdout), stderr: String(stderr) }))
     child.stdin?.end()
   })
 }
 
 export async function tailscaleAddress({ command = installed(), held = heldHere, allowed = onTailnet } = {}) {
-  const { failed, stdout } = await run(command, ['status', '--json', '--peers=false'], ADDRESS_MS)
+  const { failed, stdout } = await askTailscale(command, ['status', '--json', '--peers=false'], ADDRESS_MS)
   if (failed) return null
   let status
   try {
@@ -72,7 +78,7 @@ const STATES = { Running: 'running', Stopped: 'stopped', NoState: 'stopped', Sta
 const nothing = tailscale => ({ tailscale, keyExpiresAt: null, blocksIncoming: null, network: null })
 
 export async function tailscaleState({ command = installed(), patienceMs = ASK_MS } = {}) {
-  const { failed, missing, stdout, stderr } = await run(command, ['status', '--json', '--peers=false'], patienceMs)
+  const { failed, missing, stdout, stderr } = await askTailscale(command, ['status', '--json', '--peers=false'], patienceMs)
   if (missing) return nothing('missing')
   if (failed) return nothing(NOT_RUNNING.test(stderr) ? 'stopped' : 'unreadable')
   let status
@@ -83,7 +89,7 @@ export async function tailscaleState({ command = installed(), patienceMs = ASK_M
   }
   const tailscale = STATES[status?.BackendState] ?? 'unreadable'
   const expires = Date.parse(status?.Self?.KeyExpiry ?? '')
-  const shields = tailscale === 'running' ? (await run(command, ['get', 'shields-up'], patienceMs)).stdout.trim() : ''
+  const shields = tailscale === 'running' ? (await askTailscale(command, ['get', 'shields-up'], patienceMs)).stdout.trim() : ''
   const network = status?.CurrentTailnet?.StableID
   return {
     tailscale,
@@ -96,7 +102,7 @@ export async function tailscaleState({ command = installed(), patienceMs = ASK_M
 export async function ping(address, { command = installed(), patienceMs = PING_MS } = {}) {
   const plain = plainAddress(address)
   if (!isIP(plain)) return false
-  const { stdout } = await run(command, ['ping', '--c=1', '--until-direct=false', '--timeout=3s', plain], patienceMs)
+  const { stdout } = await askTailscale(command, ['ping', '--c=1', '--until-direct=false', '--timeout=3s', plain], patienceMs)
   return /^pong from /m.test(stdout)
 }
 
@@ -105,7 +111,7 @@ const list = value => (Array.isArray(value) ? value : []).map(bare)
 const parse = text => JSON.parse(text, (_, value, { source }) => (typeof value === 'number' && !Number.isSafeInteger(value) ? source : value))
 
 async function ask(command, args) {
-  const { failed, stdout, stderr } = await run(command, args)
+  const { failed, stdout, stderr } = await askTailscale(command, args)
   if (failed) throw new Error('Tailscale did not answer.', { cause: stderr.trim() })
   try {
     return parse(stdout)

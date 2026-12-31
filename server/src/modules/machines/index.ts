@@ -23,6 +23,7 @@ import { createHubHours, type ReadJobHours } from './hub-hours.ts'
 import { createHubRequests, type HubAsk } from './hub-requests.ts'
 import { createHubsOff, type HubsOff } from './hub-off.ts'
 import { createHubUses } from './hub-uses.ts'
+import { createTailscaleSignIns } from './tailscale-sign-in.ts'
 import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, HUB_REQUESTS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createLeft, createPlansLeft, fullUntil } from './left.ts'
@@ -201,6 +202,7 @@ export const machines: Module<MachinesHandle> = {
       platform,
       records,
       requireReader: accounts.requireReader,
+      signedInAt: accounts.signedInAt,
       requireMachine,
       computer: (accountId, machineId) => store.get(accountId, machineId),
     }
@@ -221,8 +223,9 @@ export const machines: Module<MachinesHandle> = {
     const connecting = createConnecting(context, networks.others)
     const plansLeft = createPlansLeft(platform)
     const hubRequests = createHubRequests(context, hubs)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part, hubRequests.part]
-    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
+    const tailscaleSignIns = createTailscaleSignIns(context, hubs, hubRequests)
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs, hubHours.save), hubHours.part, createHubUses(context, hubs), createOnTimes(context), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), createHubAccounts(context, hubs, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part, hubRequests.part, tailscaleSignIns.part]
+    const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep()) + (await tailscaleSignIns.sweep())
     const store = createStore(
       platform,
       mirror,
