@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { test, type TestContext } from 'node:test'
+import { assemble } from '../../../../../app/src/lib/remote/records.ts'
+import type { ActivityNote, Milestone } from '../../../../../shared/index.ts'
+import type { Sent } from '../answers.ts'
+import { MISSING } from '../scope.ts'
+import { deskOf, factOf, partsOf, readsOf } from '../testing/office.ts'
+
+type Data = Record<string, unknown>
+
+const said = (sent: Sent) => {
+  assert.equal(sent.isError, true, JSON.stringify(sent.structuredContent))
+  return sent.content[0].text
+}
+const textOf = (sent: Sent) => sent.content[0].text
+const idOf = (sent: Sent): string => String(factOf(sent)['id'])
+const revOf = (sent: Sent): number => Number(factOf(sent)['rev'])
+const STEP = { status: 'todo', labels: [] }
+const DRAFT: Milestone = { id: 'm-1', name: 'Draft', date: 'Dec 20', done: false, count: 2, total: 5 }
+const REVIEW: Milestone = { id: 'm-2', name: 'Review', date: '', done: false, count: 0, total: 0 }
+const OPENED: ActivityNote = { id: 'act-1', who: 'mv', text: 'Ann created the project', time: '2026-12-01T10:00:00.000Z' }
+
+async function studio(t: TestContext) {
+  const during: { converting?: () => Promise<unknown> } = {}
+  const asPerson = AsyncLocalStorage.snapshot()
+  const desk = await deskOf(t, { converting: () => asPerson(async () => during.converting?.()) })
+  const { c, owner, place, put, records } = desk
+  await put(place, [
+    ['teams', 'crew', { name: 'Crew', access: 'open', members: ['mv'], joined: true }],
+    ['teams', 'shop', { name: 'Shop', access: 'open', members: [], joined: false }],
+    ['teams', 'old', { name: 'Old', access: 'open', members: ['mv'], joined: true, archived: true }],
+    ['people', 'mv', { name: 'Ann Vale', first: 'Ann', role: 'Owner' }],
+    ['people', 'gone', { name: 'Bo Marsh', first: 'Bo', role: 'Former' }],
+    ['labels', 'email', { name: 'Email', color: '#000000' }],
+    ['labels', 'report', { name: 'Report', color: '#000000' }],
+    ['projects', 'fair', { name: 'Fair', team: 'shop', status: 'active', members: [] }],
+    ['projects', 'visit', { name: 'Visit', team: 'crew', health: 'On track', priority: 'none', status: 'planned', lead: 'mv', members: ['mv'], labels: ['email'], start: 'Jan 4', target: 'Jan 15', summary: '', description: '', milestones: [DRAFT, REVIEW], activity: [OPENED] }],
+    ['issues', 'ISS-1', { ...STEP, title: 'Step', team: 'crew', project: 'visit' }],
+    ['issues', 'ISS-2', { ...STEP, title: 'Shut step', team: 'quiet', project: 'hidden' }],
+  ])
+  const member = async () => {
+    const joined = await c.join(owner, await c.person('Workshop'))
+    await put(place, [['people', joined.person, { name: 'Linh Trần', first: 'Linh', role: 'Member' }]])
+    return joined
+  }
+  const row = async (id: string) => {
+    const found = await records.get(place, 'projects', id)
+    assert.ok(found?.data, id)
+    return { ...found, data: found.data }
+  }
+  const stored = async (id: string) => (await row(id)).data
+  const all = async () => (await records.list<string>(place, 'projects')).map(({ id, rev }) => `${id} ${rev}`)
+  const updates = async () => (await records.list(place, 'updates')).map(({ data }) => data)
+  return { ...desk, during, member, row, stored, all, updates }
+}
+
+
+const show = (name: string, value: unknown) => process.stdout.write(`PROBE ${name}: ${JSON.stringify(value)}\n`)
+const words = (sent: Sent) => `${sent.isError ? 'REFUSED ' : 'OK '}${sent.content[0].text}`.slice(0, 330)
+
+test('P1 a description of a table or a link only, replaced without a revision', async t => {
+  const { owner, place, patch, connect, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  for (const [what, body] of [['table', [{ id: 'b-1', type: 'table', rows: [['Item', 'Cost'], ['Hall', '900']], text: '' }]], ['link', [{ id: 'b-1', type: 'issue', ref: 'ISS-1' }]], ['text', [{ id: 'b-1', type: 'p', text: 'By hand' }]]] as const) {
+    await patch(place, 'projects', 'visit', { descriptionBody: body, description: what === 'text' ? 'By hand' : '' })
+    show(`P1 ${what}`, [words(await use('save_project', { id: 'visit', description: 'By an agent' })), (await stored('visit')).descriptionBody])
+  }
+})
+
+test('P2 a milestone renamed by a person after the read is removed without a revision', async t => {
+  const { owner, place, patch, connect, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  await use('read', { ids: ['visit'] })
+  await patch(place, 'projects', 'visit', { milestones: [{ ...REVIEW, name: 'Review by the client, moved to May', date: 'May 4' }] })
+  show('P2', [words(await use('save_project', { id: 'visit', milestones: [{ id: 'm-2', remove: true }] })), (await stored('visit')).milestones])
+})
+
+test('P3 a repeat, other input, the page order of updates', async t => {
+  const { owner, place, put, connect, records } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  await put(place, [['updates', 'u-old', { id: 'u-old', kind: 'project', target: 'visit', who: 'mv', date: '2026-12-01T10:00:00.000Z', health: 'On track', style: 'bullets', lines: ['Old'], summary: 'Old', links: [], pct: 0 }], ['storeOrder', 'updates', { ids: ['u-old'] }]])
+  show('P3 post', words(await use('save_project', { id: 'visit', update: { lines: ['New'] }, request_id: 'same' })))
+  show('P3 repeat', words(await use('save_project', { id: 'visit', update: { lines: ['New'] }, request_id: 'same' })))
+  show('P3 other input', words(await use('save_project', { id: 'visit', update: { lines: ['Other'] }, request_id: 'same' })))
+  const entries = [...await records.list<string>(place, 'updates'), ...(await records.list<string>(place, 'storeOrder')).filter(({ id }) => id === 'updates')].map(({ collection, id, data }) => ({ collection, id, data: data as Data }))
+  const listed = assemble('updates', entries, []) as { id: string; date: string; summary: string; kind: string; target: string }[]
+  show('P3 order on the page', listed.map(({ summary, date }) => [summary, date]))
+  show('P3 latest on the overview', listed.find(u => u.kind === 'project' && u.target === 'visit')?.summary)
+})
+
+test('P4 sizes, days, empty text', async t => {
+  const { owner, connect, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  show('P4 many small blocks', words(await use('save_project', { name: 'Big', description: 'a\n\n'.repeat(33_000) })))
+  show('P4 change to many small blocks', words(await use('save_project', { id: 'visit', description: 'a\n\n'.repeat(33_000) })))
+  show('P4 many bytes', words(await use('save_project', { name: 'Big', description: 'ế'.repeat(99_000) })))
+  for (const start of ['0999-01-04', '0000-01-04', '9999-12-31']) show(`P4 day ${start}`, [words(await use('save_project', { id: 'visit', start, target: null })), (await stored('visit')).start])
+  await use('save_project', { name: 'Empty', description: '' })
+  const { description, descriptionBody } = await stored('empty')
+  show('P4 empty description', [description, descriptionBody])
+  await use('save_project', { name: 'None' })
+  show('P4 no description', [(await stored('none')).description, (await stored('none')).descriptionBody])
+  for (const name of ['Đường mới', 'Đường mới', '!!!', '🎉', 'Pl\u200ban', 'Plan', '发売', 'a'.repeat(400), 'a'.repeat(401), '\u202eabc', 'new']) show(`P4 name ${name.slice(0, 12)}`, factOf(await use('save_project', { name }))['id'])
+})
+
+test('P5 plain text of the page form and an agent', async t => {
+  const { owner, place, patch, connect, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  const plain = 'First line\nSecond line\n# of seats: 4\n* starred\n1. one\na_b_c <b>x</b>'
+  await patch(place, 'projects', 'visit', { description: plain })
+  const read = partsOf(await use('read', { ids: ['visit'] }), 'description').map(one => one.text)
+  show('P5 read', read)
+  show('P5 same', words(await use('save_project', { id: 'visit', description: plain })))
+  show('P5 more', words(await use('save_project', { id: 'visit', expected: 2, description: `${read[0]}\nThird line` })))
+  const { description, descriptionBody } = await stored('visit')
+  show('P5 stored', [description, descriptionBody])
+})
+
+test('P6 one answer for hidden and missing', async t => {
+  const { owner, place, put, connect, member } = await studio(t)
+  const linh = await member()
+  await put(place, [['updates', 'u-h', { id: 'u-h', kind: 'project', target: 'hidden', who: 'mv', date: '2026-12-01T10:00:00.000Z', health: 'On track', style: 'bullets', lines: ['Secret'], summary: 'Secret', links: [] }]])
+  const givens: Data[] = [{ status: 'active' }, { expected: 1, status: 'active' }, { expected: 9, name: 'X' }, { name: 'X' }, { description: 'X' }, { description: '![](x)\n---\n<b>' }, { team: 'crew' }, { team: 'none' }, { lead: 'me' }, { lead: 'nobody' }, { add_labels: ['email'] }, { add_labels: ['none'] }, { remove_members: ['mv'] }, { start: '2027-05-05', target: '2027-01-01' }, { milestones: [{ id: 'm-1', done: true }] }, { milestones: [{ name: 'A' }] }, { update: { lines: ['A'] } }]
+  const bad: unknown[] = []
+  let n = 0
+  for (const [who, use, ids] of [['narrow', (await connect(owner, { level: 'act', projects: ['visit'] })).use, ['fair', 'hidden']], ['member', (await connect(linh, { level: 'act' })).use, ['hidden']]] as const) {
+    for (const given of givens) for (const id of ids) {
+      n += 1
+      const [one, none] = [words(await use('save_project', { id, ...given })), words(await use('save_project', { id: 'zzz', ...given }))]
+      if (one !== none || !one.startsWith('REFUSED')) bad.push([who, id, given, one, none])
+    }
+    show(`P6 read ${who}`, words(await use('read', { ids: ['hidden'] })))
+  }
+  show(`P6 ${n} pairs, different`, bad)
+  const wide = await connect(linh, { level: 'act' })
+  show('P6 id beside a hidden project', factOf(await wide.use('save_project', { name: 'Hidden', team: 'crew' }))['id'])
+})
+
+test('P7 a project without a team, in a shared workspace and alone', async t => {
+  const { owner, place, put, connect, member } = await studio(t)
+  await put(place, [['projects', 'loose', { name: 'Loose', team: '', status: 'active', members: ['mv'], lead: 'mv' }]])
+  const { use } = await connect(owner, { level: 'act' })
+  show('P7 alone', words(await use('save_project', { id: 'loose', status: 'planned' })))
+  show('P7 alone update', words(await use('save_project', { id: 'loose', update: { lines: ['Go'] } })))
+  const linh = await member()
+  show('P7 shared', words(await use('save_project', { id: 'loose', status: 'active' })))
+  show('P7 shared lead', words(await use('save_project', { id: 'loose', lead: null, add_members: ['linh tran'] })))
+  show('P7 shared read', words(await use('read', { ids: ['loose'] })))
+  const theirs = await connect(linh, { level: 'act' })
+  show('P7 member', words(await theirs.use('save_project', { id: 'loose', status: 'planned' })))
+})
+
+test('P8 signing: sent, dropped, restored, by the page', async t => {
+  const { c, owner, place, connect, stored, updates, drop, put } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  await use('save_project', { id: 'visit', status: 'active', update: { lines: ['Go'] } })
+  let n = 0
+  const page = async (op: string, collection: string, id: string, data?: Data) => {
+    const { body } = await c.visit(owner, 'POST', '/sync/mutations', { mutations: [{ mutationId: `page-${++n}`, op, collection, id, ...(data && { data }) }] })
+    return (body as { results: { status: string; reason?: string }[] }).results[0]
+  }
+  const another = { id: 'grant-x', name: 'Other' }
+  const brief = (one?: { status: string; reason?: string }) => [one?.status, one?.reason]
+  const [news] = await updates()
+  const { agent, outside, ...bare } = news as unknown as Data
+  const id = String(bare['id'])
+  show('P8 line signed by the page', brief(await page('patch', 'projects', 'visit', { activity: [{ id: 'x', who: 'mv', text: 'Said', time: 'x', agent: another }, ...(await stored('visit')).activity ?? []] })))
+  show('P8 update signed by the page', brief(await page('put', 'updates', 'u-f', { ...bare, id: 'u-f', agent: another })))
+  show('P8 dropped marks', [brief(await page('put', 'updates', id, { ...bare })), (await updates()).map(one => [one?.agent?.name, one?.outside])])
+  show('P8 outside false', brief(await page('patch', 'updates', id, { outside: false })))
+  show('P8 agent of another', brief(await page('patch', 'updates', id, { agent: another })))
+  const kept = (await stored('visit')).activity ?? []
+  show('P8 lines without the agent', [brief(await page('patch', 'projects', 'visit', { activity: kept.map(({ agent: _a, ...line }) => line) })), (await stored('visit')).activity?.map(one => one.agent?.name ?? null)])
+  const whole = await stored('visit')
+  await drop(place, 'projects', 'visit'); await drop(place, 'updates', id)
+  show('P8 restored project', [brief(await page('put', 'projects', 'visit', whole as unknown as Data)), (await stored('visit')).activity?.map(one => one.agent?.name ?? null)])
+  show('P8 restored update', [brief(await page('put', 'updates', id, news as unknown as Data)), (await updates()).map(one => one?.agent?.name)])
+  show('P8 own update', [brief(await page('put', 'updates', 'u-own', { ...bare, id: 'u-own' })), (await updates()).filter(one => one?.id === 'u-own')])
+  void put; void agent; void outside
+})
+
+test('P9 the same field at once, and a lost write between read and save', async t => {
+  const { owner, place, patch, connect, during, row, stored } = await studio(t)
+  const [one, two] = [await connect(owner, { level: 'act' }), await connect(owner, { level: 'act' })]
+  show('P9 same field, expected', (await Promise.all([one, two].map(({ use }, n) => use('save_project', { id: 'visit', expected: 1, summary: `S${n}` })))).map(words).map(x => x.slice(0, 120)))
+  show('P9 same empty text at once', [(await Promise.all([one, two].map(({ use }, n) => use('save_project', { id: 'visit', description: `D${n}` })))).map(words).map(x => x.slice(0, 120)), (await stored('visit')).description])
+  const { rev } = await row('visit')
+  during.converting = async () => { during.converting = undefined; await patch(place, 'projects', 'visit', { priority: 'urgent', name: 'By hand' }) }
+  show('P9 person changes another field', [words(await one.use('save_project', { id: 'visit', expected: rev, description: 'Mine' })), (await row('visit')).data.name])
+  during.converting = async () => { during.converting = undefined; await patch(place, 'projects', 'visit', { priority: 'low', name: 'By hand 2' }) }
+  show('P9 no expected', [words(await one.use('save_project', { id: 'visit', milestones: [{ name: 'X' }], description: (await stored('visit')).description })), (await row('visit')).data.name])
+})
+
+test('P10 moving, names, reach', async t => {
+  const { owner, place, put, connect, member, patch, stored } = await studio(t)
+  const linh = await member()
+  await put(place, [['teams', 'den', { name: 'Den', access: 'invite', members: ['mv'], joined: true }], ['projects', 'inden', { name: 'In den', team: 'den', status: 'active', members: ['mv'] }]])
+  await patch(place, 'projects', 'visit', { members: ['mv', linh.person], lead: 'mv' })
+  const narrow = await connect(owner, { level: 'act', projects: ['visit', 'inden'] })
+  show('P10 move refusal', words(await narrow.use('save_project', { id: 'visit', team: 'den' })))
+  show('P10 add someone closed out', words(await narrow.use('save_project', { id: 'inden', add_members: [linh.person] })))
+  show('P10 names over reach', words(await narrow.use('save_project', { id: 'visit', team: 'nowhere' })))
+  show('P10 moves with removal', [words(await narrow.use('save_project', { id: 'visit', team: 'den', remove_members: [linh.person] })), (await stored('visit')).members])
+  const theirs = await connect(linh, { level: 'act', projects: ['visit'] })
+  show('P10 gone for the member', words(await theirs.use('save_project', { id: 'visit', status: 'active' })))
+  show('P10 reach stays', [await narrow.names('projects'), words(await narrow.use('save_project', { name: 'Other' }))])
+})
+
+test('red on purpose, so that the lines above are printed', () => assert.fail('done'))
