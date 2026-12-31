@@ -1,5 +1,6 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { FactoryRecordKind, FactorySuggestion, KnownCases, TestStep } from '../../../../shared/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import { firstPart } from './firstPart.ts'
 
 const LEAST_COPIED = 40
@@ -40,4 +41,16 @@ export async function casesKnownTo(tx: Tx, accountId: AccountId, session: string
   const { rows } = await tx.query<{ test_case: string }>('select test_case from factory_cases_read where account_id = $1 and session_id = $2 order by test_case', [accountId, session])
   const cases = [...new Set([...rows.map(row => row.test_case), ...mine.filter(item => item.kind === 'testCase').map(item => item.made ?? item.id)])]
   return cases.length ? { cases, how: 'read' } : null
+}
+
+export const tellsSteps = (order: object): boolean => shownCases('workOrder', '', order as Record<string, unknown>).length > 0
+
+export async function chatsWithSteps(records: Pick<WorkspaceHandle, 'list'>, tx: Tx, accountId: AccountId, sessions: readonly string[]): Promise<ReadonlySet<string>> {
+  if (!sessions.length) return new Set()
+  const { rows } = await tx.query<{ session_id: string }>('select distinct session_id from factory_cases_read where account_id = $1 and session_id = any($2)', [accountId, sessions])
+  const told = new Set<unknown>(rows.map(row => row.session_id))
+  for (const { data } of await records.list(accountId, 'factorySuggestions', { tx, fields: ['kind', 'session'] })) if (data?.kind === 'testCase') told.add(data.session)
+  const orders = new Set((await records.list(accountId, 'workOrders', { tx, fields: ['tests'] })).flatMap(({ id, data }) => (data && tellsSteps(data) ? [id] : [])))
+  if (orders.size) for (const { data } of await records.list(accountId, 'workAttempts', { tx, fields: ['order', 'session'] })) if (data && orders.has(data.order)) told.add(data.session)
+  return new Set(sessions.filter(id => told.has(id)))
 }
