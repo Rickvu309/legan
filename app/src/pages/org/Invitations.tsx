@@ -73,7 +73,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
     setText(next.remaining)
     setBusy(false)
   }
-  return <Dialog onClose={dismiss} width={556} title="Invite people" className="oinvite" footer={<>
+  return <Dialog onClose={dismiss} width={556} title="Invite people" footer={<>
     <Button kind="ghost" onClick={dismiss}>{sent && !busy ? 'Done' : 'Cancel'}</Button>
     <Button kind="primary" disabled={disabled} onClick={send}>{busy ? 'Creating…' : list.length > 1 ? `Create ${list.length} invitations` : 'Create invitation'}</Button>
   </>}>
@@ -88,15 +88,19 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
         {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
       </div>}
       <label className="olabel" htmlFor="invite-email">Email addresses</label>
-      <Textarea id="invite-email" autoFocus rows={2} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
+      <Textarea id="invite-email" bordered autoSize autoFocus rows={1} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
       <div className="invitation-results" aria-live="polite">
         {results.map(r => <p key={r.address}><strong>{r.address}</strong> <span className={r.sent ? 'mem-muted' : 'operr'}>{r.message}</span></p>)}
         {!allowed && <p>You can no longer invite people here.</p>}
       </div>
       {sent && <SignIn />}
-      <div className="olabel">Role</div>
-      <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
-      {role === 'Admin' && <p className="mem-muted">Admins can invite and remove people.</p>}
+      <div className="invitation-role">
+        <div>
+          <div className="olabel">Role</div>
+          {role === 'Admin' && <p className="mem-muted">Admins can invite and remove people.</p>}
+        </div>
+        <Select variant="field" ariaLabel="Role" disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
+      </div>
       {saysWhatTheySee({ people, me, role }) && warning}
     </div>
   </Dialog>

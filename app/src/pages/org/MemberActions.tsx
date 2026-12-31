@@ -42,6 +42,7 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
   const projects = useStore(s => s.projects)
   const [busy, setBusy] = useState(false)
   const lost = leavingBehind(person.id, teams, projects)
+  const left = ([['Teams without a lead', lost.teams], ['Projects without a lead', lost.projects], ['Private teams without members', lost.empty]] as const).filter(([, names]) => names.length)
   const current = useStore(s => s.people.find(p => p.id === person.id))
   const changed = !busy && (!current || current.name !== person.name || current.role !== person.role || revisionOf(person) !== revision)
   const allowed = !changed && memberAction(workspace.role, me, person.id) === (leave ? 'leave' : 'manage')
@@ -61,12 +62,14 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
     <ConfirmDialog width={460} tone="danger" title={leave ? 'Leave ' + workspace.name + '?' : 'Remove ' + person.name + '?'}
       confirm={leave ? 'Leave workspace' : 'Remove'} confirmDisabled={!allowed} onConfirm={confirm} onClose={() => close()}>
       <div className="member-departure">
-        <p>{leave ? 'You’ll need a new invitation to return. Your unfinished jobs stop.' : person.name + ' loses access to ' + workspace.name + '. Their unfinished jobs stop.'}</p>
-        <p>{leave ? 'Your work stays, but nobody can open your private documents.' : 'Their work stays, but nobody can open their private documents.'}</p>
-        {person.role === 'Admin' && <p>{leave ? 'Your' : 'Their'} open invitations are withdrawn.</p>}
-        {lost.teams.length > 0 && <p><strong>Teams without a lead:</strong> {lost.teams.join(', ')}</p>}
-        {lost.projects.length > 0 && <p><strong>Projects without a lead:</strong> {lost.projects.join(', ')}</p>}
-        {lost.empty.length > 0 && <p><strong>Private teams without members:</strong> {lost.empty.join(', ')}</p>}
+        <div>
+          <p>{leave ? 'You’ll need a new invitation to return. Your unfinished jobs stop.' : person.name + ' loses access to ' + workspace.name + '. Their unfinished jobs stop.'}</p>
+          <p>{leave ? 'Your work stays, but nobody can open your private documents.' : 'Their work stays, but nobody can open their private documents.'}</p>
+          {person.role === 'Admin' && <p>{leave ? 'Your' : 'Their'} open invitations are withdrawn.</p>}
+        </div>
+        {left.length > 0 && <div>
+          {left.map(([label, names]) => <p key={label}><strong>{label}:</strong> {names.join(', ')}</p>)}
+        </div>}
         {changed && <p role="alert">Membership changed. Close and check again.</p>}
       </div>
     </ConfirmDialog>

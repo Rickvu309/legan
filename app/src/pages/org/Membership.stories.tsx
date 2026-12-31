@@ -224,6 +224,17 @@ export const WithdrawWhenClosed: Story = {
   },
 }
 
+export const AdminInvitation: Story = {
+  ...page('/members?invite=1', { setup, beforeEach: standIn }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await userEvent.click(await screen.findByRole('button', { name: 'Role: Member' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Admin' }))
+    await expect(await screen.findByRole('button', { name: 'Role: Admin' })).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Admins can invite and remove people.')).toBeVisible())
+  },
+}
+
 export const MixedAnswers: Story = {
   ...page('/members?invite=1', { setup, beforeEach: standIn }),
   play: async ({ canvasElement }) => {
