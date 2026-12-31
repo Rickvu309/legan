@@ -218,6 +218,7 @@ test('a call that names an account without the mark waits there, unless the sett
   assert.partialDeepStrictEqual(at({ pick }), { source: WORK, waits: 'not_in_order' })
   assert.partialDeepStrictEqual(at({ pick: { ...pick, pickedAccount: true } }), { source: WORK, waits: null })
   assert.partialDeepStrictEqual(at({ pick, setting: to(WORK) }), { source: WORK, waits: null })
+  assert.partialDeepStrictEqual(at({ setting: to(WORK) }), { source: WORK, waits: null })
   assert.partialDeepStrictEqual(at({ pick, earlier: { ...earlier(WORK), picked: { source: WORK } } }), { source: WORK, waits: null })
   assert.partialDeepStrictEqual(at({ pick, earlier: earlier(WORK) }), { source: WORK, waits: 'not_in_order' })
   assert.partialDeepStrictEqual(at({ pick: { agent: 'claude', model: 'opus' }, earlier: { ...earlier(WORK), picked: { source: WORK } } }), { source: WORK, waits: null })
