@@ -55,6 +55,7 @@ import { agentFor, defaultAgent, movedComputer, movedHub, movedSource, readOrder
 import { filesBehind, type ClosedFor } from './reader.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
+import { turnsBefore } from './turnsBefore.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnChoice, type TurnKeeper, type TurnRefusal, type TurnText, type TurnWait } from './turn.ts'
 import { askSpec, createAsks, endedAsk, type AskOf, type Asks } from './asks.ts'
 import { afterSearch, buildsSlides, chatsRule, CHAT_TOOLS_PATH, findsChats, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
@@ -1945,11 +1946,6 @@ async function holdWeb(tx: Tx, row: RunRow): Promise<void> {
   await tx.query('update runs_runs set web = false, note = $2 where id = $1', [row.id, row.note])
 }
 
-const upTo = <Row extends Pick<RunRow, 'id' | 'session_id' | 'without'> & { n: string }>(rows: readonly Row[], runId: string): Row[] => {
-  const asked = rows.find(({ id }) => id === runId)
-  return asked ? rows.filter(row => row.session_id === asked.session_id && Number(row.n) <= Number(asked.n) && !asked.without.includes(row.id)) : []
-}
-
 export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: readonly ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; brings?: Brings }, search: Pick<Search, 'put'>): Store {
   const door: Door = accounts
   const { db, clock } = platform
@@ -2603,12 +2599,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return rows
   }
 
-  function behindOf(rows: readonly Behind[], runId: string): readonly string[] {
-    const behind = new Set([runId])
-    for (const id of behind) for (const turn of upTo(rows, id)) for (const source of turn.behind) behind.add(source)
-    return [...behind]
-  }
-
   function kindsOf(row: Given, id: string): readonly SourceKind[] {
     const noted = row.kinds?.[id]
     if (!noted && row.sources.includes(id)) return ANY_SOURCE
@@ -2634,15 +2624,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       row.documents.every(id => open(id, 'documents')) &&
       row.named.every(id => sourceOpen(row, id)) &&
       row.given.every(id => sourceOpen(row, id) || (row.document_id === editing && origins?.has(id)))
-    const isWholeOpen = (id: string) => {
-      const turns = upTo(rows, id)
-      return turns.length > 0 && turns.every(sourcesOpen)
-    }
-    const allowed = new Map<string, Given>()
-    for (const row of rows) {
-      if (!ids.has(row.id)) continue
-      if (upTo(rows, row.id).includes(row) && (followed ? behindOf(followed, row.id) : [row.id]).every(isWholeOpen)) allowed.set(row.id, row)
-    }
+    const behind = new Map(followed?.map(row => [row.id, row.behind]))
+    const refused = turnsBefore(rows).reaching(row => !sourcesOpen(row), row => behind.get(row.id) ?? [])
+    const allowed = new Map<string, Given>(rows.flatMap(row => (ids.has(row.id) && !row.without.includes(row.id) && !refused.has(row.id) ? [[row.id, row] as const] : [])))
     return { allowed, open }
   }
 
@@ -2746,8 +2730,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   const outsideNow = createOutsideNow(records, stored.origins, async (accountId, runIds, tx) => {
-    const rows = await givenIn(accountId, runIds, tx)
-    return new Map(runIds.map(id => [id, upTo(rows, id)]))
+    const { upTo } = turnsBefore(await givenIn(accountId, runIds, tx))
+    return new Map(runIds.map(id => [id, upTo(id)]))
   })
 
   async function passedOn(accountId: AccountId, runIds: readonly RunId[]): Promise<string[]> {
@@ -2763,8 +2747,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const { rows } = await (tx ?? db).query<{ id: string }>('select distinct unnest(given) as id from runs_runs where account_id = $1 and id = any($2)', [accountId, asked])
       return rows.map(row => row.id)
     }
-    const rows = await givenIn(accountId, asked, tx)
-    return [...new Set(asked.flatMap(id => upTo(rows, id)).flatMap(({ given }) => given))]
+    const { upTo } = turnsBefore(await givenIn(accountId, asked, tx))
+    return [...new Set(asked.flatMap(upTo).flatMap(({ given }) => given))]
   }
 
   async function readDeleted(accountId: AccountId, runs: readonly Pick<RunRow, 'id' | 'read_runs'>[], tx?: Tx): Promise<RunId[]> {
@@ -2781,7 +2765,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const isOfPage = (row: Given, id: string): boolean => id === asked || (row.document_id === asked && onPage.has(id) && !row.named.includes(id))
     const refs = rows.flatMap(row => row.given.filter(id => !isOfPage(row, id)).map(id => ({ run: row.id, id, at: row.created_at })))
     const closed = new Set([...(await records.closedRefs(accountId, refs, { ...(tx && { tx }) })).map(({ run }) => run), ...await readDeleted(accountId, rows, tx)])
-    return new Set(runIds.filter(id => !rows.some(row => row.id === id) || upTo(rows, id).some(run => closed.has(run.id))))
+    const turns = turnsBefore(rows)
+    const reached = turns.reaching(run => closed.has(run.id))
+    return new Set(runIds.filter(id => !turns.has(id) || reached.has(id)))
   }
 
   async function refusedFor(accountId: AccountId, about: readonly { id: string | null; at: Date }[], tx?: Tx): Promise<typeof NOT_SHARED | null> {
