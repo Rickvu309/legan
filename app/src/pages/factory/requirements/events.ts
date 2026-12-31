@@ -1,5 +1,5 @@
 import type { Requirement, SpecProposal, SpecRevision, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
-import { approvalOf, stepOf, type StepEvent } from '../kit/steps.ts'
+import { approvalStepOf, stepOf, type StepEvent } from '../kit/steps.ts'
 
 type Facts = {
   revisions: readonly SpecRevision[]
@@ -10,7 +10,7 @@ type Facts = {
 
 export function eventsOf({ id, createdAt, createdBy }: Pick<Requirement, 'id' | 'createdAt' | 'createdBy'>, { revisions, workOrders, proposals, attempts }: Facts): StepEvent[] {
   const approvals = revisions.filter(r => r.kind === 'blueprint').flatMap(r => {
-    const approval = approvalOf(r)
+    const approval = approvalStepOf(r)
     const pin = r.requirements.find(p => p.id === id)
     return pin && approval ? [{ id: `approved-${r.id}`, text: `approved ${r.key} with revision ${pin.revision}`, at: approval.at, step: stepOf(approval) }] : []
   })
