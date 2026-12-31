@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'no
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { SHARED_KEY, ownKey } from './account-keys.mjs'
+import { SHARED_KEY, isKey, ownKey } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
@@ -239,7 +239,7 @@ function writePrivate(home, file, value) {
 export function savedSharedKey(home) {
   try {
     const { machineId, key } = JSON.parse(readFileSync(sharedKeyFile(home), 'utf8'))
-    return usable(key) && machineId === home.readConfig()?.machineId ? key : null
+    return isKey(key) && machineId === home.readConfig()?.machineId ? key : null
   } catch {
     return null
   }
@@ -444,7 +444,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     if (key) return
     askedKey = ticks()
     const answer = await me({ timeout: KEY_MS }).catch(() => null)
-    if (!usable(answer?.accountsKey)) {
+    if (!isKey(answer?.accountsKey)) {
       if (answer) askedKey = Infinity
       return
     }

@@ -15,7 +15,7 @@ const plain = written => { try { return [written, JSON.parse(`"${written}"`)] } 
 export const ownKeys = home => readFileSync(join(home, OWN_KEY), 'utf8').match(HEX) ?? []
 export const sharedKeys = home => [...readFileSync(join(home, SHARED_KEY), 'utf8').matchAll(WRITTEN)].flatMap(([, written]) => plain(written))
 
-const usable = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)
+export const isKey = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)
 
 export function ownKey(home) {
   const file = join(home.home, OWN_KEY)
@@ -23,7 +23,7 @@ export function ownKey(home) {
     try { return readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
   }
   const saved = read()
-  if (usable(saved)) return saved
+  if (isKey(saved)) return saved
   home.ensure()
   const temp = `${file}.${process.pid}.tmp`
   try {
@@ -36,6 +36,6 @@ export function ownKey(home) {
     rmSync(temp, { force: true })
   }
   const key = read()
-  if (!usable(key)) throw new Error(`${file} could not be written.`)
+  if (!isKey(key)) throw new Error(`${file} could not be written.`)
   return key
 }
