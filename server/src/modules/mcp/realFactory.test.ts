@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncResource } from 'node:async_hooks'
 import { test } from 'node:test'
 import { z } from 'zod'
 import type { Tx } from '../../platform/index.ts'
@@ -50,10 +51,10 @@ test('a real planning action of a connection and the page at the same moment bot
   const { use } = await b.connect(owner, { projects: ['launch'] })
   const count = async () => (await b.records.everyId(owner.workspace, 'requirements')).length
   let asked: Promise<number> | undefined
-  during = async () => {
+  during = AsyncResource.bind(async () => {
     asked = page('page')
     await untilWaiting(b.c.platform, 1)
-  }
+  })
   const sent = await use('plan', { project: 'launch' })
   assert.equal(sent.content[0].text, 'Planned')
   assert.equal(await asked, 200)

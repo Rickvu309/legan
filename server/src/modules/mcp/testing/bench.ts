@@ -103,7 +103,7 @@ export async function bench(t: TestContext, more?: More) {
         for (let at = 0; at <= below; at++) made.push(kind === 'issues' ? await newId(kind, { team }) : await newId(kind))
         const data = kind === 'issues' ? { title: 'Made', team, project, ...(isPrivate && { importedPrivate: true }) } : { title: 'Made', owner: scope.grant.person, visibility: 'Workspace', project }
         const results = await records.mutate<string>(scope.grant, 'browser', made.map((id, at) => ({ mutationId: `${call.key}:${at}`, collection: kind, id, op: 'put', data: { ...data, ...(at > 0 && { parent: made[0] }) } })), { tx })
-        assert.deepEqual(results.map(({ status }) => status), made.map(() => 'applied'))
+        for (const result of results) if (result.status !== 'applied') throw new Error(JSON.stringify(result))
         return made
       })
       return wrote(ids, call, tx)

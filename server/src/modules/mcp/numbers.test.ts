@@ -37,7 +37,7 @@ test('a team that is closed to the person, archived or deleted is answered like 
   const { owner, member, connect, records } = await studio(t)
   for (const reader of [member, owner]) {
     const { use } = await connect(reader)
-    for (const team of ['quiet', 'old', 'gone', 'nowhere']) assert.deepEqual(await use('make', { project: 'launch', team }), refusal(MISSING), team)
+    for (const team of ['quiet', 'old', 'gone', 'nowhere']) assert.deepEqual(await use('make', { project: 'launch', team }), refusal(MISSING), `${team}, ${reader === owner ? 'owner' : 'member'}`)
   }
   assert.deepEqual(await records.everyId(owner.workspace, 'issues'), [])
 })

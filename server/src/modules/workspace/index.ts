@@ -268,7 +268,8 @@ export const workspace: Module<WorkspaceHandle> = {
       projectSource,
       async openTeam(tx, reader, id) {
         const rows = await readList(tx, reader.workspace, 'teams', { ids: [id] })
-        return (await visibleIn(tx, reader, signedIn.membershipIn, rows)).length ? rows[0] ?? null : null
+        const [open] = await visibleIn(tx, reader, signedIn.membershipIn, rows)
+        return open as WorkspaceRecord<'teams'> | undefined ?? null
       },
       async openIssues(tx, reader, ids) {
         const rows = await readList(tx, reader.workspace, ISSUES_COLLECTION, { ids })

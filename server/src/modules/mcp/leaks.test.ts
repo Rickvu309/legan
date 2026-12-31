@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncResource } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
 import { z } from 'zod'
 import type { Tx } from '../../platform/index.ts'
@@ -109,8 +110,8 @@ test('a comment under an id the agent chose is refused with one answer, whether 
 })
 
 test('an id for a new document comes from the connection and the request, and is never used twice', async t => {
-  const { owner, member, connect, drop, stored } = await studio(t, () => [])
-  const [one, other] = [await connect(member), await connect(member)]
+  const { owner, connect, drop, stored } = await studio(t, () => [])
+  const [one, other] = [await connect(owner), await connect(owner)]
   const made = async (from: typeof one, request: string) => (await from.use('make', { kind: 'documents', project: 'launch', request_id: request })).structuredContent?.['id']
   const first = String(await made(one, 'r'))
   const ids = [first, await made(one, 's'), await made(other, 'r')]
@@ -309,8 +310,9 @@ test('a file goes only from one record of the scope to another, and one outside 
       const scope = await call.scopeIn(now)
       const { file: asked, names, ...rest } = data
       await scope.change({ ...(collection === 'documents' ? { documents: [id] } : { issues: ['open'] }), ...(names !== false && { files: [String(asked)] }) }, async newId => {
+        const owner = collection === 'documents' ? 'documents' : 'workspace'
         const at = collection === 'activity' ? await newId('activity') : id
-        return records.mutate<string>(scope.grant.workspace, 'server:mcp', [{ mutationId: `mcp:${call.key}`, collection, id: at, op: collection === 'activity' ? 'put' : 'patch', data: rest }], { tx: now })
+        return records.mutate<string>(scope.grant.workspace, `server:${owner}`, [{ mutationId: `${owner}:${call.key}`, collection, id: at, op: collection === 'activity' ? 'put' : 'patch', data: rest }], { tx: now })
       })
       await call.done(now, NONE)
       return NONE
@@ -423,10 +425,10 @@ test('a Factory tool and a Factory page at the same moment both end, in the orde
   ])
   await b.put(b.owner.workspace, [switchedOn])
   let page: Promise<number> | undefined
-  during = async () => {
+  during = AsyncResource.bind(async () => {
     page = b.c.visit(b.owner, 'POST', '/factory/requirements', requirement('launch', 'page')).then(({ status }) => status)
     await untilWaiting(b.c.platform, 1)
-  }
+  })
   const { use } = await b.connect(b.owner, { projects: ['launch'] })
   assert.ok(isOpen(await use('plan', { data: { project: 'launch', title: 'One' } })))
   assert.equal(await page, 200)

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncResource } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
 import type { Tx } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
@@ -256,10 +257,10 @@ test('nobody can move a record between the look at its scope and the write', asy
   const { c, owner, between, records, connect } = await studio(t)
   const { use } = await connect(owner, { projects: ['launch'] })
   let moved: Promise<unknown> | undefined
-  between.write = async () => {
+  between.write = AsyncResource.bind(async () => {
     moved = records.mutate<string>(owner.workspace, 'browser', [{ mutationId: 'away', op: 'patch', collection: 'issues', id: 'open', data: { project: 'later' } }])
     await untilWaiting(c.platform, 1)
-  }
+  })
   assert.ok(isOpen(await use('save', { id: 'open', project: 'launch' })))
   await moved
   assert.equal((await records.get(owner.workspace, 'issues', 'open'))?.data?.['project'], 'later')
