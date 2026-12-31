@@ -450,7 +450,7 @@ test('the person reading a project determines which file names and excerpts appe
   const c = await reading(t)
   const file = await c.files.put(c.accountId, { name: 'costs.txt', body: Buffer.from('Figures'), source: 'upload' })
   await c.put('projects', 'costs', { name: 'Costs', status: 'active', files: [{ id: file.id, name: file.name, excerpt: ['Figures'] }] })
-  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => [''], usedWeb: async () => new Map(), markedProposal: async () => false }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
+  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], slideWords: () => '', markdown: async () => [''], usedWeb: async () => new Map(), markedProposal: async () => false }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
   const list = async (person: AccountId) => (await reader.read({ workspace: c.accountId, person }, 'costs', { file: null, from: 0 }))?.text
   assert.match(await list(c.accountId) ?? '', /From costs.txt:\nFigures/)
   const shown = await list(newId('acct'))
