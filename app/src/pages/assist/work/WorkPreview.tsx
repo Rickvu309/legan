@@ -6,7 +6,8 @@ import { ago } from '../../../lib/triage.ts'
 import { firstLine, isLive, latestRun, sessionState, statusLine } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useSessionDocuments } from '../sessionDocuments.ts'
-import { subagentsOf, waitsFor, waitsLabel } from '../subagents.ts'
+import { waitsHere } from '../askFirst.ts'
+import { subagentsOf } from '../subagents.ts'
 import { useTitledText } from '../kit/RecordText.tsx'
 import { itemOf, kindOf } from './triage.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
@@ -24,7 +25,7 @@ export function WorkPreview({ id }: { id: string }) {
   const docs = useSessionDocuments(kind === 'chat' ? null : record as AgentSession | null)
   const run = record && kind !== 'chat' ? latestRun(record as AgentSession) : null
   const agentRuns = useStore(s => s.agentRuns)
-  const waits = useStore(s => { const now = record && kind === 'session' ? waitsFor(record as AgentSession, subagentsOf(s.agentSessions, id)) : null; return now && waitsLabel(now) })
+  const waits = useStore(s => (record && kind === 'session' ? waitsHere(record as AgentSession, subagentsOf(s.agentSessions, id))?.label : null))
   const titled = useTitledText()
   if (!record) return null
   if (kind === 'chat') {
