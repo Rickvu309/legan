@@ -4,7 +4,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
 import { update, type AppState } from '../../lib/store.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 export default {
   title: 'Pages/Other chats',
@@ -221,5 +221,21 @@ export const NamedWhileOff: Story = {
   name: 'While the workspace has no chats for agents, a message stays as it was written',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Use what we agreed in @chat-7f3k2a9b.')).toBeVisible()
+  },
+}
+
+export const NamedInTextOnAPhone: Story = {
+  ...inFrame('pages-other-chats--named-in-text', 320, 'A chat with a long title in a message on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-other-chats--named-in-text', found => found.querySelectorAll('.as-record.is-chat').length === 4)
+    for (const link of doc.querySelectorAll('.as-record.is-chat')) {
+      const lines = [...link.getClientRects()]
+      await expect(Math.max(...lines.map(line => line.right))).toBeLessThanOrEqual(320)
+      if (!/^[,.]/.test(link.nextSibling?.textContent ?? '')) continue
+      const after = doc.createRange()
+      after.setStart(link.nextSibling!, 0)
+      after.setEnd(link.nextSibling!, 1)
+      await expect(Math.abs(after.getBoundingClientRect().bottom - lines.at(-1)!.bottom)).toBeLessThan(8)
+    }
   },
 }

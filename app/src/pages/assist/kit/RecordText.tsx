@@ -23,7 +23,7 @@ function ChatChip({ name }: { name: string }) {
   const chat = JSON.parse(found) as NamedChat | null
   if (!chat) return `@${name}`
   if (chat === 'another') return <span title={`@${name}`}>another chat</span>
-  return <a className="as-record" href={hrefTo(`/work/${chat.id}`)} title={chat.title}><Icon name="asChat" size={12} /><span>{chat.title}</span></a>
+  return <a className="as-record is-chat" href={hrefTo(`/work/${chat.id}`)} title={chat.title}><Icon name="asChat" size={12} /><span>{chat.title}</span></a>
 }
 
 export function RecordText({ text }: { text: string }) {
