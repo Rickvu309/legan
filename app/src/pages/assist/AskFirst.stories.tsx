@@ -170,7 +170,7 @@ export const ChatOfAnother: Story = {
   ...open([wish('wish-1')], { others: true }),
   name: 'In a shared workspace others see no question',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText(/^Another chat of yours compared hotels/)).toBeVisible()
+    await expect((await within(canvasElement).findAllByText(/^Another chat of yours compared hotels/)).at(-1)).toBeVisible()
     await expect(within(canvasElement).queryByRole('region', { name: ASKS })).toBeNull()
     await expect(within(canvasElement).queryByText('Needs input')).toBeNull()
   },
