@@ -39,13 +39,20 @@ test('lint-scripts allows smart null checks and clean error chaining', () => {
   assert.deepEqual(ok, [])
 })
 
-test('lint-scripts reports undefined names and accepts Node and browser globals', () => {
-  const errors = withFixture({
-    'ci/bad.mjs': 'export const mode = proces.env.MODE',
-    'ci/good.mjs': 'export const page = fetch(new URL(process.env.PAGE, document.baseURI))',
-  }, dir => lintTargets(dir, ['ci'], join(ROOT, 'ci/oxlint-scripts.json')))
-  assert.equal(errors.length, 1, errors.join('\n'))
-  assert.match(errors[0], /bad\.mjs.*no-undef.*proces/)
+const undefinedIn = (files, config = 'ci/oxlint-scripts.json') => withFixture(files, dir => lintTargets(dir, Object.keys(files).map(file => file.split('/')[0]), join(ROOT, config)))
+
+test('lint-scripts reports undefined names and accepts Node globals, and browser globals where a page needs them', () => {
+  const page = 'export const page = fetch(new URL(process.env.PAGE, document.baseURI))'
+  const errors = undefinedIn({ 'ci/bad.mjs': 'export const mode = proces.env.MODE', 'ci/page.mjs': page, 'ci/proof/shoot.mjs': page, 'site/page.mjs': page })
+  assert.equal(errors.length, 2, errors.join('\n'))
+  assert.ok(errors.some(line => /bad\.mjs.*no-undef.*proces/.test(line)))
+  assert.ok(errors.some(line => /ci\/page\.mjs.*no-undef.*document/.test(line)))
+})
+
+test('the lint of the runner and the server scripts reports undefined names', () => {
+  const errors = undefinedIn({ 'runner/bad.mjs': 'export const has = key => usable(key)', 'server/scripts/bad.mjs': 'export const has = key => usable(key)', 'runner/good.mjs': 'export const page = new URL(process.env.PAGE)' }, 'server/oxlint.config.ts')
+  assert.equal(errors.filter(line => /bad\.mjs.*no-undef.*usable/.test(line)).length, 2, errors.join('\n'))
+  assert.equal(errors.length, 2, errors.join('\n'))
 })
 
 test('lint-scripts accepts placeholders only in CLI templates and checks other names there', () => {
