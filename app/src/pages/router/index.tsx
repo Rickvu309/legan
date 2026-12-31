@@ -6,6 +6,7 @@ import { computersOf } from '../../lib/agent/computer.ts'
 import { docsUrl } from '../../lib/docs/docs.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
+import { useOrder } from '../../lib/order/useOrder.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { factoryOn } from '../../lib/available.ts'
@@ -22,6 +23,7 @@ import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobFocus, jobsOn, runningNow, type Job } from './jobs.ts'
 import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
 import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, movedTo, usedHubPath } from './moved.ts'
+import { OrderRows, openOrder } from './order/AtItsLimit.tsx'
 import { RouterSidebar } from './RouterSidebar.tsx'
 
 type Route = { params: Record<string, string>; query: Record<string, string>; path: string }
@@ -29,6 +31,8 @@ type Route = { params: Record<string, string>; query: Record<string, string>; pa
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
 actions.sidebars['router'] = RouterSidebar
+actions.OrderRows = OrderRows
+actions.openOrder = openOrder
 
 const HubScreen = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubScreen })))
 const HubHead = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubHead })))
@@ -138,7 +142,8 @@ function WhatHappened({ since }: { since: string | null }) {
   const sessions = useStore(s => s.agentSessions) ?? NONE
   const computers = useStore(s => s.computers)
   const factory = useStore(factoryOn)
-  const jobs = useMemo(() => happened({ runs, sessions, computers, factory, since }), [runs, sessions, computers, factory, since])
+  const { names, at } = useOrder(runs.some(({ choice }) => choice?.order))
+  const jobs = useMemo(() => happened({ runs, sessions, computers, factory, since, names, now: at }), [runs, sessions, computers, factory, since, names, at])
   return (
     <SettingsSection className="s-section" title="What happened" description="Your latest jobs, and why each ran where it did.">
       <SettingsCard flush>
