@@ -25,10 +25,11 @@ export function writingWith({ db, run, scopeIn, ...call }: Pick<WriteCall, 'acto
   return {
     ...call,
     async save(work) {
+      let made: Outcome | undefined
       await db.tx(async tx => {
-        const outcome = await work(tx, await scopeIn(tx))
-        await run.done(tx, outcome)
+        made = await work(tx, await scopeIn(tx))
       })
+      await db.tx(tx => run.done(tx, made!))
       return {} as Saved
     },
     async act(...parts) {
