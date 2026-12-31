@@ -18,7 +18,7 @@ export const entryPut = ({ records, platform: { clock } }: AgentParts, reader: R
 
 export const historyWrites = (parts: AgentParts): HistoryWrites => ({
   async comment(tx, reader, agent, { key, id, issue, text }) {
-    const put = entryPut(parts, reader, { key, id }, { issue, kind: 'comment', text: text.trim(), replies: [], attach: [] })
+    const put = entryPut(parts, reader, { key, id }, { issue, kind: 'comment', text: text.trim().replaceAll('<', ''), replies: [], attach: [] })
     return (await parts.records().mutate(reader, 'browser', [put], { tx, agent }))[0]
   },
 })

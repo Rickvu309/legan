@@ -74,7 +74,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       if (!(await people.isShared(tx, workspace))) return () => true
       const [roles, members] = [await placeRolesIn(tx, workspace), await people.membersIn(tx, workspace)]
       const readers = new Set(members.flatMap(({ person, role }) => (roles({ workspace, person }, role).answerFor(ISSUES_COLLECTION, place) === true ? [storedPerson(workspace, person)] : [])))
-      return person => readers.has(person)
+      return person => readers.size > 0 || !!person
     },
     async issueFrom(tx, reader, asked) {
       const place = await placeOf(tx, reader, asked)

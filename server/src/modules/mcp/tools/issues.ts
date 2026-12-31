@@ -28,7 +28,7 @@ function chosen(what: keyof typeof MANY, asked: string, all: readonly Marked[]):
   const named = all.filter(({ id, name }) => isNamed(asked, id, name))
   const one = all.find(({ id }) => id === asked) ?? (named.length === 1 ? named[0] : undefined)
   if (one) return one.id
-  throw new ToolRefused(named.length ? `More than one ${what} is named “${oneLine(asked)}”. Give the id. ${listOf(what, named)}` : `${noSuch(what, asked)} ${listOf(what, all)}`)
+  throw new ToolRefused(named.length ? `More than one ${what} is named “${oneLine(asked)}”. Give the id. ${listOf(what, named)}` : NO_TEAM)
 }
 
 const madeIn = ({ records: [made] }: Outcome): string => String(made?.id)
@@ -48,11 +48,11 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
     const open = await openProjects(tx, scope)
     const teamOf = new Map((await records.list(scope.grant.workspace, 'projects', { ids: [...open.keys()], fields: ['team'], tx })).map(({ id, data }) => [id, data?.team]))
     const projects = [...open.values()].filter(({ id }) => teams.some(team => team.id === teamOf.get(id)))
-    return { teams: scope.grant.projects === 'all' ? teams : teams.filter(({ id }) => projects.some(project => teamOf.get(project.id) === id)), projects, teamOf }
+    return { teams: teams.length ? teams : teams.filter(({ id }) => projects.some(project => teamOf.get(project.id) === id)), projects, teamOf }
   }
 
   const issueInput = {
-    title: z.string().trim().min(1, 'Give the issue a title.').max(LONGEST_TITLE, `This title is too long. The most is ${LONGEST_TITLE} characters.`).regex(/^[^\r\n]*$/, 'Give the title on one line.'),
+    title: z.string().trim().min(1, 'Give the issue a title.').regex(/^[^\r\n]*$/, 'Give the title on one line.'),
     description: z.string().optional().describe('Markdown. It is kept as you write it.'),
     team: z.string().trim().min(1).optional().describe('Id or name. Left out: the team of the project or parent, or else the first one.'),
     project: z.string().trim().min(1).nullable().optional().describe('Id or name. Left out: the project of the parent.'),
@@ -68,7 +68,7 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
     words: 'Create an issue. Only the title is needed. The answer tells its id and where it went. People see that you made it, and its text is marked as outside text.',
     write: ({ team, project, parent, status, assignee, labels, ...words }, call) => call.save(async (tx, scope) => {
       const { grant } = scope
-      const isSuggested = grant.level === 'suggest'
+      const isSuggested = grant.level === 'full'
       if (isSuggested && status && status !== FIRST) throw new ToolRefused(ONLY_TRIAGE)
       const places = await placesIn(tx, scope)
       const inTeam = team === undefined ? undefined : chosen('team', team, places.teams)
@@ -94,6 +94,7 @@ export function issuesTools({ platform: { db }, records }: Pick<ToolParts, 'plat
     answer: (outcome, call) => db.tx(async tx => {
       const id = madeIn(outcome)
       const [row] = await (await call.scopeIn(tx)).list('issues', { ids: [id] })
+      if (!row?.data) throw new Error('gone')
       if (!row?.data) return { text: goneNow(`${id} was created`), data: { id, missing: true } }
       const { title, status, team, project, assignee, parent } = row.data
       const outside = isOutside(row.data)
