@@ -36,7 +36,7 @@ function accountFor(accounts, { form, path }, body, guest) {
   return { account, model }
 }
 
-const modelForAll = (accounts, guest) => accounts.find(({ on, form, kind }) => on && form === 'anthropic' && (!guest || GUEST_KINDS.has(kind)))?.models?.[0] ?? null
+const modelForAll = (accounts, guest, form) => accounts.find(account => account.on && formsOf(account).includes(form) && (!guest || GUEST_KINDS.has(account.kind)))?.models?.[0] ?? null
 
 export function createDoor({ admit, heard = () => true, accounts, guests = null, guard = null, limits, usage = null, log = () => {}, now = () => new Date() }) {
   if (typeof admit !== 'function') throw new TypeError('A hub needs a check of who may call.')
@@ -94,7 +94,8 @@ export function createDoor({ admit, heard = () => true, accounts, guests = null,
     if (closing) return no(503, 'The hub is stopping. Try again in a minute.')
     if (open.size >= all) return no(503, 'The hub is answering as many requests as it can. Try again when one has finished.')
     if (req.method === 'GET' && req.url === MODEL_PATH) {
-      const body = JSON.stringify({ model: modelForAll(accounts(), caller.guest) })
+      const [model, responses] = ['anthropic', 'responses'].map(form => modelForAll(accounts(), caller.guest, form))
+      const body = JSON.stringify({ model, responses })
       return void res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }).end(body)
     }
     if (asksMe(req, caller)) return guests.me(req, res, caller)
