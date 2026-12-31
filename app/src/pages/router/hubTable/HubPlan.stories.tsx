@@ -132,8 +132,8 @@ export const LeaveOneOut: Story = {
     await expect(await c.findByText('Laptop, Studio and Mini will use it. Travel runs Windows and Kitchen is paused, so they stay out for now.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Choose computers' }))
     const all = within(await screen.findByRole('dialog', { name: 'Computers that use the hub on Desktop' }))
-    await expect(all.getByText('Needs your approval in Tailscale')).toBeVisible()
-    await expect(all.getByText('Legan is paused on Kitchen. Resume it, and Kitchen joins by itself.')).toBeVisible()
+    await waitFor(() => expect(all.getByText('Needs your approval in Tailscale')).toBeVisible())
+    await waitFor(() => expect(all.getByText('Legan is paused on Kitchen. Resume it, and Kitchen joins by itself.')).toBeVisible())
     await userEvent.click(all.getByRole('checkbox', { name: 'Laptop uses the hub' }))
     await userEvent.click(all.getByRole('button', { name: 'Done' }))
     await expect(await c.findByText(/You left out Laptop\.$/)).toBeVisible()
@@ -151,7 +151,7 @@ export const AllStayOut: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Choose computers' }))
     const all = within(await screen.findByRole('dialog'))
     await expect(all.getAllByRole('checkbox')).toEqual([all.getByRole('checkbox', { name: 'Van uses the hub' })])
-    await expect(all.getByText('Office uses another of your hubs. This hub would replace it.')).toBeVisible()
+    await waitFor(() => expect(all.getByText('Office uses another of your hubs. This hub would replace it.')).toBeVisible())
   },
 }
 
