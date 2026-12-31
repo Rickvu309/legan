@@ -49,7 +49,13 @@ press Enter
 url /work/
 agents-working 2 here, 2 there
 in region Sub-agents: find link Count the beans
-click button Stop, also 3 sub-agents
+copy-link
+in region Sub-agents: click link Count the beans
+see Started by
+click button Stop responding
+agents-working 2 here, 1 there
+open {link}
+click button Stop, also 2 sub-agents
 agents-working 0 here, 0 there
 note a computer is lost in the middle, and the chat still finishes with what the others found
 go /work?home=work

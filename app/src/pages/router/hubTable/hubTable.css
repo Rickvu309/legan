@@ -12,6 +12,7 @@
 .hubt-intro .hubt-status { display: flex; gap: var(--space-4); min-width: 0; }
 .hubt-news p { margin: var(--space-2-5) 0 var(--space-3); max-width: 430px; }
 .hubt-news .btn { pointer-events: auto; }
+.hubt-news > .btn:not(:last-child) { margin: 0 var(--space-2) var(--space-2) 0; }
 
 .hubt-stage { position: relative; min-width: 0; margin: 0; padding: 0; border: 0; }
 .hubt-slab { position: absolute; inset: 0; pointer-events: none; filter: var(--shadow-hub); }
@@ -130,18 +131,43 @@
 .hubt-parts > section { display: flex; flex-direction: column; min-width: 0; padding: var(--space-5) var(--space-7) var(--space-6); }
 .hubt-parts > section:first-child { padding-inline-start: var(--space-8); }
 .hubt-parts > section + section { border-inline-start: 1px solid var(--separator); }
-.hubt-parts header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 24px; margin-block-end: var(--space-2); font-size: var(--text-xs); color: var(--caption); }
+:is(.hubt-parts, .hubt-move-end) header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 24px; margin-block-end: var(--space-2); font-size: var(--text-xs); color: var(--caption); }
 .hubt-parts header .btn { margin-inline-end: calc(-1 * var(--space-2)); }
-.hubt-parts h2 { flex: none; margin: 0; font: var(--weight-semibold) var(--text-md)/20px var(--font-sans); letter-spacing: -.006em; color: var(--heading); }
+:is(.hubt-parts, .hubt-move-end) h2 { margin: 0; font: var(--weight-semibold) var(--text-md)/20px var(--font-sans); letter-spacing: -.006em; color: var(--heading); }
+.hubt-parts:not([data-move]) h2 { flex: none; }
+.hubt-parts[data-move] header { flex-wrap: wrap; row-gap: 0; }
 .hubt-checks { margin: 0; padding: 0; list-style: none; }
 .hubt-checks li { display: flex; align-items: center; gap: 11px; min-height: 35px; padding-block: 7px; }
-.hubt-checks li > span:not(.ico, .hubt-week) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
+.hubt-checks li > span:not(.ico, .hubt-week, .hubt-row-acts) { flex: 1 1 var(--hubt-text, 0%); min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
 .hubt-checks b { font: var(--weight-medium) var(--text-sm)/18px var(--font-sans); color: var(--heading); }
 .hubt-checks .ico { flex: none; color: var(--muted); }
 .hubt-checks [data-ok] > .ico { color: var(--accent-text); }
 .hubt-checks .btn { flex: none; max-width: 55%; }
 .hubt-row-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .hubt-checks [data-late] > .ico { color: var(--hub-late); }
+.hubt-parts .hubt-asof { margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--caption); }
+.hubt-checks li:has(> .hubt-row-acts) { --hubt-text: 45%; flex-wrap: wrap; row-gap: var(--space-1-5); }
+.hubt-checks .hubt-row-acts { flex: none; max-width: 100%; margin-inline-start: auto; }
+.hubt-checks .hubt-row-acts .btn { max-width: 100%; }
+:is(.hubt-move-press, .hubt-move-end) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); font-size: var(--text-sm); line-height: 1.5; color: var(--body); overflow-wrap: anywhere; }
+:is(.hubt-move-press, .hubt-move-end, .hubt-move-codes) p { margin: 0; }
+.hubt-move-press .hubt-acts, .hubt-move-end .hubt-acts { justify-content: flex-start; }
+.hubt-move-codes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.hubt-move-codes > p { flex: 1 1 220px; min-width: 0; }
+.hubt-move-codes > .ico { flex: none; color: var(--muted); }
+.hubt-move-end { padding: var(--space-5) var(--space-8); border-block-end: 1px solid var(--separator); }
+.hubt-move-end > * { max-width: 720px; }
+:is(.hubt-parts, .hubt-move-end) h2:focus { outline: none; }
+.hubt-parts[data-move]:not(:has(> section + section)) { grid-template-columns: minmax(0, 1fr); }
+.hubt-parts[data-move] > section:nth-child(3) { grid-column: 1 / -1; border-inline-start: 0; border-block-start: 1px solid var(--separator); padding-inline-start: var(--space-8); }
+.hubt-parts[data-move] .hubt-move-codes { margin-block-start: var(--space-3); }
+.hubt-pick-acts { flex: none; display: flex; gap: var(--space-2); }
+.hubt-pick-acts[data-small] { flex-direction: column-reverse; }
+.hubt-none { display: grid; justify-items: start; gap: var(--space-3); padding: 140px var(--space-8) var(--space-8); color: var(--muted); }
+.hubt-top[data-small] .hubt-none { padding: var(--space-4); }
+.hubt-offers { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.hubt-offers legend { padding: 0; margin-block-end: var(--space-2); color: var(--body); }
+.hubt-offers label { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; color: var(--heading); }
 .hubt-checks li:has(> .hubt-stay-more) { flex-wrap: wrap; row-gap: var(--space-1); }
 .hubt-stay-more { flex: 0 0 100%; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); min-width: 0; padding-inline-start: 27px; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
 .hubt-stay-more p { margin: 0; }
@@ -226,7 +252,8 @@
 @container hubt (max-width: 719px) {
   .hubt-parts:is([data-setup], :not([data-setup])) { grid-template-columns: minmax(0, 1fr); }
   .hubt-hours { flex: none; height: 120px; }
-  .hubt-parts > section, .hubt-parts > section:first-child, .hubt-parts > section:nth-child(3) { grid-column: auto; padding: 18px var(--space-4); }
+  .hubt-move-end { padding: var(--space-4); }
+  .hubt-parts > section, .hubt-parts > section:first-child, .hubt-parts > section:nth-child(3), .hubt-parts[data-move] > section:nth-child(3) { grid-column: auto; padding: 18px var(--space-4); }
   .hubt-parts > section + section { border-inline-start: 0; border-block-start: 1px solid var(--separator); }
 }
 @media (prefers-reduced-motion: reduce) {

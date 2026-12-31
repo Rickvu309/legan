@@ -4,7 +4,7 @@ import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
 import { useMyComputers, useMyHubs } from '../mine.ts'
 import { hubPath } from '../moved.ts'
-import { HubChoose, LEAD } from './HubChoose.tsx'
+import { HubChoose, LEAD, makesHub } from './HubChoose.tsx'
 import { ENDED, failureText } from './needs.ts'
 import { useTailscale, useTailscaleBook } from '../tailscaleAsking.ts'
 import { blocksJoining } from '../tailscaleSignIn.ts'
@@ -73,7 +73,7 @@ export function Choosing({ choices, room, first, ended, onMade }: { choices: rea
   return (
     <div className="hubt-top" data-small={smallToChoose(room.width, choices.length) || undefined}>
       <Intro title={LEAD.title} wide><p>{LEAD.text}</p>{ended && <div className="hubt-news" role="status"><p>{ENDED}</p></div>}{has && <div className="hubt-news" role="status"><p>You have a hub on {shortName(computers.find(({ id }) => id === has.machine)?.name ?? 'another computer')}.</p><Button to={hubPath(has.machine)}>Open it</Button></div>}</Intro>
-      <HubChoose choices={choices} room={room} first={first} onMade={onMade} />
+      <HubChoose choices={choices} room={room} first={first} decides={makesHub(onMade)} />
     </div>
   )
 }
@@ -103,7 +103,7 @@ export function SigningIn({ computer, plan, room, onBack }: { computer: Computer
   return (
     <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
       <Intro title={title} wide><p>{text}</p></Intro>
-      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} failed={asking.failed} others={othersLine(plan, computers)} onBack={() => onBack(() => asking.ask(() => endPlan(plan.id), 'Legan couldn’t go back. Try again.'))} />
+      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} failed={asking.failed} others={plan.from ? `${shortName(computers.find(one => one.id === plan.from!.machine)?.name ?? 'The old hub')} keeps its hub until you move.` : othersLine(plan, computers)} onBack={() => onBack(() => asking.ask(() => endPlan(plan.id), 'Legan couldn’t go back. Try again.'))} />
     </div>
   )
 }
