@@ -123,7 +123,7 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
       const session = ask.to ?? ids.session
       const title = ask.title.trim()
       const named = [...new Set([...ask.documents ?? [], ...ask.files ?? []])]
-      const made = new Map<string, number>()
+      let number = 0
       const view = await runs.start(accountId, {
         sessionId: session, requestId: ids.request, parent: main.sessionId, writtenBy: { by: 'agent', run: ask.run }, kind: 'chat',
         title, message: ask.task, projectId: main.projectId, startedBy: main.person,
@@ -136,13 +136,9 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
           if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
           await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual, message })
         },
-        also: async (tx, run) => { made.set(run.id, await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, at: platform.clock.now() })) },
+        also: async (tx, run) => { number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, at: platform.clock.now() }) },
       })
-      const number = made.get(view.id)
-      if (number !== undefined) return await answered(accountId, named, { session, run: view.id, title, number }, true, chosen.note)
-      const first = await store.byKey(platform.db, accountId, main.sessionId, ask.key)
-      if (!first) throw refused('changed', 'The same start came twice at once. Send it again.')
-      return await answered(accountId, first.asked, first, false)
+      return await answered(accountId, named, { session, run: view.id, title, number }, true, chosen.note)
     } catch (error) {
       if (error instanceof Before) return answered(accountId, error.row.asked, error.row, false)
       if (error instanceof NotStarted) return error.answer

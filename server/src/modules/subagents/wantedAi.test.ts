@@ -100,5 +100,6 @@ test('sub-agents have short names in the order of their start, and an unknown on
   assert.match(JSON.stringify(subagentNamed([{ ...all[1]!, number: 2 }], 'A1', 3)), /no sub-agent named.*It has A2/)
   assert.deepEqual(subagentNamed([], 'A1', 0), { refused: 'This chat has no sub-agent.' })
   for (const asked of ['A3', 'chat', 'A0']) assert.deepEqual(subagentNamed(all, asked, 2), { refused: `This chat has no sub-agent named "${asked}". It has A1 “Compare prices” and A2 “Read the contract”.` })
+  assert.deepEqual(subagentNamed([all[1]!], 'A3', 2), { refused: 'This chat has no sub-agent named "A3". It has A2 “Read the contract”.' })
   assert.equal(shortTitle('t'.repeat(200)).length, 82)
 })
