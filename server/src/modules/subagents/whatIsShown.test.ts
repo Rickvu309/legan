@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { AgentId } from '../../../../shared/index.ts'
+import { AGENT_IDS, AGENTS } from '../../platform/agents/agentList.ts'
 import { newId } from '../../platform/index.ts'
 import { addTurns } from '../runs/testing/turns.ts'
 import { desk, type Desk } from './testing/desk.ts'
@@ -150,21 +152,27 @@ test('five names of one message come along and the others are listed', async () 
   assert.match(prompt, /only 5 chats come along with one message: chat-zebra006, chat-zebra007\./)
 })
 
-test('a long chat that comes with its name says that it is cut, and names the tool only to an agent that has it', async () => {
+test('a long chat that comes with its name says that it is cut, and names the tool only to work that has it', async t => {
+  const { toolsFrom } = AGENTS.claude
+  t.after(() => Object.assign(AGENTS.claude, { toolsFrom }))
   const s = await desk()
   await s.chat('ses-aaaaaaaa', [['Go', `${'text '.repeat(1199)}😀😀😀😀😀😀`]])
   await s.chat('ses-bbbbbbbb', [['Go', 'Short.']])
-  const promptOf = async (session: string, chat: string, agent: 'claude' | 'grok') => {
+  const promptOf = async (session: string, chat: string, agent: AgentId) => {
     const spec = await s.begin(session, `Look at @${chat}`, { agent })
     await s.end(spec, 'Yes.')
+    isWhole(spec.prompt)
     return spec.prompt
   }
-  const cut = /This is cut\. For the rest, use read_chat with chat-aaaaaaaa\.$/
-  const [withTool, without, whole] = [await promptOf('ses-cccccccc', 'chat-aaaaaaaa', 'claude'), await promptOf('ses-dddddddd', 'chat-aaaaaaaa', 'grok'), await promptOf('ses-eeeeeeee', 'chat-bbbbbbbb', 'claude')]
-  for (const text of [withTool, without, whole]) isWhole(text)
-  assert.match(withTool, cut)
+  const cut = /This is cut\. For the rest, use read_chat with chat-aaaaaaaa\.$/m
+  for (const agent of AGENT_IDS) {
+    assert.match(await promptOf(`ses-long-${agent}`, 'chat-aaaaaaaa', agent), cut, agent)
+    assert.doesNotMatch(await promptOf(`ses-whole-${agent}`, 'chat-bbbbbbbb', agent), /This is cut/, agent)
+  }
+  Object.assign(AGENTS.claude, { toolsFrom: { ...toolsFrom, agent: '99.0.0' } })
+  const without = await promptOf('ses-dddddddd', 'chat-aaaaaaaa', 'claude')
   assert.match(without, / …$/)
-  assert.doesNotMatch(whole, /This is cut/)
+  assert.doesNotMatch(without, /read_chat/)
 })
 
 test('a part never begins or ends with half a character', async () => {
