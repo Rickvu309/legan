@@ -68,12 +68,12 @@ function MoveDialog({ session, run, activities, close, onMoved }: Asked & { clos
             <Field label="Agent and account"><Select variant="field" value={account.value} onChange={value => { setSource(value); setModel('') }} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
             {models.length > 0 && <Field label="Model"><Select variant="field" value={model} onChange={setModel} options={[{ value: '', label: 'Your usual model' }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
           </div>
-          <p>{isGone ? `${old} is out of reach. ${AGENT_NAME[account.agent]} goes on at ${place.name} now, and ${old} can’t go on with this when it comes back.` : `Legan stops this on ${old}. Then ${AGENT_NAME[account.agent]} goes on with it at ${place.name}.`}</p>
+          <p>{isGone ? `${old} is out of reach. ${AGENT_NAME[account.agent]} goes on at ${place.name} now. If the agent on ${old} is still working, Legan doesn’t use what it does, and stops it when ${old} is back.` : `Legan stops this on ${old}. Then ${AGENT_NAME[account.agent]} goes on with it at ${place.name}.`}</p>
           <dl>
             <dt>Goes along</dt><dd>The messages, the files saved in this chat, and what Legan has written so far.</dd>
             <dt>Stays on {old}</dt><dd>What the agent remembers of its steps, and files that aren’t saved in this chat yet.</dd>
           </dl>
-          {mayHaveActed(activities ?? stored ?? [], run) && <Callout size="sm" tone="pending" icon="alert" title="Check what it already did"><p>It ran commands or used connected tools. If it sent or posted something, that stays done. The agent is told to check before it does it again.</p></Callout>}
+          {(isGone || mayHaveActed(activities ?? stored ?? [], run)) && <Callout size="sm" tone="pending" icon="alert" title="Check what it already did"><p>{isGone ? 'Legan can’t see what it did after contact was lost.' : 'It ran commands or used connected tools.'} If it sent or posted something, that stays done. The agent is told to check before it does it again.</p></Callout>}
         </> : <p>No other computer can take this now.</p>}
         {error && <p className="ses-end-refused" role="alert">{error}</p>}
       </div>

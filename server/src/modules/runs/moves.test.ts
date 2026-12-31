@@ -158,7 +158,7 @@ test('a computer that went away loses its work at once, and is refused when it c
   await s.outbox()
   const back = await ends({ type: 'done', text: 'I went on alone.' })
   assert.notEqual(back.status, 200)
-  assert.deepEqual((await s.poll(desk, undefined, [run.id])).filter(command => command.type === 'run'), [])
+  assert.deepEqual((await s.poll(desk, undefined, [run.id])).map(command => command.type), ['stop'])
   assert.deepEqual((await all()).map(row => row.state), ['stopped', 'queued'])
   const [spec] = await s.claim(laptop)
   assert.match(spec!.prompt, /Half\./)

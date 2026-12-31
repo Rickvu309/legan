@@ -152,5 +152,9 @@ export const MoveNotStarted: Story = {
 export const MoveFromLost: Story = {
   ...on({ state: 'lost' }),
   name: 'Work whose computer is out of reach can move at once',
-  play: async ({ canvasElement }) => { await expect((await open(canvasElement)).getByText(/Studio Mac can’t go on with this when it comes back/)).toBeVisible() },
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await expect(dialog.getByText(/If the agent on Studio Mac is still working, Legan doesn’t use what it does/)).toBeVisible()
+    await expect(dialog.getByText(/Legan can’t see what it did after contact was lost\./)).toBeVisible()
+  },
 }
