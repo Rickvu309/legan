@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import JSZip from 'jszip'
 import { testSignIn } from '../identity/index.ts'
 import { exportDocx } from './docx.ts'
-import { readPdf } from './fixtures.testkit.ts'
+import { readPdf, STEPS } from './fixtures.testkit.ts'
 import { blocksToMarkdown, markdownToBlocks } from './markdown.ts'
 import { parseDocumentBody, type DocumentBody } from './model.ts'
 import { exportPdf } from './pdf.ts'
@@ -19,11 +19,7 @@ const read = (markdown: string, previous: DocumentBody = []) => {
 const starts = (body: DocumentBody) => body.flatMap(b => (b.type === 'ol' ? [b.start] : []))
 
 const NOTE = '1. Lock the door.\n\nThe spare key is at the front desk.\n\n2. Water the plants.\n3. Turn off the lights.\n'
-const OLD: DocumentBody = [
-  { type: 'ol', id: 'a', text: 'Lock the door.' }, { type: 'p', id: 'b', text: 'The spare key is at the front desk.' },
-  { type: 'ol', id: 'c', text: 'Water the plants.' }, { type: 'ol', id: 'd', text: 'Turn off the lights.' },
-]
-const COUNTED = OLD.map(b => (b.id === 'c' ? { ...b, start: 2 } : b)) as DocumentBody
+const COUNTED = STEPS.map(b => (b.id === 'c' ? { ...b, start: 2 } : b)) as DocumentBody
 const wordOf = async (body: DocumentBody) => (await exportDocx({ title: 'Office rules', body })).bytes
 const labels = async (body: DocumentBody) => (await readWord(await wordOf(body))).blocks.flatMap(b => (b.kind === 'paragraph' && b.label ? [b.label] : []))
 
@@ -46,7 +42,7 @@ test('a step that an older page turned into something else is saved without its 
   for (const [i, type] of ['p', 'h', 'li', 'quote', 'callout', 'code'].entries()) {
     const saved = await s.save(browser, 'doc-1', { requestId: `turned-${type}`, baseRev: i + 1, body: turned(type) })
     assert.equal(saved.status, 'saved', type)
-    assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], OLD.map(b => (b.id === 'c' ? { ...b, type } : b)))
+    assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], STEPS.map(b => (b.id === 'c' ? { ...b, type } : b)))
     const again = await s.save(browser, 'doc-1', { requestId: `again-${type}`, baseRev: i + 2, body: turned(type) })
     assert.deepEqual([again.rev, again.version.n], [saved.rev, saved.version.n], type)
   }
@@ -55,13 +51,13 @@ test('a step that an older page turned into something else is saved without its 
 })
 
 test('a document without the field stays the same byte for byte, stored, in Markdown and in Word', async () => {
-  const parsed = parseDocumentBody(OLD)
+  const parsed = parseDocumentBody(STEPS)
   assert.ok(parsed.ok)
-  assert.equal(JSON.stringify(parsed.value), JSON.stringify(OLD))
-  const markdown = blocksToMarkdown(OLD)
+  assert.equal(JSON.stringify(parsed.value), JSON.stringify(STEPS))
+  const markdown = blocksToMarkdown(STEPS)
   assert.equal(markdown, '1. Lock the door.\n\nThe spare key is at the front desk.\n\n1. Water the plants.\n2. Turn off the lights.\n')
-  assert.equal(JSON.stringify(read(markdown, OLD)), JSON.stringify(parsed.value))
-  const zip = await JSZip.loadAsync(await wordOf(OLD))
+  assert.equal(JSON.stringify(read(markdown, STEPS)), JSON.stringify(parsed.value))
+  const zip = await JSZip.loadAsync(await wordOf(STEPS))
   const parts = await Promise.all(['word/document.xml', 'word/numbering.xml'].map(name => zip.file(name)!.async('string')))
   assert.equal(createHash('sha256').update(parts.join('\n')).digest('hex'), '8784f96e38f757c34575a1135e8b393d71e15c0737935536d6b3debb4884cbc4')
 })
@@ -74,7 +70,7 @@ test('a list that starts at 2 goes to Markdown and back with its number', () => 
 
 test('a list that starts at 2 goes to Word and back with its number, and to PDF', async () => {
   assert.deepEqual(await labels(COUNTED), ['1.', '2.', '3.'])
-  assert.deepEqual(await labels(OLD), ['1.', '1.', '2.'])
+  assert.deepEqual(await labels(STEPS), ['1.', '1.', '2.'])
   const shown = (await readPdf((await exportPdf({ title: 'Office rules', body: COUNTED }, { at: new Date('2027-01-15T09:00:00Z') })).bytes)).text.replace(/\s+/g, ' ')
   assert.match(shown, /1\. ?Lock the door\..*2\. ?Water the plants\. ?3\. ?Turn off the lights\./)
 })
@@ -82,7 +78,7 @@ test('a list that starts at 2 goes to Word and back with its number, and to PDF'
 test('a version from before gives the old list back, and the version after it gives the number back', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
-  await s.newDocument(browser, 'doc-1', { title: 'Office rules', body: OLD })
+  await s.newDocument(browser, 'doc-1', { title: 'Office rules', body: STEPS })
   const body = async () => (await s.doc(browser.accountId, 'doc-1')).data['body']
   const old = JSON.stringify(await body())
   await s.save(browser, 'doc-1', { requestId: 'counted', baseRev: 1, body: COUNTED, newVersion: true })
@@ -95,7 +91,7 @@ test('a version from before gives the old list back, and the version after it gi
 
 test('numbered steps keep their numbers when a paragraph stands between them', () => {
   assert.deepEqual(starts(read(NOTE)), [undefined, 2, undefined])
-  assert.deepEqual(read(NOTE, OLD), COUNTED)
+  assert.deepEqual(read(NOTE, STEPS), COUNTED)
   assert.equal(blocksToMarkdown(read(NOTE)), NOTE)
 })
 
@@ -114,7 +110,7 @@ test('Legan’s result gives the steps their numbers, and a version from before 
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   const runner = s.runner(await s.pair(browser.accountId))
-  await s.newDocument(browser, 'doc-1', { title: 'Office rules', body: OLD })
+  await s.newDocument(browser, 'doc-1', { title: 'Office rules', body: STEPS })
   const body = async () => (await s.doc(browser.accountId, 'doc-1')).data['body'] as DocumentBody
   const old = JSON.stringify(await body())
   await s.ask(browser, 'doc-1')
