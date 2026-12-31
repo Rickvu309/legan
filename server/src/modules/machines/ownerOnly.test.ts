@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { MachineId } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import type { AccountId, MachineId, Module } from '../../platform/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold } from './index.ts'
 
 type Paired = { token: string; machineId: MachineId }
@@ -19,6 +19,8 @@ const ROUTES: Array<[string, string, object?]> = [
   ['POST', '/hub/requests', { action: 'hub_on' }],
 ]
 const TABLES = [
+  ['machines_hubs', 'machine_id'],
+  ['machines_hub_usage', 'hub_id'],
   ['machines_hub_hours', 'hub_id'],
   ['machines_on_times', 'machine_id'],
   ['machines_hub_requests', 'machine_id'],
@@ -67,4 +69,76 @@ test('a hub lives in a person’s own workspace: for a computer in a joined one 
   assert.deepEqual([await kept(desktop), await kept(laptop)], [stored, nothing])
   const { rows: turned } = await platform.db.query<{ machine_id: MachineId }>('select machine_id from machines_hubs where turned_at is not null')
   assert.deepEqual(turned, [{ machine_id: desktop.machineId }])
+})
+
+test('a hub that moves into a joined workspace leaves nothing there: its report is not kept, what was kept is removed, and at home it and the teammate’s hub it uses are kept', async t => {
+  let records: WorkspaceHandle | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: NO_MIGRATIONS,
+    start(_platform, uses) {
+      records = uses(workspace)
+      return {}
+    },
+  }
+  const started = t.mock.method(machines, 'start')
+  const { app, platform } = await testApp([identity, workspace, machines, probe], { hub: { mode: 'on' } })
+  t.after(() => platform.close())
+  const computers = started.mock.calls[0]!.result!
+  setPollHold(platform, 0)
+  const owner = await testSignIn(app, platform, 'owner@example.test')
+  const member = await testSignIn(app, platform, 'member@example.test')
+  const joined = owner.accountId
+  platform.config.invitesOpenFor = new Set([joined])
+  const send = async (headers: Record<string, string>, path: string, body: object) => {
+    const answer = await app.request(`/api${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    assert.ok(answer.status < 300, `${path} ${answer.status}`)
+    return answer
+  }
+  for (const [who, name] of [[owner, 'Studio'], [member, 'Orchard']] as const) await send(who.headers, '/auth/workspace', { name })
+  const people = membersFor(platform.db, joined)
+  await people.allowSeveral()
+  await people.join(member.accountId, 'Member')
+  const pair = async (at: AccountId, previousToken?: string) => {
+    const { code } = await computers.createPairingCode(at, member.accountId)
+    return (await (await send({}, '/runner/pair', { code, name: 'Laptop', os: 'Linux', ...(previousToken && { previousToken }) })).json()) as Paired
+  }
+  const guest = { id: 'guest_quarry', by: 'code', name: 'Quarry visitor', computer: 'Quarry laptop', lastUsedAt: null, limit: null, used: null, reached: false, change: null }
+  const state = { address: '100.64.0.9:47820', version: null, accounts: [{ id: 'quarry-1', label: 'Quarry key', kind: 'key', form: 'anthropic', on: true }], callers: [], guests: [guest] }
+  const uses = { mark: 'guest_other', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
+  const day = platform.clock.now().toISOString().slice(0, 10)
+  const report = async ({ token }: Paired) => {
+    const by = { authorization: `Bearer ${token}` }
+    await send(by, '/runner/poll', { agents: [], running: [], version: LATEST_RUNNER_VERSION, hub: { rev: null, on: true, state, uses } })
+    await send(by, '/runner/hub/usage', { ledger: 'ledger-one', names: { guest_quarry: 'Quarry visitor' }, days: [{ day, totals: [{ ...TOTAL, caller: 'guest_quarry' }] }], hours: [] })
+    await send(by, '/runner/hub/used', { mark: 'guest_other', name: 'Mira', ledger: 'ledger-one', days: [{ day, totals: [{ model: 'claude-opus-5-6', kind: null, fresh: 1, cached: 1, written: 1, output: 2, requests: 1, notCounted: 0 }] }] })
+  }
+  const kept = async ({ machineId }: Paired) => {
+    const found: string[] = []
+    for (const [table, column] of [['machines_hubs', 'machine_id'], ['machines_hub_usage', 'hub_id'], ['machines_hub_uses', 'machine_id'], ['machines_hub_used', 'machine_id']] as const) {
+      if ((await platform.db.query(`select 1 from ${table} where ${column} = $1`, [machineId])).rowCount) found.push(table)
+    }
+    return found
+  }
+  const shown = async (at: AccountId) => (await records!.snapshot(at)).records.filter(({ collection }) => collection === 'hubs' || collection === 'hubUses').map(({ collection, data }) => [collection, (data as { machine: string }).machine])
+  const all = ['machines_hubs', 'machines_hub_usage', 'machines_hub_uses', 'machines_hub_used']
+
+  const home = await pair(member.accountId)
+  await report(home)
+  assert.deepEqual(await kept(home), all)
+  assert.deepEqual((await shown(member.accountId)).toSorted(), [['hubUses', home.machineId], ['hubs', home.machineId]])
+
+  const moved = await pair(joined, home.token)
+  await report(moved)
+  assert.deepEqual(await kept(moved), [])
+  assert.deepEqual(await shown(joined), [])
+
+  const at = (id: AccountId) => platform.db.query('update machines_computers set owner_id = $2 where id = $1', [moved.machineId, id])
+  await at(joined)
+  await report(moved)
+  assert.deepEqual(await kept(moved), all)
+  await at(member.accountId)
+  await report(moved)
+  assert.deepEqual(await kept(moved), [])
+  assert.deepEqual(await shown(joined), [])
 })

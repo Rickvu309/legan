@@ -50,6 +50,10 @@ export async function usesOf(q: Queryable, accountId: AccountId, machineIds: rea
 
 type WeekRow = { first: string | null; hubs: HubUsedWeek['hubs'] | null; rows: HubUsedWeek['rows'] | null }
 
+async function forgetUsed(tx: Tx, machineId: MachineId) {
+  await tx.query('delete from machines_hub_used where machine_id = $1', [machineId])
+}
+
 export function createHubUses({ platform, records, requireReader }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
   const { db, clock, log } = platform
 
@@ -70,6 +74,7 @@ export function createHubUses({ platform, records, requireReader }: PartContext,
     await db.tx(async tx => {
       const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for no key update', [machineId, accountId])
       if (!rowCount) throw notFound()
+      if ((await computerOwner(tx, accountId, machineId)) !== accountId) return forgetUsed(tx, machineId)
       await tx.query(
         `insert into machines_hub_used as kept (machine_id, account_id, mark, ledger, name, day, model, kind, fresh, cached, written, output, requests, not_counted)
          select $1, $2, $3, $4, $5, t.* from jsonb_to_recordset($6) t (day date, model text, kind text, fresh bigint, cached bigint, written bigint, output bigint, requests bigint, not_counted bigint)
@@ -135,7 +140,7 @@ export function createHubUses({ platform, records, requireReader }: PartContext,
     async changed(tx, { accountId, machineId }, change) {
       if (change !== 'revoked') return
       await end(tx, accountId, machineId)
-      await tx.query('delete from machines_hub_used where machine_id = $1', [machineId])
+      await forgetUsed(tx, machineId)
     },
     routes(app) {
       app.post('/runner/hub/used', async c => {
