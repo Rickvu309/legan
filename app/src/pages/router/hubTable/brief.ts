@@ -8,6 +8,7 @@ const BRIEF: Readonly<Record<string, string>> = {
   'Open Tailscale there': 'Open Tailscale',
   'Can’t read Tailscale': 'Can’t read it',
   'Changes when you move': 'Not moved yet',
+  'Changes over…': 'Changing…',
   'Changes over when it’s back': 'Changes later',
   'Changes over when the hub is on': 'Waits for hub',
   'Goes back when it’s back online': 'Returns later',

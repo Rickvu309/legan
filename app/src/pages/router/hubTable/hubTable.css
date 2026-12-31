@@ -134,6 +134,7 @@
 .hubt-parts header .btn { margin-inline-end: calc(-1 * var(--space-2)); }
 :is(.hubt-parts, .hubt-move-end) h2 { margin: 0; font: var(--weight-semibold) var(--text-md)/20px var(--font-sans); letter-spacing: -.006em; color: var(--heading); }
 .hubt-parts:not([data-move]) h2 { flex: none; }
+.hubt-parts[data-move] header { flex-wrap: wrap; row-gap: 0; }
 .hubt-checks { margin: 0; padding: 0; list-style: none; }
 .hubt-checks li { display: flex; align-items: center; gap: 11px; min-height: 35px; padding-block: 7px; }
 .hubt-checks li > span:not(.ico, .hubt-week) { flex: 1; min-width: 0; display: grid; font-size: var(--text-xs); line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
