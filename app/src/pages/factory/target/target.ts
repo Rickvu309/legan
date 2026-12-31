@@ -175,8 +175,8 @@ export function computerOptions({ computers, answer }: Facts, repository: string
   }))
 }
 
-export const hubAccounts = (places: readonly HubPlace[], computers: readonly Pick<Computer, 'id'>[]): AgentAccount[] => places.filter(({ machine }) => computers.some(({ id }) => id === machine)).map(({ source, label, machine, users }) => (
-  { id: source, source, machine: computers.find(({ id }) => users.includes(id))?.id ?? machine, agent: firstAble('hub'), method: 'hub', plan: null, label, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
+export const hubAccounts = (places: readonly HubPlace[], computers: readonly Pick<Computer, 'id'>[]): AgentAccount[] => places.filter(({ machine }) => computers.some(({ id }) => id === machine)).map(({ source, agent, label, machine, users }) => (
+  { id: source, source, machine: computers.find(({ id }) => users.includes(id))?.id ?? machine, agent, method: 'hub', plan: null, label, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
 ))
 
 function notListed({ users }: HubPlace, builder: Computer | undefined): TargetReason {
@@ -185,14 +185,19 @@ function notListed({ users }: HubPlace, builder: Computer | undefined): TargetRe
 }
 
 function toldApart(options: AccountOption[]): AccountOption[] {
-  const twins = (label: string) => options.filter(({ account }) => isHubSource(account.source) && account.label === label).length > 1
-  return options.map(option => isHubSource(option.account.source) && option.computer && twins(option.account.label)
+  const twins = ({ label, agent }: AgentAccount) => options.filter(({ account }) => isHubSource(account.source) && account.label === label && account.agent === agent).length > 1
+  return options.map(option => isHubSource(option.account.source) && option.computer && twins(option.account)
     ? { ...option, account: { ...option.account, label: `${option.account.label}, used by ${option.computer.name}` } } : option)
 }
 
 const cantBuild = (agent: AgentId): Blocked | null => knowsAgent(agent) && !can(agent, 'builds') ? explain('agent_cant_build', { agent }) : null
 
 const elsewhere = ({ guest, machine }: HubPlace, builder: Computer | undefined): boolean => guest && !!builder && machine !== builder.id
+
+const hubIn = (source: string): string => source.slice(source.indexOf('/'))
+
+const servesOnlyOthers = ({ serves, source, agent }: HubPlace, hubs: readonly HubPlace[]): boolean =>
+  !serves && (agent !== firstAble('hub') || hubs.some(place => place.serves && hubIn(place.source) === hubIn(source)))
 
 function throughOption(one: AgentAccount, through: HubPlace, { computers, hubs = [], answer }: Facts, builder: Computer | undefined, found: WorkAvailability | undefined): AccountOption {
   const away = elsewhere(through, builder)
@@ -212,7 +217,7 @@ export function accountOptions(facts: Facts, machine: string | null, saved: stri
   const options = accounts.filter(one => knowsAgent(one.agent) || one.id === saved).flatMap((one): AccountOption[] => {
     const found = (chosen && !chosen.block ? chosen : answer)?.accounts[one.id]
     const through = isHubSource(one.source) ? hubs.find(({ source }) => source === one.source) : undefined
-    if (through) return elsewhere(through, builder) && one.id !== saved ? [] : [throughOption(one, through, facts, builder, found)]
+    if (through) return (elsewhere(through, builder) || servesOnlyOthers(through, hubs)) && one.id !== saved ? [] : [throughOption(one, through, facts, builder, found)]
     const computer = computers.find(c => c.id === one.machine) ?? null
     if (!computer) return [{ account: one, computer, blocked: explain('account_removed'), warning: null }]
     const names = { accountComputer: computer.name, ...(builder && { computer: builder.name, update: builder }), agent: one.agent, os: computer.os, accountUpdate: computer, seen: computer.lastSeenAt }

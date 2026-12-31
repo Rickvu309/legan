@@ -39,6 +39,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   let forgetting = null
   const stranger = { now: null, sent: [] }
   const grants = { asked: [], refuse: {}, answer: () => ({}) }
+  const unfinished = { asked: [], refuse: null, lose: () => false }
   const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
   const busy = async (kind, work) => {
     const count = transfers[kind]
@@ -159,13 +160,13 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, notTaken } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, staysOn, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, silence, notTaken } = json()
       if (!isDeepStrictEqual(pollReport(json(), []), json())) unlisted.push(json())
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
       const names = agentsHeld?.length && knownAgents ? { agents: knownAgents } : {}
       const refused = !!agents?.some(({ id }) => id === refusesAgent)
       if (agentsHeld?.length || refused) naming.push({ pollNo: pollTimes.length, agentsHeld, refused })
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, notTaken, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, staysOn, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, notTaken, silences: [...(machine.silences ?? []), silence ?? null], polls: machine.polls + 1, seenAt: Date.now() })
       if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()
@@ -263,6 +264,22 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return codeAnswer(res, { step: 'code', machineId, runId: run.id })
     }
 
+    if (route === 'POST /api/runner/runs/:/unfinished') {
+      const { leaseToken, ...told } = json()
+      unfinished.asked.push({ run: run.id, at: Date.now(), ...told })
+      const answered = () => {
+        if (leaseToken !== run.leaseToken) return [409, error('lease_lost', 'This run’s lease is gone.')]
+        if (unfinished.refuse) return [403, error(unfinished.refuse, 'Refused.')]
+        if (['running', 'stopping'].includes(run.status)) return [409, error('run_going_on', 'It goes on.')]
+        if (run.status === 'done' || (run.unfinished?.commit && told.commit && run.unfinished.commit !== told.commit)) return [409, error('unfinished_refused', 'No.')]
+        if (told.commit || told.why) run.unfinished ??= told
+        return [200, { keep: true }]
+      }
+      const answer = answered()
+      changed()
+      return unfinished.lose(told) ? req.socket.destroy() : send(res, ...answer)
+    }
+
     if (route === 'POST /api/runner/runs/:/names') {
       if (json().leaseToken !== run.leaseToken) return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       if (!run.spec.names) return send(res, 404, error('not_found', 'Nothing here.'))
@@ -326,7 +343,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   }
 
   return {
-    url, log, hub, answers, stranger, grants, machines, runs, files, transfers,
+    url, log, hub, answers, stranger, grants, unfinished, machines, runs, files, transfers,
     pairingCode() {
       const code = randomBytes(4).toString('hex').toUpperCase()
       codes.set(code, { used: false })

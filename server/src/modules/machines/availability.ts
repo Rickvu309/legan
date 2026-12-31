@@ -179,7 +179,7 @@ function hubBlock(computer: Computer, place: SourcePlace | null, joined: Joined 
   if (!place?.hub) return onAccount('hub_left', `${computer.name} doesn’t use this hub now. Connect it to the hub in Settings, Computers, or choose another account.`)
   const program = agentBlock(place.agent, needingNoSignIn(computer))
   if (program) return program
-  if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. ${howItUpdates('idle', needsCommand(computer))}`)
+  if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub with ${nameOf(place.agent)}. ${howItUpdates('idle', needsCommand(computer))}`)
   if (place.state === 'hub_limit') return onAccount('hub_limit', `Your limit on ${place.hub}’s hub is reached. Wait until it starts again, or ask its owner for a higher one.`)
   return place.state === 'hub_off' ? onAccount('hub_off', `${hubNamed({ name: place.hub, guest: place.guest })} doesn’t answer. ${place.guest ? 'Ask its owner to check' : 'Check'} that its computer is awake and the hub is on, then try again.`) : null
 }

@@ -88,7 +88,7 @@ test('a job that begins a new conversation is given out with others, and the req
   for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
 })
 
-test('a computer that is connected again takes its own row, then its joins and uses, then its jobs, then the workspace', async () => {
+test('a computer that is connected again takes its own row, then the plan, its joins and uses, then its jobs, then the workspace', async () => {
   const s = await bench()
   const laptop = await s.computer('Laptop')
   const run = await s.start()
@@ -100,7 +100,7 @@ test('a computer that is connected again takes its own row, then its joins and u
   assert.equal((await s.request('POST', '/api/runner/pair', { body: { code, name: 'Laptop', os: 'Ubuntu 24.04', previousToken: laptop.token } })).status, 200)
   const all = stop()
   for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
-  assert.ok(all.some(one => one.kinds.join(' ') === 'pairing computers joins uses runs workspace session'), JSON.stringify(all))
+  assert.ok(all.some(one => one.kinds.join(' ') === 'pairing computers plan joins uses runs workspace session'), JSON.stringify(all))
   assert.equal((await s.run(run.id)).state, 'failed')
 })
 
@@ -157,3 +157,20 @@ for (const also of [false, true]) {
     assert.deepEqual([await s.state(goes.id), await s.state(later.id)], ['stopping', also ? 'stopping' : 'running'])
   })
 }
+
+test('a pause and a resume with waiting build work take the plan of the hub before the jobs and the workspace', async () => {
+  const s = await bench({ hub: { mode: 'on' } })
+  const [desk, laptop] = [await s.computer('Desk'), await s.computer('Laptop')]
+  const network = { tailscale: 'signed_out', keyExpiresAt: null, blocksIncoming: false, mark: null, sharing: false }
+  for (const one of [desk, laptop]) await s.poll(one, undefined, [], undefined, { hub: { rev: null, state: null }, network })
+  assert.equal((await s.request('PUT', '/api/hub-plan', { headers: s.person.headers, body: { hub: desk.machineId, computers: [laptop.machineId] } })).status, 200)
+  const work: WorkSpec = { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: 1, repository: REPO, branch: 'legan/wo-1', base: 'a'.repeat(40), head: 'b'.repeat(40), title: 'Add it', body: '', pullRequest: 7 }
+  await s.start({ sessionId: 'wo-1', requestId: 'refresh', machineId: laptop.machineId, work })
+  for (const paused of [true, false]) {
+    const stop = s.platform.recordLocks(LOCK_ORDER)
+    assert.equal((await s.request('PUT', `/api/machines/${laptop.machineId}/paused`, { headers: s.person.headers, body: { paused } })).status, 200)
+    const all = stop()
+    for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
+    if (paused) assert.ok(all.some(({ kinds }) => ['computers', 'plan', 'runs', 'workspace'].every(kind => kinds.includes(kind))), JSON.stringify(all.map(({ kinds }) => kinds)))
+  }
+})

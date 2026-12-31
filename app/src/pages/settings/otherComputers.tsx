@@ -146,3 +146,8 @@ function Others({ computer, builds }: DetailProps & { builds: boolean }) {
 export const OtherComputers = ({ computer }: DetailProps) => <Others key={computer.id} computer={computer} builds />
 
 export const HubReach = ({ computer }: DetailProps) => <Others key={computer.id} computer={computer} builds={false} />
+
+export function HubReachOf({ id }: { id: string }) {
+  const computer = useStore(s => s.computers?.find(one => one.id === id))
+  return computer && <HubReach computer={computer} />
+}

@@ -51,6 +51,19 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   assert.equal((await repo('remove', 'app')).code, 1)
 })
 
+test('removing a repository removes the unfinished code that Legan kept there, and no branch', UNIX, async t => {
+  const { dir, repo } = place(t)
+  const { folder, first } = repository(dir)
+  const names = () => run(folder, 'for-each-ref', '--format=%(refname)', 'refs/legan-unfinished', 'refs/legan', 'refs/heads').split('\n')
+  await repo('add', folder)
+  const mine = ['refs/heads/legan/wo-1-attempt-1-abcdef', 'refs/heads/main', 'refs/legan/wo-1-attempt-1-abcdef']
+  for (const name of [mine[0], mine[2], 'refs/legan-unfinished/wo-1-attempt-2-abcdef', 'refs/legan-unfinished/wo-2-attempt-1-abcdef']) run(folder, 'update-ref', name, first)
+  assert.match((await repo('remove', 'app')).text, /The unfinished code that Legan kept in .* is removed\. Your files and branches there stay\.$/)
+  assert.deepEqual(names(), mine)
+  await repo('add', folder)
+  assert.match((await repo('remove', 'app')).text, /Nothing in .* was changed\.$/)
+})
+
 test('each repo list checks where Git keeps its files now', UNIX, async t => {
   const { dir, repo } = place(t)
   const { folder } = repository(dir)

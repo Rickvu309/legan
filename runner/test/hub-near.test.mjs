@@ -662,6 +662,16 @@ test('a hub that can’t answer now is asked again for its model, up to the limi
   assert.deepEqual([busy.facts, always.facts], [[], []])
 })
 
+test('a model is asked for by the form of the request, and an older hub is told from one that names none', async t => {
+  const names = async body => {
+    const { door } = await standInHub(t, (_, res) => res.end(JSON.stringify(body)))
+    return Promise.all(['anthropic', 'responses'].map(form => door.model(new AbortController().signal, form)))
+  }
+  assert.deepEqual(await names({ model: 'one', responses: 'two' }), ['one', 'two'])
+  assert.deepEqual(await names({ model: 'one' }), ['one', undefined])
+  assert.deepEqual(await names({ model: 'one', responses: null }), ['one', null])
+})
+
 test('another device at the hub’s address is not asked for a model, and neither is a hub this computer left', async t => {
   let asked = 0
   const other = await standInHub(t, (_, res) => { asked++; res.end('{"model":"m"}') }, { network: tailnet({ whois: async () => ({ ...DESKTOP, id: 'nOTHER' }) }) })

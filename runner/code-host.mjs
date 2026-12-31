@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { packCommit } from './code.mjs'
 import { builtHere } from './git.mjs'
+import { unfinishedHere } from './unfinished.mjs'
 import { askLegan } from './proxy-grant.mjs'
 import { LIMITS, ProxyFailure, createWire, cut } from './proxy-wire.mjs'
 
@@ -74,7 +75,7 @@ export function createCodeHost({ home, api, log, times, turned, door, refuse, ac
     async function pass() {
       const { signal } = over
       const repo = home.readRepos().find(({ key }) => key === repository)
-      if (!repo || !await builtHere(repo.path, commit, { signal })) throw missing()
+      if (!repo || !(await builtHere(repo.path, commit, { signal }) || await unfinishedHere(repo.path, commit, { signal }))) throw missing()
       const { raw, chunks } = await packCommit(repo.path, commit, { limits, secrets: home.secrets(), signal, gitMs })
       await wire.put('settings', raw)
       await wire.putAll('pack', chunks)

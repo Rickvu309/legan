@@ -33,6 +33,9 @@ const SERVED = [
   ['POST', '/api/runner/hub/answer', 400],
   ['POST', '/api/runner/hub/usage', 400],
   ['POST', '/api/runner/hub/used', 200],
+  ['POST', '/api/runner/hub/requests/start', 409],
+  ['POST', '/api/runner/hub/requests/answer', 409],
+  ['POST', '/api/runner/hub/tailscale', 409],
   ['POST', '/api/runner/connections/start', 403],
   ['POST', '/api/runner/connections/redeem', 403],
   ['POST', '/api/runner/connections/answer', 204],
@@ -45,6 +48,7 @@ const SERVED = [
   ['POST', `/api/runner/runs/${RUN}/events`, 400],
   ['POST', `/api/runner/runs/${RUN}/names`, 400],
   ['POST', `/api/runner/runs/${RUN}/code`, 400],
+  ['POST', `/api/runner/runs/${RUN}/unfinished`, 400],
   ['POST', `/api/runner/runs/${RUN}/artifacts`, 400],
   ['GET', `/api/runner/runs/${RUN}/inputs/${newId('file')}`, 404],
   ['DELETE', '/api/runner/me', 204],
@@ -100,6 +104,8 @@ const bodyOf = (path: string, now: Date) => {
   if (path.endsWith('/connections/start')) return { check }
   if (path.endsWith('/connections/redeem')) return { ticket: `lgc_${HELD}`, mark: 'a'.repeat(64) }
   if (path.endsWith('/connections/answer')) return { check, result: 'unsure' }
+  if (path.includes('/hub/requests/')) return { request: `hrq_${randomUUID()}`, done: true }
+  if (path.endsWith('/hub/tailscale')) return { request: `hrq_${randomUUID()}`, step: 'joined' }
   if (!path.endsWith('/hub/used')) return {}
   const totals = [{ model: 'claude-opus-5-6', kind: null, fresh: 10, cached: 20, written: 30, output: 40, requests: 1, notCounted: 0 }]
   return { mark: 'guest_anna', name: 'Mira', ledger: 'ledger-one', days: [{ day: now.toISOString().slice(0, 10), totals }] }

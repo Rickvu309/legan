@@ -263,7 +263,9 @@ export type WorkAnswer = { attempt: number; question: string; answer: string; wi
 
 export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
 
-export type WorkCode = { attempt: number; commit: string; branch: string; machine?: string; computer: string; other?: true; prompt?: string }
+export type WorkCode = { attempt: number; commit: string; branch: string; machine?: string; computer: string; other?: true; unfinished?: true; prompt?: string }
+
+export type WorkUnfinished = { commit: string; files?: number; left?: number; finished?: true; until: string } | { why: string; left?: number }
 
 export type WorkCodeStart = { how: 'commit' | 'summary'; from?: 'here' | 'computer'; why?: string }
 
@@ -396,7 +398,7 @@ export type WorkFailure =
 
 export type WorkHold = { id: string; waits: 'reset' | 'trial' | 'go_on'; resetsAt: string | null }
 
-export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary'; computer?: string; coming?: true; why?: string; noReport?: true }
+export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary'; computer?: string; coming?: true; why?: string; unfinished?: true; noReport?: true }
 
 export type WorkAttempt = {
   id: string
@@ -426,6 +428,7 @@ export type WorkAttempt = {
   hold?: WorkHold
   review: string | null
   press?: CheckPress
+  unfinished?: WorkUnfinished
   startedAt: string
   endedAt: string | null
 }
@@ -572,7 +575,9 @@ export type ConnectionCheck = { state: 'checking' | 'reachable' | 'fails' | 'uns
 
 export type OtherConnection = { mayCheck: boolean; text: string | null; check: ConnectionCheck | null }
 
-export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
+export type TailscaleSignInEnd = { endsAt: string | null }
+
+export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null; signIn?: TailscaleSignInEnd | null }
 
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 

@@ -20,6 +20,7 @@ export type CodeSource = { machine: MachineId; address: string; grant: string }
 export type CodeGrants = {
   issue(tx: Tx, request: CodeRequest): Promise<{ code: CodeSource } | Refusal>
   end(tx: Tx, run: RunId): Promise<void>
+  keeps(tx: Tx, who: { owner: AccountId; person: AccountId; machine: MachineId }): Promise<Refusal | null>
 }
 
 type Parties = { account_id: AccountId; person_id: AccountId; caller_id: MachineId; holder_id: MachineId }
@@ -128,6 +129,12 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
         [newId('lgg', now.getTime()), sha256(token), owner, person, run, caller, holder, repository, commit, secret(), now],
       )
       return { code: { machine: holder, address: found.address, grant: token } }
+    },
+    async keeps(tx, { owner, person, machine }) {
+      const closed = await mayBuild(tx, owner)
+      if (closed) return closed
+      const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = $2 and coalesce(owner_id, account_id) = $3 and revoked_at is null', [owner, machine, person])
+      return rowCount ? null : refusal('machine_revoked', 'This computer no longer belongs to the person who started the build.')
     },
     async end(tx, run) {
       await tx.query('update machines_code_grants set ended_at = $2 where run_id = $1 and ended_at is null', [run, clock.now()])

@@ -98,7 +98,7 @@ const SECONDS = {
   'factory-build': 63, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
   'move-two-accounts': 27, 'move-split': 77, 'move-factory-text': 30, 'move-logout-asks': 43, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'move-ready-and-back': 30, 'live-thread': 27, 'move-mail-and-links': 22,
   'fresh-workspace': 20, 'move-one-sign-in': 47, 'move-another-person': 16, 'acceptance-channels': 20, 'composer-files': 18, 'due-date': 14, 'view-filters': 11, 'sign-in': 6, 'move-office-opens': 44, 'move-office-old-tab': 17, 'move-office-and-back': 25, 'move-office-text-left': 27, 'move-office-old-text': 30, 'move-office-older-tab': 21,
-  'stored-copy': 90, 'bot-conversation': 16, 'bot-panel': 9, 'invitations': 65, 'build-on-another-computer': 60, 'subagents': 90,
+  'stored-copy': 90, 'bot-conversation': 16, 'bot-panel': 9, 'invitations': 65, 'build-on-another-computer': 75, 'subagents': 90,
 }
 
 test('the lane is 7 to 13 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {

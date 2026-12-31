@@ -196,6 +196,7 @@ export function createApi({ server, token, log = () => {} }) {
     checked: json => send('POST', '/api/runner/checks', nothing, { json }),
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
     disconnectAccount: agent => send('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`, nothing),
+    unfinished: (id, json, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(id)}/unfinished`, answer => answer?.keep === true, { json, signal }),
     grants: {
       open: json => grant('open', json, answer => word(answer?.proof) && word(answer.computer)),
       check: json => grant('redeem', json, fine),
@@ -218,6 +219,11 @@ export function createApi({ server, token, log = () => {} }) {
       answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
       usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
       used: json => send('POST', '/api/runner/hub/used', fine, { json }),
+      requests: {
+        start: json => send('POST', '/api/runner/hub/requests/start', answer => word(answer?.action), { json }),
+        answer: json => send('POST', '/api/runner/hub/requests/answer', nothing, { json }),
+        signIn: json => send('POST', '/api/runner/hub/tailscale', nothing, { json }),
+      },
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
     codeFor: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/code`, answer => word(answer?.grant), { json: { leaseToken }, signal }),

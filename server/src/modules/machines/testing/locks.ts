@@ -8,6 +8,7 @@ export const pairedAgainReads = /replaced_by[^]*from machines_computers/
 
 const changing = (table: string) => new RegExp(`from ${table}[^]*for (share|update)|(insert into|update|delete from) ${table}`)
 
+export const hubPlanLocks: LockKind = { kind: 'plan', sql: /from machines_hub_plans[^]*for update/ }
 export const hubJoinLocks: LockKind = { kind: 'joins', sql: changing('machines_hub_joins') }
 export const hubUseLocks: LockKind = { kind: 'uses', sql: changing('machines_hub_uses') }
 

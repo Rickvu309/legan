@@ -16,7 +16,7 @@ test('losing contact, stopping and failing are three different things', () => {
 })
 
 test('a stopped build says who stopped it and what is left', () => {
-  assert.equal(stoppedLine(attempt('stopped', null), { began: true, byYou: true }), 'You stopped this build. What it had written is kept on Studio Mac.')
+  assert.equal(stoppedLine(attempt('stopped', null), { began: true, byYou: true }), 'You stopped this build.')
   assert.equal(stoppedLine(attempt('stopped', null), { began: false, byYou: true }), 'You stopped this build before it started, so nothing was written.')
   assert.doesNotMatch(stoppedLine(attempt('stopped', null), { began: true, byYou: false })!, /You stopped/)
   assert.equal(stoppedLine(attempt('failed', null), { began: true, byYou: true }), null)
