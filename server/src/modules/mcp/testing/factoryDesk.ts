@@ -107,5 +107,10 @@ export async function factoryDesk(t: TestContext, { markdown }: { markdown?: Doc
     return { review, delivery }
   }
   const chat = async (session: string, more: Data = {}) => (await b.runs.start(place as AccountId, { sessionId: session, agent: 'claude', message: 'Plan the picnic', startedBy: owner.person, ...more })).id
-  return { ...b, owner, place, served: memory, reads, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
+  const textMark = async (kind: Parameters<typeof reads.textMark>[2], id: string) => {
+    const mark = await c.db.tx(tx => reads.textMark(tx, { ...owner, agent: { id: full.id, name: 'Stand-in' } }, kind, id))
+    assert.ok(mark)
+    return mark
+  }
+  return { ...b, owner, place, served: memory, reads, textMark, turn, page, save, full, near, readOne, plan, upload, build, finish, chat }
 }

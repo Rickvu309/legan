@@ -11,7 +11,7 @@ export type Shown = About & Span
 export type Served = {
   note(actor: Actor, shown: readonly Shown[]): Promise<void>
   wereWholePatchAndTheseResultsSentTo(tx: Tx, connection: Grant['id'], attempt: { id: string; patch: string | null; results: string }): Promise<boolean>
-  wasWholeTextWithThisMarkSentTo(tx: Tx, connection: Grant['id'], record: { id: string; mark: string }): Promise<boolean>
+  wasWholeTextWithThisMarkSentTo(tx: Tx, connection: Grant['id'], record: { id: string; textMark: string }): Promise<boolean>
   sweep(): Promise<void>
 }
 
@@ -48,7 +48,7 @@ export function createServed({ db }: Pick<Platform, 'db'>, grants: Pick<GrantsHa
       return (patch === null || await wasSent(tx, connection, { what: 'patch', record: id, version: patch })) && wasSent(tx, connection, { what: 'results', record: id, version: results })
     },
 
-    wasWholeTextWithThisMarkSentTo: (tx, connection, { id, mark }) => wasSent(tx, connection, { what: 'text', record: id, version: mark }),
+    wasWholeTextWithThisMarkSentTo: (tx, connection, { id, textMark }) => wasSent(tx, connection, { what: 'text', record: id, version: textMark }),
 
     async sweep() {
       await db.query(`delete from mcp_served where served_at <= clock_timestamp() - ${KEPT}`)
