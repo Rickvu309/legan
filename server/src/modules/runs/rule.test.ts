@@ -634,5 +634,5 @@ test('work that any computer may take gets only ready computers of the same pers
   assert.deepEqual(given({}), { first: 'laptop', all: ['laptop', 'desktop'] })
   assert.equal(given({}, { ...all, home: null })?.first, null)
   assert.equal(given({}, { ...all, home: 'theirs' })?.first, null)
-  for (const over of [{ spread: false }, { pick: { source: CLAUDE, machine: 'laptop' } }, { repository: REPO }, { kind: 'message' }, { earlier: { source: CLAUDE, agent: 'claude', model: null, machine: 'laptop' } }] satisfies Partial<RuleAsk>[]) assert.equal(given(over), undefined, JSON.stringify(over))
+  for (const over of [{ spread: false }, { pick: { source: CLAUDE, machine: 'laptop' } }, { repository: REPO }, { kind: 'message' }, { earlier: { source: CLAUDE, agent: 'claude', model: null, machine: 'laptop' } }, { earlier: { source: CLAUDE, agent: 'claude', model: null, machine: null } }] satisfies Partial<RuleAsk>[]) assert.equal(given(over), undefined, JSON.stringify(over))
 })

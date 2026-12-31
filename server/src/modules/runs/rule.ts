@@ -119,8 +119,8 @@ const notInOrder = (only: string | null, at: { source: string | null; label: str
   state: 'not_in_order', computer: computers.find(({ id }) => id === only)?.name ?? null, ...(only !== null && isHubKey(at.source) && at.label !== null && { hub: at.label }),
 })
 
-function anyOf({ spread, only, repository, lent, prefer, set }: Bound, chosen: string, ready: readonly SourcePlace[], home: string | null): { anyOf?: AnyOf } {
-  if (!spread || only !== null || repository !== null || lent || (prefer !== null && !set)) return {}
+function anyOf({ spread, repository, prefer }: Bound, chosen: string, ready: readonly SourcePlace[], home: string | null): { anyOf?: AnyOf } {
+  if (!spread || repository !== null) return {}
   const all = [...new Set(ready.map(({ machine }) => machine))]
   return all.length > 1 ? { anyOf: { first: chosen === home || chosen === prefer ? chosen : null, all } } : {}
 }
@@ -282,7 +282,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     reason = bound.source === null ? 'default_agent' : 'your_setting'
   }
   if (earlier?.code) bound = { ...bound, code: earlier.code }
-  if (ask.spread && kind === 'chat' && !earlier && bound.only === null && repository === null && !bound.lent) bound = { ...bound, spread: true }
+  if (ask.spread && kind === 'chat' && !earlier) bound = { ...bound, spread: true }
   if (!isAgent(bound.agent)) return { refused: 'agent_unknown', waits: null }
   if (kind === 'build' && !can(bound.agent, 'builds')) return { refused: 'agent_not_for_builds', waits: null, agent: bound.agent }
   const stays = !!ask.mark || !!pick?.source || (!!ask.machine && !OWN_ACCOUNT_ONLY.has(kind))
