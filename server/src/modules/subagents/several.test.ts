@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HttpError } from '../../platform/index.ts'
-import { asker, askRun, asksOf, office, oldChat, send } from './testing/asks.ts'
+import { asker, askRuns, asksOf, office, oldChat, send } from './testing/asks.ts'
 import { sendEach } from './several.ts'
 import { turnsOf, working } from './testing/work.ts'
 
@@ -17,9 +17,7 @@ test('one call asks two chats, gives work to a third and starts nothing in a cha
     { chat: prices, message: 'What does it cost?', kind: 'ask' }, { chat: 'chat-nothere0', message: 'Hello?', kind: 'ask' },
     { chat: offer, message: 'Write the offer', kind: 'work' }, { chat: dates, message: 'When is it?', kind: 'ask' },
   ] }).told()
-  const first = await askRun(s)
-  const second = await askRun(s, [first.id])
-  for (const copy of [second, first]) await s.done(copy, { text: `${copy.prompt.includes('What does it cost?') ? 'It costs 700.' : 'In May.'} ${'x'.repeat(20_000)}` })
+  for (const copy of (await askRuns(s, 2)).toReversed()) await s.done(copy, { text: `${copy.prompt.includes('What does it cost?') ? 'It costs 700.' : 'In May.'} ${'x'.repeat(20_000)}` })
   const { text, isError } = await sent
   assert.equal(isError, false, text)
   const parts = text.split(/\n\n(?=\d\. To )/)

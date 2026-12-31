@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
-import type { RunSpec } from '../machines/index.ts'
-import { answer, asker, office, oldChat, question, refusal } from './testing/asks.ts'
+import { answer, asker, askRuns, office, oldChat, question, refusal } from './testing/asks.ts'
 import { calm, give, news, newsTurn, PRICES, TO, turnsOf, working } from './testing/work.ts'
 
 const MAIL = { issueId: 'OUT-1', message: 'Mail: how much?', quoted: [[0, 5]] as [number, number][] }
@@ -55,13 +54,7 @@ test('two chats that ask each other at the same time both get an answer, and nei
   const [one, two] = [await oldChat(s, 'ses-first000'), await oldChat(s, 'ses-second00')]
   const mains = [await asker(s, { sessionId: one.sessionId }), await asker(s, { sessionId: two.sessionId })] as const
   const sent = [question(s, mains[0], 'chat-second00', 'What does the second say?'), question(s, mains[1], 'chat-first000', 'What does the first say?')] as const
-  const copies: RunSpec[] = []
-  for (let i = 0; i < 200 && copies.length < 2; i++) {
-    copies.push(...(await s.poll(s.desk)).filter(({ sessionId }) => sessionId.startsWith('ask-')))
-    await new Promise(resolve => setTimeout(resolve, 10))
-  }
-  assert.equal(copies.length, 2)
-  for (const copy of copies) {
+  for (const copy of await askRuns(s, 2)) {
     assert.equal(copy.tools ?? null, null)
     await s.done(copy, { text: copy.prompt.includes('the second say') ? 'I am the second.' : 'I am the first.' })
   }
