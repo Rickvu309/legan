@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentStep, Block, Blueprint, FactorySuggestion, Requirement, SpecVersionContent, SpecVersionPage, TextAuthor } from '../../../../shared/index.ts'
+import type { AgentStep, Block, Blueprint, FactorySuggestion, Requirement, SpecRevision, SpecVersionContent, SpecVersionPage, TextAuthor } from '../../../../shared/index.ts'
 import { setupAgent } from './testing/agent.ts'
 import { CRITERIA } from './testing/bench.ts'
 
@@ -84,6 +84,36 @@ test('accepting a text that replaces the whole earlier one names its agent, and 
   const undone = await t.readRequirement()
   assert.deepEqual([undone.body, undone.textBy], [BODY, OTHER])
   assert.deepEqual((await t.versions())[0], { reason: 'undo', by: t.person.accountId, agent: undefined, acceptedBy: undefined, textBy: OTHER })
+})
+
+test('what a person accepts from an agent of their own is marked as its words, also in the next revision, and what Legan suggested is not', async () => {
+  const t = await suggesting()
+  const marksOf = ({ outside, agentWords }: { outside?: boolean; agentWords?: string }) => [outside, agentWords]
+  const record = { title: 'Send reminders', body: NEW, criteria: CRITERIA }
+  const records: [FactorySuggestion['kind'], FactorySuggestion['record']][] = [['requirement', record], ['blueprint', { ...record, requirements: [t.requirementId] }], ['workOrder', { ...record, blueprint: t.blueprintId }]]
+  const revision = async () => (await t.all('factoryRevisions') as unknown as SpecRevision[]).filter(one => one.of === t.requirementId).toSorted((a, b) => b.n - a.n)[0]
+  const steps: [string, AgentStep | undefined, string, string][] = [['legan', undefined, 'Remind clients', 'Remind all clients'], ['agent', FIRST, 'Remind all clients', 'Remind every client']]
+  await t.write(undefined)
+  for (const [name, from, before, after] of steps) {
+    t.platform.clock.advance(60_000)
+    const at = t.platform.clock.now().toISOString()
+    const marks = from ? [true, at] : [undefined, undefined]
+    await t.suggest(name, from, { changes: [entitled(before, after)] })
+    await t.accept(name, [{ suggestion: name }])
+    assert.deepEqual(marksOf(await t.readRequirement()), marks, name)
+    assert.equal((await t.approve(t.person, t.blueprintId, `approve-${name}`)).status, 200)
+    assert.deepEqual([(await revision())?.title, (await revision())?.outside], [after, from && true], name)
+    for (const [kind, made] of records) {
+      const id = `${name}-${kind}`
+      await t.suggest(id, from, { kind, of: null, record: made })
+      const { body } = await t.decide('accept', [{ suggestion: id }], id)
+      const collection = ({ requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders' } as Record<string, string>)[kind] ?? ''
+      const stored = await t.record(t.person, collection, body.results[0]?.record?.id ?? '')
+      assert.deepEqual(marksOf(stored?.data ?? {}), marks, JSON.stringify(body.results))
+    }
+  }
+  assert.equal((await t.undo('agent')).status, 200)
+  assert.equal((await t.readRequirement()).outside, true)
 })
 
 test('undoing a decision from before versions were kept says who wrote the text it takes back', async () => {
