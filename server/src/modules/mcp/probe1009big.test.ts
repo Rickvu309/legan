@@ -42,12 +42,20 @@ test('B2 5,000 work orders', { timeout: 600_000 }, async t => {
     try { await work() } finally { db.tx = tx }
     return n
   }
-  for (const [name, given] of [['orders', { kind: 'work_order' }], ['orders by word', { kind: 'work_order', words: 'order 4321' }], ['requirements', { kind: 'requirement' }], ['blueprints', { kind: 'blueprint' }], ['everything', {}], ['everything by word', { words: 'nowhere' }], ['waiting', { kind: 'waiting' }]] as const) {
-    const sent = await timed(name, () => s.full.use('find', given))
-    say(`BIG ${name}: ${sent.content[0].text.split('\n')[0]} queries ${await count(() => s.full.use('find', given))}`)
-    await timed(`${name}, one project`, () => s.near.use('find', given))
+  for (let at = 0; at < 5000; at += 100) await s.put(s.place, Array.from({ length: 100 }, (_, i) => ['issues', `BIG-${at + i}`, { title: `Issue ${at + i}`, team: null, status: 'todo', project: 'launch', labels: [] }]))
+  await s.c.db.query('analyze')
+  const slowest = async (work: () => Promise<Any>) => {
+    const { db } = s.c.platform
+    const tx = db.tx.bind(db)
+    const spent: [number, string][] = []
+    db.tx = (run: Any, ...rest: Any[]) => tx((inside: Any) => { const q = inside.query.bind(inside); inside.query = async (...a: Any[]) => { const from = performance.now(); try { return await q(...a) } finally { spent.push([Math.round(performance.now() - from), String(a[0]?.text ?? a[0]).replace(/\s+/g, ' ').slice(0, 170)]) } }; return run(inside) }, ...rest)
+    try { await work() } finally { db.tx = tx }
+    return spent.toSorted((a, b) => b[0] - a[0]).slice(0, 3)
   }
-  await timed('read by key', () => s.full.use('read', { ids: ['WO-4321'] }))
-  await timed('read ten', () => s.full.use('read', { ids: Array.from({ length: 10 }, (_, n) => `WO-${n + 500}`) }))
+  for (const [name, given] of [['orders', { kind: 'work_order' }], ['issues', { kind: 'issue' }]] as const) {
+    await timed(name, () => s.full.use('find', given))
+    say(name, JSON.stringify(await slowest(() => s.full.use('find', given))))
+  }
+  assert.ok(count)
   assert.fail(told.join(' ;; '))
 })
