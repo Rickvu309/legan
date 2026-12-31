@@ -40,6 +40,7 @@ create table machines_hub_plan_computers (
   machine_id text not null references machines_computers (id) on delete cascade,
   account_id text not null,
   join_id text,
+  seen_join text,
   tried text,
   again boolean not null default false,
   stays_out boolean not null default false,

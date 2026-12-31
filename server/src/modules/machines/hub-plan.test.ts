@@ -528,6 +528,70 @@ test('a computer that was taken out of this hub on purpose isn’t added again, 
   }
 })
 
+test('a computer that an earlier version of the server took out of the hub isn’t added again, and "Try again" brings it back', async t => {
+  for (const how of ['the plan', 'the person'] as const) {
+    const s = await setup(t)
+    const { desktop, laptop, studio, all } = await s.three()
+    studio.tailscale = 'signed_out'
+    desktop.on = how === 'the person'
+    await s.go(all, 1)
+    if (how === 'the person') {
+      await s.joinToday(laptop, desktop)
+      await s.go(all, 3)
+    }
+    await s.started(desktop, [laptop, studio])
+    await s.go(all)
+    assert.deepEqual([how, await s.joinedTo(desktop)], [how, [laptop.machineId]])
+    await s.platform.db.query('delete from machines_hub_joins where caller_id = $1', [laptop.machineId])
+    await s.go(all)
+    assert.deepEqual([how, (await s.says())?.[1], await s.joins(), await leftOutOf(s, desktop)], [how, ['left_out', 'removed'], [], [laptop.machineId]])
+    await s.again(laptop)
+    await s.go(all)
+    assert.deepEqual([how, (await s.says())?.[1], await s.joinedTo(desktop)], [how, ['joined', null], [laptop.machineId]])
+  }
+})
+
+test('a join that ends because its hub was removed or connected again isn’t taken for a computer that was taken out', async t => {
+  for (const how of ['removed', 'connected again'] as const) {
+    const s = await setup(t)
+    const { desktop, laptop, studio, all } = await s.three()
+    const mini = await s.pair('Mini')
+    mini.tailscale = 'signed_out'
+    await s.go([...all, mini], 1)
+    await s.started(desktop, [laptop, mini])
+    await s.go([...all, mini])
+    assert.deepEqual([how, await s.joinedTo(desktop)], [how, [laptop.machineId]])
+    let hub = studio
+    if (how === 'removed') {
+      studio.tailscale = 'signed_out'
+      await s.go([studio], 1)
+      await s.started(studio, [laptop, mini])
+      await s.call('DELETE', `/machines/${desktop.machineId}`, s.person.headers)
+      studio.tailscale = 'running'
+    } else hub = await s.pair('Desktop', { previousToken: desktop.token })
+    await s.go([hub, laptop, mini])
+    if ((await s.says())?.[0]?.[0] !== 'on') await s.again(hub)
+    await s.go([hub, laptop, mini])
+    assert.deepEqual([how, await s.says(), await s.joinedTo(hub)], [how, [['on', null], ['joined', null], ['needs_approval', null]], [laptop.machineId]])
+  }
+})
+
+test('a computer that joined by the person’s own press stays there when the plan goes to another hub', async t => {
+  const s = await setup(t)
+  const { desktop, laptop, studio, all } = await s.three()
+  const mini = await s.pair('Mini')
+  mini.tailscale = 'signed_out'
+  desktop.on = true
+  await s.go([...all, mini], 1)
+  await s.joinToday(laptop, desktop)
+  await s.go([...all, mini], 3)
+  await s.started(desktop, [laptop, mini])
+  await s.go([...all, mini], 3)
+  await s.started(studio, [laptop, mini])
+  await s.go([...all, mini])
+  assert.deepEqual([(await s.says())?.find(([state]) => state === 'left_out'), await s.joinedTo(desktop)], [['left_out', 'other_hub'], [laptop.machineId]])
+})
+
 test('a computer that is added to Legan later doesn’t join by itself, and joins when the person adds it to the plan', async t => {
   const s = await setup(t)
   const { desktop, laptop, studio, all } = await s.three()
