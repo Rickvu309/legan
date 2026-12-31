@@ -18,7 +18,7 @@ export async function talk(step, { prompt, use, remembered }) {
   if (!name) throw new Error(`find_chats has no chat with “${words}”`)
   const answers = []
   for (const goods of ['tea', 'rice']) {
-    const said = await use('message_chat', { chat: name, message: `Where is the ${goods} in the shop ${shop}?` })
+    const said = await use('message_chat', { messages: [{ chat: name, message: `Where is the ${goods} in the shop ${shop}?`, kind: 'ask' }] })
     if (!said.startsWith(`${name} answered.`)) throw new Error(said)
     answers.push(said.slice(said.indexOf('\n\n')).trim())
   }
