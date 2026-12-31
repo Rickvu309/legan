@@ -36,6 +36,7 @@ const GUARDS: Record<RefusalReason, Guard> & Record<string, Guard> = {
   forbidden: { before: () => [['put', 'issues', 'i-1', issue()]], sends: s => [['put', 'activity', 'c-1', said(s, { who: s.colleague })]], answers: ['forbidden'] },
   identifier_taken: { before: s => [['put', 'teams', 't-1', team('OPS', [s.owner])]], sends: s => [['put', 'teams', 't-2', team('OPS', [s.member])]], answers: ['identifier_taken'] },
   agent_not_open: { who: 'owner', sends: () => [['put', 'askingNotes', 'n-1', { text: 'Ready' }]], answers: ['agent_not_open'] },
+  order_refused: { who: 'owner', sends: () => [['put', 'orderedNotes', 'n-1', { text: 'Ready' }]], answers: ['order_refused'] },
   'an older revision': { before: () => [['put', 'issues', 'i-1', issue()]], sends: () => [['patch', 'issues', 'i-1', { title: 'Changed' }, { baseRev: 0 }]], answers: ['conflict'] },
   'a field that somebody else changed': {
     before: () => [['put', 'issues', 'i-1', issue({ title: 'Newer' })]],
@@ -59,6 +60,7 @@ async function setup(t: TestContext) {
   const s = await writers(t)
   s.records.policy('closedNotes', { owner: 'factory', reads: 'owner', openWhile: () => false })
   s.records.policy('askingNotes', { owner: 'factory', reads: 'owner', refuses: async () => ({ reason: 'agent_not_open', text: 'Choose another agent.' }) })
+  s.records.policy('orderedNotes', { owner: 'factory', reads: 'owner', refuses: async () => ({ reason: 'order_refused', text: 'Choose another order.' }) })
   return s
 }
 
