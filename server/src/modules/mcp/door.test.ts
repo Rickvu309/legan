@@ -337,6 +337,75 @@ test('30 changes of one connection behind a held lock leave the database free fo
   assert.equal(d.platform.logs.filter(line => line['event'] === 'mcp.failed').length, 0)
 })
 
+test('25 people whose agents wait for a lock leave half of the connections to the pages, and a change gives its place back', { timeout: 40_000 }, async t => {
+  const held: { db?: Platform['db'] } = {}
+  let begun = 0
+  const locks: ReadTool = {
+    ...labels, name: 'locks', writes: false, input: {},
+    async use() {
+      begun++
+      await held.db?.tx(tx => tx.query('select pg_advisory_xact_lock(1002)'))
+      return { text: 'got it', data: {} }
+    },
+  }
+  const { gate, tools } = waiting(t)
+  const d = await doorway(t, [locks, ...tools])
+  const { db } = d.platform
+  held.db = db
+  const people = []
+  for (let n = 0; n < 25; n++) {
+    const who = await d.person()
+    people.push({ who, ...(await d.connect(who)) })
+  }
+  const half = Math.floor(db.connections / 2)
+  const [locked, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const lock = db.tx(async tx => {
+    await tx.query('select pg_advisory_xact_lock(1002)')
+    locked.resolve()
+    await free.promise
+  })
+  await locked.promise
+  const answers = people.map(({ token }) => asked(d.post(token, call('locks')).then(heard)))
+  try {
+    await waitFor('half of the connections to be taken', () => begun >= half)
+    const started = performance.now()
+    assert.equal((await d.app.request('/api/machines', { headers: people[0]?.who.headers ?? {} })).status, 200)
+    assert.ok(performance.now() - started < 1000, 'a page is answered as usual')
+    let refused = 0
+    for (const answer of answers) {
+      void answer.then(one => {
+        if (JSON.stringify(one).includes('was not started. Try again')) refused++
+        return one
+      })
+    }
+    await waitFor('everybody in line to be told to try again', () => refused === people.length - half, { timeoutMs: 6000 })
+    assert.equal(begun, half)
+  } finally {
+    free.resolve()
+    await lock
+  }
+  assert.equal((await Promise.all(answers)).filter(one => JSON.stringify(one).includes('got it')).length, half)
+  gate.resolve()
+  for (let n = 0; n < 12; n++) assert.match(JSON.stringify(await heard(await d.post(people[0]?.token ?? '', call('save', { request_id: `again-${n}` })))), /saved/)
+})
+
+test('reads that go on after their answer give their places back, and one person has at most 16 of them', { timeout: 30_000 }, async t => {
+  const { seen, tools } = waiting(t)
+  const d = await doorway(t, [echo, ...tools])
+  const who = await d.person()
+  const { token } = await d.connect(who)
+  const later = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', (work: () => void, ms?: number) => later(work, ms === 30_000 ? 300 : ms === 30_250 ? 400 : ms))
+  const says = async (name: string) => JSON.stringify((await heard(await d.post(token, call(name)))).result)
+  for (const [count, all] of [[6, 6], [6, 12], [4, 16]] as const) {
+    for (const answer of await Promise.all(Array.from({ length: count }, () => says('wait')))) assert.match(answer, /took too long/)
+    assert.equal(seen.length, all)
+  }
+  assert.match(await says('echo'), /was not started/)
+  const other = await d.connect(await d.person())
+  assert.match(JSON.stringify(await heard(await d.post(other.token, call('echo')))), /nothing/)
+})
+
 test('a call in the middle of its work ends when its connection ends, a change that began does not', { timeout: 30_000 }, async t => {
   const { seen, gate, tools } = waiting(t)
   const d = await doorway(t, tools)

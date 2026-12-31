@@ -459,6 +459,7 @@ const networkOf = (n: number) => `10.${n >> 16}.${(n >> 8) & 255}.${n & 255}`
 
 async function signingIn(t: TestContext, look?: (n: number) => Promise<void>) {
   const holders = new Map<string, { id: string; person: AccountId }>()
+  let looks = 0
   const signs: Module = {
     name: 'signs',
     migrations: NO_MIGRATIONS,
@@ -468,10 +469,15 @@ async function signingIn(t: TestContext, look?: (n: number) => Promise<void>) {
         app.post('/mcp', async c => {
           const token = c.get('token')
           const holder = token && (await c.get('found')(async () => {
+            looks++
             await look?.(Number(token.replace(/^t+/, '')))
             return holders.get(token) ?? null
           }))
           if (!holder) return c.body(null, 401)
+          if (c.req.header('mcp-early')) {
+            c.req.text().catch(() => {})
+            return c.body(null, 202)
+          }
           await c.req.text()
           return c.body(null, 202)
         })
@@ -489,7 +495,7 @@ async function signingIn(t: TestContext, look?: (n: number) => Promise<void>) {
     for (let n = 0; n < 1200; n++) await strange(network)
     assert.equal(await strange(network), 429)
   }
-  return { ask, app, platform, holders, give, use, strange, fill }
+  return { ask, app, platform, holders, give, use, strange, fill, looked: () => looks }
 }
 
 const settled = () => new Promise(resolve => setTimeout(resolve, 50))
@@ -559,11 +565,14 @@ test('a connection has three remembered tokens, all together 10,000, and the one
 })
 
 test('a token is remembered only when its person still has calls left', async t => {
-  const { platform, give, use, fill } = await signingIn(t)
+  const { platform, give, use, fill, looked } = await signingIn(t)
   const { person } = give(1)
   give(2, person)
   for (let n = 0; n < 1200; n++) await use(1, networkOf(1))
-  assert.deepEqual([await use(1, networkOf(1)), await use(2, networkOf(2))], [429, 429])
+  assert.equal(looked(), 1200)
+  assert.equal(await use(1, networkOf(1)), 429)
+  assert.equal(looked(), 1200, 'a known person past the limit is refused before a look-up')
+  assert.equal(await use(2, networkOf(2)), 429)
   platform.clock.advance(60_000)
   await fill(networkOf(9))
   assert.deepEqual([await use(1, networkOf(9)), await use(2, networkOf(9))], [202, 429])
@@ -582,4 +591,19 @@ test('four look-ups of one network and eight of all run at once, and the others 
   assert.deepEqual(looked, [0, 1, 2, 3, 10, 11, 12, 13])
   gate.resolve()
   assert.deepEqual(await Promise.all(answers), [...Array<number>(16).fill(401), 202])
+})
+
+test('a request that is answered while its body waits for a place takes none when its turn comes', async t => {
+  const { app, give, use } = await signingIn(t)
+  give(1)
+  let opened = 0
+  const slow = () => app.request('/mcp', { method: 'POST', headers: { host: NAME, 'x-real-ip': networkOf(1), authorization: `Bearer ${tokenOf(1)}`, 'content-length': '9' }, body: new ReadableStream({ pull: () => { opened++; return new Promise(() => {}) } }, { highWaterMark: 0 }), duplex: 'half' } as RequestInit)
+  const early = () => app.request('/mcp', { method: 'POST', headers: { host: NAME, 'x-real-ip': networkOf(1), authorization: `Bearer ${tokenOf(1)}`, 'mcp-early': '1' }, body: '{}' })
+  const first = Array.from({ length: 4 }, slow)
+  await waitFor('four bodies on their way', () => opened === 4)
+  await new Promise(resolve => setTimeout(resolve, 1000))
+  assert.deepEqual((await Promise.all(Array.from({ length: 4 }, early))).map(({ status }) => status), [202, 202, 202, 202])
+  assert.deepEqual((await Promise.all(first)).map(({ status }) => status), [408, 408, 408, 408])
+  await settled()
+  assert.equal(await use(1, networkOf(1)), 202)
 })

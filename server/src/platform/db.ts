@@ -41,6 +41,7 @@ export class DatabaseTimeout extends Error {
 }
 
 export type Db = Queryable & {
+  readonly connections: number
   tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
   endingAt<T>(endsAt: number, work: () => Promise<T>): Promise<T>
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
@@ -239,17 +240,27 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
     }
   }
   const handle: Db = {
+    connections: pool.options.max,
     query: (sql, params) => (deadlines.getStore() === undefined ? ordinaryQuery(sql, params) : handle.tx(tx => tx.query(sql, params))),
     endingAt: (endsAt, work) => deadlines.run(endsAt, work),
-    listen,
+    listen: (channel, onNotify) => deadlines.exit(() => listen(channel, onNotify)),
     async tx(fn, limits = {}) {
-      const endsAt = Math.min(limits.endsAt ?? Infinity, deadlines.getStore() ?? Infinity)
+      const workEndsAt = deadlines.getStore() ?? Infinity
+      const endsAt = Math.min(limits.endsAt ?? Infinity, workEndsAt)
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
+      let ended: DatabaseTimeout | undefined
+      const notEnded = () => {
+        if (performance.now() < workEndsAt) return
+        ended ??= new DatabaseTimeout('query', limits.work ?? usual, limits.queryMs ?? queryMs)
+        throw ended
+      }
+      notEnded()
       const client = await acquire(limits)
       const hooks: Array<() => void> = []
       let unusable: Error | undefined
       let failed: unknown
       const ask = async <R extends Row>(sql: string, params?: readonly unknown[]): Promise<QueryResult<R>> => {
+        notEnded()
         const ms = leftMs()
         try {
           if (endsAt < Infinity) await client.query({ text: `set local statement_timeout = ${ms}`, query_timeout: ms + silentMs } as Asked)
@@ -273,6 +284,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         const result = await fn({ query, afterCommit: hook => void hooks.push(hook) })
         const gone = lostClients.get(client)
         if (gone) throw gone
+        if (ended) throw ended
         const { command } = await timed('commit', () => client.query({ text: 'commit', query_timeout: leftMs() + silentMs } as Asked))
         if (failed instanceof DatabaseTimeout && command !== 'COMMIT') throw failed
         if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })

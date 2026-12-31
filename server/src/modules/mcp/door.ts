@@ -49,7 +49,7 @@ const broken = (c: Context<Env>, code: number, message: string) => c.json({ json
 export const door: Lane = (app, { platform, grants, calls }) => {
   const { config: { mcp: { host }, version }, db, shutdown } = platform
   const limit = createLimits(platform)
-  const enter = createPlaces()
+  const enter = createPlaces(db)
   const about = `resource_metadata="https://${host}/.well-known/oauth-protected-resource/mcp"`
 
   async function caller(c: Context<Env>): Promise<Grant | Response> {
@@ -82,20 +82,24 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const seconds = limit(grant)
     if (seconds) return refusal(`Too many calls. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`)
     const isWrite = calls.list(grant).some(tool => tool.name === name && tool.writes)
-    const leave = await enter(grant, isWrite, AbortSignal.any([gone, shutdown]))
-    if (!leave) return refusal(shutdown.aborted ? RESTARTING : 'Too many calls are running at once, so this one was not started. Try again in 5 seconds.')
+    const place = await enter(grant, isWrite, AbortSignal.any([gone, shutdown]))
+    if (!place) return refusal(shutdown.aborted ? RESTARTING : 'Too many calls are running at once, so this one was not started. Try again in 5 seconds.')
     const { ended, stop } = whileStanding(grant)
     const stops = [gone, shutdown, ended]
     if (isWrite) {
       return calls.use(grant, name, given, AbortSignal.any(stops)).finally(() => {
         stop()
-        leave()
+        place.ended()
       })
     }
     const late = new AbortController()
     const timer = setTimeout(() => late.abort(), LONGEST_READ_MS)
+    const closing = setTimeout(place.closed, LONGEST_READ_MS + DATABASE_AFTER_MS)
     const signal = AbortSignal.any([...stops, late.signal])
-    const answer = db.endingAt(performance.now() + LONGEST_READ_MS + DATABASE_AFTER_MS, () => calls.use(grant, name, given, signal)).finally(leave)
+    const answer = db.endingAt(performance.now() + LONGEST_READ_MS + DATABASE_AFTER_MS, () => calls.use(grant, name, given, signal)).finally(() => {
+      clearTimeout(closing)
+      place.ended()
+    })
     const cut = Promise.withResolvers<Sent>()
     const end = () => cut.resolve(refusal(ended.aborted ? 'This connection has ended.' : late.signal.aborted ? 'This took too long and was stopped. Ask for less at a time.' : RESTARTING))
     signal.addEventListener('abort', end, { once: true })
@@ -106,6 +110,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
       signal.removeEventListener('abort', end)
       clearTimeout(timer)
       stop()
+      place.answered()
     }
   }
 

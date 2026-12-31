@@ -327,6 +327,33 @@ test('work that has to end by a moment is cut in the database then, whether or n
   await db.query('select pg_sleep(0.4)')
 })
 
+test('once its end has passed work starts no query, and a transaction that hides this keeps nothing', async t => {
+  const { platform, db } = await impatient(t, { queryMs: 20_000 })
+  await db.query('create sequence runs')
+  const late = db.endingAt(performance.now() + 100, async () => {
+    await pause(150)
+    await assert.rejects(db.query("select nextval('runs')"), kindOf('query'))
+    await assert.rejects(db.tx(tx => tx.query("select nextval('runs')")), kindOf('query'))
+  })
+  await late
+  await assert.rejects(db.endingAt(performance.now() + 500, () => db.tx(async tx => {
+    await tx.query("insert into kept values ('second')")
+    await pause(600)
+    await tx.query("select nextval('runs')").catch(() => {})
+  })), kindOf('query'))
+  assert.deepEqual((await platform.db.query('select is_called from runs')).rows, [{ is_called: false }])
+  assert.deepEqual((await platform.db.query('select name from kept')).rows, [{ name: 'first' }])
+})
+
+test('a listener first opened by work that has to end goes on without that end', async t => {
+  const { platform, db } = await impatient(t, {})
+  const heard = Promise.withResolvers<unknown>()
+  await db.endingAt(performance.now() + 500, () => db.listen('platform_test_wake', () => void db.query('select name from kept').then(({ rows }) => heard.resolve(rows), heard.resolve)))
+  await pause(600)
+  await platform.db.query("select pg_notify('platform_test_wake', 'now')")
+  assert.deepEqual(await heard.promise, [{ name: 'first' }])
+})
+
 test('long work names its own limits for one transaction, and they end with it', async t => {
   const { platform, db } = await impatient(t, { queryMs: 200, lockMs: 100 })
   await db.tx(tx => tx.query('select pg_sleep(0.6)'), { queryMs: 20_000, lockMs: 20_000 })
