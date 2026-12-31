@@ -112,6 +112,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '', false)
+  if (hub && state === 'runner_outdated') return { cause: 'chosen_not_ready', text: `Legan on ${computer ? `“${computer}”` : 'your computer'} is too old to use a hub with ${nameOf(agent)}. ${howItUpdates('idle_begins', !!needsCommand)}` }
   if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '', false)
   if (state === 'agent_not_ready' && unnamed && !(unchecked && unnamed === 'account')) return waitsUnnamed(agent, computer ? `“${computer}”` : 'your computer', unnamed)

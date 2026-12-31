@@ -504,10 +504,18 @@ export const UsedNotKnown: Story = {
 }
 
 export const UsedWithoutClaude: Story = {
-  ...uses({ forms: [{ form: 'responses', kind: 'key' }] }, {}, { used: unused }),
-  name: 'The hub of another person has nothing for Claude Code',
+  ...uses({ forms: [{ form: 'chat', kind: 'key' }] }, {}, { used: unused }),
+  name: 'The hub of another person has nothing for Claude Code or Codex',
   play: async ({ canvasElement }) => {
-    await expect(await rows(canvasElement, 'What it offers')).toEqual(['No account for Claude CodeAsk Mira to turn one on or add one.'])
+    await expect(await rows(canvasElement, 'What it offers')).toEqual(['No account for Claude Code or CodexAsk Mira to turn one on or add one.'])
+  },
+}
+
+export const UsedWithCodex: Story = {
+  ...uses({ forms: [{ form: 'anthropic', kind: 'local' }, { form: 'responses', kind: 'key' }] }, {}, { used: unused }),
+  name: 'The hub of another person has an account for Claude Code and one for Codex',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'What it offers')).toEqual(['Claude CodeLocal model', 'CodexAPI key'])
   },
 }
 

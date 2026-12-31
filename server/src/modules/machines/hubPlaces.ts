@@ -2,7 +2,7 @@ import type { AgentId, AgentProtocol, HubForm, HubReport, HubServes, HubSource, 
 import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
 import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { usesOf, type UseRow } from './hub-uses.ts'
-import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { HUB_AGENT_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { HUB_KEY, hubIn } from './names.ts'
 import { commandAt, placeState, uncheckedAt } from './sources.ts'
 import { sameOwner, type Computer } from './store.ts'
@@ -42,22 +42,25 @@ const throughUses = (uses: readonly UseRow[]): Reach[] => uses.filter(({ state }
   caller: use.machine_id, hub: use.mark, name: use.name ?? SOMEBODY, label: labelOf(use), on: use.state === 'answers', serves: use.forms, guest: true, limited: !!use.limited,
 }))
 
-const needs = ({ guest }: Pick<Reach, 'guest'>): string => (guest ? HUB_GUESTS_FROM : HUB_JOBS_FROM)
+function needs({ guest }: Pick<Reach, 'guest'>, agent: AgentId): string {
+  const [any, own] = [guest ? HUB_GUESTS_FROM : HUB_JOBS_FROM, HUB_AGENT_FROM[agent]]
+  return own && isBehind(any, own) ? own : any
+}
 
 function hubState(computer: Computer, agent: AgentId, { on, guest, limited }: Reach): SourceState {
   const state = placeState(computer, { agent }, null)
   if (state !== 'ready' && state !== 'signed_out') return state
-  if (isBehind(computer.runnerVersion ?? null, needs({ guest }))) return 'runner_outdated'
+  if (isBehind(computer.runnerVersion ?? null, needs({ guest }, agent))) return 'runner_outdated'
   return !on ? 'hub_off' : limited ? 'hub_limit' : 'ready'
 }
 
 export function placesOf(joins: readonly JoinedHub[], computers: readonly Computer[], latest: string = LATEST_RUNNER_VERSION, uses: readonly UseRow[] = []): SourcePlace[] {
   const reaches = [...throughJoins(joins, computers), ...throughUses(uses.filter(use => !joins.some(({ caller }) => caller === use.machine_id)))]
-  const knows = (reach: Reach, version: string | null) => [latest, version].some(one => !isBehind(one, needs(reach)))
-  return computers.filter(({ os }) => !/windows/i.test(os)).flatMap(computer => reaches.filter(reach => reach.caller === computer.id && knows(reach, computer.runnerVersion ?? null)).flatMap(reach =>
+  const knows = (reach: Reach, agent: AgentId, version: string | null) => [latest, version].some(one => !isBehind(one, needs(reach, agent)))
+  return computers.filter(({ os }) => !/windows/i.test(os)).flatMap(computer => reaches.filter(reach => reach.caller === computer.id).flatMap(reach =>
     THROUGH_A_HUB.flatMap((agent): SourcePlace[] => {
       const hubRuns = runsOn(reach.serves, agent)
-      if (!hubRuns) return []
+      if (!hubRuns || !knows(reach, agent, computer.runnerVersion ?? null)) return []
       const { hub, name, label, guest } = reach
       const source = hubKey(agent, hub)
       const state = hubState(computer, agent, reach)

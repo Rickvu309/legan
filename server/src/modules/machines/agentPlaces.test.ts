@@ -43,12 +43,12 @@ test('an agent that is not listed never passes as new enough', () => {
   assert.deepEqual(answers(agent => withMinimum(program(agent, NEW, 'signed_out'), 'Ubuntu 24.04').problem), Array(4).fill('signed_out'))
 })
 
-test('only Claude Code goes through a hub, whatever the hub has', () => {
+test('Claude Code and Codex go through a hub, whatever else the hub has', () => {
   const forms = ['anthropic', 'responses', 'chat'] as const
   const caller = computer()
   const hub = computer({ name: 'Desktop' })
   const accounts = forms.map(form => ({ id: form, label: form, kind: 'key' as const, form: form as 'anthropic', on: true }))
   const places = placesOf([{ id: 'join_1', caller: caller.id, hub: hub.id, name: hub.name, answering: true, report: { address: '100.64.0.9:47820', version: null, accounts, callers: [] } }], [caller, hub])
-  assert.deepEqual(places.map(place => place.agent), ['claude'])
+  assert.deepEqual(places.map(place => place.agent), ['claude', 'codex'])
   assert.deepEqual(answers(agent => isHubKey(`${agent}/hub/mach_1`)), [true, true, false, false])
 })

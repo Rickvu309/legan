@@ -35,6 +35,8 @@ const KEY: HubAccount = { id: 'key', label: 'Studio key', kind: 'key', form: 'an
 const ACCOUNTS: HubAccount[] = [KEY, { id: 'local', label: 'Qwen 3', kind: 'local', form: 'responses', on: true }, { id: 'old', label: 'Old key', kind: 'key', form: 'responses', on: false }]
 const caller = (machine: string, more: Partial<HubCaller> = {}): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null, ...more })
 const hubOn = (machine: string, callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => ({ id: machine, machine, on: true, address: '100.64.0.9:47820', version: null, accounts: ACCOUNTS, callers, ...more })
+const OPENAI: HubAccount = { ...KEY, id: 'openai', label: 'OpenAI key', form: 'responses' }
+const keyHub = (machine: string, callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => hubOn(machine, callers, { accounts: [KEY], ...more })
 const FULL = hubOn('desktop', [caller('laptop', { lastUsedAt: ago(125) }), caller('studio', { lastUsedAt: ago(1300) })])
 
 type Count = HubUsageWeek['rows'][number]
@@ -135,7 +137,7 @@ export const Full: Story = {
     await expect(await rows(canvasElement, 'Computers')).toEqual([
       'LaptopLast used 2 hours ago.Uses this hubStop using', 'StudioLast used 21 hours ago.Uses this hubStop using', 'TravelRuns Windows. Legan can’t send its work through a hub yet.',
     ])
-    await expect(await rows(canvasElement, 'Accounts')).toEqual(['Studio keyAPI key for Claude CodeOn', 'Qwen 3Local model for Codex in your own terminalOn', 'Old keyAPI key for Codex in your own terminalOff'])
+    await expect(await rows(canvasElement, 'Accounts')).toEqual(['Studio keyAPI key for Claude CodeOn', 'Qwen 3Local model for CodexOn', 'Old keyAPI key for CodexOff'])
     await expect(within(canvasElement).queryByText(/Not reported|Disconnect|\$/)).toBeNull()
   },
 }
@@ -407,12 +409,20 @@ export const Off: Story = {
 }
 
 export const OnlyForYourTerminal: Story = {
-  ...shows([hubOn('desktop', [caller('travel')], { accounts: [{ ...KEY, label: 'OpenAI key', form: 'responses' }] })], { computers: [DESKTOP, TRAVEL], calls: { usage: neverUsed } }),
-  name: 'A hub with only an OpenAI key, and a joined Windows computer',
+  ...shows([hubOn('desktop', [caller('travel')], { accounts: [{ ...KEY, label: 'Notes key', form: 'chat' }] })], { computers: [DESKTOP, TRAVEL], calls: { usage: neverUsed } }),
+  name: 'A hub with only an account for other tools, and a joined Windows computer',
   play: async ({ canvasElement }) => {
     await expect(await rows(canvasElement, 'Computers')).toEqual(['TravelRuns Windows. Legan can’t send its work through a hub yet.Stop using'])
-    await expect(await rows(canvasElement, 'Accounts')).toEqual(['OpenAI keyAPI key for Codex in your own terminalOn', 'No account for Claude CodeLegan can’t send work through this hub until you turn one on or add one.'])
+    await expect(await rows(canvasElement, 'Accounts')).toEqual(['Notes keyAPI key for other toolsOn', 'No account for Claude Code or CodexLegan can’t send work through this hub until you turn one on or add one.'])
     await expect(within(canvasElement).getByText('1 account. No computer uses it yet.')).toBeVisible()
+  },
+}
+
+export const OnlyOpenAI: Story = {
+  ...shows([hubOn('desktop', [caller('laptop')], { accounts: [OPENAI] })], { calls: { usage: neverUsed } }),
+  name: 'A hub with only an OpenAI key',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Accounts')).toEqual(['OpenAI keyAPI key for CodexOn'])
   },
 }
 
@@ -460,7 +470,7 @@ const choices = async (canvasElement: HTMLElement, control: RegExp) => {
 
 const signedOut = (one: Computer): Computer => ({ ...one, agents: one.agents.map(agent => ({ ...agent, problem: 'signed_out' })) })
 const NOBODY: Partial<AppState> = { computers: [LAPTOP, STUDIO].map(signedOut), agentAccounts: undefined }
-const STUDIO_HUB = hubOn('studio', [caller('laptop')])
+const STUDIO_HUB = keyHub('studio', [caller('laptop')])
 const THROUGH_STUDIO: SourceSetting = { ...THROUGH, source: 'claude/hub/studio' }
 const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'laptop', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
 const DOCUMENTS = /^Documents and decks: /
@@ -533,7 +543,7 @@ export const HubAndAddress: Story = {
 }
 
 export const TwoHubsOnly: Story = {
-  ...goes([STUDIO_HUB, hubOn('desktop', [caller('studio')])], {}, { ...NOBODY, computers: [LAPTOP, DESKTOP, STUDIO].map(signedOut) }),
+  ...goes([STUDIO_HUB, keyHub('desktop', [caller('studio')])], {}, { ...NOBODY, computers: [LAPTOP, DESKTOP, STUDIO].map(signedOut) }),
   name: 'What goes where, two hubs with nobody signed in',
   play: async ({ canvasElement }) => {
     await expect(await choices(canvasElement, DOCUMENTS)).toHaveLength(3)
@@ -558,7 +568,7 @@ export const BeforeTheLists: Story = {
 }
 
 export const WorkOneSignIn: Story = {
-  ...goes([hubOn('desktop', [caller('laptop'), caller('studio')])]),
+  ...goes([keyHub('desktop', [caller('laptop'), caller('studio')])]),
   name: 'What goes where, one sign-in and one hub',
   play: async ({ canvasElement }) => {
     const [, , hub, ...others] = await choices(canvasElement, /^Documents and decks: /)
@@ -573,8 +583,20 @@ export const WorkOneSignIn: Story = {
   },
 }
 
+export const WorkBothAgents: Story = {
+  ...goes([keyHub('desktop', [caller('laptop')], { accounts: [KEY, OPENAI] })], {}, { computers: [{ ...LAPTOP, agents: [...LAPTOP.agents, { id: 'codex', name: 'Codex', version: '0.156.0', model: null }] }, DESKTOP] }),
+  name: 'What goes where, a hub with a key for Claude Code and one for Codex',
+  play: async ({ canvasElement }) => {
+    const items = await choices(canvasElement, DOCUMENTS)
+    await expect(items.map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, t•••@k•••.com', 'Claude Code, through the hub on DesktopCharged per use', 'Codex, through the hub on DesktopCharged per use'])
+    await userEvent.click(items[3]!)
+    await expect(getState().computer.routes).toEqual({ document: { agent: 'codex', source: 'codex/hub/desktop', model: null } })
+    await expect((await work(canvasElement)).getByText('The hub on Desktop uses an API key, so your provider charges per use.')).toBeVisible()
+  },
+}
+
 export const WorkTwoHubs: Story = {
-  ...goes([hubOn('desktop', [caller('laptop')]), hubOn('studio', [caller('desktop')], { accounts: [LOCAL] })], { chat: THROUGH, message: { ...THROUGH, source: 'claude/hub/studio' } }),
+  ...goes([keyHub('desktop', [caller('laptop')]), hubOn('studio', [caller('desktop')], { accounts: [LOCAL] })], { chat: THROUGH, message: { ...THROUGH, source: 'claude/hub/studio' } }),
   name: 'What goes where, two hubs',
   play: async ({ canvasElement }) => {
     const names = (await choices(canvasElement, /^Mail and Telegram: /)).map(item => item.textContent)
@@ -584,7 +606,7 @@ export const WorkTwoHubs: Story = {
 }
 
 export const WorkHubOff: Story = {
-  ...goes([hubOn('desktop', [caller('laptop')], { on: false })], { chat: THROUGH, build: THROUGH }),
+  ...goes([keyHub('desktop', [caller('laptop')], { on: false })], { chat: THROUGH, build: THROUGH }),
   name: 'What goes where, the hub is off',
   play: async ({ canvasElement }) => {
     const section = await work(canvasElement)
@@ -654,7 +676,7 @@ const phone = (id: string, title: string, ready: RegExp): Story => ({
   },
 })
 export const FullOnAPhone: Story = phone('pages-router-hub--full', 'The hub on a phone', /Uses this hub/)
-export const OnlyForYourTerminalOnAPhone: Story = phone('pages-router-hub--only-for-your-terminal', 'A hub with only an OpenAI key on a phone', /No account for Claude Code/)
+export const OnlyForYourTerminalOnAPhone: Story = phone('pages-router-hub--only-for-your-terminal', 'A hub with only an account for other tools on a phone', /No account for Claude Code/)
 export const TokensOnAPhone: Story = phone('pages-router-hub--tokens-by-account', 'Tokens on a phone', /Last year’s key/)
 export const RefusedOnAPhone: Story = phone('pages-router-hub--refused', 'Refused computers on a phone', /Refused/)
 export const RefusedSameNameOnAPhone: Story = phone('pages-router-hub--refused-same-name', 'Refused computers with the same name on a phone', /MacBook Pro \(the hub\)/)

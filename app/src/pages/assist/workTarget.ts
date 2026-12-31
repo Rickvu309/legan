@@ -70,12 +70,13 @@ function useWillRun({ kind, sessionId = null, issueId = null, documentId = null,
 }
 
 export const severalOf = ({ agentAccounts: accounts = [], aiSources: addresses = [], hubs, hubUses, computers }: Partial<Pick<Watched, 'agentAccounts' | 'aiSources' | 'hubs' | 'hubUses' | 'computers'>>, agent: AgentId): boolean =>
-  new Set([...accounts.filter(a => a.state !== 'disconnected'), ...addresses.filter(a => a.state !== 'off')].flatMap(a => (a.agent === agent && a.source ? [a.source] : []))).size + (can(agent, 'hub') ? usedBy(hubPlaces(hubs, hubUses, computers)).length : 0) > 1
+  new Set([...accounts.filter(a => a.state !== 'disconnected'), ...addresses.filter(a => a.state !== 'off')].flatMap(a => (a.agent === agent && a.source ? [a.source] : []))).size + usedBy(hubPlaces(hubs, hubUses, computers), { agent }).length > 1
 
-const usedBy = (places: readonly HubPlace[], machine: string | null = null): readonly HubPlace[] => places.filter(({ users }) => machine ? users.includes(machine) : users.length)
+const usedBy = (places: readonly HubPlace[], { machine = null, agent }: { machine?: string | null; agent?: AgentId }): readonly HubPlace[] =>
+  places.filter(place => place.serves && (!agent || place.agent === agent) && (machine ? place.users.includes(machine) : place.users.length))
 
 export const toAnswer = (chosen: Partial<NonNullable<SourceAnswer['chosen']>> | null, machine: string | null = null): Parameters<typeof workTarget>[2] =>
-  ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source), hubPicks: isHubSource(chosen?.source) && !chosen?.model ? chosen?.agent ?? null : null })
+  ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source), hubPicks: isHubSource(chosen?.source) && !chosen?.model && chosen?.agent ? [chosen.agent] : [] })
 
 export type WillUse = { label: string; several: boolean; why: string | null }
 
@@ -140,7 +141,7 @@ export function useStandIn(kind: PickKind, agent: AgentId, machine: string | nul
   const uses = useStore(s => s.hubUses)
   const usual = useUsual(kind).agent
   const elsewhere = route?.agent === usual && (isAddress(route.source) || isHubSource(route.source))
-  const throughHub = can(usual, 'hub') && usedBy(hubPlaces(hubs, uses, listed), machine).length > 0
+  const throughHub = usedBy(hubPlaces(hubs, uses, listed), { machine, agent: usual }).length > 0
   return elsewhere || throughHub ? null : standsInFor(saved, usual, agent)
 }
 
@@ -163,7 +164,7 @@ export function useWorkTarget(ask: RunsAsk) {
   const { machine = null, agent = null } = ask.pick ?? {}
   const found = useMemo(() => {
     const answer = toAnswer(chosen, machine)
-    const target = workTarget(computer, listed, !known && !chosen && usedBy(places, machine).length ? { ...answer, hubPicks: firstAble('hub') } : answer)
+    const target = workTarget(computer, listed, !known && !chosen ? { ...answer, hubPicks: usedBy(places, { machine }).map(place => place.agent) } : answer)
     const through = known && isHubSource(chosen?.source) && target.chosen?.id === chosen.machine ? chosen.agent : null
     const agentIds = through ? AGENT_IDS.filter(id => id === through || target.agentIds.includes(id)) : target.agentIds
     return { ...target, ready: agentIds, agentIds: agentsWith({ ...target, agentIds }, agent, known ? chosen?.agent : null) }

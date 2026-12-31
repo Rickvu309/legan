@@ -1,8 +1,8 @@
 import type { AgentAccount, AiKind, Computer, Hub, HubAccount, HubCaller, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
 import { howItUpdates } from '../../lib/updates/updates.ts'
-import { AGENTS, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
-import { capital, hubPlaces } from '../../lib/hubs/hubs.ts'
+import { agentServed, capital, hubPlaces } from '../../lib/hubs/hubs.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { isReached, isUncounted, limitLines } from './hubLimits.ts'
@@ -114,10 +114,10 @@ export function usedRows(uses: readonly HubUse[], computers: readonly Known[], n
   return views.map(view => ({ ...view, by: views.some(other => other !== view && other.title === view.title) ? view.computer : null }))
 }
 
-export function offersOf(forms: readonly HubServes[]): string | null {
-  const kinds = new Set(forms.filter(({ form }) => form === 'anthropic').map(({ kind }) => kind))
-  return !kinds.size ? null : kinds.size > 1 ? 'API key and local model' : kinds.has('key') ? 'API key' : 'Local model'
-}
+export const offersOf = (forms: readonly HubServes[]): { name: string; by: string }[] => AGENT_IDS.flatMap(id => {
+  const kinds = new Set(forms.filter(({ form }) => agentServed(form) === id).map(({ kind }) => kind))
+  return kinds.size ? [{ name: AGENTS[id].label, by: kinds.size > 1 ? 'API key and local model' : kinds.has('key') ? 'API key' : 'Local model' }] : []
+})
 
 function waitText(caller: HubCaller, computer: Known, hub: HubView): string {
   if (hub.state === 'off') return `Waiting until the hub on ${hub.name} is on.`
@@ -152,19 +152,22 @@ export function callerRows(hub: Hub, hubs: readonly Hub[], computers: readonly K
 
 const KINDS: readonly AiKind[] = ['chat', 'document', 'message', 'thread', 'factory_chat', 'build']
 
-export const kindsUsing = (source: string, routes: SourceRoutes | undefined): string =>
-  KINDS.filter(kind => routes?.[kind]?.source === source).map(kind => WORK_NAMES[kind]).join('; ')
+export const kindsUsing = (sources: readonly string[], routes: SourceRoutes | undefined): string =>
+  KINDS.filter(kind => sources.some(source => routes?.[kind]?.source === source)).map(kind => WORK_NAMES[kind]).join('; ')
 
 export const useLabel = (hub: string): string => hub.length > LONG_NAME ? 'Use this hub' : `Use the hub on ${hub}`
 
 export const crumbLabel = (name: string | null | undefined, joined: 'on' | 'of' = 'on'): string => !name || name.length > LONG_NAME ? 'Hub' : joined === 'on' ? `Hub on ${name}` : capital(`${name}’s hub`)
 
-const SERVES: Record<HubServes['form'], string> = { anthropic: AGENTS.claude.label, responses: `${AGENTS.codex.label} in your own terminal`, chat: 'other tools' }
+const servesWhom = (form: HubServes['form']): string => {
+  const agent = agentServed(form)
+  return agent ? AGENTS[agent].label : 'other tools'
+}
 
 export const accountLine = ({ kind, form }: Pick<HubAccount, 'kind' | 'form'>): string =>
-  `${kind === 'local' ? 'Local model' : 'API key'} for ${SERVES[form] ?? SERVES.chat}`
+  `${kind === 'local' ? 'Local model' : 'API key'} for ${servesWhom(form)}`
 
-export const servesLegan = ({ on, form }: Pick<HubAccount, 'on' | 'form'>): boolean => on && form === 'anthropic'
+export const servesLegan = ({ on, form }: Pick<HubAccount, 'on' | 'form'>): boolean => on && agentServed(form) !== null
 
 const KEY_ENDS = 'ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.'
 
