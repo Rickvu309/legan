@@ -46,9 +46,9 @@ export type Connections = {
   count(table: string): Promise<number | undefined>
 }
 
-export async function connections(t: TestContext, later: readonly Module[] = []): Promise<Connections> {
+export async function connections(t: TestContext, later: readonly Module[] = [], given?: TestPlatform): Promise<Connections> {
   const modules = [...MODULES, ...later]
-  const platform = await testPlatform({ mcp: { mode: 'on', host: 'mcp.legan.test' } })
+  const platform = given ?? await testPlatform({ mcp: { mode: 'on', host: 'mcp.legan.test' } })
   const running: { release: () => void; done: Promise<unknown> }[] = []
   t.after(async () => {
     for (const { release } of running) release()

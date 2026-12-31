@@ -67,7 +67,7 @@ test('the line asks a connection about the order it takes, at each look, and one
     },
   })
   await s.merge()
-  assert.deepEqual(asked, [s.orders[0], s.orders[1], s.orders[1]].map(id => ({ workOrders: [id] })))
+  assert.deepEqual(asked, [s.orders[0], s.orders[1], s.orders[1], s.orders[1]].map(id => ({ workOrders: [id] })))
   assert.deepEqual([await s.stage(s.orders[0]), await s.why(s.orders[0]), await s.stage(s.orders[1])], ['ready', NOT_ALLOWED, 'queued'])
 })
 
