@@ -162,7 +162,7 @@ export function readReal(dir, path, most = Infinity) {
   const file = openReal(dir, path)
   try {
     const { size } = file.stat
-    if (size > most) throw new Error(`${path} is too large.`)
+    if (size > most) throw Object.assign(new Error(`${path} is too large.`), { code: 'TOO_LARGE' })
     const bytes = Buffer.alloc(size)
     let got = 0
     for (let more = 1; more && got < size; got += more) more = readSync(file.fd, bytes, got, size - got, got)
