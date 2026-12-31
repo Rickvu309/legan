@@ -4,7 +4,7 @@ import type { AgentAccount, AgentRun, Computer, Hub, HubAccount, HubCaller, HubP
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { entry, fromOf, ownPlan, planMoves, planOf, planServer } from './planStory.ts'
 import { FINE } from './testing/hubDay.ts'
@@ -294,6 +294,21 @@ export const EverythingOpen: Story = {
 export const EverythingOpenView: Story = { ...ALL_OPEN, name: 'Moving the hub: everything open' }
 export const EverythingOpenPhone: Story = inFrame('pages-router-hub-move--everything-open-view', 390, 'Moving the hub: everything open, on a phone')
 export const LongNames: Story = { ...moves({ computers: LONG, from: { missing: [NEEDS_DEEP], jobs: ['board'] }, hubs: [{ ...OLD, guests: TEAM }, { ...NEW, accounts: [NEW_QWEN] }], runs: RUNS }), name: 'Moving the hub: long names' }
+
+const wholeHeadings = (id: string, name: string): Story => ({
+  ...inFrame(`pages-router-hub-move--${id}`, 360, name),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `pages-router-hub-move--${id}`, found => found.querySelector('.hubt-parts[data-move] h2'))
+    const heads = [...doc.querySelectorAll('.hubt-parts[data-move] header')]
+    await waitFor(() => expect(heads.filter(head => head.scrollWidth > head.clientWidth + 1).map(words)).toEqual([]))
+  },
+})
+export const LongNamesPhone: Story = wholeHeadings('long-names', 'Moving the hub: long names on a phone, with whole headings')
+export const LongNamesBack: Story = {
+  ...moves({ computers: LONG, path: '/router/hub/desktop', from: { machine: 'studio', stays: true }, at: { machine: 'desktop' }, hubs: [{ ...OLD, callers: [] }, { ...NEW, callers: [caller('laptop')] }], entries: [entry('laptop', 'joining')] }),
+  name: 'Moving the hub: long names on the way back',
+}
+export const LongNamesBackPhone: Story = wholeHeadings('long-names-back', 'Moving the hub: long names on the way back, on a phone with whole headings')
 
 export const TurnOffNow: Story = {
   ...moves({ from: { ...MOVING, jobs: ['board', 'prices'], teammates: 1 }, hubs: READY, entries: [entry('laptop', 'joined'), entry('mini', 'joining')], runs: RUNS }),
