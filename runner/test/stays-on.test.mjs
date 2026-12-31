@@ -58,7 +58,7 @@ const saying = (table, says) => async (command, args) => {
   return says[name] === undefined ? { failed: true, stdout: '', stderr: 'no' } : { failed: false, stdout: `${says[name]}\n`, stderr: '' }
 }
 
-const mac = (says, comes = 'at_sign_in', live = { pid: 812 }) => staysOnOf({ platform: 'darwin', run: saying(MAC, { settings: PMSET, power: NO_BATTERY, vault: 'FileVault is Off.', ...says }), service: { comesBack: async () => comes }, uid: 501, user: 'an', on: () => true, hub: async () => live })
+const mac = (says, comes = 'at_sign_in', live = { pid: 5_000_812 }) => staysOnOf({ platform: 'darwin', run: saying(MAC, { settings: PMSET, power: NO_BATTERY, vault: 'FileVault is Off.', ...says }), service: { comesBack: async () => comes }, uid: 501, user: 'an', on: () => true, hub: async () => live })
 
 function supplies(t, devices) {
   const folder = mkdtempSync(join(tmpdir(), 'legan-supply-'))
@@ -86,7 +86,7 @@ test('a Mac says whether it sleeps when idle: never, after some minutes, or not 
 })
 
 test('a Mac that its hub keeps awake stays on while it has mains power, and one without a hub goes by its setting', async () => {
-  const programs = '/sbin/launchd\n/usr/bin/caffeinate -s -w 812'
+  const programs = '/sbin/launchd\n/usr/bin/caffeinate -s -w 5000812'
   const sleep = async (says, live) => brief((await mac({ settings: PMSET, power: PLUGGED, programs, ...says }, 'at_sign_in', live)).sleep)
   assert.equal(await sleep({}), 'yes kept_by_hub')
   assert.equal(await sleep({ settings: NEVER }), YES)
