@@ -654,7 +654,7 @@ export async function applyBatch(
   if (dirtyRecords.has(SETTINGS_KEY) && !isDeepStrictEqual(sharedSettings(before), shared())) await refreshSettings(tx, accountId, shared(), now)
   if (pendingMutations.length > 0) await remember(tx, accountId, pendingMutations, now)
   if (touched.size > 0) await advanceRights(tx, rights, accountId, touched)
-  if (pendingChanges.length > 0) await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
+  if (pendingChanges.length > 0) await tx.query('select $1::text, $2::text', [CHANNEL, accountId])
   return results
 }
 
