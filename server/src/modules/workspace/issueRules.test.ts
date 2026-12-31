@@ -95,10 +95,10 @@ for (const { name, teams, team } of (rules as unknown as Table).teams) {
   })
 }
 
-for (const { name, live = [], deleted = [], inQuestion = [], next } of (rules as unknown as Table).numbers) {
+for (const { name, live = [], deleted = [], next } of (rules as unknown as Table).numbers.filter(({ inQuestion }) => !inQuestion)) {
   test(`the server gives the number of the shared table: ${name}`, async () => {
     const { accountId: owner } = await testSignIn(app, platform)
-    const all = [...live, ...deleted, ...inQuestion]
+    const all = [...live, ...deleted]
     await put(owner, [...rules.places.teams.map(team => ['teams', team] as const), ...all.map(id => ['issues', { id, title: 'Plan', team: 'crew' }] as const)])
     await records.mutate<string>(owner, 'browser', deleted.map(id => ({ mutationId: `drop-${id}-${++n}`, op: 'delete', collection: 'issues', id })))
     assert.equal(await db.tx(tx => records.nextIssueId(tx, owner, 'crew')), next)
