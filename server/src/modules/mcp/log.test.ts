@@ -34,6 +34,12 @@ const idIn = (row: Given | undefined) => recordsIn(row)[0]?.id
 const numberOf = (answer: Sent) => answer.structuredContent?.['id']
 const isFault = (sent: Sent) => /Something went wrong/.test(sent.content[0].text)
 
+function pointsOf(on: Server): Point[] {
+  const points: Point[] = []
+  on.at.reached = async point => void points.push(point)
+  return points
+}
+
 async function renew(on: Server) {
   const [job, ...others] = on.jobs
   assert.deepEqual([job?.ms, others.length], [10 * SECOND, 0])
@@ -178,8 +184,10 @@ for (const tool of ['issue', 'requirement', 'run'] as const) {
     await s.later(30 * SECOND)
     const again = s.ask(s.second, tool, { title: 'Saffron' })
     await repeat.reached
+    const points = pointsOf(s.first)
     late.go()
     assert.deepEqual(await first, RUNNING)
+    assert.deepEqual(points, [])
     assert.equal(await s.made(tool), 0)
     assert.deepEqual(await s.ask(s.first, tool, { title: 'Saffron' }), RUNNING)
     repeat.go()
@@ -447,11 +455,12 @@ test('a call that waits for its connection while a repeat takes it over writes n
   const busy = await s.c.write(s.grant.id)
   const again = s.ask(s.second, 'issue', { title: 'Saffron' })
   await untilWaiting(s.c.platform, 1)
+  const points = pointsOf(s.first)
   late.go()
   await untilWaiting(s.c.platform, 2)
   await busy.end()
   await repeat.reached
-  assert.deepEqual(await first, RUNNING)
+  assert.deepEqual([await first, points], [RUNNING, []])
   assert.equal(await s.made('issue'), 0)
   repeat.go()
   assert.equal((await again).isError, undefined)
