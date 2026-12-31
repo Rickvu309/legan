@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { z } from 'zod'
 import { ToolRefused, type AccountId, type Module, type Platform, type Tx, type Use } from '../../../platform/index.ts'
+import type { TestPlatform } from '../../../platform/testing/index.ts'
 import { decks } from '../../decks/index.ts'
 import { documents } from '../../documents/index.ts'
 import { factory, type FactoryHandle } from '../../factory/index.ts'
@@ -31,7 +32,7 @@ const wrote = async (ids: readonly string[], call: WriteCall, tx: Tx) => {
   return outcome
 }
 
-type More = { modules?: readonly Module[]; tools(platform: Platform, use: Use): readonly AgentTool[] }
+type More = { platform?: TestPlatform; modules?: readonly Module[]; tools(platform: Platform, use: Use): readonly AgentTool[] }
 
 export async function bench(t: TestContext, more?: More) {
   let handles: { identity: IdentityHandle; records: WorkspaceHandle; runs: RunsHandle; factory: FactoryHandle } | undefined
@@ -45,7 +46,7 @@ export async function bench(t: TestContext, more?: More) {
       return {}
     },
   }
-  const c = await connections(t, [files, machines, runs, decks, documents, factory, ...(more?.modules ?? []), probe])
+  const c = await connections(t, [files, machines, runs, decks, documents, factory, ...(more?.modules ?? []), probe], more?.platform)
   assert.ok(handles)
   const { records } = handles
   const { db } = c.platform
