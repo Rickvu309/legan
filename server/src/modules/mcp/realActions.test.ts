@@ -70,8 +70,8 @@ async function studio(t: TestContext) {
           await work.builds.stop(by(call.actorFor(named)), id, { requestId: call.key })
         })),
         tool('stop_after', ({ id, named }, call) => call.act(
-          ({ actorFor }) => rename(call, 'portal', async () => {}, tx => actorFor(named).done(tx, [])),
-          ({ actorFor, key }) => work.builds.stop(by(actorFor(named)), id, { requestId: key }),
+          { about: 'rename', write: ({ actorFor }) => rename(call, 'portal', async () => {}, tx => actorFor(named).done(tx, [])) },
+          { about: 'stop', write: ({ actorFor, key }) => work.builds.stop(by(actorFor(named)), id, { requestId: key }) },
         )),
       ]
     },
