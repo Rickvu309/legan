@@ -43,10 +43,6 @@ export function RouterSidebar() {
       <SidebarItem className="router-search" icon="railSearch" keys="Mod K" onClick={() => actions.commandMenu?.()}>Search</SidebarItem>
       <nav className="router-rows scroll-fade" aria-label="Router">
         {link(ROUTER, 'railHome', 'Home')}
-        <Group title="My computers">
-          {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
-          <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
-        </Group>
         {(hubs.length + uses.length > 0 || setup || settingUp) && (
           <Group title="Hub">
             {setup ? link(hubPath(setup), 'connection', 'Continue setup') : settingUp && link(HUB_SETUP, 'connection', 'Set up a hub')}
@@ -57,6 +53,10 @@ export function RouterSidebar() {
             {usedRows(uses, computers, now).map(({ machine, title, by, tone, label }) => link(usedHubPath(machine), 'connection', title, <State tone={tone} label={label} />, by === null ? undefined : `for ${by}`))}
           </Group>
         )}
+        <Group title="My computers">
+          {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
+          <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
+        </Group>
         <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>
       </nav>
       <div className="router-below">

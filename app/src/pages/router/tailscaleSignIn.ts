@@ -24,7 +24,7 @@ export type SignInOn = { name: string; hub?: string | undefined; computer: (Pick
 type Found = Exclude<TailscaleFound, 'running'>
 
 export const SIGN_IN_TEXT: Record<SignInReason, (name: string) => string> = {
-  not_installed: name => `Tailscale isn’t installed on ${name} yet. Install it, and this page goes on by itself.`,
+  not_installed: name => `Tailscale isn’t installed on ${name} yet. Install it, and this page continues on its own.`,
   not_open: name => `Tailscale doesn’t answer on ${name}. Open Tailscale there, answer what it asks, then try again.`,
   unreadable: name => `Legan on ${name} couldn’t read how Tailscale is set, so it changed nothing. Sign in on ${name} itself.`,
   other_server: name => `${name} gets its Tailscale network from another server, so Legan leaves it alone. Sign in on ${name} itself.`,
@@ -39,7 +39,7 @@ export const SIGN_IN_TEXT: Record<SignInReason, (name: string) => string> = {
   no_answer: name => `${name} didn’t answer. Check that it’s awake and connected to the internet, then try again.`,
 }
 
-export const MAC_ASKS = 'Allow what macOS asks there. It asks this once, after Tailscale is installed.'
+export const MAC_ASKS = 'Allow what macOS asks there. It asks only once, after Tailscale is installed.'
 
 export const waitsForMac = (tailscale: TailscaleFound | null | undefined, os: string | null | undefined): boolean => tailscale === 'unreadable' && isMac(os ?? '')
 
@@ -47,14 +47,14 @@ const MAC_UNREADABLE = (name: string): string => `Tailscale on ${name} didn’t 
 
 const ONLY_WHILE: Partial<Record<SignInReason, Found>> = { not_installed: 'missing', did_not_start: 'stopped', needs_approval: 'needs_approval' }
 
-export const PLAN = 'Tailscale’s free plan is for non-commercial use, so for work you need a paid one.'
+export const PLAN = 'Tailscale’s free plan is for non-commercial use. Work needs a paid plan.'
 const UPDATES = 'If you turned off Tailscale’s automatic updates there, they go back to your network’s default.'
 
 const approve = (name: string): string => name.length > LONG_NAME ? 'Approve' : `Approve ${name}`
 
 const ROWS: Record<Found, (name: string) => { label: string; lines: string[]; act: Omit<SignInAct, 'wait' | 'confirm'> | null }> = {
   missing: name => ({
-    label: `Install Tailscale on ${name}`, lines: ['Your computers reach each other over Tailscale.', 'This page goes on by itself when it’s there.'],
+    label: `Install Tailscale on ${name}`, lines: ['Your computers reach each other over Tailscale.', 'This page continues once it’s installed.'],
     act: { does: 'install', words: 'Install', label: `Install Tailscale on ${name}` },
   }),
   stopped: name => ({
@@ -73,10 +73,10 @@ const ROWS: Record<Found, (name: string) => { label: string; lines: string[]; ac
     label: `${name} waits for an administrator`, lines: [`An administrator of the Tailscale network must let ${name} in, on Tailscale’s page.`],
     act: { does: 'machines', words: 'Open Tailscale', label: `Open Tailscale to let ${name} in` },
   }),
-  unreadable: name => ({ label: `Legan can’t read Tailscale on ${name}`, lines: [`Check on ${name} that Tailscale is open and asks for nothing.`], act: null }),
+  unreadable: name => ({ label: `Legan can’t read Tailscale on ${name}`, lines: [`Check on ${name} that Tailscale is open and isn’t waiting for an answer.`], act: null }),
 }
 
-const MAC_ROW = (name: string): ReturnType<typeof ROWS.unreadable> => ({ label: `Open Tailscale on ${name}`, lines: [MAC_ASKS, 'This page goes on by itself.'], act: null })
+const MAC_ROW = (name: string): ReturnType<typeof ROWS.unreadable> => ({ label: `Open Tailscale on ${name}`, lines: [MAC_ASKS, 'This page continues on its own.'], act: null })
 
 const pending = (label: string): Mark => ({ tone: 'pending', label })
 
@@ -89,13 +89,13 @@ function goingOn({ signIn, tailscale, recent }: TailscaleOnComputer, name: strin
       act: { does: 'ask', words: starts ? 'Start Tailscale' : approve(name), label: starts ? `Start Tailscale on ${name}` : `Approve ${name}`, wait: starts ? 'Starting…' : 'Getting the link…', confirm: false },
     }
     case 'needs_rights': return {
-      label: `Run this once on ${name}`, lines: [`Without it, Legan may not start Tailscale’s sign-in on ${name}. It asks for the password of that computer.`, 'This page goes on by itself.'], problem: null,
+      label: `Run this once on ${name}`, lines: [`Without it, Legan may not start Tailscale’s sign-in on ${name}. It asks for the password of that computer.`, 'This page continues on its own.'], problem: null,
       mark: pending('Waiting…'), act: null,
       command: { run: RIGHTS_COMMAND, after: `From then on, your user on ${name} can control Tailscale there without that password. To take that back, run`, back: RIGHTS_BACK },
     }
     case 'link': return {
       label: `Approve ${name} on Tailscale’s page`, problem: null, mark: pending('Waits for you'), command: null,
-      lines: [`Whoever approves decides whose network ${name} joins, so do it yourself. The link works from here for 10 minutes.`, PLAN],
+      lines: [`Whoever approves ${name} adds it to their own network, so do it yourself. The link works for 10 minutes.`, PLAN],
       act: { does: 'open', words: 'Open Tailscale', label: `Open Tailscale to approve ${name}`, wait: null, confirm: !recent },
     }
     default: return null
@@ -119,8 +119,8 @@ export function signInView(state: TailscaleOnComputer | null | undefined, on: Si
   if (going) return going
   const row = { ...(waitsForMac(tailscale, computer?.os) ? MAC_ROW : ROWS[tailscale])(name), problem: null, mark: null, command: null }
   if (row.act?.does !== 'ask') return { ...row, act: row.act && { ...row.act, wait: null, confirm: false } }
-  if (not === 'too_old') return { ...row, act: null, lines: [...row.lines.filter(line => line !== UPDATES), `Do this on ${name} itself. Legan there is too old to do it from here. ${howItUpdates('hub_buttons', computer)}`] }
-  if (not === 'offline' || computer?.status !== 'online') return { ...row, lines: [`${name} is offline. Wake it, or start Legan on it again.`], act: { ...row.act, wait: `${name} is offline.`, confirm: false } }
+  if (not === 'too_old') return { ...row, act: null, lines: [...row.lines.filter(line => line !== UPDATES), `Do this on ${name} itself. Legan there needs an update before it can do this from here. ${howItUpdates('hub_buttons', computer)}`] }
+  if (not === 'offline' || computer?.status !== 'online') return { ...row, lines: [`${name} is offline. Wake it up, or start Legan there.`], act: { ...row.act, wait: `${name} is offline.`, confirm: false } }
   const reason = signIn?.step === 'failed' ? signIn.reason : null
   const only = reason && ONLY_WHILE[reason]
   const problem = reason && (!only || only === tailscale) ? (reason === 'unreadable' && isMac(computer?.os ?? '') ? MAC_UNREADABLE : SIGN_IN_TEXT[reason] ?? SIGN_IN_TEXT.failed)(name) : null

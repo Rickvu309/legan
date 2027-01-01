@@ -58,7 +58,7 @@ export function buildsNote(agent: AgentId, hub: Place, computers: readonly Place
   if (!away.length) return null
   const [first] = away as [Place]
   const names = listed(away.map(({ name }) => name))
-  const missing = `Some repositories are on ${names}, not on ${hub.name}. Builds of them don’t start by themselves with this account.`
+  const missing = `Some repositories are on ${names}, not on ${hub.name}. Builds of them don’t start on their own with this account.`
   if (!can(agent, 'lending')) return `${missing} Only builds on ${hub.name} can use it.`
   const pick = `For those, choose ${away.length > 1 ? 'the computer' : first.name} in the build`
   if (!shares) return `${missing} ${pick}. First let ${hub.name} share its accounts: on ${hub.name}, run ${leganCommand('proxy on')}.`

@@ -43,13 +43,13 @@ test('the choice says what is known, and never that the others can count on it',
   const week = { since: at(200), computer: [{ from: at(200), to: null, ended: null }], hub: [] }
   const nights = { since: at(200), computer: Array.from({ length: 8 }, (_, i) => ({ from: at(24 * (8 - i) + 4), to: i === 7 ? null : at(24 * (8 - i) - 12), ended: i === 7 ? null : 'asleep' as const })), hub: [] }
   const one = (stays: StaysOn | null, times: OnTimes = week, who = STUDIO) => choicesOf([who], { [who.id]: times }, stays ? { [who.id]: stays } : {}, NOW)[0]!
-  assert.deepEqual([one(fine).good, one(fine).tells], [true, 'Studio was on for the whole week. It’s set to stay awake when nobody uses it.'])
+  assert.deepEqual([one(fine).good, one(fine).tells], [true, 'Studio was on for the whole week. It stays awake when nobody uses it.'])
   assert.deepEqual([one(null).good, one(null).tells], [null, 'Studio was on for the whole week. Legan can’t tell if it sleeps when nobody uses it, or if it runs on mains power.'])
   assert.equal(one({ ...fine, sleep: { state: 'no', why: 'idle', fix: 'keep_awake' } }).good, false)
   const short = { ...week, computer: [{ from: at(200), to: at(50), ended: 'asleep' as const }, { from: at(49.9), to: null, ended: null }] }
   assert.deepEqual([one({ ...fine, sleptAt: at(50) }, short).good, one({ ...fine, sleptAt: at(50) }, short).tells], [true, one(fine).tells])
   const mac = one({ ...fine, sleep: { state: 'no', why: 'without_hub', fix: null }, restart: { state: 'no', why: 'hub_off', fix: null } }, week, { ...LAPTOP, name: 'Laptop' })
-  assert.deepEqual([mac.good, mac.tells], [null, 'Laptop was on for the whole week. While the hub is on, Legan asks the Mac to stay awake on mains power. After a restart a Mac waits until you sign in there, unless it signs in by itself.'])
+  assert.deepEqual([mac.good, mac.tells], [null, 'Laptop was on for the whole week. While the hub is on, Legan asks the Mac to stay awake on mains power. After a restart a Mac waits until you sign in there, unless it signs in on its own.'])
   for (const facts of [fine, null, { ...fine, battery: true }]) assert.doesNotMatch(one(facts).tells, /count on it/)
   assert.deepEqual([one(fine, nights).good, /set to stay awake|count on it/.test(one(fine, nights).tells)], [false, false])
   assert.equal(one(fine, week, { ...STUDIO, status: 'offline' }).good, null)
@@ -81,7 +81,7 @@ test('a joined computer whose Tailscale doesn’t work isn’t connected, isn’
   const lost = shown(needs('laptop', 'ended'))
   assert.deepEqual(lost.computers.map(({ id, state: at, says, act }) => [id, at, says?.tone, says?.text, act]), [['studio', 'joined', 'review', 'Connected', null], ['laptop', 'cut', 'pending', 'Tailscale sign-in ended', null]])
   assert.equal(readyLine(lost), 'Studio can use Studio key now.')
-  assert.deepEqual(stepsOf(lost)[1], { ok: false, name: 'Bring in your other computers', says: line, act: { does: 'see', machine: 'laptop', label: 'See what to do' } })
+  assert.deepEqual(stepsOf(lost)[1], { ok: false, name: 'Connect your other computers', says: line, act: { does: 'see', machine: 'laptop', label: 'See what to do' } })
   for (const known of [{}, { laptop: null }, needs('laptop', 'running')]) assert.deepEqual(shown(known), shown(undefined))
   const asks = shown(needs('laptop', 'ended'), hub([caller('studio')])).computers[1]!
   assert.deepEqual([asks.state, asks.says?.text, asks.act], ['asks', 'Tailscale sign-in ended', 'Approve'])
@@ -101,7 +101,7 @@ test('a computer that can’t take part stands with its reason and no button', (
   const failed = { laptop: { text: 'Legan on Laptop is too old.', old: true }, studio: { text: 'Try again.', old: false } }
   const shown = table(hub(), [DESKTOP, LAPTOP, STUDIO, tall], { failed }).computers
   assert.deepEqual(shown.map(({ id, state, says, act }) => [id, state, says?.text, act]), [
-    ['studio', 'refused', 'Couldn’t connect', 'Try again'], ['laptop', 'unable', 'Legan is too old', null], ['tall', 'unable', 'Runs Windows', null],
+    ['studio', 'refused', 'Couldn’t connect', 'Try again'], ['laptop', 'unable', 'Legan needs an update', null], ['tall', 'unable', 'Runs Windows', null],
   ])
 })
 
@@ -175,14 +175,14 @@ test('the steps follow what is there', () => {
   assert.deepEqual(steps(hub(), [DESKTOP])[1], [false, 'Add another computer, and it shows here', 'Add computer'])
   assert.deepEqual(steps(hub(), [DESKTOP, LAPTOP])[1], [false, 'Laptop needs your approval', 'Approve Laptop'])
   assert.deepEqual(steps(hub([caller('laptop')], { accounts: [key] }), [DESKTOP, LAPTOP]), [
-    [true, 'Desktop is on it, through Tailscale', null], [true, 'Laptop joined', null], [true, 'Studio key, kept on Desktop', 'Add another'],
+    [true, 'Desktop is on it, with Tailscale', null], [true, 'Laptop joined', null], [true, 'Studio key, kept on Desktop', 'Add another'],
   ])
-  assert.deepEqual(steps(hub([], { accounts: [{ ...key, form: 'chat' }] }))[2]!.slice(0, 2), [false, 'None of the accounts on the hub can do Legan’s work now'])
+  assert.deepEqual(steps(hub([], { accounts: [{ ...key, form: 'chat' }] }))[2]!.slice(0, 2), [false, 'None of these accounts can work for Legan right now'])
   assert.equal(readyLine(table(hub([caller('laptop')], { accounts: [key] }))), 'Laptop can use Studio key now.')
   assert.equal(readyLine(table(hub([caller('laptop')]))), null)
   assert.equal(readyLine(table(hub(['laptop', 'studio', 'kitchen'].map(id => caller(id)), { accounts: [key] }), [DESKTOP, LAPTOP, STUDIO, computer('kitchen')])), '3 computers can use Studio key now.')
   const going = tableOf({ hub: hub(), hubs: [hub()], computers: [DESKTOP, LAPTOP], held: [], going: new Set(['laptop']), now: NOW })
-  assert.deepEqual([going.computers[0]!.state, stepsOf(going)[1]!.says], ['joining', 'Laptop joins by itself once both computers are awake'])
+  assert.deepEqual([going.computers[0]!.state, stepsOf(going)[1]!.says], ['joining', 'Laptop joins automatically once both computers are awake'])
 })
 
 test('the ready sentence names only what works now, and says where a subscription’s work runs', () => {

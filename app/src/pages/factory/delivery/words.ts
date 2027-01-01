@@ -1,4 +1,4 @@
-import type { AgentRun, Computer, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentRun, Computer, PullRequest, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
 import { nowMs, whenText } from '../kit/clock.ts'
@@ -47,6 +47,20 @@ export const buildsYourself = (order: Ended, pull: Pull, reader: Reader): boolea
 export const reviewsFirst = (order: Ended, pull: Pull, reader: Reader, newer: boolean): boolean => order.stage === 'accepted' && !newer && mayBuild(order, pull, reader)
 
 export const refusedWords = (error: unknown): string | null => ((error as { code?: unknown } | null)?.code === 'not_starter' ? ONLY_STARTER : null)
+
+export const changesFirst = (pull: Pick<PullRequest, 'checks' | 'review' | 'merge'> | null | undefined): boolean =>
+  pull?.checks?.state === 'failed' || pull?.review === 'changes_requested'
+
+export const NOT_ADDED = 'The last follow-up or request was not added.'
+
+type AddedDelivery = { state: WorkDelivery['state']; reason: WorkDelivery['reason']; attempt: string; pullRequest: { state: PullRequest['state'] } | null }
+
+export function notAdded(stage: WorkOrder['stage'], delivery: AddedDelivery | null | undefined, attempts: readonly Pick<WorkAttempt, 'id' | 'n' | 'onto'>[], review: Pick<WorkReview, 'decision'> | null | undefined): boolean {
+  if (stage !== 'delivered' || !delivery || delivery.pullRequest?.state !== 'merged' || delivery.reason === 'opened_late') return false
+  if (review?.decision === 'changes_requested' || delivery.state === 'failed') return true
+  const deliveredN = attempts.find(one => one.id === delivery.attempt)?.n ?? 0
+  return attempts.some(one => !!one.onto && one.n > deliveredN)
+}
 
 export function pullTrouble(pull: Closing, accepted: string, checks = true): PullTrouble | null {
   const gone = 'The accepted commit is no longer in this pull request'
@@ -145,9 +159,14 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   machine_paused: ({ computer }) => ({ title: `${computer} is paused`, text: 'The accepted work is on that computer. Resume it in Settings, Computers, then deliver again.', act: 'deliver' }),
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
   repo_missing: ({ computer, repository }, error) => ({ title: `${computer} can’t use ${repositoryName(repository)}`, text: joined(error ?? '', 'Run this in the repository’s folder there, then deliver again.'), command: leganCommand('repo add .'), act: 'deliver' }),
-  pull_request_closed: (_place, error) => ({ title: `${/^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  pull_request_closed: (_place, error) => {
+    const name = /^Pull request #\d+/.exec(error ?? '')?.[0] ?? 'The pull request'
+    if (/\bis merged,/.test(error ?? '')) return { title: `${name} was merged`, text: 'This follow-up was not added. More changes need a new work order.', act: 'none' }
+    return { title: `${name} was closed on GitHub`, text: `Open it again there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }
+  },
   opened_late: ({ computer }, _error, pull) => lateWords(computer, pull),
   branch_moved: () => ({ title: 'Someone changed the branch on GitHub', text: `Legan won’t overwrite it. Remove the branch there, then deliver again. Or build again. ${REVIEWED_AGAIN}`, act: 'either' }),
+  pull_request_moved: () => ({ title: 'The pull request has new commits', text: `Nothing was changed on GitHub. Build again on top of them. ${REVIEWED_AGAIN}`, act: 'build' }),
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
   github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: `${NOT_KNOWN} Check the connection of ${computer} first.`, act: 'deliver' }),

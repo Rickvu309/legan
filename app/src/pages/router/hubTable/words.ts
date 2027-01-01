@@ -20,6 +20,6 @@ export const REFUSED: Record<HubRefusalReason, string> = {
   tailscale_off: 'Tailscale is off',
   other_device: 'Another device in Tailscale',
   removed_on_hub: 'Removed on the hub',
-  too_old: 'Legan is too old',
+  too_old: 'Legan needs an update',
   windows_hub: 'The hub runs Windows',
 }

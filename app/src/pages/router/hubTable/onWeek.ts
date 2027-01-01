@@ -61,7 +61,7 @@ export function lastingOf(times: OnTimes, name: string, now: Date): Lasting {
   const sleptAt = slept ? new Date(slept.from).toISOString() : null
   const answer = (says: string, tells: string, fit: boolean, good = false): Lasting => ({ week: { boxes, dayEnds, says }, fit, good, isNew: known < DAY, sleptAt, tells })
   const without = 'While the hub is off or asleep, no computer can use your accounts.'
-  if (known < DAY) return answer('New here', `Legan has known ${name} for less than a day, so it can’t say yet how long it stays on. ${without}`, true)
+  if (known < DAY) return answer('New here', `Legan has known ${name} for less than a day, so it can’t tell yet how long it stays on. ${without}`, true)
   const [gap] = gaps
   const whole = Date.parse(times.since) <= week[0]!.from.getTime()
   const since = WEEKDAYS[new Date(from).getDay()]!

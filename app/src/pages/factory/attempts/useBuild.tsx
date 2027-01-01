@@ -19,7 +19,7 @@ import { refusalOf } from '../kit/refusal.ts'
 import { HELD, holdOf } from './held.ts'
 import { buildGate, CHECKING, useHold } from './hold.ts'
 import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
-import { choiceNote, goesOnFrom, isStuck } from './unfinished.ts'
+import { choiceNote, goesOnFrom, isStuck, leftOutNote, startsWhere } from './unfinished.ts'
 import { isOnTheMove, moveNote } from './move.ts'
 import { MoveActs, MoveBuild } from './MoveBuild.tsx'
 import { useSend } from './useSend.ts'
@@ -58,8 +58,13 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const settled = useSettled(stage)
   const { choice: { machine, account, model }, state: { blocked, price, sends, warning, computer, account: shown } } = target
   const n = order.attempts + 1
+  const known = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)) ?? null
+  const pull = known?.pullRequest ?? null
+  const followed = pull && (stage === 'changes_requested' || latest?.onto?.number === pull.number || known?.state === 'delivered') ? pull : null
+  const openFollow = followed?.state === 'open' ? followed : null
   const shut = useShut(order)
-  const unfinished = goesOnFrom(order, attempts, useStore(s => s.computers) ?? NO_COMPUTERS)
+  const kept = goesOnFrom(order, attempts, useStore(s => s.computers) ?? NO_COMPUTERS)
+  const unfinished = kept && startsWhere(kept, openFollow) ? kept : null
   const fresh = isStuck(latest) ? 'default_branch' as const : null
   const from = useRef<'unfinished' | 'default_branch' | null>(null)
 
@@ -71,7 +76,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? CHECKING, { tone: 'error' })
     const source = target.touched && shown?.account.source
     const answer = unsentAnswer(latest)
-    const chosen = from.current === 'unfinished' && !unfinished ? null : from.current
+    const chosen = from.current
     const build = (anyway?: true): void => send(`build:${order.id}:${n}${chosen ? `:${chosen}` : ''}`, async requestId => {
       await saved()
       await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
@@ -112,7 +117,8 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     const note = access.mayBuild === false ? accessNote : (
       <>
         {accessNote}
-        {!blocked && <span className="fac-at-starts">{choice ?? buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
+        {!blocked && <span className="fac-at-starts">{choice ?? buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null, openFollow?.number)}</span>}
+        {choices && kept && !unfinished && <span>{leftOutNote(kept)}</span>}
         {targetNote}
         {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
       </>

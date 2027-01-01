@@ -1,3 +1,4 @@
+import { desktopPointer } from '../../testing/pointer.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
@@ -502,6 +503,7 @@ export const SidebarMarkDoneByKey: Story = {
 const pinOf = (row: Element | null) => row!.getElementsByClassName('wsess-item-pin')[0]
 
 export const PinnedRow: Story = {
+  decorators: [desktopPointer],
   parameters: { controls: { disable: true } },
   render: () => (
     <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
@@ -786,6 +788,7 @@ const WIDE: WideRow[] = [
 ]
 
 export const TitlesUseTheRow: Story = {
+  decorators: [desktopPointer],
   name: 'Rows, a title uses the whole row',
   parameters: { controls: { disable: true } },
   render: () => (

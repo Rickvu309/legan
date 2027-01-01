@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-const TOUCH = '(hover: none)'
+const TOUCH = 'not all and (hover: hover) and (pointer: fine)'
 
 function listen(changed: () => void) {
   const query = matchMedia(TOUCH)

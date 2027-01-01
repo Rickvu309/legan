@@ -23,6 +23,7 @@ test('each message says where it is, and offers only what can be done with it', 
   assert.deepEqual(shown({ state: 'handed', run: 'run-1' }, { state: 'lost' }), ['Not known yet if Legan read this, because its computer lost contact.', '', false, true])
   assert.deepEqual(shown({ state: 'handed', run: 'run-1', leaving: true }, { state: 'lost' }), ['Not known yet if Legan read this, because its computer lost contact. If not, it is taken back.', '', false, false])
   assert.deepEqual(shown({ state: 'unclear' }, { state: 'done' }), ['Legan may have read this. It is sent again only if you choose to.', 'again', false, true])
+  assert.match(String(shown({ state: 'unclear', reason: 'costs_now', says: 'This costs money now.' })?.[0]), /This costs money now/)
   assert.deepEqual(shown({ state: 'unclear', leaving: true }, { state: 'done' }), ['You took this back, but Legan may have read it first.', '', false, true])
   assert.deepEqual(shown({}), ['Waits until Legan is done.', 'now', true, true])
 })

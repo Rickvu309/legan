@@ -38,6 +38,7 @@ test('the line under Build says what the next attempt starts from', () => {
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', null), 'Starts attempt 2. Attempt 1 stays here.')
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('Fix it', 1)), 'The agent gets your note and the criterion you marked not met.')
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review(' ', 3)), 'The agent gets the 3 criteria you marked not met.')
+  assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', null, 7), 'Starts attempt 2. Attempt 1 stays here. The folder holds the files of pull request #7, including changes other people made.')
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('', 0)), 'Starts attempt 2. Attempt 1 stays here.')
 })
 
