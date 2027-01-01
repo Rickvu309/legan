@@ -133,7 +133,6 @@ const REFUSED: Refused[] = [
   review('checks that ran again', 'checks_changed', accepting({ checkedAt: LATER })),
   review('a criterion of something else', 'criterion_not_found', accepting({ criteria: [{ id: 'c9', verdict: 'met' }] })),
   review('nothing asked for', 'change_required', asking({ note: '' })),
-  review('something unproved', 'unproved', accepting({ acceptUnproved: false })),
   review('a proposal for something the attempt did not use', 'spec_not_used', asking({ change: ELSEWHERE })),
   review('a review while the delivery runs', 'work_order_delivering', asking(), s => s.send(s.page)),
   review('a review after the delivery', 'work_order_delivered', asking(), delivered),
@@ -380,7 +379,7 @@ test('a delivery that an agent asks for again gets its first answer, and is refu
 })
 
 const changing = { after: 'review-1', changesShown: true, note: 'One more thing' }
-const taking = { after: 'review-1', changesShown: true, acceptUnproved: true }
+const taking = { after: 'review-1', changesShown: true, criteria: VERDICTS, acceptUnproved: true }
 
 async function decideOnce(s: Bench, who: 'page' | 'agent', decide: (actor: Builder) => Promise<unknown>) {
   if (who === 'page') return void await decide(s.page)
@@ -441,6 +440,11 @@ for (const who of ['page', 'agent'] as const) {
       const checks = state === 'running' ? await s.claimed() : null
       if (checks) await s.desk.report(checks, [{ seq: 1, type: 'started' }])
       assert.equal((await s.runOf(id))?.state, state)
+      if (who === 'agent' && decision === 'accept') {
+        await assert.rejects(s.reviews.accept(s.agent, `${s.id}:2`, { requestId: 'decide', ...taking, after: null, acceptUnproved: true }), { code: 'unproved' })
+        assert.equal((await s.runOf(id))?.state, state)
+        return
+      }
       await decideOnce(s, who, actor => s.reviews[decision](actor, `${s.id}:2`, { requestId: 'decide', ...taking, after: null, note: 'Again' }))
       if (checks) {
         assert.equal((await s.runOf(id))?.stopRequested, true)
@@ -484,9 +488,11 @@ test('work an agent reviewed makes room in the line as on the page, and work it 
     await s.see(await s.open(), 'merged')
     const [build] = await s.desk.claim()
     assert.ok(build)
-    await s.done(build)
+    assert.ok(build.work?.action === 'build')
+    const patch = await s.desk.upload(build, 'change.patch', '+one\n')
+    await s.desk.report(build, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ patch, branch: build.work.branch ?? '' }) }])
     assert.deepEqual([await s.stage(built), await s.why(waiting)], ['review', { kind: 'reviews', count: 1 }])
-    await s.settle(s.handle.reviews[decision](agentOf(), `${built}:1`, { requestId: 'decide', after: null, changesShown: true, acceptUnproved: true, note: 'Again' }))
+    await s.settle(s.handle.reviews[decision](agentOf(), `${built}:1`, { requestId: 'decide', after: null, changesShown: true, criteria: VERDICTS, note: 'Again' }))
     assert.equal(await s.stage(waiting), 'queued', decision)
     t.mock.restoreAll()
   }
@@ -601,4 +607,14 @@ test('a decision about a suggestion is refused after a disconnect, with the Fact
   await s.end()
   await assert.rejects(s.actions.accept(s.agentOf(), ask), ENDED)
   assert.equal(await s.stateOf('one'), 'open')
+})
+
+test('only the person may accept an unproved change and publish a change flagged as a possible key', async t => {
+  const s = await reviewing(t, { built: { redacted: true } })
+  await assert.rejects(s.accept(s.agent, 'review-1'), { code: 'unproved' })
+  const accepted = await s.accept(s.page, 'review-1')
+  assert.ok(accepted.unproved.some(gap => gap.kind === 'redacted'))
+  await assert.rejects(s.send(s.agent), { code: 'redacted' })
+  assert.deepEqual(await jobsOf(s, 'deliver'), [])
+  assert.equal((await s.send(s.page)).state, 'queued')
 })

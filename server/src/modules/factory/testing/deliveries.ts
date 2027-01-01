@@ -22,7 +22,9 @@ export async function setupDeliveries({ decision = 'accepted', built = {}, unpro
     return run
   }
   await s.press('go')
-  assert.equal(await s.desk.report(await claimed(), [{ seq: 1, type: 'done', text: 'secret summary', evidence: evidence(built) }]), 200)
+  const run = await claimed()
+  const patch = await s.desk.upload(run, 'change.patch', '+one\n')
+  assert.equal(await s.desk.report(run, [{ seq: 1, type: 'done', text: 'secret summary', evidence: evidence({ patch, ...built }) }]), 200)
   const review: WorkReview = {
     id: 'review-1', order: s.id, attempt: attemptId, n: 1, decision, findings: [], note: 'private note', criteria: [{ id: 'c1', verdict: 'met', note: 'private note' }], unproved, proposal: null, guidance: null, at: AT, by: 'an',
   }
