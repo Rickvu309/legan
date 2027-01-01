@@ -36,6 +36,7 @@ export const GRAMMAR = [
   [`asks-for-sign-in ${AT}`, 'the server answers 401 to that address, when this browser asks and with the last session it held there; a dead session cookie may still be in the browser, which signed-out does not allow'],
   [`asks-first ${AT}`, 'wait until the app at the address in use has noted that its next start asks that address for text first, which it does a second after a start that found text to come along later'],
   [`unsent ${AT} has [no] <words>`, 'the unsent text that this browser stores for that address, of any account, holds the words or does not'],
+  ['outside-agent finish', 'take the stock issue to an open pull request over MCP'],
   ['snapshot-unchanged', 'check that this page start got a single 304 answer for the workspace snapshot on its own stack with two addresses'],
   ['copy-number keep|same', 'keep the workspace number of the stored copy at the current address, or check that it is unchanged'],
   [`workspace-copy ${AT} has [no] <words>`, 'the same for the copy of the workspace that this browser stores for that address'],
@@ -129,7 +130,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'messages-now-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'agent-reads', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['outside-agent', 'sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'messages-now-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'agent-reads', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -259,6 +260,7 @@ const PARSERS = {
   'asks-for-sign-in': rest => ({ at: oneOf('asks-for-sign-in', PLACES)(rest) }),
   'asks-first': rest => ({ at: oneOf('asks-first', PLACES)(rest) }),
   unsent: storedAt('unsent'),
+  'outside-agent': rest => ({ scenario: oneOf('outside-agent', ['finish'])(rest) }),
   'snapshot-unchanged': bare('snapshot-unchanged'),
   'copy-number': rest => ({ action: oneOf('copy-number', ['keep', 'same'])(rest) }),
   'workspace-copy': storedAt('workspace-copy'),
@@ -511,7 +513,7 @@ export function parseSteps(texts) {
 
 const holds = (steps, ...verbs) => steps.some(step => verbs.includes(step.verb))
 
-const switchesFor = steps => ['subagents', 'grok', 'messages-now'].filter(name => holds(steps, `${name}-on`))
+const switchesFor = steps => holds(steps, 'outside-agent') ? ['mcp'] : ['subagents', 'grok', 'messages-now'].filter(name => holds(steps, `${name}-on`))
 
 export const stackNeeds = steps => ({ twoAddresses: holds(steps, 'move', 'snapshot-unchanged'), invitations: holds(steps, 'invitations-open'), ...(switchesFor(steps).length && { switches: switchesFor(steps) }) })
 

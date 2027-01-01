@@ -23,11 +23,11 @@ export async function until(look, what, ms = 30_000) {
   }
 }
 
-export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing], factory = true }) {
+export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing], factory = true, signedIn }) {
   const cli = join(state.source ?? repo, 'runner/cli.mjs')
   const { version } = JSON.parse(readFileSync(join(state.source ?? repo, 'runner/package.json'), 'utf8'))
   const bench = makeBench(dir)
-  const person = await signInLocal(state, { builder: true })
+  const person = signedIn ?? await signInLocal(state, { builder: true })
   const api = client(state.site, person.token)
   const runners = new Map()
   const made = {}
