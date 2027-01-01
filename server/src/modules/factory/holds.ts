@@ -11,6 +11,7 @@ import { createSwitch, requireOn } from './switch.ts'
 const AFTER_RESET_MS = 2 * 60_000
 const FAR_MS = 6 * 60 * 60_000
 const STUCK_MS = 2 * 60_000
+const UNTOLD_MS = 60_000
 
 type Question = Parameters<RunsHandle['buildHold']>[0]
 type Place = { press: string; source: string }
@@ -121,6 +122,18 @@ export function createHolds({ platform, requireAccount, records, machines, runs,
     return rules.limit(world, { run: run.id, window, times: timesOf(new Date(run.endedAt), run.limit?.resetsAt), newId: rowCount ? null : newId('hld', world.now.getTime()) })
   })
 
+  const hear = async (tx: Tx, accountId: AccountId, of: Place, run: RunView): Promise<void> => {
+    if (run.state === 'failed' && run.reason === 'plan_limit' && run.endedAt) return atLimit(tx, accountId, of, { ...run, endedAt: run.endedAt })
+    if (run.state !== 'queued' && !showedRoom(run) && !isOver(run)) return
+    if (!(await openIn(tx, accountId, of)).length) return
+    await step(tx, accountId, of, world => (showedRoom(run) ? rules.room(world, run.id) : isOver(run) ? rules.over(world, run.id) : rules.look(world)))
+  }
+
+  const inPress = (accountId: AccountId, act: (tx: Tx) => Promise<void>): Promise<void> => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    await act(tx)
+  }).catch((error: unknown) => log.warn('factory.hold_not_freed', { accountId, error }))
+
   const changed = async (accountId: AccountId, run: RunView): Promise<void> => {
     if (!accounts.has(accountId) || run.work?.action !== 'build') return
     const { order, attempt, account: source } = run.work
@@ -129,11 +142,22 @@ export function createHolds({ platform, requireAccount, records, machines, runs,
       const press = (await tx.query<{ press: string | null }>('select press from factory_attempts where account_id = $1 and id = $2', [accountId, attemptId(order, attempt)])).rows[0]?.press
       if (!press) return
       const of = { press, source }
-      if (run.state === 'failed' && run.reason === 'plan_limit' && run.endedAt) return atLimit(tx, accountId, of, { ...run, endedAt: run.endedAt })
-      if (run.state !== 'queued' && !showedRoom(run) && !isOver(run)) return
-      if (!(await openIn(tx, accountId, of)).length) return
-      await step(tx, accountId, of, world => (showedRoom(run) ? rules.room(world, run.id) : isOver(run) ? rules.over(world, run.id) : rules.look(world)))
+      await hear(tx, accountId, of, run)
     })
+  }
+
+  const isUntold = (run: RunView): boolean => {
+    const at = run.endedAt ?? run.lostAt
+    return (showedRoom(run) || isOver(run)) && at !== null && clock.now().getTime() - new Date(at).getTime() > UNTOLD_MS
+  }
+
+  const hearUntold = async (): Promise<void> => {
+    const { rows } = await db.query<Place & { account_id: AccountId; freed: RunId }>('select distinct account_id, press, source, freed from factory_holds where ended_at is null and freed is not null and account_id = any($1)', [[...accounts]])
+    for (const { account_id: accountId, freed, ...of } of rows) {
+      const run = await runs.get(accountId, freed)
+      if (run && !isUntold(run)) continue
+      await inPress(accountId, tx => (run ? hear(tx, accountId, of, run) : step(tx, accountId, of, world => rules.over(world, freed))))
+    }
   }
 
   let left = false
@@ -149,13 +173,9 @@ export function createHolds({ platform, requireAccount, records, machines, runs,
     async free() {
       await leaveOthers()
       if (!accounts.size) return
+      await hearUntold()
       const { rows } = await db.query<Place & { account_id: AccountId }>('select account_id, press, source from factory_holds where ended_at is null and freed is null and start_at <= $1 and account_id = any($2) group by account_id, press, source order by min(start_at), press, source', [clock.now(), [...accounts]])
-      for (const { account_id: accountId, ...of } of rows) {
-        await db.tx(async tx => {
-          await store.lock(tx, accountId)
-          await step(tx, accountId, of, rules.look)
-        }).catch((error: unknown) => log.warn('factory.hold_not_freed', { accountId, error }))
-      }
+      for (const { account_id: accountId, ...of } of rows) await inPress(accountId, tx => step(tx, accountId, of, rules.look))
     },
     lane: {
       changed,

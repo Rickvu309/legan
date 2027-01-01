@@ -40,7 +40,7 @@ export function createHoldRules(limits: MachinesHandle['limits']) {
         const isStuck = trying !== undefined && !isOpen(trying)
         if (!isStuck && !isDue(hold, now)) continue
         const counted = queued.filter(({ model }) => counts(hold.window_name, model))
-        all = counted.length ? all.map(one => (one === hold ? { ...hold, freed: counted.find(isOpen)?.run ?? null } : one)) : all.filter(one => one !== hold)
+        all = counted.length ? all.map(one => (one === hold ? { ...hold, freed: (hold.window_name !== null && counted.find(build => build.model !== null && isOpen(build)) || counted.find(isOpen))?.run ?? null } : one)) : all.filter(one => one !== hold)
       }
     }
     return all

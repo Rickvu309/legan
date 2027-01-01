@@ -440,3 +440,32 @@ test('when the limit of the account is over and the limit of the model is not, t
   await s.goOn((await s.attemptOf(rest[0]!, 2))!.hold!.id)
   assert.deepEqual([ordersOf(await s.claim()), await s.waitsNow(rest)], [[rest[0]], [null, 'trial']])
 })
+
+for (const [how, next] of [['showed room', 2], ['broke before the AI worked', 1], ['is not known any more', 1]] as const) test(`a hold whose trial ${how}, and that nobody told, heals by itself a minute later`, async () => {
+  const s = await holding()
+  const { rest } = await s.limited(4, s.inMs(HOUR))
+  await s.pass(HOUR + 2 * MINUTE)
+  const trying = await s.first()
+  if (how === 'showed room') await s.done(trying)
+  else await s.desk.report(trying, [{ seq: 1, type: 'failed', error: 'It broke.' }])
+  await s.platform.db.query('update factory_holds set ended_at = null, freed = $1', [how === 'is not known any more' ? newId('run') : trying.id])
+  await s.allow(2)
+  assert.deepEqual(await s.claim(), [])
+  if (how !== 'is not known any more') {
+    await s.pass(MINUTE / 2)
+    assert.deepEqual(await s.claim(), [])
+  }
+  await s.pass(MINUTE)
+  assert.deepEqual(ordersOf(await s.claim()), rest.slice(1, 1 + next))
+  assert.equal(await s.openHolds(), how === 'showed room' ? 0 : 1)
+  await s.pass(2 * MINUTE)
+  assert.equal(await s.openHolds(), how === 'showed room' ? 0 : 1)
+})
+
+test('a limit of one model lets a build on that model try before one without a named model', async () => {
+  const s = await holding()
+  const ids = await s.mixed(['opus', null, 'opus'])
+  await s.stops(await s.first(), s.inMs(HOUR), 'seven_day_opus')
+  await s.pass(HOUR + 2 * MINUTE)
+  assert.deepEqual([ordersOf(await s.claim()), await s.waitsNow(ids.slice(1))], [[ids[2]], ['trial', null]])
+})

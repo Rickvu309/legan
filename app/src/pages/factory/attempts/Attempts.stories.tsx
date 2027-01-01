@@ -208,7 +208,7 @@ export const QueuedOnAPhone: Story = phone('queued')
 
 const held = (waits: WorkHold['waits'], resetsAt?: () => string) => scene(() => ({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt: resetsAt?.() ?? null } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for the account’s limit to reset.' } } } }))
 
-const EVERY = 'Go on lets every build that waits with this one start.'
+const EVERY = 'Go on ends this wait for all builds. Another limit can still keep some waiting.'
 const heldOnAPhone = (story: string): Story => ({
   ...phone(story),
   play: async ({ canvasElement }) => {
@@ -289,7 +289,7 @@ export const GoOnRefused: Story = {
     standIn.reachable = false
     await userEvent.click(await one.findByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
-    await expect(screen.queryByText('The waiting builds can start')).toBeNull()
+    await expect(screen.queryByText('Legan goes on with the waiting builds')).toBeNull()
     await expect(one.getByText(words)).toBeVisible()
     await expect(attempts()[0]!.hold).toMatchObject({ id: 'hld_1', waits: 'go_on' })
     standIn.reachable = true
