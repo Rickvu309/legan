@@ -12,7 +12,7 @@ import type { Holding } from './keys.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
 import { firstRequest, whyNot, type First } from './mayWrite.ts'
 import { countBeforeSend } from './requestUsage.ts'
-import { toSubagent } from './next.ts'
+import { toSubagent, WITH_MAIN } from './next.ts'
 import { NotStarted } from './refused.ts'
 import { talkStoppedText } from './askText.ts'
 import { isStopped } from './reviews.ts'
@@ -70,8 +70,8 @@ export const synthetic = ({ id, session, person, sentAt }: Pick<WaitingMessage, 
 const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => ({ line: line.id, progress: synthetic(line, { state: 'failed', endedAt: line.endedAt ?? line.sentAt, reason: 'work_refused', waits: refusedBecause(reason) }), isNewest: true, stoppedBy: null, refusal: reason })
 
 function lineItem(line: WaitingMessage, held: HeldBy | undefined): WorkItem {
-  if (line.state === 'refused') return refusedItem(line, line.reason)
-  if (line.state === 'stopped') return { line: line.id, progress: synthetic(line, { state: 'stopped', endedAt: line.endedAt, reason: line.reason }), isNewest: true, stoppedBy: STOPPED[line.reason ?? ''] ?? 'person' }
+  if (line.state === 'refused' && line.reason !== WITH_MAIN) return refusedItem(line, line.reason)
+  if (line.state === 'stopped' || line.state === 'refused') return { line: line.id, progress: synthetic(line, { state: 'stopped', endedAt: line.endedAt, reason: line.reason }), isNewest: true, stoppedBy: STOPPED[line.reason ?? ''] ?? 'person' }
   return { line: line.id, progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(held), reason: held.state }) }), isNewest: true, dueAt: held ? dueOf(held) : null, ...(held && { heldSince: held.since }), stoppedBy: null }
 }
 
@@ -98,6 +98,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
 
   line.mayStart(async (tx, accountId, message, run) => {
     if (message.writtenBy?.by !== 'agent' || message.from === null || toSubagent(message)) return
+    if (await chats.wasStopped(tx, accountId, message.writtenBy.run)) throw new HttpError(409, WITH_MAIN, 'The chat that gave this work was stopped.')
     const [asked, person] = [message.session, message.person]
     const why = await whyNot(tx, { records, runs, store }, { accountId, main: message.from, person, to: { asked, kind: 'work', run: message.writtenBy.run, sentAt: message.sentAt } })
       ?? (await search.whole(tx, { workspace: accountId, person }, asked) ? null : 'chat_closed')

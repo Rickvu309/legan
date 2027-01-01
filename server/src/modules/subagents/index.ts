@@ -1,4 +1,4 @@
-import type { AccountId, Module, RunId } from '../../platform/index.ts'
+import type { AccountId, Module, Queryable, RunId, Tx } from '../../platform/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
@@ -61,18 +61,19 @@ export const subagents: Module<SubagentsHandle> = {
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, askFiles, lookLater })
     const next = createNext({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater })
+    wakeUp.listen()
+    talks.listen()
+    records.onRightsMoved(talks.rightsMoved)
+    work.onSettings(talks.settingsWritten)
+    const { atTake, afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, records, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
     work.brings({
       ...wakeUp.brings,
+      atTake,
       async answered(tx, accountId, session) {
         if (!store.on(accountId)) return
         for (const main of await chatsWaitingOn(tx, accountId, session)) await talks.changed(tx, accountId, main)
       },
     })
-    wakeUp.listen()
-    talks.listen()
-    records.onRightsMoved(talks.rightsMoved)
-    work.onSettings(talks.settingsWritten)
-    const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
     const moves = createMoveSuggestions({ platform, store, records, runs: work })
     const wishes = createWishes({ changed: talks.changed, platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
@@ -96,8 +97,9 @@ export const subagents: Module<SubagentsHandle> = {
       await talks.removed(payload.accountId, payload.sessionId)
       if (main) await wakeUp.look(payload.accountId, main, true)
     })
+    const questionFor = (q: Queryable, accountId: AccountId, main: string, session: string, tx?: Tx) => wakeUp.questionFor(q, { accountId, main }, session, tx)
     const handle: SubagentsHandle = {
-      start: createStart({ platform, store, records, machines: use(machines), runs: work, next, lookLater: wakeUp.later.add }),
+      start: createStart({ platform, store, records, machines: use(machines), runs: work, next, questionFor: (tx, ...asked) => questionFor(tx, ...asked, tx), lookLater: wakeUp.later.add }),
       async list(accountId, run) {
         const main = await work.chats.asker(platform.db, accountId, run)
         if (!main) return []
@@ -117,7 +119,7 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, subagents: handle, questionFor: (held, session) => questionFor(platform.db, held.workspace, held.session, session) })
     const chatRoutes = createChatRoutes({ moves, platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks, askFiles }), stops: { stop, stopAll, stopTalk } })
     return {
       ...handle,

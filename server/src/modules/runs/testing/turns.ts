@@ -82,6 +82,7 @@ export async function markOutside(db: Db, run: RunId, outside: boolean): Promise
 }
 
 export const ADDS_TURN = /^\s*insert into runs_runs\b/
+export const LOOKS_FOR_A_STOP = /from runs_runs wrote join/
 export const CHANGES_TURN = /update runs_runs set/
 export const TAKES_BACK = /set state = 'queued', lease_hash = null, lease_expires_at = null/
 export const HOLDS_FOR_REPORT = /from runs_runs where id = \$1 and account_id = \$2 and claimed_by = \$3 for update/
