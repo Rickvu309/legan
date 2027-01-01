@@ -77,7 +77,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       cursor: cursors(grant.id, tool.name, { cursor: asked['cursor'] }),
       async scopeIn(tx) {
         await tx.query('set transaction isolation level repeatable read, read only')
-        return readScope(parts, tx, await stillOffered(tx, tool, await grants.look(tx, grant.id)))
+        return readScope(parts, tx, grant)
       },
     })
     if (!tool.writes) {

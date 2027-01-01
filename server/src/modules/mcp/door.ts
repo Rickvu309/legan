@@ -78,7 +78,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const ended = new AbortController()
     const look = async () => {
       const isStanding = await db.tx(tx => grants.look(tx, id)).then(Boolean, () => true)
-      if (!isStanding) ended.abort()
+      if (!isStanding) return
       else if (!shutdown.aborted) timer?.refresh()
     }
     let timer: NodeJS.Timeout | undefined = setTimeout(() => void look(), LOOK_EVERY_MS)
