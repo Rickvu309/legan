@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { AgentAccount, HeldAccount, HeldState, Hub, HubCaller, HubPlan, HubRefusalReason, OnTimes, StaysOn, StaysOnLine } from '../../../../../shared/index.ts'
+import type { AgentAccount, HeldAccount, HeldState, HeldWindow, Hub, HubCaller, HubPlan, HubRefusalReason, OnTimes, StaysOn, StaysOnLine } from '../../../../../shared/index.ts'
 import { needOf } from './needs.ts'
 import { SHOWN, accountTile, choicesOf, cutToFit, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, usedByAccount, type Failed, type TableAsk } from './tableFacts.ts'
 
@@ -197,6 +197,21 @@ test('the ready sentence names only what works now, and says where a subscriptio
   assert.equal(line(['laptop'], [claude]), 'Work from Laptop can run on Desktop with Claude now.')
   assert.equal(line(['laptop', 'studio'], [claude, rests, ...own]), 'Laptop and Studio can use Studio key now, and their work can run on Desktop with Claude.')
   assert.equal(line(['laptop'], [claude, ...own]), 'Laptop can use Studio key now, and its work can run on Desktop with Claude.')
+})
+
+test('an account’s tile says what is left of the whole plan, never of a limit for some models only', () => {
+  const week = window(62, at(-90))
+  const opus = { ...window(0, at(-120)), name: 'seven_day_opus', someModels: true as const }
+  const says = (windows: HeldWindow[], state: HeldAccount['state'] = 'ready') => {
+    const { left, rests, says: { text } } = accountTile(held({ state, windows }), null, NOW)
+    return [left, rests, text]
+  }
+  assert.deepEqual(says([week, opus]), says([week]))
+  assert.equal(says([week, opus])[0], 62)
+  assert.deepEqual(says([opus]), [null, false, 'Ready'])
+  assert.deepEqual(says([window(0, at(-3)), opus], 'limit'), says([window(0, at(-3))], 'limit'))
+  const { someModels: _, ...unmarked } = opus
+  assert.equal(says([week, unmarked])[0], 0)
 })
 
 test('a key whose requests had no count was used', () => {

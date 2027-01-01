@@ -182,8 +182,11 @@ function usedSays({ tokens, requests }: Used): Says {
   return { tone: null, text: `${compact(requests)} request${requests === 1 ? '' : 's'} this week`, more: 'tokens not counted' }
 }
 
+export const planWindows = ({ windows }: Pick<HeldAccount, 'windows'>): HeldWindow[] => windows.filter(({ someModels }) => !someModels)
+
 export function accountTile(account: HeldAccount, used: Used | null, now: Date, unread = NOT_KNOWN, own = account.kind !== 'subscription' && account.source === null): AccountTile {
-  const { id, name, kind, agent, state, windows } = account
+  const { id, name, kind, agent, state } = account
+  const windows = planWindows(account)
   const plan = kind === 'subscription' && account.plan ? `${account.plan.split('_').map(capital).join(' ')} subscription` : KINDS[kind]
   const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (own || account.source !== null) && (state === 'ready' || state === 'limit'), shared: own, unsure: state === 'unknown' }
   if (state === 'limit') {
