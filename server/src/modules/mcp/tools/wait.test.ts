@@ -84,6 +84,16 @@ test('after an answer to a question the wait follows the run that goes on, from 
   assert.deepEqual([factOf(byChat!)['id'], factOf(byChat!)['after']], [next, undefined])
 })
 
+test('a later message of the chat is not followed from a run that had ended', async t => {
+  const { chat, runs, place, from } = await setup(t)
+  const first = await chat('ses-one', { issueId: 'A-1' })
+  await runs.stop(place, first)
+  const later = await chat('ses-one', { issueId: 'A-1' })
+  const told = await from(first)
+  assert.deepEqual([told['id'], told['after'], told['status']], [first, undefined, 'stopped'])
+  assert.equal((await from('ses-one'))['id'], later)
+})
+
 test('the cursor of an answer works with the new id too', async t => {
   const { chat, ask, answer, from, full, runs, place } = await setup(t)
   const first = await chat('ses-one', { issueId: 'A-1' })
@@ -368,8 +378,8 @@ test('a wait on a work order ends when what it waits for is merged, and when its
   assert.deepEqual(told.map(one => [one['changed'], one['waits']]), [[true, undefined], [true, undefined]])
 })
 
-test('without an id a second question of the same attempt ends the wait', async t => {
-  const { c, plan, page, build, chat, save, answer, from, waiting } = await setup(t)
+test('without an id a second question of the same attempt ends the wait, and a new date alone does not', async t => {
+  const { c, plan, page, build, chat, save, answer, from, waiting, full } = await setup(t)
   const { order } = await plan('launch')
   await page(`/work-orders/${order.id}/ready`, {})
   const attempt = await build('launch', order, { state: 'waiting_input', shown: null })
@@ -379,7 +389,11 @@ test('without an id a second question of the same attempt ends the wait', async 
   const before = await from()
   const second = await answer(first)
   await endRun(c.db, second, { state: 'waiting_input', question: 'Two?', work: { action: 'build', order: order.id, attempt: 1 } })
-  const { sent } = await waiting()
+  const { sent, isOver } = await waiting()
+  await save('patch', 'workOrders', order.id, { updatedAt: '2030-01-01T00:00:00.000Z' })
+  assert.match(JSON.stringify(await full.use('find', { kind: 'waiting' })), /2030-01-01/)
+  await pause(1_200)
+  assert.equal(isOver(), false)
   await save('patch', 'workAttempts', attempt, { run: second })
   const told = factOf(await soon(sent))
   assert.equal(told['changed'], true)
@@ -420,7 +434,7 @@ test('a chat says that messages wait and that they were paused, without their te
   }
   assert.equal((await from(run.id, use))['messages'], undefined)
   assert.equal((await c.visit(guest, 'POST', `/runs/${run.id}/stop`)).status, 200)
-  assert.deepEqual(factOf(await next('ses-guest', cursor, use))['messages'], outside('2 messages wait, because you stopped Legan.'))
+  assert.deepEqual(factOf(await next('ses-guest', cursor, use))['messages'], outside('2 messages wait, because the person stopped Legan.'))
   assert.deepEqual((await from('ses-guest'))['messages'], outside('2 messages wait.'))
 })
 
@@ -476,13 +490,20 @@ test('many changes elsewhere make a wait look at most twice a second, and with n
   assert.deepEqual([looks, isOver()], [before, false])
 })
 
-test('a look that takes longer than eight seconds ends the wait in words of its own', { timeout: 60_000 }, async t => {
-  const { chat, full, records } = await setup(t, parts => ({ ...parts, runs: { ...parts.runs, get: async (accountId, id, options) => {
-    await options?.tx?.query('select pg_sleep(20)')
-    return parts.runs.get(accountId, id, options)
-  } } }))
+test('a look that takes longer than eight seconds ends the wait in words of its own, at a run and at the list of needs', { timeout: 60_000 }, async t => {
+  const { chat, full, records } = await setup(t, parts => ({
+    ...parts,
+    runs: { ...parts.runs, get: async (accountId, id, options) => {
+      await options?.tx?.query('select pg_sleep(20)')
+      return parts.runs.get(accountId, id, options)
+    } },
+    needs: { ...parts.needs, list: async (...asked) => {
+      await parts.platform.db.query('select pg_sleep(20)')
+      return parts.needs.list(...asked)
+    } },
+  }))
   const run = await chat('ses-one', { issueId: 'A-1' })
-  const sent = await waitFor('the look to end', full.use('wait', { id: run }), { timeoutMs: 12_000 })
-  assert.deepEqual([sent.isError, textOf(sent)], [true, 'Legan took too long to look, so this wait has ended. Start it again, with the same cursor if you gave one.'])
+  const looks = [{ id: run }, {}].map(given => waitFor('the look to end', full.use('wait', given), { timeoutMs: 12_000 }))
+  for (const sent of await Promise.all(looks)) assert.deepEqual([sent.isError, textOf(sent)], [true, 'Legan took too long to look, so this wait has ended. Start it again, with the same cursor if you gave one.'])
   assert.equal(records.listenerCount(), 0)
 })
