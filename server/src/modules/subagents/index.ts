@@ -1,4 +1,4 @@
-import type { AccountId, Module, RunId, Tx } from '../../platform/index.ts'
+import type { AccountId, Module, RunId } from '../../platform/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
@@ -11,8 +11,9 @@ import { createAsking } from './ask.ts'
 import { createAskFiles } from './askFiles.ts'
 import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
-import { createStart, type Call, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
-import { createStop } from './stop.ts'
+import { createStart, type Call, type Done, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
+import { createNext } from './next.ts'
+import { createStop, type Stopped } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
 import { createWakeUp, type Waits } from './wake.ts'
@@ -24,12 +25,13 @@ import { createWishes } from './wishes.ts'
 import { createTalks } from './talks.ts'
 import { createTalkText } from './talkText.ts'
 
-export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
+export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean; waiting: number }
 
 export type SubagentsHandle = {
-  start(accountId: AccountId, ask: StartAsk, done?: (tx: Tx, note: string | undefined) => Promise<void>, call?: Call): Promise<StartAnswer>
+  start(accountId: AccountId, ask: StartAsk, done?: Done, call?: Call): Promise<StartAnswer>
   list(accountId: AccountId, run: RunId): Promise<ListedSubagent[]>
-  stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent', held?: Holding): Promise<boolean>
+  stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent'): Promise<boolean>
+  stopFor(held: Holding, session: string, says: (ended: Omit<Stopped, 'chats'> & { isStopped: boolean }) => string): Promise<string>
   stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number>
   wakeId(requestRun: string, name: string): string
   waits(accountId: AccountId, person: AccountId, mainSession: string): Promise<Waits | null>
@@ -49,19 +51,20 @@ export const subagents: Module<SubagentsHandle> = {
     const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, ai, askAgain: async chat => {
       await asking.again(chat)
       await talks.refresh(chat.accountId, chat.main)
-    }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run) })
+    }, endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run), endOver: chat => next.endOver(chat) })
     const lookLater: typeof wakeUp.later.add = async (tx, accountId, main, at) => {
       await wakeUp.later.add(tx, accountId, main, at)
       await talks.changed(tx, accountId, main)
     }
     const askFiles = createAskFiles({ platform, files: use(files), records, runs: work })
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, askFiles, lookLater })
+    const next = createNext({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater })
     work.brings(wakeUp.brings)
     wakeUp.listen()
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)
-    const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
+    const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving] })
     const moves = createMoveSuggestions({ platform, store, records, runs: work })
     const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
@@ -87,20 +90,21 @@ export const subagents: Module<SubagentsHandle> = {
       if (main) await wakeUp.look(payload.accountId, main, true)
     })
     const handle: SubagentsHandle = {
-      start: createStart({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add }),
+      start: createStart({ platform, store, records, machines: use(machines), runs: work, next, lookLater: wakeUp.later.add }),
       async list(accountId, run) {
         const main = await work.chats.asker(platform.db, accountId, run)
         if (!main) return []
         const rows = (await store.latest(platform.db, accountId, main.sessionId)).filter(row => row.startedBy === main.person)
         const sessions = rows.map(row => row.session)
         const documentId = (await work.get(accountId, run))?.documentId ?? null
-        const [newest, outside, closed] = await Promise.all([work.chats.newest(platform.db, accountId, sessions), work.chats.holdOutside(platform.db, accountId, sessions), closedTo(work, { accountId, person: main.person, documentId }, rows.flatMap(row => row.from))])
+        const [newest, outside, closed, { goes }] = await Promise.all([work.chats.newest(platform.db, accountId, sessions), work.chats.holdOutside(platform.db, accountId, sessions), closedTo(work, { accountId, person: main.person, documentId }, rows.flatMap(row => row.from)), next.of(platform.db, { accountId, main: main.sessionId })])
         return rows.flatMap(({ session, title, number, from }) => {
           const its = newest.get(session)
-          return its ? [{ session, title: openTitle({ title, from }, closed), number, run: its.runId, state: its.state, goesOn: its.goesOn, clean: !outside.has(session), isOfOther: its.person !== main.person }] : []
+          return its ? [{ session, title: openTitle({ title, from }, closed), number, run: its.runId, state: its.state, goesOn: its.goesOn, clean: !outside.has(session), isOfOther: its.person !== main.person, waiting: goes.get(session)?.length ?? 0 }] : []
         })
       },
       stop,
+      stopFor,
       stopAll,
       wakeId,
       waits: wakeUp.waits,

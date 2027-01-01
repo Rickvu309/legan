@@ -42,7 +42,6 @@ const CASES: Case[] = [
   { name: 'the server turned sub-agents off', reason: 'off', says: /turned off/, act: async ({ s }) => turn(s.platform, 'off') },
   { name: 'the main chat was deleted', reason: 'not_here', says: /This chat was deleted/, act: ({ s, session }) => s.write('agentSessions', session, null) },
   { name: 'the sub-agent no longer belongs to the chat', reason: 'unknown', says: /no sub-agent with that id/, ask: toSub, act: forget },
-  { name: 'the sub-agent works again', reason: 'busy', says: /still works/, ask: toSub, act: ({ s, main, sub }) => s.started(main.id, { to: sub.session }) },
   { name: 'three others started', reason: 'too_many_now', says: /already has 3 sub-agents at work/, act: async ({ s, main }) => { for (let i = 0; i < 3; i++) await s.started(main.id) } },
   { name: 'the request sent its last message', reason: 'too_many_messages', says: /already sent 20 next messages/, ask: toSub, act: at => earlier(at, MESSAGES_PER_REQUEST, true) },
   { name: 'the request started its last sub-agent', reason: 'too_many_for_request', says: /already started 10 sub-agents/, act: at => earlier(at, PER_REQUEST - 1, false) },
@@ -92,6 +91,19 @@ for (const { name, reason, says, ask, act } of CASES) test(`nothing starts when 
   assert.equal(answer.reason, reason)
   assert.match(answer.text, says)
   assert.deepEqual(await keptRuns(at.s.platform.db), before)
+})
+
+for (const isOver of [false, true]) test(`a message waits in its order when after the choice another one came first and ${isOver ? 'its turn is done already' : 'is at work'}`, async () => {
+  const { s, main, sub, session } = await ready()
+  const seen = afterTheChoice(s, async () => {
+    const first = await s.started(main.id, { to: sub.session, task: 'First' })
+    await s.started(main.id, { to: sub.session, task: 'Second' })
+    if (isOver) await s.done(await s.works(first.run))
+  })
+  const answer = await s.start(main.id, { to: sub.session, task: 'Third' })
+  assert.ok(seen.acted, 'the fact changed after the first look')
+  assert.deepEqual([answer.ok && answer.place, answer.ok && answer.isNew], ['waits', true])
+  assert.deepEqual((await s.runs.line.of(s.platform.db, s.me, session)).map(({ message, state }) => `${message}: ${state}`), ['Second: waiting', 'Third: waiting'])
 })
 
 test('nothing starts when the turn belongs to another person right before the writing', async () => {

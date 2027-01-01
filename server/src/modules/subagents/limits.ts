@@ -2,6 +2,7 @@ export const AT_ONCE = 3
 export const PER_REQUEST = 10
 export const MESSAGES_PER_REQUEST = 20
 export const MESSAGES_AT_ONCE = 5
+export const WAITING_PER_SUBAGENT = 5
 export const MOST_ROUNDS = 5
 export const TALKS_SHOWN = 20
 export const TITLE_LIMIT = 120

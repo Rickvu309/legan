@@ -17,12 +17,13 @@ import { ANEW_EACH_MS, ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES, NOT_TAK
 import { NotNow, NotStarted, RefusedFor } from './refused.ts'
 import { isRefused } from './workText.ts'
 import { firstRequest, whyNot, type First, type WhyNot } from './mayWrite.ts'
+import { messagesOf } from './next.ts'
 import { requestAt } from './request.ts'
 import { addReview, forgetReviews, isStopped, reviewNotes, reviewNow, roundsOf } from './reviews.ts'
 import { givesText, ONLY_NAMED } from './rights.ts'
 import { standingOf } from './rounds.ts'
 import { settingOf } from './setting.ts'
-import { askId, filesOf, talkOf, type AskRow, type Store } from './store.ts'
+import { askId, filesOf, talkOf, type AskRow, type Stopping, type Store } from './store.ts'
 import type { Agreed } from './wishes.ts'
 import { closedTo } from './titles.ts'
 import { tell, toldOf } from './told.ts'
@@ -78,6 +79,7 @@ export type Asking = {
   again(chat: Chat): Promise<void>
   endNotTaken(accountId: AccountId, run: RunId): Promise<void>
   stop(accountId: AccountId, main: string, which: (row: AskRow, tx: Tx) => boolean | Promise<boolean>): Promise<void>
+  stopping(tx: Tx, accountId: AccountId, main: string, which: (rows: readonly AskRow[], tx: Tx) => readonly AskRow[] | Promise<readonly AskRow[]>): Promise<Stopping>
   removed(accountId: AccountId, session: string): Promise<void>
 }
 
@@ -339,7 +341,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
   async function mayAskMore(tx: Tx, { accountId, main }: Chat, request: RunId, rows: readonly AskRow[], asked: string, kind: Kind): Promise<Turn | null> {
     const [name, pair] = [search.nameOf(asked), { accountId, main, asked, request }]
     if (await isStopped(tx, pair)) throw no(talkStoppedText(name))
-    if (await store.ofRequest(tx, accountId, request, true) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
+    if (await messagesOf(tx, { store, runs }, accountId, request) >= MESSAGES_PER_REQUEST) throw no(`This request of the person already sent ${MESSAGES_PER_REQUEST} messages to other chats, and that is the most for one request. Finish with what you have, or ask the person to go on with a new message.`)
     if ((await openOf(tx, accountId, rows.filter(row => row.asked === asked))).length) throw no(`Your last question to ${name} has no answer yet. Ask the next one after it.`)
     const now = await reviewNow(tx, { runs }, pair, rows, tx)
     if (now?.standing.is === 'undecided') throw no(undecidedText(name))
@@ -502,12 +504,22 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     async stop(accountId, main, which) {
       await db.tx(async tx => {
         await store.hold(tx, accountId, main)
-        const goes: RunId[] = []
-        for (const row of await openOf(tx, accountId, await store.asks(tx, accountId, main))) if (await which(row, tx)) goes.push(row.run)
+        const { end } = await this.stopping(tx, accountId, main, async rows => {
+          const goes: AskRow[] = []
+          for (const row of rows) if (await which(row, tx)) goes.push(row)
+          return goes
+        })
+        await end()
+      })
+    },
+
+    async stopping(tx, accountId, main, which) {
+      const goes = (await which(await openOf(tx, accountId, await store.asks(tx, accountId, main)), tx)).map(({ run }) => run)
+      return { chats: [], questions: goes, async end() {
         if (!goes.length) return
         await store.stopped(tx, accountId, goes, 'with_main')
         await asks.stop(tx, accountId, goes, NOT_TAKEN_MS)
-      })
+      } }
     },
 
     async removed(accountId, session) {
