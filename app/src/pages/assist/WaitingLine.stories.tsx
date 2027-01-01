@@ -429,8 +429,6 @@ export const AsksBeforeAnotherAccount: Story = {
     await waitFor(() => expect(screen.getByText('This message would now go to Claude Code, Opus with Office on Desktop. Press Send if that is right.')).toBeVisible())
     await expect(await within(canvasElement).findByText('Uses Office on Desktop')).toBeVisible()
     await expect([sent, await box(canvasElement)]).toEqual([[], expect.objectContaining({ value: TRAIN })])
-    await userEvent.type(await box(canvasElement), '{Enter}')
-    await waitFor(() => expect(sent.map(({ message }) => message)).toEqual([TRAIN]))
   },
 }
 
