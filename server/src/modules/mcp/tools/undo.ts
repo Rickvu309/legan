@@ -14,7 +14,7 @@ type Values = Record<string, unknown>
 type Action = { tool: string; outcome: Outcome; recent: boolean; undone_at: Date | null }
 
 export const recent = "done_at > clock_timestamp() - interval '24 hours'"
-const input = { target: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/).describe('The original request_id.') }
+const input = { target: z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -').describe('The original request_id.') }
 const collections: ReadonlyMap<string, Collection> = new Map([['save_issue', 'issues'], ['save_project', 'projects'], ['save_document', 'documents']])
 const fields = {
   issues: ['title', 'description', 'priority', 'status', 'assignee', 'parent', 'project', 'labels', 'due', 'dueFull', 'dueDate', 'dueSort'],
