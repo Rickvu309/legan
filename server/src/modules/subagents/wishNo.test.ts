@@ -57,8 +57,11 @@ test('a new message of the person opens the way again, and a chat that they name
     await t.s.done(t.main)
     const next = await asker(t.s, { sessionId: t.main.sessionId, message })
     const told = t.write(next, 'ask', 'And now?').then(({ text }) => text)
-    if (message.includes('@')) await untilAsked(t.s, t.main, 2)
-    else assert.match(await told, /The person has to agree first/)
+    if (message.includes('@')) {
+      const first = (await askedWith(t.s, t.main))[0]!.run
+      await t.s.done(await t.copy([first]), { text: 'Still 700.' })
+      assert.match(await told, /Still 700/)
+    } else assert.match(await told, /The person has to agree first/)
   }
 })
 

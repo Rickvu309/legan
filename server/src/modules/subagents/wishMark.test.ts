@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FileId, RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { askRowOf } from '../runs/testing/turns.ts'
+import { allMadeIn, askRowOf } from '../runs/testing/turns.ts'
 import { askedWith, mark, sendWith, untilAsked } from './testing/askFiles.ts'
 import { agreeing } from './testing/consent.ts'
 import { makes } from './testing/makes.ts'
@@ -43,7 +43,7 @@ for (const kind of ['ask', 'review'] as const) test(`a file that is marked after
   await t.s.done(t.main)
   assert.match((await news(t.s, t.main)).join('\n'), AGENT)
   const next = await newsTurn(t.s, t.main)
-  await t.s.platform.db.query('update runs_artifacts set run_id = $1', [next.id])
+  await allMadeIn(t.s.platform.db, next.id as RunId)
   assert.match(await t.ask(next), WAITS)
   const [wish] = await t.open()
   assert.deepEqual(wish!.files, [{ id: t.id, name: 'plan.md', outside: true }])
