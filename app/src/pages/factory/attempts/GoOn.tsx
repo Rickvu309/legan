@@ -10,7 +10,7 @@ export function GoOn({ hold }: { hold: string }) {
     setAsked(hold)
     try {
       await factoryApi().goOn(hold, { requestId: newRequestId('go-on') })
-      toast('Legan goes on with the waiting builds')
+      toast('This wait is over')
     } catch (error) {
       setAsked(null)
       toast(refusalOf(error), { tone: 'error' })
