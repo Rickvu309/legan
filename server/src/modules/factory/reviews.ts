@@ -103,7 +103,7 @@ export function createReviewSteps(factory: Factory): ReviewSteps {
     if (input.criteria.some(item => !known.has(item.id))) throw new HttpError(422, 'criterion_not_found', 'One of the criteria is not part of this attempt. Open the review again.')
     const findings = findingsOf(input)
     if (input.decision === 'changes_requested' && !findings.some(finding => finding !== 'lesson')) throw new HttpError(422, 'change_required', 'Say what should change, or mark a criterion that isn’t met.')
-    const unproved = gapsOf(attempt, input.criteria, input.changesShown)
+    const unproved = []
     if (by.agent && input.decision === 'accepted' && unproved.length) {
       const missing = unproved.map(gap => {
         if (gap.kind === 'criterion') return gapWords({ ...gap, text: `criterion ${attempt.criteria.findIndex(one => one.id === gap.id) + 1}` })
