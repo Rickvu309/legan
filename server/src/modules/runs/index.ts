@@ -262,7 +262,7 @@ function receiveArtifact<T>(c: Context<Env>, take: (fields: Map<string, string>,
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
-const pageRequest = requestId.refine(id => !/^(?:(?:attempt|test|press|try|deliver|refresh|timer|channels|tap|subagents):|(?:turn|req)_)/.test(id))
+const pageRequest = requestId.refine(id => !/^(?:(?:attempt|test|press|try|deliver|refresh|timer|channels|tap|subagents|move):|(?:turn|req)_)/.test(id), 'Legan uses this ID. Choose another request ID.')
 const serverSession = /^(?:wo|test|press|try|fits|pull|ch|sub)-/
 const agent = z.enum(AGENT_IDS)
 const machineId = z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').transform(value => value as MachineId)
@@ -1051,7 +1051,9 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/:id/move/cancel', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          return c.json({ run: pageAgents(c).run(await store.cancelMove(accountId, person, runParam(c))) })
+          const body = await c.req.text()
+          const { moveId } = z.object({ moveId: z.string().optional() }).parse(body ? JSON.parse(body) : {})
+          return c.json({ run: pageAgents(c).run(await store.cancelMove(accountId, person, runParam(c), moveId)) })
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
