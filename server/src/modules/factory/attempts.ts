@@ -112,7 +112,7 @@ export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>,
   resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person, background }),
   owns: async asked => {
     const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
-    return !!await machines.ownComputer(tx, accountId, person, machine)
+    return !!await machines.usableComputer(tx, accountId, person, machine)
   },
   target: ask => machines.target(tx, accountId, person, ask),
   start: input => runs.start(accountId, input, { tx, background }),

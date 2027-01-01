@@ -1,5 +1,5 @@
 import type { MessageWriter } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Queryable, type RunId } from '../../platform/index.ts'
+import { HttpError, type AccountId, type FileId, type Queryable, type RunId } from '../../platform/index.ts'
 
 export type Writer = MessageWriter
 export type WrittenBy = { by: 'agent'; run: RunId } | { by: 'legan'; run?: RunId }
@@ -27,6 +27,33 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
   return { outside: rows.some(row => row.outside) || (await outsideNow(asked)).size > 0, usedWeb: rows.some(row => row.used_web) }
 }
 
+export type Behind = { files: FileId[]; projects: string[] }
+
+type ReadTurn = { id: RunId; chat: string; without: RunId[]; project: string | null; files: FileId[] }
+
+function behindIn(turns: readonly ReadTurn[], read: ReadonlySet<RunId>): ReadTurn[] {
+  const leftOut = new Map<string, ReadonlySet<RunId>>()
+  return turns.filter(({ id, chat, without }) => {
+    const before = leftOut.get(chat)
+    if (read.has(id)) leftOut.set(chat, new Set(before ? without.filter(one => before.has(one)) : without))
+    return leftOut.get(chat)?.has(id) === false
+  })
+}
+
+export async function behindRead(q: Queryable, accountId: AccountId, lists: readonly (readonly RunId[])[]): Promise<Behind[]> {
+  const asked = [...new Set(lists.flat())]
+  const { rows } = asked.length ? await q.query<ReadTurn>(
+    `select e.id, e.session_id as chat, e.without, e.project_id as project, array(select input ->> 'fileId' from jsonb_array_elements(e.inputs) as input) as files
+     from (select session_id, max(n) as n from runs_runs where account_id = $1 and id = any($2) group by session_id) f
+     join runs_runs e on e.account_id = $1 and e.session_id = f.session_id and e.n <= f.n order by e.n desc`,
+    [accountId, asked],
+  ) : { rows: [] }
+  return lists.map(list => {
+    const turns = list.length ? behindIn(rows, new Set(list)) : []
+    return { files: [...new Set(turns.flatMap(turn => turn.files))], projects: [...new Set(turns.flatMap(turn => turn.project ?? []))] }
+  })
+}
+
 export async function writerOf(q: Queryable, accountId: AccountId, written: WrittenBy | undefined): Promise<WrittenPlace | null> {
   if (!written) return null
   if (!written.run) return { run: null, document: null, wrote: { by: 'legan' } }
@@ -50,14 +77,16 @@ export async function sawChatsIn(q: Queryable, accountId: AccountId, runIds: rea
   return rows[0]?.saw === true
 }
 
-export async function passOnChats(q: Queryable, accountId: AccountId, runId: RunId, from: readonly (string | null)[]): Promise<void> {
-  const runs = from.filter(id => id !== null)
+export async function passOnChats(q: Queryable, accountId: AccountId, runId: RunId, { carries, quotes = [] }: { carries: readonly RunId[]; quotes?: readonly (string | null)[] }): Promise<void> {
+  const runs = [...carries, ...quotes.filter(id => id !== null)]
   if (!runs.length) return
   await q.query(
-    `update runs_runs r set saw_chats = true, read_runs = array(select unnest(r.read_runs) union select unnest(passed.read)) from (
+    `update runs_runs r set saw_chats = r.saw_chats or passed.saw, read_runs = array(
+       select unnest(r.read_runs) union select unnest(passed.read) union select unnest(array[f.id, f.repeats]) from runs_runs f where f.account_id = $1 and f.id = any($4) except select null
+     ) from (
        select coalesce(bool_or(e.saw_chats), false) as saw, array(select distinct one from runs_runs f join runs_runs e on ${BEFORE} cross join unnest(e.read_runs) as one where f.account_id = $1 and f.id = any($3)) as read
        from runs_runs f join runs_runs e on ${BEFORE} where f.account_id = $1 and f.id = any($3)
-     ) passed where r.account_id = $1 and r.id = $2 and passed.saw`,
-    [accountId, runId, runs],
+     ) passed where r.account_id = $1 and r.id = $2`,
+    [accountId, runId, runs, carries],
   )
 }

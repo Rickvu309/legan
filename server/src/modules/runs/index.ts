@@ -154,7 +154,7 @@ export type RunsHandle = {
   buildMoves: BuildMoves<RunView> & { on(handler: (asked: MoveAsked) => Promise<void>): void }
   questionPrefix: string
   mayReadSharedIssue(accountId: AccountId, runId: RunId): Promise<boolean>
-  startedBy(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
+  startedBy(accountId: AccountId, runId: RunId, person: AccountId, tx?: Tx): Promise<boolean>
   openToStarter(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
@@ -409,10 +409,11 @@ export const runs: Module<RunsHandle> = {
     const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; costsOf: CostsOf; brings?: Brings } = { costsOf, providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null, addsInside: async () => null }
     const store = createStore(platform, accounts, records, computers, stored, wake, rules, search)
     records.onNoticeSources(store.noticeSources)
+    records.onRightsMoved(wake.notify)
     stored.heldBy((tx, reader, ids) => runsHolding(tx, reader, ids, async id => await store.accessFor(reader, id, false, tx) === 'starter'))
     computers.departure.withRuns()
     accounts.departures(store.departure)
-    computers.code.mayPassCode(store.factoryAccessEnded)
+    computers.code.mayPassCode(store.mayPassCode)
     computers.grants.readSource(async (tx, run, owner) => {
       const { rows: [row] } = await tx.query<{ source: string | null; started_by: AccountId | null }>('select source, started_by from runs_runs where id = $1 and account_id = $2', [run, owner])
       if (row?.started_by && row.started_by !== owner && await store.factoryAccessEnded(tx, owner, run)) return undefined
@@ -834,7 +835,7 @@ export const runs: Module<RunsHandle> = {
       going: store.going,
       mayReadSharedIssue: async (accountId, runId) => await store.accessFor({ workspace: accountId, person: accountId }, runId, true) === 'source',
       waitingForHub: store.waitingForHub,
-      startedBy: async (accountId, runId, person) => (await store.ownRuns(accountId, person, [runId])).has(runId),
+      startedBy: async (accountId, runId, person, tx) => (await store.ownRuns(accountId, person, [runId], tx)).has(runId),
       openToStarter: async (accountId, runId, person) => await store.accessFor({ workspace: accountId, person }, runId) === 'starter',
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {

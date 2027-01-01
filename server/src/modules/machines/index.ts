@@ -1,16 +1,18 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { beatUntil, HttpError, parseId, takesUpTo, within, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, AgentId, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
-import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
+import type { AgentAccount, AgentId, ComputerAudienceFacts, PlansLeft, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { AGENT_IDS, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { departure } from './departure.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
+import { mayUseComputerCredential, PERSONAL_PLAN } from './credential.ts'
+export * as computerCredential from './credential.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
-import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, tooOldToFollow, workTargets, type Asker, type TooOld } from './availability.ts'
+import { REMOVED, checksBlock, hubTargetFor, sharedWorkTargets, targetFor, tooOldFor, tooOldToFollow, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { buildEntries, followed, idsIn, type Named } from './entries.ts'
 import { createCodeGrants, type CodeGrants } from './code.ts'
@@ -40,10 +42,11 @@ import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { costsMoney } from './costs.ts'
 import { accountsKey, holds as holdsSource } from './sources.ts'
-import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type Computer, type PairingCode } from './store.ts'
+import { audienceFactsSql, mayUseComputer, workView } from './audience.ts'
+import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, usableComputer, type Computer, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
-export { isHubKey, LATEST_RUNNER_VERSION, modelName }
+export { isHubKey, LATEST_RUNNER_VERSION, mayUseComputer, modelName }
 
 const PAIRED_AGAIN = 'It was connected again after you opened this page. To remove it, open it from the list of computers.'
 
@@ -100,6 +103,7 @@ export type MachinesHandle = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
+  setAudience: ReturnType<typeof createStore>['setAudience']
   mayClaim: ReturnType<typeof createStore>['mayClaim']
   holdAll(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null): Promise<void>
   behind(account: string, signIns: readonly SignInNow[]): string | null
@@ -107,7 +111,7 @@ export type MachinesHandle = {
   holdsStill(tx: Tx, accountId: AccountId, asked: readonly Named[], known: readonly Computer[]): Promise<boolean>
   buildEntries: typeof buildEntries
   removed: WorkBlock
-  ownComputer(tx: Tx, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null>
+  usableComputer(tx: Tx, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null>
   target(tx: Tx, accountId: AccountId, person: AccountId, ask: TargetAsk, entries?: ReturnType<typeof buildEntries>): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, person: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
@@ -167,7 +171,7 @@ const runIds = (ids: string[]): RunId[] => ids.flatMap(id => parseId('run', id) 
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
-const forPage = ({ owner: _owner, missing = [], ...shown }: Computer, page: PageAgents) => withKnownAgents({ ...shown, agents: forPages([...shown.agents, ...missing]) }, page)
+const forPage = ({ owner: _owner, audience: _audience, missing = [], ...shown }: Computer, page: PageAgents) => withKnownAgents({ ...shown, agents: forPages([...shown.agents, ...missing]) }, page)
 
 type Told = z.output<ReturnType<typeof pollBody>>
 
@@ -197,7 +201,31 @@ export const machines: Module<MachinesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const records = use(workspace)
-    records.policy(COLLECTION, { owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    records.policy(COLLECTION, {
+      owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS,
+      async whenRead(tx, reader, rows) {
+        const visible = new Map()
+        const shared = rows.filter(row => row.deleted || row.data?.['sharedComputer'] === true)
+        if (reader.person === reader.workspace) {
+          for (const row of rows) if (!row.deleted && row.data && row.data['sharedComputer'] !== true) visible.set(row, row.data)
+        }
+        if (!shared.length) return visible
+        const { rows: computers } = await tx.query<{ id: string; owner: AccountId; audience_facts: ComputerAudienceFacts }>(
+          `select id, coalesce(owner_id, account_id) as owner, ${audienceFactsSql('c', '$1')}
+           from machines_computers c where account_id = $1 and id = any($2)`,
+          [reader.workspace, [...new Set(shared.map(row => row.id))]],
+        )
+        const known = new Map(computers.map(computer => [computer.id, computer]))
+        for (const row of shared) {
+          const computer = known.get(row.id)
+          if (!computer) continue
+          const { sharedComputer: _shared, ...data } = row.data ?? {}
+          if (computer.owner === reader.person) visible.set(row, data)
+          else if (mayUseComputer({ owner: computer.owner, audience: computer.audience_facts }, reader.person)) visible.set(row, row.deleted ? {} : workView(data))
+        }
+        return visible
+      },
+    })
     records.policy('agentAccounts', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     records.policy('hubs', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     records.policy('aiSources', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
@@ -272,6 +300,11 @@ export const machines: Module<MachinesHandle> = {
         await hubPlans.lock(tx, joining.from)
         for (const handler of joiningHandlers) if ((await handler(tx, joining)).busy) return { busy: true }
         return { busy: false }
+      },
+      async (tx, workspaceId) => {
+        const people = await accounts.membersIn(tx, workspaceId)
+        if (people.length) await accounts.advanceReaders(tx, workspaceId, people.map(({ person }) => person))
+        await records.wakeReaders(tx, workspaceId)
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
@@ -426,7 +459,6 @@ export const machines: Module<MachinesHandle> = {
       return c.body(beatUntil(answer, beatMs, () => left.abort()), 200, POLL_STREAM_HEADERS)
     }
 
-    const myComputers = async ({ workspace: accountId, person }: { workspace: AccountId; person: AccountId }) => (await store.list(accountId)).filter(({ owner }) => owner === person)
 
     let runsPresent = false
     async function removeOwn(tx: Tx, left: AccountId, person: AccountId) {
@@ -499,6 +531,7 @@ export const machines: Module<MachinesHandle> = {
       code: codeGrants.code,
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
+      setAudience: store.setAudience,
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
       buildEntries,
       followed,
@@ -515,7 +548,7 @@ export const machines: Module<MachinesHandle> = {
         await hubPlaces.holdAll(tx, accountId, machineIds)
       },
       removed: REMOVED,
-      ownComputer: (tx, accountId, person, machine) => ownComputer(tx, accountId, person, machine, true),
+      usableComputer,
       async target(tx, accountId, person, requested, entries) {
         const named = { machine: requested.machine, source: requested.account }
         const { machine: on, source } = entries ? entries.follow(named) : await followed(tx, accountId, person, named)
@@ -526,12 +559,25 @@ export const machines: Module<MachinesHandle> = {
           const join = caller ? await hubPlaces.hold(tx, accountId, caller.id) : null
           return hubTargetFor(ask, computers, await hubPlaces.places(tx, accountId, computers), join?.hub === hubIn(ask.account) ? join : null)
         }
-        if (ownSourceId(ask.account)) return ownSources.target(tx, accountId, ask, await store.hold(tx, accountId, person, [ask.machine]))
+        if (ownSourceId(ask.account)) {
+          const computers = await store.hold(tx, accountId, person, [ask.machine])
+          const answer = await ownSources.target(tx, accountId, person, ask, computers)
+          return answer.target && computers[0]?.owner !== person ? { ...answer, target: { ...answer.target, accountLabel: nameOf(answer.target.agent) } } : answer
+        }
         const found = await records.get(accountId, 'agentAccounts', ask.account, { tx })
         const machine = found?.data?.machine
         const computers = await store.hold(tx, accountId, person, machine ? [ask.machine, machine] : [ask.machine])
         const now = await records.get(accountId, 'agentAccounts', ask.account, { tx })
-        const account = now ? accountOf(now) : null
+        const detected = now ? accountOf(now) : null
+        const holder = computers.find(c => c.id === detected?.machine)
+        const own = holder?.owner === person
+        const caller = computers.find(c => c.id === ask.machine)
+        const mayBorrow = own && caller?.owner === person
+        const account = detected && (mayBorrow || caller && caller.id === holder?.id) ? own ? detected : { ...detected, label: nameOf(detected.agent) } : null
+        if (account && holder && !own) {
+          const current = await signIns.now(tx, accountId, ask.account)
+          if (!mayUseComputerCredential(holder, person, current?.credential ?? 'personal')) return { target: null, block: { reason: PERSONAL_PLAN.reason, about: 'account', text: PERSONAL_PLAN.error } }
+        }
         if (account && !notByChoice(account.agent) && computers.some(({ id }) => id === account.machine) && !(await accounts.openAgents({ workspace: accountId, person }, tx))(account.agent)) {
           const closed = accounts.agentClosed(account.agent)
           throw new HttpError(409, closed.reason, closed.text)
@@ -573,16 +619,27 @@ export const machines: Module<MachinesHandle> = {
         app.get('/machines', async c => {
           const reader = await accounts.requireReader(c)
           const page = await pageFor(c, reader)
-          return c.json({ computers: (await myComputers(reader)).map(computer => forPage(computer, page)), hubs: hubs.open(reader.workspace) })
+          const computers = await store.listFor(reader.workspace, reader.person, true)
+          const shown = computers.map(computer => {
+            if (computer.owner === reader.person) return forPage(computer, page)
+            const { agents, ...work } = workView(computer)
+            return { ...work, id: computer.id, agents: agents.filter(({ id }) => page.knows(id)) }
+          })
+          return c.json({ computers: shown, hubs: hubs.open(reader.workspace) })
         })
         app.get('/machines/targets', async c => {
           const reader = await accounts.requireReader(c)
           const page = await pageFor(c, reader)
           const repository = c.req.query('repository')?.slice(0, 200) || null
-          const [computers, connected] = await Promise.all([myComputers(reader), records.list(reader.workspace, 'agentAccounts')])
-          const mine = new Set<string>(computers.map(({ id }) => id))
-          const hubsOfMine = (await hubPlaces.places(platform.db, reader.workspace, computers)).filter(({ owner }) => owner === reader.person)
-          return c.json(await ownSources.targets(platform.db, reader.workspace, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []).filter(({ machine, agent }) => mine.has(machine) && page.knows(agent)), repository, hubsOfMine), page.knows) satisfies WorkTargets)
+          const [computers, connected] = await Promise.all([store.listFor(reader.workspace, reader.person), records.list(reader.workspace, 'agentAccounts')])
+          const owned = computers.filter(({ owner }) => owner === reader.person)
+          const mine = new Set<string>(owned.map(({ id }) => id))
+          const hubsOfMine = (await hubPlaces.places(platform.db, reader.workspace, owned)).filter(({ owner }) => owner === reader.person)
+          const answer = workTargets(owned, connected.flatMap(record => accountOf(record) ?? []).filter(({ machine, agent }) => mine.has(machine) && page.knows(agent)), repository, hubsOfMine)
+          const shared = sharedWorkTargets(computers.filter(({ owner }) => owner !== reader.person), repository)
+          const targets = new Map([...answer.computers, ...shared].map(computer => [computer.id, computer]))
+          const ordered = computers.flatMap(({ id }) => targets.get(id) ?? [])
+          return c.json(await ownSources.targets(platform.db, reader.workspace, owned, { ...answer, computers: ordered }, page.knows) satisfies WorkTargets)
         })
         app.delete('/machines/:id', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

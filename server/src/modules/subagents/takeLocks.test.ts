@@ -31,6 +31,8 @@ for (const [what, moments] of Object.entries(MOMENTS)) for (const [when, moment]
   }), does[act])
   assert.deepEqual(deadlocks, [])
   const given = commands?.flatMap(command => (command.type === 'run' ? [command.run.mode] : command.type === 'say' ? [command.text] : []))
-  if (given) assert.deepEqual(given.filter(one => what === 'marked' || one !== 'work'), ['And this'])
+  const isStoppedBefore = act === 'the working turn is stopped' && when !== 'it gave a message to the computer'
+  if (given) assert.deepEqual(given.filter(one => what === 'marked' || one !== 'work'), isStoppedBefore ? [] : ['And this'])
+  if (isStoppedBefore) assert.deepEqual((await s.line()).map(({ state, run }) => [state, run]), [['handed', working.id]])
   assert.equal((await turnsIn(s.platform.db, s.me, 'ses-plan0000')).length, 1)
 })

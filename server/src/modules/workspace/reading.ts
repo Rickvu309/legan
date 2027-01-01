@@ -4,7 +4,7 @@ import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { roleOf } from './access.ts'
 import { dataFor, issuePlace, mayRead, namedTeamPlace, numbersFor, personIn, PLACED_BY_DATA, PROJECT_PLACED, projectRecordPlace, updatePlace, viewPlace } from './recordAccess.ts'
-import { leadOf, teamPlace } from './teamAccess.ts'
+import { leadOf, teamPeople, teamPlace } from './teamAccess.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 
 export { personIn, storedPerson } from './recordAccess.ts'
@@ -40,17 +40,16 @@ export type DocumentPlace = z.infer<typeof document>
 const documentPlace = (data: unknown) => document.safeParse(data).data ?? null
 
 export function placesOf(workspace: Reader['workspace']) {
-  const people = (place: { members: readonly string[]; lead: string | null }): string[] => [...new Set([...place.members, ...(place.lead === null ? [] : [place.lead])].map(one => personIn(workspace, one)))].toSorted()
   return {
     teams(data: unknown) {
       if (data === null) return null
       const place = teamPlace(data)
-      return place ? { access: place.access, members: people(place) } : { access: 'private', members: [] }
+      return place ? { access: place.access, members: teamPeople(workspace, place) } : { access: 'private', members: [] }
     },
     projects(data: unknown) {
       if (data === null) return null
       const place = projectPlace(data)
-      return place ? { team: place.team, members: people(place) } : { team: teamNamed(data), members: [] }
+      return place ? { team: place.team, members: teamPeople(workspace, place) } : { team: teamNamed(data), members: [] }
     },
     documents(data: unknown): DocumentPlace | null {
       const place = documentPlace(data)

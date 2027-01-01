@@ -5,6 +5,7 @@ import { newId, type AccountId, type MachineId, type Module, type OutboxMessage 
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
 import { identity, testSignIn, type IdentityHandle } from '../../identity/index.ts'
+import { fixtureAccounts } from '../../identity/testing/members.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
 import { runs, type RunsHandle } from '../index.ts'
@@ -61,6 +62,7 @@ export async function setup(options: TestPlatformOptions = {}, others: readonly 
   const paired: { machineId: MachineId; token: string }[] = []
   const pair = async (accountId: AccountId, name = 'Quan laptop', os = 'Ubuntu 24.04', owner = accountId) => {
     platform.clock.advance(1)
+    await fixtureAccounts(platform.db, accountId)
     const { code } = await h.machines.createPairingCode(accountId, owner)
     const res = await request('POST', '/api/runner/pair', { body: { code, name, os } })
     assert.equal(res.status, 200)
