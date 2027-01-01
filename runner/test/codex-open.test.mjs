@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -27,7 +28,7 @@ test('only systems and versions with live Codex receipts can take a message', ()
 
 test('only a server opening ordinary work can start a live Codex turn', () => {
   const spec = { agent: 'codex', opens: true }
-  for (const more of [{ opens: undefined }, { opens: false }, { hub: {} }, { factory: {} }, { mode: 'chat' }, { work: {} }, { ask: 'fork' }, { ask: 'again' }]) assert.equal(opensFor({ ...spec, ...more }), false)
+  for (const more of [{ agent: { toString: 1, valueOf: 1 } }, { opens: undefined }, { opens: false }, { hub: {} }, { factory: {} }, { mode: 'chat' }, { work: {} }, { ask: 'fork' }, { ask: 'again' }]) assert.equal(opensFor({ ...spec, ...more }), false)
   for (const more of [{ mode: 'work' }, { mode: 'outside' }, { closed: true }]) assert.equal(opensFor({ ...spec, ...more }), true)
 })
 

@@ -259,8 +259,9 @@ export function takesMessages({ id, version, noSandbox }, system = process.platf
 }
 
 export function opensFor(spec) {
+  if (spec.opens !== true || spec.ask != null || spec.work || typeof spec.agent !== 'string') return false
   const open = AGENTS[spec.agent]?.open
-  return !!open && spec.opens === true && spec.ask == null && !spec.work && (!open.accepts || open.accepts(spec))
+  return !!open && (!open.accepts || open.accepts(spec))
 }
 
 export async function canOpen(run, command, reach, agent) {
