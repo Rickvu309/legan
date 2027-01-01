@@ -28,6 +28,9 @@ export function leavingBehind(person: string, teams: Pick<Team, 'name' | 'lead' 
 
 export function membershipError(error: unknown) {
   const status = error && typeof error === 'object' && 'status' in error && error.status
+  const code = error && typeof error === 'object' && 'code' in error && error.code
+  if (code === 'factory_closed') return 'Members of this workspace can’t have Factory yet.'
+  if (code === 'factory_for_members') return 'The Owner and Admins always have Factory.'
   if (status === 403) return 'You can’t make this change.'
   if (status === 404) return 'Member not found. Reload the page.'
   if (status === 412) return 'Their profile changed. Check and try again.'

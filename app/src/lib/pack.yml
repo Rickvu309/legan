@@ -7,4 +7,4 @@ public:
 dependencies:
   - app/src/data
   - app/src/lib/places
-max_public_names: 155
+max_public_names: 156

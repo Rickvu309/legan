@@ -123,3 +123,16 @@ test('the daily note is on no page until its own switch is on, also when the con
   }
   assert.match(page('your-conversation', { conversation: true, notices: true, mailNotices: true, dailyNote: false }), /Legan sets no reminders at a time you choose/)
 })
+
+test('the guides name Factory for Members only once the workspace can give it, and until then keep that only the Owner builds', () => {
+  const page = (path, factoryMembers) => mdxToMarkdown(readFileSync(join(import.meta.dirname, '../content/docs', path), 'utf8'), { open: { invitations: true, factoryMembers } })
+  for (const path of ['admin/people.mdx', 'software-factory/index.mdx', 'software-factory/quickstart.mdx', 'software-factory/build-a-work-order.mdx']) {
+    assert.doesNotMatch(page(path, false), /with Factory|Members with Factory|You don’t have Factory|Always on/, path)
+  }
+  assert.match(page('software-factory/build-a-work-order.mdx', false), /only the Owner can build, run tests and deliver work/)
+  const people = page('admin/people.mdx', true)
+  assert.match(people, /## Choose who has Factory/)
+  for (const who of ['Admin', 'Member with Factory', 'Member without Factory']) assert.match(people, new RegExp(`\\*\\*${who}\\*\\*`))
+  assert.doesNotMatch(page('software-factory/build-a-work-order.mdx', true), /only the Owner can build/)
+  assert.match(page('software-factory/index.mdx', true), /\[Members\]\(\/admin\/people#choose-who-has-factory\)/)
+})

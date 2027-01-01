@@ -50,3 +50,13 @@ test('an issue says that somebody follows it only alone', () => {
   place(true)
   assert.deepEqual(followed(), {})
 })
+
+test('beside others feedback may be changed by whoever has Factory, whatever the role', () => {
+  for (const role of ['Owner', 'Admin', 'Member'] as const) {
+    for (const workspaceFactory of [true, false]) {
+      update(s => ({ workspace: { ...s.workspace, isShared: true, role }, workspaceFactory }))
+      assert.deepEqual([may('feedback', 'change'), may('feedbackThemes', 'change'), may('feedback', 'create')], [workspaceFactory, workspaceFactory, false], `${role} ${workspaceFactory}`)
+    }
+  }
+  update({ workspaceFactory: undefined })
+})

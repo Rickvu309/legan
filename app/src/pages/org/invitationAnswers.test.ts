@@ -68,7 +68,7 @@ test('each address goes with the name the Owner confirmed', async () => {
     calls.push(args)
     return { status: 'sent' }
   }, 'Studio Lead')
-  assert.deepEqual(calls, [['a', 'Admin', 'Studio Lead'], ['b', 'Admin', 'Studio Lead']])
+  assert.deepEqual(calls, [['a', 'Admin', 'Studio Lead', false], ['b', 'Admin', 'Studio Lead', false]])
   assert.equal(reply.remaining, '')
 })
 
@@ -100,4 +100,14 @@ test('cancelling a batch lets the current invitation finish and leaves the rest 
   assert.deepEqual(calls, ['a'])
   assert.equal(reply.remaining, 'b, c')
   assert.deepEqual(reply.results.map(result => result.address), ['a'])
+})
+
+test('an invitation with Factory asks for it on every address and a closed workspace says so once', async () => {
+  const asked: unknown[] = []
+  const { results } = await sendInvitations(['a@example.test', 'b@example.test'], 'Member', async (_address, _role, _name, factory) => {
+    asked.push(factory)
+    throw Object.assign(new Error('closed'), { status: 403, code: 'factory_closed' })
+  }, undefined, undefined, true)
+  assert.deepEqual(asked, [true])
+  assert.deepEqual(results.map(r => r.message), ['Members of this workspace can’t have Factory yet.'])
 })
