@@ -214,6 +214,7 @@ export function createProxyHost({
       let dir = null
       let received = null
       let answering = null
+      let heard = null
       let isStopped = false
       let takesFiles = false
       let allowed = null
@@ -233,7 +234,9 @@ export function createProxyHost({
         const { code, signal, limit, stopped } = await untilOver(take())
         await wire.put('closed', { code, signal, ...(limit && { limit }), ...(stopped && { stopped }) })
         log('proxy: the run finished.')
+        stopAsking()
         wire.end()
+        await untilOver(heard).catch(() => {})
       } catch (error) {
         const known = error instanceof ProxyFailure
         log(`proxy: the run ended (${known ? error.reason : 'error'}): ${error.cause?.message ?? error.message}`)
@@ -296,7 +299,9 @@ export function createProxyHost({
           } else if (type === 'pack' && settings) await received.write(payload, settings.tree.length === 64 ? 'sha256' : 'sha1')
           else if (type === 'sent' && settings && promptBytes) {
             answering = answer(settings, prompt.subarray(0, promptBytes))
-            return Promise.race([listen(), answering])
+            heard = listen()
+            heard.catch(() => {})
+            return Promise.race([heard, answering])
           }
           else throw bad('The build computer sent something out of order.')
         }

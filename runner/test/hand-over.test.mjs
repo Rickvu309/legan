@@ -30,6 +30,7 @@ const MB = 1024 * 1024
 const quick = { ...TIMES, pingMs: 60, beatMs: 40, unheardMs: 300, connectMs: 1500 }
 const AGENT = `const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.400 (Claude Code)'); process.exit(0) }
+if (process.argv.includes('auth')) { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })); process.exit(0) }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   eval(prompt)
@@ -39,7 +40,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 })`
 const HALF = `fs.writeFileSync('half.js', 'half\\n'); fs.appendFileSync('README.md', 'more\\n')`
 
-async function bench(t, { legan: answers = {}, times = quick, relay = (_way, chunk) => chunk } = {}) {
+async function bench(t, { legan: answers = {}, times = quick, relay = (_way, chunk) => chunk, slowMs = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-hand-over-'))
   const scratch = join(dir, 'scratch')
   const temp = join(dir, 'temp')
@@ -66,15 +67,18 @@ async function bench(t, { legan: answers = {}, times = quick, relay = (_way, chu
     address: async () => '127.0.0.1', allowed: () => true, port: 0, killGraceMs: 200, times, scratch,
   })
   const sockets = new Set()
-  const between = tcp(from => {
+  const between = tcp({ allowHalfOpen: true }, from => {
     const [name, port] = host.reported().address.split(':')
-    const to = dial(port, name)
+    const to = dial({ port, host: name, allowHalfOpen: true })
     const cut = () => { from.destroy(); to.destroy() }
     for (const [way, one, other] of [['there', from, to], ['back', to, from]]) {
       sockets.add(one)
-      one.on('error', () => {}).on('close', () => other.destroy()).on('data', chunk => {
+      one.on('error', () => {}).on('end', () => other.end()).on('close', () => { if (!one.readableEnded) other.destroy() }).on('data', chunk => {
         const passed = relay(way, chunk, cut)
         if (passed) other.write(passed)
+        if (!slowMs || way !== 'back') return
+        one.pause()
+        setTimeout(() => one.resume(), slowMs * chunk.length / MB)
       })
     }
   })
@@ -319,6 +323,7 @@ test('a run that ends in Legan while the files of its finished agent are on thei
   const b = await bench(t, {
     legan: { beat: () => onTheWay.promise },
     times: { ...quick, unheardMs: 30_000 },
+    slowMs: 50,
     relay: (way, chunk) => {
       if (way === 'back' && (passed += chunk.length) > MB) onTheWay.resolve(new Refused(403, 'grant_refused', 'The run has ended in Legan.'))
       return chunk
@@ -333,6 +338,15 @@ test('a run that ends in Legan while the files of its finished agent are on thei
   assert.equal(await waits(running), 'waits')
   b.quit.abort()
   await assert.rejects(running, { name: 'AbortError' })
+  await b.nothingLeft()
+})
+
+test('on a slow line the computer with the account stays until all files are over', POSIX, async t => {
+  const size = 12 * MB
+  const b = await bench(t, { slowMs: 150 })
+  await b.stopped(`${HALF}; fs.writeFileSync('big.bin', require('node:crypto').randomBytes(${size}))`)
+  assert.equal(await b.came(), null)
+  assert.deepEqual([half(b), readFileSync(join(b.repo, 'big.bin')).length], ['half\n', size])
   await b.nothingLeft()
 })
 
