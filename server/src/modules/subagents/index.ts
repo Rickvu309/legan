@@ -14,6 +14,8 @@ import { createStore, wakeId } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
 import { createWakeUp, type Waits } from './wake.ts'
 import { createConsent, createSend } from './consent.ts'
+import { createTalkStop } from './reviews.ts'
+import { createStillGoes } from './stillGoes.ts'
 import { createWishes } from './wishes.ts'
 
 export type ListedSubagent = Omit<Subagent, 'title'> & { title: string | null; state: string; goesOn: boolean; clean: boolean; isOfOther: boolean }
@@ -36,13 +38,14 @@ export const subagents: Module<SubagentsHandle> = {
     if (mode !== 'off') work.search.openFor(mode === 'on' ? 'all' : accounts)
     const store = createStore(platform)
     const records = use(workspace)
-    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat) })
+    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat), endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run) })
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater: wakeUp.later.add })
     work.brings(wakeUp.brings)
     wakeUp.listen()
     const { afterDeletion, afterMain, stop, stopAll: stopEvery } = createStop({ platform, store, runs: work, others: [asking, giving] })
     const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
+    const stopTalks = createTalkStop({ platform, store, runs: work, stillGoes: createStillGoes({ read: wakeUp.read, runs: work }), lookLater: wakeUp.later.add })
     const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
     const stopAll: SubagentsHandle['stopAll'] = async (accountId, person, mainSession) => {
       const count = await stopEvery(accountId, person, mainSession)
@@ -52,6 +55,7 @@ export const subagents: Module<SubagentsHandle> = {
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', async ({ payload }) => {
       await afterMain(payload)
       await wishes.stopped(payload.accountId, payload.sessionId, payload.runId)
+      await stopTalks(payload)
     })
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', async ({ payload }) => {
       const main = await store.mainOf(platform.db, payload.accountId, payload.sessionId)
@@ -87,7 +91,7 @@ export const subagents: Module<SubagentsHandle> = {
         tools.routes?.(app)
         chatRoutes(app)
       },
-      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_wishes: { person: 'person_id' } } },
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_wishes: { person: 'person_id' }, subagents_reviews: { person: 'person_id' } } },
     }
   },
 }
