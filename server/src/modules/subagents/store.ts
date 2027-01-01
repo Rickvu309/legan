@@ -146,7 +146,8 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows
   },
   async goesOn(tx, accountId, session, { run, from }) {
-    if (from.length) await tx.query('insert into subagents_goes_on (account_id, session_id, run_id, from_runs) values ($1, $2, $3, $4)', [accountId, session, run, from])
+    if (from.length) await tx.query(`insert into subagents_goes_on (account_id, session_id, run_id, from_runs) values ($1, $2, $3, $4)
+      on conflict (account_id, session_id, run_id) do update set from_runs = array(select distinct unnest(subagents_goes_on.from_runs || excluded.from_runs))`, [accountId, session, run, from])
   },
   async workEnded(tx, accountId, mainSession, ends) {
     if (ends.length) await tx.query("update subagents_asks a set ended_run = e.run from jsonb_to_recordset($3) e (line text, run text) where a.account_id = $1 and a.main_session = $2 and a.run_id = e.line and a.kind = 'work'", [accountId, mainSession, JSON.stringify(ends)])

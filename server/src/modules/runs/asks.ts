@@ -32,6 +32,7 @@ export type Asks = {
   start(tx: Tx, accountId: AccountId, plan: AskPlan, ask: NewAsk): Promise<RunId | null>
   read(q: Queryable, accountId: AccountId, runs: readonly RunId[]): Promise<ReadonlyMap<RunId, AskEnd>>
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
+  until<Found>(keys: readonly string[], signal: AbortSignal, look: () => Promise<Found | null>): Promise<Found | null>
   personWrites(accountId: AccountId, run: RunId, since: Date, signal: AbortSignal): Promise<PersonWrote | null>
   stop(tx: Tx, accountId: AccountId, runs: readonly RunId[], silentMs: number): Promise<void>
   endNotTaken(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<void>
@@ -72,6 +73,7 @@ const modelOf = (chosen: Choice, { source, model, reported }: Turn) => nextModel
 const OVER: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
 const CHANGES: ReadonlySet<RunRow['state']> = new Set(['running', 'stopping', 'lost'])
 const LOOK_AGAIN_MS = 1000
+const LOOK_ANYWAY_MS = 5000
 const TAKEN_MESSAGE_ENDS_WAITS_MS = 60_000
 const LONGEST_WAIT_MS = 30 * 60_000
 
@@ -235,6 +237,21 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
           listener.off()
         }
       }
+    },
+
+    async until(keys, signal, look) {
+      const isLive = await tailReady()
+      while (!signal.aborted) {
+        const listeners = keys.map(tail)
+        try {
+          const found = await look()
+          if (found !== null) return found
+          await heardOrDone(Promise.race(listeners.map(({ heard }) => heard)), AbortSignal.any([signal, AbortSignal.timeout(isLive ? LOOK_ANYWAY_MS : LOOK_AGAIN_MS)]))
+        } finally {
+          for (const { off } of listeners) off()
+        }
+      }
+      return null
     },
 
     async personWrites(accountId, run, since, signal) {

@@ -1,7 +1,7 @@
 import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
 
-export type Holding = { runId: RunId; workspace: AccountId; person: AccountId; session: string; outside: boolean; web: boolean; starts: boolean; call?: string | undefined; filesSent?: boolean }
-export type Key = Omit<Holding, 'web' | 'call' | 'filesSent'>
+export type Holding = { runId: RunId; workspace: AccountId; person: AccountId; session: string; outside: boolean; web: boolean; starts: boolean; call?: string | undefined; filesSent?: boolean; agent?: string }
+export type Key = Omit<Holding, 'web' | 'call' | 'filesSent' | 'agent'>
 
 export type Keys = {
   keep(tx: Tx, key: Key, tokenHash: string): Promise<void>

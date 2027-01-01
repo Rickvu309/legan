@@ -4,7 +4,7 @@ import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { decide, whatOf, type Decision, type GoesOn, type MainRun, type SubRun, type Told, type What } from './decide.ts'
-import type { BringHow, Brings, BroughtPart, Progress, WaitingMessage } from './fromRuns.ts'
+import type { BringHow, Brings, BroughtPart, BroughtRow, Progress, WaitingMessage } from './fromRuns.ts'
 import { AFTER_A_RESTART, createGoesOn, endedBefore, endedByItsComputer, type Family } from './goesOn.ts'
 import type { Ai } from './ai.ts'
 import { deletedOf, deletedProgress, goneRun, goneSession, isDeleted, keepDeleted } from './deleted.ts'
@@ -35,6 +35,7 @@ type Said = ToldRow & { what: Exclude<ToldRow['what'], 'had_text' | typeof NOT_W
 export type Seen = Family & { from: ReadonlyMap<RunId, readonly RunId[]>; lines: ReadonlyMap<RunId, readonly string[]>; tasks: ReadonlyMap<RunId, readonly string[]>; isNotWoken: boolean; wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (Said & { isRead: boolean })[]; had: (ToldRow & { toldIn: RunId })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; unclear: ReadonlyMap<RunId | null, number>; gone: ReadonlySet<string>; hasOver: boolean; decision: Decision }
 
 const IN_LINE = 'wait_'
+export const isInLine = (run: string): boolean => run.startsWith(IN_LINE)
 const CHAT_GONE = 'chat_deleted'
 const MESSAGE_AFTER_A_RESTART = `${AFTER_A_RESTART} Finish what you were doing, and do what this message asks.`
 const WISH = 'wish_'
@@ -102,15 +103,29 @@ export function askedBy(starts: readonly EveryStart[], runs: readonly Progress[]
   return asked
 }
 
-const partOf = ({ at, names, subs, notes, tasks, reviews, resumed, unclear }: Seen, run: RunId, what: What, hearsWords: Part['hears']): Part => {
+export function askedLast({ subs }: Pick<Seen, 'subs'>, session: string): SubRun | undefined {
+  const its = subs.filter(sub => sub.session === session)
+  const asked = its.filter(({ isAsked }) => isAsked)
+  return asked.find(({ isNewest }) => isNewest) ?? asked.findLast(({ run }) => !isInLine(run)) ?? asked.at(-1) ?? its.find(({ isNewest }) => isNewest)
+}
+
+function isEarlier(seen: Seen, { runId, sessionId }: Progress): boolean {
+  const named = seen.names.get(sessionId)
+  if (!named || named.isAsked || named.isDeleted || isInLine(runId)) return false
+  const last = askedLast(seen, sessionId)
+  return !!last && seen.subs.findIndex(({ run }) => run === runId) < seen.subs.indexOf(last)
+}
+
+export const partOf = (seen: Seen, run: RunId, what: What, hearsWords: Part['hears']): Part => {
+  const { at, names, subs, notes, tasks, reviews, resumed, unclear } = seen
   const its = at.get(run)!
   const sub = subs.find(one => one.run === run)
   const note = notes.get(run)
   const maybeRead = [run, endedBefore(its), resumed.get(run) ?? null].reduce((sum, one) => sum + (unclear.get(one) ?? 0), 0)
-  return { ...names.get(its.sessionId)!, ...(note && { note }), ...(tasks.has(run) && { tasks: tasks.get(run)! }), ...(maybeRead > 0 && { maybeRead: unclearSays(names.get(its.sessionId)!.name, maybeRead) }), ...(reviews.has(run) && { isReview: true as const }), ...((endedBefore(its) || resumed.has(run)) && { wentOn: true as const }), ...(isUnread(its) && { isUnread: true as const }), what, run: its, stoppedBy: sub?.stoppedBy ?? null, asksPerson: sub?.question === 'person', hears: hearsWords }
+  return { ...names.get(its.sessionId)!, ...(note && { note }), ...(tasks.has(run) && { tasks: tasks.get(run)! }), ...(maybeRead > 0 && { maybeRead: unclearSays(names.get(its.sessionId)!.name, maybeRead) }), ...(reviews.has(run) && { isReview: true as const }), ...((endedBefore(its) || resumed.has(run)) && { wentOn: true as const }), ...(isUnread(its) && { isUnread: true as const }), ...(isEarlier(seen, its) && { isEarlier: true as const }), what, run: its, stoppedBy: sub?.stoppedBy ?? null, asksPerson: sub?.question === 'person', hears: hearsWords }
 }
 
-const workingOf = ({ decision, names }: Seen): BroughtPart[] =>
+export const workingOf = ({ decision, names }: Seen): BroughtPart[] =>
   decision.ready.length || decision.working.length ? notDone([...new Set(decision.working)].flatMap(session => names.get(session) ?? [])) : []
 
 const hadIn = ({ told }: Seen, run: RunId | null): RunId[] =>
@@ -120,6 +135,9 @@ function hadBefore({ names, subs }: Seen, had: readonly RunId[]): BroughtPart[] 
   const sessions = new Set(subs.filter(sub => had.includes(sub.run)).map(sub => sub.session))
   return beforeOf([...names].filter(([session]) => sessions.has(session)).map(([, named]) => named))
 }
+
+export const rowsFor = (seen: Seen, items: readonly { run: RunId; what: What; hears: Part['hears'] }[], brought: ReadonlySet<RunId>): BroughtRow[] =>
+  items.map(({ run, what, hears: some }) => ({ run, what: some === 'later' ? 'held' : what, hasWords: brought.has(run), times: what === 'lost' ? seen.subs.find(sub => sub.run === run)!.losses + 1 : 1, ...(some !== 'later' && { from: seen.from.get(run) ?? [] }), ...(isEnd(what) && seen.lines.has(run) && { lines: seen.lines.get(run)! }) }))
 
 export function createWakeUp({ platform, store, records, machines, runs, askAgain, endNotTaken, endOver, mayRead, ai }: Deps) {
   const { db, clock, outbox, log } = platform
@@ -277,7 +295,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
       const parts = items.map(({ run, what, hears: some }) => partOf(seen, run, what, some))
       const brought = new Set(parts.filter(part => part.hears === 'words' && bringsAny(part)).map(part => part.run.runId))
       return {
-        rows: items.map(({ run, what, hears: some }) => ({ run, what: some === 'later' ? 'held' : what, hasWords: brought.has(run), times: what === 'lost' ? seen.subs.find(sub => sub.run === run)!.losses + 1 : 1, ...(some !== 'later' && { from: seen.from.get(run) ?? [] }), ...(isEnd(what) && seen.lines.has(run) && { lines: seen.lines.get(run)! }) })),
+        rows: rowsFor(seen, items, brought),
         carries: [...new Set([...brought].flatMap(run => [run, ...madeBy(seen.at.get(run))]))],
         files: filesFor(parts).flat(),
         parts: [...partsOf(parts), ...workingOf(seen)],
@@ -289,7 +307,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     hold: (tx, { accountId, sessionId }) => store.hold(tx, accountId, sessionId),
     async told(tx, { accountId, sessionId }, run, rows) {
       await tell(tx, accountId, sessionId, run, rows, clock.now())
-      await store.goesOn(tx, accountId, sessionId, { run, from: [...new Set(rows.flatMap(row => row.from ?? []))] })
+      await store.goesOn(tx, accountId, sessionId, { run, from: [...new Set(rows.flatMap(row => row.from ?? []))].filter(from => from !== run) })
       await store.workEnded(tx, accountId, sessionId, rows.flatMap(row => (row.lines ?? []).map(line => ({ line, run: row.run }))))
     },
     async again(to, run) {
@@ -508,6 +526,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     look,
     later,
     read,
+    readable,
     listen() {
       outbox.on<Later>(LATER_TOPIC, async ({ payload }) => {
         const { accountId, sessionId, at } = payload

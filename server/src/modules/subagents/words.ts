@@ -13,7 +13,7 @@ export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 const TASK_CHARS = 80
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; tasks?: readonly string[]; maybeRead?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; tasks?: readonly string[]; maybeRead?: string; isEarlier?: true }
 
 const WENT_ON = 'Its computer restarted once, and it went on by itself.'
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
@@ -44,7 +44,8 @@ const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, 
     case 'lost': return stoppedBy || run.stopAsked ? 'was stopped, and has lost contact with its computer. It doesn’t go on when the computer is back.' : 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
     case 'asks':
       if (asksPerson) return 'asks something that only the person can answer. The person sees the question.'
-      return `asks something. ${hears === 'closed' || hears === 'other' ? '' : 'Answer with message_chat if the person already said it here or it is in your files. Never answer a question about permission, the web, money, sending, sharing or deleting, or about what the person likes, in any language: only the person can. '}If you can’t answer, end your turn, and the person gets the question.`
+      if (hears === 'later') return 'asks something.'
+      return `asks something. ${hears !== 'words' ? '' : 'Answer with message_chat if the person already said it here or it is in your files. Never answer a question about permission, the web, money, sending, sharing or deleting, or about what the person likes, in any language: only the person can. '}If you can’t answer, end your turn, and the person gets the question.`
     case 'cant_start': return `can’t start yet. ${(hears !== 'other' && run.waits) || 'Its computer or its AI isn’t ready.'} You can wait, or start the work again with another AI or computer.`
     case 'full': return 'has waited for a free place on its computer for 10 minutes. It starts by itself when there is one. You can also start the work again on another computer.'
   }
@@ -128,6 +129,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
     const line = [
       `${labelOf(part)} ${says(part)}`,
       part.tasks && WITH_FILES.has(part.what) && `This is the end of ${part.tasks.length === 1 ? 'this task' : 'these tasks'}: ${part.tasks.map(task => quoted(task, TASK_CHARS)).join(', ')}.`,
+      part.isEarlier && 'This is from an earlier turn of it, not from its newest one.',
       part.wentOn && (part.what === 'done' || part.what === 'failed') && WENT_ON,
       (part.what === 'done' || part.what === 'failed' || part.what === 'stopped') && part.maybeRead,
       part.hears === 'words' && part.what === 'done' && part.note,

@@ -16,6 +16,7 @@ import { createNext } from './next.ts'
 import { createStop, type Stopped } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
 import { closedTo, openTitle } from './titles.ts'
+import { createInTurn } from './inTurn.ts'
 import { createWakeUp, type Waits } from './wake.ts'
 import { createConsent, createSend } from './consent.ts'
 import { createTalkStop } from './reviews.ts'
@@ -119,7 +120,7 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, subagents: handle, questionFor: (held, session) => questionFor(platform.db, held.workspace, held.session, session) })
+    const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, inTurn: createInTurn({ platform, store, runs: work, wakeUp }), subagents: handle, questionFor: (held, session) => questionFor(platform.db, held.workspace, held.session, session) })
     const chatRoutes = createChatRoutes({ moves, platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks, askFiles, follow: wakeUp.follow }), stops: { stop, stopAll, stopTalk } })
     return {
       ...handle,
