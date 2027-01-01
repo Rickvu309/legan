@@ -147,7 +147,7 @@ test('a delivery returns before the computer runs, wait reports failure and a fr
   }
   const build = await claim()
   assert.equal(await s.built(build), 200)
-  const { patch } = (await s.record('workAttempts', id))?.data?.['evidence'] as WorkEvidence
+  const patch = ((await s.record('workAttempts', id))?.data?.['evidence'] as WorkEvidence).patch
   await d.readOne(id)
   await d.readOne(id, `patch.1.${patch}`)
   const review = factOf(await d.full.use('review_work', { ...accept, id, criteria: verdicts.slice(0, 1) }))['id']
