@@ -6,6 +6,12 @@ import { earlierScope, notFound, projectsOf, requireFactory, type Scope } from '
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
+export function issueLink(value: unknown) {
+  if (!value || typeof value !== 'object') return value
+  const { repository, number, url, readAt } = value as Record<string, unknown>
+  return { repository, number, url, readAt }
+}
+
 export type DraftKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
 export type DraftCollection = 'requirements' | 'blueprints' | 'workOrders' | 'testCases' | 'testRuns' | 'feedback' | 'feedbackThemes'
 
@@ -120,7 +126,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       if (first) return first.response
       const response = whole(await make(tx))
       if (checked && projects) await requireFactory(records, tx, checked.reader, projects, { settled: true })
-      await tx.query('insert into factory_requests (account_id, key, response, created_at, projects) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response), clock.now(), projects])
+      await tx.query('insert into factory_requests (account_id, key, response, created_at, projects) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response, (name, value: unknown) => name === 'githubIssue' ? issueLink(value) : value), clock.now(), projects])
       return response
     })
   }

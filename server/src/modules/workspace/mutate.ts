@@ -579,7 +579,7 @@ export async function applyBatch(
       collection: m.collection,
       id: m.id,
       op: m.op,
-      data: serialized,
+      data: data && policy?.history ? JSON.stringify(policy.history(data)) : serialized,
       rev,
       mutationId: m.mutationId,
       appliedResult,

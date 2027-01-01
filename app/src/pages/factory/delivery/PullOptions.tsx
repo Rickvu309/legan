@@ -3,9 +3,11 @@ import type { PullOptions, WorkAttempt, WorkDelivery } from '../../../../../shar
 import { Button, Checkbox, Field, Input } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 
+import { issueTargetWarning } from './words.ts'
+
 type Choices = { attempt: string; draft: boolean; target: string; reviewers: string }
 
-export function usePullOptions(attempt: WorkAttempt | undefined, delivery: WorkDelivery | null | undefined, busy: boolean) {
+export function usePullOptions(attempt: WorkAttempt | undefined, delivery: WorkDelivery | null | undefined, busy: boolean, issue: number | undefined) {
   const id = useId()
   const computer = useStore(s => s.computers?.find(one => one.id === attempt?.target.machine))
   const [edited, setEdited] = useState<Choices | null>(null)
@@ -21,10 +23,12 @@ export function usePullOptions(attempt: WorkAttempt | undefined, delivery: WorkD
   const badNames = reviewers.length > 10 || reviewers.some(name => !/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(name) || name.includes('--'))
   const invalid = badTarget || badNames
   const branch = computer?.repos?.find(repo => repo.key === attempt.repository)?.defaultBranch
+  const warning = !badTarget && issueTargetWarning(target, branch, issue)
   const panel = (
     <div className="dlv-options">
       <Button kind="ghost" size="sm" icon={open ? 'chevronDown' : 'chevronRight'} aria-expanded={open} aria-controls={id} onClick={() => expand(open ? '' : attempt.id)}>Pull request options</Button>
       {!open && options && <p>{invalid ? 'Check your pull request options.' : [value.draft && 'Draft', target && `Into ${target}`, reviewers.length > 0 && `Review by ${reviewers.join(', ')}`].filter(Boolean).join('. ')}</p>}
+      {!open && warning && <p>{warning}</p>}
       <div id={id}>
         {open && <>
           {!computer?.pullOptions && <p>Update Legan on {attempt.target.machineName} to use these options.</p>}
@@ -33,6 +37,7 @@ export function usePullOptions(attempt: WorkAttempt | undefined, delivery: WorkD
             <Field label="Target branch" {...(badTarget && { error: 'Enter a branch name like release/next.' })}>
               <Input size="sm" disabled={busy} placeholder={branch || 'Default branch'} maxLength={200} value={value.target} onChange={event => setEdited({ ...value, target: event.target.value })} />
             </Field>
+            {warning && <p role="status">{warning}</p>}
             <Field label="Reviewers" {...(badNames && { error: 'Enter up to 10 GitHub usernames without @.' })}>
               <Input size="sm" disabled={busy} placeholder="GitHub names, e.g. maya, sam" maxLength={410} value={value.reviewers} onChange={event => setEdited({ ...value, reviewers: event.target.value })} />
             </Field>

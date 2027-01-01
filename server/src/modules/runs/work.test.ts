@@ -7,7 +7,7 @@ import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
-import { hasAgent, saidBy } from './work.ts'
+import { hasAgent, saidBy, workResult } from './work.ts'
 import { changedNothing, setBuildPrompt } from './testing/saved.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
 
@@ -791,4 +791,12 @@ for (const stage of ['claim', 'result']) test(`the personal workspace owner need
   else assert.deepEqual(await s.claim(s.laptop.token), [])
   assert.equal(await s.state(run), 'stopped')
   assert.equal(await s.platform.db.tx(tx => s.runs.pullFeedback(tx, s.accountId, s.accountId, run.id)), null)
+})
+
+test('issue results are bound to the requested number and repository with hard limits on text and comments', () => {
+  const job: WorkSpec = { action: 'issues', repository: REPO, order: null, key: null, attempt: null, query: 42 }
+  const issue = { number: 42, repository: REPO, url: `https://${REPO}/issues/42`, readAt: '2026-12-21T12:00:00.000Z', title: 'Hello', author: 'A', text: 'Hello', cut: false, omitted: 0, comments: [] }
+  const resultOf = (extra: object) => workResult(job, { issueRead: { issue: { ...issue, ...extra } } }, () => false, new Date())
+  assert.deepEqual(resultOf({ checks: ['echo surprise'], target: 'another', path: '/tmp/file', reviewers: ['other'] }), { issueRead: { issue } })
+  for (const change of [{ number: 43 }, { url: issue.url + '0' }, { repository: REPO + 's' }, { text: 'x'.repeat(8001) }, { comments: Array.from({ length: 9 }, () => issue) }, { title: 'a\u202eb' }, { text: '<!-- secret -->' }]) assert.equal(resultOf(change), null)
 })
