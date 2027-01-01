@@ -16,6 +16,7 @@ export const withdrawnText = (name: string): string => `Your request about ${nam
 const WHY_GONE: Readonly<Record<string, string>> = {
   chat_gone: 'that chat is no longer there',
   only_named: 'the person now lets you use only the chats that they name with @ in this chat',
+  file_closed: 'one of its files was deleted or is private now',
   closed: 'something in it was deleted or is private now',
 }
 

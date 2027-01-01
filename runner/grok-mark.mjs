@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from './json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { ASKS_LITTLE, GROK_GREETING, LAST_MS, REST_MS, SLOW_MS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokProgram, grokState, grokTraces, grokUse } from './grok-account.mjs'
 import { isBusy, layIn } from './in-use.mjs'
@@ -139,7 +139,7 @@ async function ask({ command, scratch, seal, signal, limitMs, againMs, lastMs, s
     const { child, closed } = launched
     const answers = new Map()
     child.stderr.resume()
-    createInterface({ input: child.stdout }).on('line', line => { const said = parsed(line); answers.get(said?.id)?.(said) })
+    readJsonLines(child.stdout, line => { const said = parsed(line); answers.get(said?.id)?.(said) })
     let busy = null
     const ends = Promise.race([closed, once(over, 'abort')]).then(result => { busy = result?.busy ?? null; return null }, () => null)
     let id = 0

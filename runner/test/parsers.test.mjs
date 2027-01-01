@@ -1,11 +1,14 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { readJsonLines } from '../json-lines.mjs'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { homedir } from 'node:os'
-import { buildProblem, claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
+import { AGENTS, buildProblem, claudeArgs, codexArgs, codexProfileOf, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
 import { createEnding } from '../limits.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
@@ -16,6 +19,25 @@ import { FIXTURE_CWD, fixture } from './fake-agents.mjs'
 const STREAMS = ['textDelta', 'writeDelta']
 const golden = JSON.parse(readFileSync(new URL('../fixtures/events.json', import.meta.url), 'utf8'))
 const names = readdirSync(new URL('../fixtures/', import.meta.url)).filter(f => f.endsWith('.jsonl')).sort()
+
+for (const agent of ['codex', 'claude', 'grok']) test(`${agent} keeps Unicode separators in an answer`, async () => {
+  const text = 'first\u2028second\u2029third'
+  const answers = {
+    codex: { type: 'item.completed', item: { type: 'agent_message', text } },
+    claude: { type: 'assistant', message: { content: [{ type: 'text', text }] } },
+    grok: { type: 'text', data: text },
+  }
+  const input = new PassThrough()
+  const parse = AGENTS[agent].parser({ cwd: '/work' })
+  const events = []
+  readJsonLines(input, line => events.push(...parse(line)))
+  const done = once(input, 'end')
+  const data = Buffer.from(JSON.stringify(answers[agent]) + '\r\n' + JSON.stringify({ type: 'end', stopReason: 'end_turn' }))
+  for (const byte of data) input.write(Buffer.from([byte]))
+  input.end()
+  await done
+  assert.deepEqual(events.filter(event => event.type === 'text').map(event => event.text), [text])
+})
 
 test('every recorded fixture replays to the same events as the original parsers', () => {
   assert.deepEqual(names, Object.keys(golden).sort())
@@ -275,7 +297,7 @@ test('a closed run has no web, shell or network tool, first time and resumed', (
     assert.deepEqual(flagOf(args, '--allowedTools').split(' '), ['Read', 'Glob', 'Grep', 'TodoWrite', 'mcp__legan__read_record'])
   }
   for (const args of closedCodex) {
-    for (const wanted of ['web_search="disabled"', 'permissions.legan_document.network.enabled=false', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(args.includes(wanted), wanted)
+    for (const wanted of ['web_search="disabled"', `permissions.${codexProfileOf(args)}.network.enabled=false`, 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(args.includes(wanted), wanted)
     assert.ok(!args.join(' ').includes('"write"'))
   }
 })
@@ -289,7 +311,7 @@ test('a run without the web gets no web tool from either program, first time and
     assert.ok(claude.includes('--strict-mcp-config') && claude.includes('--disable-slash-commands'))
     assert.match(flagOf(claudeArgs({ sessionId }), '--tools'), /WebSearch,WebFetch/)
     const codex = codexArgs({ sessionId, web: false, task: TASK, servers: [] })
-    for (const wanted of ['web_search="disabled"', 'permissions.legan_document.network.enabled=false', 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(codex.includes(wanted), wanted)
+    for (const wanted of ['web_search="disabled"', `permissions.${codexProfileOf(codex)}.network.enabled=false`, 'features.browser_use=false', 'features.browser_use_external=false']) assert.ok(codex.includes(wanted), wanted)
     assert.match(codex.join(' '), new RegExp(`"${TASK}"="write"`))
     assert.ok(!codexArgs({ sessionId, task: TASK, servers: [] }).includes('web_search="disabled"'))
   }
@@ -316,22 +338,36 @@ test('a closed run can’t reach the person’s own MCP servers, apps, hooks or 
     assert.equal(flagOf(args, '--mcp-config'), '/made-up/run/tools.json')
     assert.equal(JSON.parse(flagOf(args, '--settings')).disableAllHooks, true)
   }
-  for (const args of closedCodex) for (const wanted of ['--ignore-rules', ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
+  for (const args of closedCodex) for (const wanted of ['--ignore-rules', ...codexAlone(args)]) assert.ok(args.includes(wanted), wanted)
 })
 
-const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
+const codexAlone = args => ['approval_policy="never"', `permissions.${codexProfileOf(args)}.network.enabled=false`, 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const UNTRUSTED = `projects={"${TASK}"={"trust_level"="untrusted"}}`
+const EXTRA = process.platform === 'darwin' ? ',"/private/tmp"="deny","/private/var/tmp"="deny"' : ''
 const SYSTEM = ['/usr', '/opt', '/nix', '/System/Library/Perl'].filter(path => existsSync(path)).map(path => `"${path}"="read",`).join('')
+
+test('each Codex start selects its own settings', () => {
+  const seen = new Set(['legan_document'])
+  for (const closed of [false, true]) for (const sessionId of [undefined, CODEX_SESSION, CODEX_SESSION]) {
+    const args = codexArgs({ task: TASK, closed, sessionId, servers: [] })
+    const name = codexProfileOf(args)
+    assert.ok(name && !seen.has(name))
+    seen.add(name)
+    assert.equal(args.filter(arg => arg.startsWith('default_permissions=')).length, 1)
+    assert.deepEqual(args.filter(arg => arg.startsWith('permissions.')).map(arg => arg.split('=')[0]), [`permissions.${name}.filesystem`, `permissions.${name}.network.enabled`])
+  }
+})
 
 test('every Codex run is held inside its folder, first time and resumed', () => {
   const reads = ['/home/user/.nvm/lib/node_modules/@openai']
   for (const sessionId of [undefined, CODEX_SESSION]) for (const closed of [false, true]) {
     const args = codexArgs({ sessionId, closed, model: 'gpt-6.3-astra', task: TASK, reads, servers: ['notes', 'my "own"'] })
-    assert.deepEqual(args.slice(0, 2), sessionId ? ['exec', 'resume'] : ['exec', '--json'])
+    assert.deepEqual(args.slice(0, 4), ['exec', '-C', TASK, sessionId ? 'resume' : '--json'])
+    if (sessionId) assert.deepEqual(codexArgs({ sessionId, closed, task: TASK, fork: true }).slice(0, 4), ['exec', '-C', TASK, 'fork'])
     assert.deepEqual(args.slice(-4), sessionId ? ['-m', 'gpt-6.3-astra', sessionId, '-'] : [args.at(-4), '-m', 'gpt-6.3-astra', '-'])
-    for (const wanted of ['--ignore-rules', UNTRUSTED, ...CODEX_ALONE, 'mcp_servers={"notes"={enabled=false},"my \\"own\\""={enabled=false}}']) assert.ok(args.includes(wanted), wanted)
+    for (const wanted of ['--ignore-rules', UNTRUSTED, ...codexAlone(args), 'mcp_servers={"notes"={enabled=false},"my \\"own\\""={enabled=false}}']) assert.ok(args.includes(wanted), wanted)
     const own = closed ? `"${TASK}"="read"` : `":tmpdir"="write","${TASK}"="write"`
-    assert.ok(args.includes(`permissions.legan_document.filesystem={":minimal"="read",${SYSTEM}"${reads[0]}"="read",${own}}`), args.join(' '))
+    assert.ok(args.includes(`permissions.${codexProfileOf(args)}.filesystem={":minimal"="read",${SYSTEM}"${reads[0]}"="read",${own}${EXTRA}}`), args.join(' '))
     assert.equal(args.includes('web_search="disabled"'), closed)
     assert.ok(!args.some(a => /danger|bypass|sandbox_mode|--sandbox|--ignore-user-config|workspace_roots/.test(a)), 'an older sandbox setting would switch the profile off')
   }
@@ -340,7 +376,7 @@ test('every Codex run is held inside its folder, first time and resumed', () => 
 test('without the names of the person’s tool servers, Codex runs without the person’s own settings', () => {
   for (const sessionId of [undefined, CODEX_SESSION]) for (const closed of [false, true]) {
     const args = codexArgs({ sessionId, closed, task: TASK })
-    for (const wanted of ['--ignore-user-config', '--ignore-rules', UNTRUSTED, ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
+    for (const wanted of ['--ignore-user-config', '--ignore-rules', UNTRUSTED, ...codexAlone(args)]) assert.ok(args.includes(wanted), wanted)
     assert.ok(!args.some(a => a.startsWith('mcp_servers')))
   }
   const none = codexArgs({ task: TASK, servers: [] })

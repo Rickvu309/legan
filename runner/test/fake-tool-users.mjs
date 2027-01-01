@@ -77,7 +77,7 @@ heard().then(async prompt => {
   const works = set.command && set.enabled && set.default_tools_approval_mode === 'approve'
   const seen = works ? await talk({ ...over(set), secret: JSON.parse(require('node:fs').readFileSync(set.args[1], 'utf8')).secret, prefix: 'mcp__legan_work__' }) : { offered: [], steps: [] }
   seen.offered = seen.offered.filter(name => set.enabled_tools.includes(name.slice('mcp__legan_work__'.length)))
-  out({ type: 'thread.started', thread_id: process.argv[3] === 'fork' && !prompt.includes('[stays]') ? fresh : '01a27d0b-9e00-7483-9b3b-68167cd22470' })
+  out({ type: 'thread.started', thread_id: process.argv[5] === 'fork' && !prompt.includes('[stays]') ? fresh : '01a27d0b-9e00-7483-9b3b-68167cd22470' })
   for (const [i, { name, ok, text }] of seen.steps.entries()) {
     const item = { id: 'item_' + i, type: 'mcp_tool_call', server: 'legan_work', tool: name, arguments: {} }
     out({ type: 'item.started', item: { ...item, status: 'in_progress' } })

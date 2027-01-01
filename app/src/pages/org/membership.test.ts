@@ -52,3 +52,8 @@ test('the invite window checks known addresses even with a name-only member firs
   assert.equal(hasMemberAddress(people, 'new@example.test'), false)
   assert.equal(hasMemberAddress(people, 'owner@example.test'), true)
 })
+
+test('a refused Factory change says why in plain words', () => {
+  assert.equal(membershipError({ status: 403, code: 'factory_closed' }), 'Members of this workspace can’t have Factory yet.')
+  assert.equal(membershipError({ status: 400, code: 'factory_for_members' }), 'The Owner and Admins always have Factory.')
+})

@@ -3,6 +3,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import { endsOf } from './askEnds.ts'
 import { roundText } from './askText.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
+import { closedByNo } from './mayWrite.ts'
 import { standingOf, verdictIn, type Round, type Standing } from './rounds.ts'
 import type { StillGoes } from './stillGoes.ts'
 import { filesOf, type AskRow, type Store } from './store.ts'
@@ -58,16 +59,18 @@ export async function forgetReviews(tx: Tx, accountId: AccountId, session: strin
 export const stoppedReviews = async (q: Queryable, accountId: AccountId, reviews: readonly string[]): Promise<ReadonlySet<string>> =>
   new Set(!reviews.length ? [] : (await q.query<{ id: string }>('select id from subagents_reviews where account_id = $1 and id = any($2) and stopped_at is not null', [accountId, reviews])).rows.map(({ id }) => id))
 
-export async function reviewNotes(q: Queryable, deps: Reads, accountId: AccountId, main: string, rows: readonly AskRow[], tx?: Tx): Promise<Map<RunId, string>> {
+export async function reviewNotes(q: Queryable, deps: Reads & Parameters<typeof closedByNo>[1], accountId: AccountId, main: string, rows: readonly AskRow[], tx?: Tx): Promise<Map<RunId, string>> {
   const reviewed = rows.filter(({ review }) => review)
   if (!reviewed.length) return new Map()
   const rounds = new Map((await roundsOf(q, deps, accountId, reviewed, tx)).map(round => [round.run, round]))
   const stopped = await stoppedReviews(q, accountId, reviewed.map(({ review }) => review!))
+  const closedBy = async ({ review, asked, mainRun, startedBy: person }: AskRow): Promise<'stop' | 'no' | null> => (stopped.has(review!) ? 'stop' : await closedByNo(q, deps, { accountId, main, person, asked, run: mainRun }, tx) ? 'no' : null)
+  const newest = new Map<RunId, Awaited<ReturnType<typeof closedBy>>>()
+  for (const row of new Map(reviewed.map(one => [one.review, one])).values()) newest.set(row.run, await closedBy(row))
   return new Map(reviewed.flatMap(({ run, review }, i): [RunId, string][] => {
     if (!rounds.get(run)?.verdict) return []
-    const isNewest = !reviewed.slice(i + 1).some(row => row.review === review)
     const soFar = reviewed.slice(0, i + 1).flatMap(row => (row.review === review ? [rounds.get(row.run)!] : []))
-    return [[run, roundText(standingOf(soFar), isNewest && stopped.has(review!))]]
+    return [[run, roundText(standingOf(soFar), newest.get(run) ?? null)]]
   }))
 }
 

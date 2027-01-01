@@ -1,5 +1,6 @@
 import type { AgentSession, SubagentsChat, SubagentsWish, SubagentsWishKind } from '../../../../shared/index.ts'
 import { AGENT_NAME, STATE_LABEL, isLive, latestRun } from '../../lib/agent/agentSession.ts'
+import { hasGoneFile } from './filesAlong.ts'
 import { seesSubagents } from './seesSubagents.ts'
 import { waitsFor, waitsLabel } from './subagents.ts'
 import { talkNeedsYou } from './talks.ts'
@@ -36,8 +37,14 @@ const ALSO: Record<SubagentsWishKind, string> = {
 
 const ROUNDS = 'The two chats go on until they agree, for up to 5 rounds. '
 
-export const alsoLine = ({ kind, review, text }: Pick<SubagentsWish, 'kind' | 'review' | 'text'>): string =>
-  text === null ? 'This can’t be shown any more, because something behind it was deleted or is private now. So it can’t be sent.' : `${review ? ROUNDS : ''}${ALSO[kind]}`
+const alsoWithFiles = (count: number): string => `Send also lets it read that chat, write to it again and send newer versions of ${count === 1 ? 'this file' : 'these files'} there until this request is done.`
+
+export function alsoLine(wish: Pick<SubagentsWish, 'kind' | 'review' | 'text' | 'files'>): string {
+  const { kind, review, text, files = [] } = wish
+  if (text === null) return 'This can’t be shown any more, because something behind it was deleted or is private now. So it can’t be sent.'
+  if (hasGoneFile(wish)) return 'A file of this message was deleted or is private now. So it can’t be sent.'
+  return `${review ? ROUNDS : ''}${files.length ? alsoWithFiles(files.length) : ALSO[kind]}`
+}
 
 export const buttonsOf = ({ kind }: Pick<SubagentsWish, 'kind'>): { yes: string; no: string; done: string } =>
   kind === 'read' ? { yes: 'Allow', no: 'Don’t allow', done: 'Allowed' } : { yes: 'Send', no: 'Don’t send', done: 'Sent' }

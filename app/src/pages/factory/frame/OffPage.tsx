@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Crumbs, Panel, SettingsCard, SettingsPage, SettingsRow, Toggle, toast } from '../../../design-system/index.ts'
 import { useAccounts } from '../../../lib/accounts/accounts.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
+import { hasFactory } from '../../../lib/available.ts'
 import { update, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { needs } from './needs.ts'
@@ -17,34 +18,37 @@ function turnOn() {
 
 type Access = { mayUse: boolean; mayEnable: boolean }
 
-const DENIED: Access = { mayUse: false, mayEnable: false }
 const OWNER: Access = { mayUse: true, mayEnable: true }
+const GIVEN: Access = { mayUse: true, mayEnable: false }
 
 function useAccess(): Access | null {
   const [access, setAccess] = useState<Access | null>(null)
+  const mine = useStore(hasFactory)
   const role = useStore(s => s.workspace.role)
   const shared = useStore(s => s.workspace.isShared)
-  const denied = shared && role && role !== 'Owner'
+  const known = !mine || (shared && role && role !== 'Owner')
   useEffect(() => {
-    if (denied) return
+    if (known) return
     let here = true
     factoryApi().access().then(
       ({ mayUse, mayEnable = true }) => { if (here) setAccess({ mayUse: mayUse ?? mayEnable, mayEnable }) },
-      error => { if (here) setAccess(error instanceof ApiError && (error.status === 403 || error.status === 404) ? DENIED : OWNER) },
+      error => { if (here) setAccess(error instanceof ApiError && (error.status === 403 || error.status === 404) ? { mayUse: false, mayEnable: false } : OWNER) },
     )
     return () => { here = false }
-  }, [denied])
-  return denied ? DENIED : access
+  }, [known])
+  if (!known) return access
+  return mine ? GIVEN : { mayUse: false, mayEnable: false }
 }
 
 export function OffPage() {
   const workspace = useStore(s => s.workspace.name)
+  const closed = useStore(s => s.workspaceFactoryMembers === false)
   const access = useAccess()
   const accounts = useAccounts()
   const title = access ? (access.mayUse ? 'Factory is off' : 'You don’t have Factory') : 'Factory'
   const description = access?.mayUse
-    ? `${access.mayEnable ? `Turn it on for every project in ${workspace}.` : 'Ask the Owner to turn it on in workspace settings.'} ${needs(accounts)}`
-    : access && `In ${workspace}, only the Owner can use Factory for now.`
+    ? `${access.mayEnable ? `Turn it on for every project in ${workspace}.` : `Ask the Owner to turn it on for ${workspace}.`} ${needs(accounts)}`
+    : access && (closed ? `In ${workspace}, only the Owner can use Factory for now.` : `Ask the Owner or an Admin of ${workspace} to turn it on for you.`)
   return (
     <Panel title={<Crumbs items={[{ label: workspace, to: TASK_APP }, { label: 'Factory' }]} />}>
       <SettingsPage className="fac-off" title={title} aria-busy={access === null || undefined} description={description ?? undefined}>
