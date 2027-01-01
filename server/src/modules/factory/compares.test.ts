@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
 import { HttpError } from '../../platform/index.ts'
+import { fixtureMember, membersFor } from '../identity/testing/members.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
 import { setStarter } from '../runs/testing/kept.ts'
@@ -601,6 +602,8 @@ for (const same of [true, false]) {
     await s.merge()
     const next = await linkAgain(s)
     const starter = somebodyElse()
+    await membersFor(s.platform.db, s.person.accountId).allowSeveral()
+    await fixtureMember(s.platform.db, s.person.accountId, starter)
     await setStarter(s.platform.db, s.person.accountId, starter, { build: true })
     await giveDeskTo(s, starter)
     if (same) await giveDeskTo(s, starter, next.machineId)

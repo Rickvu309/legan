@@ -602,8 +602,8 @@ function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pi
   return waitsOnWindows(chosen ? `“${chosen.name}”` : 'Your computer', chosen ? 'Choose a Mac or a Linux computer, then send this again' : 'Use a Mac or a Linux computer, and the work begins')
 }
 
-function waitingWithHubs(computers: readonly Computer[], allSignIns: SignIns, allPlaces: readonly SourcePlace[], run: Pick<RunRow, 'agent' | 'work' | 'mode'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean, kind: WorkKind, holds: Holds): Waiting | null {
-  const { places, signIns } = ownOnly(computers, allPlaces, allSignIns)
+function waitingWithHubs(computers: readonly Computer[], allSignIns: SignIns, allPlaces: readonly SourcePlace[], run: Pick<RunRow, 'agent' | 'work' | 'mode' | 'started_by'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean, kind: WorkKind, holds: Holds): Waiting | null {
+  const { places, signIns } = ownOnly(run.started_by, computers, allPlaces, allSignIns)
   const through = standIns(places, signIns, machineId)
   const all = asSignedIn(computers, signIns, through, places.some(place => place.hub !== undefined))
   const waiting = waitingForRun(all.computers, all.signIns, run, machineId, moved, triesWindows, kind, holds)
@@ -3373,7 +3373,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const now = clock.now()
       const target = targetOf(computers, chosen ? chosen.bound?.only as MachineId | null : input.machineId)
       const next: Job = { id, machine: chosen?.machine ?? null, lender: null, counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? input.startedBy : null, ...(chosen?.anyOf && { anyOf: chosen.anyOf }) }
-      const waiting = chosen ? chosen.waiting ?? (platform.config.router ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null) : waitingWithHubs(computers.filter(c => mayUse(c, input.startedBy)), signIns, await machines.hubs.places(tx, accountId, computers), { agent, work: null, mode: reach.mode }, target.machineId, target.moved, triesWindows(accountId), kind, holdsIn(accountId))
+      const waiting = chosen ? chosen.waiting ?? (platform.config.router ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null) : waitingWithHubs(computers.filter(c => mayUse(c, input.startedBy)), signIns, await machines.hubs.places(tx, accountId, computers), { agent, work: null, mode: reach.mode, started_by: input.startedBy }, target.machineId, target.moved, triesWindows(accountId), kind, holdsIn(accountId))
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
@@ -3934,7 +3934,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const { agent, source } = settingFor('thread', settings)
     if (isHubKey(source)) {
       const hubs = await machines.hubs.others(tx ?? db, accountId)
-      const state = hubs.state.forComputers(new Set((await turnComputers(accountId, tx)).map(c => c.id)))
+      const state = hubs.state.forComputers(new Set((await turnComputers(accountId, tx)).flatMap(c => c.owner === accountId ? [c.id] : [])))
       if (state.ended(source)) {
         const next = settingFor('thread', settings, null, state.ended).agent
         return await turnRefusal(accountId, next, tx, known) ?? { agent: next, routed: false }
@@ -3950,7 +3950,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (!platform.config.router && !namesItsOwn({ kind: 'thread' }, settings.settings)) {
       const refused = await turnRefusal(accountId, agent, undefined, settings)
       if (refused) return { agent, waits: refused, chosen: null }
-      const own = ownOnly(computers, await machines.hubs.places(db, accountId, computers), await machines.signIns(db, accountId))
+      const own = ownOnly(accountId, computers, await machines.hubs.places(db, accountId, computers), await machines.signIns(db, accountId))
       const through = standIns(own.places, own.signIns, null)
       const all = asSignedIn(computers, own.signIns, through, own.places.some(place => place.hub !== undefined))
       const able = all.computers.filter(c => readyForTurn(c, agent) && mayTake({ agent, work: null, mode: 'chat' }, c, triesWindows(accountId), holdsIn(accountId)))
@@ -4295,7 +4295,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const everySignIn = reached.length ? await machines.signIns(tx, poll.accountId) : []
       const through = ({ agent, machine_id, started_by }: Pick<RunRow, 'agent' | 'machine_id' | 'started_by'>) => {
         if (owner !== started_by) return null
-        const own = ownOnly(facts?.computers.filter(c => mayUse(c, started_by)) ?? [], reached, everySignIn)
+        const own = ownOnly(started_by, facts?.computers.filter(c => mayUse(c, started_by)) ?? [], reached, everySignIn)
         return standIns(own.places, own.signIns, machine_id).find(place => place.agent === agent) ?? null
       }
       const usable = [...signedIn, ...reached.map(place => place.agent)]

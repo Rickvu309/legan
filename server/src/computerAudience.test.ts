@@ -51,6 +51,7 @@ test('a computer follows its team into lists, snapshots and work targets', async
   assert.deepEqual(Object.keys(memberSnapshot.records.find(one => one.collection === 'computers' && one.id === id)!.data).toSorted(), ['agents', 'commands', 'name', 'status'])
   assert.ok(!JSON.stringify(memberSnapshot).includes('100.64.0.9'))
   assert.ok(!memberSnapshot.records.some(one => one.collection === 'agentAccounts' && one.id === account))
+  assert.deepEqual(await member.ok('GET', '/runs/order/accounts'), { accounts: [] })
   assert.equal((await member.ask('PUT', { path: `/machines/${machine}/paused`, body: { paused: true } })).status, 404)
   const commit = 'a'.repeat(40)
   const build = async (who: typeof owner) => runs.start(workspace, {

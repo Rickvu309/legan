@@ -77,7 +77,7 @@ export function follow(agent: AgentId, { source, account }: Start, facts: Accoun
 }
 
 export function accountsToOrder({ places, named = [], starter }: Accounts, rests: ReadonlyMap<string, string>): OrderAccount[] {
-  const all = [...places.filter(place => place.hub === undefined), ...named].filter(place => mayStand(place, starter))
+  const all = [...places.filter(place => place.hub === undefined), ...named].filter(place => place.owner === starter && mayStand(place, starter))
   const groups = Map.groupBy(all, ({ agent, source, account }) => JSON.stringify([agent, source, account]))
   return [...groups.values()].flatMap(group => {
     const [best] = group.toSorted((a, b) => rank(a) - rank(b))
