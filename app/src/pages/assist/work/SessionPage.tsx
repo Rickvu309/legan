@@ -10,7 +10,6 @@ import { goesOnByItself } from '../waitingReplies.ts'
 import { takesNow } from '../messagesNow.ts'
 import { takesLine } from '../waitingLine.ts'
 import { EditedAnswer } from '../EditedAnswer.tsx'
-import { useSendWhenChecked } from '../sendWhenChecked.ts'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
@@ -262,13 +261,13 @@ export function SessionPage({ session, back = null, notice }: { session: Session
   }
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
-  const send = useSendWhenChecked(session.id, edit, [text, quote, pane.document, attach.pill.uploads?.files.map(({ key }) => key)], (later?: true) => {
+  const send = (later?: true) => {
     if (followUp(session.id, text, { later, preview: edit, documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
       attach.clear()
       if (quote) setQuote(null)
       follow.toEnd()
     }
-  })
+  }
   const choice = runModel({ edit, target, agentIds, session: session as ModelSession, record })
   const options = modelsOf(target, choice.agent)
   const model = picksModel(agentIds, choice.agent) && isOwnChat(session) ? {

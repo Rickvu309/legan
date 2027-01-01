@@ -68,7 +68,6 @@ import { insideAloud, piecesOf } from './messagesNow.ts'
 import { lineAloud } from './waitingLine.ts'
 import { EditedAnswer } from './EditedAnswer.tsx'
 import { TOGETHER } from './joinChoices.ts'
-import { useSendWhenChecked } from './sendWhenChecked.ts'
 import { WaitingLine, useLine } from './WaitingLine.tsx'
 import { countOf, stoppedLine, stopsAlso, subagentsOf } from './subagents.ts'
 import { askedAloud, asksFirst, waitsHere } from './askFirst.ts'
@@ -977,12 +976,12 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const field = useRef<HTMLTextAreaElement>(null)
   const mention = useMentions(field, text, setText, useChatMentions(session.id))
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
-  const send = useSendWhenChecked(session.id, edit, [text, quote, uploads?.files.map(({ key }) => key)], (body?: string) => {
+  const send = (body?: string) => {
     if (reason) return
     if (!followUp(session.id, body ?? text, { preview: edit, documentId: quote?.documentId, quote, ...attach.sent() })) return
     attach.clear()
     if (quote) keepExtras(draft, { quote: null })
-  })
+  }
   return (
     <div ref={box} className="ses-reply-box">
       {quote && <QuoteChip quote={quote} onRemove={() => keepExtras(draft, { quote: null })} />}

@@ -7,7 +7,6 @@ import { agentDocument, canAssign } from './access.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { EditedAnswer } from './EditedAnswer.tsx'
-import { useSendWhenChecked } from './sendWhenChecked.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { goesOnByItself } from './waitingReplies.ts'
 import { takesNow } from './messagesNow.ts'
@@ -731,7 +730,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     field.focus({ preventScroll: true })
     field.setSelectionRange(prompt.length, prompt.length)
   }
-  const send = useSendWhenChecked(session?.id, runChoice.edit, [text, quote, dropped, st.document, attach.pill.uploads?.files.map(({ key }) => key)], (later?: true) => {
+  const send = (later?: true) => {
     const q = text.trim()
     if (!q || runChoice.unable.length) return
     if (runChoice.unready?.blocked) return
@@ -741,7 +740,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     setText('')
     if (quote) setQuote(null)
     conv.send(withQuote(quote, q), context)
-  })
+  }
 
   const fresh = !!onOpen && !started
   const body = (
