@@ -4385,7 +4385,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const laterOf = async (tx: Tx, row: RunRow): Promise<LaterMessage[]> => (row.repeats ? laterIn(tx, row.account_id, { attemptsOf: row.id }) : [])
 
-  async function toolsFor(tx: Tx, row: RunRow, poll: PollRequest, computer: Partial<Omit<Computer, 'id'>> | null, later: readonly LaterMessage[]): Promise<RunTools | null> {
+  async function toolsFor(tx: Tx, row: RunRow, poll: PollRequest, computer: Partial<Pick<Computer, 'name' | 'os' | 'notTaken' | 'updateCommand'>> | null, later: readonly LaterMessage[]): Promise<RunTools | null> {
     if (row.work || row.ask) return null
     await holdWeb(tx, row)
     const os = computer?.os ?? null

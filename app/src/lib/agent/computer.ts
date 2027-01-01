@@ -144,15 +144,34 @@ export function modelOf(c: Partial<Pick<ThisComputer, 'agents' | 'models'>>, id:
     ?? { value: value ?? 'default', label: value ?? said(`${AGENTS[id].label} default`), description: 'Used until you pick one.' }
 }
 
+type Seen = { lastSeenAt?: string | null | undefined } & Partial<Pick<Computer, 'audience'>>
+export const detailsMine = (computer: Seen): boolean => !computer.audience || computer.lastSeenAt !== undefined
+export const isSharedComputer = (computer: Seen): boolean => !!computer.audience && computer.audience.kind !== 'person'
+const placeForMe = (computer: Seen): boolean => detailsMine(computer) || isSharedComputer(computer)
+
+const kept = (test: (computer: Computer) => boolean) => {
+  const known = new WeakMap<Computer[], Computer[]>()
+  return (list: Computer[]): Computer[] => {
+    if (list.every(test)) return list
+    const found = known.get(list) ?? list.filter(test)
+    known.set(list, found)
+    return found
+  }
+}
+const myPlaces: (list: Computer[]) => Computer[] = kept(placeForMe)
+export const ownComputers: (list: Computer[]) => Computer[] = kept(computer => detailsMine(computer) && !isSharedComputer(computer))
+
 export function computersOf(state: { computers?: Computer[] | undefined; computer?: ThisComputer | undefined }): { synced: boolean; list: ComputerEntry[] } {
-  if (state.computers || remoteMode()) return { synced: true, list: state.computers ?? [] }
+  if (state.computers || remoteMode()) return { synced: true, list: myPlaces(state.computers ?? []) }
   const c = state.computer
   return { synced: false, list: c?.name ? [{ id: 'this', name: c.name, os: c.os, status: c.status === 'online' ? 'online' : 'offline' }] : [] }
 }
 
-const startsWork = (computer: ComputerEntry): boolean => computer.status === 'online' && !isWindows(computer)
-export const chosenComputer = (c: Pick<ThisComputer, 'machine'> | null | undefined, list: readonly ComputerEntry[]): ComputerEntry | null =>
-  list.find(x => x.id === c?.machine) ?? list.find(startsWork) ?? list.find(x => x.status === 'online') ?? list[0] ?? null
+const startsWork = (computer: ComputerEntry): boolean => computer.status === 'online' && !isWindows(computer) && !isSharedComputer(computer)
+export const chosenComputer = (c: Pick<ThisComputer, 'machine'> | null | undefined, list: readonly ComputerEntry[]): ComputerEntry | null => {
+  const own = list.filter(x => !isSharedComputer(x))
+  return list.find(x => x.id === c?.machine) ?? own.find(startsWork) ?? own.find(x => x.status === 'online') ?? own[0] ?? null
+}
 export const recordAgents = (record: Pick<ComputerEntry, 'agents'> | null | undefined): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => {
   const a = record?.agents?.find(x => x.id === id)
   return [id, a ? { version: a.version, state: a.problem === 'ready' ? 'unknown' : a.problem ?? 'ready', model: a.model ?? null, ...(a.models && { models: a.models }) } : { version: null, state: 'missing' }]

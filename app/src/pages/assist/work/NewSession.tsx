@@ -23,11 +23,11 @@ import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useDraft } from '../drafts.ts'
 import { sendReason, standInWords, unreadyAgent } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
-import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
+import { AGENTS, isSharedComputer, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
 import { useStandIn, useWorkPick, useWorkTarget } from '../workTarget.ts'
 import { useOutsideChoice } from '../outsideChoice.tsx'
 import { startPick, type Touched } from '../pick.ts'
-import { computerSaid } from '../computerWords.ts'
+import { SHARED_RUNS_BUILDS, computerSaid } from '../computerWords.ts'
 import { BeforeSending } from './BeforeSending.tsx'
 import { HomeHeading, HomeShelf, OFFICE_CARDS } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
@@ -153,10 +153,13 @@ function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chip
     {chosen && menu.open && (
       <Menu anchor={menu.anchor} onClose={menu.close} label="Computer" align="start" width={240}
         items={[
-          ...computers.map(c => ({
+          ...computers.filter(c => !isSharedComputer(c)).map(c => ({
             id: c.id, label: c.name, icon: 'computer', radio: true, checked: c.id === chosen.id,
             trail: c.status === 'online' ? undefined : 'Offline', onSelect: () => pick(c),
           })),
+          ...(computers.some(isSharedComputer) ? [{ header: SHARED_RUNS_BUILDS }, ...computers.filter(isSharedComputer).map(c => ({
+            id: c.id, label: c.name, icon: 'computer', trail: 'Shared', disabled: true,
+          }))] : []),
           { separator: true },
           { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: onAdd },
         ]} />

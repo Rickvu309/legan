@@ -491,3 +491,21 @@ test('a resolution blocks old runners alongside other computer problems', () => 
   assert.equal(reason({ ...given, resolving: true }, choose('studio', 'a-studio')), 'runner_outdated')
   assert.equal(reason({ ...given, resolving: true }, choose('desk', 'a-desk')), 'repo_missing')
 })
+
+test('a shared computer stands beside your own ones and names the AI it builds with, and your own names none', () => {
+  const shared = computer('team', 'Team desk', { audience: { kind: 'team', teamName: 'Advisory' } })
+  const mineShared = computer('box', 'Build box', { audience: { kind: 'workspace', teamName: null }, shareSources: [{ agent: 'codex', kind: 'local', ready: true }, { agent: 'claude', kind: 'key', ready: false }] })
+  const source = (machine: string, kind: 'key' | 'local', state: AiSource['state'] = 'ready'): AiSource => ({ id: `${machine}-${kind}`, machine, agent: 'claude', name: kind === 'key' ? 'API key' : 'Local model', kind, host: '', model: null, source: `own:${machine}-${kind}`, state })
+  const found = facts({ computers: [{ id: 'studio', ...FINE, accounts: {} }, { id: 'team', ...FINE, accounts: {} }, { id: 'box', ...FINE, accounts: {} }], sharedSources: [source('team', 'key'), source('team', 'local'), source('team', 'key', 'off')] }, { computers: [studio, shared, mineShared] })
+  assert.deepEqual(computerOptions(found, REPO).map(o => [o.computer.id, o.shared]), [['studio', null], ['team', 'Shared. API key, Local model.'], ['box', 'Shared. Local model.']])
+})
+
+test('when no computer can build, a list with a shared one never calls them all yours', () => {
+  const shared = computer('team', 'Team desk', { audience: { kind: 'team', teamName: 'Advisory' } })
+  const blocked = { ...block('repo_missing', 'computer'), accounts: {} }
+  const alone = facts({ computers: [{ id: 'team', ...blocked }] }, { computers: [shared] })
+  assert.equal(readTarget(alone, REPO, choose(null, null)).blocked?.says, 'This computer can’t build this yet.')
+  const two = facts({ computers: [{ id: 'studio', ...blocked }, { id: 'team', ...blocked }] }, { computers: [studio, shared] })
+  assert.equal(readTarget(two, REPO, choose(null, null)).blocked?.says, 'None of these 2 computers can build this yet.')
+  assert.equal(readTarget(facts({ computers: [{ id: 'studio', ...blocked }] }, { computers: [studio] }), REPO, choose(null, null)).blocked?.says, 'Your computer can’t build this yet.')
+})

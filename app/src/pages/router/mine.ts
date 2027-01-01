@@ -1,5 +1,6 @@
 import type { Computer, Hub, HubPlan, HubUse } from '../../../../shared/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
+import { isSharedComputer, ownComputers } from '../../lib/agent/computer.ts'
 import { hubsFirst } from './hubTable/phase.ts'
 import { newestPlan } from './planNow.ts'
 
@@ -7,7 +8,8 @@ const NO_COMPUTERS: Computer[] = []
 const NO_HUBS: Hub[] = []
 const NO_USES: HubUse[] = []
 
-export const useMyComputers = (): Computer[] => useStore(s => s.computers) ?? NO_COMPUTERS
+export const useMyComputers = (): Computer[] => useStore(s => s.computers ? ownComputers(s.computers) : NO_COMPUTERS)
+export const useSharedComputers = (): boolean => useStore(s => !!s.computers?.some(computer => isSharedComputer(computer) || !!computer.may?.answer))
 const isJoined = ({ workspace }: AppState): boolean => (workspace?.role ?? 'Owner') !== 'Owner'
 
 export const useIsJoined = (): boolean => useStore(isJoined)
