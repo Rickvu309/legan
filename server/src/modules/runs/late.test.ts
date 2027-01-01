@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LateAnswer, WorkSpec } from '../../../../shared/index.ts'
 import { startModules, type MachineId, type ModuleHandle } from '../../platform/index.ts'
-import { countAccount, eraseAccount, inThisOrder, testPlatform } from '../../platform/testing/index.ts'
+import { countAccount, eraseAccount, inThisOrder, testPlatform, untilWaiting } from '../../platform/testing/index.ts'
 import { setPollHold } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { bench, REPO, SHARED } from './testing/router.ts'
@@ -249,6 +249,33 @@ test('a run that was stopped before the job was run again keeps no lease, and a 
   assert.ok((await removed.row()).late)
   assert.equal((await removed.request('DELETE', `/api/machines/${removed.desk.machineId}`, { headers: removed.person.headers })).status, 204)
   assert.equal((await removed.row()).late, null)
+})
+
+for (const end of ['its computer is removed', 'its account ends'] as const) test(`${end}: an older turn that may still answer is taken before a newer one that works, as everywhere else`, async () => {
+  const s = await lost()
+  await s.elsewhere()
+  const works = await s.start({ pick: { source: SHARED, model: null, machine: s.desk.machineId } })
+  assert.equal((await s.claim(s.desk))[0]?.id, works.id)
+  const { db, outbox, clock } = s.platform
+  const ends = {
+    'its computer is removed': async () => assert.equal((await s.request('DELETE', `/api/machines/${s.desk.machineId}`, { headers: s.person.headers })).status, 204),
+    'its account ends': async () => {
+      const { rows: [row] } = await db.query<{ account: string }>('select sign_in as account from runs_runs where id = $1', [works.id])
+      assert.ok(row?.account)
+      await db.tx(tx => outbox.add(tx, 'machines.account.ended', 'ended', { account: row.account, accountId: s.person.accountId, machine: s.desk.machineId, state: 'signed_out', at: clock.now().toISOString() }))
+      await outbox.drain()
+    },
+  }
+  const lock = 'select id from runs_runs where id = $1 for update'
+  const ending = await db.tx(async tx => {
+    await tx.query(lock, [s.first.id])
+    const going = ends[end]()
+    await untilWaiting(s.platform, 1)
+    await tx.query(`${lock} nowait`, [works.id])
+    return { going }
+  })
+  await ending.going
+  assert.deepEqual([(await s.row()).late, (await s.run(works.id)).state], [null, end === 'its account ends' ? 'failed' : 'queued'])
 })
 
 test('a build that lost contact takes no late answer', async () => {

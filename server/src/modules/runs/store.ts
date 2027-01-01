@@ -1911,15 +1911,18 @@ async function holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<
   return row?.state === 'running'
 }
 
-async function holdOn(tx: Tx, { accountId, machineId }: MachineRef): Promise<RunRow[]> {
-  const { rows } = await tx.query<RunRow>(
-    `select ${COLUMNS} from runs_runs where account_id = $1
-       and ((claimed_by = $2 and (state in ('running', 'stopping') or (state = 'lost' and lease_hash is not null))) or (machine_id = $2 and state = 'queued'))
-     order by n for update`,
-    [accountId, machineId],
-  )
-  return rows
+async function holdWithLate(tx: Tx, live: string, late: string, values: unknown[]): Promise<RunRow[]> {
+  const { rows } = await tx.query<RunRow & { is_live: boolean }>(
+    `select ${COLUMNS}, coalesce(${live}, false) as is_live from runs_runs where account_id = $1 and (${live} or (${LATE_OPEN} and ${late})) order by n for update`, values)
+  return rows.flatMap(({ is_live: isLive, ...row }) => (isLive ? [row] : []))
 }
+
+const holdOn = (tx: Tx, { accountId, machineId }: MachineRef): Promise<RunRow[]> => holdWithLate(
+  tx,
+  "((claimed_by = $2 and (state in ('running', 'stopping') or (state = 'lost' and lease_hash is not null))) or (machine_id = $2 and state = 'queued'))",
+  'claimed_by = $2',
+  [accountId, machineId],
+)
 
 function mayChat(computers: readonly Computer[], machineId: string | null, input: QueueInput) {
   if (input.inputs.length) throw new HttpError(422, 'chat_takes_no_files', 'A chat turn takes no files.')
@@ -5604,7 +5607,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const removed = new Set<string>()
     const readGone = (await readDeleted(account, active, tx)).length > 0
     const brought = readGone && await rules.brings?.broughtTo(tx, account, row.session_id, row.id) || []
-    const goneRuns = brought.length ? [...await closedRuns(account, brought, { asked: row.document_id, tx })] : []
+    const goneRuns = [
+      ...brought.length ? await closedRuns(account, brought, { asked: row.document_id, tx }) : [],
+      ...await rules.brings?.deletedIn(tx, account, row.session_id, row.id) ?? [],
+    ]
     if (changed || readGone) {
       const current = refs.filter(ref => ref.run === row.id)
       const closed = await records.closedRefs(account, current, { tx, includeDeletedDocuments: true })
@@ -5829,7 +5835,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function computerReplaced(tx: Tx, before: MachineRef, { machineId: to }: MachineRef) {
     const { accountId, machineId: from } = before
     const held = await holdOn(tx, before)
-    await tx.query(`select id from runs_runs where account_id = $1 and claimed_by = $2 and ${LATE_OPEN} order by n for update`, [accountId, from])
     for (const row of held) {
       if (!awaitingPickup(row) || row.machine_id !== from) continue
       row.machine_id = to
@@ -5899,10 +5904,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function accountEnded({ account, accountId, machine, agent = undefined, state, unnamed = undefined, onlyBuilds = false, at }: AccountEnded) {
     const computer = await machines.get(accountId, machine)
     await db.tx(async tx => {
-      const { rows } = await tx.query<RunRow>(
-        `select ${COLUMNS} from runs_runs where account_id = $1
-           and ((work is not null and work->>'account' = $2 and created_at <= $3) or (work is null and (sign_in = $2 or (sign_in is null and claimed_by = $5 and agent = $6 and coalesce(source, '') not like '%/hub/%')) and claimed_at <= $3 and not $4))
-           and (state in ('queued', 'running') or (state = 'lost' and lease_hash is not null)) order by n for update`,
+      const usesIt = "(sign_in = $2 or (sign_in is null and claimed_by = $5 and agent = $6 and coalesce(source, '') not like '%/hub/%')) and claimed_at <= $3 and not $4"
+      const rows = await holdWithLate(
+        tx,
+        `(((work is not null and work->>'account' = $2 and created_at <= $3) or (work is null and ${usesIt})) and (state in ('queued', 'running') or (state = 'lost' and lease_hash is not null)))`,
+        usesIt,
         [accountId, account, at, onlyBuilds, machine, agent ?? null],
       )
       if (!onlyBuilds) await tx.query(`update runs_runs set ${CLOSE_LATE} where id in (select id from runs_runs where account_id = $1 and claimed_at <= $3 and ${LATE_OPEN} and (sign_in = $2 or (sign_in is null and claimed_by = $4 and agent = $5 and coalesce(source, '') not like '%/hub/%')) order by n for update)`, [accountId, account, at, machine, agent ?? null])
