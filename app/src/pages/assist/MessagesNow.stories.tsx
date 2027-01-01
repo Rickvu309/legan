@@ -147,10 +147,9 @@ export const SendsAfterThis: Story = {
     await userEvent.type(await box(canvasElement), 'By train')
     within(canvasElement).getByRole('button', { name: 'When to send' }).focus()
     await userEvent.keyboard('{Enter}')
-    const later = await screen.findByRole('menuitem', { name: 'Send after this' })
+    await expect(await screen.findByRole('menuitem', { name: 'Send after this' })).toBeVisible()
     await expect(screen.getByRole('menuitem', { name: 'Send now' })).toBeVisible()
-    later.focus()
-    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     await waitFor(() => expect(sent.map(({ message, waits, now }) => [message, waits, now])).toEqual([['By train', true, undefined]]))
     await named(await list(canvasElement), 'Send now: By train')
   },
@@ -244,7 +243,9 @@ export const Read: Story = {
   name: 'A message that was read stands between the steps',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await inOrder(await c.findByText('Read dates.xlsx'), c.getByText(TRAIN), c.getByText('Read'), c.getByText('Read map.pdf'))
+    const status = canvasElement.querySelector<HTMLElement>('.ses-status')!
+    await inOrder(await c.findByRole('button', { name: 'Read 2 files' }), c.getByText(TRAIN), c.getByText('Read'), status)
+    await expect(status).toHaveTextContent('Read map.pdf')
   },
 }
 
@@ -254,7 +255,7 @@ export const ReadAndDone: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const folds = await c.findAllByRole('button', { name: /^Worked for/ })
-    await expect(folds.map(one => one.textContent)).toEqual(['Worked for 4m', 'Worked for 5m'])
+    await expect(folds.map(one => one.textContent)).toEqual(['Worked for 4 minutes', 'Worked for 5 minutes'])
     await inOrder(folds[0]!, c.getByText(TRAIN), folds[1]!, c.getByText(/^The plan is ready/))
   },
 }
