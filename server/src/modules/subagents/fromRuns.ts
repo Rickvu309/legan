@@ -10,3 +10,4 @@ export type HeldBy = Awaited<ReturnType<RunsHandle['line']['held']>> extends Rea
 export type AskPlan = Exclude<Awaited<ReturnType<RunsHandle['asks']['plan']>>, { refused: unknown }>
 export type AskWay = AskPlan['way']
 export type AskEnd = Awaited<ReturnType<RunsHandle['asks']['read']>> extends ReadonlyMap<unknown, infer End> ? End : never
+export type PersonWrote = NonNullable<Awaited<ReturnType<RunsHandle['asks']['personWrites']>>>

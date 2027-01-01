@@ -10,7 +10,7 @@ import { checkSizes, closedFile, type AskFile, type AskFiles, type Look, type Na
 import { answeredText, askPrompt, askRefusal, closedText, failedText, goneText, heldText, lacksFiles, notArrivedText, notesOn, stoppedText, talkStoppedText, undecidedText, unreadText, waitsText, type Before, type Reviewing } from './askText.ts'
 import { keepMade, madeBy, type Made } from './calls.ts'
 import { CANT_START_MS } from './decide.ts'
-import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
+import type { AskEnd, Asker, AskPlan, PersonWrote } from './fromRuns.ts'
 import type { Along } from './filesAlong.ts'
 import type { Holding } from './keys.ts'
 import { ANEW_EACH_MS, ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES, NOT_TAKEN_MS } from './limits.ts'
@@ -315,14 +315,17 @@ export function createAsking({ platform, store, records, machines, runs, askFile
     await put(about, askId(main, row.run, row.tries + 1), { ...how, replaces: row.run }, still, (tx, run, written) => store.askedAgain(tx, accountId, row.run, run, written))
   }
 
-  async function answered({ workspace: accountId, person, session: main, runId, outside, web }: Holding, row: AskRow, asksInCall: number, note: string | null): Promise<string> {
+  async function answered({ workspace: accountId, person, session: main, runId, outside, web }: Holding, row: AskRow, asksInCall: number, note: string | null, wrote: PersonWrote | null): Promise<string> {
     const name = search.nameOf(row.asked)
     return db.tx(async tx => {
       await store.hold(tx, accountId, main)
       if ((await chats.asker(tx, accountId, runId))?.person !== person) throw closed()
       const end = (await endsOf(tx, { runs, clock }, accountId, [row])).get(row.run)
       const withNote = (text: string) => [text, end?.wasTaken && note].filter(Boolean).join('\n\n')
-      if (!end || !OVER.has(end.state)) return withNote(waitsText(name))
+      if (!end || !OVER.has(end.state)) {
+        if (wrote) await lookLater(tx, accountId, main, new Date(clock.now().getTime() + NOT_TAKEN_MS))
+        return withNote(waitsText(name, wrote))
+      }
       const isClosed = (await closedTo(runs, { accountId, person, documentId: null }, [row.run], { tx })).size > 0
       const words = end.state === 'done' ? end.text : end.state === 'failed' && !isRefused(end.reason) ? end.error : null
       const isOutside = end.outside || (filesOf(row).length > 0 && (await chats.outsideNow(accountId, [row.run], { tx })).has(row.run))
@@ -414,9 +417,23 @@ export function createAsking({ platform, store, records, machines, runs, askFile
       const { workspace: accountId, session: main, runId } = held
       const name = search.nameOf(asked)
       fits(question)
-      const until = AbortSignal.any([signal, platform.shutdown, AbortSignal.timeout(waitMs)])
+      const since = clock.now()
+      const isOver = new AbortController()
+      const hears = new AbortController()
+      const ends = AbortSignal.any([signal, platform.shutdown, AbortSignal.timeout(waitMs)])
+      const until = AbortSignal.any([ends, hears.signal])
+      let wrote: PersonWrote | null = null
+      const hear = async () => {
+        try {
+          wrote = await asks.personWrites(accountId, runId, since, AbortSignal.any([ends, isOver.signal]))
+          if (wrote) hears.abort()
+        } catch (error) {
+          platform.log.warn('subagents.person_not_heard', { error: error instanceof Error ? error.message : String(error) })
+        }
+      }
       try {
         const { key, note: itsNote } = made ?? await first(held, asked, { key: keyOf(runId, asked, question, kind, files), note }, question, kind, files)
+        void hear()
         let lookIn: number | null = NOT_TAKEN_MS
         let isFirstLook = true
         for (;;) {
@@ -439,11 +456,13 @@ export function createAsking({ platform, store, records, machines, runs, askFile
             lookIn = NOT_TAKEN_MS
             continue
           }
-          return await answered(held, (await rowAt(accountId, main, key)) ?? row, asksInCall, itsNote)
+          return await answered(held, (await rowAt(accountId, main, key)) ?? row, asksInCall, itsNote, wrote)
         }
       } catch (error) {
         if (error instanceof NotStarted) throw no(error.answer.text)
         throw error
+      } finally {
+        isOver.abort()
       }
     },
 
