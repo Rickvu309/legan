@@ -23,7 +23,7 @@ const hooks = registerHooks({
   },
 })
 const { getState, update } = await import('../../lib/store.ts')
-const { followUp, setSessionModel, stopRun } = await import('./sessions.ts')
+const { followUp, scriptSaves, setSessionModel, stopRun } = await import('./sessions.ts')
 const { scriptLocks } = await import('./sendLock.ts')
 const { backToBox, keptReplies, replyDraftKey, retryReply, scriptRuns, sentAgainWith, unsentReply } = await import('./replies.ts')
 const { scriptDraftOwner } = await import('./putBackOnce.ts')
@@ -570,4 +570,23 @@ for (const status of [409, 503]) test('Second goes without a run when First gets
   assert.deepEqual(sent.map(one => [one.message, one.duringRun]), [['First', undefined], ['Second', undefined]])
   answers[1]!.give()
   await settled()
+})
+
+test('Stop holds the messages written while the first is still being saved', async t => {
+  const { sent, answers } = open(t, 'done', { documents: [{ id: 'doc-1', title: 'Plan' }] })
+  const save = Promise.withResolvers<null>()
+  scriptSaves(() => save.promise)
+  t.after(() => scriptSaves(null))
+  followUp(ID, 'First', { documentId: 'doc-1' })
+  await settled()
+  followUp(ID, 'Second')
+  const stop = stopRun(ID)
+  followUp(ID, 'After')
+  await stop
+  save.resolve(null)
+  await settled()
+  assert.deepEqual(sent.map(one => one.message), ['After'])
+  answers[0]!.give()
+  await settled()
+  assert.deepEqual(kept().sort(), [['First', 'stopped'], ['Second', 'stopped']])
 })

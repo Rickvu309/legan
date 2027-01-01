@@ -64,8 +64,11 @@ export function runModel({ edit, target = {}, agentIds = [], session = null, rec
     known(agent, ran.model) ?? (hubPicked(record) ? null : known(agent, latestRun(ran)?.model) ?? known(agent, record?.requestedModel)) ?? usual(agent)
   if (session) {
     const run = latestRun(session)
-    const agent = edit?.original.agent ?? edit?.original.pick?.agent ?? run?.agent ?? session.agent ?? fallback
-    if (edit) return { agent, model: edit.original.model ?? edit.original.pick?.model ?? null, from: 'session' }
+    if (edit?.original.pick) {
+      const { agent = edit.original.agent ?? run?.agent ?? session.agent ?? fallback, model } = edit.original.pick
+      return { agent, model: known(agent, model ?? edit.original.model), from: 'session' }
+    }
+    const agent = run?.agent ?? session.agent ?? fallback
     return { agent, model: kept(agent, session), from: 'session' }
   }
   const last = issueSession ? latestRun(issueSession) : null

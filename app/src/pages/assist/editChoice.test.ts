@@ -11,7 +11,7 @@ const unavailable: SourceAnswer = { chosen: null, waiting: null, refused: { reas
 
 test('the preview asks for the edited model and the same account that Send uses', async () => {
   const edit = changeChoice(original, { agent: 'claude', model: 'haiku' })
-  const preview = await resolveEdit(editPick(edit)!, async pick => {
+  const preview = await resolveEdit(editPick(edit), async pick => {
     assert.deepEqual(pick, { ...original.pick, model: 'haiku' })
     return ready({ model: 'haiku' })
   })
@@ -20,7 +20,7 @@ test('the preview asks for the edited model and the same account that Send uses'
 
 for (const cause of ['signed out', 'removed']) test('an account that was ' + cause + ' is replaced on the same computer for preview and Send', async () => {
   const requests: (SourcePick | null)[] = []
-  const preview = await resolveEdit(editPick(original)!, async pick => {
+  const preview = await resolveEdit(editPick(original), async pick => {
     requests.push(pick)
     if (pick?.source) return cause === 'removed' ? unavailable : { ...ready(), waiting: { cause: 'sign_in', text: 'Sign in.' } }
     return ready({ source: 'claude/two', label: 'Office' })
@@ -31,7 +31,7 @@ for (const cause of ['signed out', 'removed']) test('an account that was ' + cau
 })
 
 test('when the computer is gone Send uses the replacement in the preview', async () => {
-  const preview = await resolveEdit(editPick(original)!, async pick => pick?.machine ? unavailable : ready({ machine: 'laptop', source: 'claude/two' }), true)
+  const preview = await resolveEdit(editPick(original), async pick => pick?.machine ? unavailable : ready({ machine: 'laptop', source: 'claude/two' }), true)
   const sent = forSending(original, preview.chosen)
   assert.deepEqual([sent.machineId, sent.pick?.machine, sent.pick?.source], ['laptop', 'laptop', 'claude/two'])
 })
@@ -59,4 +59,53 @@ test('an unlisted model falls back to Default in both the selector and Send', ()
 
 test('a choice still being checked cannot be sent', () => {
   assert.ok(previewOf(original, ready(), {}, false).problem)
+})
+
+const usual = { agent: 'claude', model: 'opus', machineId: 'desk' } as const
+
+for (const when of ['before Edit', 'after Send']) test('the account order still applies when the first account reaches its limit ' + when, async () => {
+  const answer = await resolveEdit(editPick(usual), async pick => {
+    assert.equal(pick, null)
+    return ready(when === 'before Edit' ? { source: 'claude/two', machine: 'laptop' } : {})
+  })
+  const edit = previewOf(usual, answer, {}, true)
+  assert.deepEqual(edit.original, usual)
+})
+
+test('choosing a model leaves the account and computer to the order', () => {
+  const changed = changeChoice(usual, { agent: 'claude', model: 'haiku' })
+  const pick = { agent: 'claude', model: 'haiku' }
+  assert.deepEqual(editPick(changed), pick)
+  const edit = previewOf(changed, ready({ model: 'haiku', source: 'claude/two', machine: 'laptop' }), {}, true)
+  assert.deepEqual(edit.original, { ...usual, model: 'haiku', pick })
+})
+
+test('an account chosen by hand stays chosen without adding a computer or model', () => {
+  const message = { ...usual, pick: { source: 'claude/one', pickedAccount: true } } as const
+  assert.deepEqual(editPick(message), message.pick)
+  assert.deepEqual(previewOf(message, ready({ model: null }), {}, true).original, message)
+})
+
+test('a computer chosen by hand still leaves the account open', () => {
+  const message = { ...usual, pick: { agent: 'claude', machine: 'desk' } } as const
+  assert.deepEqual(previewOf(message, ready(), {}, true).original, message)
+})
+
+for (const model of ['opus', 'claude-opus-4-6']) test('an ordinary edit keeps ' + model + ' and shows the chat model even without a preview model', () => {
+  const sent = { ...usual, model }
+  const session = { agent: 'claude' as const, runs: [{ agent: 'claude' as const, startedAt: '', model }] }
+  const edit = previewOf(sent, ready({ model: null }), {}, true)
+  assert.equal(runModel({ session, edit }).model, 'opus')
+  assert.deepEqual(edit.original, sent)
+})
+
+test('a hub with no chosen account stays open to its own account order', () => {
+  const message = { ...usual, pick: { source: 'claude/hub/desk' } }
+  const preview = ready({ source: message.pick.source, hubAccount: 'two' })
+  assert.deepEqual(previewOf(message, preview, {}, true).original, message)
+})
+
+test('a replacement computer keeps the chosen account when it is available there', async () => {
+  const result = await resolveEdit(original.pick, async pick => pick?.machine ? unavailable : ready({ machine: 'laptop', source: pick?.source ?? 'claude/two' }), true)
+  assert.deepEqual(forSending(original, result.chosen).pick, { ...original.pick, machine: 'laptop' })
 })

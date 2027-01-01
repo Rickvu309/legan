@@ -47,11 +47,11 @@ export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = 
   ])
 }
 
-function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], quote, pick = null }: RunsAsk, editing = false, missing = false) {
+function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], quote, pick = null }: RunsAsk, editing = false, missing = false, fallback?: Original['agent']) {
   const about = JSON.stringify({ kind, sessionId, issueId, documentId, projectId, sources: [...sources].toSorted(), files: files.map(({ fileId }) => ({ fileId })), quote, pick })
   const { order } = useOrder(false)
   const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources, quote })) + JSON.stringify(order)
-  const key = editing ? about + facts : about
+  const key = editing ? about + facts + (fallback ?? '') : about
   const [asked, setAsked] = useState<{ about: string; answer: SourceAnswer } | null>(null)
   const [tries, setTries] = useState(0)
   const [failed, setFailed] = useState<string | null>(null)
@@ -60,7 +60,7 @@ function useWillRun({ kind, sessionId = null, issueId = null, documentId = null,
     const again = () => setTries(n => n + 1)
     const input = editing ? JSON.parse(about) as RunsAsk : null
     const result = input?.pick
-      ? resolveEdit(input.pick, next => askOnce(JSON.stringify({ ...input, pick: next }), facts), missing)
+      ? resolveEdit(input.pick, next => askOnce(JSON.stringify({ ...input, pick: next }), facts), missing, fallback)
       : askOnce(about, facts)
     result.then(answer => {
       if (!current) return
@@ -76,7 +76,7 @@ function useWillRun({ kind, sessionId = null, issueId = null, documentId = null,
       current = false
       window.removeEventListener('online', again)
     }
-  }, [about, facts, kind, tries, key, editing, missing])
+  }, [about, facts, kind, tries, key, editing, missing, fallback])
   if (asked?.about === key) return { answer: asked.answer, known: true }
   const retry = failed === key ? () => { setFailed(null); setTries(n => n + 1) } : undefined
   return { answer: (sessionId ? null : latest.get(kind)) ?? NOBODY, known: false, retry }
@@ -172,16 +172,11 @@ export function useWorkTarget(ask: RunsAsk, original?: Original) {
   const hubs = useStore(s => s.hubs)
   const hubUses = useStore(s => s.hubUses)
   const places = useMemo(() => hubPlaces(hubs, hubUses, listed), [hubs, hubUses, listed])
-  const fallback = useStore(s => {
-    if (!original || original.agent || original.pick?.agent) return undefined
-    const chat = s.agentSessions?.find(one => one.id === ask.sessionId)
-    return chat?.runs.at(-1)?.agent ?? chat?.agent
-  })
-  const pick = original && editPick(original, fallback)
-  const editing = !!pick
+  const pick = original && editPick(original)
+  const editing = !!(pick || original?.agent || original?.model || original?.machineId)
   const missing = !!(pick?.machine && listed && !listed.some(c => c.id === pick.machine))
   const input = original ? { ...ask, pick, issueId: original.issueId, documentId: original.documentId, projectId: original.projectId } : ask
-  const { answer: resolution, known, retry } = useWillRun(input, editing, missing)
+  const { answer: resolution, known, retry } = useWillRun(input, editing, missing, original?.agent)
   const { chosen, waiting, refused, next } = resolution
   const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
   const machine = (editing && chosen?.machine) || input.pick?.machine || null

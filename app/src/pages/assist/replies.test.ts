@@ -816,3 +816,30 @@ test('Undo leaves a reply out after a change of account or a successful send', a
   again!()
   assert.deepEqual(keptReplies(getState()), [])
 })
+
+test('Try again clears the matching quote restored with a failed reply', async () => {
+  reset('Shorter')
+  let first = true
+  await sendReply(ID, { requestId: 'req_quote_back', text: 'Shorter', quote: QUOTE }, async () => {
+    if (first) throw new Error('Offline')
+    return {}
+  })
+  keepExtras(KEY, { quote: QUOTE })
+  first = false
+  assert.ok(await retryReply(ID, 'req_quote_back'))
+  assert.equal(extrasOf(KEY).quote, null)
+})
+
+test('Try again leaves the same words and quote in a separate edit', async () => {
+  reset('Shorter')
+  let first = true
+  await sendReply(ID, { requestId: 'req_separate', text: 'Shorter', quote: QUOTE }, async () => {
+    if (first) throw new Error('Offline')
+    return {}
+  })
+  saveDraft(KEY, 'Shorter')
+  keepExtras(KEY, { quote: QUOTE, insteadOf: ['another'] })
+  first = false
+  assert.ok(await retryReply(ID, 'req_separate'))
+  assert.deepEqual([draft(), extrasOf(KEY).quote, extrasOf(KEY).insteadOf], ['Shorter', QUOTE, ['another']])
+})

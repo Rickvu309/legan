@@ -12,41 +12,40 @@ export function changeChoice(original: Original, { agent, model, machine, source
   return { ...original, agent, model: value, ...(machine && { machineId: machine }), pick: { ...pick, model: value, ...(machine && { machine }) } }
 }
 
-export function editPick(original: Original, fallback?: Original['agent']): SourcePick | null {
-  const { pick, model, machineId } = original
-  const agent = original.agent ?? pick?.agent ?? (model || machineId || pick ? fallback : undefined)
-  const base = pick ?? (agent && { agent })
-  if (!base) return null
-  return { ...base, ...(agent && { agent }), model: model ?? pick?.model ?? null, machine: machineId ?? pick?.machine ?? null }
-}
+export const editPick = (original: Original): SourcePick | null => original.pick ?? null
 
 const unavailable = ({ waiting, refused }: SourceAnswer) =>
   ['sign_in', 'chosen_removed', 'source_gone', 'chosen_not_ready', 'agent_not_ready', 'hub_off'].includes(waiting?.cause ?? '') ||
   ['cannot_start', 'not_your_source', 'source_unknown', 'machine_unknown', 'machine_revoked', 'agent_unknown', 'agent_not_open'].includes(refused?.reason ?? '')
 
-export async function resolveEdit(pick: SourcePick, ask: (next: SourcePick | null) => Promise<SourceAnswer>, missing = false): Promise<SourceAnswer> {
-  const { agent, model, machine } = pick
+export async function resolveEdit(pick: SourcePick | null, ask: (next: SourcePick | null) => Promise<SourceAnswer>, missing = false, fallback?: Original['agent']): Promise<SourceAnswer> {
   const first = await ask(pick)
-  if (!unavailable(first)) return first
+  if (!pick || !unavailable(first)) return first
+  const { agent = fallback, model } = pick
+  const gone = missing || first.waiting?.cause === 'chosen_removed' || ['machine_unknown', 'machine_revoked'].includes(first.refused?.reason ?? '')
+  const machine = gone ? null : pick.machine ?? null
+  let answer = gone && pick.machine ? await ask({ ...pick, machine }) : first
+  if (!unavailable(answer)) return answer
   if (!agent) return ask(null)
-  const same = { agent, model: model ?? null, machine: machine ?? null }
-  let answer = pick.source ? await ask(same) : first
+  if (pick.source) answer = await ask({ agent, model: model ?? null, machine })
   if (!unavailable(answer)) return answer
-  if (model) answer = await ask({ agent, machine: machine ?? null })
-  if (!unavailable(answer)) return answer
-  if (machine && (missing || answer.waiting?.cause === 'chosen_removed' || ['machine_unknown', 'machine_revoked'].includes(answer.refused?.reason ?? ''))) {
-    answer = await ask({ agent, model: model ?? null })
-  }
-  return unavailable(answer) && (!machine || missing) ? ask(null) : answer
+  if (model) answer = await ask({ agent, machine })
+  return unavailable(answer) && !machine ? ask(null) : answer
 }
 
 export function forSending(original: Original, chosen: SourceAnswer['chosen']): Original {
-  if (!chosen?.agent) return original
-  const { agent, source, machine, model, hubAccount } = chosen
-  const machineId = machine ?? original.machineId ?? original.pick?.machine ?? null
-  const same = source && original.pick?.source === source && (hubAccount === undefined || original.pick.account === hubAccount)
-  const base = same ? original.pick : source ? { source, ...(hubAccount && { account: hubAccount }) } : {}
-  return { ...original, agent, model, machineId, pick: { ...base, agent, model, machine: machineId } }
+  const { pick } = original
+  if (!pick || !chosen) return original
+  const { source, machine, model, hubAccount } = chosen
+  let next = pick
+  if (pick.source && source && (pick.source !== source || (pick.account && hubAccount && pick.account !== hubAccount))) {
+    const { account: _account, pickedAccount: _picked, ...kept } = pick
+    next = { ...kept, source, ...(pick.account && hubAccount && { account: hubAccount }) }
+  }
+  if (pick.machine && machine && pick.machine !== machine) next = { ...next, machine }
+  if (pick.model && model && pick.model !== model) next = { ...next, model }
+  if (next === pick) return original
+  return { ...original, pick: next, ...(next.machine !== pick.machine && { machineId: next.machine }), ...(next.model !== pick.model && { model: next.model }) }
 }
 
 export type EditPreview = { original: Original; problem: string | null; retry?: () => void }
@@ -57,6 +56,6 @@ export function previewOf(original: Original, { chosen, refused }: SourceAnswer,
   const model = sent.model ?? sent.pick?.model
   if (!known && retry) return { original: sent, problem: 'Legan couldn’t check the account. Checking again. Please try once more.', retry }
   const problem = known ? refused?.text ?? null : 'Legan is checking which account to use. Try again in a moment.'
-  if (!model || modelStill(target, agent, model)) return { original: sent, problem }
+  if (!sent.pick?.model || !model || modelStill(target, agent, model)) return { original: sent, problem }
   return { original: { ...sent, model: null, ...(sent.pick && { pick: { ...sent.pick, model: null } }) }, problem }
 }

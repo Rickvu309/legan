@@ -175,7 +175,7 @@ export const EditKeepsDraft: Story = {
   play: async ({ canvasElement }) => {
     const c = await list(canvasElement)
     await userEvent.click(await button(c, 'Edit', PRICE))
-    await expect(await screen.findByText('Your draft is saved. Check the chat to see if the message still waits.')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Your draft is saved. Check the chat to see if the message still waits.')).toBeVisible())
     await expect(await box(canvasElement)).toHaveValue(PRICE)
     await expect(c.getByText(PRICE)).toBeVisible()
   },

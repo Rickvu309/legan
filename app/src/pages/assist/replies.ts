@@ -263,7 +263,8 @@ function sendInLine(id: string, { requestId, text, quote = null, with: carried }
   const call = calls.get(requestId)
   const before = unsentReply(id, requestId) ?? (instead ? unsentReply(id, instead) : null)
   const reply: Reply = { requestId, text, quote, at: before?.at ?? new Date().toISOString(), state: 'failed', reason: 'sending', note: null, ...(carried && { with: carried }) }
-  if (!before) dropQuote(id, quote)
+  const otherEdit = before && extrasOf(replyDraftKey(id)).insteadOf?.length
+  if (!otherEdit) dropQuote(id, quote)
   markSent(requestId)
   dropStop(id, requestId)
   know(id, reply)
@@ -273,8 +274,10 @@ function sendInLine(id: string, { requestId, text, quote = null, with: carried }
     dropSlot(id, requestId)
   }
   if (instead) dropReply(id, instead)
-  if (!before) emptyBox(id, text)
-  const done = Promise.allSettled([lanes.get(id)?.done, flights.get(id)?.outcome]).then(() => call?.(newTrip())).then(run => {
+  if (!otherEdit) emptyBox(id, text)
+  const flight = flights.get(id)
+  const saving = flight && !flight.trip.left && !flight.trip.cancelled ? flight.trip : null
+  const done = Promise.allSettled([lanes.get(id)?.done, flight?.outcome]).then(() => saving?.cancelled ? saving.stopped : call?.(newTrip())).then(run => {
     calls.delete(requestId)
     const waiting = waitingIn(run)
     if (waiting) nowWaits(requestId, waiting)
@@ -293,7 +296,7 @@ function sendInLine(id: string, { requestId, text, quote = null, with: carried }
     }
     const isLate = error?.code === 'start_arrived'
     if (isLate) calls.delete(requestId)
-    keepOlder(id, { ...reply, reason: whyFailed(error), note: SAYS_WHY.has(error?.code ?? '') ? error!.message : null, code: error?.code, ...(isLate && { with: { ...carried, insteadOf: undefined } }) })
+    keepOlder(id, { ...reply, reason: saving?.cancelled ? 'stopped' : whyFailed(error), note: SAYS_WHY.has(error?.code ?? '') ? error!.message : null, code: error?.code, ...(isLate && { with: { ...carried, insteadOf: undefined } }) })
     return false
   }).finally(() => { if (lanes.get(id)?.last === requestId) lanes.delete(id) })
   lanes.set(id, { last: requestId, done })
@@ -311,7 +314,8 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
   const trip = newTrip()
   markSent(requestId)
   dropStop(id, requestId)
-  if (!before) dropQuote(id, quote)
+  const otherEdit = before && extrasOf(replyDraftKey(id)).insteadOf?.length
+  if (!otherEdit) dropQuote(id, quote)
   setReply(id, () => reply)
   saveDraft(unsentKey(id), toKeep(reply))
   dropOlder(id, requestId)
@@ -319,7 +323,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
     calls.delete(instead)
     dropOlder(id, instead)
   }
-  if (!before) emptyBox(id, text)
+  if (!otherEdit) emptyBox(id, text)
   if (getState().linesUp) know(id, reply)
   const mine = (change: (p: Reply) => Reply) => setReply(id, p => (p?.requestId === requestId ? change(p) : p))
   const outcome = new Promise(resolve => resolve(call?.(trip))).then(
