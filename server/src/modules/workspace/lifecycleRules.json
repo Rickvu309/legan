@@ -61,7 +61,8 @@
         "activity": {"c-1": {"kind": "comment", "issue": "A-1", "who": "mv", "text": "First", "at": "2026-06-01T08:00:00.000Z"}},
         "agentSessions": {"ses-1": {"title": "Plan", "issue": "A-1", "activities": [], "runs": []}},
         "inbox": {"n-1": {"kind": "run", "issue": "A-1", "line": "Done", "read": true}},
-        "storeValues": {"favorites": {"value": [{"kind": "issue", "id": "A-1"}]}}
+        "reviews": {"r-1": {"issue": "A-1", "title": "Draft", "creator": "mv", "status": "failed", "reviewers": []}},
+        "storeValues": {"favorites": {"value": [{"kind": "issue", "id": "A-1"}]}, "reviewsPending": {"value": 1}}
       },
       "gone": ["issues/A-1", "inbox/n-1"],
       "changed": {"issues/A-2": {"parent": null}, "storeValues/favorites": {"value": []}}
@@ -107,9 +108,10 @@
         "initiatives": {"i-1": {"name": "Year", "projects": ["launch"]}},
         "updates": {"u-1": {"kind": "project", "target": "launch", "who": "mv", "lines": ["On track"]}},
         "issues": {"A-1": {"title": "Move", "team": "crew", "project": "launch", "status": "todo", "labels": []}},
-        "documents": {"d-1": {"title": "Plan", "owner": "mv", "access": [{"person": "mv", "role": "Owner"}], "project": "launch", "team": "crew", "visibility": "Crew", "body": []}}
+        "documents": {"d-1": {"title": "Plan", "owner": "mv", "access": [{"person": "mv", "role": "Owner"}], "project": "launch", "team": "crew", "visibility": "Crew", "body": []}},
+        "drafts": {"launch": {"value": {"text": "Soon"}}, "later": {"value": {"text": "Later"}}}
       },
-      "gone": ["projects/launch"],
+      "gone": ["projects/launch", "drafts/launch"],
       "changed": {
         "initiatives/i-1": {"projects": []},
         "issues/A-1": {"project": null},
@@ -172,6 +174,20 @@
       },
       "gone": ["documents/d-1"],
       "changed": {"documents/d-2": {"parent": null}, "projects/launch": {"resources": []}}
+    },
+    {
+      "name": "beside others the server stores no bin entry for a personal document and keeps its library row",
+      "shared": true,
+      "serverOnly": true,
+      "delete": {"collection": "documents", "id": "d-1"},
+      "rows": {
+        "teams": {"crew": {"name": "Crew", "access": "open", "members": ["mv"]}},
+        "documents": {"d-1": {"title": "Plan", "owner": "mv", "access": [{"person": "mv", "role": "Owner"}], "visibility": "Only you", "body": []}},
+        "library": {"l-1": {"id": "l-1", "doc": "d-1", "group": "Templates"}},
+        "storeValues": {"pins": {"value": ["d-1"]}}
+      },
+      "gone": ["documents/d-1"],
+      "changed": {}
     }
   ]
 }

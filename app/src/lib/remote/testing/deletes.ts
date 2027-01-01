@@ -3,7 +3,7 @@ import { getState, update, type AppState } from '../../store.ts'
 import { SYNCED, VALUES } from '../keys.ts'
 import { assemble, changes, type Data, type Entry } from '../records.ts'
 
-export type DeleteCase = { name: string; shared?: true; delete: { collection: string; id: string }; rows: Record<string, Record<string, Data>>; gone: string[]; changed: Record<string, Data>; bin?: Data }
+export type DeleteCase = { name: string; shared?: true; serverOnly?: true; delete: { collection: string; id: string }; rows: Record<string, Record<string, Data>>; gone: string[]; changed: Record<string, Data>; bin?: Data }
 
 const KEYS = ['teams', 'projects', 'initiatives', 'issues', 'activity', 'documents', 'favorites', 'runs', 'agentSessions', 'inbox', 'reviews', 'reviewsPending', 'updates', 'drafts', 'library', 'pins', 'deletedDocuments'] as const satisfies readonly SyncedKey[]
 const EMPTY = { records: [], map: {}, value: [] }

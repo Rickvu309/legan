@@ -23,6 +23,7 @@ const WORKS = 'Work is still going on here, so nothing was deleted. Stop it or w
 const OUT_OF_SIGHT = 'This connection can’t open everything that would change with it, so nothing was deleted. A person can delete it in Legan.'
 const LOST = /Messages that still waited in its threads are gone for good\./
 const BIN = 'deletedDocuments'
+const PROJECT_GONE = 'Its project was deleted before the work started.'
 
 const said = (sent: Sent) => {
   assert.equal(sent.isError, true, JSON.stringify(sent.structuredContent))
@@ -135,6 +136,29 @@ test('a project with something out of sight is refused without naming it, and no
   assert.deepEqual(await storedRows(c, place), before)
 })
 
+test('a refusal says the same about anything out of sight: a sub-issue, two thousand of them, or work that goes on', async t => {
+  const { owner, place, put, run, runs, records, connect } = await deskOf(t)
+  await put(place, [
+    ['issues', 'A-1', issue('Move', { project: 'launch' })], ['issues', 'A-2', issue('Pack', { project: 'launch' })], ['issues', 'A-3', issue('Load', { project: 'launch' })],
+    ['issues', 'B-1', issue('Salary review', { project: 'hidden' })], ['issues', 'C-0', issue('Step', { project: 'hidden', parent: 'A-1' })],
+  ])
+  const rows = Array.from({ length: 2_001 }, (_, at) => ['issues', `D-${at}`, issue('Step', { project: 'hidden', parent: 'A-2' })] as const)
+  for (let at = 0; at < rows.length; at += 500) await put(place, rows.slice(at, at + 500))
+  await runs.stop(place, await run('ses-1', { issueId: 'A-3' }))
+  await run('ses-1', { issueId: 'B-1' })
+  const { use } = await connect(owner, { projects: ['launch'] })
+  for (const id of ['A-1', 'A-2', 'A-3']) assert.equal(said(await use('delete', ask('issue', id, (await records.get(place, 'issues', id))?.rev))), OUT_OF_SIGHT, id)
+})
+
+test('comments of another issue stay, also under the id of the deleted one', async t => {
+  const { owner, place, put, connect, say, records } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move')], ['issues', 'B-1', issue('Later')]])
+  await say(place, 'A-1', { who: 'mv', issue: 'B-1', text: 'Other' })
+  const { use } = await connect(owner)
+  factOf(await use('delete', ask('issue', 'A-1')))
+  assert.equal((await records.get<string>(place, 'activity', 'A-1'))?.data?.['issue'], 'B-1')
+})
+
 test('an issue stays while work on it waits, or any work of a chat that was about it, and goes once that was stopped', async t => {
   const { owner, place, put, run, runs, records, connect } = await deskOf(t)
   await put(place, [['issues', 'A-1', issue('Move')], ['issues', 'A-2', issue('Other')]])
@@ -176,6 +200,38 @@ test('work that starts while an issue is being deleted is seen, or does not star
   })
   assert.equal((await starting as { code?: string }).code, 'issue_gone')
   assert.deepEqual((await runs.latest(place)).map(({ sessionId }) => sessionId), ['ses-1'])
+})
+
+test('a chat of a project that is deleted while it waits to start does not start', async t => {
+  const { c, place, run, runs, records } = await deskOf(t)
+  let starting: Promise<unknown> | undefined
+  await c.db.tx(async tx => {
+    await holdWorkspace(tx, place)
+    starting = run('ses-1', { projectId: 'launch' }).catch((error: unknown) => error)
+    await untilWaiting(c.platform, 1)
+    const [result] = await records.mutate(place, 'browser', [{ mutationId: 'page-deletes', collection: 'projects', id: 'launch', op: 'delete' }], { tx })
+    assert.equal(result?.status, 'applied')
+  })
+  const { code, message } = await starting as { code?: string; message?: string }
+  assert.deepEqual([code, message], ['project_gone', PROJECT_GONE])
+  assert.deepEqual(await runs.latest(place), [])
+})
+
+test('work on an issue whose project is deleted while it waits to start begins without that project', async t => {
+  const { c, place, put, run, runs, records } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })]])
+  let starting: Promise<string> | undefined
+  await c.db.tx(async tx => {
+    await holdWorkspace(tx, place)
+    starting = run('ses-1', { issueId: 'A-1' })
+    await untilWaiting(c.platform, 1)
+    const results = await records.mutate<string>(place, 'browser', [
+      { mutationId: 'page-deletes', collection: 'projects', id: 'launch', op: 'delete' }, { mutationId: 'page-detaches', collection: 'issues', id: 'A-1', op: 'patch', data: { project: null } },
+    ], { tx })
+    assert.ok(results.every(({ status }) => status === 'applied'))
+  })
+  const started = await runs.get(place, await starting as RunId)
+  assert.deepEqual([started?.state, started?.projectId], ['queued', null])
 })
 
 test('a project stays while a build of it goes on, also one that starts while it is being deleted', async t => {
@@ -242,7 +298,7 @@ test('the answer says what does not come back', async t => {
   const words = async (kind: Kind, id: string) => (await use('delete', ask(kind, id, (await records.get<string>(place, `${kind}s`, id))?.rev))).content[0].text
   const issueGone = await words('issue', 'A-2')
   assert.match(issueGone, LOST)
-  assert.match(issueGone, /It is not in a bin/)
+  assert.match(issueGone, /It is not in a bin\. For 24 hours, undo can bring it back: give it the request_id of this call\./)
   const waiting = await runs.line.of(c.db, place, 'ses-2')
   assert.deepEqual(waiting.map(({ message, state }) => ({ message, state })), [{ message: '', state: 'refused' }])
   assert.doesNotMatch(await words('issue', 'A-1'), LOST)
