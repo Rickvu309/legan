@@ -16,6 +16,6 @@ test('the guide lists each tool at the first level that offers it', async t => {
     const { result } = await heard(await d.post(token, { jsonrpc: '2.0', id: 1, method: 'tools/list' }))
     const tools = result?.['tools']
     assert.ok(Array.isArray(tools))
-    assert.deepEqual(tools.map(tool => tool.name).sort(), names.toSorted(), label)
+    assert.deepEqual(tools.map(tool => tool.name).toSorted(), names.toSorted(), label)
   }
 })
