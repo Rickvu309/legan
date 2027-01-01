@@ -19,6 +19,8 @@ const within = async (ms: number, sent: Promise<Sent>): Promise<string> => {
   return got ? `${Math.round(performance.now() - at)} ms: ${got.content[0].text}` : `NO ANSWER in ${ms} ms`
 }
 const issue = (project: string, more: Data = {}) => ({ title: `Issue of ${project}`, team: null, status: 'todo', project, labels: [], ...more })
+const textOf = (text: string) => text.split('\n').filter(line => !/^(Cursor|Changed|How it)/.test(line)).join('\n')
+const move = (state: RunMove['state'], more: Partial<RunMove> = {}): RunMove => ({ state, machine: 'm2', computer: 'Laptop', agent: 'claude', ...more }) as RunMove
 async function desk(t: TestContext, through?: (parts: Parts) => Parts) {
   const s = await factoryDesk(t, through && { through })
   await s.put(s.place, [['issues', 'A-1', issue('launch')], ['issues', 'A-2', issue('later')]])
@@ -109,7 +111,6 @@ test('I an edit of an order that waits for the person, seen in nothing', async t
   const { order } = await s.plan('launch')
   await s.page(`/work-orders/${order.id}/ready`, {})
   const first = await s.full.use('wait', {})
-  const textOf = (text: string) => text.split('\n').filter(line => !/^(Cursor|Changed|How it)/.test(line)).join('\n')
   await s.save('patch', 'workOrders', order.id, { updatedAt: '2026-12-31T08:00:00.000Z' })
   const told = await Promise.race([s.full.use('wait', { cursor: first.structuredContent?.['cursor'] }), new Promise<null>(r => setTimeout(r, 3_000, null))])
   say('I', told ? `answered, same text: ${textOf(told.content[0].text) === textOf(first.content[0].text)}` : 'NO ANSWER in 3 s', textOf(first.content[0].text))
@@ -118,7 +119,6 @@ test('I an edit of an order that waits for the person, seen in nothing', async t
 test('N a move in wait, read and find, and a chain of two moves', async t => {
   const s = await desk(t)
   const run = await s.chat('ses-one', { issueId: 'A-1' }) as RunId
-  const move = (state: RunMove['state'], more: Partial<RunMove> = {}): RunMove => ({ state, machine: 'm2', computer: 'Laptop', agent: 'claude', ...more }) as RunMove
   await markMoving(s.c.db, run, 'running', null)
   const byChat = await s.cursorOf('ses-one'), cursor = await s.cursorOf(run)
   await markMoving(s.c.db, run, 'stopped', move('starting'))
