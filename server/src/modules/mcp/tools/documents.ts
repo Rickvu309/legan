@@ -9,13 +9,13 @@ import { droppedFacts, editsInput, factsOf, FORMAT, leftOutOf, openLinks } from 
 const id = z.string().min(1).max(128)
 
 const input = {
-  id: id.optional().describe('The document to change. Leave it out to make a new one.'),
-  revision: z.int().min(0).optional().describe('Needed with id: the revision that read gave with the text you are changing. If the document has changed since, nothing is saved.'),
-  project: id.optional().describe('For a new document: the project it goes into. Give either project or issue.'),
-  issue: id.optional().describe('For a new document: the issue it goes on.'),
-  title: z.string().trim().min(1).optional().describe('One line. Needed for a new document.'),
-  text: z.string().optional().describe(`The whole text, with everything that should stay, at most 200 KB. ${FORMAT}`),
-  edits: editsInput.optional().describe('Small changes to a document that is there, made one after another. Give either edits or text.'),
+  id: id.optional().describe('Left out: a new document.'),
+  revision: z.int().min(0).optional().describe('With id: the one that read gave.'),
+  project: id.optional().describe('New document: this or issue.'),
+  issue: id.optional().describe('New document: this or project.'),
+  title: z.string().trim().min(1).optional().describe('Needed for a new document.'),
+  text: z.string().optional().describe(`The whole text, with all that should stay, at most 200 KB. ${FORMAT}`),
+  edits: editsInput.optional().describe('Instead of text: made one after another.'),
   fields: z.never({ error: 'The fields of a template can only be filled in by a person, on the page of the document. Leave fields out.' }).optional(),
 }
 
@@ -46,7 +46,7 @@ export function documentsTools({ platform: { db }, records, documents: { forAgen
   const save: WriteTool<typeof input> = {
     name: 'save_document',
     title: 'Create or change a document',
-    words: 'Makes a new document in a project or on an issue, or changes the text or title of one that is there, by its whole text or by exact find and replace. Every save is a version that people see with your name, and can compare and restore. Parts you don’t change keep their comments, pictures and tables. It doesn’t change decks, files or the fields of a template.',
+    words: 'Make a document in a project or on an issue, or change one. Every save is a version that people see with your name and can restore. Parts you don’t change keep their comments, pictures and tables. It can’t change decks, files or template fields.',
     app: 'office', level: 'act', writes: true, destructive: false, idempotent: true,
     input, facts,
 
