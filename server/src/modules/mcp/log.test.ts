@@ -757,7 +757,7 @@ test('a row holds ids, revisions, declared facts and times, and nothing of the a
   assert.equal((hash as Buffer).length, 32)
   assert.ok(startedAt instanceof Date && doneAt instanceof Date && startedAt <= doneAt)
   assert.deepEqual(row, {
-    grant_id: s.grant.id, request_id: 'r-1', account_id: s.owner.workspace, person_id: s.owner.person, tool: 'issue', attempt: 1, held_until: null, parts: [],
+    grant_id: s.grant.id, request_id: 'r-1', account_id: s.owner.workspace, person_id: s.owner.person, tool: 'issue', attempt: 1, held_until: null, undone_at: null, parts: [],
     outcome: { records: [{ kind: 'issue', id, before: null, after: 1 }], facts: { state: 'open' } },
   })
 })

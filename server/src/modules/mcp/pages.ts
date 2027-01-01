@@ -67,8 +67,8 @@ export const pages: (app: Parameters<Lane>[0], parts: Pick<ToolParts, 'platform'
   })
 
   app.post('/grants/connections/:id/undo', async c => {
-    const { target } = asked.parse(await c.req.json())
     const grant = await own(c, c.req.param('id'))
+    const { target } = asked.parse(await c.req.json())
     try {
       return c.json(await db.tx(async tx => {
         const { scope, judgeRest } = await writeScope(parts, tx, grant, () => randomUUID())
