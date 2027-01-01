@@ -362,14 +362,14 @@ function SharedUse({ computer }: { computer: Computer }) {
 }
 
 function SharedRuns({ computer }: { computer: Computer }) {
-  const ai = aiWords(computer.shareSources)
+  const ai = (id: AgentId) => aiWords(computer.shareSources?.filter(source => source.agent === id))
   const runs = AGENT_IDS.filter(id => computer.agents.some(agent => agent.id === id))
   return (
     <SettingsSection className="s-section" title="What it can run">
       <SettingsCard flush>
         {runs.length ? runs.map(id => (
           <SettingsRow key={id} className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-            description="Builds here.">{ai.length > 0 && <State tone="neutral">{ai.join(', ')}</State>}</SettingsRow>
+            description="Builds here.">{ai(id).length > 0 && <State tone="neutral">{ai(id).join(', ')}</State>}</SettingsRow>
         )) : <SettingsRow label="Nothing yet" description="The person who connected it adds what it runs." />}
       </SettingsCard>
     </SettingsSection>

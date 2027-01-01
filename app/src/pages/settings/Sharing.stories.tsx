@@ -92,6 +92,18 @@ export const OwnerShares: Story = {
   },
 }
 
+export const ShareDialog: Story = {
+  ...one('Member', MEMBER_PERSONAL),
+  name: 'The dialog, for a Member who asks',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await section(canvasElement)).getByRole('button', { name: 'Share' }))
+    const d = await dialog()
+    await expect(d.getByText(TRUST)).toBeVisible()
+    await expect(d.getByText(BUILDS_ONLY)).toBeVisible()
+    await expect(d.getByRole('button', { name: 'Ask to share' })).toBeEnabled()
+  },
+}
+
 export const MemberAsks: Story = {
   ...one('Member', MEMBER_PERSONAL),
   name: 'A Member asks to share their computer',
@@ -254,6 +266,7 @@ export const RouterList: Story = {
     const mine = within(within(canvasElement).getByRole('region', { name: 'My computers' }))
     await expect(mine.getByText('Build box')).toBeVisible()
     await expect(mine.queryByText('Lan’s workstation')).toBeNull()
+    within(canvasElement).getByRole('region', { name: 'Shared computers' }).scrollIntoView({ block: 'center' })
   },
 }
 
