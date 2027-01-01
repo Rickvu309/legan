@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import type { SubagentsChat } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
+import { createMoveSuggestions } from './moveSuggestions.ts'
+import { createStore } from './store.ts'
 import { send } from './testing/asks.ts'
 import { bench, open, sourceOf } from './testing/bench.ts'
 
@@ -23,13 +25,28 @@ async function working() {
   const post = (path: string, body: object = {}) => s.app.request(path, { headers: s.person.headers, method: 'POST', body: JSON.stringify(body) })
   const offered = async (more: object = {}) => {
     const answer = await suggest(more)
-    assert.match(answer.text, /Keep working here/, answer.text)
+    assert.equal(answer.text, 'The person now sees your suggestion, and only they can move the work. Keep working here and don’t wait for an answer.')
     const found = await read()
     assert.ok(found)
     return found
   }
   return { s, main, laptop, move, suggest, read, dismiss, post, offered }
 }
+
+test('a chat without a suggestion needs only its session record', async () => {
+  const { s, main } = await working()
+  const unexpected = () => assert.fail(`Session ${main.sessionId} has no sign of a move suggestion.`)
+  const moves = createMoveSuggestions({
+    platform: s.platform,
+    records: { ...s.records, get: (reader, collection, id, options) => {
+      assert.equal(collection, 'agentSessions')
+      return s.records.get(reader, collection, id, options)
+    } },
+    store: { ...createStore(s.platform), isSubagent: unexpected },
+    runs: { ...s.runs, chats: { ...s.runs.chats, newest: unexpected } },
+  })
+  assert.equal(await moves.shown({ workspace: s.me, person: s.me }, main.sessionId), null)
+})
 
 test('suggesting keeps the only run working, takes no place and accepts no words for the line', async () => {
   const { s, main, laptop, suggest, read, offered } = await working()

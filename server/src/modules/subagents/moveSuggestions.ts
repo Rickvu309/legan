@@ -23,6 +23,9 @@ const input = z.strictObject({
 export function createMoveSuggestions({ platform: { db }, runs, records, store }: Deps) {
   async function current(tx: Tx, { workspace, person }: Reader, session: string, writing: boolean) {
     if (person !== workspace || !store.on(workspace)) return null
+    const readChat = () => records.get({ workspace, person }, 'agentSessions', session, { tx })
+    const seen = writing ? null : await readChat()
+    if (!writing && !seen?.data?.['moveSuggestion']) return null
     if (writing) await store.hold(tx, workspace, session)
     const last = (await runs.chats.newest(tx, workspace, [session])).get(session)
     if (!last || last.person !== person || last.state !== 'running') return null
@@ -32,7 +35,7 @@ export function createMoveSuggestions({ platform: { db }, runs, records, store }
       const now = (await runs.chats.newest(tx, workspace, [session])).get(session)
       if (now?.runId !== last.runId || now.state !== 'running') return null
     }
-    const chat = await records.get({ workspace, person }, 'agentSessions', session, { tx })
+    const chat = seen ?? await readChat()
     if (!chat?.data || await store.isSubagent(tx, workspace, session)) return null
     const setting = await settingOf(records, workspace, { tx })
     return setting && { run: last.runId, sign: chat.data['moveSuggestion'], setting }
@@ -76,7 +79,7 @@ export function createMoveSuggestions({ platform: { db }, runs, records, store }
       if (!rowCount) throw new ToolRefused('The person declined a move for this request. Keep working here.')
       await runs.chats.showMoveSuggestion(tx, workspace, session, id)
     })
-    return 'Only the person who started this work can move it. Keep working here. Don’t wait for an answer.'
+    return 'The person now sees your suggestion, and only they can move the work. Keep working here and don’t wait for an answer.'
   }
 
   return {
