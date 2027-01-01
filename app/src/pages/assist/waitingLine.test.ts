@@ -43,6 +43,7 @@ const chatOf = (state: RunState, line: WaitingItem[] = []): AgentSession => ({
 const item = (id: string, state: WaitingItem['state'] = 'waiting', more: Partial<WaitingItem> = {}): WaitingItem => ({ id: `wait-${id}`, requestId: id, at, state, ...more })
 
 type Sent = { duringRun?: string; requestId: string; message: string; waits?: true; insteadOf?: string[] }
+type Kept = ReturnType<typeof keptReplies>[number][1]
 
 function open(t: { after(fn: () => void): void }, state: RunState, more: object = {}, stop = async () => ({})) {
   ID = crypto.randomUUID()
@@ -589,4 +590,33 @@ test('Stop holds the messages written while the first is still being saved', asy
   answers[0]!.give()
   await settled()
   assert.deepEqual(kept().sort(), [['First', 'stopped'], ['Second', 'stopped']])
+})
+
+const tries = { retryReply: (reply: Kept) => void retryReply(ID, reply.requestId), followUp: (reply: Kept) => void followUp(ID, reply.text, sentAgainWith(reply)) }
+
+for (const [name, again] of Object.entries(tries)) for (const times of [1, 2]) test(`a message written after a stopped one was sent again names its run, ${name}, ${times} of 2`, async t => {
+  const { sent, answers } = open(t, 'done', { documents: [{ id: 'doc-1', title: 'Plan' }] })
+  let save = Promise.withResolvers<null>()
+  let saves = true
+  scriptSaves(() => saves ? save.promise : null)
+  t.after(() => scriptSaves(null))
+  followUp(ID, 'First', { documentId: 'doc-1' })
+  await settled()
+  for (let stopped = 1; stopped <= times; stopped++) {
+    await stopRun(ID)
+    save.resolve(null)
+    await settled()
+    assert.deepEqual([kept(), sent.length], [[['First', 'stopped']], 0])
+    save = Promise.withResolvers()
+    saves = stopped < times
+    again(keptReplies(getState())[0]![1])
+    await settled()
+  }
+  followUp(ID, 'Second')
+  await settled()
+  answers[0]!.give({ id: 'run-2', state: 'queued' })
+  await settled()
+  assert.deepEqual(sent.map(one => [one.message, one.duringRun]), [['First', undefined], ['Second', 'run-2']])
+  answers[1]!.give()
+  await settled()
 })
