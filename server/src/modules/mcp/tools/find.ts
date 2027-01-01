@@ -37,18 +37,18 @@ function finder(db: Db, kinds: readonly Findable[]) {
   const [first, ...others] = kinds.map(({ kind }) => kind)
   if (first === undefined) return []
   const input = {
-    words: z.string().max(200).default('').describe('Words in the id, title or label, with or without accents. Every word must match.'),
+    words: z.string().max(200).default('').describe('Every word must be in the id, title or label.'),
     kind: z.enum([first, ...others]).optional(),
     status: filter('status', 'todo').optional().describe('Such as todo, in-progress or done.'),
     project: filter('project', 'its id or name').optional().describe('Id or name.'),
     assignee: filter('assignee', 'me').optional().describe('Id or name, or me.'),
-    changed_since: z.iso.datetime({ offset: true, error: `Give the time with its offset, such as ${TIME}.` }).optional().describe(`Time with its offset, such as ${TIME}.`),
-    archived: z.boolean().default(false).describe('Also find archived Factory records.'),
-    cursor: z.string().max(2_000).optional().describe('From the page before, with everything else the same.'),
+    changed_since: z.iso.datetime({ offset: true, error: `Give the time with its offset, such as ${TIME}.` }).optional().describe(`Such as ${TIME}.`),
+    archived: z.boolean().default(false).describe('Archived Factory records too.'),
+    cursor: z.string().max(2_000).optional().describe('From the page before, all else the same.'),
   }
   const find: ReadTool<typeof input> = {
     name: 'find', title: 'Find', app: 'office', level: 'read', writes: false, input,
-    words: `Find records by words, filters or both: ${[first, ...others].join(', ')}. ${PAGE} a page: an exact id first, then titles, then the rest, newest change first. Records that change while you turn pages come at the end, so one may come twice. ${OUTSIDE}`,
+    words: `Find records by words, filters or both. ${PAGE} a page: an exact id, then titles, then the rest, newest change first. One that changes meanwhile may come twice. ${OUTSIDE}`,
     async use({ words, kind, status, project, assignee, changed_since, archived }, call) {
       const asked = { words, kind: kind ?? null, status: status ?? null, project: project ?? null, assignee: assignee ?? null, changedSince: changed_since ? new Date(changed_since) : null, archived }
       const looks: Awaited<ReturnType<Findable['find']>>[] = []
@@ -72,11 +72,11 @@ export function findTools({ platform: { db }, kinds }: Pick<ToolParts, 'platform
   if (!readable.length) return []
   const input = {
     ids: z.array(z.string().min(1).max(200)).min(1).max(MOST_IDS),
-    from: z.string().max(400).optional().describe('Where a long record goes on, from the answer before. With one id only.'),
+    from: z.string().max(400).optional().describe('Of a long record, from the answer before. With one id only.'),
   }
   const read: ReadTool<typeof input> = {
     name: 'read', title: 'Read', app: 'office', level: 'read', writes: false, input,
-    words: `Read up to ${MOST_IDS} records by id or key: ${readable.map(({ kind }) => kind).join(', ')}. Each comes with its revision, which a later change asks for. ${OUTSIDE}`,
+    words: `Read up to ${MOST_IDS} records by id or key: ${readable.map(({ kind }) => kind).join(', ')}. Each has the revision that a change asks for. ${OUTSIDE}`,
     async use({ ids, from }, call) {
       const every = [...new Set(ids)]
       if (from !== undefined && every.length > 1) throw new ToolRefused('Give from with one id only.')

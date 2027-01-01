@@ -70,34 +70,34 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
   const [people, tags] = [z.array(named).max(100), z.array(named).max(50)]
   const day = z.iso.date().refine(asked => asked >= FIRST_DAY, 'Give a year from 1000 on.').nullable().optional()
   const input = {
-    id: named.optional().describe('The project to change. Leave it out to make a new one.'),
-    expected: z.int().min(1).optional().describe('With id: the revision that read gave. If the project has changed since, nothing is changed and you hear which fields did. Needed to replace a name, summary, description or milestone name that is there, and to remove a milestone.'),
+    id: named.optional().describe('Left out: a new project.'),
+    expected: z.int().min(1).optional().describe('With id: the revision that read gave. Needed to replace a text or a name and to remove a milestone.'),
     name: title.optional().describe('One line. Needed for a new project.'),
     summary: line.max(LONGEST_SUMMARY).optional().describe('One line.'),
-    description: z.string().max(LONGEST_DESCRIPTION, `This description is too long. The most is ${LONGEST_DESCRIPTION} characters.`).optional().describe('The whole description in Markdown, with everything that should stay.'),
-    status: z.enum(STATUSES).optional().describe('Left out for a new project: backlog.'),
+    description: z.string().max(LONGEST_DESCRIPTION, `This description is too long. The most is ${LONGEST_DESCRIPTION} characters.`).optional().describe('The whole Markdown, with all that should stay, at most 100,000 characters.'),
+    status: z.enum(STATUSES).optional().describe('Left out of a new project: backlog.'),
     priority: z.enum(PRIORITIES).optional(),
-    lead: named.nullable().optional().describe('Id or name, or me for the person of this connection. The lead is always a member. Null removes the lead.'),
-    members: people.optional().describe('Only for a new project. Ids or names, or me.'),
-    add_members: people.optional().describe('Only with id. People to add. The others stay.'),
-    remove_members: people.optional().describe('Only with id. People to take out. The others stay.'),
-    start: day.describe('Such as 2027-01-31. Null clears it.'),
-    target: day.describe('Such as 2027-03-31, on or after the start. Null clears it.'),
-    team: named.optional().describe('Id or name. A project in a closed team can only be opened by the people of that team.'),
-    labels: tags.optional().describe('Only for a new project. Ids or names of labels that exist.'),
-    add_labels: tags.optional().describe('Only with id. Labels to add. The others stay.'),
-    remove_labels: tags.optional().describe('Only with id. Labels to take away. The others stay.'),
+    lead: named.nullable().optional().describe('Id or name, or me. The lead is always a member.'),
+    members: people.optional().describe('New project only. Ids or names, or me.'),
+    add_members: people.optional().describe('With id.'),
+    remove_members: people.optional().describe('With id.'),
+    start: day,
+    target: day,
+    team: named.optional().describe('Id or name. Only the people of a closed team can open its projects.'),
+    labels: tags.optional().describe('New project only. Ids or names.'),
+    add_labels: tags.optional().describe('With id.'),
+    remove_labels: tags.optional().describe('With id.'),
     milestones: z.array(z.strictObject({
-      id: named.optional().describe('Id or name of a milestone that is there. Leave it out to add one.'),
-      name: title.optional().describe('Needed for a new milestone. With id: its new name.'),
+      id: named.optional().describe('Id or name. Left out: a new one.'),
+      name: title.optional().describe('Needed for a new one.'),
       date: day,
       done: z.boolean().optional(),
-      remove: z.literal(true).optional().describe('With id: takes the milestone out. Needs expected.'),
-    })).min(1).max(50).optional().describe('Only the milestones to add or change. The others stay as they are.'),
+      remove: z.literal(true).optional().describe('Needs id and expected.'),
+    })).min(1).max(50).optional().describe('Only those to add or change.'),
     update: z.strictObject({
-      lines: z.array(line.min(1).max(LONGEST_LINE)).min(1).max(50).refine(lines => lines.some(canBeSeen), 'Write something in the update.').describe('Each line is one point.'),
-      health: z.enum(HEALTHS).optional().describe('Left out: the health that the project has.'),
-    }).optional().describe('Posts a project update for a project that is there.'),
+      lines: z.array(line.min(1).max(LONGEST_LINE)).min(1).max(50).refine(lines => lines.some(canBeSeen), 'Write something in the update.').describe('Each is one point, on one line.'),
+      health: z.enum(HEALTHS).optional(),
+    }).optional().describe('With id: posts a project update.'),
   }
   type Given = Parameters<WriteTool<typeof input>['write']>[0]
   type Body = Awaited<ReturnType<typeof documents.forAgents.text>>['body']
@@ -178,7 +178,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
 
   const saveProject: WriteTool<typeof input> = {
     name: 'save_project', title: 'Create or change a project', app: 'office', level: 'act', writes: true, destructive: false, idempotent: true, input, facts,
-    words: 'Creates a project, or changes one that is there: only what you give is changed. It can also post a project update. The answer tells the id, the revision and the milestones. People see that you made the change, and your text is marked as outside text. It doesn’t delete projects.',
+    words: 'Create a project, or change the one whose id you give: only what you give is changed, and null empties a field. People see what you did, and your text is marked as outside text.',
     async write(given, call) {
       const { id, expected, name, description, update } = given
       if (id === undefined && [expected, update, given.add_members, given.remove_members, given.add_labels, given.remove_labels].some(one => one !== undefined)) throw new ToolRefused(NEEDS_ID)

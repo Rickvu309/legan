@@ -25,7 +25,7 @@ const refused = (sent: Sent, said: RegExp | string, code?: string) => {
   assert.deepEqual(sent.structuredContent, code === undefined ? undefined : { code })
 }
 
-const wasEdited = (key: string) => `${key} was edited after revision 1 of BP-1 was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve BP-1 again first.`
+const wasEdited = (key: string) => `${key} was edited after revision 1 of BP-1 was approved, so the text you see is not the approved one and no work order can be cut from it. BP-1 has to be approved again first.`
 
 const copied = (place: string) => `${place} a test case of this project word for word, so nothing was saved. Whoever builds the work must not learn how it is tested. Describe what the product should do, not the test.`
 

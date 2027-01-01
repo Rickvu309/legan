@@ -196,12 +196,12 @@ export function waitTools(parts: WaitParts): readonly ReadTool[] {
   const lookAt = looksWith(parts, find)
 
   const input = {
-    id: z.string().min(1).max(200).optional().describe('Of a run, chat, work order, attempt or delivery. Leave it out for anything that needs the person.'),
+    id: z.string().min(1).max(200).optional().describe('Of a run, chat, work order, attempt or delivery. Left out: anything that needs the person.'),
     cursor: z.string().max(400).optional().describe('From the answer before.'),
   }
   const wait: ReadTool<typeof input> = {
     name: 'wait', title: 'Wait for a change', app: 'office', level: 'read', writes: false, waits: { answerMs: ANSWER_MS }, input,
-    words: `Wait up to 45 seconds until something changes. The first call answers at once: how it stands now, what it waits for, and a cursor. Give the cursor back to wait for the next change, and go on with each new cursor. After an answer to a question, a move or a next attempt it follows the work and names the new id. ${OUTSIDE}`,
+    words: `Wait up to 45 seconds for a change. The first call answers at once: how it stands, what it waits for, and a cursor. Give the newest cursor back to wait for the next change. It follows the work into a new run or attempt and names the new id. ${OUTSIDE}`,
     async use({ id }, call) {
       const { signal, cursor } = call
       const asked = id ?? NEEDS

@@ -91,7 +91,7 @@ export const listWords = (keys: readonly string[]): string =>
 export function changedSentence({ textChanged, moved }: BlueprintState, approvedRevision: number): string {
   if (!moved.length) return `Work orders keep using revision ${approvedRevision} until you approve again.`
   const names = listWords(moved.map(r => r.record?.key ?? 'A linked requirement'))
-  return `${names} ${textChanged ? 'also ' : ''}changed since you approved this. Work orders keep using the approved revisions until you approve again.`
+  return `${names} ${textChanged ? 'also ' : ''}changed since this was approved. Work orders keep using the approved revisions until you approve again.`
 }
 
 export function freezesSentence(linked: readonly LinkedRequirement[]): string {
