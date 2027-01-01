@@ -489,6 +489,7 @@ export const SuggestedAtLimit: Story = {
 }
 
 const orders = orderServer()
+const readSettings = orders.calls.read
 let reply: (rows: OrderAccount[]) => void
 const pending = () => {
   orders.calls.read = () => null
@@ -565,7 +566,7 @@ export const ChosenBeforeLimit: Story = {
     await userEvent.click(dialog.getByLabelText('Model'))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /Luna/ }))
     await waitFor(() => expect(dialog.getByLabelText('Model')).toHaveTextContent('Luna'))
-    orderCalls.read = orders.saved
+    orderCalls.read = readSettings
     orders.otherTab({})
     update(s => ({ computer: { ...s.computer, models: { ...s.computer.models, codex: 'default' } } }))
     askAccountsAgain()
