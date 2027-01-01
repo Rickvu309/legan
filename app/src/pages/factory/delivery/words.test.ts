@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { nowMs, whenText } from '../kit/clock.ts'
 import { test } from 'node:test'
 import type { PullRequest } from '../../../../../shared/index.ts'
-import { NOT_ADDED, ONLY_STARTER, branchPlace, buildsYourself, changesFirst, notAdded, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullFacts, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
+import { issueTargetWarning, NOT_ADDED, ONLY_STARTER, branchPlace, buildsYourself, changesFirst, notAdded, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullFacts, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -337,4 +337,17 @@ test('a merged pull request says the last follow-up was not added only when that
   assert.equal(notAdded('delivered', { ...delivery, reason: 'opened_late' }, attempts, { decision: 'changes_requested' }), false)
   assert.equal(notAdded('changes_requested', delivery, attempts, { decision: 'changes_requested' }), false)
   assert.equal(NOT_ADDED, 'The last follow-up or request was not added.')
+})
+
+test('a rewritten target offers a new resolution instead of repeating delivery', () => {
+  const failure = failureWords({ reason: 'target_rewritten', error: null }, place)
+  assert.equal(failure.act, 'build')
+  assert.match(failure.text, /Resolve again/)
+})
+
+test('the target beside a linked issue warns only about a non-default branch', () => {
+  assert.equal(issueTargetWarning('release', 'main', 42), 'Merging into release won’t close issue #42. Choose main to close it.')
+  assert.equal(issueTargetWarning('main', 'main', 42), '')
+  assert.equal(issueTargetWarning('', 'main', 42), '')
+  assert.equal(issueTargetWarning('release', 'main', undefined), '')
 })

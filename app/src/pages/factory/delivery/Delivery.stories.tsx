@@ -572,6 +572,15 @@ export const Updating: Story = {
   },
 }
 
+export const TargetRewritten: Story = {
+  ...at({ stage: 'delivery_failed', onto: { number: 128, head: HEAD, resolve: true, target: 'main' }, delivery: { state: 'failed', reason: 'target_rewritten', error: 'The commit is no longer on main.', pullRequest: pullRequest(), endedAt: ago(2) } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Resolve again' })).toBeVisible())
+    await expect(canvas.queryByRole('button', { name: /Deliver again/ })).toBeNull()
+  },
+}
+
 export const PullMoved: Story = {
   ...at({ stage: 'delivery_failed', onto: { number: 128, head: HEAD }, delivery: { state: 'failed', reason: 'pull_request_moved', error: 'Pull request #128 got new commits, so build again on top of them.', pullRequest: pullRequest(), endedAt: ago(2) } }),
   name: 'The pull request gained commits: build again, and the pull request stays open',
@@ -653,7 +662,13 @@ export const ChecksUnreadable: Story = {
 }
 
 export const Conflicts: Story = {
-  ...at(delivered({ merge: 'conflicts' })),
+  ...page('/work-order/WO-1', { setup: () => {
+    setup(delivered({ merge: 'conflicts' }))()
+    update(s => ({
+      computers: s.computers!.map(one => ({ ...one, runnerVersion: '0.3.0', agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
+      agentAccounts: [{ id: 'acc-1', machine: 'mach-studio', agent: 'claude', method: 'claude.ai', plan: 'Max', label: 'Claude Code Max', state: 'ready', connectedAt: ago(1), checkedAt: null, expiresAt: null }],
+    }))
+  } }),
   name: 'Conflicts with the default branch',
   play: async ({ canvasElement }) => {
     const card = await section(canvasElement)
@@ -662,12 +677,9 @@ export const Conflicts: Story = {
     const next = within(canvasElement).getByRole('region', { name: 'Next step' })
     const ask = within(next).getByRole('link', { name: 'Request changes' })
     const open = within(next).getByRole('link', { name: 'Open pull request' })
-    await expect(open.className).toMatch(/\bprimary\b/)
+    await expect(open.className).not.toMatch(/\bprimary\b/)
     await expect(ask.className).not.toMatch(/\bprimary\b/)
-    open.focus()
-    await expect(open).toHaveFocus()
-    await userEvent.keyboard('{Enter}')
-    await expect(open).toHaveFocus()
+    await waitFor(() => expect(within(next).getByRole('button', { name: 'Resolve conflicts' })).toBeEnabled())
   },
 }
 
@@ -751,7 +763,10 @@ export const OptionsClosed: Story = {
 }
 
 export const OptionsFilled: Story = {
-  ...at({ stage: 'accepted' }),
+  ...page('/work-order/WO-1', { setup: () => {
+    setup({ stage: 'accepted' })()
+    patch('workOrders', 'wor-1', { githubIssue: { repository: REPOSITORY, number: 42, url: `https://${REPOSITORY}/issues/42`, readAt: ago(10), author: 'maya', title: TITLE, text: 'We miss the reminders.', comments: [], omitted: 0, cut: false } })
+  } }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const button = await canvas.findByRole('button', { name: 'Pull request options' })
@@ -759,6 +774,7 @@ export const OptionsFilled: Story = {
     await userEvent.keyboard('{Enter}')
     await userEvent.click(await canvas.findByRole('checkbox', { name: 'Open as a draft' }))
     await userEvent.type(canvas.getByRole('textbox', { name: 'Target branch' }), 'release/next')
+    await waitFor(() => expect(canvas.getByText('Merging into release/next won’t close issue #42. Choose main to close it.')).toBeVisible())
     const reviewers = canvas.getByRole('textbox', { name: 'Reviewers' })
     await userEvent.type(reviewers, '-flag')
     await expect(canvas.getByRole('button', { name: 'Deliver' })).toBeDisabled()

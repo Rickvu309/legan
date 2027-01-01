@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
+import { conflictTree } from '../conflicts.mjs'
 import { trialMerges } from '../fits.mjs'
 import { redact } from '../redact.mjs'
 import { put, repository, run } from './git-fixture.mjs'
@@ -387,4 +388,171 @@ test('an older Git, or none, is unknown, each with its own word', { skip: !UNIX 
   chmodSync(join(dir, 'old/git'), 0o755)
   process.env.PATH = [join(dir, 'old'), path].join(delimiter)
   assert.deepEqual(await ask(), [{ name: 'main', unknown: 'git_old' }])
+})
+
+test('a Git without merge-tree --write-tree gets an actionable refusal', { skip: !UNIX }, async t => {
+  const { dir, folder, first } = project(t)
+  const path = process.env.PATH
+  t.after(() => { process.env.PATH = path })
+  put(dir, { 'old/git': '#!/bin/sh\ncase "$*" in *merge-tree*) echo "usage: git merge-tree" >&2; exit 129;; esac\nPATH="$ORIGINAL_PATH" exec git "$@"\n'.replace('$ORIGINAL_PATH', path) })
+  chmodSync(join(dir, 'old/git'), 0o755)
+  process.env.PATH = [join(dir, 'old'), path].join(delimiter)
+  await assert.rejects(conflictTree(folder, first, first, new AbortController().signal), /Git 2\.38 or later/)
+})
+
+for (const [kind, left, right] of [
+  ['deleted against modified', {}, { a: 'other' }],
+  ['renamed twice', { b: LINES }, { c: LINES }],
+]) test(`conflict resolution refuses ${kind}`, async t => {
+  const { folder } = project(t)
+  const start = save(folder, { a: LINES })
+  await assert.rejects(conflictTree(folder, save(folder, left, start), save(folder, right, start), new AbortController().signal), /renames, deletions/)
+})
+
+test('a submodule conflict never picks either commit silently', async t => {
+  const { folder } = project(t)
+  const start = save(folder, { a: { submodule: '1'.repeat(40) } })
+  const side = digit => save(folder, { a: { submodule: digit.repeat(40) } }, start)
+  await assert.rejects(conflictTree(folder, side('2'), side('3'), new AbortController().signal), /submodules/)
+})
+
+for (const merge of ['-merge', 'merge=union', 'merge=my-driver', 'merge=binary']) for (const side of ['pull', 'target']) test(`effective ${merge} on the ${side} stops even a clean file before resolution`, async t => {
+  const { folder } = project(t)
+  const start = save(folder, { a: LINES, src: { file: LINES } })
+  const branch = name => save(folder, { a: name, src: { file: changed(name === 'pull' ? 1 : 9, name), ...(name === side && { '.gitattributes': `file ${merge}\n` }) } }, start)
+  await assert.rejects(conflictTree(folder, branch('pull'), branch('target'), new AbortController().signal), /src\/file/)
+})
+
+test('a rename cannot hide a destination merge attribute', async t => {
+  const { folder } = project(t)
+  const start = save(folder, { old: LINES, a: 'one' })
+  const pull = save(folder, { new: changed(1, 'new'), '.gitattributes': 'new -merge\n', a: 'pull' }, start)
+  const target = save(folder, { old: changed(9, 'other'), a: 'target' }, start)
+  await assert.rejects(conflictTree(folder, pull, target, new AbortController().signal), /new.*Git/)
+})
+
+test('personal configuration, attributes and remembered resolutions never change the merge', async t => {
+  const { folder, dir } = project(t)
+  const { started, command } = marker(dir)
+  const start = save(folder, { a: LINES, b: LINES })
+  const pull = save(folder, { a: 'team', b: changed(1, 'first') }, start)
+  const target = save(folder, { a: 'main', b: changed(9, 'last') }, start)
+  const merge = () => conflictTree(folder, pull, target, new AbortController().signal)
+  const expected = await merge()
+  livingIn(t, dir)
+  put(dir, { '.gitconfig': '[include]\n path = settings\n', settings: '[merge]\n default = union\n' })
+  assert.deepEqual(await merge(), expected)
+  rmSync(join(dir, '.gitconfig'))
+  put(dir, { '.config/git/attributes': '* merge=union\n' })
+  assert.deepEqual(await merge(), expected)
+  rmSync(join(dir, '.config/git/attributes'))
+  put(folder, { '.git/info/attributes': '* -merge\n' })
+  assert.deepEqual(await merge(), expected)
+  rmSync(join(folder, '.git/info/attributes'))
+  put(folder, { '.git/local-attributes': '* merge=union\n' })
+  run(folder, 'config', 'core.attributesFile', join(folder, '.git', 'local-attributes'))
+  assert.deepEqual(await merge(), expected)
+  run(folder, 'config', '--unset', 'core.attributesFile')
+  run(folder, 'config', 'merge.custom.driver', command('merge'))
+  run(folder, 'config', 'extensions.worktreeConfig', 'true')
+  run(folder, 'config', '--worktree', 'merge.default', 'custom')
+  assert.deepEqual(await merge(), expected)
+  for (const [key, value] of Object.entries({
+    'merge.renames': 'false', 'merge.renameLimit': '1', 'merge.directoryRenames': 'true',
+    'merge.conflictStyle': 'diff3', 'merge.renormalize': 'true', 'diff.renames': 'false', 'diff.algorithm': 'minimal',
+    'diff.renameLimit': '2', 'core.eol': 'crlf', 'core.bigFileThreshold': '1', 'rerere.enabled': 'true', 'branch.main.mergeOptions': '-Xours',
+  })) run(folder, 'config', key, value)
+  assert.deepEqual(await merge(), expected)
+  assert.equal(started(), '')
+})
+
+test('one-sided binary files and identical edits need no merge driver', async t => {
+  const { folder } = project(t)
+  const start = save(folder, { a: LINES, same: 'old' })
+  const shared = { '.gitattributes': '* text=auto\n*.png binary\nsame merge=custom\n', same: 'new' }
+  const pull = save(folder, { ...shared, a: 'team', 'new.png': 'png\0data' }, start)
+  const target = save(folder, { ...shared, a: 'main', 'other.png': 'other\0data' }, start)
+  const { files, tree } = await conflictTree(folder, pull, target, new AbortController().signal)
+  assert.deepEqual([...files.keys()], ['a'])
+  assert.equal(run(folder, 'show', tree + ':new.png'), 'png\0data')
+  assert.equal(run(folder, 'show', tree + ':other.png'), 'other\0data')
+})
+
+for (const [setting, value, attr] of [
+  ...['text=auto', 'text eol=crlf', 'crlf', 'ident', 'filter=custom', 'working-tree-encoding=UTF-8', 'diff=custom', 'conflict-marker-size=4', 'conflict-marker-size=11'].map(attr => ['merge.default', 'text', '* ' + attr]),
+  ['merge.default', 'text', 'a merge=text'],
+  ['diff.context', '6', 'a merge'],
+  ['merge.verbosity', '1', 'elsewhere conflict-marker-size=3'],
+]) test(`the conflict list, markers and clean merge match Git with ${setting} and ${attr}`, async t => {
+  const { folder } = project(t)
+  run(folder, 'config', setting, value)
+  const common = { '.gitattributes': attr + '\n' }
+  const start = save(folder, { ...common, a: LINES, b: LINES })
+  const pull = save(folder, { ...common, a: changed(3, 'team'), b: changed(1, 'first') }, start)
+  const target = save(folder, { ...common, a: changed(3, 'main'), b: changed(9, 'last') }, start)
+  const { tree, files } = await conflictTree(folder, pull, target, new AbortController().signal)
+  run(folder, 'checkout', '--detach', '-f', pull)
+  const native = spawnSync('git', ['merge', '--no-ff', '--no-commit', target], { cwd: folder, encoding: 'utf8' })
+  assert.equal(native.status, 1, native.stderr)
+  assert.deepEqual([...files.keys()], run(folder, 'diff', '--name-only', '--diff-filter=U').split('\n'))
+  assert.equal(run(folder, 'show', tree + ':a').replace(pull, 'HEAD'), run(folder, 'show', 'AUTO_MERGE:a'))
+  assert.equal(run(folder, 'ls-tree', tree, 'b', '.gitattributes'), run(folder, 'ls-tree', 'AUTO_MERGE', 'b', '.gitattributes'))
+})
+
+test('Git combines multiple merge bases before finding the conflicted text', async t => {
+  const { folder } = project(t)
+  const start = save(folder, { a: LINES })
+  const left = save(folder, { a: changed(2, 'left') }, start)
+  const right = save(folder, { a: changed(2, 'right') }, start)
+  const pull = save(folder, { a: changed(2, 'team') }, left, right)
+  const target = save(folder, { a: changed(2, 'main') }, right, left)
+  const resolution = await conflictTree(folder, pull, target, new AbortController().signal)
+  assert.deepEqual([...resolution.files.keys()], ['a'])
+  const native = spawnSync('git', ['merge-tree', '--write-tree', pull, target], { cwd: folder, encoding: 'utf8' })
+  assert.equal(native.status, 1)
+  assert.equal(resolution.tree, native.stdout.split('\n')[0])
+})
+
+test('a rename cannot hide a source merge attribute', async t => {
+  const { folder } = project(t)
+  const start = save(folder, { old: LINES, a: 'one' })
+  const pull = save(folder, { new: changed(1, 'new'), a: 'pull' }, start)
+  const target = save(folder, { old: changed(9, 'other'), '.gitattributes': 'old merge=custom\n', a: 'target' }, start)
+  await assert.rejects(conflictTree(folder, pull, target, new AbortController().signal), /old.*Git/)
+})
+
+test('a resolution that Git would reuse locally stays out of the isolated merge', async t => {
+  const { folder } = project(t)
+  const start = save(folder, { a: LINES })
+  const pull = save(folder, { a: 'team\n' }, start)
+  const target = save(folder, { a: 'main\n' }, start)
+  const merge = () => conflictTree(folder, pull, target, new AbortController().signal)
+  const expected = await merge()
+  run(folder, 'config', 'rerere.enabled', 'true')
+  run(folder, 'checkout', '-f', '--detach', pull)
+  const conflict = () => assert.equal(spawnSync('git', ['merge', '--no-commit', target], { cwd: folder }).status, 1)
+  conflict()
+  put(folder, { a: 'remembered\n' })
+  run(folder, 'rerere')
+  run(folder, 'merge', '--abort')
+  conflict()
+  assert.equal(readFileSync(join(folder, 'a'), 'utf8').trim(), 'remembered')
+  assert.deepEqual(await merge(), expected)
+})
+
+test('a merge that is not used leaves nothing in the repository, and one that is used is there whole', async t => {
+  const { folder } = project(t)
+  const lines = (...changes) => Array.from({ length: 9 }, (_, i) => `line ${i}${changes.includes(i) ? ' changed' : ''}`).join('\n') + '\n'
+  const start = save(folder, { file: lines() })
+  const held = () => run(folder, 'count-objects', '-v')
+  const merge = (pull, target) => conflictTree(folder, pull, target, new AbortController().signal)
+  const clean = [save(folder, { file: lines(0) }, start), save(folder, { file: lines(8) }, start)]
+  const deleted = [save(folder, { file: lines(0), other: 'a\n' }, start), save(folder, { other: 'b\n' }, start)]
+  const before = held()
+  await assert.rejects(merge(...clean), { reason: 'no_conflicts' })
+  await assert.rejects(merge(...deleted), { reason: 'patch_refused' })
+  assert.equal(held(), before)
+  const { tree } = await merge(save(folder, { file: lines(4) }, start), save(folder, { file: lines(4).replace('changed', 'other') }, start))
+  assert.match(run(folder, 'show', `${tree}:file`), /<<<<<<< /)
+  run(folder, 'fsck', '--connectivity-only')
 })

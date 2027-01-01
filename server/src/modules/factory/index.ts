@@ -26,7 +26,7 @@ import { createRequirements } from './requirements.ts'
 import { createGithubReviews } from './githubReviews.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
-import { createStore } from './store.ts'
+import { createStore, issueLink } from './store.ts'
 import { createVersions, savedVersions } from './versions.ts'
 import { COLLECTION, createSuggestionLane } from './suggestions.ts'
 import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './switch.ts'
@@ -34,6 +34,7 @@ import { createWorkGrants } from './workGrants.ts'
 import { createResults } from './results.ts'
 import { createTests } from './tests.ts'
 import { createTries } from './tries.ts'
+import { createIssueReads } from './issues.ts'
 import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
 export type FactoryHandle = { needs(accountId: AccountId, known: Known, reader?: Reader): Promise<Need[]> }
@@ -68,8 +69,9 @@ export const factory: Module<FactoryHandle> = {
       openWhile: factoryOn,
       whenRead: visibleFits(records),
       removed: removeOrderWork,
+      history: data => data['githubIssue'] ? { ...data, githubIssue: issueLink(data['githubIssue']) } : data,
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
-      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'lineEnded', 'fits'],
+      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'githubIssue', 'tests', 'line', 'lineEnded', 'fits', 'continuesResolution'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     records.policy('factoryPhases', { owner: 'factory', reads: 'place', openWhile: factoryOn })
@@ -145,7 +147,7 @@ export const factory: Module<FactoryHandle> = {
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(createWorkGrants(context.machines))
     context.runs.buildGate(context.buildGate)
-    const lanes = [createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createGithubReviews, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
+    const lanes = [createRequirements, createBlueprints, createIssueReads, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createGithubReviews, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
     lanes.push(createSwitchState({ ...context, requireReader: signedIn.requireReader }), context.holds.lane)
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)

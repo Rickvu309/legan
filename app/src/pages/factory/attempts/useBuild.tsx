@@ -62,6 +62,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const pull = known?.pullRequest ?? null
   const followed = pull && (stage === 'changes_requested' || latest?.onto?.number === pull.number || known?.state === 'delivered') ? pull : null
   const openFollow = followed?.state === 'open' ? followed : null
+  const resolve = stage === 'delivered' && openFollow?.merge === 'conflicts' && !openFollow.lost
   const shut = useShut(order)
   const kept = goesOnFrom(order, attempts, useStore(s => s.computers) ?? NO_COMPUTERS)
   const unfinished = kept && startsWhere(kept, openFollow) ? kept : null
@@ -79,7 +80,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     const chosen = from.current
     const build = (anyway?: true): void => send(`build:${order.id}:${n}${chosen ? `:${chosen}` : ''}`, async requestId => {
       await saved()
-      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
+      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(resolve && { resolve: true }), ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
       if (latest && answer) dropAnswer(latest.id, answer)
     }, error => {
       if (error instanceof ApiError && error.code === 'work_order_waits') return askAnyway(order.key, error.message, () => build(true))
@@ -117,7 +118,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     const note = access.mayBuild === false ? accessNote : (
       <>
         {accessNote}
-        {!blocked && <span className="fac-at-starts">{choice ?? buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null, openFollow?.number)}</span>}
+        {!blocked && <span className="fac-at-starts">{resolve ? 'Review the result before you update the pull request.' : choice ?? buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null, openFollow?.number)}</span>}
         {choices && kept && !unfinished && <span>{leftOutNote(kept)}</span>}
         {targetNote}
         {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
@@ -130,12 +131,13 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const name = latest?.target.machineName ?? 'your computer'
 
   switch (stage) {
+    case 'delivered': return resolve ? build('Resolve conflicts') : null
     case 'ready': return build('Build')
     case 'closed':
     case 'failed': return build('Build again', true, latest?.state === 'lost' && <MoveBuild order={order} attempt={latest} />)
     case 'changes_requested': return build(`Build attempt ${n}`)
     case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? `${HELD}.` : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, live)
-    case 'running': return step(latest && isOnTheMove(latest) ? moveNote(latest) : latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, live)
+    case 'running': return step(latest && isOnTheMove(latest) ? moveNote(latest) : latest?.state === 'stopping' ? `Stopping on ${name}.` : latest?.onto?.resolve ? `Resolving conflicts on pull request #${latest.onto.number}.` : `Building on ${name}. You can leave this page.`, live)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
     case 'delivery_failed': return {
       primary: null,

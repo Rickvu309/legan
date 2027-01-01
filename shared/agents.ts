@@ -186,6 +186,7 @@ export type AgentSession = {
   wishes?: string[]
   talks?: SubagentsTalkSign[]
   line?: WaitingItem[]
+  fromMain?: { later: number; next: number } | null
   seenAt?: string
   doneAt?: string | null
   snooze?: string | null
@@ -363,6 +364,7 @@ export type Computer = {
   runnerVersion: string | null
   pullOptions?: true
   readsGithub?: true
+  readsIssues?: true
   updateAvailable: boolean
   notTaken?: { version: string; why: 'went_back' | 'not_started' | 'needs_command' }
   updateCommand?: string
@@ -453,6 +455,6 @@ export type TargetAsk = { machine: string; account: string; repository: string; 
 
 export type TargetAnswer = { target: WorkTarget; warning: string | null } | { target: null; block: WorkBlock }
 
-export type TargetComputer = WorkAvailability & { id: string; accounts: Record<string, WorkAvailability> }
+export type TargetComputer = WorkAvailability & { resolveBlock?: WorkBlock; id: string; accounts: Record<string, WorkAvailability> }
 
 export type WorkTargets = { repository: string | null; computers: TargetComputer[]; accounts: Record<string, WorkAvailability> }

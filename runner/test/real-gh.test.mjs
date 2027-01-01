@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { deliver } from '../deliver.mjs'
 import { feedback } from '../feedback.mjs'
+import { issues } from '../issues.mjs'
 import { fakeGitHub } from './fake-github.mjs'
 
 const found = spawnSync('gh', ['--version'], { encoding: 'utf8' })
@@ -70,4 +71,12 @@ test('the real gh knows every command a reading of a pull request uses', only, a
     if (call[1] === 'graphql') assert.match(call.find(arg => arg.startsWith('query=')), /^query=query\(/)
     else assert.equal(call.some(arg => arg === '-f' || arg === '-F'), false, call.join(' '))
   }
+})
+
+test('the real gh accepts the issue search and read queries', only, async t => {
+  const hub = fakeGitHub(t)
+  for (const query of ['-flag', 42]) await issues({ repository: hub.repo.key, query }, { repo: hub.repo, commands: { gh: hub.gh } })
+  const { calls } = hub.read()
+  assert.equal(calls.length, 2)
+  for (const call of calls) understood(hub, call)
 })

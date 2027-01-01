@@ -100,7 +100,12 @@ function createSuggested(kind: FactoryKind, { project, record }: FactorySuggesti
   return made
 }
 
+export const issueStandIn: Pick<FactoryApi, 'readIssue'> = {
+  readIssue: async () => ({ id: '', result: { choices: [], omitted: 0 } }),
+}
+
 const standIns = {
+  readIssue: (...args) => issueStandIn.readIssue(...args),
   access: async () => access.answer(),
   createBlueprint: ({ requestId, project, title, body, requirements, section, parent, order }) => once(requestId, () => {
     const at = nowISO()
@@ -187,7 +192,7 @@ const standIns = {
     linkWork(from, make, record.id)
     return record
   },
-  startAttempt: (id, { requestId, machine, account, model, answer, anyway, from }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway, from)),
+  startAttempt: (id, { requestId, machine, account, model, answer, anyway, from, resolve }) => once(requestId, () => startAttempt(orderById(id), { machine, account, model }, answer, anyway, from, resolve)),
   moveAttempt: (id, { requestId, machine, account, model }) => once(requestId, () => moveAttempt(id, { machine, account, model })),
   moveFresh: (id, { requestId }) => once(requestId, () => moveFresh(id)),
   press: ({ requestId, ...ask }) => once(requestId, () => press(ask)),

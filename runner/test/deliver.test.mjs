@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { checkResolution, conflictTree } from '../conflicts.mjs'
+import { commit, repository, run } from './git-fixture.mjs'
 import { deliver, detailOf, gitHubSignIn } from '../deliver.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
@@ -627,4 +630,42 @@ test('a retry checks requested and completed reviews without requesting anyone a
   assert.deepEqual(retry.pullRequest.unconfirmed, options.reviewers)
   assert.equal(hub.read().created.length, 1)
   assert.equal(hub.read().calls.filter(call => call.includes('POST')).length, 3)
+})
+
+for (const [system, settings] of Object.entries({
+  macOS: { ignoreCase: 'true', precomposeUnicode: 'true' },
+  Windows: { ignoreCase: 'true', symlinks: 'false', fileMode: 'false', autocrlf: 'true' },
+})) test(`a real resolution with ${system} clone settings produces the same merge`, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-resolution-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { folder } = repository(dir, 'project', { '.gitattributes': '* text=auto\n', a: 'before\n' })
+  run(folder, 'checkout', '-qb', 'pull')
+  const pull = commit(folder, { a: 'team\n' })
+  run(folder, 'checkout', '-q', 'main')
+  const target = commit(folder, { a: 'main\n' })
+  const merge = () => conflictTree(folder, pull, target, new AbortController().signal)
+  const expected = await merge()
+  for (const [key, value] of Object.entries(settings)) run(folder, 'config', 'core.' + key, value)
+  const resolution = await merge()
+  assert.deepEqual(resolution, expected)
+  assert.deepEqual([...resolution.files.keys()], ['a'])
+  run(folder, 'read-tree', resolution.tree)
+  writeFileSync(join(folder, 'a'), 'team and main\n')
+  run(folder, 'add', 'a')
+  const tree = run(folder, 'write-tree')
+  await checkResolution(resolution, tree, args => run(folder, ...args))
+  const head = run(folder, 'commit-tree', tree, '-p', pull, '-p', target, '-m', 'Resolved')
+  assert.equal(run(folder, 'merge-tree', '--write-tree', head, target), tree)
+  assert.equal(run(folder, 'show', head + ':a'), 'team and main')
+})
+
+test('the runner reads issues without an agent, a checkout or a push', only, async t => {
+  const c = await computer(t)
+  const item = { number: 7, title: 'Do not run this', state: 'OPEN', url: 'https://github.com/acme/app/issues/7' }
+  c.hub.set(() => ({ graphql: { undefined: { data: { repository: { nameWithOwner: 'Acme/app', hasIssuesEnabled: true }, search: { issueCount: 1, nodes: [item] } } } } }))
+  c.start()
+  const result = await c.last(c.order({ action: 'issues', order: null, key: null, attempt: null, query: 'run' }))
+  assert.deepEqual(result.issueRead, { choices: [{ number: 7, title: item.title, cut: false }], omitted: 0 })
+  assert.deepEqual(c.hub.read().calls.filter(args => args[0] !== 'auth').map(args => args.slice(0, 2)), [['api', 'graphql']])
+  untouched(c.hub)
 })

@@ -19,3 +19,9 @@
   .wo-change-text { flex-basis: calc(100% - var(--space-9)); }
   .wo-change-end { margin-inline-start: var(--space-7); }
 }
+
+.wo-issue { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-2); padding-block: var(--space-3); color: var(--body); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.wo-issue button { max-width: 100%; white-space: normal; text-align: start; height: auto; }
+.wo-discussion { max-height: 12rem; overflow: auto; width: 100%; }
+.wo-discussion blockquote { white-space: pre-wrap; margin: 0 0 var(--space-2); padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--rule); }
+.wo-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); width: 100%; }

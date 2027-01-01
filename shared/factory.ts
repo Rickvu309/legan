@@ -142,7 +142,13 @@ export type LineReason =
 
 export type WorkLine = { press: string; at: string; why: LineReason }
 
+export type IssueChoice = { number: number; title: string; cut: boolean }
+export type IssueWords = { author: string; text: string; cut: boolean }
+export type GitHubIssue = IssueChoice & IssueWords & { repository: string; url: string; readAt: string; comments: IssueWords[]; omitted: number }
+export type IssueRead = { choices: IssueChoice[]; omitted: number } | { issue: GitHubIssue }
+
 export type WorkOrder = FactoryRecord & Planning & {
+  githubIssue?: GitHubIssue
   outOfScope: string
   criteria: Criterion[]
   ready: boolean
@@ -155,6 +161,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestAttempt: string | null
   acceptedAttempt: string | null
   latestDelivery: string | null
+  continuesResolution?: boolean
   from?: OrderSource | null
   tests?: KnownCases
   line?: WorkLine | null
@@ -227,6 +234,8 @@ export type ChangedFile = {
 export type LeftOut = { files?: number; unseen?: number; touched?: number; packages?: number }
 
 export type WorkEvidence = {
+  conflicts?: string[]
+  resolution?: { versions: string; sides: ('pull' | 'target' | 'both')[]; target: string; empty: boolean }
   repository: string
   base: string
   head: string | null
@@ -264,7 +273,7 @@ export type PullChecks =
   | { state: 'unreadable' }
   | { state: 'passed' | 'failed' | 'waiting'; passed: number; failed: number; waiting: number; failing: { name: string; url?: string }[] }
 
-export type PullStart = { number: number; head: string; target?: string }
+export type PullStart = { number: number; head: string; target?: string; resolve?: true }
 
 export type PullOptions = { draft?: true; target?: string; reviewers?: string[] }
 
@@ -300,6 +309,7 @@ export type WorkUnfinished = { commit: string; files?: number; left?: number; fi
 export type WorkCodeStart = { how: 'commit' | 'summary'; from?: 'here' | 'computer'; why?: string }
 
 export type WorkSpec =
+  | { action: 'issues'; order: null; key: null; attempt: null; repository: string; query: string | number }
   | {
     action: 'build'
     order: string
@@ -430,6 +440,8 @@ export type WorkFailure =
   | 'timed_out'
   | 'sandbox_unavailable'
   | 'no_changes'
+  | 'no_conflicts'
+  | 'target_rewritten'
   | 'patch_refused'
   | 'change_holds_key'
   | 'push_refused'

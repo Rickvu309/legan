@@ -130,7 +130,7 @@ function Failure({ order, delivery, attempt, buildAgain }: { order: WorkOrder; d
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}
           {link && <Button size="sm" icon="openOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
-          {build && <ReasonButton size="sm" reason={build.reason} kind={act === 'build' ? 'primary' : 'secondary'} loading={build.busy} onClick={build.press}>Build again</ReasonButton>}
+          {build && <ReasonButton size="sm" reason={build.reason} kind={act === 'build' ? 'primary' : 'secondary'} loading={build.busy} onClick={build.press}>{delivery.reason === 'target_rewritten' ? 'Resolve again' : 'Build again'}</ReasonButton>}
         </div>
       )}
       {build && build.note}

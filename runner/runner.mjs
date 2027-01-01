@@ -7,6 +7,7 @@ import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limit
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, canOpen, changedVersion, forks, invalidRun, localAgent, opensFor, probeAgents, questionOf, quiet, rightsOf, runProblem, takesMessages, toolsFor, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
+import { issues } from './issues.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { feedback } from './feedback.mjs'
 import { codexChanged, dueFor, goneOnIn, madeSince, rememberCopies } from './copies.mjs'
@@ -535,7 +536,7 @@ export function createRunner({
   const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
 
   function jobProblem(run) {
-    if (run.job.action === 'deliver' || run.job.action === 'feedback') return invalidJob(run.job)
+    if (run.job.action === 'deliver' || run.job.action === 'issues' || run.job.action === 'feedback') return invalidJob(run.job)
     if (run.job.action === 'checks' || run.job.action === 'compare') return invalidJob(run.job)
     if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     if (run.agent === 'grok') return 'Legan can’t build with Grok Build yet. Choose Claude Code or Codex, then start it again.'
@@ -613,35 +614,18 @@ export function createRunner({
 
   const factoryAccess = run => run.checkFactoryAccess ? () => retrying(run, () => api.factoryAccess(run.id, run.leaseToken, run.work.signal)) : undefined
 
-  async function feedbackJob(run) {
-    dispatch(run, { type: 'spawned' })
-    let steps = 0
-    let open = null
-    const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
-    const event = await feedback(run.job, {
-      checkAccess: factoryAccess(run),
-      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, secrets, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
-      onStep(label) {
-        finish(true)
-        open = { id: `feedback-${++steps}`, tool: 'Legan', label, detail: '' }
-        emit(run, { type: 'step', ...open })
-      },
-    })
-    finish(event.type === 'done')
-    return event
-  }
-
   async function deliverJob(run) {
     dispatch(run, { type: 'spawned' })
     let steps = 0
     let open = null
     const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
-    const event = await deliver(run.job, {
+    const ask = run.job.action === 'issues' ? issues : run.job.action === 'feedback' ? feedback : deliver
+    const event = await ask(run.job, {
       repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, secrets, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
       checkAccess: factoryAccess(run),
       onStep(label) {
         finish(true)
-        open = { id: `deliver-${++steps}`, tool: 'Legan', label, detail: '' }
+        open = { id: `${run.job.action}-${++steps}`, tool: 'Legan', label, detail: '' }
         emit(run, { type: 'step', ...open })
       },
     })
@@ -710,8 +694,7 @@ export function createRunner({
   }
 
   async function work(run) {
-    if (run.job.action === 'deliver') return deliverJob(run)
-    if (run.job.action === 'feedback') return feedbackJob(run)
+    if (run.job.action === 'deliver' || run.job.action === 'feedback' || run.job.action === 'issues') return deliverJob(run)
     if (run.job.action === 'compare') return compareJob(run)
     blocked = await sandbox.problem()
     if (run.job.action === 'checks') {
@@ -727,7 +710,7 @@ export function createRunner({
     return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent(facts) {
-        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address })
+        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, resolve: job.onto?.resolve, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address })
         dispatch(run, { type: 'spawned' })
       },
       onEnded(over) {
@@ -753,7 +736,7 @@ export function createRunner({
     const repos = home.readRepos()
     return {
       id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: sandbox.contained,
-      repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
+      repos, repo: repos.find(repo => repo.key === run.job.repository), commands, codex: commands.codex,
       checkAccess: factoryAccess(run), onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       askCode: () => retrying(run, () => api.codeFor(run.id, run.leaseToken, run.work.signal)), getCode: options => getCommit({ api, ...network, ...options }),

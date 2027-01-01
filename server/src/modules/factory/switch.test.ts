@@ -41,6 +41,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/requirements': () => ({ body: spec }),
   'POST /factory/blueprints': () => ({ body: spec }),
   'POST /factory/blueprints/:id/approve': t => ({ path: `/factory/blueprints/${t.blueprint.id}/approve`, body: { ...request, marks: {} } }),
+  'POST /factory/github-issues': () => ({ body: { repository: REPO, query: '42' } }),
   'POST /factory/work-orders': t => ({ body: { ...spec, blueprint: t.blueprint.id } }),
   'POST /factory/test-cases': () => ({ body: { ...request, project: 'portal', title: 'A paid invoice' } }),
   'POST /factory/test-results': () => ({ body: { id: 'tsr_late', run: 'run', case: 'case', status: 'passed', tested: { title: 'A paid invoice', preconditions: '', steps: [] }, recordedAt: '2027-01-10T08:00:00.000Z' } }),

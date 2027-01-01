@@ -1,10 +1,11 @@
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 
-export const LATEST_RUNNER_VERSION = '0.2.269'
+export const LATEST_RUNNER_VERSION = '0.2.272'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
 export const FOLLOWS_FROM = '0.2.255'
+export const RESOLVES_CONFLICTS_FROM = '0.2.271'
 export const CARRIES_ONTO_FROM = '0.2.260'
 export const FEEDBACK_FROM = '0.2.268'
 
@@ -17,6 +18,7 @@ export const TESTS_FROM = '0.2.148'
 
 export const PULL_OPTIONS_FROM = '0.2.263'
 
+export const ISSUES_FROM = '0.2.272'
 export const COMPARES_FROM = '0.2.174'
 
 const DEFAULT_SITE = 'https://legan.app'

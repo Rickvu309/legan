@@ -388,6 +388,15 @@
       "kind": "by model and kind of work"
     }
   },
+  "../runs/work.ts resolution": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "versions": "all three versions of each conflicted file",
+      "target": "the target branch",
+      "sides": "which side was kept",
+      "empty": "whether any changes remain"
+    }
+  },
   "../runs/work.ts evidence": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -396,6 +405,8 @@
       "head": "the branch and its commits",
       "branch": "the branch and its commits",
       "files": "the list of changed files",
+      "resolution": "all three versions of each conflicted file",
+      "conflicts": "the names of files that had conflicts",
       "patch": "the changes themselves",
       "patchTruncated": "if something was hidden or cut",
       "redacted": "if something was hidden or cut",
@@ -757,6 +768,46 @@
     "says": {
       "path": "each file that a suggested blueprint names",
       "mark": "whether it is in that commit, new or not found"
+    }
+  },
+  "../runs/work.ts issueChoice": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "number": "issue number",
+      "title": "its title",
+      "cut": "whether text was removed or shortened"
+    }
+  },
+  "../runs/work.ts issueWords": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "author": "who wrote it",
+      "text": "the text",
+      "cut": "whether text was removed or shortened"
+    }
+  },
+  "../runs/work.ts issueList": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "choices": "up to 15 matches",
+      "omitted": "how many were left out"
+    }
+  },
+  "../runs/work.ts githubIssue": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "text": "the text",
+      "repository": "the repository",
+      "url": "its link",
+      "readAt": "when it was read",
+      "comments": "up to eight comments",
+      "omitted": "how many were left out"
+    }
+  },
+  "../runs/work.ts issueDetail": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "issue": "the chosen issue"
     }
   }
 }
