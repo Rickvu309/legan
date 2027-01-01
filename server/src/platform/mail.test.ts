@@ -78,9 +78,6 @@ test('only an answer that says the mail was not taken is a definite refusal', as
     const { url } = await listener(t, json(status, { name: 'x' }))
     assert.equal(await definite(resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url }).send(message)), expected, String(status))
   }
-  const unreachable = resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url: 'http://127.0.0.1:9/emails' })
-  assert.equal(await definite(unreachable.send(message)), false)
-  assert.equal(await definite(unreachable.send({ ...message, attachments: [{ filename: 'x', content: new Uint8Array(MAX_MAIL_ATTACHMENT_BYTES) }] })), true)
 })
 
 test('only a named refusal of this one mail is lasting', async t => {
@@ -120,14 +117,12 @@ test('only a named refusal of this one mail is lasting', async t => {
     const { url } = await listener(t, json(status, { name, message: why }))
     await assert.rejects(resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url }).send(signIn), (error: unknown) => error instanceof MailError && error.lasting === expected && !error.message.includes(why ?? '-'), `${status} ${name} ${why}`)
   }
-  const nobody = resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url: 'http://127.0.0.1:9/emails' })
-  await assert.rejects(nobody.send(message), (error: unknown) => error instanceof MailError && !error.lasting)
-  await assert.rejects(nobody.send({ ...message, attachments: [{ filename: 'x', content: new Uint8Array(MAX_MAIL_ATTACHMENT_BYTES) }] }), (error: unknown) => error instanceof MailError && error.lasting)
 })
 
-test('an unreachable Resend fails the send', async () => {
+test('an unreachable Resend is uncertain and an oversized attachment is refused before sending', async () => {
   const mail = resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url: 'http://127.0.0.1:9/emails' })
-  await assert.rejects(mail.send(message), (error: unknown) => error instanceof MailError && error.status === null)
+  await assert.rejects(mail.send(message), (error: unknown) => error instanceof MailError && error.status === null && !error.definite && !error.lasting)
+  await assert.rejects(mail.send({ ...message, attachments: [{ filename: 'x', content: new Uint8Array(MAX_MAIL_ATTACHMENT_BYTES) }] }), (error: unknown) => error instanceof MailError && error.definite && error.lasting)
 })
 
 test('config takes RESEND_API_KEY and MAIL_FROM together or not at all', () => {
