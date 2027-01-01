@@ -109,9 +109,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
     return db.tx(async tx => {
       await store.lock(tx, accountId)
       const first = await remembered<T>(tx, accountId, key)
+      if (!first && !whileOff) await requireOn(off, tx, accountId)
       const projects = await authorize(tx, first)
       if (first) return first.response
-      if (!whileOff) await requireOn(off, tx, accountId)
       const response = whole(await make(tx))
       if (checked && projects) await requireFactory(records, tx, checked.reader, projects, { settled: true })
       await tx.query('insert into factory_requests (account_id, key, response, created_at, projects) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response), clock.now(), projects])
