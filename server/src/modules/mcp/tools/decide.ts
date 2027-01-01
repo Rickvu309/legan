@@ -164,7 +164,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
     }
   }
 
-  const full = { app: 'factory', level: 'full', writes: true, destructive: false, idempotent: true, facts: { id: 'id' }, write: decide } as const
+  const full = { app: 'factory', level: 'act', writes: true, destructive: false, idempotent: true, facts: { id: 'id' }, write: decide } as const
   const reviewWork: WriteTool<typeof reviewInput> = {
     ...full, name: 'review_work', title: 'Review work', input: reviewInput,
     words: 'Read the attempt and every patch page first. Judge each criterion. Asking for changes starts no build.',
