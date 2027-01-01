@@ -9,6 +9,7 @@ import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.
 import { Revoked, createApi } from './api.mjs'
 import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
 import { closeCodex, codexAsker } from './codex-app.mjs'
+import { codexSignInNow, keepCodexSignIn, usesSignInFile } from './codex-sign-in.mjs'
 import { resolveCommand } from './launch.mjs'
 import { GROK_MISSING, grokAgain, grokLook, grokModelUnknown, grokProgram, grokRefused, grokStamp, grokThere, grokTidied, grokVersion } from './grok-account.mjs'
 import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
@@ -28,6 +29,7 @@ const SETTINGS_AGAIN_MS = 60_000
 const UNANSWERED_AGAIN_MS = [1, 2, 5].map(minutes => minutes * 60_000)
 const ADDRESS_TURN_MS = 1000
 const ADDRESS_MS = 4000
+const PLACE_MS = 300
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
 const UNASKED = { state: 'unclear' }
@@ -46,6 +48,7 @@ const METHODS = {
 }
 const KEYS = new Set(['api_key', 'api_key_helper'])
 const ACCOUNT_QUESTION = ['account/read', { refreshToken: false }]
+const PLACE_QUESTION = ['config/read', { includeLayers: false }]
 const CODEX_METHODS = { chatgpt: 'chatgpt', apiKey: 'api_key', amazonBedrock: 'third_party', gcp: 'third_party' }
 const CODEX_WORDS = [[/bedrock/i, 'third_party'], [/chatgpt/i, 'chatgpt'], [/api key/i, 'api_key']]
 const SIGN_IN = { claude: ['auth', 'login'], codex: ['login'], grok: ['login'] }
@@ -149,11 +152,11 @@ async function readGrok(command, home, _key, { times: { signal, grokMs } }) {
 
 const addressIn = answers => { try { return codexAddress(answers) } catch { return undefined } }
 
-async function readCodex(command, home, key, { learnLeft, times }) {
+async function readCodex(command, home, key, { learnLeft, learnPlace, times }) {
   const ask = async (...questions) => {
-    const limits = questions.length ? { needed: questions.length, besideMs: ADDRESS_MS } : { turnMs: ADDRESS_TURN_MS, answerMs: ADDRESS_MS }
-    const answers = await codexAsker({ ...times, ...limits })(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : []))
-    return answers && { answers, sentTo: learnLeft ? addressIn(answers.slice(questions.length)) : undefined }
+    const limits = questions.length ? { needed: questions.length, besideMs: learnPlace ? PLACE_MS : ADDRESS_MS } : { turnMs: ADDRESS_TURN_MS, answerMs: ADDRESS_MS }
+    const answers = await codexAsker({ ...times, ...limits })(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : learnPlace ? [PLACE_QUESTION] : []))
+    return answers && { answers, inFile: learnPlace && usesSignInFile(answers[questions.length]), sentTo: learnLeft ? addressIn(answers.slice(questions.length)) : undefined }
   }
   if (process.env.CODEX_API_KEY) {
     const asked = learnLeft ? await ask() : {}
@@ -164,12 +167,12 @@ async function readCodex(command, home, key, { learnLeft, times }) {
   if (failed && !/not logged in/i.test(said)) return UNCLEAR
   const asked = await ask(ACCOUNT_QUESTION, ...(learnLeft && !failed ? [['account/rateLimits/read']] : []))
   if (!asked) return UNASKED
-  const { answers: [answer, limits], sentTo } = asked
+  const { answers: [answer, limits], inFile, sentTo } = asked
   if (failed) return answer?.requiresOpenaiAuth === false ? signedIn(home, 'codex', { method: 'own_provider' }, { sentTo }) : OUT
   const { type, email, planType } = answer?.account ?? {}
   const method = Object.hasOwn(CODEX_METHODS, type ?? '') ? CODEX_METHODS[type] : CODEX_WORDS.find(([word]) => word.test(said))?.[1]
   if (!answer && !method) return UNCLEAR
-  return { ...signedIn(home, 'codex', { method, email, plan: planType }, { key, sentTo }), ...(!answer && { methodOnly: true }), ...(answer && limits && { limits: codexLimits(limits) }) }
+  return { ...signedIn(home, 'codex', { method, email, plan: planType }, { key, sentTo }), ...(!answer && { methodOnly: true }), ...(answer && inFile && { inFile }), ...(answer && learnLeft && limits && { limits: codexLimits(limits) }) }
 }
 
 export const addressStamp = agent => (agent === 'codex' ? settingsStamp() : undefined)
@@ -186,9 +189,9 @@ export async function addressNow(agent, { command, home, signal } = {}) {
 
 const READERS = { claude: readClaude, codex: readCodex, grok: readGrok }
 
-export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false, ...times }) {
+export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false, learnPlace = false, ...times }) {
   mkdirSync(home.tasks, { recursive: true })
-  return command && READERS[agent] ? READERS[agent](command, home, key, { build, learnLeft, times }) : OUT
+  return command && READERS[agent] ? READERS[agent](command, home, key, { build, learnLeft, learnPlace, times }) : OUT
 }
 
 const names = ({ state, account }) => state === 'out' || (state === 'in' && (!METHODS[account.method].person || account.fingerprint !== null))
@@ -371,7 +374,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, open = () => true, shut = async () => null, clock = Date.now, ticks = () => performance.now(), grokMs = {} }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, open = () => true, shut = async () => null, clock = Date.now, ticks = () => performance.now(), grokMs = {}, versionOf = () => null }) {
   try { ownKey(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = -Infinity
@@ -379,6 +382,8 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, k.account ? { ...k, account: { ...k.account, mark: null } } : k]))
   if (kept.codex?.account) kept.codex = { ...kept.codex, account: unaddressed(kept.codex.account) }
   let marked = markedAt(home)
+  const codexKept = keepCodexSignIn({ clock, ticks })
+  const codexNow = () => codexSignInNow({ command: commands.codex, version: versionOf('codex'), about: [key, markedAt(home)] })
   let checking = null
   let doubted = false
   let settings = settingsStamp()
@@ -496,6 +501,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   function takeFound(found, began) {
     const before = said()
+    if (found.some(([agent]) => agent === 'codex')) codexKept.forget()
     for (const [agent, seen] of found) heed(agent, seen)
     if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, ticks()]
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])), before)
@@ -545,7 +551,12 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       const closed = await shut(agent)
       if (closed) return { reason: closed.reason, error: closed.error }
       if (agent === 'grok' && !grokThere(commands.grok)) return GROK_MISSING
-      const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs })
+      const place = agent === 'codex' && !address ? codexNow() : null
+      const known = codexKept.known(place)
+      if (known && !signInDiffers(sent, known.account)) return null
+      const began = codexKept.begin()
+      const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs, learnPlace: !!place })
+      if (place) codexKept.keep(seen, began, place, codexNow())
       const before = said()
       heed(agent, seen)
       if (said() !== before) onChange()
@@ -575,6 +586,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     due: () => markedAt(home) !== marked || (open('grok') && (grokLook() !== looked || again())) || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
       const now = kept[agent]
+      if (agent === 'codex' && error !== null) codexKept.forget()
       if (error === null) {
         const { refusedAt, ...accepted } = now ?? {}
         if (refusedAt && !now.cleared) keep({ [agent]: accepted })

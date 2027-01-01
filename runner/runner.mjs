@@ -119,7 +119,7 @@ export function createRunner({
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents.map(agent => KNOWN_EVERYWHERE.includes(agent.id) ? agent : { ...agent, held: true }) : null
   const shut = async agent => AGENTS[agent].wall ? wallProblem() : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), shut, ...(grokMs && { grokMs }) })
+  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), shut, versionOf: agent => agents?.find(({ id }) => id === agent)?.version, ...(grokMs && { grokMs }) })
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
@@ -871,7 +871,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run, before = null) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs, open } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, aheadOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs, open } = AGENTS[run.agent]
     const going = () => before ? run.state === 'running' && !lifetime.signal.aborted : preparing(run)
     const again = before?.heard ? before : null
     const sessionId = again ? before.sessionId : run.resumeSessionId
@@ -882,6 +882,8 @@ export function createRunner({
     let reach
     let kept
     const door = openDoor(run)
+    const ahead = aheadOf?.({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
+    ahead?.catch(() => {})
     try {
       const { problem, kept: found } = await run.checked
       kept = found
@@ -895,7 +897,7 @@ export function createRunner({
       }
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, noSkills: run.noSkills, signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, fork, given: door && { ...givenTools(run), answers: door.answers }, noSkills: run.noSkills, signal: run.work.signal, ...(ahead && { ahead }) })
       if (reach.missedSkills) log(`run ${run.id}: not every folder with ${name} skills could be read (${reach.missedSkills}). The skills that the request names are off.`)
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
