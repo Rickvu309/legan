@@ -363,6 +363,12 @@ async function checkHomeSwitches(where, width, motion = 'no-preference') {
   await expect(where, 'the right arrow does not select the second product', `document.querySelector('.hero').dataset.i === '1' && ${hasFocus('.tab[data-show="1"]')}`)
   await cdp.press('[data-explore]')
   await expect(where, 'opens the wrong product details', shown('product-1'))
+  await expect(where, 'the selected photograph does not settle after a quick reversal', `(() => {
+    const photos = document.querySelectorAll('.scene img')
+    return photos.length === 1 && photos[0].naturalWidth > 0 &&
+      photos[0].dataset.photo === document.querySelector('.tab[aria-pressed="true"]').dataset.photo
+  })()`)
+  if (await cdp.evaluate("document.querySelector('.hero').scrollTop !== 0")) fail(where, 'the photograph scrolls inside the hero')
   await cdp.key('Escape')
   await cdp.press('.actions [data-tour]')
   await expect(where, 'the tour does not reach the selected product', "document.querySelector('#s1').getAttribute('aria-expanded') === 'true'")

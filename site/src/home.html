@@ -20,19 +20,19 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="{{font}}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/Newsreader.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/partners.webp" as="image">
+<link rel="preload" href="/partners.webp" as="image" imagesrcset="{{photos}}" imagesizes="{{sizes}}" fetchpriority="high">
 <style>{{css}}</style>
 <script type="module" src="{{script}}"></script>
 <link rel="expect" href="#tour" blocking="render">
 </head>
-<body><main id="main"><section class="hero field" data-photo="partners" data-i="0" aria-labelledby="hero-title">
-<img class="pic" fetchpriority="high" src="/partners.webp" alt="{{alt}}"><div class="glass"></div><div class="shade"></div>
+<body><main id="main"><section class="hero field" data-i="0" aria-labelledby="hero-title">
+<div class="scene"><img class="pic" data-photo="partners" fetchpriority="high" src="/partners.webp" srcset="{{photos}}" sizes="{{sizes}}" alt="{{alt}}"></div><div class="shade"></div>
 {{> coverHeader}}
 <div class="opening" aria-live="polite">
 <h1 id="hero-title">{{title}}</h1><p>{{intro}}</p>
 <div class="actions"><button class="btn" data-explore><span>Explore {{task.name}}</span><svg><use href="#ne"/></svg></button><button data-tour>How it works <svg><use href="#down"/></svg></button></div>
 </div>
-<div class="tabs" role="group" aria-label="Legan products">{{tabs}}</div>
+<div class="tabs" role="group" aria-label="Legan products"><span class="indicator" aria-hidden="true"></span>{{tabs}}</div>
 </section>
 <div id="tour"><section id="suite" aria-labelledby="suite-title">
 <div class="heading"><h2 id="suite-title">Legan in practice</h2></div>
@@ -47,13 +47,13 @@
   <div class="answers">
     <details><summary>Can I edit the draft?<span class="plus"></span></summary><p>Yes. Keep or undo each change, then export to Word or PowerPoint.</p></details>
     <details><summary>Can I use my firm’s templates?<span class="plus"></span></summary><p>Yes. Set your fonts, margins and headings once. Ask Legan to use that template for future drafts.</p></details>
-    <details><summary>What do I need to get started?<span class="plus"></span></summary><p>You can explore a memo and a deck right away. To run tasks, connect a Mac or Linux computer with Claude Code or Codex. Email and attachments require Claude Code. On Linux, Grok Build also supports documents and in-app chats.</p><a class="more" href="https://docs.legan.app/get-started/quickstart">Setup guide ↗</a></details>
+    <details><summary>What do I need to get started?<span class="plus"></span></summary><p>You can explore a memo and a deck right away. To run tasks, connect a Mac or Linux computer with Claude Code or Codex. Email and attachments require Claude Code. On Linux, Grok Build also supports documents and in-app chats.</p><a class="more" href="https://docs.legan.app/get-started/quickstart">Setup guide <svg aria-hidden="true"><use href="#ne"/></svg></a></details>
     <details><summary>How is AI usage billed?<span class="plus"></span></summary><p>Usage counts toward your own AI plan. {{router.name}} shows usage by account and model.</p></details>
     {{factoryQuestion}}
   </div>
 </section>
 <section class="chapter field" id="start" aria-labelledby="start-title">
-  <img loading="lazy" src="/lake.webp" alt="A fisher on the lake in a shaft of sunlight" width="2480" height="1653">
+  <img loading="lazy" src="/lake.webp" srcset="/lake.webp 1620w, /lake-large.webp 2480w" sizes="max(100vw, 100svh)" alt="A fisher on the lake in a shaft of sunlight" width="2480" height="1653">
   <div>
     <h2 id="start-title">Try Legan</h2>
     <a class="btn" href="/signup" data-primary rel="noopener">Get started <svg><use href="#ne"/></svg></a>
@@ -65,9 +65,9 @@
 {{> coverFooter}}
 <dialog id="navigation" aria-label="Products">
 {{close}}
-<h2>Products</h2>
+<h2 id="menu-title">Products</h2>
 {{menu}}
-<div class="menu-extras"><button data-tour>How it works</button><a href="#work">Documents</a><a href="#faq">FAQ</a><a href="https://docs.legan.app">Docs ↗</a><a href="/login">Log in ↗</a></div>
+<div class="menu-extras"><button data-tour>How it works</button><a href="#work">Documents</a><a href="#faq">FAQ</a><a href="https://docs.legan.app">Docs <svg aria-hidden="true"><use href="#ne"/></svg></a><a href="/login">Log in <svg aria-hidden="true"><use href="#ne"/></svg></a></div>
 </dialog>
 <dialog id="guide" aria-labelledby="together-title">
 {{close}}

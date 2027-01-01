@@ -5,25 +5,72 @@ const suite = q('#suite'),
 let current = 0,
   openProduct = 0
 
-function show(index) {
+const hero = q('.hero')
+const scene = q('.scene')
+const sizes = q('.pic').sizes
+const reduced = matchMedia('(prefers-reduced-motion:reduce)')
+let pending
+function prepare(tab) {
+  if (pending?.dataset.photo === tab.dataset.photo) return pending
+  const image = new Image()
+  image.className = 'pic'
+  image.dataset.photo = tab.dataset.photo
+  image.alt = tab.dataset.alt
+  image.sizes = sizes
+  image.srcset = tab.dataset.srcset
+  image.src = tab.dataset.src
+  pending = image
+  return image
+}
+async function switchPhoto(tab) {
+  if (scene.lastElementChild.dataset.photo === tab.dataset.photo) return
+  const image = prepare(tab)
+  try {
+    await image.decode()
+  } catch {
+    if (pending === image) pending = null
+    return
+  }
+  if (tabs[current] !== tab || image.isConnected) return
+  const previous = [...scene.children]
+  previous.forEach(el => el.setAttribute('aria-hidden', 'true'))
+  scene.append(image)
+  await Promise.allSettled(image.getAnimations().map(animation => animation.finished))
+  previous.forEach(el => el.remove())
+}
+function show(index, keyboard = false) {
   const tab = tabs[index]
-  const { photo, src, alt, first, second, intro } = tab.dataset
+  if (current === index) return switchPhoto(tab)
+  const { first, second, intro } = tab.dataset
   current = index
-  q('.hero').dataset.photo = photo
-  q('.hero').dataset.i = index
-  q('.pic').src = src
-  q('.pic').alt = alt
+  hero.dataset.i = index
+  switchPhoto(tab)
   q('h1').replaceChildren(first, document.createElement('br'), second)
   q('.opening p').textContent = intro
   q('.actions span').textContent = 'Explore ' + tab.querySelector('strong').textContent
   tabs.forEach((button, i) => button.setAttribute('aria-pressed', index === i))
-  window.scrollTo(0, 0)
+  if (!keyboard && !reduced.matches) {
+    for (const el of hero.querySelectorAll('h1, .opening p, .actions span')) {
+      el.getAnimations().forEach(animation => animation.cancel())
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' })
+    }
+  }
 }
 
 for (const button of document.querySelectorAll('[data-show]')) {
-  button.addEventListener('click', () => {
+  const index = Number(button.dataset.show)
+  let warm
+  button.addEventListener('pointerenter', event => {
+    if (event.pointerType === 'mouse' && !navigator.connection?.saveData && index !== current) {
+      warm = setTimeout(() => prepare(tabs[index]), 140)
+    }
+  })
+  button.addEventListener('pointerleave', () => clearTimeout(warm))
+  button.addEventListener('click', event => {
+    clearTimeout(warm)
     button.closest('dialog')?.close()
-    show(Number(button.dataset.show))
+    show(index, !event.detail)
+    if (!button.matches('.tab')) window.scrollTo({ top: 0, behavior: reduced.matches ? 'instant' : 'smooth' })
   })
 }
 for (const button of document.querySelectorAll('[data-select]')) {
@@ -59,7 +106,6 @@ for (const button of document.querySelectorAll('[data-tour]')) {
 const plates = Array.from(document.querySelectorAll('.tile'))
 const controls = Array.from(document.querySelectorAll('.switch'))
 const tour = q('#tour')
-const reduced = matchMedia('(prefers-reduced-motion:reduce)')
 const positions = [
   [0, 36, 55, 74],
   [0, 25, 57, 74],
@@ -68,7 +114,7 @@ const positions = [
 ]
 const clamp = (n) => Math.min(1, Math.max(0, n))
 const ease = (n) => n * n * (3 - 2 * n)
-let lastStep = -1
+let lastStep = -1, lastEnter = -1
 let pinnedStart = 0,
   travel = 0
 function activate(i) {
@@ -86,14 +132,19 @@ function draw(step) {
   plates.forEach((el, k) => {
     const shift = positions[a][k] * (1 - mix) + positions[b][k] * mix
     const focus = (a === k ? 1 - mix : 0) + (b === k ? mix : 0)
-    el.style.setProperty('--offset', shift)
-    el.style.setProperty('--slide', k === 0 ? 0 : -4.1 * focus)
+    el.firstElementChild.style.transform = `translate3d(${k === 0 ? 0 : -4.1 * focus}%, ${shift}%, 0)`
   })
 }
 function unfold() {
   const y = window.scrollY
   const exposure = clamp((y + innerHeight - tour.offsetTop) / (suite.offsetHeight * 0.86))
-  model.style.setProperty('--enter', reduced.matches ? 0 : 1 - ease(exposure))
+  const enter = reduced.matches ? 0 : 1 - ease(exposure)
+  if (lastEnter !== enter) {
+    plates.forEach((plate, i) => {
+      plate.style.transform = `translateY(${enter * (49 - i * 16)}%)`
+    })
+    lastEnter = enter
+  }
   const step = 3 * clamp((y - pinnedStart) / travel)
   const nearest = Math.round(step)
   if (nearest !== openProduct) activate(nearest)
@@ -113,7 +164,7 @@ function selectProduct(index) {
   const distance = pinnedStart + (travel * index) / 3
   model.classList.add('choosing')
   clearTimeout(selectProduct.timer)
-  selectProduct.timer = setTimeout(() => model.classList.remove('choosing'), 650)
+  selectProduct.timer = setTimeout(() => model.classList.remove('choosing'), 460)
   window.scrollTo({ top: distance, behavior: 'instant' })
   unfold()
 }
@@ -141,12 +192,37 @@ document.addEventListener('keydown', (e) => {
     selectProduct((openProduct + direction + 4) % 4)
     if (suite.contains(document.activeElement)) controls[openProduct].focus({ preventScroll: true })
   } else {
-    show((current + direction + 4) % 4)
+    show((current + direction + 4) % 4, true)
     if (document.activeElement.matches('.tab')) tabs[current].focus({ preventScroll: true })
   }
 })
 activate(0)
 measureTour()
+
+const finePointer = matchMedia('(hover:hover) and (pointer:fine)')
+model.addEventListener('pointermove', event => {
+  if (reduced.matches || !finePointer.matches || event.pointerType !== 'mouse') return
+  const rect = model.getBoundingClientRect()
+  const x = (event.clientX - rect.left) / rect.width - 0.5
+  const y = (event.clientY - rect.top) / rect.height - 0.5
+  model.style.transform = `perspective(1200px) rotateX(${-5 * y}deg) rotateY(${6 * x}deg)`
+})
+function resetTilt() {
+  model.style.removeProperty('transform')
+}
+model.addEventListener('pointerleave', resetTilt)
+reduced.addEventListener('change', resetTilt)
+finePointer.addEventListener('change', resetTilt)
+
+const arrivals = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue
+    arrivals.unobserve(entry.target)
+    if (!reduced.matches) entry.target.classList.add('arriving')
+  }
+})
+for (const el of document.querySelectorAll('#suite .heading, .sample-top, #faq-title, #start > div')) arrivals.observe(el)
+
 const reader = q('#reader'),
   work = q('#work'),
   volume = q('.volume')
@@ -156,9 +232,11 @@ const artwork = sheets.map((s) => Array.from(s.querySelectorAll('img')))
 let sample = 0,
   flips = []
 function pressPage(image, left) {
-  if (image.parentElement.querySelector('canvas')?.dataset.mobile === String(smallScreen.matches)) return
+  const previous = image.parentElement.querySelector('canvas')
+  if (previous?.dataset.mobile === String(smallScreen.matches) && previous.dataset.src === image.currentSrc) return
   const paper = document.createElement('canvas')
   paper.dataset.mobile = String(smallScreen.matches)
+  paper.dataset.src = image.currentSrc
   paper.width = 1240
   paper.height = 1590
   const g = paper.getContext('2d')
@@ -187,20 +265,16 @@ function pressPage(image, left) {
     g.stroke()
   }
   g.restore()
-  for (let x = 0; x < 1200; x++) {
+  const flat = document.createElement('canvas')
+  flat.width = 1200
+  flat.height = 1500
+  const surface = flat.getContext('2d')
+  if (!surface) return
+  surface.drawImage(image, 0, 0, flat.width, flat.height)
+  for (let x = 0; x < flat.width; x++) {
     const t = left ? 1 - x / 1200 : x / 1200
     const r = curve(t)
-    g.drawImage(
-      image,
-      (x * image.naturalWidth) / 1200,
-      0,
-      image.naturalWidth / 1200,
-      image.naturalHeight,
-      x + start,
-      38 - r * 23,
-      1,
-      1500 + r * 44,
-    )
+    g.drawImage(flat, x, 0, 1, flat.height, x + start, 38 - r * 23, 1, 1500 + r * 44)
   }
   const grad = g.createLinearGradient(left ? 1240 : 0, 0, left ? 40 : 1200, 0)
   const profile = bound
@@ -248,10 +322,14 @@ function pressPage(image, left) {
 
 function loadSheet(index) {
   artwork[index].forEach((image, j) => {
-    if (!image.hasAttribute('src')) image.src = image.dataset.src
+    if (!image.hasAttribute('src')) {
+      image.sizes = artwork[0][j].sizes
+      image.srcset = `${image.dataset.src} 576w, ${image.dataset.large} 1200w`
+      image.src = image.dataset.src
+    }
     image.hidden = false
+    image.onload = () => pressPage(image, j === 0)
     if (image.complete && image.naturalWidth) pressPage(image, j === 0)
-    else image.onload = () => pressPage(image, j === 0)
   })
 }
 function updateSample() {
@@ -348,29 +426,26 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault()
   turn(e.key === 'ArrowRight' ? 1 : -1)
 })
-let gesture = null
-const stage = q('.paper-stage')
-stage.addEventListener(
-  'touchstart',
-  (e) => {
-    gesture = e.touches.length === 1 ? e.touches[0] : null
-  },
-  { passive: true },
-)
-stage.addEventListener(
-  'touchend',
-  (e) => {
+function onSwipe(element, move) {
+  let gesture
+  element.addEventListener('touchstart', event => {
+    gesture = event.touches.length === 1 ? event.touches[0] : null
+  }, { passive: true })
+  element.addEventListener('touchcancel', () => { gesture = null })
+  element.addEventListener('touchend', event => {
     if (!gesture) return
-    const dx = e.changedTouches[0].clientX - gesture.clientX,
-      dy = e.changedTouches[0].clientY - gesture.clientY
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      if (e.cancelable) e.preventDefault()
-      turn(dx < 0 ? 1 : -1)
-    }
+    const dx = event.changedTouches[0].clientX - gesture.clientX
+    const dy = event.changedTouches[0].clientY - gesture.clientY
     gesture = null
-  },
-  { passive: false },
-)
+    if (Math.abs(dx) <= 40 || Math.abs(dx) <= Math.abs(dy) * 1.5) return
+    if (event.cancelable) event.preventDefault()
+    move(dx < 0 ? 1 : -1)
+  }, { passive: false })
+}
+const stage = q('.paper-stage')
+onSwipe(stage, turn)
+onSwipe(hero, direction => show((current + direction + tabs.length) % tabs.length))
+onSwipe(model, direction => selectProduct((openProduct + direction + plates.length) % plates.length))
 function followPhoto() {
   if (reduced.matches) {
     volume.style.removeProperty('--z')
