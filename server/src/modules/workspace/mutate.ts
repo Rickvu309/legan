@@ -586,7 +586,7 @@ export async function applyBatch(
       mutationRow,
       duplicates: [],
     }
-    if (origin === 'browser' && (policy?.written || policy?.removed)) {
+    if ((origin === 'browser' && (policy?.written || policy?.removed)) || (policy?.removed && (policy.serverCreated || m.collection === 'projects'))) {
       const written = gone.written ??= new Map()
       let collection = written.get(m.collection)
       if (!collection) {
@@ -678,7 +678,7 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
   if (gone.issues.size) await onDeleted([...gone.issues].map(([id, { isPrivate }]) => ({ id, isPrivate })))
   if (gone.written) for (const { rule, records } of gone.written.values()) {
     const live = [...records.values()].flatMap(({ id, before, after }) => after === null ? [] : [{ id, before, after }])
-    if (live.length) await rule.written?.(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, live)
+    if (origin === 'browser' && live.length) await rule.written?.(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, live)
     const removed = [...records.values()].flatMap(({ id, after }) => after === null ? [id] : [])
     if (removed.length) await rule.removed?.(tx, accountId, removed)
   }

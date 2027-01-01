@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { boundTo } from '../runs/testing/saved.ts'
+import { boundTo, setBuildPrompt } from '../runs/testing/saved.ts'
 import { DAY, FIRST, HAS_ALL, LOST, bench, buildIn, given, only, told } from './testing/answers.ts'
 
 test('saved, then answered: the build is ready at once and goes on from that code', async () => {
@@ -183,4 +183,19 @@ test('a stop that names the run without its code stops the one that started afte
   await s.post(`/runs/${spec.id}/stop`)
   assert.equal((await s.attempt(1)).state, 'stopped')
   assert.deepEqual(await s.claim(), [])
+})
+
+test('a near-limit answer leaves room for code that arrives after it', async () => {
+  const s = await bench()
+  const asked = await s.asked()
+  const item = '\n\n<github-evidence pull="7" item="1" author="ada">\n> outside\n</github-evidence>'
+  const base = 'x'.repeat(599_730 - item.length)
+  await setBuildPrompt(s.platform.db, asked.id, base + item)
+  await s.answer(asked)
+  await s.tell(asked, { commit: FIRST })
+  const next = await s.run()
+  assert.equal(given(next), FIRST)
+  assert.ok(told(next).length <= 600_000)
+  assert.ok(told(next).endsWith('The first.'))
+  assert.doesNotMatch(told(next), /github-evidence/)
 })

@@ -88,7 +88,7 @@ test('a code permit follows the sign-in on the computer running the build', asyn
   await computers.setAudience(workspace, caller, 'workspace', null)
   const account = await desk.connect()
   const run = await runs.start(workspace, {
-    startedBy: owner.accountId, sessionId: fresh(), requestId: fresh(), message: 'Build it.', machineId: caller,
+    startedBy: owner.accountId, sessionId: fresh(), requestId: fresh(), message: 'Build it.', prompt: 'Build it.', machineId: caller,
     pick: { source: `${account}/1`, machine: caller },
     work: { action: 'build', order: 'work-order', key: 'WO-1', attempt: 1, title: 'Build', repository: REPO, account, proxy: null },
   })

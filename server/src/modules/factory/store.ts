@@ -93,8 +93,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
     return changes.map((change, i) => written(change.collection, results[i])).at(-1) as WorkspaceRecord<C>
   }
 
+  async function requireAttempt(tx: Tx, reader: Reader, id: string, settled: boolean) {
+    const attempt = await records.get(reader.workspace, 'workAttempts', id, { tx })
+    if (!attempt?.data || attempt.deleted || !await records.mayUseFactory(tx, reader, [attempt.data.project], { order: attempt.data.order, settled })) throw notFound()
+  }
+
   async function once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, { whileOff = false }: OnceOptions = {}, checked?: Checked): Promise<T> {
     const authorize = async (tx: Tx, first: Awaited<ReturnType<typeof remembered<T>>>) => {
+      if (checked?.scope.liveAttempt) await requireAttempt(tx, checked.reader, checked.scope.liveAttempt, true)
       if (!checked || await records.isAlone(tx, checked.reader)) return null
       const projects = await projectsOf(records, tx, accountId, checked.scope)
       const prior = first?.projects ?? (first ? await projectsOf(records, tx, accountId, earlierScope(key, first.response)) : [])
@@ -126,6 +132,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
 
     forAction(reader, scope, read) {
       return db.tx(async tx => {
+        if (scope.liveAttempt) await requireAttempt(tx, reader, scope.liveAttempt, false)
         if (!await records.isAlone(tx, reader)) await requireFactory(records, tx, reader, await projectsOf(records, tx, reader.workspace, scope))
         return read(tx)
       })

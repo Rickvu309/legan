@@ -5,14 +5,14 @@ import { listed } from '../../platform/agents/agentList.ts'
 import { gapAt, holdsFor } from '../../platform/holders/holders.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
-import { PULL_OPTIONS_FROM, isBehind, stillNotTaken, updateCommand } from './install.ts'
+import { FEEDBACK_FROM, PULL_OPTIONS_FROM, isBehind, stillNotTaken, updateCommand } from './install.ts'
 import { holdLater } from './parts.ts'
 
 export const COLLECTION = 'computers'
 
 export type ComputerAgent = Omit<PageAgent, 'version'> & { version: string | null; forks?: true; takesMessages?: true; messagesStay?: true }
 
-export type Shown = Required<Omit<SharedComputer, 'id' | 'pullOptions' | 'notTaken' | 'updateCommand' | 'sameAs' | 'agents'>> & { agents: ComputerAgent[] } & Pick<SharedComputer, 'pullOptions' | 'notTaken' | 'updateCommand' | 'sameAs'>
+export type Shown = Required<Omit<SharedComputer, 'id' | 'pullOptions' | 'readsGithub' | 'notTaken' | 'updateCommand' | 'sameAs' | 'agents'>> & { agents: ComputerAgent[] } & Pick<SharedComputer, 'pullOptions' | 'readsGithub' | 'notTaken' | 'updateCommand' | 'sameAs'>
 
 export type ComputerRow = {
   name: string
@@ -55,6 +55,7 @@ export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): 
     github: row.github,
     runnerVersion: row.runner_version,
     ...(!isBehind(row.runner_version, PULL_OPTIONS_FROM) && { pullOptions: true }),
+    ...(!isBehind(row.runner_version, FEEDBACK_FROM) && { readsGithub: true }),
     updateAvailable,
     ...(notTaken && { notTaken }),
     ...(updateAvailable && (!notTaken || notTaken.why === 'needs_command') && { updateCommand: updateCommand(siteOrigin, row.os) }),
@@ -62,7 +63,7 @@ export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): 
 }
 
 const SHOWN: Record<keyof Shown, true> = {
-  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, pullOptions: true, updateAvailable: true, notTaken: true, updateCommand: true, sameAs: true,
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, pullOptions: true, readsGithub: true, updateAvailable: true, notTaken: true, updateCommand: true, sameAs: true,
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 
