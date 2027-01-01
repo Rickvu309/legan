@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Crumbs, Dialog, GroupHead, Input, Select, Panel, Textarea, toast } from '../../design-system/index.ts'
+import { Button, Crumbs, Dialog, GroupHead, Input, Select, Panel, Textarea, Toggle, toast } from '../../design-system/index.ts'
 import { api, ApiError } from '../../lib/remote/index.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
@@ -40,6 +40,8 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   }, [checkName])
   const [text, setText] = useState('')
   const [role, setRole] = useState<'Member' | 'Admin'>('Member')
+  const [factory, setFactory] = useState(false)
+  const offersFactory = useStore(s => s.workspaceFactoryMembers === true) && role === 'Member'
   const [results, setResults] = useState<Results>([])
   const [busy, setBusy] = useState(false)
   const batch = useRef<AbortController | null>(null)
@@ -58,7 +60,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
     const controller = new AbortController()
     batch.current = controller
     setBusy(true)
-    const next = await sendInvitations(list, role, api().members.invite, askName || (checkName && !sent) ? proposed.trim() || undefined : undefined, controller.signal)
+    const next = await sendInvitations(list, role, api().members.invite, askName || (checkName && !sent) ? proposed.trim() || undefined : undefined, controller.signal, offersFactory && factory)
     batch.current = null
     refresh()
     if (next.nameError) setNameRequest({ error: next.nameError })
@@ -77,6 +79,10 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
       {!done && <div className="invitation-to">
         <Textarea className="invitation-emails" aria-label="Email addresses" bordered autoSize autoFocus rows={1} disabled={busy} value={text} placeholder="name@example.com" onChange={e => setText(e.target.value)} />
         <Select variant="field" align="end" ariaLabel="Role" note="Admins can invite and remove people." disabled={busy} options={['Member', 'Admin']} value={role} onChange={value => setRole(value === 'Admin' ? 'Admin' : 'Member')} />
+      </div>}
+      {!done && offersFactory && <div className="invitation-factory">
+        <Toggle size="sm" checked={factory} disabled={busy} label="Factory" aria-describedby="invite-factory-note" onChange={setFactory} />
+        <div><span aria-hidden="true">Factory</span><p id="invite-factory-note">Plans and builds in the projects they can open.</p></div>
       </div>}
       {askName && <div>
         <label className="olabel" htmlFor="invite-name">Your name</label>
@@ -148,11 +154,11 @@ export function usePendingInvitations(id?: string) {
   return { list, retry }
 }
 
-const InvitationRow = memo(function InvitationRow({ item, detail }: { item: Pending[number]; detail: boolean }) {
+const InvitationRow = memo(function InvitationRow({ item, detail, factory }: { item: Pending[number]; detail: boolean; factory: boolean }) {
   return <div className="invitation-row">
     <div>
       {detail ? <h1>{item.address}</h1> : <a href={hrefTo('/invitation/' + encodeURIComponent(item.id))}>{item.address}</a>}
-      <p>{item.role}{detail && item.inviter && ', invited by ' + item.inviter}. Expires <time dateTime={item.ends}>{endDate.format(new Date(item.ends))}</time></p>
+      <p>{item.role}{factory && item.factory && ' with Factory'}{detail && item.inviter && ', invited by ' + item.inviter}. Expires <time dateTime={item.ends}>{endDate.format(new Date(item.ends))}</time></p>
     </div>
     <Withdraw id={item.id} detail={detail} />
   </div>
@@ -168,6 +174,7 @@ export const showsInvitations = (list: ReturnType<typeof usePendingInvitations>[
 
 export function PendingInvitations({ list, retry, id, search = '', role = 'all' }: ReturnType<typeof usePendingInvitations> & { id?: string; search?: string; role?: string }) {
   const [open, setOpen] = useState(true)
+  const factory = useStore(s => s.workspaceFactoryMembers === true)
   const detail = id !== undefined
   const items = matching(list, search, role).filter(i => !detail || i.id === id)
   const content = <section className={detail ? 'invitation-list' : 'invitation-list grouped'} aria-label={detail ? 'Invitation' : 'Pending'}>
@@ -175,7 +182,7 @@ export function PendingInvitations({ list, retry, id, search = '', role = 'all' 
     {!open ? null : list === 'loading' ? <p role="status">Loading invitations…</p>
       : list === 'failed' ? <div role="alert">Couldn’t load invitations. <Button onClick={retry}>Try again</Button></div>
       : !items.length ? <p>{detail ? 'This invitation is closed.' : search ? 'No matching invitations.' : 'No pending invitations.'}</p>
-      : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} />)}
+      : items.map(item => <InvitationRow key={item.id} item={item} detail={detail} factory={factory} />)}
   </section>
   return detail ? <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Invitation' }]} />}><div className="ocol">{content}</div></Panel> : content
 }

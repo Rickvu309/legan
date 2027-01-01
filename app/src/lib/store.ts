@@ -133,6 +133,7 @@ type LaterState = {
   conversation?: boolean
   workspaceInvites?: boolean
   workspaceFactory?: boolean
+  workspaceFactoryMembers?: boolean
   subagentsHere?: boolean
   linesUp?: boolean
   waitingTexts?: Record<string, { session: string; text?: string; files: string[]; id?: string; at: string; isNew?: boolean; insteadOf?: string[]; refused?: string; inside?: Omit<WaitingItem, 'id' | 'requestId' | 'at'> }>

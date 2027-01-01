@@ -205,12 +205,12 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
     const forPerson = (person: AccountId) => db.tx(async tx => {
       const { sql, args } = available('list')
       const { rows } = await tx.query<Invitation & { name: string; sender: string }>(
-        `select i.id, i.inviter, i.account_id, i.role, i.expires_at, w.name, (select email from identity_accounts where id = i.inviter) as sender ${sql} order by i.id`, [person, clock.now(), ...args],
+        `select i.id, i.inviter, i.account_id, i.role, i.factory, i.expires_at, w.name, (select email from identity_accounts where id = i.inviter) as sender ${sql} order by i.id`, [person, clock.now(), ...args],
       )
       const received = []
       for (const one of rows) {
         const inviter = one.inviter ? personName(await name(tx, { workspace: one.account_id, person: one.inviter }), one.sender) : null
-        received.push({ id: one.id, workspace: one.name, role: one.role, inviter, ends: one.expires_at.toISOString() })
+        received.push({ id: one.id, workspace: one.name, role: one.role, ...(one.factory && factoryOpenFor(factoryOpen(), one.account_id) && { factory: true }), inviter, ends: one.expires_at.toISOString() })
       }
       const [own] = (await tx.query<{ email: string }>('select email from identity_accounts a join identity_workspaces w on w.account_id = a.id where a.id = $1', [person])).rows
       return { name: own ? personName(await name(tx, { workspace: person, person }), own.email) : null, invitations: received }

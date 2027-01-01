@@ -12,7 +12,7 @@ import { nextModel } from './nextModel.ts'
 import { LEASE_MS, type RunRow } from './store.ts'
 
 export type AskWay = 'fork' | 'again' | 'saved'
-export type AskOf = { way: AskWay; of: string; run: RunId; by: string; at: RunRow['state'] }
+export type AskOf = { way: AskWay; of: string; run: RunId; by: string; at: RunRow['state']; until?: string }
 export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly RunId[]; by: RunId; before: RunId | null; onlySaved: boolean; notOn?: MachineId | null; hasOutside?: boolean }
 export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice; nextModel: string | null }
 export type AskRefusal = { refused: { reason: 'empty' | 'not_ready' | 'not_held'; text: string } }
@@ -31,7 +31,7 @@ export type Asks = {
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
   stop(tx: Tx, accountId: AccountId, runs: readonly RunId[], silentMs: number): Promise<void>
   endNotTaken(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<void>
-  endsFor(tx: Tx, accountId: AccountId, run: RunId, ending: { reason: string; error: string }): Promise<void>
+  endsFor(tx: Tx, accountId: AccountId, run: RunId, ending: { reason: string; error: string }, until: string | null): Promise<void>
   takeBack(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<boolean>
   forget(tx: Tx, accountId: AccountId, talks: readonly string[]): Promise<void>
 }
@@ -235,8 +235,8 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
 
     endNotTaken,
 
-    async endsFor(tx, accountId, run, { reason, error }) {
-      await tx.query("update runs_runs set reason = $3, error = $4 where account_id = $1 and id = $2 and ask is not null and state = 'failed'", [accountId, run, reason, error])
+    async endsFor(tx, accountId, run, { reason, error }, until) {
+      await tx.query("update runs_runs set reason = $3, error = $4, ask = case when $5::text is null then ask else ask || jsonb_build_object('until', $5::text) end where account_id = $1 and id = $2 and ask is not null and state = 'failed'", [accountId, run, reason, error, until])
     },
 
     async takeBack(tx, accountId, run, silentMs) {

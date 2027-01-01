@@ -10,6 +10,7 @@ type Profile = { id: string; rev: number; data: Record<string, unknown> }
 
 const session = async (who: Person) => (await who.ok<Session>('GET', '/auth/session')).factory === true
 const status = (who: Person) => who.ok<Status>('GET', '/factory')
+const told = async (who: Person) => (await who.ok<{ factoryMembers?: true }>('GET', '/auth/session')).factoryMembers === true
 const profile = async (reader: Person, of: Person) => {
   const found = (await reader.all('people')).find(one => one.id.endsWith(of.accountId)) as Profile | undefined
   assert.ok(found, `${reader.name} finds no profile of ${of.name}`)
@@ -177,4 +178,21 @@ test('an open page of the member hears the change and its session then shows the
   assert.ok(await until(/event: (change|resync)/), 'the open page heard nothing: ' + heard)
   await reader.cancel()
   assert.equal(await session(member), true)
+})
+
+test('the session tells everybody in the workspace whether members can be given the software factory, so a page needs no other request', async () => {
+  const { owner, admin, member, open } = await kestrel()
+  for (const who of [owner, admin, member]) assert.equal(await told(who), false, who.name)
+  open()
+  for (const who of [owner, admin, member]) assert.equal(await told(who), true, who.name)
+})
+
+test('the invited person reads that the invitation gives the software factory only while the workspace can give it', async () => {
+  const { owner, stranger, open, platform } = await kestrel()
+  open()
+  await owner.ok('POST', '/members/invitations', { address: stranger.name + '@kestrel.example', role: 'Member', factory: true })
+  const inbox = async () => (await stranger.ok<{ invitations: { factory?: true }[] }>('GET', '/auth/invitations')).invitations.map(one => one.factory === true)
+  assert.deepEqual(await inbox(), [true])
+  platform.config.factoryMembersFor = new Set()
+  assert.deepEqual(await inbox(), [false])
 })

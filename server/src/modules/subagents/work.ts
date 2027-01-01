@@ -98,7 +98,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
   line.mayStart(async (tx, accountId, message, run) => {
     if (message.writtenBy?.by !== 'agent' || message.from === null || toSubagent(message)) return
     const [asked, person] = [message.session, message.person]
-    const why = await whyNot(tx, { records, runs, store }, { accountId, main: message.from, person, to: { asked, kind: 'work', run: message.writtenBy.run } })
+    const why = await whyNot(tx, { records, runs, store }, { accountId, main: message.from, person, to: { asked, kind: 'work', run: message.writtenBy.run, sentAt: message.sentAt } })
       ?? (await search.whole(tx, { workspace: accountId, person }, asked) ? null : 'chat_closed')
       ?? ((await chats.asker(tx, accountId, run.id))?.byHand ? null : 'not_for_work')
     if (why) throw new HttpError(409, why, refusedBecause(why))
@@ -164,6 +164,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     const states = new Map((await workItems(tx, { store, runs }, accountId, main)).flatMap(({ line: id, progress, isNewest }) => (isNewest ? [[id, progress.state] as const] : [])))
     const hasIt = ({ run, mainRun }: AskRow, state = states.get(run) ?? '') => GOES_ON.has(state) || (mainRun === runId && MAY_BE_DONE.has(state))
     if (same.some(row => hasIt(row))) return againText(name)
+    await asking.allowed(tx, held, { asked, kind: 'work', run: runId })
     await mayGiveMore(tx, held, asked, now.first)
     const put = await putInLine(tx, held, asked, message, now.first.run)
     const waits = await heldNow()

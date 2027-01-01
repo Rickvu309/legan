@@ -33,6 +33,7 @@ export type Store = {
   works(q: Queryable, accountId: AccountId, mainSession: string): Promise<AskRow[]>
   talksOf(q: Queryable, accountId: AccountId, mainSession: string): Promise<string[]>
   addAsk(tx: Tx, accountId: AccountId, ask: NewAskRow): Promise<void>
+  dropAsk(tx: Tx, accountId: AccountId, run: RunId): Promise<void>
   askedAgain(tx: Tx, accountId: AccountId, before: RunId, run: RunId | null, written?: Pick<AskRow, 'files' | 'carried'>): Promise<void>
   askersOf(q: Queryable, accountId: AccountId, asked: string): Promise<{ main: string; run: RunId }[]>
   mainOf(q: Queryable, accountId: AccountId, session: string): Promise<string | null>
@@ -137,6 +138,9 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
       `insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at, kind, review, files) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [accountId, mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind, review, JSON.stringify([...files, ...marked(carried)])],
     )
+  },
+  async dropAsk(tx, accountId, run) {
+    await tx.query("delete from subagents_asks where account_id = $1 and run_id = $2 and kind = 'ask'", [accountId, run])
   },
   async askedAgain(tx, accountId, before, run, { files, carried } = { files: [], carried: [] }) {
     await tx.query(`update subagents_asks set run_id = coalesce($3, run_id), tries = case when $3::text is null then $4 else tries + 1 end,

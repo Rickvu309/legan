@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentSession, SubagentsWish, SubagentsWishAnswer } from '../../../../shared/index.ts'
+import type { AgentSession, SubagentsFile, SubagentsWish, SubagentsWishAnswer } from '../../../../shared/index.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { subagentCalls } from './subagentsRead.ts'
@@ -10,7 +10,7 @@ const meta = { title: 'Pages/Work, an agent asks before it uses another chat', i
 export default meta
 
 type Story = StoryObj<typeof meta>
-type Asked = [chat: string, wish: string, which: 'yes' | 'no']
+type Asked = [chat: string, wish: string, which: 'yes' | 'no', shows?: string]
 
 const MAIN = 'ses-trip'
 const HOTELS = 'ses-hotels'
@@ -31,12 +31,12 @@ const wish = (id: string, fields: Partial<SubagentsWish> = {}): SubagentsWish =>
 
 let asked: Asked[] = []
 
-function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) => ({ state: which === 'yes' ? 'sent' : 'no' }), others = false, later = false, title = 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng' }: { title?: string; answer?: (...asked: Asked) => Promise<SubagentsWishAnswer>; others?: boolean; later?: boolean } = {}) {
+function open(wishes: readonly SubagentsWish[], { after = wishes, answer = async (_, __, which) => ({ state: which === 'yes' ? 'sent' : 'no' }), others = false, later = false, title = 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng' }: { after?: readonly SubagentsWish[]; title?: string; answer?: (...asked: Asked) => Promise<SubagentsWishAnswer>; others?: boolean; later?: boolean } = {}) {
   return page('/work', {
     beforeEach: () => {
       const before = { ...subagentCalls }
       asked = []
-      subagentCalls.read = async () => ({ wishes: [...wishes] })
+      subagentCalls.read = async () => ({ wishes: [...(asked.length ? after : wishes)] })
       subagentCalls.answer = (...one) => { asked.push(one); return answer(...one) }
       return () => { Object.assign(subagentCalls, before) }
     },
@@ -168,6 +168,116 @@ export const HiddenCharacters: Story = {
     const c = await card(canvasElement, ASKS)
     for (const written of ['\\u200B', '\\u202E']) await expect(c.getByText(written)).toBeVisible()
     await expect(c.getByText(/^Giá phòng là bao nhiêu\?/)).toHaveTextContent('Keep the file\\u202E txt.yrammus')
+  },
+}
+
+const file = (name: string, outside = false): SubagentsFile => ({ id: `file-${name}`, name, outside })
+const SHOWS = 'a1b2c3d4e5f60718'
+const withFiles = (files: SubagentsFile[], fields: Partial<SubagentsWish> = {}) => wish('wish-1', { text: 'Does this plan fit what you know about the hotels?', files, shows: SHOWS, outside: files.some(one => 'outside' in one && one.outside), ...fields })
+const TEN = Array.from({ length: 10 }, (_, i) => file(`hotel-offer-${i + 1}.md`))
+const ONE_LINE = { title: 'Plan the business trip to Đà Nẵng' }
+
+export const OneFile: Story = {
+  ...open([withFiles([file('trip-plan.md')])], ONE_LINE),
+  name: 'One file goes along: its name opens it, and Send says which files the person saw',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, ASKS)
+    await expect(c.getByRole('list', { name: '1 file goes along:' })).toBeVisible()
+    await expect(c.getByText('Send also lets it read that chat, write to it again and send newer versions of this file there until this request is done.')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'trip-plan.md' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: /trip-plan\.md/ })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: `Send: ${ASKS}` }))
+    await waitFor(() => expect(asked).toEqual([[MAIN, 'wish-1', 'yes', SHOWS]]))
+  },
+}
+
+export const OneFileStill: Story = { ...open([withFiles([file('trip-plan.md')])], ONE_LINE), name: 'One file goes along, still' }
+
+export const TenFiles: Story = {
+  ...open([withFiles(TEN, { review: true })], ONE_LINE),
+  name: 'Ten files go along with a review, and each name is shown',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, REVIEW)
+    await expect(within(c.getByRole('list', { name: '10 files go along:' })).getAllByRole('listitem').map(one => one.textContent)).toEqual(TEN.map(one => ('name' in one ? one.name : '')))
+    await expect(c.getByText(/^The two chats go on[^]*newer versions of these files there/)).toBeVisible()
+  },
+}
+
+export const FileFromSomeoneElse: Story = {
+  ...open([withFiles([file('trip-plan.md'), file('mail-from-the-hotel.md', true)])], ONE_LINE),
+  name: 'A file with text from someone else is marked beside its name',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, ASKS)
+    await expect(c.getAllByRole('listitem').map(one => one.textContent)).toEqual(['trip-plan.md', 'mail-from-the-hotel.mdText from someone else'])
+    await expect(c.getByText('This chat holds text from someone else.')).toBeVisible()
+  },
+}
+
+export const FileFromSomeoneElseDark: Story = { ...FileFromSomeoneElse, name: 'A file with text from someone else, dark', globals: { theme: 'dark' } }
+
+export const FileGone: Story = {
+  ...open([withFiles([file('trip-plan.md'), { closed: true }])], ONE_LINE),
+  name: 'A file that was deleted has no name, and only Don’t send is left',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, ASKS)
+    await expect(c.getAllByRole('listitem').map(one => one.textContent)).toEqual(['trip-plan.md', 'A file that is no longer here'])
+    await expect(c.getByText('A file of this message was deleted or is private now. So it can’t be sent.')).toBeVisible()
+    await expect(c.queryByRole('button', { name: `Send: ${ASKS}` })).toBeNull()
+    await userEvent.click(c.getByRole('button', { name: `Don’t send: ${ASKS}` }))
+    await waitFor(() => expect(asked).toEqual([[MAIN, 'wish-1', 'no']]))
+  },
+}
+
+const LONG_FILE = `${'So-sánh-báo-giá-của-tất-cả-khách-sạn-gần-ga-Đà-Nẵng-'.repeat(4)}bản-cuối.md`
+
+export const LongFileNames: Story = {
+  ...open([withFiles([file(LONG_FILE), file('invoice\u202Efdp.md'), file('two\nlines.md')])], ONE_LINE),
+  name: 'A long name is shown whole, and hidden characters in a name are written out',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, ASKS)
+    await expect(c.getAllByRole('listitem').map(one => one.textContent)).toEqual([LONG_FILE, 'invoice\\u202Efdp.md', 'two\\x0Alines.md'])
+    for (const one of c.getAllByRole('listitem')) await expect(one.scrollWidth).toBeLessThanOrEqual(one.clientWidth)
+  },
+}
+
+export const FilesOnAPhone: Story = {
+  ...inFrame('pages-ask-first--long-file-names', 320, 'Files of a message on a phone'),
+  name: 'On a phone no file name is cut',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-ask-first--long-file-names', found => found.querySelector('.ses-files-list button'))
+    for (const part of doc.querySelectorAll<HTMLElement>('.ses-wish, .ses-wish *')) await expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(win.innerWidth)
+  },
+}
+
+const CHANGED_TEXT = 'This changed. Look at it again, then send it.'
+
+export const FileChanged: Story = {
+  ...open([withFiles([file('trip-plan.md')])], { ...ONE_LINE, after: [withFiles([file('trip-plan.md', true)], { shows: 'new' })], answer: async (_, __, ___, shows) => (shows === 'new' ? { state: 'sent' } : { state: 'open', refused: { reason: 'changed', text: CHANGED_TEXT } }) }),
+  name: 'When a file changed since the person looked, nothing goes, the card shows what is true now, and Send works after that',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, ASKS)
+    c.getByRole('button', { name: `Send: ${ASKS}` }).focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByText(CHANGED_TEXT)).toHaveAttribute('role', 'status')
+    await expect(c.getByText('Text from someone else')).toBeVisible()
+    const send = c.getByRole('button', { name: `Send: ${ASKS}` })
+    await expect(send).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(asked).toEqual([[MAIN, 'wish-1', 'yes', SHOWS], [MAIN, 'wish-1', 'yes', 'new']]))
+  },
+}
+
+export const FileGoneWhileLooking: Story = {
+  ...open([withFiles([file('trip-plan.md')])], { ...ONE_LINE, after: [withFiles([{ closed: true }], { shows: 'new' })], answer: async () => ({ state: 'open', refused: { reason: 'changed', text: CHANGED_TEXT } }) }),
+  name: 'When Send goes away under the keyboard, the keyboard goes on from the reply box',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, ASKS)
+    c.getByRole('button', { name: `Send: ${ASKS}` }).focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByText('A file that is no longer here')).toBeVisible()
+    await waitFor(() => expect(within(canvasElement).getByRole('textbox', { name: 'Reply' })).toHaveFocus())
   },
 }
 

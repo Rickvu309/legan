@@ -18,8 +18,8 @@ export const refused = (reason: string, text: string): NotStarted => new NotStar
 export class NotNow extends ToolRefused {}
 
 export class RefusedFor extends ToolRefused {
-  readonly reason: Refusal
-  constructor(reason: Refusal, text: string) {
+  readonly reason: Refusal | 'not_held'
+  constructor(reason: RefusedFor['reason'], text: string) {
     super(text)
     this.reason = reason
   }

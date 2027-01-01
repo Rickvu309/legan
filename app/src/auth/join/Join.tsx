@@ -25,9 +25,9 @@ export function SignedInAs({ email, onChangeEmail, busy, only = false }: Account
   </Stack>
 }
 
-function description({ inviter, role }: Invitation) {
-  const article = role === 'Admin' ? 'an' : 'a'
-  return inviter ? <><bdi>{inviter}</bdi> invited you as {article} {role}.</> : `You’re invited as ${article} ${role}.`
+function description({ inviter, role, factory }: Invitation) {
+  const as = `${role === 'Admin' ? 'an' : 'a'} ${role}${factory ? ' with Factory' : ''}`
+  return inviter ? <><bdi>{inviter}</bdi> invited you as {as}.</> : `You’re invited as ${as}.`
 }
 
 export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, onChangeEmail }: Props) {
