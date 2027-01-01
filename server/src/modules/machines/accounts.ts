@@ -91,7 +91,7 @@ function reportedAccounts(agents: readonly ComputerAgent[], accounts: readonly D
     const named = listed(agent)?.needsFingerprint
     if (!program) return was?.method === UNREAD ? [was] : was && named ? [unread] : []
     if (program.problem === 'signed_out') return []
-    if (was && (program.problem || !named)) return [{ ...was, unreported: true }]
+    if (was && (program.problem || !named)) return [credentialKind(agent, was) === 'key' ? { ...was, unreported: true } : was]
     return program.problem ? [] : [unread]
   })
   return [...accounts, ...unreported]
