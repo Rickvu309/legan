@@ -2,6 +2,7 @@ import type { AgentId, SubagentsTalkMessage, SubagentsTalkText } from '../../../
 import { HttpError, type AccountId, type Platform, type RunId } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
+import { endsOf } from './askEnds.ts'
 import type { AskEnd, WaitingMessage } from './fromRuns.ts'
 import { roundsOf } from './reviews.ts'
 import { wordsBefore, type Round } from './rounds.ts'
@@ -12,7 +13,7 @@ import { worksIn, type Talks } from './talks.ts'
 import { closedTo } from './titles.ts'
 import type { WorkItem } from './work.ts'
 
-type Deps = { platform: Pick<Platform, 'db'>; store: Pick<Store, 'on' | 'works'>; runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>; talks: Pick<Talks, 'seen' | 'rowOf' | 'ownPairs'> }
+type Deps = { platform: Pick<Platform, 'db' | 'clock'>; store: Pick<Store, 'on' | 'works'>; runs: Pick<RunsHandle, 'chats' | 'asks' | 'line' | 'closedRuns' | 'get'>; talks: Pick<Talks, 'seen' | 'rowOf' | 'ownPairs'> }
 type Known = {
   asks: ReadonlyMap<RunId, AskEnd>; lines: ReadonlyMap<string, WaitingMessage>; works: ReadonlyMap<string, WorkItem>; rounds: ReadonlyMap<RunId, { round: number; verdict: Round['verdict'] }>
   agents: ReadonlyMap<RunId, AgentId>; closed: ReadonlySet<string>; outside: ReadonlySet<string>; answerer: AgentId | null; chats: { main: string | null; asked: string | null }
@@ -50,7 +51,7 @@ function answersOf(row: TalkRow, { asks, works, rounds, agents, closed, outside,
 
 const sizeOf = (messages: readonly (SubagentsTalkMessage | null)[]): number => messages.reduce((sum, message) => sum + (message?.text?.length ?? 0), 0)
 
-export function createTalkText({ platform: { db }, store, runs, talks }: Deps) {
+export function createTalkText({ platform: { db, clock }, store, runs, talks }: Deps) {
   async function pairOf(reader: Reader, id: string): Promise<Pair | null> {
     const { workspace, person } = reader
     if (!store.on(workspace)) return null
@@ -77,7 +78,7 @@ export function createTalkText({ platform: { db }, store, runs, talks }: Deps) {
     const about = [...new Set([...rows.map(({ mainRun }) => mainRun), ...rows.map(({ run }) => run), ...[...works.values()].map(({ progress }) => progress.runId)])].filter(isRun)
     const last = (await runs.chats.newest(db, workspace, [asked])).get(asked)
     const [asks, closed, outside, agents, rounds] = await Promise.all([
-      runs.asks.read(db, workspace, rows.map(({ run }) => run)), closedTo(runs, { accountId: workspace, person, documentId: null }, about), runs.chats.outsideNow(workspace, about),
+      endsOf(db, { runs, clock }, workspace, rows), closedTo(runs, { accountId: workspace, person, documentId: null }, about), runs.chats.outsideNow(workspace, about),
       runs.chats.agentsOf(db, workspace, [...about, ...(last ? [last.runId] : [])]), roundsFor(workspace, rows),
     ])
     return { asks, lines, works, rounds, agents, closed, outside, answerer: (last && agents.get(last.runId)) ?? null, chats }
