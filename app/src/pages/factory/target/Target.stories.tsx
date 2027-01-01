@@ -495,7 +495,7 @@ export const SharedComputer: Story = {
   args: { scene: { computers: [STUDIO, TEAM_DESK], accounts: [HERE], sharedAddress: { ...GATEWAY, id: 'asrc_desk', machine: 'team-desk', name: 'API key', host: '', source: 'asrc_desk/1' }, order: order(null), width: 360 } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Choose computer' }))
+    await userEvent.click(await c.findByRole('button', { name: /^(Choose computer|Computer:)/ }))
     const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
     await waitFor(() => expect(menu.getByText('Shared · API key')).toBeVisible())
     await expect(menu.getByText('Studio Mac')).toBeVisible()
