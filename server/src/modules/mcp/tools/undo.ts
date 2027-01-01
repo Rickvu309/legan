@@ -141,9 +141,9 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
       const record = await records.get(workspace, collection, first.id, { tx })
       if (!record || record.rev !== first.after || await records.forAgents.hasWork(tx, workspace, collection, first.id)) throw new ToolRefused(later)
       if (collection === 'issues') {
-        const entries = await records.list(workspace, 'activity', { issue: first.id, tx })
+        const entries = await records.list<string>(workspace, 'activity', { issue: first.id, tx })
         const [entry] = entries
-        if (entries.length !== 1 || !entry || entry.rev !== 1 || entry.data?.kind !== 'event' || entry.data.text !== 'created the issue') throw new ToolRefused(later)
+        if (entries.length !== 1 || !entry || entry.rev !== 1 || entry.data?.['kind'] !== 'event' || entry.data['text'] !== 'created the issue') throw new ToolRefused(later)
         add({ collection: 'activity', id: entry.id, op: 'delete', baseRev: entry.rev })
       }
       add({ collection, id: first.id, op: 'delete', baseRev: record.rev })
