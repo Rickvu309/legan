@@ -4,7 +4,7 @@ import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, saidBefore, startedText, stoppedText, waitsAgainText, waitsText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { keepTold, messagePart, partOf, toldBefore } from './calls.ts'
 import type { Access } from './choiceRules.ts'
 import { whatItIs, type Choices } from './computersText.ts'
@@ -29,12 +29,13 @@ After you start sub-agents, finish what you can do without them, say in one or t
 
 export type ToChat = { files: NamesFiles; open: OpenFiles; ask(holder: Holding, name: string, question: string, asksInCall: number, kind: 'ask' | 'review', along: Along, note: string | null): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
-type Deps = { records: Pick<WorkspaceHandle, 'get'>; work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
+type Deps = { records: Pick<WorkspaceHandle, 'get'>; work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stopFor'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
 
 type Begun = { session: string; isNew: boolean; note: string | null }
 
 const SHOWN = 10
 const STEPS_BACK = 50
+const PLACED = { waits: waitsText, waits_already: waitsAgainText, has_it: messagedAgainText }
 
 const partSchema = z.strictObject({
   key: z.string().trim().min(1).max(KEY_LIMIT).describe('A short name for this part, such as "compare-prices". The same key in this chat never starts a second sub-agent, so use it again when you repeat a call.'),
@@ -115,7 +116,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
       run: held.runId, key, title, task, files: given.files.map(({ fileId }) => fileId), each,
       ...(Object.keys(ai.pick).length > 0 && { pick: ai.pick }),
       ...(documents && !isKnown && { documents }),
-    }, (tx, note) => keepTold(tx, one, notesOf(own, note)), call)
+    }, { keep: (tx, note) => keepTold(tx, one, notesOf(own, note)) }, call)
     if (answer.ok) {
       const before = answer.isNew ? null : await toldBefore(db, one)
       return { session: answer.subagent.session, isNew: answer.isNew || before !== null, note: notesOf(answer.isNew ? own : before, answer.note) || null }
@@ -129,12 +130,6 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
     return { ...refusal(answer.text), choices: [...new Set(others)] }
   }
 
-  async function hasIt(held: Holding, session: string, message: string): Promise<boolean> {
-    const its = (await listed(held)).find(one => one.session === session)
-    const turn = its?.goesOn ? await work.chats.asker(db, held.workspace, its.run) : null
-    return turn?.writerRun === held.runId && turn.message === message
-  }
-
   async function sendOne(holding: Holding, one: ToSend, asksInCall: number, along: Along): Promise<string> {
     const { chat, message, kind } = one
     const held = messagePart(holding, one)
@@ -144,14 +139,19 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
     if (other) return before ?? (kind === 'work' ? toChat.work(held, other, message) : toChat.ask(held, other, message, asksInCall, kind!, along, !held.filesSent && along.byName.length > 0 ? asItWasText(along.byName) : null))
     const found = await named(held, chat)
     const who = whoOf(found)
-    if (before !== null) return messagedText(who, before || null)
+    if (before !== null) return saidBefore(who, before)
     if (found.state === 'waiting_input' && await questionFor(held, found.session) !== 'main') throw new ToolRefused(forThePerson(who))
     const key = held.call ? `message:${held.call}` : `message:${found.run}:${createHash('sha256').update(message).digest('hex').slice(0, 24)}`
-    const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message }, (tx, note) => keepTold(tx, held, note ?? ''))
-    if (answer.ok) return messagedText(who, (answer.isNew ? answer.note : await toldBefore(db, held) || answer.note) ?? null)
+    const answer = await subagents.start(held.workspace, { run: held.runId, key, to: found.session, title: found.title ?? shortName(found), task: message }, {
+      before: tx => toldBefore(tx, held),
+      keep: (tx, note, place) => keepTold(tx, held, place ? PLACED[place](who) : messagedText(who, note ?? null)),
+    })
+    if (answer.ok) {
+      const kept = await toldBefore(db, held)
+      return kept ? saidBefore(who, kept) : answer.place ? PLACED[answer.place](who) : messagedText(who, answer.note ?? null)
+    }
     if (answer.reason === 'stopped') throw closed()
-    if (answer.reason === 'busy' && await hasIt(held, found.session, message)) return messagedAgainText(who)
-    throw new ToolRefused(answer.reason === 'busy' ? stillWorks(who) : answer.text)
+    throw new ToolRefused(answer.text)
   }
 
   return [
@@ -201,7 +201,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
       async use() {
         const held = holder()
         const all = await listed(held)
-        const shown = all.filter((one, i) => one.goesOn || i >= all.length - SHOWN)
+        const shown = all.filter((one, i) => one.goesOn || one.waiting > 0 || i >= all.length - SHOWN)
         const choices = shown.length ? await work.choices(held.workspace, held.person, held.outside) : []
         const read = await Promise.all(shown.map(async one => {
           const run = await work.get(held.workspace, one.run)
@@ -219,7 +219,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
           return {
             ...whoOf(its), titleOutside: !its.clean && readable ? its.title : null, state: run.state, ...placeOf(run, choices), waits: waitsOf(run),
             minutes: Math.max(0, Math.floor((clock.now().getTime() - Date.parse(run.claimedAt ?? run.createdAt)) / 60_000)),
-            step: isOpen ? step : null, asks, question: isOpen ? run.question : null, ended: its.isOfOther ? { reason: null, resetsAt: null } : { reason: run.reason, resetsAt: run.limit?.resetsAt ?? null }, said: isOpen ? saidOf(run) : null, isReadable: readable,
+            step: isOpen ? step : null, asks, question: isOpen ? run.question : null, ended: its.isOfOther ? { reason: null, resetsAt: null } : { reason: run.reason, resetsAt: run.limit?.resetsAt ?? null }, said: isOpen ? saidOf(run) : null, isReadable: readable, waiting: its.waiting,
           }
         })
         return checkedText(checked, all.length - checked.length)
@@ -235,10 +235,10 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
         const other = otherChat(chat)
         if (other) return await toldBefore(db, held) ?? toChat.takeBack(held, other)
         const found = await named(held, chat)
-        return stoppedText(whoOf(found), await subagents.stop(held.workspace, held.person, held.session, found.session, 'main_agent', held))
+        return subagents.stopFor(held, found.session, ended => stoppedText(whoOf(found), ended))
       },
     }),
-    tool('message_chat', `Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question, when it has ended or asks something. With the short name of any other chat, such as chat-7f3k2a9b, say what you want with kind. “ask” is a question: a copy of that chat answers from what it knows and may read its files, but it does no work and changes nothing; its answer mostly comes back from this call. “review” is a question in rounds: that copy reads your text and says that it agrees or lists what is open; you change the text and send it again with the same kind, up to ${MOST_ROUNDS} times. It sees only your message, the text of the files that you name with it, and its own folder. In a later round name only the files that changed; it keeps the others. “work” is a task: that chat itself does it as its next turn, in its own folder and with its own AI, and the person sees it there. If it is busy, the work waits until its turn is done. After a task, end your turn when you have nothing else to do: Legan starts your next turn when it is done. Ask only what you can’t find with read_chat.`, {
+    tool('message_chat', `Send a message to another chat of this person. With the short name of one of your sub-agents, such as A1, you give it its next task or answer its question. While it still works, your message waits and starts by itself as its next turn. Then end your turn: you get the result by itself, so don’t send the message again and don’t check. If that turn fails or is stopped, Legan tells you that the message wasn’t read. With the short name of any other chat, such as chat-7f3k2a9b, say what you want with kind. “ask” is a question: a copy of that chat answers from what it knows and may read its files, but it does no work and changes nothing; its answer mostly comes back from this call. “review” is a question in rounds: that copy reads your text and says that it agrees or lists what is open; you change the text and send it again with the same kind, up to ${MOST_ROUNDS} times. It sees only your message, the text of the files that you name with it, and its own folder. In a later round name only the files that changed; it keeps the others. “work” is a task: that chat itself does it as its next turn, in its own folder and with its own AI, and the person sees it there. If it is busy, the work waits until its turn is done. After a task, end your turn when you have nothing else to do: Legan starts your next turn when it is done. Ask only what you can’t find with read_chat.`, {
       reads: false,
       repeats: true,
       files: 'messages',
