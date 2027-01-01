@@ -10,7 +10,7 @@ import type { RunState } from './states.ts'
 
 export type Progress = {
   runId: RunId; sessionId: string; person: AccountId; requestId: string | null; writtenBy: Writer | null; repeats: string | null; state: RunState; goesOn: boolean
-  cause: QueuedCause | null; waits: string | null; createdAt: Date; endedAt: Date | null; lostAt: Date | null
+  cause: QueuedCause | null; waits: string | null; createdAt: Date; endedAt: Date | null; lostAt: Date | null; heardAt: Date | null
   text: string | null; question: string | null; error: string | null; reason: string | null; resetsAt: string | null; files: RunFile[]
   isClean: boolean; asksWhat: boolean; stopAsked: boolean; isMoved: boolean; moved: SourcePick | null
   kind: WorkKind | null; source: string | null; model: string | null; issueId: string | null; documentId: string | null; projectId: string | null
@@ -34,7 +34,8 @@ export async function progress(q: Queryable, accountId: AccountId, sessionIds: r
   if (!sessionIds.length) return []
   const { rows } = await q.query<Row>(
     `select r.id as "runId", r.session_id as "sessionId", coalesce(r.started_by, r.account_id) as person, r.request_id as "requestId", jsonb_path_query_first(r.quote, '$[*].wrote') as "writtenBy", r.repeats, ${stateIn('r')} as state, ${GOES_ON} is true as "goesOn",
-       r.queued_cause as cause, r.queued_reason as waits, r.created_at as "createdAt", r.ended_at as "endedAt", case when r.state = 'lost' then r.lease_expires_at end as "lostAt",
+       r.queued_cause as cause, r.queued_reason as waits, r.created_at as "createdAt", r.ended_at as "endedAt", case when r.state = 'lost' then r.lease_expires_at end as "lostAt", case when r.stop_requested_at is null and (r.reason = 'runner_restarted' or (r.state = 'stopped' and r.reason is null))
+         then coalesce((select e.created_at from runs_events e where e.run_id = r.id and e.created_at < r.ended_at order by e.seq desc limit 1), r.claimed_at) end as "heardAt",
        r.result_text as text, r.question, r.error, r.reason, r.plan_limit as limit,
        coalesce((select jsonb_agg(f) from jsonb_array_elements(r.result_files) f where f->'aside' is null and f->'textLater' is null), '[]') as files,
        (r.mode = 'work' and r.web) is true as "isClean", r.agreed is not distinct from 'asked' as "asksWhat", r.stop_requested_at is not null as "stopAsked", (r.moving->>'state' in ('stopping', 'starting', 'moved')) is true as "isMoved", r.agent, r.model as asked, r.bound, r.source_reason, r.picked_account,

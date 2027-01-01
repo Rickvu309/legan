@@ -52,9 +52,9 @@ export const planLimit = (limits: MachinesHandle['limits']): Chats['limit'] => a
     `select "isLimit", plan_limit, model from (
        select distinct on ("isLimit", part) * from (
          select *, case when "isLimit" then plan_limit->>'window' else model end as part from (
-           select source, reason is not distinct from 'plan_limit' as "isLimit", plan_limit, coalesce(agent_model, model) as model, ended_at, state, claimed_by from runs_runs
+           select source, reason, reason is not distinct from 'plan_limit' as "isLimit", plan_limit, coalesce(agent_model, model) as model, ended_at, state, claimed_by from runs_runs
            where account_id = $1 and ended_at is not null order by ended_at desc limit $3) recent
-         where source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input')) own
+         where source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input') and reason is distinct from 'runner_restarted') own
        order by "isLimit", part, ended_at desc) newest
      order by ended_at desc`,
     [accountId, source, RECENT_RUNS],

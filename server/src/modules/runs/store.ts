@@ -2207,7 +2207,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function announceWaiting(tx: Tx, row: RunRow) {
-    if (!row.queued_cause || row.queued_cause === 'computer_full' || isQuiet(row.work) || row.written_by?.by === 'agent') return
+    if (!row.queued_cause || row.queued_cause === 'computer_full' || isQuiet(row.work) || row.written_by?.chat) return
     const payload: RunWaiting = { runId: row.id, accountId: row.account_id, cause: row.queued_cause }
     for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
     await tellBot(tx, row)
@@ -2249,7 +2249,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function notice(tx: Tx, row: RunRow, key: string, reportedAt: Date | null = null, says?: string, asks = false) {
-    if (row.ask || (row.written_by?.by === 'agent' && key !== ASKS_THE_PERSON && !asks)) return
+    if (row.ask || (row.written_by?.chat && key !== ASKS_THE_PERSON && !asks)) return
     if (row.state !== 'running' && (row.state !== 'queued' || row.queued_cause)) await tellBot(tx, row)
     if (row.turn || (row.work && row.work.action !== 'build')) return
     const quiet = endedByIssue(row)
@@ -3058,7 +3058,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ...await records.sourceKinds(accountId, [...new Set([...noted, ...input.sources])].filter(source => !readAs.has(source))),
       ...Object.fromEntries([...readAs].map(([source, as]) => [source, [...as]])),
     }
-    const instructions = [added?.instructions, written?.wrote?.by === 'agent' && rules.brings?.rules(input.sessionId)].filter(Boolean).join('\n') || null
+    const instructions = [added?.instructions, written?.wrote?.chat && rules.brings?.rules(input.sessionId)].filter(Boolean).join('\n') || null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
     const prompts = async (tx: Tx, resume: string | null) => {
