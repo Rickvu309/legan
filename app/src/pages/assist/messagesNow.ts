@@ -40,7 +40,7 @@ export function insideTurn(item: Item, { runs }: Pick<Chat, 'runs'>, takes: bool
     return { text: 'Waits for Legan’s next step.', canEdit: true, canRemove: true }
   }
   if (state === 'unclear' && leaving) return { text: 'You took this back, but Legan may have read it first.', canEdit: false, canRemove: true }
-  if (state === 'unclear') return { text: 'Legan may have read this. It is sent again only if you choose to.', way: 'again', canEdit: false, canRemove: true }
+  if (state === 'unclear') return { text: 'Legan may have read this. ' + (item.says || 'It is sent again only if you choose to.'), way: 'again', canEdit: false, canRemove: true }
   if (state !== 'waiting' || !isLive(latestRun({ runs })) || notNow === 'agent') return null
   if (notNow) return { text: WHY[notNow], ...(notNow === 'full' && takes && { way: 'now' as const }), canEdit: true, canRemove: true }
   return takes ? { text: 'Waits until Legan is done.', way: 'now', canEdit: true, canRemove: true } : null

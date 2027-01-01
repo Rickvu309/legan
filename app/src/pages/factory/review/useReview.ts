@@ -44,6 +44,7 @@ export type ReviewState = {
   request: () => void
   close: () => void
   confirm: () => void
+  changesOnly: boolean
 }
 
 export const UNFINISHED = 'Add your new text to the review first, or remove it.'
@@ -88,7 +89,9 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const overtaken = builtAgainSince(order, attempt, attempts)
   const latest = !newer
   const stop = stopWords(attempt, mayReturn)
-  const can = latest && attempt.state === 'done' && !stageIs(order.stage, 'reviewLocked')
+  const delivery = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)) ?? null
+  const changesOnly = order.stage === 'delivered' && !!delivery?.pullRequest && delivery.pullRequest.state === 'open' && !delivery.pullRequest.lost && delivery.attempt === attempt.id
+  const can = latest && attempt.state === 'done' && (!stageIs(order.stage, 'reviewLocked') || changesOnly)
   const last = attempts.at(-1)
   const later = can && overtaken && last ? laterWords(attempt, last) : null
   const judging = can && (!decided || again)
@@ -131,6 +134,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   }
 
   const accept = () => {
+    if (changesOnly) return
     seen.current = resultsAt
     if (gaps.length || stop) change({ step: 'accept' })
     else void send('accepted')
@@ -146,7 +150,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
       if (draft.change?.unfinished) setProblem(UNFINISHED)
       else if (draft.note.trim() || unmet || draft.change) void send('changes_requested')
       else setProblem('Say what should change, or mark a criterion not met.')
-    } else if (primary === 'request') request()
+    } else if (changesOnly || primary === 'request') request()
     else if (primary === 'accept') accept()
   }
   const reopen = () => {
@@ -158,7 +162,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   return {
     openGaps: shown === null && attempt.evidence ? gaps.filter(gap => gap.kind !== 'changes') : gaps,
     order, attempt, latest, newer, later, stop, overtaken, decided, before: earlier && earlierReview ? { n: earlier.n, review: earlierReview } : null, draft, set: change, judging,
-    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm,
+    reopen: can && decided && !again ? reopen : null, gaps, primary, unmet, problem: problem ?? press.problem, press, current, setCurrent, noting, setNoting, setChangesShown, writing, setWriting, root, accept, request, confirm, changesOnly,
     close: () => {
       if (decided && !overtaken) setAgain(false)
       change({ step: null })

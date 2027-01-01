@@ -32,7 +32,9 @@ test('the review counts the open results that fit and names the ones that confli
 test('a result alone in its repository says nothing about others', () => {
   assert.equal(shown(facts([orderOf(7)])), null)
   assert.equal(shown(facts([orderOf(7), orderOf(8)], { attempts: { 8: { repository: 'github.com/kestrel/other' } } })), null)
-  assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'canceled' }), orderOf(9, [], { stage: 'changes_requested' })])), null)
+  assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'canceled' }), orderOf(9, [], { stage: 'failed' })])), null)
+  assert.equal(shown(facts([orderOf(7), orderOf(9, [], { stage: 'changes_requested' })])), null)
+  assert.deepEqual(shown(facts([orderOf(7), orderOf(9, [], { stage: 'changes_requested', latestDelivery: 'd9' })], { deliveries: [pulled(9, 'open')] })), { fits: 0, conflicts: [], left: ['Not compared with WO-9 yet.'] })
   assert.equal(shown(facts([orderOf(7), orderOf(8, [], { stage: 'delivered', acceptedAttempt: 'a8', latestDelivery: 'd8' })], { deliveries: [pulled(8, 'merged')] })), null)
 })
 

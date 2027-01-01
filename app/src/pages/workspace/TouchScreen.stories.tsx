@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { WorkSessionGroup, WorkSessionItem } from '../../design-system/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
-import { touchScreen } from './touchScreen.tsx'
+import { touchScreen } from '../../design-system/testing/pointer.tsx'
 import type { Block } from '../../../../shared/index.ts'
 
 const meta = {
@@ -93,6 +94,29 @@ export const DocumentTable: Story = {
     } finally {
       block.style.width = ''
     }
+  },
+}
+
+const markDone = fn()
+const newChat = fn()
+
+export const WorkActions: Story = {
+  name: 'Work shows its group and session actions before the first tap',
+  render: () => (
+    <WorkSessionGroup label="Tax alert" action={{ icon: 'compose', label: 'New chat', onClick: newChat }}>
+      <WorkSessionItem title="Check recipients" subtitle="Ready to send" status="idle" pinned action={{ icon: 'check', label: 'Mark as done', onClick: markDone }} />
+    </WorkSessionGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const done = c.getByRole('button', { name: 'Mark as done' })
+    const chat = c.getByRole('button', { name: 'New chat' })
+    await seen(done)
+    await seen(chat)
+    await userEvent.click(done)
+    await expect(markDone).toHaveBeenCalled()
+    await userEvent.click(chat)
+    await expect(newChat).toHaveBeenCalled()
   },
 }
 

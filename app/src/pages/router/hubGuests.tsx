@@ -51,7 +51,7 @@ function useFormer(hub: Hub) {
     let here = true
     hubCalls.former(hub.machine).then(
       guests => { if (here) setAnswer({ guests, error: null }) },
-      (error: unknown) => { if (here) setAnswer({ guests: [], error: failedText(error, 'Legan can’t say now whose names its counts still have.') }) },
+      (error: unknown) => { if (here) setAnswer({ guests: [], error: failedText(error, 'Legan can’t tell right now whose names its counts still have.') }) },
     )
     return () => { here = false }
   }, [hub.machine, listed, tries])

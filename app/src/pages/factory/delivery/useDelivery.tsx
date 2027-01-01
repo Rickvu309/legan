@@ -11,9 +11,11 @@ import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
 import { lastFinished } from '../review/lastFinished.ts'
+import { reviewPath } from '../review/paths.ts'
 import { useBuildAnswer } from '../target/mayBuild.ts'
 import { createAskIds, deliveryState } from './askIds.ts'
-import { ONLY_STARTER, REVIEW_FIRST, branchPlace, failureWords, refusedWords, reviewsFirst, waitingWords, type Reader } from './words.ts'
+import { useReviewOf } from '../attempts/useAttempt.ts'
+import { NOT_ADDED, ONLY_STARTER, REVIEW_FIRST, branchPlace, changesFirst, failureWords, notAdded, refusedWords, reviewsFirst, waitingWords, type Reader } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
@@ -24,6 +26,19 @@ export function useDelivering(order: WorkOrder, attempts: readonly WorkAttempt[]
   const run = useStore(s => s.agentRuns?.find(one => one.id === delivery?.run)) ?? null
   if (!attempt || !stageIs(order.stage, 'delivery')) return null
   return delivery?.attempt === attempt.id ? { attempt, delivery, run } : { attempt, delivery: null, run: null }
+}
+
+export function useShownDelivery(order: WorkOrder, attempts: readonly WorkAttempt[]): Delivering | null {
+  const current = useDelivering(order, attempts)
+  const deliveries = useStore(s => s.workDeliveries)
+  const runs = useStore(s => s.agentRuns)
+  if (order.stage === 'canceled') return null
+  if (current?.delivery) return current
+  const found = (deliveries ?? []).filter(one => one.order === order.id && one.pullRequest).toSorted((a, b) => b.n - a.n)[0]
+  if (!found) return current
+  const attempt = attempts.find(one => one.id === found.attempt)
+  if (!attempt) return current
+  return { attempt, delivery: found, run: runs?.find(one => one.id === found.run) ?? null }
 }
 
 const ARRIVES_WITHIN_MS = 4000
@@ -64,7 +79,10 @@ const stopDelivery = async (run: string): Promise<void> => {
 export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>): Step | null {
   const time = useTime()
   const reader = useReader(order)
-  const found = useDelivering(order, attempts)
+  const delivering = useDelivering(order, attempts)
+  const shown = useShownDelivery(order, attempts)
+  const found = order.stage === 'delivered' ? shown : delivering
+  const review = useReviewOf(found?.attempt)
   const { busy, ask } = useAsk('deliver', deliveryState(order))
   const stopping = useAsk('stop', deliveryState(order))
   if (!found || order.stage === 'closed') return null
@@ -83,18 +101,28 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
     <Button kind="primary" loading={busy} onClick={() => void ask(input => saved().then(() => factoryApi().deliverAttempt(attempt.id, input)))}>{words}</Button>
   )
   if (order.stage === 'accepted') {
-    return { primary: deliver('Deliver'), note: `Opens a pull request in ${repositoryName(attempt.repository)} from attempt ${attempt.n}. Legan doesn’t merge it.` }
+    const onto = attempt.onto
+    return {
+      primary: deliver(onto ? 'Update pull request' : 'Deliver'),
+      note: onto ? `Adds one commit to pull request #${onto.number}. Legan doesn’t merge it.` : `Opens a pull request in ${repositoryName(attempt.repository)} from attempt ${attempt.n}. Legan doesn’t merge it.`,
+    }
   }
   if (order.stage === 'delivery_failed') {
+    if (delivery?.pullRequest && delivery.pullRequest.state !== 'open') return null
     const { act } = failureWords(delivery ?? { reason: null, error: null }, { computer: machineName, os: '', repository: attempt.repository })
     if (act === 'build') return null
     return { primary: act === 'none' ? null : deliver('Deliver again'), note: null }
   }
   if (order.stage === 'delivered') {
     const { pullRequest, endedAt } = delivery ?? {}
+    const ask = !!pullRequest && pullRequest.state === 'open' && !pullRequest.lost
+    const suggested = ask && changesFirst(pullRequest)
+    const changes = ask && <Button kind={suggested ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n, 'changes')}>Request changes</Button>
+    const open = pullRequest && <Button kind={suggested ? 'secondary' : 'primary'} icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>
+    const quiet = notAdded(order.stage, delivery, attempts, review)
     return {
-      primary: pullRequest && <Button icon="openOut" href={pullRequest.url} target="_blank" rel="noreferrer">Open pull request</Button>,
-      note: endedAt ? `Delivered ${time(whenText(endedAt, { mid: true }))}` : null,
+      primary: pullRequest ? <>{suggested ? changes : open}{suggested ? open : changes}</> : null,
+      note: quiet ? NOT_ADDED : endedAt ? `Delivered ${time(whenText(endedAt, { mid: true }))}` : null,
     }
   }
   const waiting = waitingWords(run, machineName, 'The delivery starts when it’s back.')
@@ -102,6 +130,6 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
     primary: waiting
       ? <Button loading={stopping.busy} onClick={() => void stopping.ask(() => stopDelivery(run!.id))}>Stop delivery</Button>
       : <Button kind="primary" loading>Delivering</Button>,
-    note: <span role="status">{waiting ?? `Pushing the branch from ${machineName} and opening the pull request.`}</span>,
+    note: <span role="status">{waiting ?? (attempt.onto ? `Adding one commit to pull request #${attempt.onto.number}.` : `Pushing the branch from ${machineName} and opening the pull request.`)}</span>,
   }
 }

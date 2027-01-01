@@ -435,7 +435,7 @@ export const SettingsComputersOffline: Story = {
   name: 'Computers, one offline',
   play: async ({ canvasElement }) => {
     const c = within(await pageMain(canvasElement))
-    const row = within((await c.findByText('ThinkPad')).closest<HTMLElement>('.setlist-row')!)
+    const row = within((await c.findByText('ThinkPad', { selector: '.setlist-label' })).closest<HTMLElement>('.setlist-row')!)
     await expect(row.getByText('Offline')).toBeVisible()
     await expect(row.getByText('Last seen 2 minutes ago.')).toBeVisible()
     await expect(row.queryByRole('button', { name: /Add computer/ })).toBeNull()

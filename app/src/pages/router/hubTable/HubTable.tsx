@@ -15,7 +15,7 @@ const FITS_A_CAPTION = 14
 
 const holderOf = (name: string): string => name.length > FITS_A_CAPTION ? 'the hub' : name
 
-type Lights = { picked: Pane | null; open: (pane: Pane) => void; shine: (pane: Pane | null) => void; dims: (pane: Pane) => boolean }
+export type Lights = { picked: Pane | null; open: (pane: Pane) => void; shine: (pane: Pane | null) => void; dims: (pane: Pane) => boolean }
 
 type Shown = { computers: OnTable[]; moreComputers: number; accounts: AccountTile[]; moreAccounts: number; joined: number }
 
@@ -56,7 +56,7 @@ function ComputerUnder({ computer, next, does, layout: { drop, label, line, smal
   )
 }
 
-function Account({ account, spot, layout, on, lights }: { account: AccountTile; spot: Spot; layout: TableLayout; on: boolean; lights: Lights }) {
+export function Account({ account, spot, layout, on, lights }: { account: AccountTile; spot: Spot; layout: TableLayout; on: boolean; lights: Lights }) {
   const time = useTime()
   const { id, name, kind, marks: [model, agent], left, rests, usable, says } = account
   const { small, tight, tileLabel } = layout
@@ -76,7 +76,7 @@ function Account({ account, spot, layout, on, lights }: { account: AccountTile; 
   )
 }
 
-function LastTile({ more, spot, layout, name, does }: { more: number; spot: Spot; layout: TableLayout; name: string; does: TableDoes }) {
+export function LastTile({ more, spot, layout, does }: { more: number; spot: Spot; layout: TableLayout; does: Pick<TableDoes, 'more' | 'add'> }) {
   const { small, tight, tileLabel } = layout
   const size = around(66 * spot.k, 44 * spot.k, 26 * spot.k)
   return (
@@ -86,13 +86,13 @@ function LastTile({ more, spot, layout, name, does }: { more: number; spot: Spot
         : <Button kind="ghost" icon="plus" className="hubt-more hubt-add" onClick={does.add} style={size} aria-label="Add an AI account" />}
       <div className="hubt-acc" data-small={small || undefined} data-tight={tight || undefined} aria-hidden="true" style={small ? { maxWidth: px(tileLabel) } : { width: px(tileLabel) }}>
         <b>{more > 0 ? `${more} more` : small ? 'Add' : 'Add an AI account'}</b>
-        {!more && !small && !tight && <span className="hubt-says hubt-whole">A subscription, an API key or a model on {holderOf(name)}.</span>}
+        {!more && !small && !tight && <span className="hubt-says hubt-whole">Your subscription, an API key or a local model.</span>}
       </div>
     </li>
   )
 }
 
-function Pulse({ d, out, late }: { d: string; out: boolean; late: number }) {
+export function Pulse({ d, out, late }: { d: string; out: boolean; late: number }) {
   return <g className="hubt-pulse" data-out={out || undefined} style={{ animationDelay: `${-late * 0.9}s` }}><path pathLength={100} d={d} /><path pathLength={100} d={d} /></g>
 }
 
@@ -155,7 +155,7 @@ export function HubTable({ table, room, news, on, main, does, flows, lit: hovere
       {!small && <Caption x={tiles[0]!.x - 33 * tiles[0]!.k} y={caption} icon="server">{accounts.length ? `Kept on ${holder}, never in Legan` : `Keys stay on ${holder}, never in Legan`}</Caption>}
       <ul className="hubt-list" aria-label="AI accounts on the hub" data-accounts tabIndex={-1}>
         {accounts.map((account, i) => <Account key={account.id} account={account} lights={lights} spot={tiles[i]!} layout={layout} on={on} />)}
-        <LastTile more={moreAccounts} spot={tiles.at(-1)!} layout={layout} name={table.name} does={does} />
+        <LastTile more={moreAccounts} spot={tiles.at(-1)!} layout={layout} does={does} />
       </ul>
     </div>
   )

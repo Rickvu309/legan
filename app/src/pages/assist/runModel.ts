@@ -1,3 +1,4 @@
+import type { EditPreview } from './editChoice.ts'
 import { agentOf, firstAble, knowsAgent, mayPick, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
 import { isAddress, type Account } from '../../lib/accounts/accounts.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
@@ -12,6 +13,7 @@ type ModelSession = Pick<AgentSession, 'agent'> & { model?: string | undefined; 
 export type RunRecord = Partial<Pick<AgentRun, 'requestedModel'>> & { choice?: { source?: string | null | undefined } | null | undefined } | null | undefined
 
 type RunModelInput = {
+  edit?: EditPreview | undefined
   target?: Partial<Pick<ThisComputer, 'agents' | 'models'>> & { agent?: AgentId | undefined }
   agentIds?: readonly AgentId[]
   session?: ModelSession | null | undefined
@@ -47,7 +49,7 @@ export function modelRan(run: Partial<Pick<SessionRun, 'agent' | 'model' | 'reas
 const keptAway = (target: Target, agent: AgentId, value: string | null | undefined): string | null =>
   knowsAgent(agent) && value !== 'default' && agentOf(target, agent).state !== 'ready' ? modelStill(target, agent, value) : null
 
-export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
+export function runModel({ edit, target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
   const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id) || (!!id && !knowsAgent(id))
   const fallback = [target.agent].find(listed) ?? agentThere(agentIds, target.agent)
   const known = (agent: AgentId, value: string | null | undefined): string | null => {
@@ -62,7 +64,12 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
     known(agent, ran.model) ?? (hubPicked(record) ? null : known(agent, latestRun(ran)?.model) ?? known(agent, record?.requestedModel)) ?? usual(agent)
   if (session) {
     const run = latestRun(session)
+    if (edit?.original.pick) {
+      const { agent = edit.original.agent ?? run?.agent ?? session.agent ?? fallback, model } = edit.original.pick
+      return { agent, model: known(agent, model ?? edit.original.model), from: 'session' }
+    }
     const agent = run?.agent ?? session.agent ?? fallback
+    if (edit) return { agent, model: known(agent, edit.original.model) ?? usual(agent), from: 'session' }
     return { agent, model: kept(agent, session), from: 'session' }
   }
   const last = issueSession ? latestRun(issueSession) : null
