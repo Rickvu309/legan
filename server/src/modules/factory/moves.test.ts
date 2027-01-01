@@ -4,6 +4,8 @@ import { HttpError, type RunId } from '../../platform/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { permitsOf } from '../machines/testing/install.ts'
+import { LOCK_ORDER } from '../runs/testing/locks.ts'
+import { setupPresses } from './testing/presses.ts'
 import { whileWaiting } from '../runs/testing/kept.ts'
 import { checkCode, initialCode } from './moveCode.ts'
 import { nextOf } from './moves.ts'
@@ -319,14 +321,14 @@ test('code that is saved between the decision to start and the start comes along
   s.platform.clock.advance(4 * MINUTE)
   await s.desk.claim([], LENT)
   await s.laptop.claim([], LENT)
-  const { find } = s.runs.buildMoves
+  const { holdBuilds } = s.runs
   let reads = 0
-  s.runs.buildMoves.find = async (tx, asked) => {
-    if (++reads === 2) assert.equal(await s.send(spec, { commit: LEFT }), 200)
-    return find(tx, asked)
+  s.runs.holdBuilds = async (...args) => {
+    if (++reads === 1) assert.equal(await s.send(spec, { commit: LEFT }), 200)
+    return holdBuilds(...args)
   }
   await s.minute()
-  assert.ok(reads >= 2)
+  assert.ok(reads >= 1)
   assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
   assert.equal(buildOf(only(await s.laptop.claim())).code?.commit, LEFT)
 })
@@ -585,22 +587,41 @@ test('only the person who started a moved build can stop it', async () => {
   assert.equal(only(await s.laptop.claim()).id, (await s.attempt(2)).run)
 })
 
-test('a move locks its build sessions in order before reading the locked run', async () => {
+test('two servers move two orders together, each starting once with the conversations held before the rows and workspace', async () => {
+  const s = await setupPresses()
+  const laptop = await s.computer(s.person, 'Laptop')
+  const ids = [await s.add(), await s.add()]
+  assert.equal((await s.pressAll(ids)).body.press.started.length, 2)
+  const other = await s.secondServer()
+  const pick = { source: `${laptop.account}/1`, machine: laptop.machineId, model: 'haiku' }
+  const responses = await Promise.all(ids.map((id, i) => (i ? other : s).call(s.person, 'POST', `/factory/attempts/${id}:1/move`, { requestId: id, pick })))
+  assert.deepEqual(responses.map(r => r.status), [200, 200])
+  const record = s.platform.recordLocks(LOCK_ORDER)
+  await s.platform.outbox.drain()
+  const starts = record().filter(tx => tx.kinds.includes('conversations') && tx.kinds.includes('workspace'))
+  assert.equal(starts.length, 2)
+  for (const tx of starts) assert.deepEqual(tx.locks, tx.sorted)
+  for (const id of ids) {
+    assert.equal((await s.orderOf(id)).data.attempts, 2)
+    const next = await s.attemptOf(id, 2)
+    assert.equal(next?.target.machine, laptop.machineId)
+    assert.equal((await s.attemptOf(id))?.moving?.next, next?.run)
+  }
+})
+
+test('a move checks the open builds again after locking their conversations', async () => {
   const s = await bench()
-  const first = await s.working()
-  await s.move()
-  await s.stops(first)
-  const session = (await s.attempt(1)).session
-  const held: unknown[] = []
-  await s.inTx(tx => s.runs.buildMoves.find({
-    ...tx,
-    query(sql, params) {
-      if (sql.includes('pg_advisory_xact_lock')) held.push(params?.[1])
-      if (sql.endsWith('for update')) held.push('row')
-      return tx.query(sql, params)
-    },
-  }, { accountId: s.person.accountId, runId: first.id as RunId, lock: ['zulu', session, 'alpha'] }))
-  assert.deepEqual(held, ['alpha', session, 'zulu', 'row'])
+  await s.press('one')
+  const { buildSessions } = s.runs
+  let reads = 0
+  s.runs.buildSessions = async (...args) => {
+    const sessions = await buildSessions(...args)
+    if (++reads === 2) sessions.get(s.id)!.sessionId = 'earlier-session'
+    return sessions
+  }
+  assert.equal((await s.move()).status, 200)
+  assert.equal((await s.attempt(2)).session, (await s.attempt(1)).session)
+  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
 })
 
 for (const together of [false, true]) test(`a ${together ? 'group' : 'page'} stop follows a moved build through an answer`, async () => {

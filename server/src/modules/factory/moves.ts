@@ -65,12 +65,15 @@ export function createMoves(factory: Factory): Lane {
 
   const attemptIn = (tx: Tx, accountId: Asked['accountId'], id: string) => factIn(records, tx, accountId, 'workAttempts', id)
 
-  const start = (asked: Asked, { order: id, attempt: n, person }: Move, prepared: Awaited<ReturnType<typeof starts.prepare>>) => db.tx(async (tx): Promise<Next | null> => {
+  const start = (asked: Asked, { order: id, attempt: n, person, session, pick: requested }: Move, prepared: Awaited<ReturnType<typeof starts.prepare>>) => db.tx(async (tx): Promise<Next | null> => {
     const { accountId } = asked
     const order = await orders.lock(tx, accountId, id)
+    const own = (await runs.buildSessions(tx, accountId, person, [id])).get(id)!
+    const held = await runs.holdBuilds(tx, accountId, person, [session, own], async () => [{ ...own, repository: order.repository ?? '', pick: requested }])
     const sessions = await runs.buildSessions(tx, accountId, person, [id])
-    const { sessionId, openBuilds } = sessions.get(id)!
-    const move = await moves.find(tx, { ...asked, lock: [sessionId, ...openBuilds.map(run => run.session)] })
+    const current = sessions.get(id)!
+    if (current.sessionId !== own.sessionId || current.openBuilds.some(run => !own.openBuilds.some(old => old.id === run.id && old.session === run.session))) throw new MoveChanged()
+    const move = await moves.find(tx, { ...asked, lock: true })
     const attempt = await attemptIn(tx, accountId, attemptId(id, n))
     if (!move || !attempt) return null
     if (order.attempts !== n) throw new HttpError(409, 'newer_attempt', `A newer attempt of ${order.key} has already started.`)
@@ -81,7 +84,7 @@ export function createMoves(factory: Factory): Lane {
     if (move.person !== person) throw new MoveChanged()
     const { pick, machine, account, picked } = move
     const place = picked ? { pick } : { machine, account }
-    const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, moveCode: next.code, anyway: true, moves: true }, prepared, { builds: { ...oneBuild(factory, tx, accountId, person), sessions } })
+    const started = await starts.start(tx, accountId, person, id, { ...place, model: pick.model, moveCode: next.code, anyway: true, moves: true }, prepared, { builds: { ...held, sessions } })
     requireDestination({ machine, account, model: pick.model }, started.target)
     const ended = await moves.moved(tx, asked, move, parseId('run', started.run)!)
     if (ended === 'over') throw new MoveOver()

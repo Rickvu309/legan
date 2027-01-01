@@ -3587,11 +3587,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const askBuildMove = (tx: Tx, row: RunRow, key: string) => platform.outbox.add(tx, BUILD_MOVE_TOPIC, `${row.id}:${key}`, { accountId: row.account_id, runId: row.id } satisfies MoveAsked)
 
-  async function heldBuild(tx: Tx, accountId: AccountId, runId: RunId, sessions?: string[]): Promise<RunRow> {
+  async function heldBuild(tx: Tx, accountId: AccountId, runId: RunId): Promise<RunRow> {
     const found = await find(accountId, runId, tx)
     if (found?.work?.action !== 'build') throw notFound()
-    if (sessions) await lockSessions(tx, accountId, [found.session_id, ...sessions])
-    else await lockSession(tx, accountId, found.session_id)
+    await lockSession(tx, accountId, found.session_id)
     return (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId]))!
   }
 
@@ -3622,9 +3621,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await still?.(tx)
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null for update`, [accountId, runId])
       if (!row || (person !== null && (row.started_by !== person || await sourceClosed(tx, row)))) return null
-      if (row.work?.action === 'build') {
+      if (row.work?.action === 'build' && row.moving?.next) {
         const current = await currentBuild(tx, COLUMNS, row, true)
-        if (!current || (person !== null && current !== row && await sourceClosed(tx, current))) return null
+        if (!current || (person !== null && await sourceClosed(tx, current))) return null
         await stopRow(tx, current)
         return view(current)
       }
@@ -3704,7 +3703,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (rows.length) return false
     await tx.query(
       `select id from runs_runs r where account_id = $1 and session_id = any($2)
-         and (state = 'lost' or not exists (select 1 from runs_runs later where later.account_id = r.account_id and later.session_id = r.session_id and later.n > r.n)) order by n for update`,
+         and (state = 'lost' or moving->>'state' = 'starting' or not exists (select 1 from runs_runs later where later.account_id = r.account_id and later.session_id = r.session_id and later.n > r.n)) order by n for update`,
       [accountId, sessionIds],
     )
     await records.mutate(accountId, ORIGIN, [], { tx })
