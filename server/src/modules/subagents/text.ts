@@ -62,8 +62,14 @@ type Written = Pick<Reading['turns'][number], 'writer' | 'quotes'>
 
 const WHILE = 'Written while it worked, by'
 
-const writerName = ({ writer }: Pick<Written, 'writer'>): string =>
-  writer?.by === 'agent' ? `an AI agent in ${writer.chat}, not the person` : writer ? 'Legan itself, not the person' : 'the person'
+const writerName = ({ writer }: Pick<Written, 'writer'>): string => {
+  switch (writer?.by) {
+    case undefined: return 'the person'
+    case 'agent': return `an AI agent in ${writer.chat}, not the person`
+    case 'connection': return 'an AI agent that the person connected to Legan, not the person'
+    case 'legan': return 'Legan itself, not the person'
+  }
+}
 
 const by = (said: Written): string => `by ${writerName(said)}${said.quotes ? ', with text from someone else in it' : ''}`
 
