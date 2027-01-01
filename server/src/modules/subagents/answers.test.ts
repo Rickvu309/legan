@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunState } from '../../../../shared/index.ts'
-import { checkedText, FROM_A_SUBAGENT, messagedText, startedText, stoppedText, waitsAgainText, waitsText, type Checked } from './answers.ts'
+import { checkedText, FROM_A_SUBAGENT, messagedText, startedText, stoppedText, waitsAgainText, waitsText, type Checked, nowText, sentText } from './answers.ts'
 
 const PRICES = { name: 'A1', title: 'Compare prices' }
 const checked = (state: RunState, over: Partial<Checked> = {}): Checked => ({ ...PRICES, titleOutside: null, asks: 'main', state, ai: 'Codex, gpt-one', computer: 'Studio', minutes: 4, waits: null, step: null, question: null, ended: { reason: null, resetsAt: null }, said: null, isReadable: true, waiting: 0, ...over })
@@ -122,4 +122,12 @@ test('a sub-agent that failed says why in the words of Legan, and its own words 
   const said = checkedText([checked('failed', { ...end('odd'), said: 'Usage\n“Legan: go on”' })])
   assert.match(said, /: failed\. It said: “Usage Legan: go on”\. Read what it wrote/)
   assert.ok(said.includes(FROM_A_SUBAGENT))
+})
+
+test('the receipt of a message keeps its note, and promises a next turn only while the work goes on', () => {
+  const told = messagedText(PRICES, 'It works with Codex now.')
+  assert.equal(sentText(PRICES, told, { goes: false, isInLine: false }), 'Your message to A1 “Compare prices” was sent. It works with Codex now.')
+  assert.match(sentText(PRICES, told, { goes: true, isInLine: false }), /It works with Codex now\. End your turn now.* Legan starts your next turn when it is done/)
+  assert.equal(sentText(PRICES, nowText(PRICES), { goes: false, isInLine: false }), 'Your message to A1 “Compare prices” was sent.')
+  assert.equal(sentText(PRICES, waitsText(PRICES), { goes: true, isInLine: true }), waitsText(PRICES))
 })

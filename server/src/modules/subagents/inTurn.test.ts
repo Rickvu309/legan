@@ -48,7 +48,7 @@ test('a message that waits brings the answer of the next task, and the call is n
   await waits(told)
   await c.s.done(sub, { text: ANSWER })
   const text = await told
-  assert.match(text, /^A1 “price” has its next task\.\n\nAbout your sub-agents\./)
+  assert.match(text, /^Your message to A1 “price” was sent\.\n\nAbout your sub-agents\./)
   assert.equal(count(text, ANSWER), 1)
   assert.doesNotMatch(text, LATER)
   await c.ends()
@@ -68,6 +68,9 @@ test('a message to a sub-agent that still works waits for both of its turns', as
   const text = await told
   assert.deepEqual([count(text, 'First.'), count(text, ANSWER)], [1, 1])
   assert.doesNotMatch(text, LATER)
+  assert.doesNotMatch(text, /still works|waits for it/)
+  assert.match(text, /A1 “price” is done\. This is from an earlier turn of it, not from its newest one\. Its answer:\n.*\nFirst\./)
+  assert.match(text, /A1 “price” is done\. Its answer:\n.*\nIt costs/)
   await c.ends()
   assert.deepEqual(await c.wakes(), [])
 })

@@ -4,7 +4,7 @@ import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { asItWasText, checkedText, nowText, forThePerson, messagedAgainText, messagedText, saidBefore, sentAlone, startedText, stoppedText, waitsAgainText, waitsText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
+import { asItWasText, checkedText, nowText, forThePerson, messagedAgainText, messagedText, saidBefore, sentText, startedText, stoppedText, waitsAgainText, waitsText, type Checked, type KnownPart, type RefusedPart, type StartedPart, type Who } from './answers.ts'
 import { keepTold, messagePart, partOf, toldBefore } from './calls.ts'
 import type { Access } from './choiceRules.ts'
 import { whatItIs, type Choices } from './computersText.ts'
@@ -132,7 +132,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
     return { ...refusal(answer.text), choices: [...new Set(others)] }
   }
 
-  async function sendOne(holding: Holding, one: ToSend, asksInCall: number, along: Along, sentTo: (session: string) => void): Promise<string> {
+  async function sendOne(holding: Holding, one: ToSend, asksInCall: number, along: Along, sentTo: (session: string, who: Who) => void): Promise<string> {
     const { chat, message, kind } = one
     const held = messagePart(holding, one)
     const before = await toldBefore(db, held)
@@ -142,7 +142,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
     const found = await named(held, chat)
     const who = whoOf(found)
     if (before !== null) {
-      sentTo(found.session)
+      sentTo(found.session, who)
       return saidBefore(who, before)
     }
     if (found.state === 'waiting_input' && await questionFor(held, found.session) !== 'main') throw new ToolRefused(forThePerson(who))
@@ -152,7 +152,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
       keep: (tx, note, place) => keepTold(tx, held, place ? PLACED[place](who) : messagedText(who, note ?? null)),
     })
     if (answer.ok) {
-      sentTo(found.session)
+      sentTo(found.session, who)
       const kept = await toldBefore(db, held)
       return kept ? saidBefore(who, kept) : answer.place ? PLACED[answer.place](who) : messagedText(who, answer.note ?? null)
     }
@@ -167,7 +167,7 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
       files: 'subagents',
       input: z.strictObject({
         subagents: z.array(partSchema).min(1).max(AT_ONCE, `A chat can have only ${AT_ONCE} sub-agents at work at once, so one call takes at most ${AT_ONCE}, and this call started nothing. Send the first ${AT_ONCE} now, and the rest when one has ended.`).describe(`1 to ${AT_ONCE} parts of the work.`),
-        each: z.boolean().optional().describe('True starts your next turn each time one of these is done. Use it only when each answer is of use before the others are there. Without it, you get all answers together.'),
+        each: z.boolean().optional().describe('True gives you each result as soon as one of these is done: in this call while it waits, and otherwise with your next turn, which Legan starts each time. Use it only when each answer is of use before the others are there. Without it, you get all answers together.'),
         wait: z.boolean().optional().describe(`${WAIT} Use it only when nothing else is left to do and the work is short. If the work takes longer, end your turn and get the result with your next turn.`),
       }),
       async use({ subagents: parts, each = false, wait = false }) {
@@ -205,7 +205,15 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
         if (lines.every(line => 'refused' in line)) throw new ToolRefused(text)
         if (!stays) return text
         const sessions = done.flatMap(one => ('refused' in one ? [] : [one.session]))
-        return inTurn.stay(held, { sessions, each, since }, ({ text: told, hasResult }) => [hasResult ? startedText(lines, each, true) : text, told].filter(Boolean).join('\n\n'), signal)
+        return inTurn.stay(held, { sessions, each, since }, ({ text: told, after }) => {
+          const shown = lines.map((line, i) => {
+            const one = done[i]!
+            const its = 'refused' in one ? undefined : after.get(one.session)
+            if (!its || 'refused' in line) return line
+            return 'state' in line ? { ...line, state: its.state } : { ...line, waits: its.state === 'queued' ? line.waits : null }
+          })
+          return [startedText(shown, each, after.size ? [...after.values()].filter(({ goes }) => goes).length : null), told].filter(Boolean).join('\n\n')
+        }, signal)
       },
     }),
     tool('check_subagents', 'See the sub-agents of this chat: which still work, on which computer and model, and their newest step. Use it when the person asks how it goes. Don’t use it to wait: Legan starts your next turn when they are done.', {
@@ -266,16 +274,16 @@ export function runTools({ records, work, subagents, db, clock, questionFor, giv
         const had = stays ? await inTurn.before(held) : null
         if (had !== null) return had
         const along = await toChat.files(held, messages)
-        const sessions: string[] = []
-        const own = new Set<ToSend>()
-        const send = (one: ToSend, asksInCall: number) => sendOne(held, one, asksInCall, along.get(one) ?? NONE_ALONG, session => {
-          sessions.push(session)
-          own.add(one)
-        })
+        const own = new Map<ToSend, { session: string; who: Who }>()
+        const send = (one: ToSend, asksInCall: number) => sendOne(held, one, asksInCall, along.get(one) ?? NONE_ALONG, (session, who) => void own.set(one, { session, who }))
         return sendEach(messages, send, async shown => {
           const text = shown(words => words)
-          if (!stays || !sessions.length) return text
-          return inTurn.stay(held, { sessions, each: false, since }, ({ text: told, hasResult }) => [hasResult ? shown((words, one) => (own.has(one) ? sentAlone(words) : words)) : text, told].filter(Boolean).join('\n\n'), signal)
+          if (!stays || !own.size) return text
+          return inTurn.stay(held, { sessions: [...own.values()].map(({ session }) => session), each: false, since }, ({ text: told, after }) => [shown((words, one) => {
+            const its = own.get(one)
+            const now = its && after.get(its.session)
+            return its && now ? sentText(its.who, words, now) : words
+          }), told].filter(Boolean).join('\n\n'), signal)
         })
       },
     }),

@@ -130,7 +130,7 @@ export function findAndRead({ moves, platform, records, work, store, subagents, 
         if (!key || run?.state !== 'running') throw closed()
         if (c.req.method !== 'POST') return c.body(null, 405)
         const left = new AbortController()
-        const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web, call: callIn(c.req.header(CALL)), filesSent: c.req.header(FILES) === 'sent' }
+        const holding: Holding = { ...key, outside: key.outside || run.mode === 'outside', web: run.web, agent: run.agent, call: callIn(c.req.header(CALL)), filesSent: c.req.header(FILES) === 'sent' }
         const tools = isShut(holding) ? [] : [...(can(run.agent, 'readsChats') ? readTools(() => holding) : []), ...(key.starts ? subagentTools(() => holding, left.signal) : [])]
         const answer = answerTools(await c.req.text(), tools, tools.some(({ name }) => name === 'start_subagent') ? START_RULES : undefined)
         const soon = await within(answer, BEAT_MS)

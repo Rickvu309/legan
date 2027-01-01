@@ -34,6 +34,7 @@ type Said = ToldRow & { what: Exclude<ToldRow['what'], 'had_text' | typeof NOT_W
 export type Seen = Family & { from: ReadonlyMap<RunId, readonly RunId[]>; lines: ReadonlyMap<RunId, readonly string[]>; tasks: ReadonlyMap<RunId, readonly string[]>; isNotWoken: boolean; wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (Said & { isRead: boolean })[]; had: (ToldRow & { toldIn: RunId })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; unclear: ReadonlyMap<RunId | null, number>; gone: ReadonlySet<string>; hasOver: boolean; decision: Decision }
 
 const IN_LINE = 'wait_'
+export const isInLine = (run: string): boolean => run.startsWith(IN_LINE)
 const CHAT_GONE = 'chat_deleted'
 const MESSAGE_AFTER_A_RESTART = `${AFTER_A_RESTART} Finish what you were doing, and do what this message asks.`
 const WISH = 'wish_'

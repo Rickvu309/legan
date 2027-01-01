@@ -13,7 +13,7 @@ export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 const TASK_CHARS = 80
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; tasks?: readonly string[]; maybeRead?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; tasks?: readonly string[]; maybeRead?: string; isEarlier?: true }
 
 const WENT_ON = 'Its computer restarted once, and it went on by itself.'
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
@@ -128,6 +128,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
     const line = [
       `${labelOf(part)} ${says(part)}`,
       part.tasks && WITH_FILES.has(part.what) && `This is the end of ${part.tasks.length === 1 ? 'this task' : 'these tasks'}: ${part.tasks.map(task => quoted(task, TASK_CHARS)).join(', ')}.`,
+      part.isEarlier && 'This is from an earlier turn of it, not from its newest one.',
       part.wentOn && (part.what === 'done' || part.what === 'failed') && WENT_ON,
       (part.what === 'done' || part.what === 'failed' || part.what === 'stopped') && part.maybeRead,
       part.hears === 'words' && part.what === 'done' && part.note,
