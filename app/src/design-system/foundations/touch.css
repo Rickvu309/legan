@@ -1,0 +1,4 @@
+html, body { overscroll-behavior: none; }
+html { -webkit-tap-highlight-color: transparent; }
+:where(a[href], button, summary, label, input, textarea, select, [role=button], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=switch], [role=checkbox], [role=radio]) { touch-action: manipulation; }
+:where(button, .nav-item, .rail-item, .rail-ws, .side-section, .row a.title, .tree-link, [role=button], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=switch]) { -webkit-touch-callout: none; }
