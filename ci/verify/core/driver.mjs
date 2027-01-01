@@ -1,4 +1,3 @@
-import { readState } from './runs.mjs'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -10,6 +9,7 @@ import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, 
 import { downloadsIn, freshDownload } from './downloads.mjs'
 import { readForward } from './forward.mjs'
 import { notReady } from './ready.mjs'
+import { readState } from './runs.mjs'
 import { client } from './session.mjs'
 import { serverSnapshot, workspaceAt, workspaceSlug } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
@@ -918,7 +918,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       }
       case 'outside-agent': {
         const { outsideScenario } = await import('../factory/scenarios.mjs')
-        return outsideScenario(step.scenario, readState(basename(scratch)), page, account)
+        return outsideScenario(step.scenario, readState(basename(scratch)), page, account, shot)
       }
       case 'note': note(step.line); return
       case 'clock': {
