@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import type { Platform, Row } from '../../../platform/index.ts'
+import type { TestPlatformOptions } from '../../../platform/testing/index.ts'
 import type { RunSpec } from '../../machines/index.ts'
+import { setup } from './bench.ts'
 import { setupBuilds } from './builds.ts'
 
 export const FIRST = 'd'.repeat(40)
@@ -22,9 +25,26 @@ export const told = (spec: RunSpec): string => {
   return !from && code?.prompt ? code.prompt : spec.prompt
 }
 
-export async function bench() {
+export function onceAfter({ db }: Platform, isIt: (sql: string) => boolean, then: () => Promise<unknown>): () => boolean {
+  const { tx } = db
+  let isHit = false
+  db.tx = ((run, ...rest) => tx.call(db, inner => run({
+    ...inner,
+    query: async <R extends Row>(sql: string, params?: readonly unknown[]) => {
+      const found = await inner.query<R>(sql, params)
+      if (!isHit && isIt(sql)) {
+        isHit = true
+        await then()
+      }
+      return found
+    },
+  }), ...rest)) as typeof tx
+  return () => isHit
+}
+
+export async function bench(options: TestPlatformOptions = {}) {
   const timed: (() => unknown)[] = []
-  const s = await setupBuilds({}, { every: (ms, run) => { if (ms === MINUTE) timed.push(run) } })
+  const s = await setupBuilds({}, { ...options, every: (ms, run) => { if (ms === MINUTE) timed.push(run) } })
   const laptop = await s.computer(s.person, 'Laptop')
   const claim = (running: string[] = [], runner = {}) => s.settle(s.desk.claim(running, { ...LENT, ...runner }))
   const run = async () => only(await claim())
@@ -71,5 +91,14 @@ export async function bench() {
     const shown = (await s.records.list(s.person.accountId, 'agentRuns')).find(({ id }) => id === latest)
     return shown?.data?.queuedReason ?? null
   }
-  return { ...s, laptop, claim, run, post, tell, asks, asked, answer, begins, ends, move, there, minutes, failures, queued }
+  const beside = async () => {
+    const other = await setup(undefined, { ...options, database: s.platform.database, start: s.platform.clock.now() })
+    other.mayBuild(s.person, true)
+    return other
+  }
+  const goneHere = async (spec: RunSpec) => {
+    const sent = await s.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.desk.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'code', how: 'summary', why: 'commit_gone' }] }) })
+    assert.equal(sent.status, 200)
+  }
+  return { ...s, beside, goneHere, laptop, claim, run, post, tell, asks, asked, answer, begins, ends, move, there, minutes, failures, queued }
 }

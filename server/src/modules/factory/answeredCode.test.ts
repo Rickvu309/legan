@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { boundTo } from '../runs/testing/saved.ts'
 import { DAY, FIRST, HAS_ALL, LOST, bench, buildIn, given, only, told } from './testing/answers.ts'
 
 test('saved, then answered: the build is ready at once and goes on from that code', async () => {
@@ -13,6 +14,7 @@ test('saved, then answered: the build is ready at once and goes on from that cod
   assert.match(told(spec), HAS_ALL)
   assert.match(told(spec), /Which table\?[^]*The first\./)
   assert.doesNotMatch(told(spec), LOST)
+  assert.doesNotMatch(told(spec), /not kept/)
   const attempt = await s.attempt(1)
   assert.deepEqual([attempt.state, attempt.builtOn, attempt.unfinished, attempt.resumed], ['running', null, undefined, undefined])
 })
@@ -49,10 +51,13 @@ test('a connected computer that says nothing for three minutes: the build starts
   assert.equal((await s.attempt(1)).unfinished && 'commit' in (await s.attempt(1)).unfinished!, true)
 })
 
-test('time without a connection does not count as waiting', async () => {
-  const s = await bench()
+for (const isBound of [false, true]) test(`time without a connection does not count as waiting${isBound ? ', also while another computer looks for work' : ''}`, async () => {
+  const s = await bench({ router: isBound })
   const first = await s.asked()
   await s.answer(first)
+  if (isBound) await boundTo(s.platform.db, (await s.attempt(1)).run, { machine: s.desk.machineId, source: `${s.desk.account}/1` })
+  await s.minutes(60, false)
+  assert.deepEqual(await s.minutes(2), [])
   await s.minutes(60, false)
   assert.deepEqual(await s.claim(), [])
   await s.tell(first, { commit: FIRST })
@@ -65,6 +70,31 @@ test('a computer with an old Legan never sends the code, so the build doesn’t 
   const spec = only([...await s.claim([], { version: '0.2.226' }), ...await s.claim([], { version: '0.2.226' })])
   assert.equal(given(spec), null)
   assert.deepEqual((await s.attempt(1)).resumed, { why: 'runner_outdated' })
+})
+
+test('the computer got an older Legan after the code was saved: the build starts without it, and both are told', async () => {
+  const s = await bench()
+  await s.answer(await s.asked({ commit: FIRST }))
+  const spec = only(await s.claim([], { version: '0.2.226' }))
+  assert.equal(given(spec), null)
+  assert.match(told(spec), LOST)
+  assert.deepEqual((await s.attempt(1)).resumed, { why: 'runner_outdated' })
+})
+
+test('a build that waits for its code takes no place on the computer', async () => {
+  const s = await bench({ router: true })
+  assert.equal((await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce: 1 })).status, 200)
+  await s.answer(await s.asked())
+  const { id } = await s.runs.start(s.person.accountId, { startedBy: s.person.accountId, sessionId: 'other', requestId: 'other', message: 'Do it.', pick: { source: `${s.desk.account}/1`, machine: s.desk.machineId } })
+  assert.deepEqual((await s.claim()).map(run => run.id), [id])
+})
+
+test('the code is asked for on the computer that saved it', async () => {
+  const s = await bench()
+  await s.answer(await s.asked({ commit: FIRST }))
+  const spec = await s.run()
+  const res = await s.request(`/api/runner/runs/${spec.id}/code`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.desk.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken }) })
+  assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'commit_missing')
 })
 
 test('nothing was changed before the question: nothing is missing, and nobody is told that something is', async () => {
@@ -123,8 +153,7 @@ test('the attempt looks queued until the second start is made, and a stop in bet
   const s = await bench()
   await s.answer(await s.asked({ commit: FIRST }))
   const spec = await s.run()
-  const sent = await s.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.desk.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'code', how: 'summary', why: 'commit_gone' }] }) })
-  assert.equal(sent.status, 200)
+  await s.goneHere(spec)
   const shown = await s.inTx(tx => s.runs.buildOf(tx, s.person.accountId, { order: s.id, attempt: 1 }))
   assert.deepEqual([shown?.state, shown?.error, shown?.endedAt], ['queued', null, null])
   await s.post(`/runs/${spec.id}/stop`)
@@ -136,10 +165,22 @@ test('the second start is refused: the attempt says why it ended', async () => {
   const s = await bench()
   await s.answer(await s.asked({ commit: FIRST }))
   const spec = await s.run()
-  await s.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.desk.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'code', how: 'summary', why: 'commit_gone' }] }) })
+  await s.goneHere(spec)
   await s.machines.setPaused(s.person.accountId, s.desk.machineId, true)
   await s.platform.outbox.drain()
   const { state, error } = await s.attempt(1)
   assert.equal(state, 'failed')
   assert.match(error ?? '', /Desk/)
+})
+
+test('a stop that names the run without its code stops the one that started after it', async () => {
+  const s = await bench()
+  await s.answer(await s.asked({ commit: FIRST }))
+  const spec = await s.run()
+  await s.goneHere(spec)
+  await s.platform.outbox.drain()
+  assert.notEqual((await s.attempt(1)).run, spec.id)
+  await s.post(`/runs/${spec.id}/stop`)
+  assert.equal((await s.attempt(1)).state, 'stopped')
+  assert.deepEqual(await s.claim(), [])
 })

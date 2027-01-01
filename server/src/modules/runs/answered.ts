@@ -9,7 +9,6 @@ export const STARTS_AGAIN = { reason: 'answer_code_gone', error: 'The code from 
 
 const NO_WORD_MS = 3 * 60_000
 const AWAY_MS = 2 * 60_000
-const NOTE_EVERY_MS = 20_000
 
 type Build = Extract<WorkSpec, { action: 'build' }>
 type Resumed = NonNullable<Build['resumed']>
@@ -39,7 +38,7 @@ const buildIn = (work: WorkSpec | null): Build => {
 
 export const resumedIn = (work: WorkSpec | null): Resumed | undefined => (work?.action === 'build' ? work.resumed : undefined)
 
-export const awaitsCode = (work: WorkSpec | null): boolean => !!resumedIn(work)?.waits
+export const awaitsCode = ({ work, claimed_by: claimed }: { work: WorkSpec | null; claimed_by: string | null }): boolean => !claimed && !!resumedIn(work)?.waits
 
 export const goesOnFromOwn = (work: WorkSpec | null): boolean => work?.action === 'build' && !!work.resumed && !!work.code?.unfinished && work.code.attempt === work.attempt
 
@@ -108,12 +107,10 @@ export function resumeFrom(runs: readonly Past[], answer: string, { computer, no
   }
 }
 
-export function waitedOn({ since, seen }: NonNullable<Resumed['waits']>, now: Date): { waits: NonNullable<Resumed['waits']>; changed: boolean; until: number } {
+export function waitedOn({ since, seen }: NonNullable<Resumed['waits']>, now: Date): { waits: NonNullable<Resumed['waits']>; isLate: boolean } {
   const at = now.getTime()
-  const wasHere = since !== null && seen !== null && at - Date.parse(seen) <= AWAY_MS
-  const from = wasHere ? since : now.toISOString()
-  const noted = wasHere && at - Date.parse(seen) < NOTE_EVERY_MS
-  return { waits: { since: from, seen: noted ? seen : now.toISOString() }, changed: !noted, until: Date.parse(from) + NO_WORD_MS }
+  const from = since !== null && seen !== null && at - Date.parse(seen) <= AWAY_MS ? since : now.toISOString()
+  return { waits: { since: from, seen: now.toISOString() }, isLate: at - Date.parse(from) >= NO_WORD_MS }
 }
 
 export const stillSaves = ({ state, claimed_at: claimed, last_seq: seq, ended_at: ended, unfinished, code_start: start }: Pick<Past, 'state' | 'ended_at' | 'unfinished' | 'code_start'> & { claimed_at: Date | null; last_seq: number }, now: Date): boolean =>

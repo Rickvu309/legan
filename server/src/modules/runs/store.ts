@@ -537,7 +537,7 @@ const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_
 }
 
 function placedAt(row: Placed, known: Known): At {
-  if (awaitsCode(row.work) || waitsForAgent(row.agent, kindOf(row)) || (row.work && !mayBegin(row, known))) return NOWHERE
+  if (awaitsCode(row) || waitsForAgent(row.agent, kindOf(row)) || (row.work && !mayBegin(row, known))) return NOWHERE
   if (row.bound) {
     const look = placeAgain(kindOf(row), { ...row, bound: row.bound }, row.started_by, known, { modes: needsModes(row), outside: needsClaude(row), reason: row.source_reason, model: row.model })
     return look.waits || known.held(look.machine, row.work) ? NOWHERE : { machine: look.machine, ...(look.anyOf && { anyOf: look.anyOf }) }
@@ -563,7 +563,7 @@ function reasonChange(computers: readonly Computer[], signIns: SignIns, places: 
   const target = targetOf(computers, row.machine_id)
   const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
   const kind = kindOf(row)
-  const waiting = barred ?? (row.work ? waitingForWork(computers.find(c => c.id === row.machine_id), row.work, held) ?? turn ?? savingFor(computers.find(c => c.id === row.machine_id), row.work) : waitingWithHubs(computers.filter(c => mayUse(c, row.started_by)), signIns, places, row, target.machineId, moved, triesWindows, kind, holds))
+  const waiting = barred ?? (row.work ? waitingForWork(computers.find(c => c.id === row.machine_id), row.work, held) ?? turn ?? savingFor(computers.find(c => c.id === row.machine_id), row) : waitingWithHubs(computers.filter(c => mayUse(c, row.started_by)), signIns, places, row, target.machineId, moved, triesWindows, kind, holds))
   if (!target.moved && !waiting && row.queued_cause === 'still_held') return null
   if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) return null
   return { target, waiting }
@@ -580,7 +580,7 @@ function waitingForWork(computer: Builder | undefined, work: WorkSpec, held: Too
   return canBuild(computer) ? null : tooOldFor(null, { name: computer.name, lends: null })
 }
 
-const savingFor = (computer: { name: string } | undefined, work: WorkSpec | null): { cause: null; text: string } | null => (computer && awaitsCode(work) ? { cause: null, text: savingWords(computer.name) } : null)
+const savingFor = (computer: { name: string } | undefined, row: Pick<RunRow, 'work' | 'claimed_by'>): { cause: null; text: string } | null => (computer && awaitsCode(row) ? { cause: null, text: savingWords(computer.name) } : null)
 
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` })
 
@@ -1107,7 +1107,7 @@ function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>
     || (event.type === 'testResult' && !ranBy(row.tests, event, isUploaded))
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
   if (row.stop_requested_at && (unreadable || event.type === 'failed' || event.type === 'question')) return { seq: event.seq, type: 'stopped', ...cost }
-  if (event.type === 'code' && !row.stop_requested_at && lacksUnfinished(row)) return { seq: event.seq, type: 'failed', ...(goesOnFromOwn(row.work) && !isMoving(row) ? STARTS_AGAIN : NOT_HERE) }
+  if (event.type === 'code' && !row.stop_requested_at && lacksUnfinished(row)) return { seq: event.seq, type: 'failed', ...(goesOnFromOwn(row.work) ? STARTS_AGAIN : NOT_HERE) }
   if (row.factory && event.type === 'question') return withChoices(event)
   if (row.note && event.type === 'done') return { ...event, text: [str(event['text'], 199_000)?.trim(), row.note].filter(Boolean).join('\n\n') }
   return unreadable ? { seq: event.seq, type: 'failed', ...UNREADABLE, ...cost } : event
@@ -1325,6 +1325,8 @@ export type WorkInput = {
   pick: SourcePick | null
   startedBy: AccountId
 }
+
+type Resumed = Pick<WorkInput, 'work' | 'prompt' | 'otherPrompt'>
 
 export type WorkAttemptRef = Pick<BuildSpec, 'order' | 'attempt'>
 
@@ -3380,7 +3382,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     })
   }
 
-  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, again = null, looks = looksIn(tx, accountId, input.startedBy), sessionsHeld = false }: { answers?: RunId | null; again?: RunId | null; looks?: Looks; sessionsHeld?: boolean } = {}): Promise<RunView> {
+  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, again = null, resume, looks = looksIn(tx, accountId, input.startedBy), sessionsHeld = false }: { answers?: RunId | null; again?: RunId | null; resume?: (latest: RunRow) => Promise<Resumed>; looks?: Looks; sessionsHeld?: boolean } = {}): Promise<RunView> {
     await requireFactoryOwner(accountId, input.startedBy, tx)
     const held = await looks.mayClaim(input.machineId)
     await holdStarter(tx, accountId, input.startedBy)
@@ -3437,6 +3439,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (latest && (LIVE.includes(latest.state) || (!latest.work && latest.state === 'waiting_input'))) throw busy()
     if (answers && (latest?.id !== answers || latest.state !== 'waiting_input')) throw notWaiting()
     if (again && (latest?.id !== again || !startsAgain(latest))) throw notWaiting()
+    if (resume && latest) Object.assign(input, await resume(latest))
     if (latest?.state === 'lost') {
       await tx.query(`update runs_runs set lease_hash = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
       await rules.grants?.end(tx, latest.id)
@@ -3467,7 +3470,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const byOrder = chosen?.bound?.brought ? orderIn(chosen.bound).order ?? { skipped: [] } : undefined
     const bound = hub && chosen?.bound ? { ...chosen.bound, only: input.machineId } : null
     const [source, label, reason, because, , picked] = choiceColumns(chosen, { without: before?.picked_account ?? null })
-    const waiting = waitingForWork(computer, input.work, heldBy({ ...computer, id: input.machineId }, input.work, computers, await looks.signIns())) ?? (bound || chosen?.waits?.state === 'not_in_order' ? chosen?.waiting : null) ?? (next && known ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null) ?? savingFor(computer, input.work)
+    const waiting = waitingForWork(computer, input.work, heldBy({ ...computer, id: input.machineId }, input.work, computers, await looks.signIns())) ?? (bound || chosen?.waits?.state === 'not_in_order' ? chosen?.waiting : null) ?? (next && known ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null) ?? savingFor(computer, { work: input.work, claimed_by: null })
     const inserted = await one(
       tx,
       `insert into runs_runs (id, account_id, session_id, request_id, project_id, agent, model, message, prompt, inputs, folder, machine_id, state, queued_reason, queued_cause, created_at, work,
@@ -3499,14 +3502,19 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (!last.work || !last.machine_id) throw notFound()
     const { machine, source } = await machines.followed(tx, accountId, person, { machine: last.machine_id, source: hasAgent(last.work) ? last.work.account : null })
     const at = hasAgent(last.work) && source ? { account: source } : {}
-    const talk = [{ question: last.question ?? '', answer: answer.text }]
-    const next = last.work.action === 'build' && (last.state === 'waiting_input' || startsAgain(last))
-      ? resumeFrom(await attemptRuns(tx, last), answer.text, { ...await codeOn(tx, accountId, machine), now: clock.now(), without: null })
-      : { work: last.work, prompt: answeredPrompt(last.prompt, talk, 'lost'), otherPrompt: last.other_prompt && answeredPrompt(last.other_prompt, talk, 'lost') }
+    const same = { ...last.work, ...at }
+    const resume = async (latest: RunRow): Promise<Resumed> => {
+      if (latest.work?.action === 'build') {
+        const next = resumeFrom(await attemptRuns(tx, latest), answer.text, { ...await codeOn(tx, accountId, machine), now: clock.now(), without: null })
+        return { ...next, work: { ...next.work, ...at } }
+      }
+      const talk = [{ question: latest.question ?? '', answer: answer.text }]
+      return { work: same, prompt: answeredPrompt(latest.prompt, talk, 'lost'), otherPrompt: latest.other_prompt && answeredPrompt(latest.other_prompt, talk, 'lost') }
+    }
     return queueWork(tx, accountId, {
       sessionId: last.session_id, requestId: answer.requestId, projectId: last.project_id, title: null, message: answer.text,
-      prompt: next.prompt, otherPrompt: next.otherPrompt, agent: last.agent, model: last.model, machineId: machine, work: { ...next.work, ...at }, pick: null, startedBy: person,
-    }, from)
+      prompt: last.prompt, agent: last.agent, model: last.model, machineId: machine, work: same, pick: null, startedBy: person,
+    }, { ...from, resume })
   }
 
   async function codeOn(tx: Tx, accountId: AccountId, machine: string): Promise<{ computer: string; carriesPull: boolean }> {
@@ -3549,9 +3557,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return !!saved && 'commit' in saved && new Date(saved.until) > now
   }
 
-  async function savedBefore(tx: Tx, asked: RunRow): Promise<void> {
-    const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and work->'resumed'->>'run' = $3 and work->'resumed' ? 'waits' order by n desc limit 1 for update`, [asked.account_id, asked.session_id, asked.id])
-    if (!row) return
+  const heldAnswer = (tx: Tx, asked: RunRow): Promise<RunRow | null> =>
+    one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and work->'resumed'->>'run' = $3 and work->'resumed' ? 'waits' and claimed_by is null order by n desc limit 1 for update`, [asked.account_id, asked.session_id, asked.id])
+
+  async function codeCame(tx: Tx, row: RunRow): Promise<void> {
     if (isMoving(row)) return askBuildMove(tx, row, 'code')
     if (row.state !== 'queued') return
     await takeUp(tx, row, null)
@@ -3560,21 +3569,21 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     await wake.notify(tx, row.account_id)
   }
 
-  async function waitHere(tx: Tx, runId: RunId, version: string | null, now: Date): Promise<number | null> {
+  async function waitHere(tx: Tx, runId: RunId, version: string | null, now: Date): Promise<boolean> {
     const row = await one(tx, `select ${COLUMNS} from runs_runs where id = $1 and state = 'queued' for update skip locked`, [runId])
     const resumed = resumedIn(row?.work ?? null)
-    if (!row || !resumed?.waits || row.work?.action !== 'build') return null
-    const { waits, changed, until } = waitedOn(resumed.waits, now)
+    if (!row || !resumed?.waits || !awaitsCode(row)) return false
+    const { waits, isLate } = waitedOn(resumed.waits, now)
     const asked = await find(row.account_id, resumed.run as RunId, tx)
-    const without = !takesUnfinished(version) ? 'runner_outdated' : until <= now.getTime() ? 'no_word' : null
+    const without = !takesUnfinished(version) ? 'runner_outdated' : isLate ? 'no_word' : null
     if (without || asked?.unfinished || !asked?.ended_at || now.getTime() - asked.ended_at.getTime() >= KEPT_MS) {
       await takeUp(tx, row, without)
       if (!row.queued_cause) row.queued_reason = null
       await show(tx, row, true)
-      return null
+      return false
     }
-    if (changed) await tx.query('update runs_runs set work = $2 where id = $1', [row.id, JSON.stringify({ ...row.work, resumed: { ...resumed, waits } })])
-    return until
+    await tx.query('update runs_runs set work = $2 where id = $1', [row.id, JSON.stringify({ ...row.work, resumed: { ...resumed, waits } })])
+    return true
   }
 
   async function find(accountId: AccountId, runId: RunId, q: Queryable = db): Promise<RunRow | null> {
@@ -3728,7 +3737,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   const buildMoves = createBuildMoves<RunRow, RunView>({
     db, now: () => clock.now(), read: (tx, accountId, runId) => find(accountId, runId, tx), build: heldBuild,
     async asked(tx, row) {
-      const asked = awaitsCode(row.work) ? await find(row.account_id, resumedIn(row.work)!.run as RunId, tx) : null
+      const asked = awaitsCode(row) ? await find(row.account_id, resumedIn(row.work)!.run as RunId, tx) : null
       return asked && (asked.unfinished || (asked.ended_at && clock.now().getTime() - asked.ended_at.getTime() < KEPT_MS)) ? asked : null
     },
     settle, view, ask: askBuildMove,
@@ -4249,8 +4258,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const usable = [...signedIn, ...reached.map(place => place.agent)]
       const builds = builder?.data ? canBuild(builder.data) : false
       const takeable = async (before: Known | null = null) => {
-        const { rows } = await tx.query<Pick<RunRow, 'id' | 'source' | 'session_id' | 'kind' | 'work' | 'factory' | 'document_id' | 'bound' | 'mode' | 'agent' | 'machine_id' | 'started_by' | 'claimed_at' | 'source_reason' | 'picked_account' | 'model' | 'created_at'> & { missing: boolean }>(
-          `select id, created_at, source, session_id, kind, work, factory, document_id, bound, mode, agent, machine_id, claimed_at, source_reason, picked_account, model, started_by is null as missing, ${STARTER} from runs_runs where account_id = $1 and state = 'queued' and not (id = any($4))
+        const { rows } = await tx.query<Pick<RunRow, 'id' | 'source' | 'session_id' | 'kind' | 'work' | 'factory' | 'document_id' | 'bound' | 'mode' | 'agent' | 'machine_id' | 'started_by' | 'claimed_by' | 'claimed_at' | 'source_reason' | 'picked_account' | 'model' | 'created_at'> & { missing: boolean }>(
+          `select id, created_at, source, session_id, kind, work, factory, document_id, bound, mode, agent, machine_id, claimed_by, claimed_at, source_reason, picked_account, model, started_by is null as missing, ${STARTER} from runs_runs where account_id = $1 and state = 'queued' and not (id = any($4))
              and (bound is not null or ((machine_id is null or machine_id = $3) and case when work is null then agent = any($2) else $5 end)) order by turn is null, work->>'quiet' is not null, n`,
           [poll.accountId, usable, poll.machineId, poll.running, builds],
         )
@@ -4265,7 +4274,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         for (const row of rows) if (await heldHere(row) !== null || (row.work && !mayBegin(row, known))) waits.add(row.id)
         const closed = await closedOf(tx, poll.accountId, rows)
         const placed = rows.filter(row => {
-          if (waitsForAgent(row.agent, kindOf(row)) || others.has(row.id) || (row.work && !builds) || awaitsCode(row.work) || waits.has(row.id) || closed.has(row.id)) return false
+          if (waitsForAgent(row.agent, kindOf(row)) || others.has(row.id) || (row.work && !builds) || awaitsCode(row) || waits.has(row.id) || closed.has(row.id)) return false
           const look = looks.get(row.id)
           if (look) return !look.waits && (look.machine === poll.machineId || !!look.anyOf?.all.includes(poll.machineId))
           return !row.bound && (!!row.work || signedIn.includes(row.agent) || !!through(row))
@@ -4422,10 +4431,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (mayClaim) {
         const { rows: queuedHere, known, looks, refused, others, closed, placed } = early && !unsent.rows.length && !held.rows.length ? early : await takeable(early?.known)
         for (const row of queuedHere) {
-          if (!awaitsCode(row.work) || row.machine_id !== poll.machineId || others.has(row.id)) continue
-          const until = await waitHere(tx, row.id, poll.version, now)
-          if (until === null) lookAgain = true
-          else left.retryAt = Math.min(left.retryAt, until)
+          if (!awaitsCode(row) || row.machine_id !== poll.machineId || others.has(row.id)) continue
+          if (!await waitHere(tx, row.id, poll.version, now)) lookAgain = true
         }
         const askedOf = (row: Pick<RunRow, 'bound' | 'picked_account'>) => JSON.stringify([row.bound, row.picked_account])
         const looked = new Map(queuedHere.map(row => [row.id, { agent: row.agent, asked: askedOf(row) }]))
@@ -4808,10 +4815,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const order = row.work?.action === 'build' ? await records.get(row.account_id, 'workOrders', row.work.order, { tx }) : null
       if (!order?.data || order.deleted) throw notFound()
       if (found && !row.unfinished) {
+        const answer = row.state === 'waiting_input' ? await heldAnswer(tx, row) : null
         row.unfinished = found
         await show(tx, row, true)
         if (isMoving(row)) await askBuildMove(tx, row, 'code')
-        if (row.state === 'waiting_input') await savedBefore(tx, row)
+        if (answer) await codeCame(tx, answer)
         logFor(row).info('runs.unfinished_code', 'commit' in found ? { kept: true, files: found.files ?? 0 } : { kept: false, reason: found.why })
       }
       return { keep: true }

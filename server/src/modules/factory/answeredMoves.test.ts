@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { asAnOlderServer } from '../runs/testing/saved.ts'
 import { FIRST, HAS_ALL, HAS_SOME, LENT, LOST, SECOND, bench, buildIn, given, told } from './testing/answers.ts'
 
 test('a move after the answer takes the code along while the new run is queued', async () => {
@@ -97,6 +98,32 @@ test('two questions: the newest saved code counts, and the first one goes along 
   }
 })
 
+test('the code before the second question was saved: nobody is told any more that the first was lost', async () => {
+  const s = await bench()
+  await s.answer(await s.asked({ why: 'disk_full' }))
+  const second = await s.run()
+  assert.deepEqual((await s.attempt(1)).resumed, { why: 'disk_full' })
+  await s.asks(second, { commit: SECOND })
+  await s.answer(second, 'The second.')
+  assert.equal(given(await s.run()), SECOND)
+  assert.equal((await s.attempt(1)).resumed, undefined)
+})
+
+for (const late of [true, false]) test(`an older server handed the build out while it waited, and the code ${late ? 'came after that' : 'never came'}: a move takes what that run saved`, async () => {
+  const s = await bench()
+  const first = await s.asked()
+  await s.answer(first)
+  const { run: id } = await s.attempt(1)
+  const spec = await asAnOlderServer(s.platform.db, id, s.run)
+  await s.begins(spec)
+  if (late) await s.tell(first, { commit: FIRST })
+  await s.move()
+  await s.ends(spec, { type: 'stopped' })
+  assert.deepEqual(await s.laptop.claim([], LENT), [])
+  await s.tell(spec, { commit: SECOND })
+  assert.equal(given(await s.there()), SECOND)
+})
+
 test('a question of an attempt that went on from an earlier one: with its code gone, it starts where the attempt started', async () => {
   const s = await bench()
   await s.press('one')
@@ -112,8 +139,8 @@ test('a question of an attempt that went on from an earlier one: with its code g
   const three = await s.run()
   assert.equal(given(three), SECOND)
   assert.match(told(three), /already holds the unfinished changes of attempt 1[^]*already holds what you had changed by then/)
-  assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'commit', unfinished: true })
   await s.desk.report(three, [{ seq: 1, type: 'code', how: 'summary', why: 'commit_gone' }])
+  assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'commit', unfinished: true })
   const four = await s.run()
   assert.deepEqual([given(four), buildIn(four).code?.attempt], [FIRST, 1])
   await s.desk.report(four, [{ seq: 1, type: 'code', how: 'summary', why: 'commit_gone' }])
