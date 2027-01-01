@@ -60,7 +60,7 @@ export const pages: (app: Parameters<Lane>[0], parts: Pick<ToolParts, 'platform'
         const target = targets[at]
         const link = target && links.get(`${target.kind} ${target.id}`)
         const reason = instead(row.tool)
-        const canUndo = !reason && !!link && row.recent && !row.undone_at
+        const canUndo = !reason && (!!link || row.tool === 'delete') && row.recent && !row.undone_at
         return { id: row.request_id, at: row.done_at, label: description(row), link, canUndo, note: row.undone_at ? 'Undone' : reason }
       })
     }))
