@@ -11,4 +11,6 @@ export const MOST_OPEN = 5
 export const MOST_TRIES = 3
 export const NOT_TAKEN_MS = 5000
 export const ANSWER_WAIT_MS = 45_000
+export const FILES_AT_ONCE = 10
+export const FILE_CHARS = 200_000
 export const ANSWER_CHARS = 24_000

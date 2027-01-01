@@ -104,7 +104,7 @@ test('text from someone else in a point stays marked as such in the next round',
 })
 
 test('an answer that is closed now, for all or only for this person, gives no point to the next round', async () => {
-  const rows = ['run_a', 'run_b', 'run_c'].map(run => ({ run, startedBy: 'acct' }) as unknown as AskRow)
+  const rows = ['run_a', 'run_b', 'run_c'].map(run => ({ run, startedBy: 'acct', files: [], carried: [] }) as unknown as AskRow)
   const end = { state: 'done', text: points(1) }
   const runs = { asks: { read: async () => new Map(rows.map(({ run }) => [run, end])) }, closedRuns: async () => new Set(['run_a']), chats: { closedFor: async () => new Set(['run_b']) } }
   const found = await roundsOf({} as never, { runs } as unknown as Parameters<typeof roundsOf>[1], 'acct' as AccountId, rows)

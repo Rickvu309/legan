@@ -7,22 +7,24 @@ import { carriedBy } from './carried.ts'
 import { choose, type Choice, type Known } from './choose.ts'
 import type { OutsideNow } from './judged.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
+import { nextModel } from './nextModel.ts'
 import { LEASE_MS, type RunRow } from './store.ts'
 
 export type AskWay = 'fork' | 'again' | 'saved'
 export type AskOf = { way: AskWay; of: string; run: RunId; by: string; at: RunRow['state'] }
-export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly RunId[]; by: RunId; before: RunId | null; onlySaved: boolean; notOn?: MachineId | null }
-export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice }
+export type AskWhere = { of: string; seen: readonly RunId[]; hidden: readonly RunId[]; by: RunId; before: RunId | null; onlySaved: boolean; notOn?: MachineId | null; hasOutside?: boolean }
+export type AskPlan = { way: AskWay; agent: AgentId; of: string; run: RunId; at: RunRow['state']; by: RunId; seen: readonly RunId[]; hidden: readonly RunId[]; machine: MachineId; resume: string | null; folder: string; outside: boolean; usedWeb: boolean; chosen: Choice; nextModel: string | null }
 export type AskRefusal = { refused: { reason: 'empty' | 'not_ready' | 'not_held'; text: string } }
-export type NewAsk = { talk: string; requestId: string; person: AccountId; bySession: string; message: string; prompt: string }
-export type AskEnd = { state: RunRow['state']; way: AskWay; machine: MachineId | null; question: string; text: string | null; error: string | null; reason: string | null; resetsAt: string | null; outside: boolean; endedAt: Date | null; given: Date | null }
+export type NewAsk = { talk: string; requestId: string; person: AccountId; bySession: string; message: string; prompt: string; documents?: readonly string[]; hasOutside?: boolean }
+export type AskEnd = { state: RunRow['state']; way: AskWay; machine: MachineId | null; question: string; text: string | null; error: string | null; reason: string | null; resetsAt: string | null; outside: boolean; endedAt: Date | null; given: Date | null; wasTaken: boolean }
 
-export type AskArriving = { run: RunId; of: string; by: string; person: AccountId; source: string | null; account: string | null }
+export type AskArriving = { run: RunId; of: string; by: string; person: AccountId; source: string | null; account: string | null; outside: boolean }
 export type MayArrive = (tx: Tx, accountId: AccountId, ask: AskArriving) => Promise<{ reason: string; error: string } | null>
 
 export type Asks = {
   plan(accountId: AccountId, person: AccountId, where: AskWhere): Promise<AskPlan | AskRefusal>
   mayArrive(check: MayArrive): void
+  hold(tx: Tx, accountId: AccountId, talk: string): Promise<void>
   start(tx: Tx, accountId: AccountId, plan: AskPlan, ask: NewAsk): Promise<RunId | null>
   read(q: Queryable, accountId: AccountId, runs: readonly RunId[]): Promise<ReadonlyMap<RunId, AskEnd>>
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
@@ -54,9 +56,11 @@ type Deps = {
   endRun(tx: Tx, row: RunRow, ending: { reason: string; error: string }): Promise<void>
 }
 
-type Turn = Marked & { id: RunId; agent: string; source: string | null; model: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; state: RunRow['state']; ask: AskOf | null }
+type Turn = Marked & { id: RunId; agent: string; source: string | null; model: string | null; reported: string | null; machine: MachineId | null; folder: string; talk: string | null; without: string[]; isWork: boolean; state: RunRow['state']; ask: AskOf | null }
 
-const TURN = `id, agent, source, model, claimed_by as machine, folder, case when not coalesce(late ? 'end', false) then agent_session_id end as talk, without, work, work is not null as "isWork", bound, picked_account, state, ask`
+const TURN = `id, agent, source, model, agent_model as reported, claimed_by as machine, folder, case when not coalesce(late ? 'end', false) then agent_session_id end as talk, without, work, work is not null as "isWork", bound, picked_account, state, ask`
+const modelOf = (chosen: Choice, { source, model, reported }: Turn) => nextModel(chosen, { source, asked: model, reported })
+
 const OVER: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
 const CHANGES: ReadonlySet<RunRow['state']> = new Set(['running', 'stopping', 'lost'])
 const LOOK_AGAIN_MS = 1000
@@ -83,8 +87,8 @@ const refusal = (reason: AskRefusal['refused']['reason'], text: string): AskRefu
 
 const read: Asks['read'] = async (q, accountId, runs) => {
   if (!runs.length) return new Map()
-  const { rows } = await q.query<Pick<RunRow, 'id' | 'message' | 'state' | 'ask' | 'machine_id' | 'result_text' | 'error' | 'reason' | 'plan_limit' | 'mode' | 'ended_at'> & { lease: Date | null }>(`select id, message, state, ask, machine_id, result_text, error, reason, plan_limit, mode, ended_at, ${LEASE_OF_GIVEN} from runs_runs where account_id = $1 and id = any($2) and ask is not null`, [accountId, runs])
-  return new Map(rows.flatMap(row => (row.ask ? [[row.id, { state: row.state, way: row.ask.way, machine: row.machine_id, question: row.message, text: row.result_text, error: row.error, reason: row.reason, resetsAt: row.reason === 'plan_limit' ? row.plan_limit?.resetsAt ?? null : null, outside: row.mode !== 'work', endedAt: row.ended_at, given: givenAt(row) }] as const] : [])))
+  const { rows } = await q.query<Pick<RunRow, 'id' | 'message' | 'state' | 'ask' | 'machine_id' | 'result_text' | 'error' | 'reason' | 'plan_limit' | 'mode' | 'ended_at'> & { lease: Date | null; taken: boolean }>(`select id, message, state, ask, machine_id, result_text, error, reason, plan_limit, mode, ended_at, confirmed_at is not null as taken, ${LEASE_OF_GIVEN} from runs_runs where account_id = $1 and id = any($2) and ask is not null`, [accountId, runs])
+  return new Map(rows.flatMap(row => (row.ask ? [[row.id, { state: row.state, way: row.ask.way, machine: row.machine_id, question: row.message, text: row.result_text, error: row.error, reason: row.reason, resetsAt: row.reason === 'plan_limit' ? row.plan_limit?.resetsAt ?? null : null, outside: row.mode !== 'work', endedAt: row.ended_at, given: givenAt(row), wasTaken: row.taken }] as const] : [])))
 }
 
 export function createAsks({ platform: { db, clock }, computers, computer, facts, holds, notClosed, givenTo, closedRuns, openRuns, outsideNow, folderFor, lock, added, tail, tailReady, heardOrDone, stopRun, locked, endRun }: Deps): Asks & { endingAtTake(tx: Tx, row: RunRow): Promise<{ reason: string; error: string } | null> } {
@@ -109,7 +113,7 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
     if (!isOpen) return ASK_CLOSED
     const { account_id: accountId, started_by: person, source, ask: { of, by } } = row
     for (const check of checks) {
-      const ending = await check(tx, accountId, { run: row.id, of, by, person, source, account: accountOf(row).account ?? null })
+      const ending = await check(tx, accountId, { run: row.id, of, by, person, source, account: accountOf(row).account ?? null, outside: row.mode !== 'work' })
       if (ending) return ending
     }
     return null
@@ -130,13 +134,14 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
   }
 
   return {
-    async plan(accountId, person, { of, seen, hidden, by, before, onlySaved, notOn = null }) {
+    async plan(accountId, person, { of, seen, hidden, by, before, onlySaved, notOn = null, hasOutside = false }) {
       const all = await turns(accountId, seen)
       const last = all.at(-1)
       if (!last) return refusal('empty', 'Nothing in that chat can be read now, so it can’t answer.')
       const { agent } = last
       if (!isAgent(agent)) return refusal('not_ready', 'This version of Legan doesn’t know the AI of that chat. Read the chat with read_chat.')
-      const { outside, usedWeb } = await carriedBy(db, accountId, person, [last.id, by], ids => outsideNow(accountId, ids))
+      const { outside: carries, usedWeb } = await carriedBy(db, accountId, person, [last.id, by], ids => outsideNow(accountId, ids))
+      const outside = carries || hasOutside
       if (outside && !holds(accountId)(agent)) return refusal('not_held', `${nameOf(agent)} can’t take text from someone else, and your question or that chat holds such text. Read the chat with read_chat.`)
       const list = (await computers(accountId)).filter(({ id }) => id !== notOn)
       const known = await facts(accountId, list)
@@ -156,7 +161,7 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
         const { machine, talk, source, model, folder } = turn
         if (!machine || !talk || !list.some(one => one.id === machine && one.agents.some(({ id, forks, problem }) => id === agent && forks && !problem))) return null
         const chosen = placed({ ...(source ? { source, ...accountOf(turn) } : { agent }), model, machine }, outside, turn)
-        return chosen?.machine === machine ? { ...about, way, machine, resume: talk, folder, chosen } : null
+        return chosen?.machine === machine ? { ...about, way, machine, resume: talk, folder, chosen, nextModel: modelOf(chosen, turn) } : null
       }
       if (!onlySaved) {
         const [earlier] = before ? await turns(accountId, [before]) : []
@@ -166,7 +171,7 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
         if (copy) return copy
       }
       const chosen = can(agent, 'botConversation') ? (last.source && !notOn ? placed({ source: last.source, ...accountOf(last), model: last.model }, true, last) : null) ?? staying(placed({ agent }, true)) : null
-      if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen }
+      if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen, nextModel: modelOf(chosen, last) }
       return refusal('not_ready', `${nameOf(agent)}, the AI of that chat, isn’t ready on a computer that can answer now. Read the chat with read_chat.`)
     },
 
@@ -174,17 +179,19 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       checks.push(check)
     },
 
-    async start(tx, accountId, plan, { talk, requestId, person, bySession, message, prompt }) {
+    hold: lock,
+
+    async start(tx, accountId, plan, { talk, requestId, person, bySession, message, prompt, documents = [], hasOutside = false }) {
       await lock(tx, accountId, talk)
       const { rows: [sent] } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and request_id = $2', [accountId, requestId])
       if (sent) return sent.id
       const { rows: [newest] } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n desc limit 1', [accountId, plan.of])
       if (!newest || (newest.id !== plan.run && !plan.hidden.includes(newest.id)) || (await closedRuns(accountId, plan.seen, { tx })).size || (await openRuns(tx, { workspace: accountId, person }, plan.seen)).size < plan.seen.length) return null
       const now = await carriedBy(tx, accountId, person, [newest.id, plan.by], ids => outsideNow(accountId, ids, { tx }))
-      if (now.outside !== plan.outside) return null
+      if ((now.outside || hasOutside) !== plan.outside) return null
       await notClosed(tx, { accountId, person }, plan.agent)
       const { chosen } = plan
-      const given = await givenTo(accountId, [plan.run, plan.by], { tx })
+      const given = [...new Set([...await givenTo(accountId, [plan.run, plan.by], { tx }), ...documents])]
       const id = newId('run', clock.now().getTime())
       const ask: AskOf = { way: plan.way, of: plan.of, run: plan.run, by: bySession, at: plan.at }
       await tx.query(

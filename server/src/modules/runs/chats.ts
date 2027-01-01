@@ -2,6 +2,7 @@ import type { AccountId, FileId, Queryable, RunId, Tx } from '../../platform/ind
 import type { AgentId, PlanLimit, SubagentsTalkSign } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
+import { nextModelIn } from './nextModel.ts'
 import { ownWords } from './ownWords.ts'
 import type { RunFile } from './context.ts'
 import { endsOf, progress, withdrawnAfter } from './progress.ts'
@@ -30,9 +31,11 @@ export type Chats = {
   readonly messageLimit: number
   asker(q: Queryable, accountId: AccountId, runId: RunId): Promise<Asker | null>
   ownWords: typeof ownWords
+  nextModel: typeof nextModelIn
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
   notAfter(q: Queryable, accountId: AccountId, runId: RunId, runIds: readonly RunId[]): Promise<ReadonlySet<RunId>>
   files(q: Queryable, accountId: AccountId, runId: RunId): Promise<RunFile[]>
+  madeIn(q: Queryable, accountId: AccountId, person: AccountId, sessionId: string, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   limit(q: Queryable, accountId: AccountId, source: string, model: string | null | 'every model', now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
   holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>>
   progress: typeof progress
@@ -44,6 +47,7 @@ export type Chats = {
   used: typeof usedBy
   agentsOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, AgentId>>
   showTalks(tx: Tx, accountId: AccountId, sessionId: string, talks: readonly SubagentsTalkSign[]): Promise<void>
+  showMoveSuggestion(tx: Tx, accountId: AccountId, sessionId: string, sign: { id: string; run: RunId } | null): Promise<void>
   showWishes(tx: Tx, accountId: AccountId, sessionId: string, wishes: readonly string[], key: string): Promise<void>
 }
 
@@ -69,7 +73,7 @@ export const planLimit = (limits: MachinesHandle['limits']): Chats['limit'] => a
   return null
 }
 
-export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showWishes' | 'showTalks'> = {
+export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChats' | 'showMoveSuggestion' | 'showWishes' | 'showTalks'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy' | 'writerRun' | 'account' | 'mark'> & Marked & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null; writer_run: RunId | null }>(
@@ -83,6 +87,7 @@ export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChat
     return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, account: accountOf(row).account ?? null, mark: markOf(row), chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by, writerRun: row.writer_run } : null
   },
   ownWords,
+  nextModel: nextModelIn,
   async newest(q, accountId, sessionIds) {
     const { rows } = await q.query<{ session_id: string; id: RunId; person: AccountId; state: RunState; goes_on: boolean }>(
       `select newest.* from unnest($2::text[]) as chat(id) cross join lateral (
@@ -99,20 +104,25 @@ export const chats: Omit<Chats, 'limit' | 'outsideNow' | 'closedFor' | 'openChat
     const { rows } = await q.query<{ file: RunFile }>(
       `with asked as (select session_id, n, without from runs_runs where account_id = $1 and id = $2)
        select file from (
-         select r.n, 0 as part, file from asked, runs_runs r, jsonb_array_elements(r.inputs || r.result_files) as file
+         select r.n, 0 as part, null::timestamptz as at, place, file from asked, runs_runs r, jsonb_array_elements(r.inputs || r.result_files) with ordinality as given(file, place)
            where r.account_id = $1 and r.session_id = asked.session_id and r.n <= asked.n and not (r.id = any(asked.without))
          union all
-         select asked.n, 1 as part, jsonb_build_object('fileId', a.file_id, 'path', a.path) as file from asked, runs_artifacts a where a.run_id = $2
-       ) found order by n, part`,
+         select asked.n, 1 as part, a.created_at as at, 0 as place, jsonb_build_object('fileId', a.file_id, 'path', a.path) as file from asked, runs_artifacts a where a.run_id = $2
+       ) found order by n, part, at, place`,
       [accountId, runId],
     )
     const files = new Map<FileId, RunFile>()
     const copies = new Map<string, string>(rows.flatMap(({ file }) => (file.document ? [[`${file.path}.txt`, file.document] as const] : [])))
     for (const { file } of rows) {
       const document = file.document ?? files.get(file.fileId)?.document ?? copies.get(file.path)
+      files.delete(file.fileId)
       files.set(file.fileId, { fileId: file.fileId, path: file.path, ...(document && { document }) })
     }
     return [...files.values()]
+  },
+  async madeIn(q, accountId, person, sessionId, fileIds) {
+    const { rows } = await q.query<{ id: FileId }>('select distinct a.file_id as id from runs_runs r join runs_artifacts a on a.run_id = r.id where r.account_id = $1 and coalesce(r.started_by, r.account_id) = $2 and r.session_id = $3 and a.file_id = any($4)', [accountId, person, sessionId, fileIds])
+    return new Set(rows.map(({ id }) => id))
   },
   holdOutside,
   progress,

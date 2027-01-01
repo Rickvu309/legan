@@ -15,6 +15,7 @@ import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, planLimit, type Chats } from './chats.ts'
 import { runsHolding } from './fileHolders.ts'
 import { filesBehind, runReader } from './reader.ts'
+import { targetClosed } from './waitingSend.ts'
 import { createOwnLine, lineIn, type OwnLine, type Sent } from './ownLine.ts'
 import { createLine, forgetLine, NEXT_TOPIC, type Line, type StartNext, type Stops } from './waiting.ts'
 import { LOOK_TOPIC, type Brings, type SubagentsLook } from './brings.ts'
@@ -108,6 +109,7 @@ import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import type { AddsInside } from './insideTurn.ts'
 import { createWake } from './wake.ts'
 
+export { cleaned } from './outsideText.ts'
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
@@ -115,7 +117,7 @@ export type SessionView = { id: string; title: string; issueId: string | null; d
 type LatestOptions = { tx?: Tx } & ({ startedBy?: AccountId; ownOnly?: false } | { startedBy: AccountId; ownOnly: true })
 type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (documentId: string) => Promise<boolean> }
 
-export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
+type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
 export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
 export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
@@ -261,7 +263,7 @@ function receiveArtifact<T>(c: Context<Env>, take: (fields: Map<string, string>,
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
-const pageRequest = requestId.refine(id => !/^(?:(?:attempt|test|press|try|deliver|refresh|timer|channels|tap|subagents):|(?:turn|req)_)/.test(id))
+const pageRequest = requestId.refine(id => !/^(?:(?:attempt|test|press|try|deliver|refresh|timer|channels|tap|subagents|move):|(?:turn|req)_)/.test(id), 'Legan uses this ID. Choose another request ID.')
 const serverSession = /^(?:wo|test|press|try|fits|pull|ch|sub)-/
 const agent = z.enum(AGENT_IDS)
 const machineId = z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').transform(value => value as MachineId)
@@ -290,10 +292,16 @@ const quoteSource = z.object({ run: z.string().max(200).nullish(), document: rec
 const quote = z.unknown().optional().transform(from => (Array.isArray(from) && from.length > 0 ? from : [from])).pipe(z.array(quoteSource).max(50))
 const resolveBody = z.object({ quote: quote.optional(), kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
+const sendBody = z.union([z.object({ state: z.string(), reason: z.string().optional(), revision: z.string().optional() }), z.strictObject({}).transform(() => undefined)])
+const seenByPage = async (c: Context) => {
+  const raw = await c.req.text()
+  return raw ? sendBody.parse(JSON.parse(raw)) : undefined
+}
 const startBody = z.object({
   requestId,
   insteadOf: z.array(requestId).max(100).optional(),
   waits: z.boolean().optional(),
+  duringRun: recordId.optional(),
   now: z.boolean().optional(),
   sessionId: recordId,
   ...about,
@@ -385,7 +393,7 @@ export const runs: Module<RunsHandle> = {
         const shared = await accounts.isShared(tx, reader.workspace)
         return new Map(rows.flatMap(row => (row.data ? [[row, shared ? { ...row.data, mine: true } : row.data]] : [])))
       },
-      undeleted: async (tx, accountId, sessionId, last) => ({ ...('wishes' in last && { wishes: [] }), ...('line' in last && { line: [] }), ...('talks' in last && { talks: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
+      undeleted: async (tx, accountId, sessionId, last) => ({ ...('moveSuggestion' in last && { moveSuggestion: null }), ...('wishes' in last && { wishes: [] }), ...('line' in last && { line: [] }), ...('talks' in last && { talks: [] }), ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
@@ -464,7 +472,7 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; hasChecked?: boolean; also?: Also } = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; fromLine?: string; restart?: RunId; unlessMoved?: boolean; still?: Still; hasChecked?: boolean; also?: Also } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = async (tx: Tx) => {
@@ -501,6 +509,7 @@ export const runs: Module<RunsHandle> = {
         sources: input.sources ?? [],
         ...(options.replyToRun && { replyToRun: options.replyToRun }),
         ...(options.still && { still: options.still, hasChecked: !!options.hasChecked }),
+        ...(options.fromLine && { fromLine: options.fromLine }),
         ...(options.also && { also: options.also }),
         ...(input.parent && { parent: input.parent }),
         ...((input.carries || input.writtenBy?.by === 'agent') && { carries: [...input.carries ?? [], ...(input.writtenBy?.by === 'agent' ? [input.writtenBy.run] : [])] }),
@@ -559,7 +568,7 @@ export const runs: Module<RunsHandle> = {
     const isIssue = async (tx: Tx, accountId: AccountId, id: string) => !!(await records.get(accountId, 'issues', id, { tx }))?.data
 
     const ownLine = (deps: Pick<Parameters<typeof createOwnLine>[0], 'hold' | 'goesOn'>): OwnLine => createOwnLine({
-      platform, ...deps, hasChat, show: lineIn(records, platform), member: store.holdStarter, costs: costsOf, wake: (tx, accountId) => wake.notify(tx, accountId),
+      platform, ...deps, hasChat, targetClosed: targetClosed(records), show: lineIn(records, platform), member: store.holdStarter, costs: costsOf, wake: (tx, accountId) => wake.notify(tx, accountId),
       async hasLeft(tx, accountId, person) {
         const members = await accounts.membersIn(tx, accountId)
         return members.length > 0 && !members.some(one => one.person === person)
@@ -749,6 +758,10 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
+    const showMoveSuggestion: Chats['showMoveSuggestion'] = async (tx, accountId, sessionId, moveSuggestion) => {
+      await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:moveSuggestion:${newId('req')}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { moveSuggestion } }], { tx })
+    }
+
     const showWishes: Chats['showWishes'] = async (tx, accountId, sessionId, wishes, key) => {
       if ((await records.get(accountId, SESSIONS_COLLECTION, sessionId, { tx }))?.data) await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:wishes:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { wishes: [...wishes] } }], { tx })
     }
@@ -779,7 +792,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats: { ...chats, limit: planLimit(computers.limits), outsideNow: store.outsideNow, closedFor: store.closedFor, openChats: store.openChats, showWishes, showTalks },
+      chats: { ...chats, limit: planLimit(computers.limits), outsideNow: store.outsideNow, closedFor: store.closedFor, openChats: store.openChats, showMoveSuggestion, showWishes, showTalks },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {
@@ -944,19 +957,21 @@ export const runs: Module<RunsHandle> = {
           const body = startBody.parse(whole(await c.req.json()))
           await handle.checkStart(accountId, body)
           const page = pageAgents(c)
-          const { requestId: id, sessionId, waits = false, now = false, insteadOf = [], title = null, message, ...sent } = body
-          const own = { session: sessionId, person, requestId: id, insteadOf }
+          const { requestId: id, sessionId, waits = false, duringRun, now = false, insteadOf = [], title = null, message, ...sent } = body
+          const own = { session: sessionId, person, requestId: id, insteadOf, ...(waits && duringRun && { duringRun }) }
           const answered = async (known: WaitingAnswer | null) => {
-            const run = known?.state === 'started' && known.run ? await store.find(accountId, known.run as RunId) : null
+            const run = known?.state === 'started' && known.run ? await store.repeated(accountId, person, id) : null
             return run ? { run: page.run(run) } : known && { waiting: known }
           }
           for (let tries = 1; ; tries++) {
-            const known = waits ? await answered(await line.own.known(accountId, person, id)) : null
+            const known = await answered(await line.own.known(accountId, person, id))
             if (known) return c.json(known)
             try {
               const run = await start(accountId, { ...await inputOf(accountId, sent, insteadOf), knows: page.knows, requestId: id, sessionId, title, message: message ?? '', startedBy: person }, { also: line.own.direct(accountId, own, waits) })
               return c.json({ run: page.run(run) })
             } catch (error) {
+              const queued = await answered(await line.own.known(accountId, person, id))
+              if (queued) return c.json(queued)
               if (!waits || !(error instanceof HttpError) || error.code !== 'session_busy') throw error
               const put = await answered(await line.own.put(accountId, { ...own, now, message: message ?? '', sent }))
               if (put) return c.json(put)
@@ -970,11 +985,13 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/waiting/:id/send', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          return c.json(await line.own.send(accountId, person, c.req.param('id')) satisfies WaitingAnswer)
+          const seen = await seenByPage(c)
+          return c.json(await line.own.send(accountId, person, c.req.param('id'), seen) satisfies WaitingAnswer)
         })
         app.post('/runs/waiting/:id/now', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          return c.json(await line.own.now(accountId, person, c.req.param('id')) satisfies WaitingAnswer)
+          const seen = await seenByPage(c)
+          return c.json(await line.own.now(accountId, person, c.req.param('id'), seen) satisfies WaitingAnswer)
         })
         app.post('/runs/waiting/:id/remove', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
@@ -1035,7 +1052,9 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/:id/move/cancel', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
-          return c.json({ run: pageAgents(c).run(await store.cancelMove(accountId, person, runParam(c))) })
+          const body = await c.req.text()
+          const { moveId } = z.object({ moveId: z.string().optional() }).parse(body ? JSON.parse(body) : {})
+          return c.json({ run: pageAgents(c).run(await store.cancelMove(accountId, person, runParam(c), moveId)) })
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

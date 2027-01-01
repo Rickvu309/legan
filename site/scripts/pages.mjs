@@ -31,7 +31,7 @@ export const landingFont = readFont(join(src, 'fonts/InterVariable-landing.woff2
 
 export const readImages = (names, folder = src) => names.map(name => {
   const bytes = readFileSync(join(folder, name))
-  return { name, hashed: name.replace(/\.webp$/, `.${hashOf(bytes)}.webp`), bytes }
+  return { name, hashed: name.replace(/\.(webp|pdf|woff2)$/, `.${hashOf(bytes)}.$1`), bytes }
 })
 const rewriteImages = (text, images) => images.reduce(
   (acc, { name, hashed }) => acc.replaceAll(`/${name}`, `/${hashed}`),

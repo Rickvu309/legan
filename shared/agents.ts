@@ -182,6 +182,7 @@ export type AgentSession = {
   creator?: string | null
   model?: string
   parent?: string | null
+  moveSuggestion?: { id: string; run: string } | null
   wishes?: string[]
   talks?: SubagentsTalkSign[]
   line?: WaitingItem[]
@@ -195,9 +196,9 @@ export type AgentSession = {
 
 export type NotNow = 'agent' | 'file' | 'quote' | 'document' | 'other_ai' | 'costs' | 'stopping' | 'full'
 
-export type WaitingItem = { id: string; requestId: string; at: string; state: 'waiting' | 'paused' | 'refused' | 'handed' | 'unclear'; run?: string; notNow?: NotNow; leaving?: true; reason?: string; says?: string }
+export type WaitingItem = { id: string; requestId: string; at: string; state: 'waiting' | 'paused' | 'refused' | 'handed' | 'unclear'; run?: string; notNow?: NotNow; leaving?: true; reason?: string; says?: string; revision?: string }
 
-export type WaitingAnswer = { id: string; requestId: string; state: WaitingItem['state'] | 'read' | 'started' | 'removed' | 'question'; run?: string; notNow?: NotNow; leaving?: true; reason?: string; says?: string }
+export type WaitingAnswer = { id: string; requestId: string; state: WaitingItem['state'] | 'read' | 'started' | 'removed' | 'question'; run?: string; notNow?: NotNow; leaving?: true; reason?: string; says?: string; revision?: string }
 
 export type WaitingText = WaitingAnswer & {
   text: string
@@ -283,6 +284,7 @@ export type AgentRun = {
 }
 
 export type RunMove = {
+  id?: string
   waits?: { why: 'no_word' | 'out_of_reach' | 'not_kept' | 'not_yet'; text: string }
   sent?: true
   state: 'stopping' | 'starting' | 'moved' | 'finished' | 'canceled' | 'refused'

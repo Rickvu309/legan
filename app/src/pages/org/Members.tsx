@@ -1,7 +1,7 @@
 import { memberItems, revisionOf, roleItems, roleNotice } from './MemberActions.tsx'
 import { canInvite, hasMemberAddress, memberAction, memberContact } from './membership.ts'
 export { memberContact }
-import { InvitePeople, PendingInvitations, usePendingInvitations } from './Invitations.tsx'
+import { InvitePeople, PendingInvitations, showsInvitations, usePendingInvitations } from './Invitations.tsx'
 import { canListInvitations, canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
@@ -73,7 +73,7 @@ const filters = (pending: boolean, shared: boolean) => [
   { value: 'Member', label: 'Members' },
   ...available('guests') ? [{ value: 'Guest', label: 'Guests' }] : [],
   { value: 'Agent', label: 'Agents' },
-  ...pending ? [{ value: 'Pending', label: 'Pending invites' }] : [],
+  ...pending ? [{ value: 'Pending', label: 'Pending invitations' }] : [],
 ]
 const plural = (n: number | undefined, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const personPath = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? '/agent' : '/person/' + item.id
@@ -180,7 +180,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     <Button onClick={exportCsv}>Export CSV</Button>
     {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
   </>
-  const pendingList = server && showPending && role !== 'Agent' && role !== 'Owner' && <PendingInvitations {...invitations} search={t} role={role} />
+  const pendingList = server && showPending && role !== 'Agent' && role !== 'Owner' && showsInvitations(invitations.list, t, role) && <PendingInvitations {...invitations} search={t} role={role} />
   const actionsFor = (item: MemberRow) => [
     ...(rowActions?.(item) ?? [{ id: 'profile', label: 'Open profile', icon: 'user', onSelect: () => navigate(linkOf(item)) }]),
     ...(item.person ? memberItems(item.person) : []),
@@ -190,7 +190,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
       rowKey={item => shared && item.person ? `${item.id}:${revisionOf(item.person)}` : item.id}
       groups={sections} sort={sort} onSort={setSort} showActions={shared} rowActions={shared ? actionsFor : rowActions} onRowClick={item => navigate(linkOf(item))} />
   ) : pendingList ? null : role === 'Pending' && !t ? (
-    <EmptyState title="No pending invites" />
+    <EmptyState title="No pending invitations" />
   ) : (
     <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}
       action={<Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>} />
@@ -369,7 +369,7 @@ export function Person({ params }: { params: { id: string } }) {
 function InviteWarning() {
   return (
           <p className="oinvite-sees">
-            {invitationWarning} <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Check team visibility</a>.
+            {invitationWarning} <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">what’s private</a>.
           </p>
   )
 }
@@ -478,7 +478,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
   )
 }
 export function openInvite(teamId?: string): ReturnType<typeof toast> {
-  if (!canInvite(getState())) return toast('Ask an admin to invite members')
+  if (!canInvite(getState())) return toast('Ask an Owner or Admin to invite people')
   if (getState().workspaceInvites !== undefined) openDialog(c => <InvitePeople close={c} warning={<InviteWarning />} />)
   else openDialog(c => <Invite close={c} teamId={teamId} />)
   return undefined

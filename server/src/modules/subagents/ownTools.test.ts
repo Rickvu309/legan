@@ -8,7 +8,7 @@ import { createKeys } from './keys.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 
 const READING = ['find_chats', 'read_chat']
-const STARTING = ['start_subagent', 'check_subagents', 'stop_subagent', 'message_chat', 'list_computers']
+const STARTING = ['start_subagent', 'check_subagents', 'stop_subagent', 'message_chat', 'list_computers', 'suggest_move']
 const PATH = '/api/subagents/tools'
 
 const send = (s: Bench, spec: RunSpec, method: string, params: object = {}, headers: Record<string, string> = {}) => {
@@ -132,7 +132,7 @@ const timesTold = ({ prompt }: RunSpec) => prompt.split('You can’t start sub-a
 for (const agent of AGENT_IDS.filter(id => can(id, 'runsSubagents'))) for (const outside of [false, true]) for (const web of [false, true]) {
   const all = outside && web ? [] : [...READING, ...STARTING]
   const what = `${outside ? 'with' : 'without'} text from someone else and ${web ? 'with' : 'without'} the web`
-  test(`a chat with ${nameOf(agent)}, ${what}, gets ${all.length ? 'all seven tools' : 'none of them, and no key'}, also when that comes about while it works`, async () => {
+  test(`a chat with ${nameOf(agent)}, ${what}, gets ${all.length ? 'all chat tools' : 'none of them, and no key'}, also when that comes about while it works`, async () => {
     const s = await bench({ codexOutside: 'open' })
     const pick = { agent, chosen: true as const }
     const names = async (spec: RunSpec) => ((await (await send(s, spec, 'tools/list')).json()) as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name)

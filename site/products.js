@@ -61,13 +61,13 @@ export const PRODUCTS = [
     "key": "router",
     "minor": true,
     "name": "Router",
+    "icon": "router",
     "line": "Use your own AI, signed in on each computer.",
     "chooseLine": "Connect computers and AI accounts to run tasks.",
     "fullLine": "Use your own AI, signed in on each computer or from one hub on your own network.",
     "setting": "HUB",
     "address": "https://router.legan.app",
-    "open": false,
-    "ready": true,
+    "open": true,
     "pages": [
       "router"
     ],
@@ -125,7 +125,7 @@ export const STEPS = [
     "text": "holds the work: the request, the files and the result."
   },
   {
-    "who": "Legan",
+    "who": "Router",
     "text": "sends the work to a computer where the AI you chose is ready."
   },
   {

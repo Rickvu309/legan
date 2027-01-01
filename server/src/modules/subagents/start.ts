@@ -5,6 +5,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi, type AskedAi, type Known } from './ai.ts'
 import { CANT_START_MS } from './decide.ts'
 import type { WaitingMessage } from './fromRuns.ts'
+import { openFiles } from './givenFiles.ts'
 import { AT_ONCE, KEY_LIMIT, MESSAGES_PER_REQUEST, MOST_TRIES, PER_REQUEST, TITLE_LIMIT, WAITING_PER_SUBAGENT } from './limits.ts'
 import { firstRequest } from './mayWrite.ts'
 import { messagesOf, type Next, type NextMessages, type Over } from './next.ts'
@@ -148,13 +149,6 @@ export function createStart({ platform, store, records, machines, runs, next, lo
     return (await runs.chats.newest(platform.db, accountId, [startIds(sessionId, key).session])).size ? null : seen
   }
 
-  async function openFiles(accountId: AccountId, files: readonly RunFile[], options: { tx?: Tx } = {}): Promise<RunFile[]> {
-    const from = [...new Set(files.flatMap(file => file.document ?? []))]
-    const closed = new Set((await records.closedDocuments(accountId, from, options)).keys())
-    for (const id of from) if (!(await records.get(accountId, 'documents', id, options))?.data) closed.add(id)
-    return files.filter(file => !file.document || !closed.has(file.document))
-  }
-
   async function given(accountId: AccountId, { run, documents = [], files = [] }: StartAsk, chat: Record<string, unknown>) {
     const made = chat['documents']
     const has = new Set<unknown>([...(documents.length ? await runs.givenTo(accountId, run) : []), ...(Array.isArray(made) ? made : [])])
@@ -162,7 +156,7 @@ export function createStart({ platform, store, records, machines, runs, next, lo
     const own = new Map((files.length ? await runs.chats.files(platform.db, accountId, run) : []).map(file => [file.fileId as string, file]))
     const inputs = [...new Set(files)].map(id => own.get(id))
     if (!inputs.every(file => !!file)) throw refused('not_given', 'This chat doesn’t have one of those files, so it can’t give it to a sub-agent. Name only files that this chat was given or made.')
-    return { sources: [...new Set(documents)], inputs: inputsOf(await openFiles(accountId, inputs)) }
+    return { sources: [...new Set(documents)], inputs: inputsOf(await openFiles(records, accountId, inputs)) }
   }
 
   async function answered(accountId: AccountId, asked: readonly string[], subagent: Subagent, isNew: boolean, note?: string): Promise<StartAnswer> {
@@ -204,8 +198,8 @@ export function createStart({ platform, store, records, machines, runs, next, lo
           const now = await allowed(tx, accountId, ask, done)
           if (now.place) throw new MustWait()
           if (main.chosen.some(id => !now.main.chosen.includes(id))) throw refused('changed', 'What the person allowed this chat to change became less just now. Send the same start again.')
-          if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
-          await ai.check(tx, accountId, chosen, { main: now.main, usual: now.usual, message })
+          if ((await openFiles(records, accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
+          await ai.check(tx, accountId, chosen, { session: ask.to ?? null, main: now.main, usual: now.usual, message })
         },
         also: async (tx, run) => {
           number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun: first, isNext: ask.to !== undefined, asked: named, each: !!ask.each, at: platform.clock.now() })

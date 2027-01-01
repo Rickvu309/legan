@@ -6,6 +6,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { Reader } from '../workspace/index.ts'
 import type { createStop } from './stop.ts'
 import { MESSAGES_PER_REQUEST } from './limits.ts'
+import type { MoveSuggestions } from './moveSuggestions.ts'
 import { firstRequest } from './mayWrite.ts'
 import { messagesOf } from './next.ts'
 import { requestIn } from './request.ts'
@@ -23,6 +24,7 @@ type Deps = {
   store: Store
   runs: Pick<RunsHandle, 'chats' | 'line'>
   waits: (accountId: AccountId, person: AccountId, mainSession: string) => Promise<Waits | null>
+  moves: MoveSuggestions
   wishes: Pick<Wishes, 'yes' | 'no' | 'shown'>
   stops: Pick<ReturnType<typeof createStop>, 'stop' | 'stopAll'> & Pick<ReturnType<typeof createTalkStop>, 'stopTalk'>
   talks: Pick<Talks, 'shown' | 'pairs' | 'earlier'>
@@ -32,7 +34,7 @@ type Deps = {
 const noTalk = () => new HttpError(404, 'not_here', 'This talk is no longer there.')
 const notHere = () => new HttpError(404, 'not_here', 'This chat has no sub-agents.')
 
-export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, wishes, talks, talkText, stops }: Deps) {
+export function createChatRoutes({ moves, platform: { db }, accounts, store, runs, waits, wishes, talks, talkText, stops }: Deps) {
   async function factsOf(workspace: AccountId, main: string, subagents: readonly string[]) {
     const all = await runs.chats.progress(db, workspace, [main, ...subagents])
     const turns = all.filter(({ sessionId }) => sessionId === main)
@@ -70,7 +72,9 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
     const open = await wishes.shown(reader, session)
     const used = seen?.goesOn && seen.goesOn !== 'with_your_message' ? null : await messagesUsed(workspace, session)
     const alone = used ? { messagesUsed: used, ...withTalks } : withTalks
-    const wanted = open.length ? { wishes: open, ...alone } : alone
+    const moveSuggestion = await moves.shown(reader, session)
+    const offered = moveSuggestion ? { ...alone, moveSuggestion } : alone
+    const wanted = open.length ? { wishes: open, ...offered } : offered
     if (!seen || (seen.asked && !seen.subagents.length)) return wanted
     const { ready, goesOn, until } = seen
     const subagents = seen.subagents.map(({ session: id, state, stoppedBy }) => ({ session: id, state, ...(stoppedBy && { stoppedBy }) }))
@@ -89,6 +93,12 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
       const main = await store.mainOf(db, reader.workspace, session)
       if (!main || !await isOpen(reader, session) || !(await startsOf(reader, main)).some(start => start.session === session)) throw notHere()
       return c.json({ stopped: await stops.stop(reader.workspace, reader.person, main, session, 'person') ? 1 : 0 })
+    })
+    app.post('/subagents/chats/:id/move-suggestions/:suggestion/dismiss', async c => {
+      const reader = await accounts.requireReader(c)
+      const session = c.req.param('id')
+      if (!await isOpen(reader, session) || !await moves.dismiss(reader, session, c.req.param('suggestion'))) throw new HttpError(404, 'not_here', 'This suggestion is no longer available.')
+      return c.json({ dismissed: true })
     })
     for (const answer of ['yes', 'no'] as const) app.post(`/subagents/chats/:id/wishes/:wish/${answer}`, async c => {
       const reader = await accounts.requireReader(c)

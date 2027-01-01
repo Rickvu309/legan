@@ -11,7 +11,7 @@ export type Told = { title: string; text: string }
 
 export const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex')
 
-const STYLE = 'body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;color:#1b1b1f;background:#fbfbfc}main{max-width:26rem;padding:2rem}h1{font-size:1.25rem;line-height:1.3;margin:0 0 .5rem}p{margin:0 0 1.25rem;color:#5c5c66}button{font:inherit;font-weight:500;min-height:44px;padding:0 1.25rem;border:0;border-radius:8px;color:#fff;background:#1b1b1f}button:focus-visible{outline:2px solid #5b6ee1;outline-offset:2px}@media(prefers-color-scheme:dark){body{color:#f0f0f3;background:#141416}p{color:#a5a5b0}button{color:#141416;background:#f0f0f3}}'
+const STYLE = 'body{margin:0;min-height:100svh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;color:#1b1b1f;background:#fbfbfc}main{max-width:26rem;padding:2rem}h1{font-size:1.25rem;line-height:1.3;margin:0 0 .5rem}p{margin:0 0 1.25rem;color:#5c5c66}button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:inherit;font-weight:500;min-height:44px;padding:0 1.25rem;border:0;border-radius:8px;color:#fff;background:#1b1b1f}button:active{opacity:.8}button:focus-visible{outline:2px solid #5b6ee1;outline-offset:2px}@media(prefers-color-scheme:dark){body{color:#f0f0f3;background:#141416}p{color:#a5a5b0}button{color:#141416;background:#f0f0f3}}'
 
 const page = (title: string, text: string, more = ''): string =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>${STYLE}</style></head><body><main><h1>${title}</h1><p>${text}</p>${more}</main></body></html>`

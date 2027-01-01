@@ -9,7 +9,7 @@ dependencies:
   - server/src/modules/workspace
 public:
   runtime: [index.ts]
-  testing: [testing/pdfs.ts, testing/queries.ts]
+  testing: [testing/marks.ts, testing/pdfs.ts, testing/queries.ts]
 enforce_public_types: true
 max_public_names: 10
 owns_tables: [files_files]

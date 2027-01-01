@@ -5,6 +5,7 @@ import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
+import { pageMain } from '../../design-system/testing/pageMain.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { cut } from './cutText.ts'
 import { hubCalls } from './hubCalls.ts'
@@ -140,7 +141,7 @@ export const OnRouter: Story = {
   name: 'The hub on Router',
   play: async ({ canvasElement }) => {
     await waitFor(async () => expect(await rows(canvasElement, 'Hub')).toEqual(['Hub on Desktop3 accounts. 2 computers use it. 87 requests this week.Online']))
-    await userEvent.click(within(canvasElement).getByRole('link', { name: /Hub on Desktop/ }))
+    await userEvent.click(within(await pageMain(canvasElement)).getByRole('link', { name: /Hub on Desktop/ }))
     await heading(canvasElement, 'Desktop')
     await expect(getRoute().path).toBe('/router/hub/desktop')
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open Desktop, the hub' }))

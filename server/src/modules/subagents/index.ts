@@ -1,4 +1,5 @@
 import type { AccountId, Module, RunId } from '../../platform/index.ts'
+import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
@@ -7,6 +8,7 @@ import { createAi } from './ai.ts'
 import { createChatRoutes } from './chat.ts'
 import { findAndRead } from './findAndRead.ts'
 import { createAsking } from './ask.ts'
+import { createAskFiles } from './askFiles.ts'
 import type { Holding } from './keys.ts'
 import { createWorking } from './work.ts'
 import { createStart, type Call, type Done, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
@@ -18,6 +20,7 @@ import { createWakeUp, type Waits } from './wake.ts'
 import { createConsent, createSend } from './consent.ts'
 import { createTalkStop } from './reviews.ts'
 import { createStillGoes } from './stillGoes.ts'
+import { createMoveSuggestions } from './moveSuggestions.ts'
 import { createWishes } from './wishes.ts'
 import { createTalks } from './talks.ts'
 import { createTalkText } from './talkText.ts'
@@ -53,7 +56,8 @@ export const subagents: Module<SubagentsHandle> = {
       await wakeUp.later.add(tx, accountId, main, at)
       await talks.changed(tx, accountId, main)
     }
-    const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater })
+    const askFiles = createAskFiles({ platform, files: use(files), records, runs: work })
+    const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, askFiles, lookLater })
     const next = createNext({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater })
     work.brings(wakeUp.brings)
@@ -61,6 +65,7 @@ export const subagents: Module<SubagentsHandle> = {
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)
     const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving] })
+    const moves = createMoveSuggestions({ platform, store, records, runs: work })
     const wishes = createWishes({ platform, store, records, runs: work, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
     const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
@@ -79,6 +84,7 @@ export const subagents: Module<SubagentsHandle> = {
       const main = await store.mainOf(platform.db, payload.accountId, payload.sessionId)
       await asking.removed(payload.accountId, payload.sessionId)
       await afterDeletion(payload)
+      await moves.removed(payload.accountId, payload.sessionId)
       await wishes.removed(payload.accountId, payload.sessionId)
       await talks.removed(payload.accountId, payload.sessionId)
       if (main) await wakeUp.look(payload.accountId, main, true)
@@ -103,15 +109,15 @@ export const subagents: Module<SubagentsHandle> = {
       wakeId,
       waits: wakeUp.waits,
     }
-    const tools = findAndRead({ platform, records, work, store, asking, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
-    const chatRoutes = createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks }), stops: { stop, stopAll, stopTalk } })
+    const tools = findAndRead({ moves, platform, records, work, store, asking, askFiles, giving, consent, subagents: handle, questionFor: (held, session) => wakeUp.questionFor(platform.db, { accountId: held.workspace, main: held.session }, session) })
+    const chatRoutes = createChatRoutes({ moves, platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, wishes, talks, talkText: createTalkText({ platform, store, runs: work, talks }), stops: { stop, stopAll, stopTalk } })
     return {
       ...handle,
       routes(app) {
         tools.routes?.(app)
         chatRoutes(app)
       },
-      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_wishes: { person: 'person_id' }, subagents_reviews: { person: 'person_id' }, subagents_talks: { person: 'person_id' } } },
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' }, subagents_asks: { person: 'started_by' }, subagents_move_suggestions: { person: 'person_id' }, subagents_wishes: { person: 'person_id' }, subagents_reviews: { person: 'person_id' }, subagents_talks: { person: 'person_id' } } },
     }
   },
 }

@@ -6,7 +6,7 @@
 .fac-rv-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5) var(--space-5) var(--space-8); scroll-padding-block: var(--space-4); }
 .fac-rv-scroll > * + * { margin-top: var(--space-7); }
 .fac-rv-right { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-5) var(--space-10); }
-.fac-rv-bar { flex: none; max-height: 70%; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) var(--space-5); padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); background: var(--raised); box-shadow: 0 -1px 0 var(--rule); }
+.fac-rv-bar { flex: none; max-height: 70%; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-3) var(--space-5); background: var(--raised); box-shadow: 0 -1px 0 var(--rule); }
 .fac-rv-switch { padding: var(--space-2) var(--space-4); border-bottom: .5px solid var(--rule); }
 
 .fac-rv-root[data-side] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
