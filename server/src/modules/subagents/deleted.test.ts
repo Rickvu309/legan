@@ -85,6 +85,24 @@ test('a deletion is told again when the turn that brought it was not read, also 
   assert.doesNotMatch((await f.turns()).at(-1)!.prompt, NEWS)
 })
 
+test('a read turn that the person runs again says once more that the sub-agent was deleted', async () => {
+  const s = await bench()
+  const f = await family(s, 1)
+  await s.done(f.main)
+  await removes(s, f.subs[0]!.session)
+  const [wake] = await f.wakes()
+  await s.done(await s.works(wake!.id))
+  await calm(s)
+  const again = await s.runs.rerun(s.me, wake!.id as RunId, { startedBy: s.me })
+  const last = (await f.turns()).at(-1)!
+  assert.equal(last.id, again.id)
+  assert.match(last.prompt, NEWS)
+  await s.done(await s.works(last.id))
+  await calm(s)
+  await f.write()
+  assert.doesNotMatch((await f.turns()).at(-1)!.prompt, NEWS)
+})
+
 test('a sub-agent whose result was read is deleted without a word', async () => {
   const s = await bench()
   const f = await family(s, 1)
