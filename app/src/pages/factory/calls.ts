@@ -43,7 +43,7 @@ export type PressAsk = { project: string; orders: string[]; pick: SourcePick; an
 
 export type StoppedAll = { stopped: string[]; removed: string[] }
 
-export type Access = { enabled: boolean; mayEnable?: boolean; mayBuild?: boolean; mayTest?: boolean }
+export type Access = { enabled: boolean; mayUse?: boolean; mayEnable?: boolean; mayBuild?: boolean; mayTest?: boolean }
 
 export const createCalls = (request: Request) => ({
   access: () => request<Access>('GET', '/factory'),

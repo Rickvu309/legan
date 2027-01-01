@@ -13,7 +13,7 @@
   "GET /channels/telegram/bot/points": "ba8a8458afa820da",
   "GET /documents/draft/versions": "497d58080c2ebfad",
   "GET /documents/draft/versions/1": "b7a8f2e755e3b9dc",
-  "GET /factory": "bbe6ccde2b4aba05",
+  "GET /factory": "67aeb107d9e32258",
   "GET /files/:id": "44ab9d4baaed1826",
   "GET /files/:id/text": "39d556716d2b93d3",
   "GET /machines": "fe7763f5fc0008eb",
