@@ -67,6 +67,7 @@ export const GRAMMAR = [
   ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value, mark, point or arrow step inside that region only, such as in complementary Agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
   ['see-later <text>', 'the same, with a reload every ten seconds for up to a minute, for a page that asks once for what a computer reports later'],
+  ['see-within <seconds> <text>', 'the same as see, but wait up to that many seconds, from 1 to 60, for a time that the product itself promises'],
   ['see-once <text>', 'wait until the page text holds it exactly once'],
   ['see-after <earlier> = <words>', 'wait until the page text holds the words, in any letter case, after the last place where it holds the earlier text, as an answer below its question'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
@@ -131,7 +132,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'shared-on', 'messages-now-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'agent-reads', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'invitations-open', 'subagents-on', 'grok-on', 'shared-on', 'messages-now-on', 'woken', 'every-pair-talks', 'silence-over', 'agents-working', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'agent-reads', 'delete-chat', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -351,6 +352,11 @@ const PARSERS = {
     return text.startsWith('no ') ? { verb: 'see-no', text: text.slice(3).trim() } : { text }
   },
   'see-later': rest => ({ text: needs('see-later', rest, 'see-later <text>') }),
+  'see-within': rest => {
+    const [, seconds, text] = /^(\d+) (.+)$/.exec(rest) ?? []
+    if (!(seconds >= 1 && seconds <= 60)) refuse(`"see-within ${rest}" reads as see-within <seconds> <text>, such as see-within 15 Done, with 1 to 60 seconds`)
+    return { seconds: Number(seconds), text }
+  },
   'see-once': rest => ({ text: needs('see-once', rest, 'see-once <text>') }),
   'see-after': rest => {
     const found = /^(.+?) = (.+)$/.exec(rest)

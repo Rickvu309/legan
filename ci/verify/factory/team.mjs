@@ -18,6 +18,19 @@ const MEANWHILE = [
   { key: 'beans', title: 'Count the beans', agent: 'Codex', computer: THERE, does: 'hears' },
   { key: 'lids', title: 'Count the lids', agent: 'Claude Code', computer: THERE, does: 'limited' },
 ]
+const AT_WORK = [
+  { key: 'beans', title: 'Count the beans', agent: 'Codex', computer: THERE, does: 'hears' },
+  { key: 'lids', title: 'Count the lids', agent: 'Codex', computer: THERE, does: 'cups,stays' },
+  { key: 'cups', title: 'Count the cups', agent: 'Claude Code', computer: HERE, does: 'cups,stays' },
+]
+const FOURTH = { key: 'milk', title: 'Count the milk', agent: 'Claude Code', computer: THERE, does: 'milk' }
+const AGAIN = [
+  { key: 'back', title: 'Look at the back', agent: 'Claude Code', computer: HERE, does: 'back' },
+  { key: 'beans-again', title: 'Count the beans again', agent: 'Codex', computer: THERE, does: 'beans,stays' },
+  { key: 'cups-again', title: 'Count the cups again', agent: 'Claude Code', computer: HERE, does: 'cups,stays' },
+]
+const SHELF = { key: 'shelf', title: 'Count the shelf', agent: 'Claude Code', computer: HERE, does: 'wants' }
+const SHORT = { key: 'beans', title: 'Count the beans', agent: 'Codex', computer: THERE, does: 'beans' }
 const ONE_MORE = { key: 'cups', title: 'Count the cups', agent: 'Claude Code', computer: HERE, does: 'cups,stays' }
 
 export const STEP_MS = 250
@@ -54,6 +67,14 @@ function partsOf(step) {
 
 const forever = () => new Promise(() => setInterval(() => {}, 1000))
 
+const newsIn = prompt => prompt.includes(WOKEN) && `Together: ${heard(prompt).join(' ')}`
+
+async function begin(use, subagents, more = {}) {
+  const answer = await use('start_subagent', { subagents: subagents.map(asPart), ...more })
+  if (!answer.startsWith(`Started ${subagents.length} of ${subagents.length}.`)) throw new Error(answer)
+  return answer
+}
+
 async function lead(step, use, prompt, log) {
   if (step === 'woken') {
     const news = heard(prompt)
@@ -63,11 +84,29 @@ async function lead(step, use, prompt, log) {
   if (step === 'tells') {
     const said = await use('message_chat', { messages: [{ chat: 'A2', message: 'Count only the red sacks.' }] })
     if (!said.includes('reads it at its next step')) throw new Error(said)
-    const more = await use('start_subagent', { subagents: [asPart(ONE_MORE)] })
-    if (!more.startsWith('Started 1 of 1.')) throw new Error(more)
-    return [prompt.includes(WOKEN) && `Together: ${heard(prompt).join(' ')}`, 'I told it, and I asked one more.'].filter(Boolean).join('\n\n')
+    await begin(use, [ONE_MORE])
+    return [newsIn(prompt), 'I told it, and I asked one more.'].filter(Boolean).join('\n\n')
   }
-  if (step !== 'meanwhile' && !Object.hasOwn(TEAMS, step)) throw new Error(`it has no team "${step}", only ${[...Object.keys(TEAMS), 'meanwhile', 'tells'].join(', ')}`)
+  if (step === 'waits') return `In one go: ${heard(await begin(use, [SHORT], { wait: true })).join(' ')}`
+  if (step === 'holds') {
+    await begin(use, AT_WORK)
+    const refused = await use('start_subagent', { subagents: [asPart(FOURTH)] }).catch(error => error.message)
+    if (!refused.includes('already has 3 sub-agents at work')) throw new Error(`a fourth was not refused: ${refused}`)
+    const freed = await use('message_chat', { messages: [{ chat: 'A1', message: 'Count only the red sacks.' }], wait: true })
+    if (!freed.includes('I read while I counted: Count only the red sacks.')) throw new Error(freed)
+    await begin(use, [FOURTH])
+    return forever()
+  }
+  if (step === 'leaves') {
+    await begin(use, AGAIN)
+    return [newsIn(prompt), 'I asked three again.'].filter(Boolean).join('\n\n')
+  }
+  if (step === 'person') {
+    await begin(use, [SHELF])
+    return 'I asked one sub-agent, and it may need you.'
+  }
+  if (step === 'news') return newsIn(prompt) || 'No news of my sub-agents.'
+  if (step !== 'meanwhile' && !Object.hasOwn(TEAMS, step)) throw new Error(`it has no team "${step}", only ${[...Object.keys(TEAMS), 'meanwhile', 'tells', 'waits', 'holds', 'leaves', 'person', 'news'].join(', ')}`)
   const subagents = partsOf(step)
   log({ team: 'calls' })
   const answer = await use('start_subagent', { subagents })
@@ -77,7 +116,9 @@ async function lead(step, use, prompt, log) {
 
 export const doTeam = (step, prompt, args, report) => runTools(args, report, use => lead(step, use, prompt, report.log))
 
-export async function doPart({ name, stays }, countOnce) {
+export async function doPart({ name, stays }, countOnce, prompt) {
+  if (name === 'wants') return 'I need one thing first.\nLEGAN_QUESTION: FOR THE PERSON: Which shelf do you like best?'
+  if (name === 'told') return `I counted ${/\[stand-in:part:told\\?\] (.+)$/m.exec(prompt)[1]}.`
   if (name === 'asks') return 'I need one thing first.\nLEGAN_QUESTION: Which fridge holds the milk that counts?'
   if (name === 'hears') {
     for (let n = 1; ; n++) {

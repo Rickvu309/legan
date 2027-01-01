@@ -176,7 +176,7 @@ async function work(prompt, { session, resume, to }) {
   const countOnce = () => shows({ type: 'command_execution', command: `sleep ${STEP_MS / 1000}` }, async () => [await sleep(STEP_MS), { exit_code: 0, exitCode: 0 }])
   try {
     if (!step && !talks) throw new Error('it answers only the parts of a team and chats that ask each other')
-    says(talks ? await talk(talks, { prompt, use: ASKERS.includes(talks) ? await openTools(shows) : null, remembered: rememberedIn(readCalls(calls), resume) }) : await doPart(step, countOnce))
+    says(talks ? await talk(talks, { prompt, use: ASKERS.includes(talks) ? await openTools(shows) : null, remembered: rememberedIn(readCalls(calls), resume) }) : await doPart(step, countOnce, prompt))
     reads()
     end(0, to.ends)
   } catch (error) {

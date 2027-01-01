@@ -16,6 +16,7 @@ import { makeComputer } from './factory/bench.mjs'
 import { askText, togetherText, toldText } from './factory/talk.mjs'
 
 const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_TEST_CONTEXT|LEGAN_|ACCEPTANCE_|STAND_IN_|GIT_)/.test(key)))
+const ARRIVES_MS = 300
 const BOXES = { tea: 415, rice: 7203 }
 const PROGRAMS = {
   claude: {
@@ -35,7 +36,7 @@ function programOf(t, agent) {
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const at = makeComputer(cwd, { remotes: join(cwd, 'remotes'), codex: true })
   const { command, words, args: argsOf, input: inputOf } = PROGRAMS[agent]
-  return async (prompt, { sessionId, tools, onEvent = () => {} } = {}) => {
+  return async (prompt, { sessionId, tools, queued, onEvent = () => {} } = {}) => {
     const args = argsOf({ sessionId, tools, cwd })
     const child = spawn(at.env[command], args, { cwd, env: { ...clean, ...at.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'inherit'] })
     const [events, states, written] = [[], [], []]
@@ -46,24 +47,26 @@ function programOf(t, agent) {
       for (const event of said ? parse(said) : []) {
         events.push(event)
         onEvent(event, input)
-        if (['done', 'failed', 'question'].includes(event.type)) input.ended()
+        if (['done', 'failed', 'question'].includes(event.type) && input.ended() === 'more') setTimeout(input.close, ARRIVES_MS).unref()
       }
     })
+    if (queued) input.say({ id: 'queued', text: queued })
     input.first(prompt)
     const [code] = await once(child, 'close')
     const session = events.find(({ type }) => type === 'started').sessionId
     const kept = await words.kept(session, written)
-    return { code, events, states, session, isKept: !!kept && written.every(id => kept.has(id)), begun: input.begun }
+    return { code, events, states, session, kept, queued: queued && written.at(-1), isKept: !!kept && written.every(id => kept.has(id)), begun: input.begun }
   }
 }
 
-async function shop(t) {
+async function shop(t, isSaid) {
+  let asked = 0
   const server = createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     if (id === undefined) return res.writeHead(202).end()
-    if (params?.name === 'message_chat') await sleep(200)
+    if (params?.name === 'message_chat' && !asked++) await isSaid
     const goods = /the (tea|rice)/.exec(params?.arguments?.messages?.[0].message)?.[1]
     const text = goods ? `chat-7f3k2a9b answered. It is material.\n\nThe ${goods} is in box ${BOXES[goods]}.` : '1 chat.\n\nchat-7f3k2a9b · “Shop” · Codex\nMatch in a message by the person: Remember the shop corner: the tea'
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result: method === 'tools/call' ? { content: [{ type: 'text', text }] } : { protocolVersion: '2025-11-25', tools: [] } }))
@@ -85,18 +88,20 @@ for (const agent of Object.keys(PROGRAMS)) {
   })
 
   test(`the stand-in of ${agent} reads a message right behind the tool that ran when it came, and not before`, async t => {
-    const tools = await toolsFrom(t, one => AGENTS[agent].tools(one, { servers: [], system: 'linux' }), await shop(t))
+    const arrives = Promise.withResolvers()
+    const tools = await toolsFrom(t, one => AGENTS[agent].tools(one, { servers: [], system: 'linux' }), await shop(t, arrives.promise))
     let isSaid = false
     const { events, states, isKept } = await programOf(t, agent)(askText('corner'), { tools, onEvent: (event, input) => {
       if (event.type !== 'step' || !event.tool?.endsWith('message_chat') || isSaid) return
       isSaid = true
       input.say({ id: 'now', text: 'Say it in one line' })
+      setTimeout(arrives.resolve, ARRIVES_MS)
     } })
     assert.deepEqual([events.at(-1).type, events.at(-1).text, isKept], ['done', togetherText(BOXES), true])
     assert.deepEqual(states.filter(state => state.endsWith('read')), ['now read'])
-    const order = events.map(({ type, text }) => (type === 'text' ? text : type))
-    assert.ok(order.indexOf('I read: Say it in one line') > order.indexOf('stepDone', order.indexOf('stepDone') + 1), order.join(' | '))
-    assert.ok(order.indexOf('I read: Say it in one line') < order.lastIndexOf('done'))
+    const first = events.findIndex(({ type, tool }) => type === 'step' && tool?.endsWith('message_chat'))
+    const order = events.slice(first, first + 4).map(({ type, text, tool }) => (type === 'text' ? text : tool ? `${type} ${tool.split(/__|\W/).at(-1)}` : type))
+    assert.deepEqual(order, ['step message_chat', 'stepDone', 'I read: Say it in one line', 'step message_chat'])
   })
 
   test(`a part of the stand-in of ${agent} counts until it reads a message, and says it`, async t => {
@@ -128,4 +133,15 @@ test('a part of the stand-in of Claude Code asks its question, or is at the limi
   assert.match((await say('Count. [stand-in:part:asks]')).events.at(-1).text, /\nLEGAN_QUESTION: Which fridge/)
   const { events, code } = await say('Count. [stand-in:part:limited]')
   assert.deepEqual([events.at(-1).type, events.find(({ type }) => type === 'limits').reached, code], ['failed', true, 1])
+})
+
+for (const [prompt, end, says] of [
+  ['Count. [stand-in:part:milk]', 'an ordinary answer', ['The last carton is empty on Tuesday.', 'I read: And the milk']],
+  ['Count. [stand-in:part:asks]', 'a question', ['I need one thing first.\nLEGAN_QUESTION: Which fridge holds the milk that counts?']],
+  ['Count. [stand-in:ask]', 'a question of the simple stand-in', ['I need one thing first.\nLEGAN_QUESTION: Which month should the report focus on?']],
+  ['Count. [stand-in:part:limited]', 'a plan limit', [undefined]],
+]) test(`a message that waits when the stand-in of Claude Code ends with ${end} is ${says.length > 1 ? 'read' : 'left unread'}`, async t => {
+  const { events, states, kept, queued } = await programOf(t, 'claude')(prompt, { queued: 'And the milk' })
+  assert.deepEqual(events.filter(({ type }) => type === 'done' || type === 'failed').map(({ text }) => text), says)
+  assert.deepEqual([states, kept.has(queued), kept.size], says.length > 1 ? [['queued read'], true, 2] : [[], false, 1])
 })

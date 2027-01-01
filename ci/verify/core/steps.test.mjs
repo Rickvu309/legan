@@ -20,6 +20,7 @@ const EXAMPLES = {
   'kept-page held|answers': ['kept-page held', { verb: 'kept-page', held: true }],
   'see-later <text>': ['see-later Can be used', { verb: 'see-later', text: 'Can be used' }],
   'see-after <earlier> = <words>': ['see-after Why did it stop? = stopped', { verb: 'see-after', earlier: 'Why did it stop?', text: 'stopped' }],
+  'see-within <seconds> <text>': ['see-within 15 Oat milk', { verb: 'see-within', seconds: 15, text: 'Oat milk' }],
   'see-once <text>': ['see-once Oat milk', { verb: 'see-once', text: 'Oat milk' }],
   'still-open': ['still-open', { verb: 'still-open' }],
   [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],

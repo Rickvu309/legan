@@ -39,18 +39,19 @@ async function run(at, command, args, prompt, env = {}, cwd = at.home) {
 
 async function toolsServer(t) {
   const asked = []
+  let says = 'Started 3 of 3.\n\nA1'
   const server = createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     asked.push({ method, params, key: req.headers.authorization })
     if (id === undefined) return res.writeHead(202).end()
-    const result = method === 'tools/list' ? { tools: [{ name: 'start_subagent' }] } : method === 'tools/call' ? { content: [{ type: 'text', text: 'Started 3 of 3.\n\nA1' }] } : { protocolVersion: '2025-11-25' }
+    const result = method === 'tools/list' ? { tools: [{ name: 'start_subagent' }] } : method === 'tools/call' ? { content: [{ type: 'text', text: says }] } : { protocolVersion: '2025-11-25' }
     res.end(JSON.stringify({ jsonrpc: '2.0', id, result }))
   })
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
   t.after(() => server.close())
-  return { asked, url: `http://127.0.0.1:${server.address().port}/tools` }
+  return { asked, says: text => { says = text }, url: `http://127.0.0.1:${server.address().port}/tools` }
 }
 
 const WOKEN = `Rules
@@ -97,6 +98,22 @@ test('a woken chat says what Legan brought and nothing of its own', async t => {
   const end = (await run(at, at.env.LEGAN_CLAUDE, claudeArgs({ tools: given, sessionId: 'made-up' }), WOKEN, given.env)).flatMap(createStreamParser({ cwd: at.home })).at(-1)
   assert.match(end.text, /^Together: A1 .*Two\nlines A2 .*lost contact/)
   assert.ok(Object.values(FOUND).every(words => !end.text.includes(words)))
+})
+
+test('a chat of the stand-in waits in its call, and says news only when Legan brought some', async t => {
+  const at = computer(t)
+  const tools = await toolsServer(t)
+  const say = async prompt => {
+    const given = await toolsFrom(t, claudeTools, { ...tools, allow: ['mcp__legan__start_subagent'] })
+    return (await run(at, at.env.LEGAN_CLAUDE, claudeArgs({ tools: given }), prompt, given.env)).flatMap(createStreamParser({ cwd: at.home })).at(-1).text
+  }
+  tools.says(`Started 1 of 1.\n\n${WOKEN.slice(WOKEN.indexOf('About your'))}`)
+  assert.match(await say('[stand-in:team:waits] Count'), /^In one go: A1 .*Two\nlines A2 /)
+  assert.equal(tools.asked.find(({ method }) => method === 'tools/call').params.arguments.wait, true)
+  tools.says('Started 1 of 1.\n\nThis call waited, and the work still goes on.')
+  assert.equal((await say('[stand-in:team:waits] Count')).trim(), 'In one go:', 'it makes up no answer that the call did not bring')
+  assert.equal(await say('[stand-in:team:news] And now?'), 'No news of my sub-agents.')
+  assert.match(await say(`${WOKEN}\n[stand-in:team:news] And now?`), /^Together: A1 .*Two\nlines/)
 })
 
 test('the stand-in Codex is ready for Legan and answers its part in the form of Codex', async t => {

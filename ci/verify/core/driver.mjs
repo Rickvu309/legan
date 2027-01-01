@@ -592,6 +592,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       }
       case 'upload': await page.setFiles(step.files.map(f => resolve(f)), step.label ? `input[type=file][aria-label=${JSON.stringify(step.label)}]` : undefined); await page.quiet(); return
       case 'see': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page`); return
+      case 'see-within': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page within ${step.seconds} seconds`, step.seconds * 1000); return
       case 'see-later': {
         const shows = async () => (await page.text()).includes(step.text)
         for (let looks = 1; looks < 7; looks++) {

@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { QUESTION } from '../../../runner/limits.mjs'
 import { hearLines } from '../../acceptance/open-input.mjs'
 import { readCalls } from '../core/call-log.mjs'
 import { botStep, doTurn } from './bot.mjs'
@@ -25,7 +26,12 @@ const calls = (process.env.ACCEPTANCE_AGENT_CALLS ||= join(home, 'agent-calls.js
 const args = process.argv.slice(2)
 const valueOf = flag => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null)
 const keySource = () => (process.env.ACCEPTANCE_KEY_SOURCE ? { apiKeySource: process.env.ACCEPTANCE_KEY_SOURCE } : {})
-const out = message => console.log(JSON.stringify(message))
+let last = null
+const out = message => {
+  if (message.type === 'result') last = message
+  console.log(JSON.stringify(message))
+}
+const mayGoOn = () => !last.is_error && !last.result.includes(QUESTION)
 const session = valueOf('--session-id') ?? valueOf('--resume') ?? randomUUID()
 let input = null
 const { mode } = readTool(home, 'claude')
@@ -78,11 +84,11 @@ function chat(step, prompt, act = doChat, more = {}) {
   out({ type: 'system', subtype: 'init', session_id: session, model: 'stand-in', ...keySource() })
   process.on('SIGTERM', () => process.exit(143))
   return act(step, prompt, args, { out, log, reads, end: code => {
-    const late = input?.take() ?? []
+    const late = mayGoOn() ? input?.take() ?? [] : []
     if (late.length) answers(late)
     log({ ended: true, code })
     process.exitCode = code
-    input?.rest(answers)
+    if (mayGoOn()) input?.rest(answers)
   } })
 }
 
@@ -111,7 +117,7 @@ async function countOnce(n) {
 
 function part(step, prompt, _args, report) {
   const its = partStep(prompt)
-  if (its.name !== LIMITED) return doPart(its, countOnce).then(text => says(text, report))
+  if (its.name !== LIMITED) return doPart(its, countOnce, prompt).then(text => says(text, report))
   const text = 'You’ve hit your session limit'
   out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + 2 * 3600 } })
   out({ type: 'assistant', error: 'rate_limit', message: { model: '<synthetic>', content: [{ type: 'text', text }] } })
