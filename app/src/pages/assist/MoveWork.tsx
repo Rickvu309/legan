@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { AgentSession, SourcePick } from '../../../../shared/index.ts'
+import type { AgentSession, MoveSuggestion, SourcePick } from '../../../../shared/index.ts'
 import { Button, Callout, Dialog, Field, Select, openDialog, toast } from '../../design-system/index.ts'
 import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
 import { modelsOf, recordAgents } from '../../lib/agent/computer.ts'
@@ -34,20 +34,22 @@ export function MoveWork({ session, run, activities }: Asked) {
 
 const pickOf = (place: MovePlace | undefined, source: string | null | undefined) => place?.accounts.find(({ value }) => value === source) ?? place?.accounts[0]
 
-function MoveDialog({ session, run, activities, close, onMoved }: Asked & { close: () => void; onMoved: () => void }) {
+export function MoveDialog({ session, run, activities, suggestion, close, onMoved }: Asked & { suggestion?: MoveSuggestion; close: () => void; onMoved: () => void }) {
   const { record, places, from } = usePlaces(run)
   const stored = useStore(s => s.agentSessions.find(({ id }) => id === session)?.activities)
   const working = useStore(s => subagentsOf(s.agentSessions, session).filter(one => stillWorks(one)).length)
   const setting = useStore(s => s.computer)
   const computers = useStore(s => s.computers)
-  const [machine, setMachine] = useState(places[0]?.id)
-  const [source, setSource] = useState(record?.choice?.source)
-  const [model, setModel] = useState('')
+  const [machine, setMachine] = useState(suggestion?.machine ?? places[0]?.id)
+  const [source, setSource] = useState(suggestion?.source ?? record?.choice?.source)
+  const [model, setModel] = useState(suggestion?.model ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const place = places.find(({ id }) => id === machine) ?? places[0]
-  const account = pickOf(place, source)
-  const models = account ? modelsOf({ ...setting, agents: recordAgents(computers?.find(({ id }) => id === place!.id)) }, account.agent).filter(({ value }) => value !== 'default') : []
+  const selected = places.find(({ id }) => id === machine) ?? (suggestion ? undefined : places[0])
+  const account = suggestion ? selected?.accounts.find(one => one.value === source) : pickOf(selected, source)
+  const models = account ? modelsOf({ ...setting, agents: recordAgents(computers?.find(({ id }) => id === selected!.id)) }, account.agent).filter(({ value }) => value !== 'default') : []
+  const unavailable = suggestion && (!account || (model && !models.some(one => one.value === model)))
+  const place = unavailable ? undefined : selected
   const old = from?.name ?? 'its computer'
   const isGone = record?.state === 'lost'
   const send = () => {
@@ -66,7 +68,7 @@ function MoveDialog({ session, run, activities, close, onMoved }: Asked & { clos
       <div className="dialog-body ses-move">
         {place && account ? <>
           <div className="ses-move-to">
-            <Field label="Computer"><Select variant="field" value={place.id} onChange={value => { setMachine(value); setModel('') }} options={places.map(({ id, name }) => ({ value: id, label: name }))} /></Field>
+            <Field label="Computer"><Select variant="field" value={place.id} onChange={value => { setMachine(value); setSource(pickOf(places.find(one => one.id === value), source)?.value); setModel('') }} options={places.map(({ id, name }) => ({ value: id, label: name }))} /></Field>
             <Field label="Agent and account"><Select variant="field" value={account.value} onChange={value => { setSource(value); setModel('') }} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
             {models.length > 0 && <Field label="Model"><Select variant="field" value={model} onChange={setModel} options={[{ value: '', label: 'Your usual model' }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
           </div>
@@ -77,7 +79,7 @@ function MoveDialog({ session, run, activities, close, onMoved }: Asked & { clos
             <dt>Stays on {old}</dt><dd>What the agent remembers of its steps, and files that aren’t saved in this chat yet.</dd>
           </dl>
           {(isGone || mayHaveActed(activities ?? stored ?? [], run)) && <Callout size="sm" tone="pending" icon="alert" title="Check what it already did"><p>{isGone ? 'Legan can’t see what it did after contact was lost.' : 'It ran commands or used connected tools.'} If it sent or posted something, that stays done. The agent is told to check before it does it again.</p></Callout>}
-        </> : <p role="status">{whyNoPlace(record)}</p>}
+        </> : <p role="status">{unavailable && record?.state === 'running' ? 'This computer can’t take the work now.' : whyNoPlace(record)}</p>}
         {error && <p className="ses-end-refused" role="alert">{error}</p>}
       </div>
     </Dialog>
