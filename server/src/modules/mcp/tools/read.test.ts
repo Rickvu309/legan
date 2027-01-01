@@ -122,7 +122,7 @@ test('a project comes with its words and the number of the issues by status that
   const { c, owner, put, place, connect } = await desk(t)
   await put(place, [['issues', 'R-5', issue('Kín', { project: 'launch', importedPrivate: true, team: 'quiet' })]])
   const [read] = readsOf(await (await connect(owner)).use('read', { ids: ['launch'] }))
-  assert.deepEqual([read?.['title'], read?.['status'], read?.rev, read?.parts.map(({ part, text: words }) => [part, words])], ['Ra mắt', 'active', 1, [['summary', 'Một trang mới'], ['description', 'Mở trang mới trước Tết']]])
+  assert.deepEqual([read?.['title'], read?.['status'], read?.rev, read?.parts.map(({ part, text: words }) => [part, words.trim()])], ['Ra mắt', 'active', 1, [['summary', 'Một trang mới'], ['description', 'Mở trang mới trước Tết']]])
   assert.deepEqual(read?.['issues'], { todo: 3, done: 1 })
   const member = await c.join(owner, await c.person('Workshop'))
   assert.deepEqual(readsOf(await (await connect(member)).use('read', { ids: ['launch'] }))[0]?.['issues'], { todo: 2, done: 1 })

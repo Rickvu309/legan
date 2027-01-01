@@ -102,7 +102,7 @@ test('a deck, a file, a field of a template, too much text and a call that does 
     [{ id: 'deck', revision: 1, text: 'x' }, /^This is a deck\. Only the text of a document can be changed here/],
     [{ id: file, revision: 1, text: 'x' }, /^This is a file\. Only the text of a document can be changed here/],
     [{ ...on, fields: { from: 'Me' } }, /^fields: The fields of a template can only be filled in by a person, on the page of the document/],
-    [{ ...on, text: 'ắ'.repeat(70_000) }, /^This text is 210 KB\. A document can take at most 200 KB of Markdown/],
+    [{ ...on, text: 'ắ'.repeat(70_000) }, /^This text is 210 KB\. An agent can save at most 200 KB of Markdown/],
     [{ project: 'launch', title: 'Dài', text: 'a'.repeat(200_001) }, /^This text is 201 KB/],
     [{ ...on, text: 'x', edits: [{ find: 'a', replace: 'b' }] }, /^Give either text or edits, not both/],
     [{ ...on }, /^Give a text, edits or a title/],

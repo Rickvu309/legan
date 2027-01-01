@@ -62,6 +62,7 @@
     {"name": "a milestone that is done counts all its issues", "asked": {"milestones": [{"id": "m-1", "done": true}]}, "milestones": {"m-1": {"done": true, "count": 5}, "m-2": {}, "m-3": {}}, "lines": []},
     {"name": "a milestone that is not done after all keeps its count", "asked": {"milestones": [{"id": "m-2", "done": false}]}, "milestones": {"m-1": {}, "m-2": {"done": false}, "m-3": {}}, "lines": []},
     {"name": "a milestone without issues is removed", "asked": {"milestones": [{"id": "m-3", "remove": true}]}, "milestones": {"m-1": {}, "m-2": {}}, "lines": []},
+    {"name": "a milestone with issues is removed, and the others stay as they are", "asked": {"milestones": [{"id": "m-1", "remove": true}]}, "milestones": {"m-2": {}, "m-3": {}}, "lines": []},
     {"name": "several fields leave one line each, the last one on top", "asked": {"status": "active", "lead": "mv", "target": null}, "record": {"status": "active", "lead": "mv", "members": ["mv", "linh", "tom"], "target": ""}, "lines": ["Ana cleared the target", "Ana changed the lead to Ana", "Ana changed status to In Progress"]}
   ],
   "updated": [

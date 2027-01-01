@@ -86,7 +86,10 @@ test('a line in the activity of a project carries its agent, whoever saves the p
   await s.put('projects', 'p-1', { name: 'Launch', team: 'open', activity: [line('a-1')] })
   assert.equal(await s.write(agent, 'patch', 'projects', 'p-1', { activity: [line('a-2'), line('a-1')] }), 'applied')
   assert.equal(await s.write(null, 'patch', 'projects', 'p-1', { activity: [line('a-3'), line('a-2', { agent }), line('a-1')] }), 'applied')
-  assert.deepEqual((await s.data('projects', 'p-1'))?.['activity'], [line('a-3'), line('a-2', { agent }), line('a-1')])
+  const kept = [line('a-3'), line('a-2', { agent }), line('a-1')]
+  assert.deepEqual((await s.data('projects', 'p-1'))?.['activity'], kept)
+  for (const by of [null, other]) for (const signedBy of [agent, { id: 'grant-9', name: 'Legan' }]) assert.equal(await s.write(by, 'patch', 'projects', 'p-1', { activity: [line('a-4', { agent: signedBy }), ...kept] }), 'server_owned')
+  assert.deepEqual((await s.data('projects', 'p-1'))?.['activity'], kept)
 })
 
 test('a label keeps the mark of the agent that named it, and has none after another colour or a name from its owner', async t => {
