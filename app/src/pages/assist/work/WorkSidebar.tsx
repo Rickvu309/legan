@@ -14,6 +14,7 @@ import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.ts'
 import { openNewChat } from './newChat.ts'
 import { useTitledText } from '../kit/RecordText.tsx'
 import { chatCount, foldOf, holdOrder, ownSessions, projectLabel, visibleIds, workList } from '../workList.ts'
+import { useSubagentsHere } from '../../../lib/subagents/subagents.ts'
 import { runFacts } from '../../../lib/waiting/waiting.ts'
 import { computerList } from '../waiting.ts'
 import { useListNavigation } from '../useListNavigation.ts'
@@ -139,6 +140,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const hidden = view.hidden ?? ['time']
   const closed = view.closedGroups ?? []
   const doneOpen = view.doneOpen !== false
+  const subagentsHere = useSubagentsHere()
   const now = useMinute()
   const [q, setQ] = useState('')
   const [finding, setFinding] = useState(false)
@@ -150,7 +152,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   useHotkey('shift+r', () => openRename(selectedId!), { enabled: !!selectedId })
   const fresh = useMemo(
     () => workList({ sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, query: q, collapseRunning, autoArchive, archive: archived, now }),
-    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now],
+    [sessions, pending, chats, projects, teams, issues, agentRuns, decks, computers, rerunning, show, grouping, ordering, q, collapseRunning, autoArchive, archived, now, subagentsHere], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const [list, watch, held] = useSteadyOrder(fresh)
   const arrived = useArrived(list.groups.map(g => g.id))

@@ -245,6 +245,7 @@ export function createApi({ server, token, log = () => {}, clock = Date.now }) {
       check: json => grant('redeem', json, fine),
       redeem: json => grant('redeem', json, answer => word(answer?.proof) && word(answer.agent)),
       beat: json => grant('beat', json, fine),
+      handover: json => grant('handover', json, fine),
       finish: json => grant('finish', json, nothing),
     },
     code: {

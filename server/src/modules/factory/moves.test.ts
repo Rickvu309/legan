@@ -90,18 +90,44 @@ test('a build that works moves: it stops, its code is kept, and the next attempt
   assert.deepEqual(await s.inbox(), [])
 })
 
-test('a build whose agent works on another computer moves only when the person knows that its files stay behind', async () => {
-  const s = await bench()
-  await s.laptop.claim([], LENT)
+const lentTo = async (s: Awaited<ReturnType<typeof bench>>, desk: string, laptop: string) => {
+  await s.laptop.claim([], { ...LENT, version: laptop })
   assert.equal((await s.press('one', { account: s.laptop.account })).status, 200)
-  const spec = only(await s.desk.claim([], LENT))
+  const spec = only(await s.desk.claim([], { ...LENT, version: desk }))
   await s.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-1' }])
+  return spec
+}
+const NEW = '0.2.256'
+const OLD = '0.2.255'
+
+test('a build whose agent works on another computer moves with its files when both computers can bring them back', async () => {
+  const s = await bench()
+  const spec = await lentTo(s, NEW, NEW)
+  assert.equal((await s.move()).status, 200)
+  await s.stops(spec)
+  await s.tell(spec, { commit: LEFT })
+  assert.deepEqual([await s.states(), (await s.attempt(2)).builtOn?.unfinished], [[['stopped', 'moved'], ['queued', null]], true])
+})
+
+for (const [name, desk, laptop] of [['the build computer', OLD, NEW], ['the computer with the account', NEW, OLD]] as const) test(`the person hears that the files stay behind when Legan on ${name} is too old, and a move without them starts over`, async () => {
+  const s = await bench()
+  const spec = await lentTo(s, desk, laptop)
   assert.equal(codeOf(await s.move()), 'code_stays')
   assert.deepEqual(await s.states(), [['running', null]])
   assert.equal((await s.move('known', 1, { withoutCode: true })).status, 200)
   await s.stops(spec)
-  await s.tell(spec, { why: 'nothing' })
-  assert.deepEqual(await s.states(), [['stopped', 'moved'], ['queued', null]])
+  await s.tell(spec, desk === OLD ? { why: 'nothing' } : { why: 'runner_outdated', there: true })
+  assert.deepEqual([await s.states(), (await s.attempt(2)).builtOn], [[['stopped', 'moved'], ['queued', null]], null])
+})
+
+test('a move waits for the person when the files were lost on their way back', async () => {
+  const s = await bench()
+  const spec = await lentTo(s, NEW, NEW)
+  await s.move()
+  await s.stops(spec)
+  await s.tell(spec, { why: 'proxy_cut', there: true })
+  assert.deepEqual((await s.attempt(1)).moving?.waits, { why: 'not_kept', text: 'The agent worked on Laptop, and its files couldn’t be brought back from there, so they can’t come along.' })
+  assert.equal((await s.order()).attempts, 1)
 })
 
 test('the same press twice, two pages and two looks give one next attempt', async () => {
