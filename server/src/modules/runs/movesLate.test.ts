@@ -126,3 +126,12 @@ for (const [minutes, moves] of [[59, true], [61, false]] as const) {
     }
   })
 }
+
+test('the hour for a move after lost contact starts at lease expiry', async () => {
+  const { s, move, waits, now } = await moving()
+  await move()
+  await waits(120)
+  await s.runs.sweep()
+  await s.outbox()
+  assert.equal((await now()).moving, 'refused')
+})

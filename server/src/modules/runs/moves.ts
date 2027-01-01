@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import type { AgentId, RunMove, SourcePick, WorkSpec } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { Mark } from './accountOrder.ts'
 import type { Choice } from './choose.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
-import { lastPart } from './question.ts'
+import { partialAnswer, savedDraft } from './moveContext.ts'
+import type { RunFile } from './context.ts'
 import type { RunState } from './states.ts'
 
 export const MOVE_TOPIC = 'runs.moves'
@@ -12,6 +14,7 @@ export type MoveAsked = { accountId: AccountId; runId: RunId }
 export type MoveWait = NonNullable<RunMove['waits']>
 
 export type Moving = {
+  id?: string
   state: 'stopping' | 'starting' | 'moved' | 'finished' | 'canceled' | 'refused'
   pick: SourcePick
   person: AccountId
@@ -34,6 +37,7 @@ export type Moving = {
 export type MovingRow = Marked & {
   id: RunId
   state: RunState
+  draft?: RunFile | null
   lost_while: 'running' | 'stopping' | null
   claimed_by: string | null
   stop_requested_at: Date | null
@@ -49,7 +53,6 @@ export type MovingRow = Marked & {
 
 export type Place = Pick<Choice, 'machine' | 'agent' | 'waiting'> & { computer: string | null }
 
-const WROTE_CHARS = 20_000
 export const LATE_MS = 60 * 60_000
 
 const TOO_LATE = 'More than an hour had passed, so Legan didn’t start it there by itself. What it had written is kept.'
@@ -61,7 +64,7 @@ export const isMovingIn = (column: string): string => `coalesce(${column}->>'sta
 export const LEFT_MOVING = "moving->>'state' = 'stopping' and state in ('stopped', 'failed', 'done', 'waiting_input', 'lost')"
 
 export const shownMove = (moving: Moving | null) =>
-  moving && { state: moving.state, machine: moving.machine, computer: moving.computer, agent: moving.agent, ...(moving.next && { next: moving.next }), ...(moving.text && { text: moving.text }), ...(moving.sent && { sent: true as const }), ...(moving.waits && { waits: moving.waits }) }
+  moving && { id: moving.id ?? moving.at, state: moving.state, machine: moving.machine, computer: moving.computer, agent: moving.agent, ...(moving.next && { next: moving.next }), ...(moving.text && { text: moving.text }), ...(moving.sent && { sent: true as const }), ...(moving.waits && { waits: moving.waits }) }
 
 const accountIn = (pick: SourcePick): string | undefined => (pick.source ? pick.account : undefined)
 
@@ -106,17 +109,17 @@ export function noteMove(row: MovingRow, pick: SourcePick, person: AccountId, { 
   mayStop(row)
   if (waiting && waiting.cause !== 'computer_full') throw refused(waiting.cause, waiting.text)
   if (!machine || !agent || !computer) throw refused('cannot_move', 'None of your other computers can take this now.')
-  row.moving = { state: 'stopping', pick: { ...pick, machine }, person, machine, computer, agent, at: now.toISOString(), ...more }
+  row.moving = { ...(!row.work && { id: randomUUID() }), state: 'stopping', pick: { ...pick, machine }, person, machine, computer, agent, at: now.toISOString(), ...more }
   row.stop_requested_at = now
   if (row.state === 'lost') endMoved(row, now)
   else row.state = 'stopping'
 }
 
-const endOf = ({ state, work, moving, lease_expires_at: until }: MovingRow, now: Date): Date =>
-  state === 'lost' && !work && moving && until ? new Date(Math.max(until.getTime(), Date.parse(moving.at))) : now
+const endOf = ({ work, lease_expires_at: until }: MovingRow, now: Date): Date =>
+  !work && until ? until : now
 
 export function endMoved(row: MovingRow, now: Date): void {
-  Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: endOf(row, now), moving: row.moving && { ...row.moving, cut: true } })
+  Object.assign(row, { state: 'stopped', lost_while: null, lease_hash: null, lease_expires_at: null, ended_at: endOf(row, now), ...(!row.work && savedDraft(row.draft)), moving: row.moving && { ...row.moving, cut: true } })
 }
 
 export function afterEnd(row: MovingRow, wrote: string): boolean {
@@ -125,7 +128,7 @@ export function afterEnd(row: MovingRow, wrote: string): boolean {
     row.moving = closed(row.moving, 'finished')
     return false
   }
-  row.moving = { ...closed(row.moving, 'starting'), ...(wrote.trim() && { wrote: lastPart(wrote.trim(), WROTE_CHARS) }) }
+  row.moving = { ...closed(row.moving, 'starting'), ...(wrote.trim() && { wrote: partialAnswer(wrote.trim()) }) }
   return true
 }
 

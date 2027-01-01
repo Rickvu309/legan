@@ -218,3 +218,155 @@ test('only the person who started it moves it', async () => {
   assert.ok([403, 404].includes(res.status), `${res.status}`)
   assert.equal((await s.run(run.id)).state, 'running')
 })
+
+test('work moves only to the chosen computer, even when it leaves before pickup', async () => {
+  const { s, desk, laptop, says, move, ends, next } = await working()
+  await says('First part')
+  await move()
+  await ends({ type: 'stopped' })
+  await s.outbox()
+  assert.equal((await next()).state, 'queued')
+  assert.ok((await s.request('DELETE', '/api/machines/' + laptop.machineId, { headers: s.person.headers })).ok)
+  assert.deepEqual(await s.claim(desk), [])
+  await s.runs.sweep()
+  assert.match((await next()).error!, /was removed.*Move it again or send a message/)
+})
+
+test('Cancel applies to the move shown when pressed', async () => {
+  const { s, run, move, cancel } = await working()
+  const third = await s.computer('Third')
+  const first = (await move()).body.run.moving
+  const send = () => s.post('/api/runs/' + run.id + '/move/cancel', { moveId: first?.id })
+  await send()
+  const second = (await move(third)).body.run.moving
+  const reply = await send()
+  assert.equal(reply.body.run.moving?.state, 'stopping')
+  assert.ok(first?.id && second?.id && first.id !== second.id)
+  assert.equal(reply.body.run.moving.id, second.id)
+  assert.equal((await s.run(run.id)).moving?.machine, third.machineId)
+  assert.equal((await cancel()).body.run.moving?.state, 'canceled')
+})
+
+test('the page uses its own request IDs for work', async () => {
+  const { s, run } = await working()
+  for (const prefix of ['move:', 'attempt:', 'test:', 'press:', 'try:', 'deliver:', 'refresh:', 'timer:', 'channels:', 'tap:', 'subagents:', 'turn_', 'req_']) {
+    const answer = await s.post('/api/runs', { sessionId: 'other', message: 'Another task', requestId: prefix + run.id })
+    assert.equal(answer.status, 400, prefix)
+    assert.match(answer.body.error!.message, /Choose another request ID/)
+  }
+})
+
+test('the third computer receives both parts of the answer in order', async () => {
+  const { s, laptop, says, move, ends } = await working()
+  const third = await s.computer('Third')
+  await says('Opening line')
+  await move()
+  await ends({ type: 'stopped' })
+  await s.outbox()
+  const [b] = await s.claim(laptop)
+  assert.ok(b)
+  await s.report(laptop.token, b.id, b.leaseToken, [{ seq: 1, type: 'started', sessionId: 'second' }, { seq: 2, type: 'text', text: 'Next line' }])
+  await move(third, {}, b.id)
+  await s.report(laptop.token, b.id, b.leaseToken, [{ seq: 3, type: 'stopped' }])
+  await s.outbox()
+  const [c] = await s.claim(third)
+  assert.match(c!.prompt, /<begun_answer>\s+Opening line\s+Next line\s+<\/begun_answer>/)
+})
+
+test('a long partial answer keeps both ends within the same limit', async () => {
+  const { s, laptop, says, move, ends } = await working()
+  await says('First line' + 'word '.repeat(5000) + 'Last line')
+  await move()
+  await ends({ type: 'stopped' })
+  await s.outbox()
+  const [b] = await s.claim(laptop)
+  const text = b!.prompt.match(/<begun_answer>\n(.*?)\n<\/begun_answer>/s)?.[1]
+  assert.ok(text && text.length <= 20_000 && /^First line.*middle.*Last line$/s.test(text))
+})
+
+for (const lost of [true, false]) test(`a draft moves after ${lost ? 'contact ends' : 'a stop'}`, async () => {
+  const { s, laptop, desk, spec, says, move, ends } = await working()
+  await says('First part')
+  const form = new FormData()
+  form.set('leaseToken', spec.leaseToken)
+  form.set('path', 'report.md')
+  form.set('draft', '1')
+  form.set('file', new Blob(['Draft']), 'report.md')
+  const uploaded = await s.app.request('/api/runner/runs/' + spec.id + '/artifacts', { method: 'POST', headers: { authorization: 'Bearer ' + desk.token }, body: form })
+  assert.equal(uploaded.status, 200)
+  const { fileId } = await uploaded.json() as { fileId: string }
+  if (lost) {
+    s.platform.clock.advance(5 * 60_000)
+    await s.runs.sweep()
+    await s.poll(laptop)
+  }
+  await move()
+  if (!lost) await ends({ type: 'stopped' })
+  await s.outbox()
+  const [b] = await s.claim(laptop)
+  assert.ok(b!.inputs.some(file => file.fileId === fileId))
+})
+
+test('the move and the check before acting stay in a refreshed prompt', async () => {
+  const s = await bench({ router: true })
+  const doc = { collection: 'documents', id: 'table' } as const
+  await s.records.mutate(s.person.accountId, 'browser', [{ ...doc, mutationId: 'put', op: 'put', data: { owner: s.person.accountId, title: 'Table', body: [{ id: 'row', type: 'p', text: 'Table contents' }] } }])
+  const a = await s.computer('Desk')
+  const b = await s.computer('Laptop')
+  const old = await s.start({ ...to(a), sources: [doc.id] })
+  const [x] = await s.claim(a)
+  await s.report(a.token, old.id, x!.leaseToken, [{ seq: 1, type: 'started', sessionId: 'first' }, { seq: 2, type: 'text', text: 'Opening line' }])
+  await s.post('/api/runs/' + old.id + '/move', to(b))
+  await s.report(a.token, old.id, x!.leaseToken, [{ seq: 3, type: 'stopped' }])
+  await s.outbox()
+  await s.records.mutate(s.person.accountId, 'browser', [{ ...doc, mutationId: 'del', op: 'delete' }])
+  await s.outbox()
+  const [y] = await s.claim(b)
+  const delivered = y ?? (await s.claim(b))[0]
+  assert.ok(delivered)
+  assert.doesNotMatch(delivered.prompt, /Table contents/)
+  assert.match(delivered.prompt, /Opening line.*check before you do it again/s)
+})
+
+test('the next computer hears when older files exceed the limit', async () => {
+  const s = await bench({ router: true })
+  const a = await s.computer('Desk')
+  const b = await s.computer('Laptop')
+  const begin = async (inputs: NonNullable<Parameters<Bench['start']>[0]>['inputs'] = []) => {
+    await s.start({ sessionId: 'files', ...to(a), inputs })
+    const [job] = await s.claim(a)
+    assert.ok(job)
+    return job
+  }
+  for (let i = 0; i < 201; i += 20) {
+    const files = []
+    for (let j = i; j < Math.min(i + 20, 201); j++) {
+      const name = 'part-' + j + '.md'
+      const { id } = await s.files.put(s.person.accountId, { name, body: Buffer.from(name), source: 'upload' })
+      files.push({ fileId: id, path: 'inputs/' + name })
+    }
+    const job = await begin(files)
+    await s.finish(a, job.id, job.leaseToken)
+  }
+  const old = await begin()
+  await s.post('/api/runs/' + old.id + '/move', to(b))
+  await s.finish(a, old.id, old.leaseToken, { type: 'stopped' })
+  await s.outbox()
+  const [next] = await s.claim(b)
+  assert.equal(next!.inputs.length, 200)
+  assert.match(next!.prompt, /older files.*left out/i)
+})
+
+test('trying again after a move keeps what came along', async () => {
+  const { s, desk, laptop, says, move, ends, next } = await working()
+  await says('Early draft')
+  await move()
+  await ends({ type: 'stopped' })
+  await s.outbox()
+  const id = (await next()).id
+  assert.equal((await s.post('/api/runs/' + id + '/stop', {})).status, 200)
+  assert.equal((await s.post('/api/runs/' + id + '/rerun', to(desk))).status, 200)
+  const [again] = await s.claim(desk)
+  assert.match(again!.prompt, /Early draft.*check before you do it again/s)
+  assert.deepEqual(await s.claim(laptop), [])
+})
