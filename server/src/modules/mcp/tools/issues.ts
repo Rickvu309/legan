@@ -1,14 +1,14 @@
 import { z } from 'zod'
 import { ToolRefused, type Tx } from '../../../platform/index.ts'
-import { WORKSPACE_LIMITS, type MutationResult, type WorkspaceHandle } from '../../workspace/index.ts'
-import { factLine, fenced, lineOf, shownFact, type Marked } from '../kinds/facts.ts'
-import { namedIn } from '../kinds/matching.ts'
+import { WORKSPACE_LIMITS, type MutationResult } from '../../workspace/index.ts'
+import { changedSince } from '../kinds/changed.ts'
+import { chooser, listOf, noSuch } from '../kinds/choosing.ts'
+import { fenced, lineOf, shownFact } from '../kinds/facts.ts'
 import { createNames } from '../kinds/names.ts'
 import { oneLine } from '../names.ts'
 import { MISSING, type WriteScope } from '../scope.ts'
 import type { AgentTool, Outcome, ToolParts, WriteCall, WriteTool } from '../types.ts'
 
-const LISTED = 10
 const LONGEST_NAME = 200
 const MOST_LABELS = 50
 const MOST_FINISHED = 1_000
@@ -17,7 +17,6 @@ const FIRST = 'triage'
 const OPEN = [FIRST, 'backlog', 'todo', 'in-progress', 'in-review'] as const
 const FINISHED = ['done', 'canceled'] as const
 const PRIORITIES = ['none', 'urgent', 'high', 'medium', 'low'] as const
-const MANY = { team: 'Teams', project: 'Projects', label: 'Labels', person: 'People' } as const
 
 const NO_TEAM = 'There is no team here in which an issue can be made.'
 const ONLY_TRIAGE = 'This connection may only suggest, so a new issue starts in triage. Leave status out, or give triage.'
@@ -38,28 +37,6 @@ const TOO_MANY = `More than ${MOST_FINISHED.toLocaleString('en-US')} open issues
 const FIELD_NAMES: Readonly<Record<string, string>> = {
   title: 'title', description: 'description', status: 'status', priority: 'priority', assignee: 'assignee', labels: 'labels', team: 'team', project: 'project', parent: 'parent',
   due: 'due', dueDate: 'due', dueFull: 'due', dueSort: 'due', files: 'files',
-}
-
-function changedSince(expected: number, { rev, fields }: NonNullable<Awaited<ReturnType<WorkspaceHandle['forAgents']['changedSince']>>>): string {
-  if (!fields) return `This issue never had revision ${expected}. It is at revision ${rev} now, so nothing was changed. Read it again, then call again.`
-  const names = [...new Set(fields.flatMap(field => FIELD_NAMES[field] ?? []))]
-  const since = names.length ? `Since revision ${expected} these fields changed: ${names.join(', ')}.` : `None of the fields that this tool names is different from revision ${expected}.`
-  return `This issue is at revision ${rev} now, so nothing was changed. ${since} Read it again, then call again with expected ${rev}.`
-}
-
-const noSuch = (what: string, asked: string): string => `There is no ${what} “${oneLine(asked)}” here, or this connection can’t open it.`
-
-const listOf = (what: keyof typeof MANY, all: readonly Marked[]): string =>
-  factLine(all.length > LISTED ? `${MANY[what]}, ${LISTED} of ${all.length}` : MANY[what], all.slice(0, LISTED))
-
-function chooser(what: keyof typeof MANY, all: readonly Marked[]): (asked: string) => string {
-  const namedAs = namedIn(all, ({ id, name }) => [id, name])
-  return asked => {
-    const named = namedAs(asked)
-    const one = named.find(({ id }) => id === asked) ?? (named.length === 1 ? named[0] : undefined)
-    if (one) return one.id
-    throw new ToolRefused(named.length ? `More than one ${what} is named “${oneLine(asked)}”. Give the id. ${listOf(what, named)}` : `${noSuch(what, asked)} ${listOf(what, all)}`)
-  }
 }
 
 const madeIn = ({ records: [made] }: Outcome): string => String(made?.id)
@@ -154,7 +131,7 @@ export function issuesTools({ platform: { db }, identity: { canBeSeen }, records
     await scope.require({ issues: [id] })
     if (!held?.data) throw new ToolRefused(MISSING)
     const differs = expected === undefined ? null : await forAgents.changedSince(tx, grant.workspace, 'issues', id, expected)
-    if (expected !== undefined && differs) throw new ToolRefused(changedSince(expected, differs))
+    if (expected !== undefined && differs) throw new ToolRefused(changedSince('issue', differs, expected, field => FIELD_NAMES[field]))
     const { data: stored, rev } = held
     const { project, parent, assignee, add_labels = [], remove_labels = [], ...plain } = asked
 

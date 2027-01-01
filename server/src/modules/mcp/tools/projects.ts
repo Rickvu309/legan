@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ToolRefused, type Tx } from '../../../platform/index.ts'
 import type { Project } from '../../../../../shared/index.ts'
 import { WORKSPACE_LIMITS, type MutationResult } from '../../workspace/index.ts'
+import { changedSince } from '../kinds/changed.ts'
 import { chooser, listOf } from '../kinds/choosing.ts'
 import { describedIn } from '../kinds/described.ts'
 import { fenced, lineOf, printed, shownFact, type Marked } from '../kinds/facts.ts'
@@ -40,13 +41,6 @@ const facts = { change: ['created', 'changed', 'unchanged'], update: 'boolean', 
 const SAID = { created: 'Made the project', changed: 'Saved the project', unchanged: 'The project already says this, so nothing changed' }
 
 type Stored = { id: string; rev: number; data: Project }
-
-function changedWords(now: { rev: number; fields: readonly string[] | null }, expected: number): string {
-  if (!now.fields) return `This project never had revision ${expected}. It is at revision ${now.rev} now, so nothing was changed. Read it again, then call again.`
-  const names = [...new Set(now.fields.map(field => (field === 'descriptionBody' ? 'description' : field)))].filter(field => NAMED.includes(field))
-  const since = names.length ? `Since revision ${expected} these fields changed: ${names.join(', ')}.` : `None of the fields that this tool names is different from revision ${expected}.`
-  return `This project is at revision ${now.rev} now, so nothing was changed. ${since} Read it again, then call again with expected ${now.rev}.`
-}
 
 const held = (ids: readonly string[] | undefined, names: ReadonlyMap<string, Marked>): Marked[] => (ids ?? []).map(id => names.get(id) ?? { id, name: '', outside: false })
 
@@ -226,7 +220,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
       return call.save((tx, scope) => scope.change({ ...links, projects: [id] }, async newId => {
         const { grant } = scope
         const changed = expected === undefined ? null : await forAgents.changedSince(tx, grant.workspace, 'projects', id, expected)
-        if (changed && expected !== undefined) throw new ToolRefused(changedWords(changed, expected))
+        if (changed && expected !== undefined) throw new ToolRefused(changedSince('project', changed, expected, field => NAMED.find(one => one === (field === 'descriptionBody' ? 'description' : field))))
         const stored = await storedIn(tx, grant.workspace, id)
         if (seen && !isDeepStrictEqual(describedIn(stored.data), seen.body)) throw new ToolRefused(MOVED)
         if (update && !(await forAgents.takesUpdates(tx, grant))) throw new ToolRefused(ALONE)
