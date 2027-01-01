@@ -51,6 +51,7 @@ import { CHAT_NOTE, WEB_HELD, WEB_HELD_RULE, cleanRuns, heldReach, isOutsideFile
 import type { IdentityHandle } from '../identity/index.ts'
 import { departure } from './departure.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
+import { hasUpTo } from './turnsBefore.ts'
 import { isWatched, notedWith, onlyWatched, readAs as readAsIn, type NotedKinds } from './watched.ts'
 import { createOutsideNow, createStartGivesLess, type OutsideNow, type StartGivesLess } from './judged.ts'
 import { createFromChat, type FromChat } from './fromChat.ts'
@@ -2839,12 +2840,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const key = factoryPlaceKey(row)
       if (!factoryAccess.has(key)) factoryAccess.set(key, await factoryRunOpen(tx, reader, row))
     }
-    const allowed = new Map<string, Given>()
-    for (const row of rows) {
-      if (!ids.has(row.id)) continue
-      const turns = upTo(rows, row.id)
-      if (turns.includes(row) && turns.every(turn => sourcesOpen(turn) && ((!turn.work && !turn.factory) || factoryAccess.get(factoryPlaceKey(turn)) !== false))) allowed.set(row.id, row)
-    }
+    const isBehindShut = hasUpTo(rows, turn => !sourcesOpen(turn) || ((!!turn.work || !!turn.factory) && factoryAccess.get(factoryPlaceKey(turn)) === false))
+    const allowed = new Map(rows.flatMap(row => (ids.has(row.id) && !row.without.includes(row.id) && !isBehindShut(row.id) ? [[row.id as string, row] as const] : [])))
     return { allowed, open }
   }
 
@@ -3009,7 +3006,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const refs = rows.flatMap(row => row.given.filter(id => !isOfPage(row, id)).map(id => ({ run: row.id, id, at: row.created_at })))
     const closed = new Set([...(await records.closedRefs(accountId, refs, { ...(tx && { tx }) })).map(({ run }) => run), ...await readDeleted(accountId, rows, tx)])
     const known = new Set<string>(rows.map(({ id }) => id))
-    return new Set(runIds.filter(id => !known.has(id) || upTo(rows, id).some(run => closed.has(run.id))))
+    const isBehindClosed = hasUpTo(rows, ({ id }) => closed.has(id))
+    return new Set(runIds.filter(id => !known.has(id) || isBehindClosed(id)))
   }
 
   async function refusedFor(accountId: AccountId, about: readonly { id: string | null; at: Date }[], tx?: Tx): Promise<typeof NOT_SHARED | null> {
