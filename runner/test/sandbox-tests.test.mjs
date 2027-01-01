@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { letSandboxStart } from '../install/let-sandbox-start.mjs'
+import { inShell, letSandboxStart } from '../install/let-sandbox-start.mjs'
 import { NEEDS_SANDBOX, SANDBOX_TESTS, inTurn, listed, only, sandboxSkips, skippedOrFailed, titlesOf } from '../install/sandbox-tests.mjs'
 
 const NAMES = ['one (a), also b', 'two']
@@ -73,23 +73,40 @@ test('the files share one time budget: a file that hangs is named with the ones 
 
 test('a sandbox that doesn’t start is set up with the commands Legan shows, and anything short of a working one is an error', async () => {
   const state = { problem: 'Ubuntu stops it.', fix: ['install it', 'allow it'] }
-  const place = (states, answer) => {
+  const place = (states, ...answers) => {
     const asked = []
-    return { asked, sudo: true, look: async () => states.shift(), run: commands => { asked.push(commands); return { status: 0, signal: null, stdout: '', stderr: '', ...answer } } }
+    const said = []
+    return { asked, said, sudo: true, say: line => said.push(line), look: async () => states.shift(), run: (commands, seconds) => { asked.push([seconds, ...commands]); return { status: 0, signal: null, ...answers[asked.length - 1] } } }
   }
   const works = place([null])
   await letSandboxStart(works)
   assert.deepEqual(works.asked, [])
   const repaired = place([state, null])
   await letSandboxStart(repaired)
-  assert.deepEqual(repaired.asked, [['sudo apt-get update -q', 'install it', 'allow it']])
-  await assert.rejects(letSandboxStart(place([state, null], { status: 100, stderr: 'no such package' })), /ended with 100\.\nno such package/)
-  await assert.rejects(letSandboxStart(place([state, null], { status: null, signal: 'SIGKILL' })), /ended with SIGKILL/)
+  assert.deepEqual(repaired.asked, [[60, 'sudo apt-get update', 'install it', 'allow it']])
+  const slow = place([state, null], { status: 124 })
+  await letSandboxStart(slow)
+  assert.deepEqual(slow.asked.map(([seconds]) => seconds), [60, 90])
+  assert.match(slow.asked[1][1], /azure\\\.archive/)
+  assert.deepEqual(slow.asked[1].slice(2), slow.asked[0].slice(1))
+  assert.equal(slow.said[1], 'The commands were not done after 60 s.')
+  await assert.rejects(letSandboxStart(place([state, null], { status: null, signal: 'SIGKILL' }, { status: 100 })), /the commands were not done after 60 s, and then ended with 100\./)
+  await assert.rejects(letSandboxStart(place([state, null], { status: null, signal: 'SIGHUP' }, { status: null, error: new Error('no sudo here') })), /ended with SIGHUP, and then ended with no sudo here/)
   await assert.rejects(letSandboxStart(place([state, state])), /still doesn’t start\. Ubuntu stops it\./)
   await assert.rejects(letSandboxStart(place([{ ...state, fix: [] }, { ...state, fix: [] }])), /still doesn’t start/)
   const closed = place([state, null])
   await assert.rejects(letSandboxStart({ ...closed, sudo: false }), /Nothing was changed here/)
   assert.deepEqual(closed.asked, [])
+})
+
+test('the commands for the sandbox end at their limit with everything they started, and keep how they ended before it', { skip: process.platform !== 'linux' && 'for Linux' }, () => {
+  const from = Date.now()
+  assert.equal(inShell(['sleep 60 & sleep 60'], 1, []).status, 124)
+  const deaf = inShell(["trap '' TERM", 'for n in 1 2 3; do sleep 20 || true; done'], 1, [])
+  assert.ok(deaf.signal === 'SIGKILL' || deaf.status === 137)
+  assert.ok(Date.now() - from < 15000)
+  assert.equal(inShell(['true'], 5, []).status, 0)
+  assert.equal(inShell(['false', 'true'], 5, []).status, 1)
 })
 
 test('a skip for want of a sandbox is named with the job that runs it, one that no job runs is said so, and no other skip is', t => {

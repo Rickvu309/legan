@@ -200,9 +200,13 @@ p {
   height: 1px;
   background: #fcfaf377;
 }
-.tab[aria-pressed='true'],
-.tab:hover {
+.tab[aria-pressed='true'] {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover {
+    opacity: 1;
+  }
 }
 .tab[aria-pressed='true']:before {
   height: 2px;
@@ -531,9 +535,11 @@ dialog {
   margin-top: 1.38vw;
   color: #124c3a;
 }
-.example button:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+@media (hover: hover) and (pointer: fine) {
+  .example button:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
 }
 .model {
   position: relative;
@@ -605,8 +611,10 @@ dialog {
 .tile button:focus-visible {
   filter: brightness(1.23) contrast(1.12);
 }
-.tile button:hover {
-  filter: brightness(1.08);
+@media (hover: hover) and (pointer: fine) {
+  .tile button:hover {
+    filter: brightness(1.08);
+  }
 }
 .model[data-active='1'] .tile:nth-child(1) button,
 .model[data-active='2'] .tile:nth-child(-n + 2) button,
@@ -767,10 +775,12 @@ dialog {
   font-weight: 535;
   gap: 0.75em;
 }
-.more:hover,
-footer :is(button, a):hover:not(.brand) {
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
+@media (hover: hover) and (pointer: fine) {
+  .more:hover,
+  footer :is(button, a):hover:not(.brand) {
+    text-decoration: underline;
+    text-underline-offset: 0.3em;
+  }
 }
 #start img {
   display: block;
@@ -915,8 +925,10 @@ footer {
   transform: rotate(180deg);
   font-size: 17px;
 }
-.legal a:last-child:hover {
-  background-color: #eee;
+@media (hover: hover) and (pointer: fine) {
+  .legal a:last-child:hover {
+    background-color: #eee;
+  }
 }
 html:has(dialog[open]) {
   overflow: hidden;
@@ -1080,9 +1092,11 @@ html:has(dialog[open]) {
     background 0.28s,
     border-color 0.28s;
 }
-.pagination button:hover {
-  background: #f1f2f0;
-  border-color: #989c9b;
+@media (hover: hover) and (pointer: fine) {
+  .pagination button:hover {
+    background: #f1f2f0;
+    border-color: #989c9b;
+  }
 }
 .pagination svg {
   width: 1.36em;
@@ -1244,8 +1258,10 @@ html:has(dialog[open]) {
   margin-right: 1.4em;
   color: #114137;
 }
-#save-doc:hover {
-  text-decoration: underline !important;
+@media (hover: hover) and (pointer: fine) {
+  #save-doc:hover {
+    text-decoration: underline !important;
+  }
 }
 .reader-heading button {
   width: 36px;
