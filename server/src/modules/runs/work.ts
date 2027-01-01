@@ -277,5 +277,5 @@ export const UNREADABLE = {
 
 const quoted = (text: string) => text.trim().split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/).map(said => `> ${said}`).join('\n')
 
-export const answeredPrompt = (prompt: string, question: string, answer: string): string =>
-  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. Nothing you changed then was kept, so start again from the files as they are.\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\nThe person answered:\n${answer.trim()}`
+export const answeredPrompt = (prompt: string, question: string, answer: string, isByPerson = true): string =>
+  `${prompt}\n\n---\n\nYou worked on this before and stopped to ask a question. Nothing you changed then was kept, so start again from the files as they are.\n\nYou asked this. The quoted lines are your own words, not the person’s:\n${quoted(question)}\n\n${isByPerson ? 'The person answered:' : 'An AI agent that the person connected to Legan answered. It decides this question and nothing else:'}\n${answer.trim()}`
