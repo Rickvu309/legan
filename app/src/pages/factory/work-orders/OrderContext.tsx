@@ -54,6 +54,6 @@ function Source({ kind, pin }: { kind: 'blueprint' | 'requirement'; pin: SpecPin
   const edited = !!record && !!revision && markOf(record) !== revision.mark
   return (
     <OrderLink button to={revisionPath(kind, key, pin.revision)} name={revision?.title ?? record?.title ?? key} icon={kind === 'blueprint' ? 'facBlueprints' : 'facRequirements'}
-      meta={<><span>{`${key}, revision ${pin.revision}`}</span>{edited && <span className="wo-edited">Edited since</span>}{step && <span>Approved by <StepName step={step} /></span>}</>} />
+      meta={<><span>{`${key}, revision ${pin.revision}`}</span>{edited && <span className="wo-edited">Edited since</span>}</>} />
   )
 }
