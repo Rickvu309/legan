@@ -197,7 +197,7 @@ export const ProjectUpdateDiscardAsks: Story = {
 }
 
 export const ProjectHomeUpdateByAgent: Story = {
-  ...page('/home', { setup: writtenByAgent }),
+  ...page('/workspace', { setup: writtenByAgent }),
   name: 'Home, an update by an agent names the agent and the person',
   play: async ({ canvasElement }) => {
     const summary = await within(canvasElement).findByText('The landing page is ready for review.')
