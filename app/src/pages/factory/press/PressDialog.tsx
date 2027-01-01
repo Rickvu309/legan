@@ -122,7 +122,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
     const { machine, account: accountId, model } = choice
     if (!machine || !accountId || !account || !n) return
     const target = { machine, account: accountId, model }
-    const pick = sentPick(account.account.source ?? accountId, target, clicked)
+    const pick = sentPick(account.account.source ?? accountId, target, clicked, !chosen)
     const list = split.can.map(row => row.id)
     void send(async requestId => {
       if (!now) return factoryApi().press({ requestId, project, orders: list, pick, ...(anyway && { anyway }) })

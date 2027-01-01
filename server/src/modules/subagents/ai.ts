@@ -9,7 +9,7 @@ import { NotStarted, type OtherAi } from './refused.ts'
 import type { Setting } from './setting.ts'
 
 export type AskedAi = { agent?: AgentId; source?: string; model?: string; machine?: string }
-export type ChosenAi = { source: string; account?: string; mark: Mark; model: string | null; agent: AgentId; machine?: string; note?: string }
+export type ChosenAi = { source: string; account?: string; mark: Mark; model: string | null; modelChosen?: true; agent: AgentId; machine?: string; note?: string }
 type Mark = NonNullable<StartInput['mark']>
 type Main = Pick<NonNullable<Awaited<ReturnType<RunsHandle['chats']['asker']>>>, 'source' | 'account' | 'mark'>
 type For = { carries: readonly RunId[]; main: Main; usual: Setting; session: string | null; message: string; person?: AccountId }
@@ -60,8 +60,8 @@ function markFor({ source, hubAccount, pickedAccount, brought }: NonNullable<Sou
   return source === main.source && (hubAccount ?? null) === main.account ? main.mark : brought ? { brought } : {}
 }
 
-const pickOf = ({ agent, source, account, pickedAccount, model, machine }: AskedAi & { account?: string; pickedAccount?: true }): SourcePick | null => {
-  const more = { ...(model && { model }), ...(machine && { machine }) }
+const pickOf = ({ agent, source, account, pickedAccount, model, machine }: AskedAi & { account?: string; pickedAccount?: true }, own = ''): SourcePick | null => {
+  const more = { ...(model && { model, ...(!isNamed(own, { model }) && { usualModel: true as const }) }), ...(machine && { machine }) }
   return source ? { source, ...(account && { account }), ...(pickedAccount && { pickedAccount }), ...more } : agent ? { agent, ...more } : null
 }
 
@@ -124,7 +124,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     await checkCosts(q, accountId, { source, account: bound?.account ?? null }, { main, usual, isNamed: named })
     const now = platform.clock.now()
     const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, model, now))?.resetsAt
-    if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `The AI of that chat is at its plan limit until ${until}, so it can’t answer now. Read the chat with read_chat instead.` })
+    if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `The AI of that chat is at its plan limit until ${time(until)}, so it can’t answer now. Read the chat with read_chat instead.` })
   }
 
   async function checkCosts(q: Queryable, accountId: AccountId, { source, account }: { source: string | null; account: string | null }, { main, usual, isNamed: named }: Pick<About, 'main' | 'usual'> & { isNamed: boolean }): Promise<void> {
@@ -158,7 +158,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     checkComputer(facts.computers, machine)
     const places = machine ? facts.places.filter(place => place.machine === machine) : facts.places
     const account = asked?.source && asked.source === about.main.source && asked.source !== about.usual.source ? about.main.account : null
-    const pick = asked && pickOf({ ...asked, ...(account && { account }), ...(asked.source && isPickedBy(about, asked.source, account) && { pickedAccount: true }) })
+    const pick = asked && pickOf({ ...asked, ...(account && { account }), ...(asked.source && isPickedBy(about, asked.source, account) && { pickedAccount: true }) }, about.message)
     const ask = { kind: 'chat' as const, sessionId: about.session, carries: about.carries, pick }
     const { chosen, waiting, refused: no } = await runs.resolve(accountId, ask, { person: about.person ?? accountId })
     const instead = asked && pick?.agent && chosen ? await insteadOf(accountId, { agent: pick.agent, source: chosen.source, model: chosen.model }, asked, about, facts) : null
@@ -168,12 +168,13 @@ export function createAi({ platform, machines, runs }: Deps) {
     if (meant.length && meant.every(isOff)) throw turnedOff(name)
     if (no) throw new NotStarted({ ok: false, reason: no.reason, text: no.text })
     if (waiting?.cause === 'hub_limit') throw new NotStarted({ ok: false, reason: 'plan_limit', text: `The limit of ${name} is reached for now. Choose another AI.` })
+    if (waiting?.cause === 'chosen_not_ready' && pick?.model && !pick.usualModel && meant.some(({ state }) => state === 'ready')) throw new NotStarted({ ok: false, reason: 'not_ready', text: `The person named the model “${pick.model}”, and ${name} doesn’t have that model now. Ask the person which other model to use.` })
     if (!chosen?.agent || !chosen.source || waiting) throw new NotStarted({ ok: false, reason: 'not_ready', text: `${chosen?.agent ? nameOf(chosen.agent) : name} isn’t ready on ${machine ? 'that computer' : 'any computer of the person'} now. Choose another AI. The person can see why in Router.` })
     if (!pick && !about.session && about.carries.length) {
       const usually = (await runs.resolve(accountId, { ...ask, carries: [] }, { person: about.person ?? accountId })).chosen?.agent
       if (usually && usually !== chosen.agent) throw new NotStarted({ ok: false, reason: 'not_held', text: `The usual AI of the person, ${nameOf(usually)}, can’t take text that came from someone else, and this chat holds such text. Choose another AI.` })
     }
-    const found = { source: chosen.source, ...(chosen.hubAccount && { account: chosen.hubAccount }), mark: markFor({ ...chosen, source: chosen.source }, about), model: chosen.model, agent: chosen.agent, ...(machine && { machine }) }
+    const found = { source: chosen.source, ...(chosen.hubAccount && { account: chosen.hubAccount }), mark: { ...markFor({ ...chosen, source: chosen.source }, about), ...(chosen.modelChosen && chosen.model && { named: { source: chosen.source, model: chosen.model } }) }, model: chosen.model, ...(chosen.modelChosen && { modelChosen: true as const }), agent: chosen.agent, ...(machine && { machine }) }
     await check(platform.db, accountId, found, about, facts)
     return found
   }

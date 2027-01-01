@@ -12,7 +12,7 @@ import { nowMs } from '../kit/clock.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { sampleOrder } from '../work-orders/samples.ts'
 import { SAFE_AFTER_MS } from './useBuild.tsx'
-import { ORDER, THERE, answersAtOnce, at, attempt, check, evidence, review, show, slowAnswers, type Scene } from './samples.ts'
+import { ORDER, TARGET, THERE, answersAtOnce, at, attempt, check, evidence, review, show, slowAnswers, type Scene } from './samples.ts'
 
 const meta = {
   title: 'Pages/Work order attempts',
@@ -560,6 +560,14 @@ export const FailedOnTheModel: Story = {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('Claude Code can’t use the model “claude-sonnet-5-6-with-a-very-long-name-from-the-company-gateway”')).toBeVisible()
     await expect(one.getByText('Choose another model on the work order, then build again.')).toBeVisible()
+  },
+}
+export const FailedWithNoOtherAccount: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason: 'plan_limit', error: null, target: { ...TARGET, model: 'opus' } })], steps: { 'run-1': { end: 'Claude usage limit reached.', run: { reason: 'plan_limit', requestedModel: 'opus', choice: { kind: 'build', source: 'a-studio', label: TARGET.accountLabel, reason: null, computer: null, noneWith: 'Opus' } } } } }),
+  name: 'A build that stopped at its limit says that no other account has the chosen model',
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('No other account has Opus, so this build stayed at its own. To go on now, choose another model, then build again.')).toBeVisible()
   },
 }
 export const FailedOnTheModelOnAPhone: Story = phone('failed-on-the-model')

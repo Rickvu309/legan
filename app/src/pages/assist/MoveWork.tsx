@@ -2,12 +2,12 @@ import { useState } from 'react'
 import type { AgentSession, MoveSuggestion } from '../../../../shared/index.ts'
 import { Button, Callout, Dialog, Field, Select, openDialog, toast } from '../../design-system/index.ts'
 import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
-import { useAccounts } from '../../lib/accounts/accounts.ts'
+import { isAddress, useAccounts } from '../../lib/accounts/accounts.ts'
 import { useFreshAccounts } from '../../lib/order/useOrder.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { useStore } from '../../lib/store.ts'
 import { keepFocus } from './keepFocus.ts'
-import { atComputer, checkDestination, chooseAccount, destinationOf, type Limits, firstDestination, mayHaveActed, moveModelLabel, movePlaces, subagentsLine, whyNoPlace } from './movePlaces.ts'
+import { ACCOUNT_DEFAULT, atComputer, checkDestination, chooseAccount, destinationOf, type Limits, firstDestination, mayHaveActed, moveModelLabel, movePlaces, subagentsLine, whyNoPlace } from './movePlaces.ts'
 import { canMove, cancelMove, moveWork } from './sessions.ts'
 import { stillWorks, subagentsOf } from './subagents.ts'
 
@@ -50,6 +50,9 @@ export function MoveDialog({ session, run, activities, suggestion, close, onMove
   const destination = destinationOf(places, choice, { computers, aiSources })
   const { account, models } = destination ?? {}
   const place = destination?.place ?? (choice?.source === null ? places.find(one => one.id === choice.machine) : undefined)
+  const firstModel = !account || !record ? []
+    : !account.needsModel ? [{ value: '', label: moveModelLabel(record, account, models ?? [], usual?.[account.agent]) }]
+    : isAddress(account.value) ? [] : [{ value: ACCOUNT_DEFAULT, label: 'Use the account’s default model' }]
   const held = place?.accounts.find(one => one.value === choice?.held && one.agent === choice?.agent)
   const options = places.map(({ id, name }) => ({ value: id, label: name }))
   const choose = (value: string) => {
@@ -59,7 +62,7 @@ export function MoveDialog({ session, run, activities, suggestion, close, onMove
   const old = from?.name ?? 'its computer'
   const isGone = record?.state === 'lost'
   const send = () => {
-    if (!destination) return
+    if (!destination || destination.waits) return
     setBusy(true)
     setError('')
     moveWork(run, destination.pick).then(() => { onMoved(); close() }, (problem: { message?: string }) => {
@@ -69,15 +72,15 @@ export function MoveDialog({ session, run, activities, suggestion, close, onMove
   }
   return (
     <Dialog title="Move to another computer" width={520} onClose={close}
-      footer={limits.checking ? null : places.length ? <><Button kind="ghost" onClick={close}>{suggestion ? 'Cancel' : 'Not now'}</Button><Button kind="primary" disabled={busy || !destination} onClick={send}>{busy ? 'Moving…' : destination ? `Move to ${destination.place.name}` : 'Move'}</Button></> : <Button onClick={close}>Close</Button>}>
+      footer={limits.checking ? null : places.length ? <><Button kind="ghost" onClick={close}>{suggestion ? 'Cancel' : 'Not now'}</Button><Button kind="primary" disabled={busy || !destination || destination.waits} onClick={send}>{busy ? 'Moving…' : destination ? `Move to ${destination.place.name}` : 'Move'}</Button></> : <Button onClick={close}>Close</Button>}>
       <div className="dialog-body ses-move">
         {limits.checking ? <p role="status">Checking accounts…</p> : choice && place ? <>
           <div className="ses-move-to">
             <Field label="Computer"><Select variant="field" value={place.id} onChange={choose} options={options} /></Field>
             <Field label="Agent and account"><Select variant="field" placeholder="Choose an account" value={account?.value ?? ''} onChange={value => setChoice(chooseAccount(place, value, { computers, aiSources }, choice, suggestion))} options={place.accounts.map(({ value, label }) => ({ value, label }))} /></Field>
             {held && <p role="status">{choice.suggested ? `The agent suggested ${AGENT_NAME[held.agent]} on ${place.name}. ${held.notice}` : held.reason} Choose an account.</p>}
-            {account?.notice && <p role="status">{account.notice}</p>}
-            {account && record && models && models.length > 0 && <Field label="Model"><Select variant="field" value={choice.model} onChange={model => setChoice({ ...choice, model, suggested: false, missingModel: '' })} options={[{ value: '', label: moveModelLabel(record, account, models, usual?.[account.agent]) }, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
+            {account?.notice && <p role="status">{account.notice}{destination?.waits && ' Choose another model.'}</p>}
+            {account && record && models && models.length > 0 && <Field label="Model"><Select variant="field" value={choice.model} onChange={model => setChoice({ ...choice, model, suggested: false, missingModel: '' })} {...(account.needsModel && { placeholder: 'Choose a model' })} options={[...firstModel, ...models.map(({ value, label }) => ({ value, label }))]} /></Field>}
             {choice.missingModel && <p role="status">{choice.missingModel}</p>}
           </div>
           {account && <>

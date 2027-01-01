@@ -6,7 +6,7 @@ export type SubagentStoppedBy = 'person' | 'main_agent' | 'with_main'
 
 export type SubagentWaiting = { session: string; state: SubagentState; stoppedBy?: SubagentStoppedBy }
 
-export type SubagentsUsed = { all: number; cached: number; notCounted: number }
+export type SubagentsUsed = { all: number; cached: number; notCounted: number; others?: number }
 
 export type SubagentsOfChat = {
   subagents: SubagentWaiting[]

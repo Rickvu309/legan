@@ -18,7 +18,9 @@ test('with nothing chosen, the computer default model is used', () => {
 
 test('the Work composer pick is the default when the item has no runs', () => {
   assert.deepEqual(runModel({ target, agentIds: both, pick: { agent: 'claude', model: 'haiku' } }), { agent: 'claude', model: 'haiku', from: 'work' })
-  assert.deepEqual(runModel({ target, agentIds: both, pick: { agent: 'codex', model: null } }), { agent: 'codex', model: 'default', from: 'work' })
+  assert.deepEqual(runModel({ target, agentIds: both, pick: { agent: 'codex', model: null } }), { agent: 'codex', model: 'default', from: 'work', usualModel: true })
+  assert.deepEqual(touched(runModel({ target, agentIds: both, pick: { agent: 'claude', model: 'haiku', usualModel: true } })), { agent: 'claude', model: 'haiku', usualModel: true })
+  assert.deepEqual(touched(runModel({ target, agentIds: both, pick: { agent: 'claude', model: 'haiku' } })), { agent: 'claude', model: 'haiku' })
 })
 
 test("an issue's runs decide over the Work pick", () => {

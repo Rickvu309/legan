@@ -1,3 +1,4 @@
+import { waitingForConsent } from './workConsent.ts'
 import type { SubagentsEarlierTalks, SubagentsTalk, SubagentsTalkSign } from '../../../../shared/index.ts'
 import { createHash } from 'node:crypto'
 import { newId, type AccountId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
@@ -48,6 +49,7 @@ export async function worksIn(q: Queryable, deps: { store: Pick<Store, 'works'>;
     const run = line.run && !items.has(line.id) && rows.some(row => row.run === line.id) ? await deps.runs.get(accountId, line.run, options) : null
     if (run) items.set(line.id, { line: line.id, progress: synthetic(line, { runId: run.id, state: run.state, text: run.text, error: run.error, reason: run.reason, endedAt: run.endedAt ? new Date(run.endedAt) : null }), isNewest: true, stoppedBy: null })
   }
+  await waitingForConsent(q, accountId, items)
   return items
 }
 

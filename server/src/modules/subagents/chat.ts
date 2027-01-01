@@ -47,7 +47,9 @@ export function createChatRoutes({ moves, platform: { db }, accounts, store, run
     const requestOf = requestIn(turns)
     const request = requestOf(turns.at(-1)!)
     const own = turns.filter(turn => requestOf(turn) === request).map(({ runId }) => runId)
-    return { webEnded, used: await runs.chats.used(db, workspace, [...own, ...await store.runsOf(db, workspace, request)]) }
+    const { runs: started, others } = await store.runsOf(db, workspace, main, own)
+    const used = await runs.chats.used(db, workspace, [...own, ...started], others)
+    return { webEnded, used }
   }
 
   async function messagesUsed(workspace: AccountId, session: string): Promise<MessagesUsed | null> {

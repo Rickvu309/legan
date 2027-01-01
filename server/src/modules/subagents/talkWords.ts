@@ -4,6 +4,13 @@ import type { Refusal } from './workText.ts'
 
 const WHY_CHARS = 300
 
+const STOPPED: Readonly<Record<string, string>> = {
+  chat_stopped: 'The chat that received the work was stopped.',
+  with_main: 'The chat that gave the work was stopped.',
+  taken_back: 'The agent took the work back.',
+  talk_stopped: 'You stopped the talk.',
+}
+
 const REFUSED: Readonly<Record<Refusal | 'plan_limit' | 'not_held' | 'not_sent', string>> = {
   subagents_off: 'Sub-agents were turned off.',
   only_named: 'Your settings let agents use only the chats that you name with @.',
@@ -23,6 +30,7 @@ const REFUSED: Readonly<Record<Refusal | 'plan_limit' | 'not_held' | 'not_sent',
 const toYou = (text: string): string => text.replace(/\bthe person has to\b/gi, 'you have to').replace(/\bthe person\b/gi, 'you').replace(/(^|[.] )(\p{Ll})/gu, (_, start: string, letter: string) => start + letter.toUpperCase())
 
 export function whyFor(reason: string | null, error: string | null): string | null {
+  if (reason !== null && Object.hasOwn(STOPPED, reason)) return STOPPED[reason]!
   if (reason !== null && Object.hasOwn(REFUSED, reason)) return REFUSED[reason as keyof typeof REFUSED]
   const known = because(reason)
   if (known) return `${toYou(known)}.`

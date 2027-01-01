@@ -121,10 +121,11 @@ function restLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | nu
 
 const figure = (n: number): string => n.toLocaleString('en-US')
 
-export function usedLine({ all, cached, notCounted }: SubagentsOfChat['used'], isOver: boolean): string {
-  if (!all) return notCounted ? 'The tokens of this request are not counted.' : ''
+export function usedLine({ all, cached, notCounted, others }: SubagentsOfChat['used'], isOver: boolean): string {
+  const outside = others ? ' Other chats are not counted.' : ''
+  if (!all) return notCounted ? `The tokens of this request are not counted.${outside}` : outside.trim()
   const some = `${figure(all)} ${all === 1 ? 'token' : 'tokens'}${isOver ? '' : ' so far'}${cached ? `, ${figure(cached)} of them from the cache` : ''}`
-  return `This request used ${some}.${notCounted ? ' Not all are counted.' : ''}`
+  return `This request used ${some}.${notCounted ? ' Not all are counted.' : ''}${outside}`
 }
 
 export function stoppedLine(run: Pick<SessionRun, 'interrupted'>, read: { main: SubagentsOfChat } | { moveSuggestion: unknown } | { wishes: unknown } | { messagesUsed: unknown } | { talks: unknown } | { subagent: { stoppedBy: string | null } } | null, stopped: number): string {
