@@ -7,7 +7,7 @@ import { withReleaseKey } from './ops/release/identity.mjs'
 import { toolEnv } from './ops/release/run.mjs'
 import { checkedBackup, planRelease, release, reviewProblem } from './ops/release/automatic.mjs'
 import { CLOUDFLARE, tooLittleLeft, usedToday } from './ops/release/budget.mjs'
-import { DEFAULT_SITE, RAILWAY, ask, readLive, siteConfig, sleep } from './ops/release/platform.mjs'
+import { DEFAULT_SITE, RAILWAY_PROJECT, RAILWAY_TARGET, ask, readLive, siteConfig, sleep } from './ops/release/platform.mjs'
 import { gitIn } from './ops/release/state.mjs'
 import { releaseStore } from './ops/release/store.mjs'
 
@@ -54,10 +54,6 @@ function railway(args) {
   execFileSync('railway', args, { stdio: 'ignore', timeout: 120000, env: toolEnv(env, 'railway') })
 }
 
-function linkProject() {
-  railway(['link', '--project', RAILWAY.project, '--environment', RAILWAY.environment, '--service', RAILWAY.service])
-}
-
 async function verifyAccess() {
   await releaseStore(env, component).state()
   const name = docs ? 'legan-docs' : 'legan-web'
@@ -68,11 +64,10 @@ async function verifyAccess() {
   if (today.problem) throw new Error(today.problem)
   say('Read the Worker deployments, R2 release state and account request count')
   if (docs) return
-  linkProject()
   await withReleaseKey(env, () => {
-    railway(['deployment', 'list', '--service', RAILWAY.service, '--limit', '1', '--json'])
-    railway(['ssh', '--service', 'postgres', '--', 'pg_isready'])
-    railway(['volume', 'files', '--volume', 'postgres-volume', 'list', '/legan-backups', '--json'])
+    railway(['deployment', 'list', ...RAILWAY_TARGET, '--limit', '1', '--json'])
+    railway(['ssh', ...RAILWAY_PROJECT, '--service', 'postgres', '--', 'pg_isready'])
+    railway(['volume', ...RAILWAY_PROJECT, 'files', '--volume', 'postgres-volume', 'list', '/legan-backups', '--json'])
   })
   say('Read Railway deployments and the backup directory, checked Postgres and removed the temporary SSH key')
 }
@@ -100,7 +95,6 @@ async function prepare(work) {
     return []
   }
   if (work.expected.site === target && env.BUILT_ASSETS === 'true') verifyAssets(env.LEGAN_PREBUILT, target)
-  linkProject()
   const args = operation === 'rollback' ? ['rollback', '--to', target] : ['deploy', '--commit', target]
   return withReleaseKey(env, async () => {
     if (work.backup) args.push('--backup-taken', await takeBackup())
