@@ -111,7 +111,7 @@ export function createPlanActions(factory: Factory): PlanActions {
     async approveBlueprint(actor, given, input) {
       const id = idFrom(given)
       const { requestId, marks } = approvalInput.parse(input)
-      return store.once(actor, `approve:${id}:${records.replayKey(actor, requestId)}`, tx => about(tx, actor, 'blueprints', id, () => approveBlueprintIn(factory, tx, actor, id, marks)), { about: { blueprints: [id] } })
+      return store.once(actor, `approve:${id}:${records.replayKey(actor, requestId)}`, tx => approveBlueprintIn(factory, tx, actor, id, marks), { about: { blueprints: [id] } })
     },
     async createWorkOrder(actor, input) {
       const { requestId, ...fields } = workOrderInput.parse(input)
