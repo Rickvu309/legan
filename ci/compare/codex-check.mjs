@@ -29,6 +29,7 @@ const accounts = watchAccounts({ commands: { codex }, home: legan(join(work, 'ho
 await accounts.check()
 console.log(`CODEX CHECK ${name} ${version} first check: ${JSON.stringify(accounts.report()?.map(({ method, fingerprint }) => [method, !!fingerprint]))}`)
 const { method, fingerprint } = accounts.report().find(({ agent }) => agent === 'codex')
+await new Promise(done => setTimeout(done, 3500))
 const times = []
 for (let i = 0; i < 21; i++) {
   const began = performance.now()
