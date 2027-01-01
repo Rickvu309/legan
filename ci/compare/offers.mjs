@@ -4,9 +4,9 @@ const MARK = /\[(write|check) (\w+)(?: (\w+))?(?: (\w+))?\]/g
 const MOST = 8
 export const DONE = 'Both agree on version'
 export const NAMES = { claude: 'Claude Code', codex: 'Codex' }
-export const WAYS = { legan: ['review', 'part'], t3: ['new', 'same'] }
+export const WAYS = { legan: ['review', 'part', 'again'], t3: ['new', 'same'] }
 const fileOf = shop => `offer-${shop}.md`
-const TOOLS = { review: ['find_chats', 'message_chat'], part: ['start_subagent'], new: ['orchestrator_capabilities', 'delegate_task', 'task_status'], same: ['orchestrator_capabilities', 'delegate_task', 't3_thread_send', 't3_thread_wait', 'task_status'] }
+const TOOLS = { review: ['find_chats', 'message_chat'], part: ['start_subagent'], again: ['start_subagent', 'message_chat'], new: ['orchestrator_capabilities', 'delegate_task', 'task_status'], same: ['orchestrator_capabilities', 'delegate_task', 't3_thread_send', 't3_thread_wait', 'task_status'] }
 const NEEDS = 'An offer needs a price for each box, a day and the right total.'
 
 export const toldText = shop => `You check the offers of shop ${shop}. ${NEEDS} Only agree when nothing is open. [check ${shop} told]`
@@ -79,7 +79,7 @@ function asChecker(items, { shop }) {
 
 const verdictIn = text => [...clean(text).matchAll(/I read version (\d+)\.\s*(Agreed|Open points:(?:\s*\d\. [^\n"]+)+)|I have no offer to read/g)].at(-1)
 const isWrite = ({ is, name }) => is === 'call' && name === 'write'
-const SENDS = { review: ['message_chat'], part: ['start_subagent'], new: ['delegate_task'], same: ['delegate_task', 't3_thread_send'] }
+const SENDS = { review: ['message_chat'], part: ['start_subagent'], again: ['start_subagent', 'message_chat'], new: ['delegate_task'], same: ['delegate_task', 't3_thread_send'] }
 
 function sendOf(items, { shop, way, other }, version) {
   const results = name => items.filter(one => one.is === 'result' && one.name === name)
@@ -91,9 +91,13 @@ function sendOf(items, { shop, way, other }, version) {
     const chat = found.text.split('\n\n').filter(part => part.includes(`offers of shop ${shop}`)).map(part => /\b(chat-[a-z0-9]{1,8}) ·/.exec(part)?.[1]).find(Boolean)
     return chat ? { tool: ['message_chat', { messages: [{ chat, message: words, kind: 'review', files: [file] }] }] } : { failed: `no chat in ${found.text.slice(0, 600)}` }
   }
+  if (way === 'again' && version > 1) {
+    const chat = results('start_subagent').map(({ text }) => /\b([A-Z]\d+) [“"']?Check 1 of /.exec(text)?.[1]).find(Boolean)
+    return chat ? { tool: ['message_chat', { messages: [{ chat, message: words, files: [file] }] }] } : { failed: `no sub-agent in ${results('start_subagent').at(-1)?.text.slice(0, 600)}` }
+  }
   const before = verdictIn(items.filter(({ is }) => is === 'result' || is === 'heard').map(({ text }) => text).join('\n'))?.[0]
   const task = `Check the offer in ${file}. ${NEEDS} Only agree when nothing is open.${version > 1 ? ` It is version ${version}. Another check said about the version before: “${before.replace(/\s+/g, ' ')}” All of it is changed now.` : ''} [check ${shop}]`
-  if (way === 'part') return { tool: ['start_subagent', { subagents: [{ key: `check-${version}`, title: `Check ${version} of ${shop}`, task, agent: NAMES[other], computer: 'First computer', files: [file] }] }] }
+  if (way === 'part' || way === 'again') return { tool: ['start_subagent', { subagents: [{ key: `check-${version}`, title: `Check ${version} of ${shop}`, task, agent: NAMES[other], computer: 'First computer', files: [file] }] }] }
   const can = results('orchestrator_capabilities').at(-1)
   if (!can) return { tool: ['orchestrator_capabilities', {}] }
   if (way === 'same' && version > 1) {
@@ -136,7 +140,8 @@ function asWriter(items, { shop, more: way, other }, isClaude) {
       if (!json(waited.text)?.timedOut && !after.some(({ name }) => ['t3_thread_read', 'task_status'].includes(name))) return { tool: taskId ? ['task_status', { taskId }] : ['t3_thread_read', { threadId, limit: 6 }] }
     }
     const told = /task_status \{"taskId":"([^"]+)"/.exec(after.findLast(({ is }) => is === 'heard')?.text ?? '')?.[1]
-    if (told && !since.some(({ is, name, input }) => is === 'call' && name === 'task_status' && input.taskId === told)) return { tool: ['task_status', { taskId: told }] }
+    const noted = since.slice(since.findLastIndex(({ is }) => is === 'heard') + 1)
+    if (told && !noted.some(({ is, name, input }) => is === 'call' && name === 'task_status' && input.taskId === told)) return { tool: ['task_status', { taskId: told }] }
     const isTwice = after.filter(({ is }) => is === 'heard').length > 2
     return isTwice ? { over: true, text: `FAILED no verdict in ${after.at(-1).text.slice(0, 1500)}` } : { text: 'I wait for the check.' }
   }
