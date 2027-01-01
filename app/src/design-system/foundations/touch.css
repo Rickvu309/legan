@@ -1,0 +1,9 @@
+html, body { overscroll-behavior: none; }
+html { -webkit-tap-highlight-color: transparent; }
+:where(a[href], button, summary, label, input, textarea, select, [role=button], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=switch], [role=checkbox], [role=radio]) { touch-action: manipulation; }
+:where([role=button], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=switch]) { -webkit-user-select: none; user-select: none; }
+:where(button, .nav-item, .rail-item, .rail-ws, .side-section, [role=button], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=switch]) { -webkit-touch-callout: none; }
+@media (pointer: coarse) {
+  :is(input, textarea, select):not(.type-title, .se-field, .dk-slide *), .ed-cell[contenteditable=true], .ws-b.type-reading:not(.ws-report *), .s-editor[contenteditable], [role=textbox][contenteditable=plaintext-only]:not(.ws-b) { font-size: max(16px, 1em) !important; }
+  :is(.nav-item, .side-section, .row, .tree-row, .menu-item, .cmdm-item):active:not([aria-current], [aria-disabled=true], .selected, :has(:is(button, a, [role=button]):active)) { background: var(--press); }
+}
