@@ -22,7 +22,7 @@ writeFileSync(path, `import { mark } from './marks.mjs'\n${text}`)
 if (process.argv[3] === 'stand-in') openRule()
 function openRule() {
   const at = join(folder, 'codex-sign-in.mjs')
-  const rule = / && typeof config === 'object'\n[^\n]+/
+  const rule = /\n  && Object\.entries\(USUAL\)[^\n]+/
   const own = readFileSync(at, 'utf8')
   if (!rule.test(own)) throw new Error('The rule about an own address was not found.')
   writeFileSync(at, own.replace(rule, " && [undefined, null, 'file'].includes(config.cli_auth_credentials_store)"))

@@ -12,6 +12,76 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  compare:
+    name: ${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }} ${{ matrix.marks }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { row: review, try: 1, more: 'claude', codex: 0.180.0, marks: 'before', legan: 65fbbf84ff64524b01b158b15b30537901bd60ee }
+          - { row: review, try: 1, more: 'claude', codex: 0.180.0, marks: 'after', legan: 8ccda10a4e4bfe4b7c9925898eed5367a432aae8 }
+          - { row: review, try: 1, more: 'codex', codex: 0.180.0, marks: 'before', legan: 65fbbf84ff64524b01b158b15b30537901bd60ee }
+          - { row: review, try: 1, more: 'codex', codex: 0.180.0, marks: 'after', legan: 8ccda10a4e4bfe4b7c9925898eed5367a432aae8 }
+          - { row: review, try: 2, more: 'claude', codex: 0.180.0, marks: 'before', legan: 65fbbf84ff64524b01b158b15b30537901bd60ee }
+          - { row: review, try: 2, more: 'claude', codex: 0.180.0, marks: 'after', legan: 8ccda10a4e4bfe4b7c9925898eed5367a432aae8 }
+          - { row: review, try: 2, more: 'codex', codex: 0.180.0, marks: 'before', legan: 65fbbf84ff64524b01b158b15b30537901bd60ee }
+          - { row: review, try: 2, more: 'codex', codex: 0.180.0, marks: 'after', legan: 8ccda10a4e4bfe4b7c9925898eed5367a432aae8 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          cache-scope: app-server
+      - env:
+          LEGAN_REF: ${{ matrix.legan }}
+        run: |
+          echo "legan $LEGAN_REF" > ci/compare/variants
+          mkdir "$RUNNER_TEMP/variants"
+          while read -r name ref; do
+            git fetch --quiet --depth 1 origin "$ref"
+            git worktree add --detach "$RUNNER_TEMP/variants/$name" FETCH_HEAD
+            node ci/compare/marks-now.mjs "$RUNNER_TEMP/variants/$name" ${{ matrix.marks == 'after' && 'stand-in' || '' }}
+            cp -r ci/compare "$RUNNER_TEMP/variants/$name/ci/compare"
+            for part in app server; do bun install --frozen-lockfile --cwd "$RUNNER_TEMP/variants/$name/$part"; done
+          done < ci/compare/variants
+      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.347 @openai/codex@${{ matrix.codex }}
+      - if: matrix.marks != ''
+        run: echo "ONLY_LEGAN=1" >> "$GITHUB_ENV" && echo "AGAIN=5" >> "$GITHUB_ENV"
+      - run: LEGAN_CHECK_SUDO=1 REAL_CODEX="$RUNNER_TEMP/claude/node_modules/.bin/codex" VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node "$RUNNER_TEMP/variants/legan/ci/compare/run.mjs" "${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.row }}-${{ matrix.try }}-${{ matrix.more }}-${{ matrix.marks }}
+          path: compare-out
+          retention-days: 7
+  renew:
+    name: one after the other, ${{ matrix.version }} ${{ matrix.name }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [0.139.0, 0.177.3, 0.180.0]
+        os: [ubuntu-24.04]
+        name: [before, after]
+        include:
+          - { version: 0.180.0, os: macos-latest, name: before }
+          - { version: 0.180.0, os: macos-latest, name: after }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          cache-scope: app-server
+      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" "@openai/codex@${{ matrix.version }}"
+      - run: |
+          git fetch --quiet --depth 1 origin ${{ matrix.name == 'before' && '65fbbf84ff64524b01b158b15b30537901bd60ee' || '8ccda10a4e4bfe4b7c9925898eed5367a432aae8' }}
+          git worktree add --detach "$RUNNER_TEMP/one" FETCH_HEAD
+      - run: LEGAN_CODEX="$RUNNER_TEMP/codex/node_modules/.bin/codex" node ci/compare/codex-renew.mjs "$RUNNER_TEMP/one" "${{ matrix.name }}"
   tests:
     name: the tests on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -24,7 +94,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: bd9d2ed4118f0cd5d1ab3fca7d4152a5472bdb08
+          ref: 8ccda10a4e4bfe4b7c9925898eed5367a432aae8
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
