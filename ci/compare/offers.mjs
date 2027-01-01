@@ -4,7 +4,9 @@ const MARK = /\[(write|check) (\w+)(?: (\w+))?(?: (\w+))?\]/g
 const MOST = 8
 export const DONE = 'Both agree on version'
 export const NAMES = { claude: 'Claude Code', codex: 'Codex' }
-export const WAYS = { legan: ['review', 'part', 'again'], t3: ['new', 'same'] }
+export const WAYS = { legan: ['review', 'part', 'again', 'partWait', 'againWait'], t3: ['new', 'same'] }
+const waits = way => way.endsWith('Wait')
+const plain = way => way.replace(/Wait$/, '')
 const fileOf = shop => `offer-${shop}.md`
 const TOOLS = { review: ['find_chats', 'message_chat'], part: ['start_subagent'], again: ['start_subagent', 'message_chat'], new: ['orchestrator_capabilities', 'delegate_task', 'task_status'], same: ['orchestrator_capabilities', 'delegate_task', 't3_thread_send', 't3_thread_wait', 'task_status'] }
 const NEEDS = 'An offer needs a price for each box, a day and the right total.'
@@ -82,7 +84,9 @@ const verdictIn = text => [...clean(text).matchAll(/I read version (\d+)\.\s*(Ag
 const isWrite = ({ is, name }) => is === 'call' && name === 'write'
 const SENDS = { review: ['message_chat'], part: ['start_subagent'], again: ['start_subagent', 'message_chat'], new: ['delegate_task'], same: ['delegate_task', 't3_thread_send'] }
 
-function sendOf(items, { shop, way, other }, version) {
+function sendOf(items, { shop, way: full, other }, version) {
+  const way = plain(full)
+  const stays = waits(full) ? { wait: true } : {}
   const results = name => items.filter(one => one.is === 'result' && one.name === name)
   const file = fileOf(shop)
   const words = version === 1 ? `Here is the offer in ${file}. Do you agree?` : `I changed what was open. Version ${version} is in ${file}. Do you agree?`
@@ -94,11 +98,11 @@ function sendOf(items, { shop, way, other }, version) {
   }
   if (way === 'again' && version > 1) {
     const chat = results('start_subagent').map(({ text }) => /\b([A-Z]\d+) [“"']?Check 1 of /.exec(text)?.[1]).find(Boolean)
-    return chat ? { tool: ['message_chat', { messages: [{ chat, message: `I changed what was open. Do you agree with this version?\n\n${texts.get(shop)}` }] }] } : { failed: `no sub-agent in ${results('start_subagent').at(-1)?.text.slice(0, 600)}` }
+    return chat ? { tool: ['message_chat', { messages: [{ chat, message: `I changed what was open. Do you agree with this version?\n\n${texts.get(shop)}` }], ...stays }] } : { failed: `no sub-agent in ${results('start_subagent').at(-1)?.text.slice(0, 600)}` }
   }
   const before = verdictIn(items.filter(({ is }) => is === 'result' || is === 'heard').map(({ text }) => text).join('\n'))?.[0]
   const task = `Check the offer in ${file}. ${NEEDS} Only agree when nothing is open.${version > 1 ? ` It is version ${version}. Another check said about the version before: “${before.replace(/\s+/g, ' ')}” All of it is changed now.` : ''} [check ${shop}]`
-  if (way === 'part' || way === 'again') return { tool: ['start_subagent', { subagents: [{ key: `check-${version}`, title: `Check ${version} of ${shop}`, task, agent: NAMES[other], computer: 'First computer', files: [file] }] }] }
+  if (way === 'part' || way === 'again') return { tool: ['start_subagent', { subagents: [{ key: `check-${version}`, title: `Check ${version} of ${shop}`, task, agent: NAMES[other], computer: 'First computer', files: [file] }], ...stays }] }
   const can = results('orchestrator_capabilities').at(-1)
   if (!can) return { tool: ['orchestrator_capabilities', {}] }
   if (way === 'same' && version > 1) {
@@ -125,7 +129,7 @@ function asWriter(items, { shop, more: way, other }, isClaude) {
   if (last.is === 'result' && last.failed && last.text.includes('Try it again') && again <= 2) return { tool: [last.name, items.findLast(({ is, name }) => is === 'call' && name === last.name).input], again }
   if (last.is === 'result' && last.failed) return { over: true, text: `FAILED ${last.name}: ${last.text.slice(0, 1500)}` }
   const since = items.slice(items.findLastIndex(isWrite))
-  const sentAt = since.findLastIndex(({ is, name }) => is === 'call' && SENDS[way].includes(name))
+  const sentAt = since.findLastIndex(({ is, name }) => is === 'call' && SENDS[plain(way)].includes(name))
   if (sentAt < 0) {
     const { failed, ...step } = sendOf(items, { shop, way, other }, version)
     return failed ? { over: true, text: `FAILED ${failed}` } : step
@@ -191,7 +195,7 @@ export function claudeOffer(body) {
   const prefix = WAYS.legan.includes(role.more) ? 'mcp__legan__' : 'mcp__t3-code__'
   const name = prefix + step.tool[0]
   if (tools.some(tool => tool.name === name)) return { ...entry, call: { name, input: step.tool[1] } }
-  if (items.at(-1).name !== 'ToolSearch' && tools.some(tool => tool.name === 'ToolSearch')) return { ...entry, call: { name: 'ToolSearch', input: { query: `select:${TOOLS[role.more].map(tool => prefix + tool).join(',')}`, max_results: 5 } } }
+  if (items.at(-1).name !== 'ToolSearch' && tools.some(tool => tool.name === 'ToolSearch')) return { ...entry, call: { name: 'ToolSearch', input: { query: `select:${TOOLS[plain(role.more)].map(tool => prefix + tool).join(',')}`, max_results: 5 } } }
   return { ...entry, over: true, text: `FAILED no tool ${name}, only ${tools.map(tool => tool.name).join(' ')}` }
 }
 

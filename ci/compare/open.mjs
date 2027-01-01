@@ -15,6 +15,15 @@ export function endAll(place) {
   throw new Error(`Programs of ${place} do not end.`)
 }
 
+export function openAgents(root) {
+  return readdirSync('/proc').filter(name => /^\d+$/.test(name)).flatMap(pid => {
+    const args = read(`/proc/${pid}/cmdline`).split('\0')
+    const kind = args.includes('stream-json') ? 'claude' : /(^|\/)codex$/.test(args[0]) ? 'codex' : null
+    const home = read(`/proc/${pid}/environ`).split('\0').find(one => one.startsWith('HOME='))?.slice(5) ?? ''
+    return kind && `${home}/`.startsWith(`${root}/`) && !/^\S+ \(.*\) Z/.test(read(`/proc/${pid}/stat`)) ? [{ kind, pid: Number(pid), args: args.map(one => one.slice(0, 40)).join(' ').slice(0, 160) }] : []
+  })
+}
+
 export function openPrograms(work, names) {
   const seconds = Number(read('/proc/uptime').split(' ')[0])
   const found = readdirSync('/proc').filter(name => /^\d+$/.test(name)).flatMap(pid => {

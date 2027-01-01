@@ -133,6 +133,7 @@ export async function openT3({ work, real, codex = null, service, stops, out }) 
   }
   return {
     root: join(side.here.home, 'shop'),
+    place: work,
     wires: [wire],
     turnOff() {
       wire.isDead = true

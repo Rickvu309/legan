@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DONE, openIn, personText, toldText, WAYS } from './offers.mjs'
+import { openAgents } from './open.mjs'
 import { until } from './shared.mjs'
 
 const RTT = 40
@@ -44,7 +45,7 @@ export async function review({ products, service, out, head, round, left, writer
       Object.assign(job, { began: chat.began,
         said: end?.text ?? null, shownAt: shown && shown - chat.began, aiEndAt: end ? end.end - chat.began : null, checks, file,
         old: checks.filter(({ seen, newest }) => seen !== null && seen < newest).length, missing: checks.filter(({ seen }) => seen === null).length,
-        requests: service.log.slice(since).filter(one => one.shop === shop).length, side: service.log.slice(since).filter(({ side }) => side).length, open: left(name),
+        requests: service.log.slice(since).filter(one => one.shop === shop).length, side: service.log.slice(since).filter(({ side }) => side).length, open: left(name), agents: openAgents(product.place ?? product.root),
         page: page.error ?? `${page.chat} | ${page.line || 'no line'} | ${page.parts.join(' | ')}`,
         isRight: files.length === 1 && !openIn(file).length && last?.seen === version && last.open === 0 && end?.text === `${DONE} ${version}. The offer is in offer-${shop}.md.` && shown !== null,
       })
@@ -55,11 +56,13 @@ export async function review({ products, service, out, head, round, left, writer
     job.log ??= of()
     console.log(`${name} ${way}, ${writer} writes: ${job.error ?? (job.isRight ? `right after ${seconds(job.shownAt)} s` : 'NOT right')}, ${job.said ?? ''}`)
   }
+  await rest(15_000)
+  for (const name of Object.keys(products)) console.log(`15 seconds after the last one, ${name}: ${JSON.stringify(openAgents(products[name].place ?? products[name].root))}`)
   if (existsSync('/tmp/compare-marks.jsonl')) writeFileSync(join(out, 'marks.jsonl'), readFileSync('/tmp/compare-marks.jsonl'))
   writeFileSync(join(out, 'wires.json'), JSON.stringify(wires.map(({ log }) => log)))
   writeFileSync(join(out, 'review.json'), JSON.stringify(jobs, null, 2))
   const lines = [head, '', '| Product and way | Writes / checks | Right | Page has the answer | AI has answered | Checks | Old file | No file | Messages of the person before / first / after | AI requests (of them other) | Programs left open | The page at the end |', '| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |']
-  for (const job of jobs.toSorted((a, b) => `${a.writer}${a.name}${a.way}`.localeCompare(`${b.writer}${b.name}${b.way}`))) lines.push(`| ${job.name} ${job.way} | ${job.writer} / ${job.checker} | ${job.isRight ? 'yes' : 'NO'} | ${seconds(job.shownAt) ?? 'never'} | ${seconds(job.aiEndAt) ?? 'never'} | ${job.checks?.length ?? 0} | ${job.old ?? ''} | ${job.missing ?? ''} | ${job.before} / 1 / ${job.after} | ${job.requests ?? ''} (${job.side ?? ''}) | ${job.open ?? ''} | ${job.page ?? ''} |`)
+  for (const job of jobs.toSorted((a, b) => `${a.writer}${a.name}${a.way}`.localeCompare(`${b.writer}${b.name}${b.way}`))) lines.push(`| ${job.name} ${job.way} | ${job.writer} / ${job.checker} | ${job.isRight ? 'yes' : 'NO'} | ${seconds(job.shownAt) ?? 'never'} | ${seconds(job.aiEndAt) ?? 'never'} | ${job.checks?.length ?? 0} | ${job.old ?? ''} | ${job.missing ?? ''} | ${job.before} / 1 / ${job.after} | ${job.requests ?? ''} (${job.side ?? ''}) | ${job.agents ? ['claude', 'codex'].map(kind => `${job.agents.filter(one => one.kind === kind).length} ${kind}`).join(', ') : ''} | ${job.page ?? ''} |`)
   for (const job of jobs.filter(({ isRight }) => !isRight)) lines.push('', `Not right: ${job.name} ${job.way}, ${job.writer} writes. ${(job.error ?? '').slice(0, 1200)} ${(job.said ?? '').slice(0, 2500)}`, ...(job.log ?? []).slice(-8).map(one => `- ${JSON.stringify(one).slice(0, 900)}`))
   writeFileSync(join(out, 'table.md'), `${lines.join('\n')}\n`)
   console.log(lines.join('\n'))

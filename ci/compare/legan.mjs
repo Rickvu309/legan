@@ -93,6 +93,7 @@ export async function openLegan({ work, real, codex = null, service, stops }) {
   }
   return {
     root: join(homes.here),
+    place: work,
     wires: Object.values(wires),
     turnOff() {
       wires.there.isDead = true
