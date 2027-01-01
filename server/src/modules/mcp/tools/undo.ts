@@ -60,6 +60,7 @@ const isPlace = (place: string): place is Collection => place === 'issues' || pl
 
 async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope, key: string, outcome: Outcome): Promise<Outcome> {
   const { grant } = scope
+  if (grant.id) throw new ToolRefused(MISSING)
   const first = outcome.records[0]
   if (!first || grant.level !== 'full' || (first.kind === 'project' && grant.projects !== 'all')) throw new ToolRefused(MISSING)
   if (first.kind === 'project') await factory.lock(tx, grant.workspace)
@@ -99,6 +100,7 @@ async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope,
 
 export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: string, target: string): Promise<Outcome> {
   const { grant } = scope
+  if (grant.id) throw new ToolRefused(MISSING)
   const { records, documents, factory, runs } = parts
   const { workspace, person } = grant
   const { rows: [action] } = await tx.query<Action>(
