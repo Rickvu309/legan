@@ -21,11 +21,13 @@ import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mj
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
+import { CODEX_OPEN, codexDiagnostic } from './codex-open.mjs'
 import { CLAUDE_OPEN } from './open-input.mjs'
 import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { skillsOff } from './turn-skills.mjs'
 import { claudeTools as toolsInClaude, codexTools, givenTools, grokTools } from './tools.mjs'
+import { isVersion } from './restart.mjs'
 import { newer } from './update.mjs'
 
 const TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite']
@@ -73,13 +75,17 @@ export const shellTemp = temp => temp && process.platform === 'darwin' ? [`shell
 
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null, tools, fork = false, skills = [] }) {
+export function codexArgs({ opens = false, model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null, tools, fork = false, skills = [] }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
-  return [
-    'exec', '-C', task, ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
+  const shared = [
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
     ...codexProfile(documentProfile(), reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
-    ...settings([distrust(task), ...CODEX_ALONE, ...skills, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(tools?.args ?? []), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
+    ...settings([distrust(task), ...CODEX_ALONE, ...skills, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(tools?.args ?? []),
+  ]
+  if (opens) return [...shared, 'app-server']
+  return [
+    'exec', '-C', task, ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
+    ...shared, ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
 
@@ -173,9 +179,11 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
   return null
 }
 
+const FORKS_FROM = { codex: '0.177.3' }
+
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: ({ fork }) => ({ grants: personalGrants(), ...(fork && { newSession: randomUUID() }) }), tools: toolsInClaude, parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv, open: CLAUDE_OPEN },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, leaveSkills: skillsOff, tools: codexTools, parser: createCodexParser, open: { ...CODEX_OPEN, profileOf: codexProfileOf, from: FORKS_FROM.codex }, signalDiagnostic: codexDiagnostic, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: grokReachOf, tools: grokTools, parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -246,10 +254,26 @@ export async function changedVersion({ agent, allowed, command, cwd, signal }) {
   return version === allowed ? null : `${name} on this computer is now version ${version}, and this work was given to ${allowed ? `version ${allowed}` : 'another version'}. So it didn’t start. Try again.`
 }
 
-const FORKS_FROM = { codex: '0.177.3' }
 export const forks = ({ id, version, noSandbox }) => !!version && !noSandbox && worksOn(id) && ![oldestOf(id), FORKS_FROM[id]].some(oldest => oldest && newer(oldest, version))
 
-export const takesMessages = ({ id, version, noSandbox }) => !!AGENTS[id].open && !!version && !noSandbox && worksOn(id) && !newer(oldestOf(id), version)
+export function takesMessages({ id, version, noSandbox }, system = process.platform) {
+  const open = AGENTS[id]?.open
+  return !!open && !!version && (!open.from || isVersion(version)) && !noSandbox && worksOn(id) && (!open.systems || open.systems.includes(system)) && !newer(open.from ?? oldestOf(id), version)
+}
+
+export function opensFor(spec) {
+  if (spec.opens !== true || spec.ask != null || spec.work || typeof spec.agent !== 'string') return false
+  const open = AGENTS[spec.agent]?.open
+  return !!open && (!open.accepts || open.accepts(spec))
+}
+
+export async function canOpen(run, command, reach, agent) {
+  const open = AGENTS[run.agent].open
+  if (!open.check) return true
+  if (!agent || !takesMessages(agent)) return false
+  const version = await versionOf(command, run.cwd, run.work.signal)
+  return version === agent.version && open.check(reach)
+}
 
 const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 

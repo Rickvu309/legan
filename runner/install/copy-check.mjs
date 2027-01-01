@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { zstdDecompressSync } from 'node:zlib'
 import { claudeArgs, codexArgs, grokArgs, probeAgents, quiet } from '../agents.mjs'
 import { codexAsker } from '../codex-app.mjs'
 import { codexChanged, madeSince } from '../copies.mjs'
@@ -23,7 +24,12 @@ const WORD = 'BLUE-HERON'
 const LONG = Array.from({ length: 70 }, (_, i) => `Line ${i} of the long talk says one more thing about prices and plans.`).join('\n')
 const SIDE = /session_title|ultra-short dashboard/
 const parsed = text => { try { return JSON.parse(text) } catch { return null } }
-const bodyOf = async req => { const parts = []; for await (const one of req) parts.push(one); return Buffer.concat(parts).toString() }
+async function bodyOf(req) {
+  const parts = []
+  for await (const one of req) parts.push(one)
+  const bytes = Buffer.concat(parts)
+  return (req.headers['content-encoding'] === 'zstd' ? zstdDecompressSync(bytes) : bytes).toString()
+}
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text) }
 const wide = value => typeof value === 'string' ? value : JSON.stringify(value)
 
@@ -99,20 +105,21 @@ const SAY = {
   },
 }
 
-export async function modelFor(agent, { name, steps = [], text = `The answer of ${name}.`, hold, onStep }) {
+export async function modelFor(agent, { name, steps = [], text = `The answer of ${name}.`, hold, onStep, catalog, listen = listening }) {
   const kind = KINDS[agent]
   const state = { bodies: [], answers: {}, other: new Set() }
   let at = 0
   let waiting = null
   let again = 0
-  const one = await listening(async (req, res) => {
+  const one = await listen(async (req, res) => {
     const raw = await bodyOf(req)
     const json = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
     const path = req.url.split('?')[0]
     const talks = { claude: /\/messages$/, codex: /\/responses$/, grok: /\/chat\/completions$/ }[agent].test(path)
+    if (catalog && talks && req.method !== 'POST') return json({}, 426)
     if (!talks) {
       state.other.add(`${req.method} ${path}`)
-      if (path.endsWith('models')) return json({ object: 'list', data: [{ id: 'made-up', object: 'model' }] })
+      if (path.endsWith('models')) return json(catalog ?? { object: 'list', data: [{ id: 'made-up', object: 'model' }] })
       return json(/count_tokens/.test(path) ? { input_tokens: 1 } : {}, /count_tokens/.test(path) ? 200 : 404)
     }
     const body = JSON.parse(raw)
