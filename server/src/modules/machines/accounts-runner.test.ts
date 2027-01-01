@@ -60,7 +60,7 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
     if ('closeAllConnections' in server) server.closeAllConnections()
     await waitFor('the test server to close', new Promise<void>(resolve => server.close(() => resolve())), { seen: () => output })
     await platform.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   let output = ''
   const legan = (...args: string[]) => {
