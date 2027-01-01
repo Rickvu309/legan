@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readJsonLines } from '../json-lines.mjs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { claudeArgs } from '../agents.mjs'
 import { startKept } from '../launch.mjs'
@@ -36,7 +36,7 @@ async function work({ program, home, folder, name, isOpen, prompt, steps, text, 
   const input = isOpen ? openInput({ stdin: child.stdin, words: CLAUDE_OPEN, onState: (id, state) => { run.states.push(`${id} ${state}`); run.messages.set(id, { ...run.messages.get(id), state }) }, onWrite: (uuid, id) => { if (id) run.messages.set(id, { state: 'taken', uuid }); else run.opening = uuid } }) : null
   run.input = input
   run.stop = () => kept.stop(input.leave())
-  createInterface({ input: child.stdout }).on('line', line => {
+  readJsonLines(child.stdout, line => {
     input?.hear(line)
     const event = parsed(line)
     if (event?.type === 'system' && event.subtype === 'init') {
