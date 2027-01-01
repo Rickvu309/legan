@@ -248,6 +248,19 @@ export const StoppedWithMain: Story = {
   },
 }
 
+const ENDED: Turn = { state: 'failed', ask: 'Read the offers and write a short table.', by: FROM, says: '“Studio” restarted while Legan was working, so this did not finish.' }
+const restarted = (next: Turn): Made => ({ ...made('sub-hotels', 'Compare the hotel offers', [ENDED, next], { parent: MAIN }), read: { session: 'sub-hotels', state: 'ended' } })
+const WENT_ON: Turn = { state: 'done', ask: 'Your computer restarted.', by: { by: 'legan', chat: MAIN }, says: 'The second hotel is the best offer. Breakfast is included, and you can cancel until January 20.' }
+
+export const GoesOnByItself: Story = {
+  ...open([main(), restarted(WENT_ON)], {}, { at: 'sub-hotels' }),
+  name: 'A sub-agent goes on by itself after its computer restarted',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Legan continued by itself.')).toBeVisible()
+    await expect(within(canvasElement).queryByText('Your computer restarted.')).toBeNull()
+  },
+}
+
 export const ListAndArchive: Story = {
   ...open([main(), HOTELS, sub('sub-visa', 'Read the visa rules', 'done', 'ended')]),
   name: 'The list folds sub-agents that ended, and archive takes them along',
