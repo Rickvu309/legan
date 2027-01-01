@@ -244,6 +244,11 @@ async function main() {
         return { error: message }
       }
       legan(join(work, 'runner-home')).writeSources({ 'verify-local': { name: 'Local model', agent: 'claude', protocol: PROTOCOLS.claude, address: 'http://127.0.0.1:8030', model: 'small' } })
+      for (const child of runners.filter(alive)) {
+        child.kill('SIGTERM')
+        if (alive(child)) await once(child, 'exit')
+      }
+      if (existsSync(join(work, 'runner-home', 'runner.json'))) runnerCli(['start'], 'runner.log')
       return { on: true }
     },
     'GET /team-times': async () => teamTimes([...agentCalls(calls), ...secondCalls()]) ?? { error: 'no chat started sub-agents yet' },
