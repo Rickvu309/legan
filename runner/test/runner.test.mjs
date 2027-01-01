@@ -744,6 +744,22 @@ test('a saved conversation that is gone is reported as its own reason, wherever 
 const ENDED = 'could not read /srv/lan/config.toml for lan@mail.example at https://host.example/v1?key=made-up-9f3a, x-api-key: made-up-7c1b'
 const ENDED_SHOWN = 'could not read [path] for [address] at [address] x-api-key: [redacted]'
 
+test('a signal before the final Codex event keeps diagnostics even before the first event', UNIX, async t => {
+  const { backend, start, home } = await setup(t)
+  start()
+  for (const later of [false, true]) {
+    const folder = `signal-${later}`
+    const run = backend.queueRun({ agent: 'codex', folder, prompt: later ? '[signal][started]' : '[signal]' })
+    if (later) {
+      await started(backend, run.id)
+      writeFileSync(join(home.tasks, folder, 'reported'), '')
+    }
+    await backend.settled(run.id)
+    const { type, error } = backend.events(run.id).at(-1)
+    assert.deepEqual([type, error], ['failed', 'A diagnostic message'])
+  }
+})
+
 test('the last words of a program are shown without a path, an address or a key, wherever it says them', async t => {
   const { backend, start } = await setup(t)
   start()

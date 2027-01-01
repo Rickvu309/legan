@@ -65,6 +65,6 @@ test('with the real runner a main agent writes to its sub-agent, which reads it 
   assert.deepEqual(itsChat.activities.filter(({ type }) => type === 'prompt').map(({ body, inside, by }) => [body, !!inside, by?.by]), [[TASK, false, 'agent'], [TEXT, true, 'agent']])
   assert.deepEqual([itsChat.activities.filter(({ type }) => type === 'response').length, (await records.list(me, 'agentRuns')).length, heardBy('sub').length, heardBy('main').length], [1, 3, 2, 3])
   const ms = heard.at - from!
-  t.diagnostic(`From the main agent to its sub-agent with ${NETWORK_MS} ms of network: ${ms} ms.`)
+  t.diagnostic(`Measured: from the main agent to its sub-agent with ${NETWORK_MS} ms of network: ${ms} ms.`)
   assert.ok(ms < SOON_MS, `${ms} ms`)
 })

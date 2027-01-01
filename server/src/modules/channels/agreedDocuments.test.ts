@@ -1182,17 +1182,19 @@ test('work is closed with a document that it names', async t => {
   assert.equal(await isClosed(), true)
 })
 
-test('the chat names someone else’s document that did not fit', async t => {
+test('a document that did not fit and gets text from someone else while the turn waits takes the web away, and the chat says that it was left out', async t => {
   const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
   await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
   await c.agree(undefined, () => c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' }))
+  assert.deepEqual(await c.work(), [], 'the document got text from someone else while the turn waited')
   const { run, has } = await c.started()
+  assert.deepEqual([run.mode, run.web], ['outside', false])
   assert.deepEqual(has, [1])
   assert.doesNotMatch(run.prompt, /Rules of the other office/)
-  assert.ok(run.prompt.includes('because there was too much text for this work: a document from someone else. Do not guess what they say.'))
+  assert.match(run.prompt, /Legan left one or more documents out of this work, because there was too much text\. You can not see which\./)
   await c.computer.finish(run, 'Ready.')
   await c.settle()
-  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan didn’t read “Rules of the other office”, because there was too much text for this work.')
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan left one or more documents out of this work, because there was too much text.')
 })
 
 test('a document that the conversation already has is not named as one that Legan did not read', async t => {
@@ -1213,14 +1215,19 @@ test('a document that the conversation already has is not named as one that Lega
   assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready again.')
 })
 
-test('a later prompt of that work holds the earlier answer without the line that Legan added', async t => {
+test('the chat names someone else’s document that did not fit, and a later prompt of that work holds the earlier answer without the line that Legan added', async t => {
   const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
   await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
-  await c.agree(undefined, () => c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' }))
-  const { run } = await c.started()
+  const choose = c.conversation.documentsForWork
+  t.mock.method(c.conversation, 'documentsForWork', async (...args: Parameters<typeof choose>) => ({ ...await choose(...args), tooLong: [{ id: 'doc-rules2', title: 'Rules of the other office', outside: true }] }))
+  await c.agree()
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [1])
+  assert.doesNotMatch(run.prompt, /Rules of the other office/)
+  assert.ok(run.prompt.includes('because there was too much text for this work: a document from someone else. Do not guess what they say.'))
   await c.computer.finish(run, 'Ready.')
   await c.settle()
-  assert.match((await c.s.runs.get(c.accountId, run.id))?.text ?? '', /Rules of the other office/)
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan didn’t read “Rules of the other office”, because there was too much text for this work.')
   c.platform.clock.advance(1000)
   await c.write('And close at five')
   const turn = await c.turn()

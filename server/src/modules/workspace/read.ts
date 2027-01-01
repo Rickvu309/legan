@@ -8,7 +8,7 @@ import { LIMITS } from './limits.ts'
 import { soleOwner } from './reading.ts'
 import { PLACE_FIELDS } from './recordAccess.ts'
 import { fieldsSql, gateIn } from './visible.ts'
-import { ISSUES_COLLECTION, leganMayRead } from './work.ts'
+import { ISSUES_COLLECTION, isOutside, leganMayRead } from './work.ts'
 import type { Change, Origin, Reader, Snapshot, WorkspaceRecord } from './index.ts'
 
 export type ChangesSince = { resync: false; seq: number; visibleSeq?: number; changes: Change[]; more: boolean } | { resync: true }
@@ -756,6 +756,18 @@ export async function readAtTake(q: Queryable, accountId: AccountId, ids: readon
     if (requested.has(UNKNOWN_ORIGIN)) inspect.add(UNKNOWN_ORIGIN)
   }
   return { web, deletedIssues, deletedDocuments, inspect, parents }
+}
+
+export async function readAnyOutside(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<boolean> {
+  if (!ids.length) return false
+  const { rows } = await q.query<{ data: Record<string, unknown> }>(
+    `select jsonb_build_object('outside', data -> 'outside', 'source', data -> 'source') as data from workspace_records
+     where account_id = $1 and not deleted and data ?| array['outside', 'source'] and (
+       (collection = any('{issues,documents,projects}') and id = any($2))
+       or (collection = 'documents' and id in (select data ->> 'document' from workspace_records where account_id = $1 and collection = 'issues' and id = any($2) and not deleted)))`,
+    [accountId, ids],
+  )
+  return rows.some(row => isOutside(row.data))
 }
 
 export type ProposalSource = { origin: Exclude<Origin, 'browser'>; mutation: string; activity: string; versions: string }

@@ -218,7 +218,7 @@ test('only the program’s own words about a message count as a receipt', () => 
 
 test('an agent takes messages from the oldest version that Legan works with, and only one that has an open input', () => {
   assert.deepEqual(['2.1.319', '2.1.318', undefined].map(version => takesMessages({ id: 'claude', version })), [true, false, false])
-  assert.deepEqual([takesMessages({ id: 'claude', version: '2.1.400', noSandbox: true }), takesMessages({ id: 'codex', version: '9.0.0' }), takesMessages({ id: 'grok', version: '9.0.0' })], [false, false, false])
+  assert.deepEqual([takesMessages({ id: 'claude', version: '2.1.400', noSandbox: true }), takesMessages({ id: 'codex', version: '9.0.0' }, 'win32'), takesMessages({ id: 'grok', version: '9.0.0' })], [false, false, false])
 })
 
 const reader = log => `const fs = require('node:fs')
@@ -604,5 +604,7 @@ test('a computer says that it takes messages, and which agent does', async t => 
   const { backend } = await working(t)
   const [machine] = backend.machines.values()
   await backend.until(() => machine.agents?.some(({ id }) => id === 'claude'), undefined, 'the agents')
-  assert.deepEqual(machine.agents.filter(agent => agent.takesMessages).map(({ id }) => id), ['claude'])
+  const expected = process.platform === 'win32' ? ['claude'] : ['claude', 'codex']
+  assert.deepEqual(machine.agents.filter(agent => agent.takesMessages).map(({ id }) => id), expected)
+  assert.deepEqual(machine.agents.filter(agent => agent.messagesStay).map(({ id }) => id), expected.slice(1))
 })

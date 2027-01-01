@@ -363,6 +363,17 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     if (inside) console.log(JSON.stringify({ type: 'turn.failed', error: { message: words } })); else console.error(words)
     process.exitCode = 1; return
   }
+  if (prompt.includes('[signal]')) {
+    const fail = () => process.stderr.write('A diagnostic message\\n', () => process.kill(process.pid, 'SIGKILL'))
+    if (prompt.includes('[started]')) {
+      console.log(JSON.stringify({ type: 'thread.started', thread_id: '01a27d0b-9e00-7483-9b3b-68167cd22470' }))
+      const after = setInterval(() => {
+        if (fs.existsSync('reported')) { clearInterval(after); fail() }
+      }, 20)
+      return
+    }
+    return fail()
+  }
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
     fs.writeFileSync('late-1.md', '# Late\\n')

@@ -31,9 +31,11 @@ export async function open({ on = true, agents = TAKING as object[] } = {}) {
     await says(spec, { type: 'started', sessionId: `agent-${spec.id.replace('_', '-')}`, opens: true })
     return spec
   }
+  let accounts: object[] = []
+  const signsIn = (...now: object[]) => { accounts = now }
   const polls = async (running: readonly string[], server?: Server, at: Computer = s.desk): Promise<RunnerCommand[]> => {
     s.platform.clock.advance(1000)
-    const res = await post('/api/runner/poll', at.token, { agents, running, accounts: [], version: '99.0.0', commands: true, closes: true }, server)
+    const res = await post('/api/runner/poll', at.token, { agents, running, accounts, version: '99.0.0', commands: true, closes: true }, server)
     assert.equal(res.status, 200)
     return (await res.json() as { commands: RunnerCommand[] }).commands
   }
@@ -62,6 +64,6 @@ export async function open({ on = true, agents = TAKING as object[] } = {}) {
     s.platform.clock.advance(61_000)
     await s.runs.sweep()
   }
-  return { ...s, tell, says, about, begin, polls, gets, writes, presses, handed, rows, shown, record, loses }
+  return { ...s, tell, says, about, begin, signsIn, polls, gets, writes, presses, handed, rows, shown, record, loses }
 }
 export type Now = Awaited<ReturnType<typeof open>>

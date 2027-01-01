@@ -5,7 +5,7 @@ import type { RunView } from './index.ts'
 import { NETWORK_MS, realRunner, until } from './testing/realRunner.ts'
 
 const MESSAGES = ['One', 'Two', 'Three', 'Four', 'Five']
-const SOON_MS = 2_000
+const SOON_MS = 500
 
 const AGENT = `
 let count = 0
@@ -41,6 +41,49 @@ test('the real runner gives an agent each message while it works, soon after the
   await platform.outbox.drain()
   assert.equal((await chat()).activities.filter(({ type }) => type === 'response').length, 1)
   const median = waits.toSorted((a, b) => a - b)[Math.floor(waits.length / 2)]!
-  t.diagnostic(`From the person to the agent with ${NETWORK_MS} ms of network: ${waits.join(', ')} ms, median ${median} ms.`)
+  t.diagnostic(`Measured: from the person to the agent with ${NETWORK_MS} ms of network: ${waits.join(', ')} ms, median ${median} ms.`)
   assert.ok(median < SOON_MS, `${median} ms`)
+})
+
+const KEEPS = `
+const keeps = uuid => {
+  const folder = require('node:path').dirname(process.argv[1]) + '/.claude/projects/folder'
+  fs.mkdirSync(folder, { recursive: true })
+  fs.appendFileSync(folder + '/b5a0c2d4-0000-4000-8000-000000000003.jsonl', JSON.stringify({ type: 'user', uuid }) + '\\n')
+}
+let count = 0
+hears((text, read, uuid) => {
+  note({ text, pid: process.pid })
+  const isFirst = !count++
+  if (isFirst) begin('b5a0c2d4-0000-4000-8000-000000000003')
+  if (!isFirst && text.endsWith('Two')) return
+  keeps(uuid)
+  read()
+  if (isFirst && text.endsWith('Two')) end('All done.')
+  else say('I read message ' + count + '.')
+})`
+
+test('the real runner is killed after a message reached the agent and before the agent read it: the message waits, starts once, and the one that was read never starts again', async t => {
+  const { platform, me, post, restarts, lines, said, records } = await realRunner<{ text: string; pid: number }>(t, { script: KEEPS })
+  const sends = (message: string, n: number) => post<{ run?: RunView; waiting?: WaitingAnswer }>('/api/runs', { sessionId: 'ses-again', requestId: `again-${n}`, message, waits: true, now: true })
+  const chat = async () => (await records.get(me, 'agentSessions', 'ses-again'))?.data as unknown as AgentSession
+  const prompts = async () => (await chat()).activities.filter(({ type }) => type === 'prompt').map(({ body, inside }) => [body, !!inside])
+  const { run } = await sends('Go', 0)
+  await until(async () => (await records.get(me, 'agentRuns', run!.id))?.data?.['takesMessages'], said('the turn to take messages'))
+  await sends('One', 1)
+  await until(async () => (await prompts()).length === 2, said('the agent to read the first message'))
+  const { waiting } = await sends('Two', 2)
+  assert.equal(waiting?.state, 'handed', JSON.stringify(waiting))
+  await until(() => lines().length === 3, said('the second message to reach the agent'))
+  await restarts()
+  await until(async () => (await records.get(me, 'agentRuns', run!.id))?.data?.['state'] === 'failed', said('the runner to tell that it started again'))
+  await platform.outbox.drain()
+  assert.deepEqual([(await chat()).line?.map(({ id, state }) => [id, state]), await prompts()], [[[waiting.id, 'waiting']], [['Go', false], ['One', true]]])
+
+  await post(`/api/runs/waiting/${waiting.id}/send`)
+  await until(async () => (await chat()).activities.some(({ type }) => type === 'response'), said('the second message to start as a turn'))
+  await platform.outbox.drain()
+  assert.deepEqual([(await chat()).line, await prompts()], [[], [['Go', false], ['One', true], ['Two', false]]])
+  const [first, ...others] = lines()
+  assert.deepEqual(others.map(({ text, pid }) => [text.split('\n').at(-1), pid === first!.pid]), [['One', true], ['Two', true], ['Two', false]])
 })
