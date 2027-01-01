@@ -395,7 +395,7 @@ export const AnswerWithAnotherModel: Story = {
   name: 'On a work item, an answer with another model names it above the box',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Your reply goes to Haiku. Opus did the work so far.')).toBeVisible()
-    await userEvent.type(await box(canvasElement), 'On Monday.{Enter}')
+    await userEvent.type(within(canvasElement).getAllByRole('textbox', { name: 'Leave a reply…' }).at(-1)!, 'On Monday.{Enter}')
     await waitFor(() => expect(sent).toEqual([{ message: 'On Monday.', pick: { agent: 'claude', model: 'haiku' }, run: 'run-1' }]))
   },
 }
