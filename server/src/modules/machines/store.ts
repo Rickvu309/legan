@@ -441,7 +441,7 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
 
     async hold(tx: Tx, accountId: AccountId, person: AccountId | 'account', ids: readonly string[] | null, hub: MachineId | null = null): Promise<Computer[]> {
       const { rows } = await tx.query<ListedRow>(
-        `select ${COLUMNS} from machines_computers c where account_id = $1 and ($2::text[] is null or id = any($2)) and revoked_at is null
+        `select ${WITH_AUDIENCE} from machines_computers c where account_id = $1 and ($2::text[] is null or id = any($2)) and revoked_at is null
          and ($3::text is null or ${mayUseComputerSql('c', '$3')})
          and ($4::text is null or (coalesce(c.owner_id, c.account_id) = $3 and exists (
            select 1 from machines_computers h where h.id = $4 and h.account_id = $1 and h.revoked_at is null and ${sameOwner('c', 'h')})))

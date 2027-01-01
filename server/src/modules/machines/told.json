@@ -22,6 +22,8 @@
       "notTaken": "a newer version that did not start, did not keep running there or needs a newer Node.js",
       "repos": "You add a repository with `legan repo add`",
       "commands": "whether the computer can run commands in a sandbox",
+      "sharedLinux": "Whether the computer runs Linux",
+      "sharedComputer": "whether the runner last worked in shared mode",
       "closes": "whether the runner can do a job that may only read",
       "accounts": "The details of your accounts",
       "left": "about the limits of your Claude or ChatGPT plan",

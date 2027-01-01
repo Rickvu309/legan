@@ -23,6 +23,7 @@ test('a shared computer advertises and claims only builds for configured AI addr
   assert.ok(source)
   const pick = { source: String(source.data['source']), machine }
   const targets = async () => (await member.ok<WorkTargets>('GET', '/machines/targets?repository=' + REPO))
+  const target = () => platform.db.tx(tx => computers.target(tx, workspace, member.accountId, { machine, account: source.id, repository: REPO, model: null }))
   const choose = (kind: 'build' | 'chat' | 'test' | 'document', by = pick) => runs.resolve(workspace, { kind, pick: by, repository: REPO, projectId: 'portal' }, { person: member.accountId })
   const blocked = async () => (await targets()).computers.find(one => one.id === machine)?.block?.reason
   const enable = () => computers.setAudience(workspace, machine, 'workspace', null)
@@ -53,6 +54,7 @@ test('a shared computer advertises and claims only builds for configured AI addr
   const offered = await targets()
   assert.equal(offered.computers.find(one => one.id === machine)?.accounts[source.id]?.block, null)
   assert.deepEqual(offered.sharedSources?.map(({ host, name, machine: at }) => ({ host, name, at })), [{ host: '', name: 'Local model', at: machine }])
+  assert.equal((await target()).target?.account, source.id)
 
   const run = await runs.start(workspace, {
     startedBy: member.accountId, projectId: 'portal', sessionId: fresh(), requestId: fresh(), message: 'Build it.', machineId: machine,
@@ -65,6 +67,7 @@ test('a shared computer advertises and claims only builds for configured AI addr
   report.commands = false
   assert.ok(!(await bench.claim()).some(asked => asked.id === run.id))
   assert.equal(await blocked(), 'shared_sandbox')
+  assert.equal((await target()).block?.reason, 'shared_sandbox')
   assert.equal((await choose('build')).refused?.reason, 'shared_sandbox')
   assert.match((await runs.get(workspace, run.id))?.queuedReason ?? '', /working safety sandbox/)
   report.commands = true

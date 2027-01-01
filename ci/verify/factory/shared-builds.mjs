@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { legan } from '../../../runner/home.mjs'
 import { letSandboxStart } from '../../../runner/install/let-sandbox-start.mjs'
 import { SHARED_PATH } from '../../../runner/shared.mjs'
 import { fakeAgent } from '../../../runner/test/fake-agents.mjs'
-import { pullRequests } from './bench.mjs'
+import { git, pullRequests } from './bench.mjs'
 import { requestId, until } from './world.mjs'
 
 const ENTRY = String.raw`
@@ -33,9 +34,20 @@ process.stdin.on('data', chunk => input += chunk).on('end', () => {
 
 export async function sharedBuilds(w) {
   await letSandboxStart({ path: SHARED_PATH, sudo: process.env.CI === 'true' })
+  const { checkout } = w.bench
+  writeFileSync(join(checkout, '.gitignore'), 'installed.txt\n')
+  git(checkout, 'add', '.gitignore')
+  git(checkout, 'commit', '-qm', 'Ignore installed packages')
+  git(checkout, 'push', '-q', 'origin', 'main')
   const first = await w.order('first-shared-build')
   const second = await w.order('second-shared-build')
   const member = await w.member()
+  const team = 'stock-room-team'
+  const shared = await w.write([
+    { collection: 'teams', id: team, op: 'put', data: { name: 'Stock room', access: 'open', members: ['mv'] } },
+    { collection: 'projects', id: await w.project(), op: 'patch', data: { team } },
+  ])
+  assert.deepEqual(shared.results.map(one => one.status), ['applied', 'applied'])
   const desk = w.bench.computers.build
   desk.env.LEGAN_CODEX = fakeAgent(desk.home, 'shared-codex', ENTRY)
   const owner = await w.connect('build')
@@ -46,7 +58,6 @@ export async function sharedBuilds(w) {
   const { id: entry } = address
   await w.database("update machines_computers set audience = 'workspace' where id = $1", [owner.machine])
   const target = { machine: owner.machine, account: entry, source: address.data.source, model: 'gpt-5.4-mini' }
-  await w.write([{ collection: 'projects', id: await w.project(), op: 'patch', data: { team: null } }])
   for (const [order, who] of [[first, w.api], [second, member.api]]) {
     const pressed = await w.press(order, target, requestId(), who)
     assert.equal(pressed.status, 200, pressed.message)
