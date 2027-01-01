@@ -15,9 +15,9 @@ const OPUS = 'claude-opus-5-6'
 const ranOn = (model: string) => ({ type: 'started', sessionId: 'agent-own', model })
 const FULL = { window: 'seven_day_opus', hours: 48 }
 
-async function reaches(s: Bench, { window, hours }: typeof FULL = FULL): Promise<string> {
+async function reaches(s: Bench, { window, hours }: typeof FULL = FULL, on: { agent: 'claude' } | { source: string } = { agent: 'claude' }): Promise<string> {
   s.platform.clock.advance(1)
-  const other = await s.main({ pick: { agent: 'claude', model: OPUS, chosen: true } })
+  const other = await s.main({ pick: { ...on, model: OPUS, chosen: true } })
   const resetsAt = new Date(s.platform.clock.now().getTime() + hours * HOUR).toISOString()
   await s.report(other, [{ type: 'failed', error: 'Limit', reason: 'plan_limit', limit: { window, resetsAt } }])
   s.platform.clock.advance(1)
@@ -131,4 +131,61 @@ for (const [ran, goes] of [[SONNET, true], [OPUS, false]] as const) test(`a chec
   assert.deepEqual(seen, [ran, goes ? null : FULL.window])
   await s.report(await s.works(next.id), [])
   assert.equal(await s.runs.chats.nextModel(s.platform.db, s.me, sub.session, { source, model: null }), null)
+})
+
+async function wakesAfter(s: Bench, pick: { agent: 'claude' } | { source: string }, model: string | null, ran: string): Promise<number> {
+  const main = await s.main({ pick: { ...pick, model, chosen: true } })
+  const sub = await s.started(main.id)
+  const spec = await s.works(sub.run)
+  await s.report(main, [ranOn(ran), { type: 'done', text: 'I wait.' }])
+  await s.done(spec)
+  await reaches(s, FULL, pick)
+  await s.drain()
+  return (await wakesOf(s, main)).length
+}
+
+for (const [named, ran, goes] of [['best', OPUS, false], ['sonnet', OPUS, false], ['best', SONNET, true], ['sonnet', SONNET, true]] as const) {
+  const name = (what: string) => `a turn named ${named} ran on ${ran}: after the weekly limit of Opus ${what} ${goes ? 'starts' : 'waits'}`
+
+  test(name('the next turn of the main chat'), async () => {
+    assert.equal(await wakesAfter(await bench(), { agent: 'claude' }, named, ran), goes ? 1 : 0)
+  })
+
+  test(name('the turn after a restart'), async () => {
+    const s = await bench()
+    const main = await s.main({ message: `Use ${named}` })
+    const sub = await s.started(main.id, { pick: { agent: 'claude', model: named } })
+    const spec: RunSpec = await s.works(sub.run)
+    await s.report(spec, [ranOn(ran)])
+    await s.done(main)
+    await reaches(s)
+    await s.report(await s.works(sub.run), [ranOn(ran), { type: 'failed', error: 'Raw words', reason: 'runner_restarted' }])
+    await s.drain()
+    const again = (await turnsIn(s.platform.db, s.me, sub.session)).filter(({ request }) => request === againId(spec.id as RunId))
+    assert.equal(again.length, goes ? 1 : 0)
+  })
+
+  test(name('a message to a sub-agent'), async () => {
+    const s = await bench()
+    const main = await s.main({ message: `Use ${named}` })
+    const sub = await s.started(main.id, { pick: { agent: 'claude', model: named } })
+    await s.report(await s.works(sub.run), [ranOn(ran), { type: 'question', text: 'Which shelf?' }])
+    const until = await reaches(s)
+    const answer = await s.start(main.id, { to: sub.session, task: 'The left one.' })
+    assert.deepEqual(answer.ok ? 'started' : [answer.reason, answer.until], goes ? 'started' : ['plan_limit', until])
+  })
+}
+
+test('another name than last time counts: a sub-agent that ran on Opus goes on with Sonnet after the weekly limit of Opus', async () => {
+  const s = await bench()
+  const main = await s.main({ message: 'Use best, then sonnet' })
+  const sub = await s.started(main.id, { pick: { agent: 'claude', model: 'best' } })
+  await s.report(await s.works(sub.run), [ranOn(OPUS), { type: 'question', text: 'Which shelf?' }])
+  await reaches(s)
+  await s.started(main.id, { to: sub.session, task: 'The left one.', pick: { agent: 'claude', model: 'sonnet' } })
+})
+
+for (const [named, ran, goes] of [[null, SONNET, false], ['sonnet', SONNET, true], ['best', OPUS, false]] as const) test(`on a hub, a main chat with ${named ?? 'no'} model named ran on ${ran}: after the weekly limit of Opus its next turn ${goes ? 'starts' : 'waits'}`, async () => {
+  const s = await bench()
+  assert.equal(await wakesAfter(s, { source: await s.hub('Hub box', ['local']) }, named, ran), goes ? 1 : 0)
 })
