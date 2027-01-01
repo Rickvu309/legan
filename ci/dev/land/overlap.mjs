@@ -30,7 +30,7 @@ export function overlap(ours, theirs, { readOurs, readTheirs }) {
   return importer(ours, yours, readOurs) ?? importer(theirs, mine, readTheirs)
 }
 
-const changed = (git, from, to) => git('diff', '--name-only', '--no-renames', from, to).split('\n').filter(Boolean)
+export const changed = (git, from, to) => git('diff', '--name-only', '--no-renames', from, to).split('\n').filter(Boolean)
 
 function history(git, base, main) {
   const log = git('log', '--reverse', '--format=%x00%H%x09%P%x09%s', '--name-only', '--no-renames', '--no-show-signature', `${base}..${main}`)
@@ -68,9 +68,8 @@ function batch(names, cwd, env) {
   return texts
 }
 
-export function newerOverlapping(git, { base, main, head, cwd, env }) {
+export function newerOverlapping(git, { base, main, head, cwd, env, ours = changed(git, base, head) }) {
   if (base === main) return []
-  const ours = changed(git, base, head)
   const commits = history(git, base, main)
   const names = commits.flatMap(({ sha, paths }) => paths.filter(path => CODE.test(path)).map(path => `${sha}:${path}`))
   const positions = new Map(names.map((name, i) => [name, i]))

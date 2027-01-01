@@ -790,7 +790,7 @@ export const OldAddresses: Story = {
     await expect(getRoute().path).toBe('/router/computer/studio')
     navigate('/settings')
     const settings = within(await within(canvasElement).findByRole('navigation', { name: 'Settings sections' }))
-    await userEvent.click(settings.getByRole('link', { name: 'Router' }))
+    await userEvent.click(settings.getByRole('link', { name: 'Computers' }))
     await heading(canvasElement, 'One job is running')
     await expect(getState().computers).toHaveLength(3)
   },

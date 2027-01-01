@@ -6,12 +6,6 @@ app/src/pages/issues-list:
     files:
       - app/src/pages/settings/channels.ts
 app/src/pages/org:
-  app/src/pages/org/Members.tsx:
-    violations:
-      - dependency
-      - privacy
-    files:
-      - app/src/pages/settings/people.tsx
   app/src/pages/org/Sidebar.tsx:
     violations:
       - dependency
