@@ -6,7 +6,7 @@ import { holdOutside, type Writer } from './carried.ts'
 import { nextModelIn } from './nextModel.ts'
 import { ownWords } from './ownWords.ts'
 import type { RunFile } from './context.ts'
-import { endsOf, progress, withdrawnAfter } from './progress.ts'
+import { endsOf, following, progress, withdrawnAfter } from './progress.ts'
 import type { OutsideNow } from './judged.ts'
 import type { ClosedFor, OpenChats } from './reader.ts'
 import type { Mark } from './accountOrder.ts'
@@ -41,6 +41,7 @@ export type Chats = {
   limit(q: Queryable, accountId: AccountId, source: string, model: string | null | 'every model', now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
   holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>>
   progress: typeof progress
+  following: typeof following
   endsOf: typeof endsOf
   withdrawnAfter: typeof withdrawnAfter
   outsideNow: OutsideNow
@@ -131,6 +132,7 @@ export const chats: Omit<Chats, 'lastRead' | 'limit' | 'outsideNow' | 'closedFor
   },
   holdOutside,
   progress,
+  following,
   endsOf,
   withdrawnAfter,
   used: usedBy,

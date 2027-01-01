@@ -206,6 +206,8 @@ export const addGiven = async (q: Queryable, run: string, id: string, kind: stri
 
 export const addRead = async (q: Queryable, run: string, read: string): Promise<void> => void await q.query('update runs_runs set saw_chats = true, read_runs = read_runs || $2::text where id = $1', [run, read])
 
+export const leaveOut = async (q: Queryable, run: string, left: string): Promise<void> => void await q.query('update runs_runs set without = array[$2] where id = $1', [run, left])
+
 export const marksOf = async (q: Queryable, run: string): Promise<Marks> => (await q.query<Marks>(
   `select used_web as used, saw_chats as saw, array(select unnest(read_runs) order by 1) as read, array(select unnest(given) order by 1) as given, coalesce(kinds, '{}') as kinds,
      array(select one->>'run' from jsonb_array_elements(quote) as source(one) where one->'carried' = 'true') as carried from runs_runs where id = $1`, [run])).rows[0]!
@@ -242,4 +244,13 @@ export const ENDS_INSIDE = /update runs_waiting set reason = \$3, state = case w
 
 export async function forgetSource(db: Db, run: RunId): Promise<void> {
   await db.query('update runs_runs set source = null where id = $1', [run])
+}
+
+export const broughtIn = async (q: Queryable, run: string): Promise<[path: string, file: string, by: string][]> => (await q.query<{ path: string; fileId: string; broughtBy?: string }>(
+  "select f->>'path' as path, f->>'fileId' as \"fileId\", f->>'broughtBy' as \"broughtBy\" from runs_runs r, jsonb_array_elements(r.inputs) f where r.id = $1 and f->'broughtBy' is not null order by 1", [run])).rows.map(({ path, fileId, broughtBy }) => [path, fileId, broughtBy!])
+
+export async function addLater(q: Queryable, run: string, count: number): Promise<void> {
+  await q.query(
+    `insert into runs_runs select (jsonb_populate_record(r, jsonb_build_object('id', r.id || '_' || i, 'request_id', r.id || '_' || i, 'n', (select max(n) from runs_runs) + i, 'result_text', 'Other', 'quote', '[]'::jsonb))).*
+     from runs_runs r, generate_series(1, $2::int) i where r.id = $1`, [run, count])
 }

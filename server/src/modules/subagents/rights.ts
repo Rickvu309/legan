@@ -9,6 +9,8 @@ export const reachIn = (settings: Readonly<Record<string, unknown>> | null | und
 
 export const ONLY_NAMED = 'The person lets you find and read only the chats that they name with @ in this chat, and your own sub-agents; they can change this in Settings, under AI & agents, “Your other chats”.'
 
+export const ONLY_NAMED_IN_REQUEST = 'The person lets you find and read only the chats that they name with @ in the request you work on; they can change this in Settings, under AI & agents, “Your other chats”.'
+
 export const isShut = ({ outside, web }: Holder): boolean => outside && web
 
 export const givesText = (holder: Holder, chat: { outside: boolean }): boolean => !isShut(holder) && (holder.outside || !chat.outside)

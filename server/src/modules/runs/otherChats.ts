@@ -47,7 +47,7 @@ export type OtherChats = {
 
 type Row = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'state' | 'agent' | 'mode' | 'started_by' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_session_id' | 'resume_session_id' | 'result_files' | 'reason' | 'plan_limit'> & { at: Date }
 
-type Guards = Pick<Store, 'closedRuns' | 'givenTo' | 'openRuns' | 'sawChats'>
+type Guards = Pick<Store, 'closedRuns' | 'givenTo' | 'openRuns' | 'outsideNow' | 'sawChats'>
 type Rules = {
   deletedMessages: ((tx: Tx, accountId: AccountId, runs: readonly RunId[]) => Promise<ReadonlySet<RunId>>) | null
   standing: ((tx: Tx, accountId: AccountId, runs: readonly { id: RunId; agreed: boolean }[]) => Promise<boolean>) | null
@@ -116,6 +116,13 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
     return { closed, hidden }
   }
 
+  async function heldNow(tx: Tx, workspace: AccountId, chats: readonly { sessionId: string; shown: readonly (Row | undefined)[] }[]): Promise<ReadonlySet<string>> {
+    const held = await holdOutside(tx, workspace, chats.map(chat => chat.sessionId))
+    const turns = chats.flatMap(({ sessionId, shown }) => (held.has(sessionId) ? [] : shown.flatMap(run => run ?? [])))
+    const outside = await guards.outsideNow(workspace, [...new Set(turns.map(run => run.id))], { tx })
+    return new Set([...held, ...turns.flatMap(run => (outside.has(run.id) ? [run.session_id] : []))])
+  }
+
   function about(sessionId: string, title: string, runs: readonly Row[], clean: ReadonlySet<string>, held: ReadonlySet<string>, { closed, hidden }: Awaited<ReturnType<typeof shut>>) {
     const [first, last] = [runs[0]!, runs.at(-1)!]
     const isTitleShut = hidden.has(first.id) || runs.some(run => closed.has(run.id))
@@ -148,7 +155,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
         return { ...chat, last, earlier }
       })
       const told = await said(tx, reader, [...new Set(picked.flatMap(({ runs, hit, last, earlier }) => [hit, last, earlier].flatMap(run => (run ? attemptsOf(runs, run) : []))))].filter(isSeen))
-      const held = await holdOutside(tx, reader.workspace, wanted.map(chat => chat.sessionId))
+      const held = await heldNow(tx, reader.workspace, picked.map(({ sessionId, hit, last, earlier }) => ({ sessionId, shown: [hit, last, earlier] })))
       const words = (runs: readonly Row[], run: Row | undefined): Told | null => {
         const own = run && told.get(run.id)
         const asked = run?.repeats ? told.get(run.repeats) : undefined
@@ -185,8 +192,9 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
         }
         at += isBack ? -batch.length : batch.length
       }
-      const held = await holdOutside(tx, reader.workspace, [sessionId])
       const turns = isBack ? picked.toReversed() : picked
+      const ids = new Set(turns.map(turn => turn.runId))
+      const held = await heldNow(tx, reader.workspace, [{ sessionId, shown: [runs.at(-1), ...runs.filter(run => ids.has(run.id))] }])
       return { ...about(sessionId, title, runs, clean, held, shown), texts: turns.flatMap(turn => (turn.leftOut ? [] : turn.runId)), turns, total: runs.length, isBack, hasWords }
     },
 
