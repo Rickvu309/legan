@@ -1,6 +1,6 @@
 import { HttpError, ToolRefused } from '../../platform/index.ts'
 
-export type ToSend = { chat: string; message: string; kind?: 'ask' | 'review' | 'work' | undefined }
+export type ToSend = { chat: string; message: string; files?: readonly string[] | undefined; kind?: 'ask' | 'review' | 'work' | undefined }
 type Said = { text: string; isRefused: boolean }
 
 const nameOf = ({ chat }: ToSend): string => chat.replace(/^@/, '').toLowerCase()

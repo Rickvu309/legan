@@ -3,7 +3,7 @@ import { MOST_ROUNDS } from './limits.ts'
 
 export type Point = { number: number; text: string }
 export type Verdict = { isAgreed: boolean; points: readonly Point[] }
-export type Round = { run: RunId; verdict: Verdict | null }
+export type Round = { run: RunId; verdict: Verdict | null; forgets?: ReadonlySet<RunId> }
 export type Standing = { is: 'new' | 'open' | 'agreed' | 'undecided'; round: number; last: RunId | null; points: readonly Point[]; open: { run: RunId; points: readonly Point[] } | null; stuck: readonly number[]; next: number }
 
 const MOST_POINTS = 30
@@ -61,14 +61,16 @@ export function wordsBefore(text: string): string {
 }
 
 export function standingOf(rounds: readonly Round[]): Standing {
-  const answered = rounds.flatMap(({ run, verdict }) => (verdict ? [{ run, verdict }] : []))
+  const answered = rounds.flatMap(({ run, verdict, forgets }) => (verdict ? [{ run, verdict, forgets }] : []))
   const last = answered.at(-1)
   const next = 1 + Math.max(0, ...answered.flatMap(({ verdict }) => verdict.points.map(({ number }) => number)))
   if (!last) return { is: 'new', round: 0, last: null, points: [], open: null, stuck: [], next }
   const { isAgreed, points } = last.verdict
   const listed = answered.filter(({ verdict }) => verdict.points.length > 0)
-  const given = new Set(listed.findLast(({ run }) => run !== last.run)?.verdict.points.map(({ number }) => number))
-  const newest = isAgreed ? undefined : listed.at(-1)
+  const before = listed.findLast(({ run }) => run !== last.run)
+  const known = before && !last.forgets?.has(before.run) ? before : undefined
+  const given = new Set(known?.verdict.points.map(({ number }) => number))
+  const newest = isAgreed ? undefined : points.length ? last : known
   const stuck = points.flatMap(({ number }) => (given.has(number) ? [number] : []))
   const isOver = answered.length >= MOST_ROUNDS || stuck.length > 0
   return { is: isAgreed ? 'agreed' : isOver ? 'undecided' : 'open', round: answered.length, last: last.run, points, open: newest ? { run: newest.run, points: newest.verdict.points } : null, stuck, next }

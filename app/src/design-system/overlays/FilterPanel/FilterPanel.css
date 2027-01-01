@@ -60,9 +60,6 @@
   .fpanel-item, .fpanel-search { min-height: var(--space-10); }
   .fpanel-option { --row: var(--space-10); }
 }
-@media (pointer: coarse) {
-  .fpanel-search input { font-size: 16px; }
-}
 @media (forced-colors: active) {
   .fpanel-box, .fpanel-search { border: 1px solid ButtonText; }
   .fpanel-box[data-on] { forced-color-adjust: none; background: Highlight; color: HighlightText; }

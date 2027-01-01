@@ -18,9 +18,9 @@ go /documents
 see Private agenda notes
 go /members
 click button Invite
-fill textbox Your display name = Taylor
+fill textbox Your name = Taylor
 fill textbox Email addresses = colleague@verify-legan.test
-click button Create invitation
+click button Invite
 click button Done
 see colleague@verify-legan.test
 tab A
@@ -150,7 +150,7 @@ server activity has Please add Friday’s topics.
 go /members
 click button Member, change role for Alex Birch
 click menuitemcheckbox Admin
-see Role updated
+see Role changed to Admin
 find button Admin, change role for Alex Birch
 tab A
 go /members
@@ -185,9 +185,9 @@ see-no This link doesn’t lead to a workspace you can open
 server-refuses {link}
 tab B
 click button Invite
-fill textbox Your display name = Taylor
 fill textbox Email addresses = colleague@verify-legan.test
-click button Create invitation
+find-no textbox Your name
+click button Invite
 click button Done
 tab A
 open /app/invitations

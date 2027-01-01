@@ -6,6 +6,14 @@ import type { SearchHit, Segment, TabFilter } from './results.ts'
 const { load: loadPagefind, ask } = createSearch()
 export { loadPagefind }
 
+function configureSearch(filters: HTMLDivElement | null) {
+  const input = filters?.closest('[role=dialog]')?.querySelector<HTMLInputElement>('[role=combobox]')
+  if (!input) return
+  input.enterKeyHint = 'search'
+  input.autocapitalize = 'none'
+  input.setAttribute('autocorrect', 'off')
+}
+
 function Excerpt({ parts }: { parts: Segment[] }) {
   if (!parts.length) return null
   return <span className="docs-search-excerpt">{parts.map((part, i) => part.mark ? <mark key={i}>{part.text}</mark> : part.text)}</span>
@@ -80,7 +88,7 @@ export function SearchMenu({ open, onClose }: { open: boolean; onClose: () => vo
 
   const toolbar = (
     <>
-      <div className="docs-search-filters" role="radiogroup" aria-label="Search in" onKeyDown={event => {
+      <div ref={configureSearch} className="docs-search-filters" role="radiogroup" aria-label="Search in" onKeyDown={event => {
         if (event.key === 'Enter') event.stopPropagation()
         if (event.altKey || event.ctrlKey || event.metaKey) return
         const next = stepFilter(tab, event.key, getComputedStyle(event.currentTarget).direction === 'rtl')

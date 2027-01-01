@@ -4,6 +4,7 @@ import type { AgentAccount, AgentId, AgentRun, AgentSession, AiSource, Computer,
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
+import { pageMain } from '../../design-system/testing/pageMain.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 const meta = { title: 'Pages/Router', id: 'pages-router', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -81,7 +82,7 @@ export const Dark: Story = { ...shows(FLEET), globals: { theme: 'dark' } }
 export const NoComputer: Story = {
   ...shows({ computers: [] }),
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
+    const c = within(await pageMain(canvasElement))
     await expect(await heading(canvasElement, 'Add your first computer')).toBeVisible()
     await expect(c.getAllByRole('button', { name: 'Add computer' })).toHaveLength(1)
     await expect(c.getByRole('link', { name: 'Learn more' })).toHaveAttribute('href', 'https://docs.legan.app/get-started/connect-your-computer')
@@ -721,7 +722,7 @@ export const Models: Story = {
   name: 'Models and permissions',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('link', { name: 'Models and permissions' }))
+    await userEvent.click(await within(await pageMain(canvasElement)).findByRole('link', { name: 'Models and permissions' }))
     await expect(await heading(canvasElement, 'Models and permissions')).toBeVisible()
     await expect(getRoute().path).toBe('/router/models')
     await expect(c.getByRole('button', { name: /^Default agent/ })).toBeEnabled()
