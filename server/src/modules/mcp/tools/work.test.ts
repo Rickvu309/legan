@@ -297,13 +297,16 @@ for (const when of ['while the start is written', 'just after the call began'] a
       assert.ok(sent)
       return sent
     }
+    const begins = async (sent: Sent) => {
+      const run = await only(desk)
+      assert.deepEqual([run.id, (await s.runOf(run.id)).projectId], [factOf(sent)['id'], null])
+      await desk.report(run, { type: 'started', sessionId: 'agent-session-1' }, { type: 'done', text: 'Ready.' })
+    }
     await use('start_work', { ids: ['open'] })
     const asked = await s.asks(desk)
     assert.equal((await s.runOf(asked.id)).projectId, 'launch')
-    const answered = factOf(await whileGone('launch', 'open', 'answer_question', { id: asked.id, text: 'The third' }))
-    assert.deepEqual([(await s.runOf(answered['id'])).projectId, (await only(desk)).id], [null, answered['id']])
-    const started = factOf(await whileGone('later', 'far', 'start_work', { ids: ['far'] }))
-    assert.deepEqual([(await s.runOf(started['id'])).projectId, (await only(desk)).id], [null, started['id']])
+    await begins(await whileGone('launch', 'open', 'answer_question', { id: asked.id, text: 'The third' }))
+    await begins(await whileGone('later', 'far', 'start_work', { ids: ['far'] }))
     await s.put(s.place, [['projects', 'third', { name: 'third', team: 'crew', members: [] }]])
     await s.byPage('chat', { projectId: 'third' })
     const question = await s.asks(desk)
