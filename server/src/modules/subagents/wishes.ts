@@ -90,7 +90,7 @@ export async function agreements(q: Queryable, chats: Pick<RunsHandle['chats'], 
   const all = (await wishesOf(q, accountId, main)).filter(({ state }) => state === 'sent' || state === 'no')
   if (!all.length) return new Map()
   const request = await requestAt(q, chats, accountId, run)
-  const read = await chats.lastRead(q, accountId, main)
+  const read = await chats.lastRead(q, accountId, main, sentAt)
   const its = all.filter(row => (row.run === run || row.request === request) && current(row, read))
   const agreed = its.filter(row => row.state === 'sent' && COVERS[row.kind] >= COVERS[kind])
   const refused = new Set(its.flatMap(({ state, asked, endedAt }) => (state === 'no' && !(sentAt && endedAt && endedAt >= sentAt) ? [asked] : [])))

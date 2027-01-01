@@ -12,7 +12,7 @@ const CHOICES: { value: Choice; label: string }[] = [{ value: 'any', label: 'Any
 const WHAT: Record<Choice, string> = {
   any: 'When your request needs it, an agent reads your other chats, asks them questions and gives them work. What it reads goes to the company of its AI. Work in another chat uses that chat’s own AI account.',
   ask: 'Legan asks you before an agent reads another chat, asks it a question or gives it work. Until you say yes, it sees only titles and times. Chats you name with @ and the agent’s own sub-agents need no question.',
-  named: 'An agent reads, asks and gives work only in chats that you name with @, and in the sub-agents it started.',
+  named: 'An agent uses only the chats that you name with @ in your message, and the sub-agents it started.',
 }
 
 const choiceOf = (stored: string | undefined): Choice => (stored === undefined ? 'any' : stored === 'ask' ? 'ask' : 'named')

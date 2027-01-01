@@ -825,7 +825,7 @@ export const runs: Module<RunsHandle> = {
 
     const handle: RunsHandle & ModuleHandle = {
       start,
-      chats: { ...chats, lastRead: (q, id, sessionId) => platform.config.messagesNow ? lastRead(q, id, sessionId) : Promise.resolve(null), limit: planLimit(computers.limits), outsideNow: store.outsideNow, closedFor: store.closedFor, openChats: store.openChats, showMoveSuggestion, showWishes, showTalks },
+      chats: { ...chats, lastRead: (q, id, sessionId, before) => platform.config.messagesNow ? lastRead(q, id, sessionId, before) : Promise.resolve(null), limit: planLimit(computers.limits), outsideNow: store.outsideNow, closedFor: store.closedFor, openChats: store.openChats, showMoveSuggestion, showWishes, showTalks },
       resolve: store.resolve,
       choices: store.choices,
       outsideFor(accountId) {

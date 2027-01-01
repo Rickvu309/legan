@@ -26,7 +26,7 @@ export const Any: Story = {
     const c = within(canvasElement)
     await choose(canvasElement, 'Any of my chats', 'Only chats I name')
     await expect(getState().computer.otherChats).toBe('named')
-    await expect(c.getByText(/^An agent reads, asks and gives work only in chats that you name with @/)).toBeVisible()
+    await expect(c.getByText(/^An agent uses only the chats that you name with @/)).toBeVisible()
     await choose(canvasElement, 'Only chats I name', 'Any of my chats')
     await expect(getState().computer.otherChats).toBeUndefined()
     await expect(c.getByText(/^When your request needs it, an agent reads your other chats/)).toBeVisible()
