@@ -41,8 +41,10 @@ export async function outsideAgent(page, { site, server }, name, project) {
   callback.listen(0, '127.0.0.1')
   await once(callback, 'listening')
   const redirectUrl = `http://127.0.0.1:${callback.address().port}/callback`
-  let tokens, clientInfo, verifier, consent
+  let tokens, clientInfo, verifier, consent, discovery
   const authProvider = {
+    discoveryState: () => discovery,
+    saveDiscoveryState: state => { discovery = state },
     redirectUrl, clientMetadata: { client_name: name, redirect_uris: [redirectUrl] },
     clientInformation: () => clientInfo,
     saveClientInformation: info => { clientInfo = info },
