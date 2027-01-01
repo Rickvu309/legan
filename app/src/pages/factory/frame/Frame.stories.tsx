@@ -7,7 +7,6 @@ import { getRoute, hrefTo, navigate } from '../../../lib/router.ts'
 import { whenText } from '../../../lib/when.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { access } from '../api.ts'
 import { data } from '../demo.ts'
 import { NO_RECORDS, smallProject } from '../home/storyRecords.ts'
 import { FactorySidebar } from './FactorySidebar.tsx'
@@ -323,12 +322,6 @@ export const Unread: Story = {
 }
 
 const off = () => update(s => ({ settings: { ...s.settings, features: { ...s.settings.features, factory: { enabled: false } } } }))
-const allowed = (mayEnable: boolean) => () => {
-  const before = access.answer
-  access.answer = async () => ({ enabled: false, mayEnable })
-  return () => { access.answer = before }
-}
-
 export const Off: Story = {
   ...page('/factory/invoices/tests', { setup: off }),
   name: 'The Factory is off: the switch turns it on and the page asked for opens, with Undo',
@@ -348,11 +341,17 @@ export const Off: Story = {
 export const OffDark: Story = { ...page('/factory', { setup: off }), globals: { theme: 'dark' } }
 
 export const OffAskSomeone: Story = {
-  ...page('/factory/invoices', { setup: off, beforeEach: allowed(false) }),
-  name: 'The Factory is off and this person may not turn it on: no switch, and who to ask',
+  ...page('/factory/invoices', { setup: () => update(s => ({
+    workspace: { ...s.workspace, name: 'Studio', isShared: true, role: 'Member' },
+    workspaceInvites: true,
+  })) }),
+  name: 'A Member opening a Factory link sees who can use it',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText(/^Ask someone who manages .+ to turn on Factory\./)).toBeVisible()
-    await expect(within(canvasElement).queryByRole('switch')).toBeNull()
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('heading', { name: 'You don’t have Factory' })).toBeVisible()
+    await expect(canvas.getByText('In Studio, only the Owner can use Factory for now.')).toBeVisible()
+    await expect(canvas.queryByRole('heading', { name: 'Factory is off' })).toBeNull()
+    await expect(canvas.queryByRole('switch')).toBeNull()
   },
 }
 
