@@ -4,7 +4,9 @@ export const AGENT_IDS = ['claude', 'codex', 'grok'] as const satisfies readonly
 
 const GROK_FROM = '0.2.213'
 
-export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> = {
+type AgentRuntime = ListedAgent & { personalSignInOnly?: true }
+
+export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], AgentRuntime>> = {
   claude: {
     name: 'Claude Code',
     command: 'claude',
@@ -97,6 +99,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
   },
   grok: {
     name: 'Grok Build',
+    personalSignInOnly: true,
     command: 'grok',
     maker: 'xAI',
     protocol: 'openai-chat',

@@ -1,11 +1,11 @@
 import type { Context, Hono } from 'hono'
 import type { AccountId, Env, MachineId, Platform, Queryable, Tx } from '../../platform/index.ts'
-import type { AgentId, AiKind, HubAction, HubPlanMissing, HubPlanPair, HubServes, WorkFailure } from '../../../../shared/index.ts'
+import type { AgentId, AiKind, ComputerAudienceFacts, HubAction, HubPlanMissing, HubPlanPair, HubServes, WorkFailure } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Report } from './poll.ts'
 import type { Computer } from './store.ts'
 
-export type MachineRef = { accountId: AccountId; machineId: MachineId; name: string; planned?: boolean }
+export type MachineRef = { accountId: AccountId; machineId: MachineId; name: string; planned?: boolean; audience?: ComputerAudienceFacts['kind'] }
 export type MachineChange = 'revoked' | 'paused' | 'resumed' | 'limit'
 export type ChangeHandler = (tx: Tx, machine: MachineRef, change: MachineChange) => Promise<void>
 

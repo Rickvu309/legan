@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AiKind, OrderEntry, SourceComputer, SourcePlace, SourceSetting } from '../../../../shared/index.ts'
-import { accountsToOrder, mayWorkAt, nextAfter } from './accountOrder.ts'
+import { accountsToOrder, follow, mayWorkAt, nextAfter } from './accountOrder.ts'
 import { accountNow, decide, type Bound, type RuleAsk, type RuleFacts } from './rule.ts'
 
 const ME = 'acct_me'
@@ -37,6 +37,18 @@ const listed = (...sources: string[]): Entry[] => sources.map(source => ({ sourc
 const paid: Entry = { source: KEY, paid: { at: PAID } }
 const KINDS: AiKind[] = ['chat', 'document', 'message', 'thread', 'factory_chat', 'build']
 const CHATS: AiKind[] = ['chat', 'document', 'message']
+
+test('the order takes the next usable account when the previous one is personal to somebody else', () => {
+  const other = 'acct_other'
+  const audience = { kind: 'workspace', workspace: other, team: null, roles: { [other]: 'Owner', [ME]: 'Member' } } as const
+  const personal = work({ owner: other, audience })
+  const local = home({ owner: other, audience, custom: { kind: 'local', model: null } })
+  const facts = given({ places: [personal, local], order: listed(WORK, HOME) })
+  assert.equal(nextAfter('claude', { source: null }, facts)?.source, HOME)
+  assert.equal(follow('claude', { source: WORK }, facts)?.place.source, HOME)
+  assert.equal(mayWorkAt('claude', { source: WORK, brought: true }, facts), false)
+  assert.deepEqual(accountsToOrder(facts, new Map()), [])
+})
 
 function given({ places = all, named, order, rests = {}, starter = ME }: Given): RuleFacts {
   return { places, computers, home: 'laptop', starter, ...(order && { order: { claude: order } }), ...(named && { named }), rests: new Map(Object.entries(rests)) }

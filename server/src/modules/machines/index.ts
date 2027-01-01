@@ -9,6 +9,8 @@ import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
+import { mayUseComputerCredential, PERSONAL_PLAN } from './credential.ts'
+export * as computerCredential from './credential.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
 import { REMOVED, checksBlock, hubTargetFor, sharedWorkTargets, targetFor, tooOldFor, tooOldToFollow, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
@@ -559,7 +561,7 @@ export const machines: Module<MachinesHandle> = {
         }
         if (ownSourceId(ask.account)) {
           const computers = await store.hold(tx, accountId, person, [ask.machine])
-          const answer = await ownSources.target(tx, accountId, ask, computers)
+          const answer = await ownSources.target(tx, accountId, person, ask, computers)
           return answer.target && computers[0]?.owner !== person ? { ...answer, target: { ...answer.target, accountLabel: nameOf(answer.target.agent) } } : answer
         }
         const found = await records.get(accountId, 'agentAccounts', ask.account, { tx })
@@ -572,6 +574,10 @@ export const machines: Module<MachinesHandle> = {
         const caller = computers.find(c => c.id === ask.machine)
         const mayBorrow = own && caller?.owner === person
         const account = detected && (mayBorrow || caller && caller.id === holder?.id) ? own ? detected : { ...detected, label: nameOf(detected.agent) } : null
+        if (account && holder && !own) {
+          const current = await signIns.now(tx, accountId, ask.account)
+          if (!mayUseComputerCredential(holder, person, current?.credential ?? 'personal')) return { target: null, block: { reason: PERSONAL_PLAN.reason, about: 'account', text: PERSONAL_PLAN.error } }
+        }
         if (account && !notByChoice(account.agent) && computers.some(({ id }) => id === account.machine) && !(await accounts.openAgents({ workspace: accountId, person }, tx))(account.agent)) {
           const closed = accounts.agentClosed(account.agent)
           throw new HttpError(409, closed.reason, closed.text)

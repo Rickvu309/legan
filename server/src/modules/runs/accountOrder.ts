@@ -1,4 +1,4 @@
-import { mayUseComputer as mayUse } from '../machines/index.ts'
+import { computerCredential, mayUseComputer } from '../machines/index.ts'
 import type { AccountOrder, AgentId, NextAccount, OrderAccount, OrderEntry, SkippedAccount, SourcePlace } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 
@@ -13,7 +13,7 @@ export const holds = (place: SourcePlace, key: string): boolean => place.source 
 
 const costs = (place: SourcePlace): boolean => place.costs !== false
 
-const mayStand = (place: SourcePlace, starter: string): boolean => mayUse(place, starter) && !place.guest
+const mayStand = (place: SourcePlace, starter: string): boolean => !place.guest && computerCredential.mayUseComputerCredential(place, starter, computerCredential.credentialAt(place))
 
 export function placesOf({ source, account }: Pick<OrderEntry, 'source' | 'account'>, agent: AgentId, { places, named = [], starter }: Accounts): SourcePlace[] {
   const found = account === undefined ? places.filter(place => place.hub === undefined && holds(place, source)) : named.filter(place => place.source === source && place.account === account)
@@ -32,6 +32,10 @@ export type Followed = { place: SourcePlace; skipped: SkippedAccount[]; until: s
 
 const sameAccount = (place: SourcePlace, source: string, account: string | undefined): boolean => holds(place, source) && place.account === account
 
+const personalToSomeoneElse = (agent: AgentId, { source, account }: Start, { places, named = [], starter }: Accounts): boolean =>
+  source !== null && (account === undefined ? places : named).some(place =>
+    place.agent === agent && sameAccount(place, source, account) && mayUseComputer(place, starter) && !computerCredential.mayUseComputerCredential(place, starter, computerCredential.credentialAt(place)))
+
 const listedIn = (agent: AgentId, facts: Accounts & OrderFacts): { place: SourcePlace; may: boolean }[] =>
   (facts.order?.[agent] ?? []).flatMap(entry => {
     const found = placesOf(entry, agent, facts)
@@ -41,7 +45,7 @@ const listedIn = (agent: AgentId, facts: Accounts & OrderFacts): { place: Source
 export const mayStay = (agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts): boolean =>
   (facts.order?.[agent] ?? []).some(entry => {
     const found = placesOf(entry, agent, facts)
-    return (found.length ? found.some(place => source !== null && sameAccount(place, source, account)) : entry.source === source && entry.account === account) && !unpaidIn(entry, found)
+    return (found.length ? found.some(place => source !== null && sameAccount(place, source, account)) : entry.source === source && entry.account === account && !personalToSomeoneElse(agent, entry, facts)) && !unpaidIn(entry, found)
   })
 
 export type PickedAccount = { source: string; account?: string }
@@ -65,7 +69,8 @@ export function nextAfter(agent: AgentId, { source, account }: Start, facts: Acc
 export function follow(agent: AgentId, { source, account }: Start, facts: Accounts & OrderFacts): Followed | null {
   const { rests = new Map<string, string>() } = facts
   const listed = listedIn(agent, facts)
-  const begins = source === null ? null : listed.find(({ place }) => sameAccount(place, source, account))
+  const begins = source === null ? null : listed.find(({ place }) => sameAccount(place, source, account)) ??
+    (personalToSomeoneElse(agent, { source, account }, facts) ? null : undefined)
   if (begins === undefined || (begins && !rests.has(begins.place.source))) return null
   const usable = listed.filter(({ may }) => may).map(({ place }) => place)
   const all = begins ? [begins.place, ...usable.filter(place => place !== begins.place)] : usable
