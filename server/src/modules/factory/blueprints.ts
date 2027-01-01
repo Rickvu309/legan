@@ -71,7 +71,7 @@ export async function approveBlueprintIn(factory: Pick<Factory, 'platform' | 're
   if (!ids.data.length) throw new HttpError(422, 'requirement_required', `Link a requirement to ${data.key} first.`)
   const requirements = await linked(factory, tx, accountId, data.project, ids.data)
   const text = body.safeParse(data.body ?? [])
-  if (text.success && !text.data.some(written)) throw new HttpError(422, 'body_required', `Write how ${data.key} will be built first.`)
+  if (id === '' && (text.success && !text.data.some(written))) throw new HttpError(422, 'body_required', `Write how ${data.key} will be built first.`)
   const pins: SpecPin[] = []
   for (const requirement of requirements) {
     if (marks[requirement.id] !== markOf(requirement.data)) throw changed(requirement.data.key)
