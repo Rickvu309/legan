@@ -54,15 +54,13 @@ export const WithGrokBuild: Story = {
 
 export const SharedPartsStayInTheFactory: Story = {
   ...page(LIST, { setup: fleet() }),
-  name: 'The task app’s computer parts, shown here, lead only to Factory addresses and use the Factory’s words',
+  name: 'The project keeps its computers’ readiness and repositories, and the computer itself is one link away in Router',
   play: async ({ canvasElement }) => {
     const main = () => inPage(canvasElement)
     await expect(await main().findByText(/^These computers are yours\. You can use them in every project\./)).toBeVisible()
-    const may = within(main().getByRole('region', { name: 'What Legan may do' }))
-    await expect(may.getByText('Change files, run commands or search the web in a Factory chat')).toBeVisible()
-    await expect(may.getByText('A chat reads the project’s records and a copy of any repository you chose for it, then suggests changes. You decide.')).toBeVisible()
-    await expect(may.queryByText(/issue|\.legan\/tasks/)).toBeNull()
-    await expect(may.getByText('Only your install command can. Checks you allowed to use it wait for your yes after the build.')).toBeVisible()
+    await expect(main().queryByRole('region', { name: 'What Legan may do' })).toBeNull()
+    await expect(main().queryByRole('button', { name: 'Add computer' })).toBeNull()
+    await expect(main().getByRole('link', { name: /^Computers in Router/ })).toHaveTextContent('Add, pause and remove computers, and manage their accounts and permissions.')
     const leaves = () => main().queryAllByRole('link').map(one => one.getAttribute('href') ?? '').filter(href => /\/settings\/(agents|computer)\b/.test(href) && !href.includes('/factory/'))
     await expect(leaves(), 'a row').toEqual([])
     await userEvent.click(main().getByRole('link', { name: /^Studio Mac/ }))
@@ -71,7 +69,15 @@ export const SharedPartsStayInTheFactory: Story = {
     await expect(leaves(), 'one computer').toEqual([])
     await expect(main().getByText('Version 2.1.347. Ready for chats and work orders.')).toBeVisible()
     await expect(main().queryByText(/Ready for documents/)).toBeNull()
-    main().getByRole('button', { name: 'Remove' }).scrollIntoView()
+    await expect(main().getByRole('region', { name: 'Repositories' })).toBeVisible()
+    for (const gone of ['Remove', 'Take new work']) await expect(main().queryByRole('button', { name: gone }), gone).toBeNull()
+    await expect(main().queryByRole('switch', { name: 'Take new work' })).toBeNull()
+    await expect(main().queryByRole('region', { name: 'Accounts' })).toBeNull()
+    await userEvent.click(main().getByRole('link', { name: /^Studio Mac in Router/ }))
+    await waitFor(() => expect(getRoute().path).toBe('/router/computer/mach_studio'))
+    await expect(await main().findByRole('switch', { name: 'Take new work' })).toBeVisible()
+    await userEvent.click(main().getByRole('link', { name: /^Back to / }))
+    await waitFor(() => expect(getRoute().path, 'back to the project').toBe(`${LIST}/mach_studio`))
     await userEvent.click(main().getAllByRole('link', { name: 'Computers' }).at(-1)!)
     await waitFor(() => expect(getRoute().path, 'Back').toBe(LIST))
     await waitFor(() => expect(main().getByRole('heading', { level: 1, name: 'Computers' }).getBoundingClientRect().top, 'the list opens at its start').toBeGreaterThan(0))
@@ -79,18 +85,6 @@ export const SharedPartsStayInTheFactory: Story = {
     await waitFor(() => expect(main().getByRole('heading', { level: 1, name: 'Build box' })).toBeVisible())
     update({ computers: [studio()] })
     await waitFor(() => expect(getRoute().path, 'removed somewhere else').toBe(LIST))
-    navigate(`${LIST}/mach_studio`)
-    const { machines } = api()
-    const { remove } = machines
-    machines.remove = (async () => {}) as typeof remove
-    try {
-      await waitFor(() => expect(main().getByRole('heading', { level: 1, name: 'Studio Mac' })).toBeVisible())
-      await userEvent.click(main().getByRole('button', { name: 'Remove' }))
-      await userEvent.click(await screen.findByRole('button', { name: 'Remove computer' }))
-      await waitFor(() => expect(getRoute().path, 'removed here').toBe(LIST))
-    } finally {
-      machines.remove = remove
-    }
   },
 }
 
@@ -129,23 +123,25 @@ const fixed = ({ name, setup, path = '/work-order/WO-11', button, in: menu, bloc
     const row = canvasElement.querySelector('[data-pointed]')!
     const box = row.getBoundingClientRect()
     await expect(box.top >= 0 && box.bottom <= innerHeight, 'and it is in view').toBe(true)
-    await expect(within(canvasElement).getByRole('complementary', { name: 'Factory' })).toBeVisible()
+    if (lands.startsWith('/factory/')) await expect(within(canvasElement).getByRole('complementary', { name: 'Factory' })).toBeVisible()
+    else await expect(within(canvasElement).getByRole('link', { name: /^Back to / })).toBeVisible()
   },
 })
 
 const STUDIO_PAGE = `${LIST}/mach_studio`
+const IN_ROUTER = (id: string) => `/router/computer/${id}`
 const block = (reason: WorkBlock['reason']): WorkBlock => ({ reason, about: 'computer', text: '' })
 
 export const FixSandbox: Story = fixed({ name: 'Fix: no safety sandbox lands on Run commands', setup: blockedOrder([studio({ commands: false })], [account('mach_studio')]), block: block('sandbox_unavailable'), button: /^How to fix$/, lands: STUDIO_PAGE, on: /^Run commands/ })
 const withFolder = (claude: string | undefined, codex: string | undefined) => studio({ agents: studio().agents.map(agent => ({ ...agent, problem: agent.id === 'claude' ? claude : codex })) })
 export const FixComputerFolder: Story = fixed({ name: 'Fix: a wrong folder setting of Legan lands on the agent that names it', setup: blockedOrder([withFolder(undefined, 'legan_folder')], [account('mach_studio')]), block: block('computer_folder'), button: /^How to fix$/, lands: STUDIO_PAGE, on: /^Codex.*LEGAN_HOME/ })
 export const FixAccountFolder: Story = fixed({ name: 'Fix: a wrong settings folder lands on the agent it belongs to', setup: blockedOrder([withFolder('own_folder', 'own_folder')], [account('mach_studio', { agent: 'codex' })]), block: { ...block('account_folder'), about: 'account' }, button: /^How to fix$/, lands: STUDIO_PAGE, on: /^Codex.*CODEX_HOME/ })
-export const FixPaused: Story = fixed({ name: 'Fix: a paused computer lands on Take new work', setup: blockedOrder([studio({ pausedAt: ago(5) })], [account('mach_studio')]), button: /^Open computer$/, lands: STUDIO_PAGE, on: /^Take new work/ })
-export const FixSignedOut: Story = fixed({ name: 'Fix: a signed-out account lands on that account', setup: blockedOrder([studio()], [account('mach_studio', { state: 'signed_out' })]), button: /^Open account$/, lands: STUDIO_PAGE, on: /^Claude Code/ })
-export const FixChanged: Story = fixed({ name: 'Fix: another person’s sign-in lands on that account', setup: blockedOrder([studio()], [account('mach_studio', { state: 'changed' })]), button: /^Connect again$/, lands: STUDIO_PAGE, on: /^Claude Code/ })
-export const FixDisconnected: Story = fixed({ name: 'Fix: an account on another computer lands on the computer that holds it', setup: blockedOrder([studio(), box()], [account('mach_box', { state: 'disconnected' })]), button: /^Connect account$/, lands: `${LIST}/mach_box`, on: /^Claude Code/ })
-export const FixAccountPaused: Story = fixed({ name: 'Fix: a paused computer that holds the account lands on its Take new work', setup: blockedOrder([studio(), box({ pausedAt: ago(5) })], [account('mach_box')]), button: /^Open computer$/, lands: `${LIST}/mach_box`, on: /^Take new work/ })
-export const FixOutdated: Story = fixed({ name: 'Fix: an older Legan lands on the update', setup: blockedOrder([studio({ updateAvailable: true })], [account('mach_studio')]), block: block('runner_outdated'), button: /^Open computer$/, lands: STUDIO_PAGE, on: /^Update available/ })
+export const FixPaused: Story = fixed({ name: 'Fix: a paused computer lands on Take new work', setup: blockedOrder([studio({ pausedAt: ago(5) })], [account('mach_studio')]), button: /^Open computer$/, lands: IN_ROUTER('mach_studio'), on: /^Take new work/ })
+export const FixSignedOut: Story = fixed({ name: 'Fix: a signed-out account lands on that account', setup: blockedOrder([studio()], [account('mach_studio', { state: 'signed_out' })]), button: /^Open account$/, lands: IN_ROUTER('mach_studio'), on: /^Claude Code/ })
+export const FixChanged: Story = fixed({ name: 'Fix: another person’s sign-in lands on that account', setup: blockedOrder([studio()], [account('mach_studio', { state: 'changed' })]), button: /^Connect again$/, lands: IN_ROUTER('mach_studio'), on: /^Claude Code/ })
+export const FixDisconnected: Story = fixed({ name: 'Fix: an account on another computer lands on the computer that holds it', setup: blockedOrder([studio(), box()], [account('mach_box', { state: 'disconnected' })]), button: /^Connect account$/, lands: IN_ROUTER('mach_box'), on: /^Claude Code/ })
+export const FixAccountPaused: Story = fixed({ name: 'Fix: a paused computer that holds the account lands on its Take new work', setup: blockedOrder([studio(), box({ pausedAt: ago(5) })], [account('mach_box')]), button: /^Open computer$/, lands: IN_ROUTER('mach_box'), on: /^Take new work/ })
+export const FixOutdated: Story = fixed({ name: 'Fix: an older Legan lands on the update', setup: blockedOrder([studio({ updateAvailable: true })], [account('mach_studio')]), block: block('runner_outdated'), button: /^Open computer$/, lands: IN_ROUTER('mach_studio'), on: /^Update available/ })
 export const FixRepositoryMenu: Story = fixed({ name: 'Open Computers in the repository menu lands on the first computer', setup: blockedOrder([studio(), box()], [account('mach_studio')]), in: '^Repository', button: /^Open Computers$/, lands: LIST, on: /^Studio Mac/ })
 
 const FIFTEEN = Array.from({ length: 15 }, (_, i) => repo(`github.com/kestrel/other-${i}`))
@@ -384,29 +380,6 @@ const fresh = (computers: Computer[], accounts = [account('mach_studio')]) => ()
   update(s => ({ workOrders: s.workOrders!.map(one => ({ ...one, repository: PORTAL })) }))
 }
 
-const answersLate = () => {
-  const before = access.answer
-  let tell = () => {}
-  const told = new Promise<void>(resolve => { tell = resolve })
-  access.answer = async () => told.then(() => ({ enabled: true, mayBuild: false }))
-  late.tell = tell
-  return () => { access.answer = before }
-}
-const late = { tell: () => {} }
-
-export const SharingNotOpen: Story = {
-  ...page(`${LIST}/mach_studio`, { setup: fleet(), beforeEach: answersLate }),
-  name: 'A person who may not build yet reads that lending an account isn’t open yet, and nothing before Legan knows',
-  play: async ({ canvasElement }) => {
-    await expect(await inPage(canvasElement).findByRole('region', { name: 'Accounts' })).toBeVisible()
-    await expect(inPage(canvasElement).queryByRole('region', { name: 'Use its accounts from your other computers' })).toBeNull()
-    late.tell()
-    const sharing = within(await inPage(canvasElement).findByRole('region', { name: 'Use its accounts from your other computers' }))
-    await waitFor(() => expect(sharing.getByText('Not open yet')).toBeVisible())
-    await expect(sharing.getByText('Building isn’t open for your account yet.')).toBeVisible()
-    await expect(sharing.queryByText(/proxy on/)).toBeNull()
-  },
-}
 
 export const OrderWithoutComputer: Story = {
   ...page('/work-order/WO-11', { setup: fresh([], []) }),

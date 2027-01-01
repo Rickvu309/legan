@@ -1,4 +1,4 @@
-import { use, useState } from 'react'
+import { useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -12,7 +12,6 @@ import {
 } from '../../lib/agent/computer.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { AGENT_STATE, agentIssue } from '../../lib/agent/fixes.ts'
-import { ComputersPlace } from './computerFacts.ts'
 import { givenHere } from './givenAgents.ts'
 import { checkAgent, setEnabled, setModel, switchTo } from './setAgent.ts'
 import './computer.css'
@@ -138,14 +137,6 @@ function Agents({ c }: { c: ThisComputer }) {
 }
 
 export function Permissions({ builds }: { builds: boolean }) {
-  const { may } = use(ComputersPlace)
-  if (may) return (
-    <SettingsSection className="s-section" title="What Legan may do">
-      <SettingsCard flush>
-        {may.map(({ label, description, allowed }) => <SettingsRow key={label} label={label} description={description}><Val strong>{allowed ? 'Allowed' : 'Blocked'}</Val></SettingsRow>)}
-      </SettingsCard>
-    </SettingsSection>
-  )
   return (
     <SettingsSection className="s-section" title="What Legan may do">
       <SettingsCard flush>
