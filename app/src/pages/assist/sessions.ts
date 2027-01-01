@@ -10,7 +10,7 @@ import { isStoppable } from '../../lib/stopping/stopping.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
-import { agentChoice, recordAgents } from '../../lib/agent/computer.ts'
+import { agentChoice } from '../../lib/agent/computer.ts'
 import { sessionComputer, startComputer } from './workTarget.ts'
 import { noAgentBody } from './computerWords.ts'
 import { clock, updateInbox } from './runs.ts'
@@ -35,6 +35,7 @@ import { sentDuring, stopInChat } from './waitingActions.ts'
 import { takesNow } from './messagesNow.ts'
 import { takesLine, tendLine } from './waitingLine.ts'
 import { tendEdits } from './lateEdit.ts'
+import { changedPick, modelFor } from './replyPick.ts'
 import { goingOn, heldStart, sameWork } from './issueWork.ts'
 import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
@@ -44,7 +45,7 @@ import { issueInputs } from './buildInputs.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, withQuote } from './kit/quote.ts'
 import { answerInput, backInBox, followUpInput, joinedSources, picked, type Picks, withReplyAdded, type QuotedFrom, type QuoteSource, type ReplyAdded } from './followUpInput.ts'
-import { NEW_WORK, byHand, chosenIn, followUpPick, modelStill, pickUsed, sentTo, startPick, type Touched } from './pick.ts'
+import { NEW_WORK, byHand, chosenIn, pickUsed, sentTo, startPick, type Touched } from './pick.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { available } from '../../lib/available.ts'
 
@@ -824,10 +825,9 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const record = run && s.agentRuns?.find(r => r.id === run.id)
   const computer = startComputer(s, record?.machine)
   const original = added.original && added.touched ? changeChoice(added.original, added.touched) : added.original
+  const pick = original ? original.pick ?? null : changedPick(session, s, added.touched)
   const inputTo = (machineId: string, requestId: string): StartInput => {
-    const ran = run ? { agent: run.agent, asked: record?.requestedModel ?? run.model ?? null, source: record?.choice?.source ?? null } : null
-    const model = modelStill({ agents: recordAgents(computer) }, run?.agent, session.model)
-    const input = followUpInput({ session: { ...session, model, ...(original && { issue: original.issueId ?? null, project: original.projectId ?? null }) }, run, pick: original ? original.pick ?? null : followUpPick(ran, model, added.touched), requestId, documentId, message: text ? withQuote(quote, text) : null, quote, quoted: added.quoted, machineId: original?.machineId ?? original?.pick?.machine ?? machineId, ...brought, factory: added.factory, tool: added.tool })
+    const input = followUpInput({ session: { ...session, model: modelFor(session, s), ...(original && { issue: original.issueId ?? null, project: original.projectId ?? null }) }, run, pick, requestId, documentId, message: text ? withQuote(quote, text) : null, quote, quoted: added.quoted, machineId: original?.machineId ?? original?.pick?.machine ?? machineId, ...brought, factory: added.factory, tool: added.tool })
     if (original?.agent) input.agent = original.agent
     if (original?.model !== undefined) input.model = original.model
     return input
@@ -835,7 +835,7 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const requestId = added.requestId ?? newRequestId()
   const replaced = added.insteadOf?.length ? { insteadOf: added.insteadOf } : null
   if (run?.state === 'waiting_input' && run.id !== added.past && text && !added.tool) {
-    const answer = { ...answerInput({ requestId, text: withQuote(quote, text), quote, quoted: added.quoted, ...(replaced ? withDocument(brought, documentId, session.document) : brought) }), ...replaced, ...(replaced && original?.pick && { pick: original.pick }) }
+    const answer = { ...answerInput({ requestId, text: withQuote(quote, text), quote, quoted: added.quoted, ...(replaced ? withDocument(brought, documentId, session.document) : brought) }), ...replaced, ...(pick && !record?.work && { pick }) }
     const inTurn = (error: Failure) => {
       if (!replaced || computer?.status !== 'online' || !ANSWERED.has(error?.code)) throw error
       return { ...inputTo(computer.id, requestId), waits: true as const, ...replaced }

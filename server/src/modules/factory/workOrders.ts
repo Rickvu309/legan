@@ -1,8 +1,9 @@
+import { recordScope, requireFactory } from './access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
@@ -12,7 +13,7 @@ import { isOnTheMove } from './moving.ts'
 import { revisionId, type Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
-import { idIn, type Draft, type FactoryStore } from './store.ts'
+import { idIn, notFound, type Draft, type FactoryStore } from './store.ts'
 
 export type AttemptInputs = {
   order: WorkOrder
@@ -190,6 +191,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Pic
         const key = revisionId(pin.id, pin.revision)
         const found = texts.get(key)
         if (!found) throw new Error(`The pinned revision ${key} is missing.`)
+        if (found.project !== order.project) throw notFound()
         return found
       }
       const blueprint = pinned(ready.pins.blueprint)
@@ -349,12 +351,14 @@ export function createWorkOrders(factory: Factory): Lane {
   const { read, lock, settle } = createFacts(factory)
   const now = () => platform.clock.now().toISOString()
 
-  const stopWork = async (accountId: AccountId, order: WorkOrder): Promise<void> => {
-    const attempt = await platform.db.tx(tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
+  const stopWork = async (reader: Reader, order: WorkOrder): Promise<void> => {
+    const accountId = reader.workspace
+    const still = (tx: Tx) => requireFactory(records, tx, reader, [order.project])
+    const attempt = await store.forAction(reader, recordScope('workOrders', order.id), tx => read(tx, accountId, 'workAttempts', order.latestAttempt))
     const run = attempt && (LIVE.has(attempt.state) || isOnTheMove(attempt)) ? parseId('run', attempt.run) : null
-    if (run) await factory.runs.stop(accountId, run)
-    await stopDelivery(factory, accountId, order.id)
-    await stopPresses(factory, accountId, order.id)
+    if (run) await factory.runs.stop(accountId, run, { still })
+    await stopDelivery(factory, accountId, order.id, still)
+    await stopPresses(factory, accountId, order.id, still)
   }
 
   const ACTIONS: Record<'ready' | 'draft' | 'cancel' | 'reopen', (order: WorkOrder) => Partial<WorkOrder>> = {
@@ -382,7 +386,7 @@ export function createWorkOrders(factory: Factory): Lane {
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const { requestId: request, ...input } = createBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
+        const workOrder = await store.onceFor(reader, { projects: [input.project], records: [['blueprints', input.blueprint || null], ['workOrders', input.parent], ['workAttempts', input.from?.attempt], ...(input.blockedBy ?? []).map(id => ['workOrders', id] as const)] }, `work-order:${records.replayKey(reader, request)}`, tx => createWorkOrderIn(factory, tx, accountId, input))
         return c.json({ workOrder })
       })
 
@@ -391,7 +395,7 @@ export function createWorkOrders(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
+        const workOrder = await store.onceFor(reader, { records: [['workOrders', id], ['workOrders', parent], ...(blockedBy ?? []).map(blocker => ['workOrders', blocker] as const)] }, `links:${id}:${records.replayKey(reader, request)}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
         return c.json({ workOrder })
       })
 
@@ -400,7 +404,7 @@ export function createWorkOrders(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const input = pinsBody.parse(await c.req.json())
-        const workOrder = await store.once(accountId, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
+        const workOrder = await store.onceFor(reader, { records: [['workOrders', id], ['blueprints', input.blueprint]] }, `pins:${id}:${records.replayKey(reader, input.requestId)}`, async tx => {
           const order = await lock(tx, accountId, id)
           allow(order, MOVE)
           const source = input.blueprint ?? order.pins?.blueprint.id
@@ -420,11 +424,11 @@ export function createWorkOrders(factory: Factory): Lane {
           const accountId = reader.workspace
           const id = idIn(c)
           const { requestId: request } = actionBody.parse(await c.req.json())
-          const workOrder = await store.once(accountId, `${action}:${id}:${records.replayKey(reader, request)}`, async tx => {
+          const workOrder = await store.onceFor(reader, recordScope('workOrders', id), `${action}:${id}:${records.replayKey(reader, request)}`, async tx => {
             const order = await lock(tx, accountId, id)
             return settle(tx, accountId, order, change(order))
           })
-          if (action === 'cancel') await stopWork(accountId, workOrder)
+          if (action === 'cancel') await stopWork(reader, workOrder)
           return c.json({ workOrder })
         })
       }

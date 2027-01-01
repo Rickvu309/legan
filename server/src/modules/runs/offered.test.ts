@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { waitFor } from '../../platform/testing/index.ts'
 import type { RunId } from '../../platform/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, setPollHold, type RunnerCommand } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { holdsRuns } from './store.ts'
-import { CLAUDE, newAccount, setup, sharedAccounts, type Setup } from './testing/setup.ts'
+import { CLAUDE, setup, sharedAccounts, type Setup } from './testing/setup.ts'
 
 const HOLD_MS = 12_000
 const AT_ONCE_MS = 6000
@@ -45,8 +46,8 @@ function holder({ db }: Setup['platform']) {
 
 async function connected() {
   const s = await setup()
+  const accountId = (await testSignIn(s.app, s.platform)).accountId
   const held = holder(s.platform)
-  const accountId = newAccount()
   const { token, machineId } = await s.pair(accountId)
   const poll = async (agents: unknown[] = [CLAUDE], running: string[] = [], of = token) => runsOf(await s.poll(of, running, agents, { ...BUILDER, accounts: sharedAccounts([CLAUDE]) }))
   await poll()

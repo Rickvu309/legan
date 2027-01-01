@@ -2128,7 +2128,7 @@ test('with no check registered every tool is refused; a check that refuses leave
 
 test('a chat, one that began earlier and a Factory chat refuse a tool, whose rules they would never get', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const accountId = (await testSignIn(s.app, s.platform)).accountId
   const { token } = await s.pair(accountId)
   await s.poll(token, [], [CLAUDE], { version: '1.0.0' })
   s.runs.checkTool(async () => {})

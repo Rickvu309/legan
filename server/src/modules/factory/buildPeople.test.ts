@@ -5,6 +5,7 @@ import type { RunSpec } from '../machines/index.ts'
 import { markRun, runsByStarter } from '../runs/testing/chosen.ts'
 import { createOrderPresses } from './presses.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
+import { factoryMember } from './testing/twoPeople.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
 
 type Bench = Awaited<ReturnType<typeof setupBuilds>>
@@ -32,7 +33,7 @@ const again = async (legacy: boolean, routing: boolean) => {
 async function people(router: boolean) {
   const s = await setupBuilds({}, { router })
   const { accountId } = s.person
-  const person = newId('acct')
+  const person = await factoryMember(s)
   const laptop = await s.computer(s.person, 'Laptop', undefined, person)
   const { starts, store, platform } = s.parts
   const pick = { source: `${laptop.account}/1`, machine: laptop.machineId, model: 'haiku' }
