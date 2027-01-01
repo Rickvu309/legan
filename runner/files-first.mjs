@@ -41,6 +41,7 @@ async function isThere(cwd, name) {
 
 export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_ONCE, ms = SEND_MS }) {
   const sent = new Map()
+  const everSent = new Set()
 
   async function pathOf(name, { cache: seen, skipped, notReal }) {
     const full = inside(cwd, name)
@@ -59,21 +60,50 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
     return one
   }
 
-  function idOf(path, sha, signal) {
+  function sending(path, sha) {
+    const over = new AbortController()
+    const { signal } = over
+    const one = { waiting: 0, isSent: false, end: () => over.abort() }
+    everSent.add(path)
+    one.answer = send({ path, sha }, signal).catch(async error => {
+      if (!(error instanceof Unreachable)) throw error
+      await sleep(AGAIN_MS, null, { signal })
+      return send({ path, sha }, signal)
+    }).then(answer => {
+      if (!answer.sha256) throw new Error('Legan did not keep the file.')
+      if (answer.sha256 !== sha) throw new FileChanged('The file changed while it was sent.')
+      one.isSent = true
+      return answer
+    })
+    return one
+  }
+
+  function forget(key, one) {
+    if (sent.get(key) === one) sent.delete(key)
+  }
+
+  async function idOf(path, sha, signal) {
     const key = `${sha} ${path}`
-    if (!sent.has(key)) {
-      const going = send({ path, sha }, signal).catch(async error => {
-        if (!(error instanceof Unreachable)) throw error
-        await sleep(AGAIN_MS, null, { signal })
-        return send({ path, sha }, signal)
-      }).then(answer => {
-        if (answer.sha256 && answer.sha256 !== sha) throw new FileChanged('The file changed while it was sent.')
-        return answer
-      })
-      sent.set(key, going)
-      going.catch(() => sent.delete(key))
+    let one = sent.get(key)
+    if (!one) {
+      one = sending(path, sha)
+      sent.set(key, one)
+      one.answer.catch(() => forget(key, one))
     }
-    return sent.get(key)
+    const left = Promise.withResolvers()
+    const leave = () => left.reject(signal.reason)
+    one.waiting++
+    signal.addEventListener('abort', leave, { once: true })
+    if (signal.aborted) leave()
+    try {
+      return await Promise.race([one.answer, left.promise])
+    } finally {
+      signal.removeEventListener('abort', leave)
+      if (--one.waiting === 0 && !one.isSent) {
+        forget(key, one)
+        one.end()
+      }
+    }
   }
 
   async function withIds(args, field, signal) {
@@ -81,7 +111,6 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
     const look = await changedFiles(cwd, {}, cache(), skip)
     signal.throwIfAborted()
     const shaOf = new Map(look.changed.map(({ path, sha }) => [path, sha]))
-    const everSent = new Set([...sent.keys()].map(key => key.slice(key.indexOf(' ') + 1)))
     const ids = new Map()
     const todo = new Map()
     let isChecked = true
@@ -125,6 +154,6 @@ export function filesFirst({ cwd, known, cache, skip = null, send, atOnce = AT_O
         throw error instanceof NotSent ? error : new NotSent(`Legan couldn’t read the files of your folder. ${NOTHING} Try it again. ${INSTEAD}`, { cause: error })
       } finally { until.removeEventListener('abort', stop) }
     },
-    before: (path, sha) => sent.get(`${sha} ${path}`)?.catch(() => null) ?? null,
+    before: (path, sha) => sent.get(`${sha} ${path}`)?.answer.catch(() => null) ?? null,
   }
 }

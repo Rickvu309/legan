@@ -151,6 +151,56 @@ test('a short break of the connection is tried once more, and another version th
   assert.equal(moving.first.before('plan.md', shaOf('one')), null, 'the end of the turn does not take it for this version')
 })
 
+test('a file whose sending failed goes up again as it is now, also when it is back to what Legan had before', async t => {
+  const arrived = []
+  let isLost = true
+  const { give, known, write } = folder(t, { 'plan.md': 'new' }, { send: async ({ path, sha }) => {
+    arrived.push([path, sha])
+    if (isLost) throw new Error('The answer got lost after Legan stored the file.')
+    return { fileId: `file_${sha.slice(0, 8)}`, sha256: sha }
+  } })
+  known['plan.md'] = shaOf('old')
+  await assert.rejects(give('plan.md'), /couldn’t send "plan\.md"/)
+  write('plan.md', 'old')
+  await assert.rejects(give('plan.md'), /couldn’t send "plan\.md"/, 'the name alone would give the copy that was given up')
+  isLost = false
+  assert.deepEqual(filesIn(await give('plan.md')), [idOf('old')])
+  assert.deepEqual(arrived.map(([, sha]) => sha), [shaOf('new'), shaOf('old'), shaOf('old')])
+})
+
+test('a file that Legan did not keep counts as not sent', async t => {
+  let sha256 = ''
+  const { give } = folder(t, { 'plan.md': 'one' }, { send: async ({ sha }) => ({ fileId: sha256 ? 'file_one' : 'not_kept', sha256: sha256 && sha }) })
+  await assert.rejects(give('plan.md'), /couldn’t send "plan\.md"\. So this call did nothing\./)
+  sha256 = 'kept'
+  assert.deepEqual(filesIn(await give('plan.md')), ['file_one'])
+})
+
+test('two calls share one sending: the end of one leaves it to the other, and the end of both ends it', async t => {
+  const sends = []
+  const { first } = folder(t, { 'plan.md': 'one' }, { send: ({ sha }, signal) => new Promise((resolve, reject) => {
+    sends.push({ signal, finish: () => resolve({ fileId: 'file_one', sha256: sha }) })
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  }) })
+  const until = async isSo => { while (!isSo()) await sleep(5) }
+  const [one, two] = [new AbortController(), new AbortController()].map(stop => ({ stop, ready: first.prepared(asked('plan.md'), 'subagents', stop.signal) }))
+  await until(() => sends.length === 1)
+  await sleep(100)
+  one.stop.abort()
+  await assert.rejects(one.ready, /So this call did nothing\./)
+  assert.equal(sends[0].signal.aborted, false)
+  sends[0].finish()
+  assert.deepEqual([filesIn(await two.ready), sends.length], [['file_one'], 1])
+  const other = folder(t, { 'plan.md': 'one' }, { send: (file, signal) => new Promise((_, reject) => { sends.push({ signal }); signal.addEventListener('abort', () => reject(signal.reason), { once: true }) }) })
+  const stops = [new AbortController(), new AbortController()]
+  const both = stops.map(stop => other.first.prepared(asked('plan.md'), 'subagents', stop.signal).catch(error => error.message))
+  await until(() => sends.length === 2)
+  await sleep(100)
+  for (const stop of stops) stop.abort()
+  for (const message of await Promise.all(both)) assert.match(message, /So this call did nothing\./)
+  assert.deepEqual([sends[1].signal.aborted, sends.length], [true, 2])
+})
+
 const LISTED = [{ name: 'find_chats', annotations: { readOnlyHint: true } }, { name: 'start_subagent', _meta: { 'legan/repeats': 'same-id', 'legan/files': 'subagents' } }]
 
 async function legan(t, { tools = LISTED, waitMs = 0, broken = 0 } = {}) {
