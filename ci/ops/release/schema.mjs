@@ -13,7 +13,8 @@ export function migrationsBetween(root, from, to) {
 }
 
 const statements = sql => sql.replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, 'x').toLowerCase().split(';').map(s => s.trim().replace(/\s+/g, ' '))
-const requiredColumn = s => /^alter table\b/.test(s) && /\badd\b/.test(s) && /\bnot null\b/.test(s) && !/\bdefault\b/.test(s)
+const ADDED_COLUMN = /\badd (?!constraint\b|check\b)(.*?)(?=\b(?:add|alter|drop)\b|$)/g
+const requiredColumn = s => /^alter table\b/.test(s) && [...s.matchAll(ADDED_COLUMN)].some(([, column]) => /(?<!\bis )\bnot null\b/.test(column) && !/\b(?:default|generated)\b/.test(column))
 
 export function schemaSince(root, from, to) {
   const git = gitIn(root)

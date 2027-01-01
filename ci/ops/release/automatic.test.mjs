@@ -36,6 +36,8 @@ test('only a migration that can lose data or break writes waits for a person', (
   for (const sql of [
     'create table a (id text); create index a_id on a (id);',
     "alter table a add column kind text not null default 'x', add constraint a_kind check (kind <> '');",
+    'alter table a add column at timestamptz, add constraint a_at check (kind is null or (at is not null and size = 1));',
+    'alter table a add column n int generated always as identity not null;',
     'lock table a in exclusive mode; update a set kind = id where kind is null;',
     "insert into a values ('delete from a; truncate a');",
     'create function f(x text) returns text language plpgsql as $$ begin delete from a; execute x; end $$;',
@@ -51,6 +53,7 @@ test('only a migration that can lose data or break writes waits for a person', (
     ['truncate a;', 'deletes rows'],
     ['alter table a alter column kind type int using kind::int;', 'changes the type of a column'],
     ['alter table a add column size int not null;', 'adds a required column with no default'],
+    ["alter table a add column kind text default 'x', add size int not null;", 'adds a required column with no default'],
     ['do $$ begin alter table a drop column kind; end $$;', 'drops a column'],
     ["do $$ begin execute 'drop table a'; end $$;", 'runs generated SQL'],
     ['create function f() returns int language sql as $$ select 1 $$; do $$ begin delete from a; end $$;', 'deletes rows'],
