@@ -23,7 +23,7 @@ agent-reads
 find-no list Messages that wait
 see I read: Add the price of each shelf
 see-after Working until told to finish. = Add the price of each shelf
-see-after Add the price of each shelf = I read: Add the price of each shelf
+see-after Read = I read: Add the price of each shelf
 shot message-read
 note Edit takes a message back before the agent reads it
 fill textbox Reply = Leave out the top shelf
