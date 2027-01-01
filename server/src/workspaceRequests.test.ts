@@ -111,6 +111,8 @@ const notConverted = [
   'GET /api/factory/versions/:id',
   'GET /api/factory/versions/:id/:n',
   'POST /api/factory/specs/:id/restore',
+  'POST /api/factory/github-issues',
+  'GET /api/factory/github-issues/:run',
   'POST /api/factory/work-orders',
   'POST /api/factory/work-orders/:id/links',
   'POST /api/factory/work-orders/:id/pins',

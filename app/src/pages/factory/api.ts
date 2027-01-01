@@ -100,7 +100,12 @@ function createSuggested(kind: FactoryKind, { project, record }: FactorySuggesti
   return made
 }
 
+export const issueStandIn: Pick<FactoryApi, 'readIssue'> = {
+  readIssue: async () => ({ id: '', result: { choices: [], omitted: 0 } }),
+}
+
 const standIns = {
+  readIssue: (...args) => issueStandIn.readIssue(...args),
   access: async () => access.answer(),
   createBlueprint: ({ requestId, project, title, body, requirements, section, parent, order }) => once(requestId, () => {
     const at = nowISO()

@@ -763,7 +763,10 @@ export const OptionsClosed: Story = {
 }
 
 export const OptionsFilled: Story = {
-  ...at({ stage: 'accepted' }),
+  ...page('/work-order/WO-1', { setup: () => {
+    setup({ stage: 'accepted' })()
+    patch('workOrders', 'wor-1', { githubIssue: { repository: REPOSITORY, number: 42, url: `https://${REPOSITORY}/issues/42`, readAt: ago(10), author: 'maya', title: TITLE, text: 'We miss the reminders.', comments: [], omitted: 0, cut: false } })
+  } }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const button = await canvas.findByRole('button', { name: 'Pull request options' })
@@ -771,6 +774,7 @@ export const OptionsFilled: Story = {
     await userEvent.keyboard('{Enter}')
     await userEvent.click(await canvas.findByRole('checkbox', { name: 'Open as a draft' }))
     await userEvent.type(canvas.getByRole('textbox', { name: 'Target branch' }), 'release/next')
+    await waitFor(() => expect(canvas.getByText('Merging into release/next won’t close issue #42. Choose main to close it.')).toBeVisible())
     const reviewers = canvas.getByRole('textbox', { name: 'Reviewers' })
     await userEvent.type(reviewers, '-flag')
     await expect(canvas.getByRole('button', { name: 'Deliver' })).toBeDisabled()

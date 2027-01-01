@@ -8,7 +8,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import { cut, HttpError, newId, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type Queryable, type RunId, whole, type Tx } from '../../platform/index.ts'
-import type { OrderAccounts, PullFeedback, SourcePick, WaitingAnswer, WaitingText, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
+import type { IssueRead, OrderAccounts, PullFeedback, SourcePick, WaitingAnswer, WaitingText, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
@@ -96,7 +96,7 @@ import {
   type WorkRunChanged,
   WORK_TOPIC,
   neverOpen,
-  feedbackCutoff,
+  githubCutoff,
 } from './store.ts'
 import { createOtherChats, type OtherChats } from './otherChats.ts'
 import { chatName, createSearch, type Search } from './search.ts'
@@ -165,6 +165,7 @@ export type RunsHandle = {
   removeOrderWork(tx: Tx, accountId: AccountId, orders: readonly string[], removed?: 'project' | 'order'): Promise<void>
   pullFeedback(tx: Tx, accountId: AccountId, person: AccountId, id: RunId): Promise<PullFeedback | null>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
+  issueRead(accountId: AccountId, person: AccountId, runId: RunId, tx?: Tx): Promise<{ state: RunState; error: string | null; result: IssueRead | null } | null>
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
@@ -398,7 +399,15 @@ export const runs: Module<RunsHandle> = {
     records.policy('settings', { owner: 'runs', reads: 'owner', refuses: chosenIn(next => next, 'order'), async written(tx, { workspace: accountId }, changes) {
       for (const { id, before, after } of changes) if (id === 'computer') for (const handler of settingsHandlers) await handler(tx, accountId, before, after)
     } })
-    records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: chosenIn(next => next['value'], 'value') })
+    records.policy('storeValues', {
+      owner: 'runs', reads: 'place', refuses: chosenIn(next => next['value'], 'value'),
+      async written(tx, { workspace: accountId }, rows) {
+        if (rows.some(row => row.id === 'settings')) await store.stopGithubReads(tx, accountId)
+      },
+      async removed(tx, accountId, ids) {
+        if (ids.includes('settings')) await store.stopGithubReads(tx, accountId)
+      },
+    })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
     const search = createSearch(platform, records, accounts)
@@ -460,6 +469,7 @@ export const runs: Module<RunsHandle> = {
         repairing = true
         await store.repairSessions().catch(error => platform.log.warn('runs.repair_failed', { error }))
       }
+      await store.sweepGithubReads()
       const lost = await store.sweepLeases()
       await store.sweepMoves()
       const shown = await store.sweepCounters()
@@ -469,7 +479,6 @@ export const runs: Module<RunsHandle> = {
       const compacted = fifth ? await store.sweepStreamed() : 0
       if (fifth) {
         await sweepQuiet(platform.db)
-        await store.sweepFeedback()
       }
       if (fifth) await line.own.tidy()
       if (fifth) await line.own.leftInside()
@@ -860,16 +869,25 @@ export const runs: Module<RunsHandle> = {
       openToStarter: async (accountId, runId, person) => await store.accessFor({ workspace: accountId, person }, runId) === 'starter',
       removeOrderWork: store.removeOrderWork,
       async pullFeedback(tx, accountId, person, id) {
-        const { rows } = await tx.query<{ feedback: PullFeedback | null }>("select feedback from runs_runs where account_id = $1 and id = $2 and coalesce(started_by, account_id) = $3 and state = 'done' and ended_at > $4", [accountId, id, person, feedbackCutoff(platform.clock.now())])
+        if ((await records.factoryWorkEnded.has(tx, accountId, [id])).has(id)) return null
+        const { rows } = await tx.query<{ feedback: PullFeedback | null }>("select feedback from runs_runs where account_id = $1 and id = $2 and coalesce(started_by, account_id) = $3 and state = 'done' and ended_at > $4", [accountId, id, person, githubCutoff(platform.clock.now())])
         return rows[0]?.feedback ?? null
       },
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
+      async issueRead(accountId, person, runId, tx) {
+        const { rows } = await (tx ?? platform.db).query<{ state: RunState; error: string | null; result: IssueRead | null }>(
+          `select state, error, issue_read as result from runs_runs where account_id = $1 and started_by = $2 and id = $3 and work->>'action' = 'issues' and (ended_at is null or ended_at > $4)`,
+          [accountId, person, runId, githubCutoff(platform.clock.now())],
+        )
+        return rows[0] ?? null
+      },
       erase: {
         async stop(accountId, waitMs) {
           for (const runId of await store.unfinished(accountId)) await store.stop(accountId, runId, null)
           for (const end = performance.now() + waitMs; performance.now() < end && (await store.unfinished(accountId)).length; ) await sleep(500)
         },
         lock: 'select 1 from runs_runs where account_id = (select id from erasing) order by n for update',
+        empties: [{ table: 'runs_runs', where: "started_by = (select id from erasing) and work->>'action' = 'issues' and (issue_read is not null or work ? 'query')", set: { issue_read: null, work: { from: "work - 'query'" } } }],
         personal: {
           runs_search: { person: 'person_id' },
           runs_waiting: { person: 'person_id' },

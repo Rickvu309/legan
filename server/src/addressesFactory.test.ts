@@ -32,10 +32,14 @@ async function sample(who: Person, words: typeof MARKED) {
   Object.assign(ids, { portal: `${name}-portal`, request: `${name}-request`, decision: `${name}-decision`, result: `${name}-result` })
   await put('storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })
   await put('projects', at('portal'), { id: at('portal'), name: `${name} portal` })
-  const desk = await standInComputer(two, who, `${name} desk`)
+  const desk = await standInComputer(two, who, `${name} desk`, { version: '9.0.0' })
   Object.assign(ids, { computer: desk.machineId, account: await desk.connect() })
   const atOnce = (count: number) => ok('PUT', `/machines/${at('computer')}/at-once`, { atOnce: count })
   await atOnce(4)
+  const read = await ok<{ id: string }>('POST', '/factory/github-issues', { repository: REPO, query: '42' })
+  ids['issueRead'] = read.id
+  const issue = { repository: REPO, number: 42, url: `https://${REPO}/issues/42`, readAt: '2026-10-20T00:00:00.000Z', author: 'a', title: words.order, text: words.feedback, cut: false, comments: [], omitted: 0 }
+  await desk.report(await desk.next(one => one.id === read.id), { type: 'done', text: 'Read.', issueRead: { issue } })
   const make = async (path: string, body: object): Promise<string> => {
     const made = await ok<Record<string, { id: string }>>('POST', `/factory/${path}`, { requestId: fresh(), project: at('portal'), ...body })
     const [record] = Object.values(made)
@@ -148,7 +152,10 @@ const WAYS = [
   way('POST /api/factory/blueprints', at => makes('blueprints', at('portal'))),
   way('POST /api/factory/blueprints', (at, own) => makes('blueprints', own('portal'), { requirements: [at('requirement')] })),
   way('POST /api/factory/blueprints/:id/approve', at => acts(`blueprints/${at('blueprint')}/approve`, { marks: {} })),
+  way('POST /api/factory/github-issues', () => acts('github-issues', { repository: REPO, query: '42' })),
+  way('GET /api/factory/github-issues/:run', at => ({ path: `/factory/github-issues/${at('issueRead')}` })),
   way('POST /api/factory/work-orders', at => makes('work-orders', at('portal'))),
+  way('POST /api/factory/work-orders', (at, own) => makes('work-orders', own('portal'), { issueRun: at('issueRead') })),
   way('POST /api/factory/work-orders', (at, own) => makes('work-orders', own('portal'), { blueprint: at('blueprint') })),
   way('POST /api/factory/work-orders', (at, own) => makes('work-orders', own('portal'), { blockedBy: [at('blocker')] })),
   way('POST /api/factory/work-orders', (at, own) => makes('work-orders', own('portal'), { from: { attempt: at('done'), finding: 0 } })),
@@ -265,6 +272,17 @@ test('each Factory address follows the project and the reader', async () => {
       for (const who of [inside, outside, off, second]) {
         assert.equal((await who.ask(method, request)).status, ownerAnswer.status)
       }
+      continue
+    }
+    if (route === 'POST /api/factory/github-issues' || route === 'GET /api/factory/github-issues/:run') {
+      assert.equal(ownerAnswer.status, 200, ownerAnswer.text)
+      for (const who of [inside, outside]) {
+        const denied = await who.ask(method, request)
+        assert.equal(denied.status, method === 'GET' ? 404 : 422)
+        assert.equal(JSON.parse(denied.text).error.code, method === 'GET' ? 'unknown_read' : 'repo_missing')
+      }
+      assert.deepEqual(JSON.parse((await off.ask(method, request)).text), concealed)
+      assert.equal((await second.ask(method, { ...request, headers: { 'x-legan-workspace': workspace } })).status, 404)
       continue
     }
     for (const who of route === 'POST /api/factory/checks' ? [off] : [outside, off]) {

@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentSession } from '../../../../shared/index.ts'
+import type { RunId } from '../../platform/index.ts'
+import { addGiven } from '../runs/testing/turns.ts'
 import { sourceOf } from './testing/bench.ts'
 import { heard, nowScene, type NowScene } from './testing/nowToSub.ts'
+import { beside } from './testing/sideBySide.ts'
 import { calm } from './testing/work.ts'
 
 const LATER = (later: number) => ({ later, next: 0 })
 const NEXT = (next: number) => ({ later: 0, next })
 const waits = async (c: NowScene) => ((await c.s.records.get(c.s.me, 'agentSessions', c.sub.session))?.data as unknown as AgentSession | undefined)?.fromMain ?? null
+
+const put = (c: Pick<NowScene, 's'>, outside: boolean) => c.s.write('documents', 'NEW', { title: 'New', body: 'x', ...(outside && { outside: true }) })
 
 test('messages of the main chat are counted in the chat of the sub-agent while they wait, and each one leaves the count when it starts', async () => {
   const c = await nowScene({ on: false })
@@ -90,4 +95,27 @@ test('a message of the person is in their own line and not in this count', async
   assert.equal(await waits(c), null)
   await c.says('One')
   assert.deepEqual(await waits(c), LATER(1))
+})
+
+test('a message that was not given yet goes back to the count of the line when something in the running work is from someone else now', async () => {
+  const c = await nowScene({ before: s => put({ s }, false) })
+  await addGiven(c.s.platform.db, c.spec.id, 'NEW', 'documents')
+  await c.says('One')
+  assert.deepEqual(await waits(c), NEXT(1))
+  await put(c, true)
+  assert.deepEqual([await c.gets(c.spec), await c.states(), await waits(c)], [[], ['waiting'], LATER(1)])
+})
+
+test('a message whose start is refused leaves the count', async t => {
+  const c = await nowScene({ on: false })
+  const other = await beside(c.s)
+  t.after(() => other.platform.close())
+  await c.says('One')
+  await c.s.done(c.spec)
+  await c.s.runs.stop(c.s.me, c.main.id as RunId)
+  await c.s.report(c.main, [{ type: 'stopped' }])
+  assert.deepEqual(await waits(c), LATER(1))
+  await other.runs.line.begin({ order: 'none', owner: c.s.me, session: c.sub.session, after: c.spec.id as RunId })
+  assert.deepEqual([await c.states(), await waits(c)], [['refused: with_main'], null])
+  await calm(c.s)
 })
