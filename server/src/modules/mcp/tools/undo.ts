@@ -23,8 +23,17 @@ const fields = {
   documents: ['title', 'body'],
 }
 const label = (field: string) => field.startsWith('due') ? 'due' : field === 'descriptionBody' ? 'description' : field
-const names = [...new Set([...Object.values(fields).flat().map(label), 'update'])]
-const facts = Object.fromEntries([...names, 'threads', 'related'].map(name => [name, 'boolean' as const]))
+const categories = {
+  favorites: 'favorites', pins: 'pins', initiatives: 'initiatives', resources: 'resources', visibility: 'visibility', pinnedToTeam: 'team pins',
+  activity: 'comments', agentSessions: 'threads', runs: 'chats', inbox: 'inbox', reviews: 'reviews', drafts: 'drafts', updates: 'updates',
+  library: 'library', deletedDocuments: 'recently deleted',
+}
+const names = [...new Set([...Object.values(fields).flat().map(label), 'update', ...Object.keys(categories)])]
+const shown = (name: string) => Object.hasOwn(categories, name) ? categories[name as keyof typeof categories] : name
+const unavailableKey = (name: string) => 'unavailable_' + name
+const reasons = (skipped: Set<string>, unavailable: Set<string>) =>
+  Object.fromEntries([...skipped, ...[...unavailable].map(unavailableKey)].map(name => [name, true]))
+const facts = Object.fromEntries([...names, ...names.map(unavailableKey), 'threads', 'related'].map(name => [name, 'boolean' as const]))
 const later = 'There is new work here. Keep it and make any changes on the page.'
 
 export function instead(tool: string): string | null {
@@ -39,11 +48,16 @@ export function instead(tool: string): string | null {
 }
 
 export function summary({ records, facts: left }: Outcome) {
-  const skipped = names.filter(name => left[name])
-  if (left['related']) skipped.push('related records')
+  const kept = names.filter(name => left[name]).map(shown)
+  const unavailable = names.filter(name => left[unavailableKey(name)]).map(shown)
+  const skipped = names.filter(name => left[name] || left[unavailableKey(name)]).map(shown)
+  if (left['related']) kept.push('related records')
   const changed = records.length
   const said = left['threads'] ? `Undone. ${LOST}` : changed ? 'Undone.' : 'Nothing changed.'
-  return { text: skipped.length ? `${said} Kept later changes to ${skipped.join(', ')}.` : said, data: { changed, skipped } }
+  const words = [said]
+  if (kept.length) words.push(`Kept later changes to ${kept.join(', ')}.`)
+  if (unavailable.length) words.push(`Left ${unavailable.join(', ')} unchanged because the old choice no longer fits.`)
+  return { text: words.join(' '), data: { changed, skipped } }
 }
 
 function reverted(collection: Collection, { earlier, written, current, later: changed }: Record<'earlier' | 'written' | 'current', Values> & { later: string[] }, skipped: Set<string>) {
@@ -112,7 +126,7 @@ async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope,
     }
     const touched = (await returning.restored()).map(({ collection, ...one }) => ({ kind: LOGGED[collection]!, ...one }))
     await scope.require({ [root.collection]: [root.id] })
-    return { records: touched, facts: { threads: !!outcome.facts['threads'], related: returning.skipped } }
+    return { records: touched, facts: { threads: !!outcome.facts['threads'], ...reasons(returning.skipped, returning.unavailable) } }
   })
 }
 
@@ -150,6 +164,7 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
   const result = await scope.change(named, async () => {
     const touched: Touched[] = []
     const skipped = new Set<string>()
+    const unavailable = new Set<string>()
     const batch: Mutation[] = []
     const add = (mutation: { collection: string; id: string; op: 'patch' | 'delete'; baseRev: number; data?: Values }) => {
       batch.push({ ...mutation, mutationId: `${key}:${batch.length}` })
@@ -171,7 +186,7 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
       if (history.length !== changes.length) throw new ToolRefused(MISSING)
       for (const past of history) {
         const data = reverted(collection, past, skipped)
-        await keepValid(records, tx, scope, past.id, past.current['team'], data, skipped)
+        await keepValid(records, tx, scope, past.id, past.current['team'], data, unavailable)
         if (!Object.keys(data).length) continue
         const { id, rev } = past
         const links = linksIn(collection, data)
@@ -200,7 +215,7 @@ export async function reverse(parts: Sources, tx: Tx, scope: WriteScope, key: st
         if (place !== 'activity') touched.push({ kind: place === 'updates' ? 'update' : first.kind, id, before: rev - 1, after: rev })
       }
     }
-    return { records: touched, facts: Object.fromEntries([...skipped].map(name => [name, true])) }
+    return { records: touched, facts: reasons(skipped, unavailable) }
   })
   return finish(result)
 }
