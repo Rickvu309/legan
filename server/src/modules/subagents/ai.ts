@@ -15,7 +15,7 @@ type Main = Pick<NonNullable<Awaited<ReturnType<RunsHandle['chats']['asker']>>>,
 type For = { carries: readonly RunId[]; main: Main; usual: Setting; session: string | null; message: string; person?: AccountId }
 type Deps = { platform: Pick<Platform, 'clock' | 'db'>; machines: Pick<MachinesHandle, 'list' | 'signIns' | 'sources' | 'costsMoney' | 'hubs' | 'addresses' | 'fullUntil'>; runs: Pick<RunsHandle, 'resolve' | 'chats'> }
 type Place = SourcePlace & { costs: boolean }
-type About = Pick<For, 'main' | 'usual' | 'message'>
+type About = Pick<For, 'main' | 'usual' | 'message' | 'session'>
 export type Known = { places: readonly Place[]; named: readonly Place[]; computers: readonly SourceComputer[] }
 
 const OFF: ReadonlySet<SourcePlace['state']> = new Set(['disconnected', 'source_off', 'sources_off'])
@@ -114,7 +114,8 @@ export function createAi({ platform, machines, runs }: Deps) {
       throw new NotStarted({ ok: false, reason: 'costs', text: `${name} ${why}, so a sub-agent uses it only when it is the default for sub-agents or this chat runs on it. The person can make it the default for sub-agents in Router. Until then, choose another AI.` })
     }
     const now = platform.clock.now()
-    const until = (await machines.fullUntil(q, accountId, { source, model }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, model, now))?.resetsAt
+    const next = await runs.chats.nextModel(q, accountId, about.session, { source, model })
+    const until = (await machines.fullUntil(q, accountId, { source, model: next }, now))?.toISOString() ?? (await runs.chats.limit(q, accountId, source, next, now))?.resetsAt
     if (until) throw new NotStarted({ ok: false, reason: 'plan_limit', until, text: `${name} is at its plan limit until ${time(until)}. Choose another AI, or ask again after that time.` })
   }
 
