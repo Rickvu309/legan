@@ -24,8 +24,8 @@ test('an answer of the main chat that allows the web, documents, files, rights o
   const before = await rightsOf(sub.run)
   assert.deepEqual([before.mode, before.web, before.documents], ['outside', false, []])
   let spec = await s.works(sub.run)
-  for (const task of ALLOWS) {
-    await s.report(spec, [{ type: 'question', text: 'FOR THE PERSON: May I do this?' }])
+  for (const [part, task] of ALLOWS.entries()) {
+    await s.report(spec, [{ type: 'question', text: `Which page comes after page ${part}?` }])
     const next = await s.started(main.id, { to: sub.session, task })
     assert.deepEqual(await rightsOf(next.run), before, task)
     spec = await s.works(next.run)
