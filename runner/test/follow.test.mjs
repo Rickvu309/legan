@@ -45,9 +45,13 @@ function opened(hub, { number = 1, branch, head, state = 'OPEN', fork = false })
   hub.set(() => ({ prs: [{ number, url: `https://github.com/Acme/app/pull/${number}`, title: 'Work', state, headRefName: branch, headRefOid: head, isCrossRepository: fork }] }))
 }
 
-async function pulled(t, { merge = false, ...options } = {}) {
+async function pulled(t, { merge = false, release = false, ...options } = {}) {
   const b = await builder(t, options)
   run(b.folder, 'checkout', '-q', '-b', 'legan/wo-1-attempt-0')
+  if (release) {
+    const tip = commit(b.folder, { 'release.txt': 'From release' }, 'Release')
+    run(b.folder, 'push', '-q', 'origin', `${tip}:refs/heads/release`)
+  }
   const team = commit(b.folder, { 'team.txt': 'from the team\n' }, 'Teammate')
   let head = team
   let base = b.first
@@ -82,7 +86,7 @@ test('onto names a pull request and the commit that was seen', () => {
   assert.equal(invalidJob(buildJob), null)
   assert.equal(invalidJob({ ...deliverJob, onto: { number: 1, head } }), null)
   assert.equal(invalidJob({ ...buildJob, onto: { number: 1, head } }), null)
-  for (const onto of [null, {}, { number: 0, head }, { number: 1.5, head }, { number: 1, head: 'A'.repeat(40) }, { number: 1, head: 'a'.repeat(64) }, { number: 1, head: 'abc' }]) {
+  for (const onto of [null, {}, { number: 1, head, target: '--help' }, { number: 0, head }, { number: 1.5, head }, { number: 1, head: 'A'.repeat(40) }, { number: 1, head: 'a'.repeat(64) }, { number: 1, head: 'abc' }]) {
     assert.match(invalidJob({ ...deliverJob, onto }), /cannot use/, JSON.stringify(onto))
     assert.match(invalidJob({ ...buildJob, onto }), /cannot use/, JSON.stringify(onto))
   }
@@ -345,4 +349,41 @@ test('when unfinished files cannot arrive, a follow-up never starts the agent', 
   const code = { attempt: 1, commit: 'e'.repeat(40), branch: 'legan/wo-1-attempt-1', prompt: ADD, unfinished: true }
   const done = await b.last(b.order(ADD, { attempt: 2, code, onto: { number: 1, head } }), SLOW_BUILD)
   assert.equal(done.reason, 'unfinished_not_here')
+})
+
+test('a follow-up measures changes from the target branch', UNIX, async t => {
+  const { b, head } = await pulled(t, { release: true })
+  const release = run(b.bare, 'rev-parse', 'refs/heads/release')
+  const onto = { number: 1, head, target: 'release' }
+  const first = await b.last(b.order(ADD, { onto }), SLOW_BUILD)
+  assert.equal(first.type, 'done', first.error)
+  assert.equal(first.evidence.base, release)
+  assert.deepEqual(first.evidence.files.map(file => file.path).sort(), ['agent.txt', 'team.txt'])
+  const from = first.evidence.head
+  assert.equal(run(b.folder, 'rev-parse', `${from}^`), release)
+  const code = { attempt: 1, commit: from, branch: first.evidence.branch, prompt: 'throw Error("missing")' }
+  const done = await b.last(b.order("if (!fs.existsSync('agent.txt')) throw Error('earlier'); fs.writeFileSync('later.txt','more'); done('More.')", { attempt: 2, from, code, onto }), SLOW_BUILD)
+  assert.equal(done.type, 'done', done.error)
+  const { branch, base, head: saved, files } = done.evidence
+  assert.equal(base, release)
+  assert.equal(run(b.folder, 'rev-parse', `${saved}^`), release)
+  assert.deepEqual(files.map(file => file.path).sort(), ['agent.txt', 'later.txt', 'team.txt'])
+  const hub = fakeGitHub(t)
+  hub.git('fetch', b.folder, head, `+${branch}:refs/heads/${branch}`)
+  opened(hub, { branch: 'legan/wo-1-attempt-0', head })
+  hub.git('push', '-q', 'origin', `${release}:refs/heads/release`)
+  hub.set(({ prs }) => ({ prs: [{ ...prs[0], baseRefName: 'release' }] }))
+  const result = await send(hub, { branch, base, head: saved, onto })
+  assert.equal(result.type, 'done', result.error)
+  assert.equal(result.pullRequest.target, 'release')
+  assert.equal(hub.git('rev-parse', `${result.pullRequest.pushed}^`), head)
+  assert.equal(hub.git('rev-parse', `${result.pullRequest.pushed}^{tree}`), hub.git('rev-parse', `${saved}^{tree}`))
+})
+
+test('a retargeted pull request stops a follow-up before the push', only, async t => {
+  const hub = fakeGitHub(t)
+  await send(hub)
+  const onto = { number: 1, head: hub.head, target: 'release' }
+  assert.match(await refused(hub, 'pull_request_moved', { onto }), /another branch/)
+  assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
 })

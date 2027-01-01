@@ -34,9 +34,9 @@ const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
   url: `https://${REPOSITORY}/pull/128`, number: 128, title: `WO-1 ${TITLE}`, branch: 'legan/wo-1-attempt-2', head: HEAD, state: 'open', seenAt: ago(5), ...extra,
 })
 
-type Case = { stage: WorkOrder['stage']; delivery?: Partial<WorkDelivery> | null; run?: Partial<AgentRun>; title?: string; repository?: string; branch?: string; computer?: string; os?: string; redacted?: boolean; onto?: WorkAttempt['onto']; accepted?: boolean; decision?: WorkReview['decision'] }
+type Case = { old?: boolean; stage: WorkOrder['stage']; delivery?: Partial<WorkDelivery> | null; run?: Partial<AgentRun>; title?: string; repository?: string; branch?: string; computer?: string; os?: string; redacted?: boolean; onto?: WorkAttempt['onto']; accepted?: boolean; decision?: WorkReview['decision'] }
 
-const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSITORY, branch = 'legan/wo-1-attempt-2', computer = 'Studio Mac', os = 'macOS 15.2', redacted = false, onto, accepted = true, decision = 'accepted' }: Case) => () => {
+const setup = ({ old, stage, delivery = null, run, title = TITLE, repository = REPOSITORY, branch = 'legan/wo-1-attempt-2', computer = 'Studio Mac', os = 'macOS 15.2', redacted = false, onto, accepted = true, decision = 'accepted' }: Case) => () => {
   Object.assign(standIn, { reachable: true, refusesEdits: false, waitMs: 0 })
   const pins = { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: ago(900) }
   const criteria = [{ id: 'c1', text: 'A client gets one email three days before the due date.' }, { id: 'c2', text: 'Running the job twice on the same day sends nothing new.' }]
@@ -56,7 +56,7 @@ const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSI
   update(s => ({
     workOrders: [order], workAttempts: made.attempt === attempt.id ? [attempt] : [{ ...attempt, n: 1, id: made.attempt, review: null }, attempt], workReviews: [review], workDeliveries: delivery ? [made] : [],
     factoryRevisions: [revision('requirement', 'rqm-1', 'REQ-1', 'Remind clients before an invoice is due'), revision('blueprint', 'bpr-1', 'BP-1', 'Send reminders from an hourly job')],
-    computers: [{ id: 'mach-studio', name: computer, os, status: 'online', lastSeenAt: ago(0), agents: [], runnerVersion: '0.2.18', updateAvailable: false, repos: [{ key: repository, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }] } as Computer],
+    computers: [{ id: 'mach-studio', name: computer, os, status: 'online', lastSeenAt: ago(0), agents: [], ...(old ? { runnerVersion: '0.2.18' } : { runnerVersion: '9.0.0', pullOptions: true }), updateAvailable: false, repos: [{ key: repository, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }] } as Computer],
     agentRuns: run ? [...(s.agentRuns ?? []), { id: 'run-d', session: 'wo-wor-1', state: 'running', queuedReason: null, error: null, ...run } as AgentRun] : s.agentRuns ?? [],
   }))
 }
@@ -737,5 +737,71 @@ export const MergedBeforeUpdate: Story = {
     const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
     await expect(next.getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', `https://${REPOSITORY}/pull/128`)
     await expect(next.getByText('The last follow-up or request was not added.')).toBeVisible()
+  },
+}
+
+export const OptionsClosed: Story = {
+  ...at({ stage: 'accepted' }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Pull request options' })).toHaveAttribute('aria-expanded', 'false')
+    await expect(canvas.getByRole('button', { name: 'Deliver' })).toBeEnabled()
+  },
+}
+
+export const OptionsFilled: Story = {
+  ...at({ stage: 'accepted' }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const button = await canvas.findByRole('button', { name: 'Pull request options' })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(await canvas.findByRole('checkbox', { name: 'Open as a draft' }))
+    await userEvent.type(canvas.getByRole('textbox', { name: 'Target branch' }), 'release/next')
+    const reviewers = canvas.getByRole('textbox', { name: 'Reviewers' })
+    await userEvent.type(reviewers, '-flag')
+    await expect(canvas.getByRole('button', { name: 'Deliver' })).toBeDisabled()
+    await userEvent.clear(reviewers)
+    await userEvent.type(reviewers, 'maya, sam')
+    await expect(canvas.getByRole('button', { name: 'Deliver' })).toBeEnabled()
+  },
+}
+
+export const OptionsOldRunner: Story = {
+  ...at({ stage: 'accepted', old: true }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Pull request options' }))
+    await expect(await canvas.findByText('Update Legan on Studio Mac to use these options.')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver' })).toBeEnabled()
+  },
+}
+
+export const ReviewerRefused: Story = {
+  ...at(delivered({ unasked: ['maya'], target: 'release/next', otherBranch: true, draft: true })),
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText(/couldn’t ask maya/)).toBeVisible()
+    await expect(within(card).getByText('release/next')).toBeVisible()
+    card.scrollIntoView({ block: 'center' })
+  },
+}
+
+export const CheckAfterUpdate: Story = {
+  ...at({ ...delivered({ target: 'main' }), old: true }),
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText(/Update Legan on Studio Mac to check this pull request/)).toBeVisible()
+    card.scrollIntoView({ block: 'center' })
+  },
+}
+
+export const CheckCommitsAndReviewers: Story = {
+  ...at(delivered({ target: 'release', otherBranch: true, targetChanged: true, unconfirmed: ['maya', 'sam'] })),
+  play: async ({ canvasElement }) => {
+    const card = await section(canvasElement)
+    await expect(within(card).getByText(/may include other commits/)).toBeVisible()
+    await expect(within(card).getByText(/couldn’t confirm review requests for maya, sam/)).toBeVisible()
+    card.scrollIntoView({ block: 'center' })
   },
 }

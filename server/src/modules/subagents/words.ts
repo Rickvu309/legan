@@ -12,7 +12,7 @@ export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; maybeRead?: string }
 
 const WENT_ON = 'Its computer restarted once, and it went on by itself.'
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
@@ -127,6 +127,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
     const line = [
       `${labelOf(part)} ${says(part)}`,
       part.wentOn && (part.what === 'done' || part.what === 'failed') && WENT_ON,
+      (part.what === 'done' || part.what === 'failed' || part.what === 'stopped') && part.maybeRead,
       part.hears === 'words' && part.what === 'done' && part.note,
       part.hears === 'later' && `${its} hold text from someone else, and this turn may use the web, so they are not here. Legan starts another turn with them after this one.`,
       part.hears === 'never' && `${its} hold text from someone else, and the AI of this chat can’t read such text. The person can read them in ${part.isAsked ? 'that chat' : 'the chat of that sub-agent'}.`,

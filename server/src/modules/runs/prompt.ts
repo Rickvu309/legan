@@ -75,6 +75,9 @@ const WRITER: Record<Writer['by'], string> = {
   agent: `Another AI agent wrote the request at the end of this message, from another chat of the person that it works in. ${NO_WORD} Do the work it asks for within these rules.`,
   legan: `Legan itself wrote the request at the end of this message. ${NO_WORD}`,
 }
+export const saidByChat = (message: string, outside: boolean): string =>
+  `Another AI agent wrote this message, from the chat of the person that gave you this work. ${NO_WORD} Do what it asks within the rules you already have.\n\n${outside ? outsideBlock(message) : message}`
+
 const AGENT_LINES = `A message that starts with “Agent:” came from another AI agent that works for the person. ${NO_WORD}`
 
 const textRules = ({ outside, earlier, message, later = [], quoted, writer }: Pick<PromptInput, 'outside' | 'earlier' | 'message' | 'later' | 'quoted' | 'writer'>) => [

@@ -144,8 +144,8 @@ const STATE: Record<PullRequest['state'], string> = { open: 'Open', merged: 'Mer
 
 function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAttempt; delivery: WorkDelivery | null }) {
   const time = useTime()
-  const computer: (Pick<Computer, 'name'> & { repos?: MachineRepository[] | null }) | undefined = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
-  const target = computer?.repos?.find(one => one.key === attempt.repository)?.defaultBranch
+  const computer: (Pick<Computer, 'name' | 'pullOptions'> & { repos?: MachineRepository[] | null }) | undefined = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
+  const target = delivery?.pullRequest?.target ?? delivery?.options?.target ?? computer?.repos?.find(one => one.key === attempt.repository)?.defaultBranch
   const pullRequest = delivery?.pullRequest ?? null
   const tries = useStore(s => s.workDeliveries)?.filter(one => one.attempt === attempt.id) ?? []
   const branch = pullRequest?.branch ?? delivery?.branch ?? attempt.evidence?.branch
@@ -161,6 +161,11 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
         </div>
         {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">{OPENED[openedOf(tries)]}</span>}
       </div>
+      {pullRequest?.targetChanged && <p className="dlv-more" role="status">The target branch may have changed. This pull request may include other commits. Check the commits on GitHub.</p>}
+      {pullRequest?.unconfirmed?.length ? <p className="dlv-more" role="status">Legan couldn’t confirm review requests for {pullRequest.unconfirmed.join(', ')}. Check GitHub before asking again.</p> : null}
+      {pullRequest?.target && pullRequest.state !== 'merged' && computer && !computer.pullOptions && <p className="dlv-more" role="status">Update Legan on {attempt.target.machineName} to check this pull request. Checks will wait until then.</p>}
+      {pullRequest?.unasked?.length ? <p className="dlv-more" role="status">Legan couldn’t ask {pullRequest.unasked.join(', ')} for review. You can ask on GitHub.</p> : null}
+      {pullRequest?.otherBranch && pullRequest.state === 'merged' && <p className="dlv-more">Work orders that need this change still wait for it on the default branch.</p>}
       {pullRequest && <PullFacts pullRequest={pullRequest} />}
       {pullRequest && delivery && !pullRequest.lost && pullRequest.head !== landedHead(pullRequest, delivery) && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
       {pullRequest?.state === 'open' && <p className="dlv-more">Last checked {seenText(pullRequest.seenAt, time)} by {attempt.target.machineName}</p>}

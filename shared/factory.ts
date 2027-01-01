@@ -136,7 +136,7 @@ export type KnownCases = { cases: string[]; how: 'included' | 'read' }
 
 export type LineReason =
   | { kind: 'merge'; orders: string[] }
-  | { kind: 'not_merged'; order: string }
+  | { kind: 'not_merged'; order: string; target?: string }
   | { kind: 'reviews'; count: number }
   | { kind: 'refused'; reason: string; text: string }
 
@@ -264,7 +264,16 @@ export type PullChecks =
   | { state: 'unreadable' }
   | { state: 'passed' | 'failed' | 'waiting'; passed: number; failed: number; waiting: number; failing: { name: string; url?: string }[] }
 
+export type PullStart = { number: number; head: string; target?: string }
+
+export type PullOptions = { draft?: true; target?: string; reviewers?: string[] }
+
 export type PullRequest = {
+  target?: string
+  otherBranch?: true
+  unasked?: string[]
+  unconfirmed?: string[]
+  targetChanged?: true
   url: string
   number: number
   title: string
@@ -305,11 +314,12 @@ export type WorkSpec =
     acceptUnchanged?: true
     branch?: string
     code?: WorkCode
-    onto?: { number: number; head: string }
+    onto?: PullStart
     resumed?: { run: string; waits?: { since: string | null; seen: string | null }; why?: string; some?: true }
   }
   | {
     action: 'deliver'
+    options?: PullOptions
     order: string
     key: string
     attempt: number
@@ -320,8 +330,9 @@ export type WorkSpec =
     title: string
     body: string
     pullRequest: number | null
+    needsTarget?: true
     quiet?: true
-    onto?: { number: number; head: string }
+    onto?: PullStart
   }
   | {
     action: 'checks'
@@ -448,7 +459,7 @@ export type WorkAttempt = {
   answers?: WorkAnswer[]
   startedBefore?: string[]
   builtOn: WorkBuiltOn | null
-  onto?: { number: number; head: string }
+  onto?: PullStart
   evidence: WorkEvidence | null
   said?: WorkSaid
   summary: string | null
@@ -531,6 +542,7 @@ export type GuidanceNote = {
 }
 
 export type WorkDelivery = {
+  options?: PullOptions
   id: string
   project?: string
   order: string

@@ -957,3 +957,13 @@ test('the Owner’s existing Factory work goes on outside the private team', asy
     pressStarted: pressed?.attempts === 1,
   }, { moveStarted: true, pullChecked: true, buildsCompared: true, pressStarted: true }, JSON.stringify(pressed?.line))
 })
+
+test('merging outside the default branch keeps dependent work waiting', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  await s.deliverAs('release', { state: 'merged', target: 'release', otherBranch: true })
+  await s.look()
+  assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', { kind: 'not_merged', order: s.id, target: 'release' }])
+  assert.match(messageOf(await start(s, id)) ?? '', /merged into release/)
+})

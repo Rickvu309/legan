@@ -647,7 +647,7 @@ test('the account’s workspace shows each computer, written only when what the 
   }
   const shown = async () => (await records.snapshot(account)).records.find(record => record.collection === 'computers' && record.id === machineId)?.data
   const fresh = { runnerVersion: null, updateAvailable: false, ...UNREPORTED }
-  const current = { runnerVersion: LATEST_RUNNER_VERSION, updateAvailable: false, ...UNREPORTED }
+  const current = { runnerVersion: LATEST_RUNNER_VERSION, pullOptions: true, updateAvailable: false, ...UNREPORTED }
   assert.deepEqual(await shown(), { name: 'Quan laptop', os: 'Ubuntu 24.04', status: 'offline', lastSeenAt: null, agents: [], ...fresh })
 
   const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }

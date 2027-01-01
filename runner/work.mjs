@@ -22,6 +22,7 @@ import { NotArranged, uncontained } from './sandbox.mjs'
 import { listsWithin } from './smallest.mjs'
 import { forgetTried, keepPassed, triedOn } from './tried.mjs'
 import { spentOf } from './tokens.mjs'
+import { validTarget } from './pull-options.mjs'
 import { ANYWHERE } from './command.mjs'
 
 export const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -62,7 +63,7 @@ export const hasAgent = job => WITH_AGENT.has(job.action)
 const ontoProblem = job => {
   if (!Object.hasOwn(job, 'onto')) return false
   const { onto } = job
-  return !onto || typeof onto !== 'object' || !Number.isSafeInteger(onto.number) || onto.number < 1 || !ONTO_HEAD.test(onto.head)
+  return !onto || typeof onto !== 'object' || !Number.isSafeInteger(onto.number) || onto.number < 1 || !ONTO_HEAD.test(onto.head) || (onto.target !== undefined && !validTarget(onto.target))
 }
 
 export function invalidJob(job) {
@@ -103,10 +104,10 @@ export async function must(args, options, what) {
   throw new Error(`${what}: ${timedOut ? 'it took too long' : redact(gitSaid(stderr)) || 'Git gave no reason'}`)
 }
 
-async function fetchBase(repo, signal, log) {
+async function fetchBase(repo, signal, log, target) {
   const failed = branch => new WorkError('fetch_failed', `This computer couldn't get the latest ${branch} branch of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
   const report = detail => log(`couldn't fetch ${repo.key}: ${detail}`)
-  const defaultBranch = await defaultBranchOf(repo.path, repo.remote, signal).catch(error => {
+  const defaultBranch = target ?? await defaultBranchOf(repo.path, repo.remote, signal).catch(error => {
     signal.throwIfAborted()
     report(error.detail || error.message)
     if (error.detail !== undefined) throw failed(repo.defaultBranch)
@@ -149,7 +150,10 @@ async function pulledStart(repo, onto, tip, signal, log) {
 async function startingPoint(repo, from, signal, log, unfinished = false, onto = null) {
   return alone(repo.path, async () => {
     const tip = await fetchBase(repo, signal, log)
-    if (onto && !from) return pulledStart(repo, onto, tip, signal, log)
+    if (onto && !from) {
+      const target = onto.target && onto.target !== tip.defaultBranch ? await fetchBase(repo, signal, log, onto.target) : tip
+      return { ...await pulledStart(repo, onto, target, signal, log), defaultBranch: tip.defaultBranch }
+    }
     if (!from) return tip
     if (!await builtHere(repo.path, from) && !(unfinished && await unfinishedHere(repo.path, from))) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
     const base = await must(['rev-parse', '--verify', `${from}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')

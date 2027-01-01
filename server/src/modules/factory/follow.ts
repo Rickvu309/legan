@@ -3,12 +3,15 @@ import type { PullRequest, WorkAttempt, WorkDelivery } from '../../../../shared/
 export const landedHead = (pull: Pick<PullRequest, 'head' | 'pushed' | 'branch'>, delivery: Pick<WorkDelivery, 'head' | 'branch'>): string =>
   pull.pushed ?? (pull.branch !== delivery.branch ? pull.head : delivery.head)
 
-export function followOnto(pull: PullRequest | null | undefined, delivery: Pick<WorkDelivery, 'state'> | null | undefined, attempt: Pick<WorkAttempt, 'onto'> | null | undefined): { number: number; head: string } | null {
+export function followOnto(pull: PullRequest | null | undefined, delivery: Pick<WorkDelivery, 'state'> | null | undefined, attempt: Pick<WorkAttempt, 'onto'> | null | undefined): NonNullable<WorkAttempt['onto']> | null {
   if (pull?.state !== 'open' || !delivery) return null
-  const onto = { number: pull.number, head: pull.head }
+  const onto = { number: pull.number, head: pull.head, ...(pull.target && { target: pull.target }) }
   if (delivery.state === 'delivered' || attempt?.onto?.number === onto.number) return onto
   return null
 }
+
+export const startsOn = (onto: NonNullable<WorkAttempt['onto']>, pull: Pick<PullRequest, 'number' | 'head' | 'target' | 'otherBranch'>): boolean =>
+  onto.number === pull.number && onto.head === pull.head && (onto.target ? onto.target === pull.target : !pull.otherBranch)
 
 export const followsPull = (pull: PullRequest | null | undefined, delivery: Pick<WorkDelivery, 'state'> | null | undefined, attempt: Pick<WorkAttempt, 'onto'> | null | undefined): boolean =>
   !!pull && pull.state !== 'open' && (delivery?.state === 'delivered' || attempt?.onto?.number === pull.number)
