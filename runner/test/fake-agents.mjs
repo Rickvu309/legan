@@ -292,7 +292,7 @@ if (process.argv.includes('app-server')) {
   if (stderr) console.error(stderr)
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line)
-    if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
+    if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex', codexHome: process.env.CODEX_HOME } }))
     if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
     if (method === 'config/read' || method === 'configRequirements/read') {
       const { requirements = null, layers = [], ...read } = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) ?? {} : { config: {} }
