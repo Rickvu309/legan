@@ -15,13 +15,14 @@ test('the next page waits', { timeout: 200_000 }, async t => {
   const page = await openBrowser()
   t.after(async () => { await page.close(); server.closeAllConnections(); server.close() })
   const ends = []
+  const tries = []
   let from = 0
   for (const what of ['requestWillBeSent', 'responseReceived', 'loadingFinished', 'loadingFailed']) page.cdp.on(`Network.${what}`, event => ends.push(`${what}@${Math.round(performance.now() - from)}:${event.request?.url.slice(-14) ?? event.errorText ?? ''}`))
   const say = async (name, to) => {
     ends.length = 0
     from = performance.now()
     await page.go(to)
-    console.log(`TRY ${name}: ${Math.round(performance.now() - from)} ms ${ends.join(' ')}`)
+    tries.push(`TRY ${name}: ${Math.round(performance.now() - from)} ms ${ends.join(' ')}`)
   }
   for (const [name, first, script, to] of [
     ['never, same', '/a', "void fetch('/never').catch(() => {})", one],
@@ -45,4 +46,5 @@ test('the next page waits', { timeout: 200_000 }, async t => {
     await page.tab('A')
     await say(`tab back ${i}`, `${one}/b`)
   }
+  throw new Error(tries.join('\n'))
 })
