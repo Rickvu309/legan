@@ -675,7 +675,7 @@ function view(row: RunRow): RunView {
     requestedModel: row.model,
     machineId: row.state === 'queued' ? null : row.claimed_by,
     requestedMachineId: row.machine_id,
-    choice: row.kind && { kind: row.kind, source: row.source, label: row.source_label, reason: row.source_reason, computer: row.computer_reason, ...(row.bound?.hubBecause && isHubKey(row.source) && row.source_reason !== 'continues' && { hubBecause: row.bound.hubBecause }), ...(row.bound?.model !== undefined && { modelChosen: true as const }), ...(row.work?.action === 'build' && row.work.byOrder?.skipped.length ? { order: row.work.byOrder } : orderIn(row.bound)) },
+    choice: row.kind && { kind: row.kind, source: row.source, label: row.source_label, reason: row.source_reason, computer: row.computer_reason, ...(row.bound?.hubBecause && isHubKey(row.source) && row.source_reason !== 'continues' && { hubBecause: row.bound.hubBecause }), ...(row.bound?.model !== undefined && { modelChosen: true as const }), ...(row.work?.action === 'build' && row.work.byOrder?.skipped.length ? { order: row.work.byOrder } : orderIn(row.bound)), ...(row.work?.action === 'build' && row.work.noneWith !== undefined && { noneWith: row.work.noneWith }) },
     startedFrom: row.started_from,
     message: row.message,
     writtenBy: row.written_by,
@@ -1008,7 +1008,7 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
 
 function withoutOrder(work: Extract<WorkSpec, { proxy: unknown }>) {
   if (work.action !== 'build') return work
-  const { byOrder: _byOrder, resumed: _resumed, ...told } = work
+  const { byOrder: _byOrder, noneWith: _noneWith, resumed: _resumed, ...told } = work
   return told
 }
 
@@ -3513,7 +3513,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
          kind, source, source_label, source_reason, computer_reason, bound, started_by, other_prompt, rev, shown_at, picked_account)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, 'queued', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 1, $14, $24) returning ${COLUMNS}`,
       [id, accountId, input.sessionId, input.requestId, input.projectId, agent, model, input.message, input.prompt,
-        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify({ ...input.work, ...(byOrder && { byOrder }) }), kind, source, label, reason, because, bound && JSON.stringify(bound), input.startedBy, input.otherPrompt ?? null, picked],
+        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify({ ...input.work, ...(byOrder && { byOrder }), ...(chosen?.bound?.noneWith !== undefined && { noneWith: chosen.bound.noneWith }) }), kind, source, label, reason, because, bound && JSON.stringify(bound), input.startedBy, input.otherPrompt ?? null, picked],
     )
     if (!inserted) throw new Error('A work run was not written.')
     await showNew(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
@@ -3580,11 +3580,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function takeUp(tx: Tx, row: RunRow, without: string | null): Promise<void> {
     if (row.work?.action !== 'build' || !row.machine_id) return
-    const { account, byOrder } = row.work
+    const { account, byOrder, noneWith } = row.work
     const runs = (await attemptRuns(tx, row)).filter(run => run.id !== row.id)
     const next = resumeFrom(runs, row.message, { ...await codeOn(tx, row.account_id, row.machine_id), now: clock.now(), without })
-    const { byOrder: _byOrder, ...start } = next.work
-    Object.assign(row, { work: { ...start, account, ...(byOrder && { byOrder }) }, prompt: next.prompt, other_prompt: next.otherPrompt })
+    const { byOrder: _byOrder, noneWith: _noneWith, ...start } = next.work
+    Object.assign(row, { work: { ...start, account, ...(byOrder && { byOrder }), ...(noneWith !== undefined && { noneWith }) }, prompt: next.prompt, other_prompt: next.otherPrompt })
     await tx.query('update runs_runs set work = $2, prompt = $3, other_prompt = $4 where id = $1', [row.id, JSON.stringify(row.work), row.prompt, row.other_prompt])
   }
 

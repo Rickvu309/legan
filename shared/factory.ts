@@ -301,6 +301,7 @@ export type WorkSpec =
     account: string
     proxy: WorkProxy | null
     byOrder?: ByOrder
+    noneWith?: string
     acceptUnchanged?: true
     branch?: string
     code?: WorkCode

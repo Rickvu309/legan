@@ -30,7 +30,7 @@ export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_
 type Was = { source: string | null; model: string | null; prefer: string | null; account?: string; set?: true; brought?: true; again?: true }
 type Moved = ByOrder & { was: Was }
 
-export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; set?: true | undefined; code?: string; hubBecause?: HubBecause; account?: string; free?: true; brought?: true; byOrder?: Moved; spread?: true; model?: string }
+export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; set?: true | undefined; code?: string; hubBecause?: HubBecause; account?: string; free?: true; brought?: true; byOrder?: Moved; noneWith?: string; spread?: true; model?: string }
 
 export type Held = { bound: Bound; picked: PickedAccount | null }
 
@@ -191,13 +191,14 @@ function inOrder(kind: WorkKind, before: Bound, model: string | null, facts: Rul
     const { model: earlier, again: _again, ...start } = was
     return { bound: { ...rest, ...start, prefer: was.prefer ?? prefer, free: true, ...(was.again && { byOrder: { skipped: [], was } }) }, model: earlier }
   }
-  const { place, skipped, until, without } = found
+  const { place, skipped, until } = found
+  const without = found.without && before.model !== undefined ? modelLabel(before.model) : undefined
   const isBrought = was.brought || was.source === null || !holds(place, was.source) || place.account !== was.account
   const stays = until !== null && NEVER_WAITS.has(kind)
   return {
     bound: {
       ...rest, source: place.source, prefer: set || was.set ? null : prefer, free: true, ...(isBrought && { brought: true as const }), ...(place.account !== undefined && { account: place.account }),
-      ...(!stays && { byOrder: { skipped, was, ...(until !== null && { until }), ...(without && before.model !== undefined && { without: modelLabel(before.model) }) } }),
+      ...(!stays && { byOrder: { skipped, was, ...(until !== null && { until }), ...(without !== undefined && { without }) } }), ...(stays && without !== undefined && { noneWith: without }),
     },
     model: place.custom ? place.custom.model : was.model,
   }

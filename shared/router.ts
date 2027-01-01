@@ -91,4 +91,4 @@ export type SourceAnswer = {
   noneWith?: string
 }
 
-export type RunChoice = { kind: WorkKind; source: string | null; label: string | null; reason: SourceReason | null; computer: ComputerReason | null; hubBecause?: HubBecause; modelChosen?: true; order?: ByOrder }
+export type RunChoice = { kind: WorkKind; source: string | null; label: string | null; reason: SourceReason | null; computer: ComputerReason | null; hubBecause?: HubBecause; modelChosen?: true; order?: ByOrder; noneWith?: string }

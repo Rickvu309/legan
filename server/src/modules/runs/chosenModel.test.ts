@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { SourcePlace } from '../../../../shared/index.ts'
+import type { SourcePick, SourcePlace, WorkSpec } from '../../../../shared/index.ts'
+import type { MachineId } from '../../platform/index.ts'
 import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
 import { follow, nextAfter } from './accountOrder.ts'
 import { modelLabel, namedModel } from './chosenModel.ts'
 import { decide, type RuleAsk, type RuleFacts } from './rule.ts'
 import { ASTRA, LUNA, modelBench, ONE, PICK, THREE, TWO } from './testing/models.ts'
+import { REPO } from './testing/router.ts'
 
 const UNTIL = '2027-01-01T12:00:00.000Z'
 
@@ -181,4 +183,22 @@ test('a waiting message that is edited to another model moves on to the next acc
   const run = await s.write({ agent: 'codex', model: ASTRA })
   const given = await s.jobOf(run.id)
   assert.deepEqual([(await s.run(waits.id)).state, (await s.run(run.id)).choice?.source, given?.on.machineId, given?.job.model], ['stopped', TWO, s.desktop.machineId, ASTRA])
+})
+
+test('a build stays at its limit when no other account has its model, keeps the reason, and does not tell its computer', async () => {
+  const s = await modelBench({ laptop: [LUNA], desktop: [ASTRA] })
+  await s.limited(s.laptop)
+  const build = async (n: number, pick: SourcePick) => {
+    const sessionId = `wo-${n}`
+    const { chosen } = await s.platform.db.tx(async tx => (await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, [sessionId], async () => [{ sessionId, repository: REPO, pick }])).resolve({ sessionId, repository: REPO, pick }))
+    assert.ok(chosen?.machine && chosen.account)
+    const work: WorkSpec = { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'x', repository: REPO, branch: `legan/wo-${n}`, from: null, account: chosen.account, proxy: null }
+    return s.run((await s.start({ sessionId, prompt: 'Build it.', machineId: chosen.machine as MachineId, work, pick })).id)
+  }
+  const stays = await build(1, PICK)
+  assert.partialDeepStrictEqual(stays, { choice: { source: ONE, noneWith: 'GPT-6 Luna' } })
+  const given = await s.jobOf(stays.id)
+  assert.ok(given?.job.work && !('noneWith' in given.job.work))
+  const goes = await build(2, { agent: 'codex', model: ASTRA })
+  assert.deepEqual([goes.choice?.source, goes.choice?.noneWith], [TWO, undefined])
 })
