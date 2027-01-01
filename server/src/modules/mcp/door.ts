@@ -69,7 +69,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     c.header('cache-control', 'no-store')
     if (!grant) {
       c.header('www-authenticate', /^Bearer +\S/i.test(c.req.header('authorization') ?? '') ? `Bearer error="invalid_token", error_description="The token is wrong or has ended.", ${about}` : `Bearer ${about}`)
-      return c.json({ error: { code: 'sign_in', message: 'Connect this agent to Legan first.' } }, 401)
+      return c.json({ error: { code: 'sign_in', message: 'Connect this agent to Legan first.' } }, token ? 403 : 401)
     }
     return grant
   }
