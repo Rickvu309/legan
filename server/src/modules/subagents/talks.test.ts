@@ -120,6 +120,7 @@ test('Stop on the talk takes back work that waits, and leaves work that runs to 
   await t.s.done(t.main)
   await calm(t.s)
   assert.equal(await t.page.stop(TO, id), 1)
+  assert.equal((await sides(t)).why, 'You stopped the talk.')
   assert.deepEqual([(await sides(t)).state, (await t.s.runs.get(t.s.me, own.id as RunId))?.state], ['stopped', 'running'])
   const [said, ...others] = await news(t.s, t.main)
   assert.match(said!, /because the person stopped this talk/)

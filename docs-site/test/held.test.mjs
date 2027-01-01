@@ -136,3 +136,14 @@ test('the guides name Factory for Members only once the workspace can give it, a
   assert.doesNotMatch(page('software-factory/build-a-work-order.mdx', true), /only the Owner can build/)
   assert.match(page('software-factory/index.mdx', true), /\[Members\]\(\/admin\/people#choose-who-has-factory\)/)
 })
+
+test('the guide explains which other chats agents can use and when the web stays off', () => {
+  const page = readFileSync(join(import.meta.dirname, '../content/docs/product/agent.mdx'), 'utf8')
+  const shown = subagents => mdxToMarkdown(page, { open: { ...OPEN, subagents } })
+  assert.match(shown(false), /Legan reads only what you give it/)
+  assert.doesNotMatch(shown(false), /can also read your other chats|can’t use the web from then on/)
+  assert.doesNotMatch(shown(true), /Legan reads only what you give it/)
+  assert.match(shown(true), /can also read your other chats/)
+  assert.match(shown(true), /asks them questions and gives them work/)
+  assert.match(shown(true), /can’t use the web from then on/)
+})

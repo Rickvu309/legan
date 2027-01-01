@@ -129,6 +129,8 @@ test('each row says its state in one form of words', () => {
 
 test('the tokens of a request are said without a price, and that some are missing', () => {
   assert.equal(usedLine({ all: 1_240_000, cached: 900_000, notCounted: 0 }, false), 'This request used 1,240,000 tokens so far, 900,000 of them from the cache.')
+  assert.equal(usedLine({ all: 0, cached: 0, notCounted: 0, others: 1 }, false), 'Other chats are not counted.')
+  assert.equal(usedLine({ all: 11, cached: 0, notCounted: 0, others: 2 }, true), 'This request used 11 tokens. Other chats are not counted.')
   assert.equal(usedLine({ all: 1200, cached: 0, notCounted: 1 }, true), 'This request used 1,200 tokens. Not all are counted.')
   assert.equal(usedLine({ all: 0, cached: 0, notCounted: 2 }, true), 'The tokens of this request are not counted.')
   assert.equal(usedLine({ all: 0, cached: 0, notCounted: 0 }, true), '')

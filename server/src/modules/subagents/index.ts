@@ -22,6 +22,7 @@ import { createTalkStop } from './reviews.ts'
 import { createStillGoes } from './stillGoes.ts'
 import { createMoveSuggestions } from './moveSuggestions.ts'
 import { createWishes } from './wishes.ts'
+import { chatsWaitingOn } from './workConsent.ts'
 import { createTalks } from './talks.ts'
 import { createTalkText } from './talkText.ts'
 
@@ -60,14 +61,20 @@ export const subagents: Module<SubagentsHandle> = {
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, askFiles, lookLater })
     const next = createNext({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater })
-    work.brings(wakeUp.brings)
+    work.brings({
+      ...wakeUp.brings,
+      async answered(tx, accountId, session) {
+        if (!store.on(accountId)) return
+        for (const main of await chatsWaitingOn(tx, accountId, session)) await talks.changed(tx, accountId, main)
+      },
+    })
     wakeUp.listen()
     talks.listen()
     records.onRightsMoved(talks.rightsMoved)
     work.onSettings(talks.settingsWritten)
     const { afterDeletion, afterMain, stop, stopFor, stopAll: stopEvery } = createStop({ platform, store, runs: work, next, others: [asking, giving], keepIfWaited: wakeUp.keepIfWaited })
     const moves = createMoveSuggestions({ platform, store, records, runs: work })
-    const wishes = createWishes({ platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
+    const wishes = createWishes({ changed: talks.changed, platform, store, records, runs: work, askFiles, send: createSend({ asking, giving }), lookLater: wakeUp.later.add })
     const stillGoes = createStillGoes({ read: wakeUp.read, runs: work })
     const { stopTalk, afterAsked } = createTalkStop({ platform, store, runs: work, stillGoes, lookLater })
     const consent = createConsent({ db: platform.db, runs: work, wishes, asking, giving })
