@@ -30,8 +30,16 @@ class AtWork extends Error {
   }
 }
 
+const writerOf = ({ agent: { id, name } }: Actor) => ({ by: 'connection' as const, agent: { id, name: oneLine(name, LONGEST_NAME) } })
+
+async function tellOf(tx: Tx, call: WriteCall, actor: JudgedActor, { run, isOwn: own }: Going): Promise<void> {
+  const scope = await call.scopeIn(tx)
+  if (!own) throw new ToolRefused(OF_SOMEBODY_ELSE)
+  if (!(await scope.keep([run], id => ({ runs: [id] }))).length) throw new ToolRefused(CLOSED_THREAD)
+  await actor.done(tx, [{ kind: 'run', id: run, before: null, after: null }])
+}
+
 export const issueTargets = ({ platform: { db, clock }, records, machines, runs }: Pick<Parts, 'platform' | 'records' | 'machines' | 'runs'>): readonly WorkTarget[] => {
-  const writerOf = ({ agent: { id, name } }: Actor) => ({ by: 'connection' as const, agent: { id, name: oneLine(name, LONGEST_NAME) } })
   const isOwn = async (tx: Tx, { workspace, person }: Actor, run: RunId): Promise<boolean> => (await runs.askedBy(tx, workspace, run))?.person === person
 
   async function goingOn(tx: Tx, actor: Actor, issue: string, beside?: string): Promise<Going | null> {
@@ -63,13 +71,6 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
   async function requireNew(tx: Tx, actor: Actor, runId: RunId): Promise<void> {
     const run = await runs.get(actor.workspace, runId, { tx })
     if (run?.state === 'failed') throw new ToolRefused(run.error ?? MISSING)
-  }
-
-  async function tellOf(tx: Tx, call: WriteCall, actor: JudgedActor, { run, isOwn: own }: Going): Promise<void> {
-    const scope = await call.scopeIn(tx)
-    if (!own) throw new ToolRefused(OF_SOMEBODY_ELSE)
-    if (!(await scope.keep([run], id => ({ runs: [id] }))).length) throw new ToolRefused(CLOSED_THREAD)
-    await actor.done(tx, [{ kind: 'run', id: run, before: null, after: null }])
   }
 
   const starting = (issue: string, { agent, model, computer }: Omit<Parameters<WorkTarget['start']>[0], 'ids'>, call: WriteCall) => async ({ actorFor, key }: WritePart): Promise<void> => {
@@ -138,7 +139,7 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
             const runId = parseId('run', begun?.id)
             const run = runId && await runs.get(actor.workspace, runId, { tx })
             if (!run) return actor.done(tx, [])
-            const result = await scope.change({ issues: [issue] }, newId => records.forAgents.delegateIssue(tx, scope.grant, actor.agent, { key, issue, session: run.sessionId, newLine: () => newId('activity') }))
+            const result = await scope.change({ issues: [issue] }, idOf => records.forAgents.delegateIssue(tx, scope.grant, actor.agent, { key, issue, session: run.sessionId, newLine: () => idOf('activity') }))
             return actor.done(tx, result?.status === 'applied' ? [{ kind: 'issue', id: issue, before: result.record.rev - 1, after: result.record.rev }] : [])
           }),
         },
