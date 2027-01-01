@@ -214,7 +214,8 @@ export function answerOfRole(body, second) {
   const way = [LEGAN, T3].find(({ prefix }) => tools.some(({ name, description }) => name.startsWith(prefix) || (name === 'ToolSearch' && description?.includes(prefix)))) ?? (JSON.stringify(body.messages).includes(T3.prefix) ? T3 : LEGAN)
   const { step, direct, ...rest } = { part: () => asPart(items, found, tools), judge: () => asJudge(items, found), trio: () => asMain(items, found, way, second), argue: () => asArguing(items, found, way) }[found.role]()
   const heard = all.slice(all.findLastIndex(({ is }) => is === 'said' || is === 'call') + 1).map(({ is, name, text }) => `${is}${name ? ` ${name}` : ''}: ${text.slice(0, 3000)}`)
-  const answer = { task: found.role, shop: found.shop, part: found.more, heard, ...rest }
+  const isStart = found.role === 'part' && !items.slice(items.findLastIndex(({ is, text }) => is === 'heard' && text.includes(`[part ${found.shop} `))).some(({ is }) => is === 'said' || is === 'call')
+  const answer = { task: found.role, shop: found.shop, part: found.more, heard, ...(isStart && { isStart }), ...rest }
   if (direct) return { ...answer, call: direct }
   if (!step) return answer
   const name = way.prefix + step[0]

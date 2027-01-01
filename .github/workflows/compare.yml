@@ -20,8 +20,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { row: faults, try: 1, more: 1, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
+          - { row: faults, try: 1, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
+          - { row: faults, try: 2, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
+          - { row: faults, try: 3, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
+          - { row: faults, try: 4, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
+          - { row: faults, try: 5, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
           - { row: disagree, try: 1, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 2, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 3, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 4, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 5, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 6, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 7, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 8, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 9, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: disagree, try: 10, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
