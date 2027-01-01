@@ -162,7 +162,7 @@ test('a change to any file that holds a time the Privacy page states runs the si
 })
 
 test('the docs page that lists the tools of connected agents also runs the server tests, which compare them', () => {
-  assertSelects(['docs-site/content/docs/connect-an-agent/levels-and-limits.mdx'], { lanes: ['server', 'docs'], stories: null })
+  assertSelects(['docs-site/content/docs/connect-an-agent/levels-and-limits.mdx'], { lanes: ['server', 'runner', 'docs'], stories: null })
 })
 
 test('the docs picture the home page shows also runs the site lane, and no other docs file does', () => {
