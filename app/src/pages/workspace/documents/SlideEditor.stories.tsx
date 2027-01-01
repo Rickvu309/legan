@@ -132,7 +132,7 @@ export const EditText: Story = {
 }
 
 function hoverAsAttribute() {
-  const copies = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule instanceof CSSStyleRule && rule.selectorText.includes(':hover'))
+  const copies = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule.cssText.includes(':hover'))
   const style = document.createElement('style')
   style.textContent = copies.map(rule => rule.cssText.replaceAll(':hover', '[data-hovered]')).join('\n')
   document.head.append(style)
