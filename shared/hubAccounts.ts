@@ -1,6 +1,6 @@
 export type HeldState = 'ready' | 'limit' | 'paused' | 'ended' | 'expired' | 'changed' | 'refused' | 'disconnected' | 'off' | 'missing' | 'not_ready' | 'unknown'
 
-export type HeldWindow = { name: string; leftPercent: number; resetsAt: string | null; reportedAt: string }
+export type HeldWindow = { name: string; leftPercent: number; resetsAt: string | null; reportedAt: string; someModels?: true }
 
 export type HeldAccount = {
   id: string
