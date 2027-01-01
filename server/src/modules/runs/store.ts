@@ -3207,8 +3207,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         if (basis.issue?.rev !== read.find(record => record.collection === 'issues' && record.id === input.issueId)?.rev) return null
       }
       if (input.insteadOf?.length && await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and request_id = any($3) limit 1`, [accountId, input.sessionId, input.insteadOf])) throw arrivedBefore()
-      const off = factory && (await machines.switchedOff(tx, accountId))
-      if (off) throw new HttpError(403, off.reason, off.error)
+      const requireSwitchedOn = async () => {
+        const off = factory && (await machines.switchedOff(tx, accountId))
+        if (off) throw new HttpError(403, off.reason, off.error)
+      }
+      await requireSwitchedOn()
       const latest = await latestOf(tx, accountId, input.sessionId, true)
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
@@ -3285,6 +3288,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await passOnChats(tx, accountId, id, [...input.carries ?? [], ...(input.quote ?? []).map(place => place.run)])
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
+      await requireSwitchedOn()
       const holder = input.issueId ?? input.documentId
       if (reach.mode === 'outside' && reach.web && holder && !gathered.answerOf(await records.get(accountId, input.issueId ? 'issues' : 'documents', holder, { tx }))) throw new AnswerEnded()
       if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue) && !records.isOutside((await records.get(accountId, 'issues', input.issueId, { tx }))?.data ?? {})) {
