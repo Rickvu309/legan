@@ -16,9 +16,9 @@ export function credentialKind(agent: AgentId, signIn?: SignIn | null, source?: 
 export const credentialAt = ({ agent, credential, custom, hubRuns }: SourcePlace): CredentialKind =>
   credentialKind(agent, null, custom?.kind ?? hubRuns ?? credential)
 
-const planPerson = ({ owner }: Computer): string => owner
+const planPerson = (computer: Computer): string => computer.planPerson ?? computer.owner
 
-export function mayUseComputerCredential(computer: Computer | { owner: string; allowed: boolean }, starter: string, kind: CredentialKind): boolean {
+export function mayUseComputerCredential(computer: Computer | { owner: string; planPerson?: string | null; allowed: boolean }, starter: string, kind: CredentialKind): boolean {
   const allowed = 'allowed' in computer ? computer.allowed : mayUseComputer(computer, starter)
   return allowed && (kind !== 'personal' || planPerson(computer) === starter)
 }

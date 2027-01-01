@@ -13,7 +13,8 @@ import { modelName } from './model-name.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
 import { commandAt, computerState, uncheckedAt } from './sources.ts'
 import { computerOwner, ownComputer, type Computer } from './store.ts'
-import { sharedComputer, sharedWorkBlock } from './shared.ts'
+import { sharedComputer, sharedWorkBlock, sharingBlock, sharingSourcesSql, type SharingSource } from './shared.ts'
+import { detailsBelongTo } from './audience.ts'
 
 const COLLECTION = 'aiSources'
 const MOST = 20
@@ -100,7 +101,7 @@ export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSour
     const blocked = state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer))?.reason : null
     const buildState = blocked === 'agent_outdated' ? blocked : blocked === 'runner_outdated_for_agent' ? 'runner_outdated' : blocked === 'sandbox_unavailable' || blocked === 'agent_not_for_builds' ? 'agent_not_ready' : state
     const old = buildState === 'agent_outdated' && { version: computer.agents.find(a => a.id === row.agent)?.version ?? null }
-    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, ...(computer.audience && { audience: computer.audience }), state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), ...commandAt(computer), shares: false, custom: { kind: row.kind, model: row.model }, rev: row.rev }]
+    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.planPerson ?? computer.owner, ...(computer.audience && { audience: computer.audience }), state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), ...commandAt(computer), shares: false, custom: { kind: row.kind, model: row.model }, rev: row.rev }]
   })
 }
 
@@ -268,23 +269,21 @@ export function createOwnSources({ platform, records, requireReader }: Pick<Part
       return { source: keyOf(row), agent: row.agent, credential: credentialKind(row.agent, null, row.kind), ready: inUse(row.account_id) && stateOf(row) === 'ready' }
     },
     async sharing(q: Queryable, owner: AccountId, computer: Computer): Promise<WorkBlock | null> {
-      const addresses = inUse(owner)
-      const asked = { kind: 'sharing' as const, addresses }
-      const base = sharedWorkBlock(computer, asked)
+      const base = sharingBlock(computer, inUse(owner), [])
       if (base?.reason !== 'shared_account') return base
-      const rows = (await list(q, owner)).filter(row => row.machine_id === computer.id && !row.gone_at && stateOf(row) === 'ready')
-      return rows.some(row => !sharedWorkBlock(computer, { ...asked, source: { agent: row.agent, credential: credentialKind(row.agent, null, row.kind), ready: true } })) ? null : base
+      const { rows: [found] } = await q.query<{ sources: SharingSource[] }>(`select ${sharingSourcesSql('$1')} as sources`, [computer.id])
+      return sharingBlock(computer, true, found?.sources ?? [])
     },
     places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse(owner)),
     async targets(q: Queryable, owner: AccountId, person: AccountId, computers: readonly Computer[], answer: WorkTargets, knows: (agent: string) => boolean): Promise<WorkTargets> {
       if (!inUse(owner)) return answer
       const rows = (await list(q, owner)).filter(({ agent }) => knows(agent)).map(row => {
         const home = computers.find(computer => computer.id === row.machine_id)
-        return home && sharedComputer(home) && home.owner !== person ? { ...row, name: row.kind === 'local' ? 'Local model' : 'API key', host: '' } : row
+        return home && sharedComputer(home) && !detailsBelongTo(home, person) ? { ...row, name: row.kind === 'local' ? 'Local model' : 'API key', host: '' } : row
       })
       const sharedSources = rows.flatMap((row): AiSource[] => {
         const home = computers.find(computer => computer.id === row.machine_id)
-        if (!home || !sharedComputer(home) || home.owner === person || row.gone_at) return []
+        if (!home || !sharedComputer(home) || detailsBelongTo(home, person) || row.gone_at) return []
         return [{ id: row.id, machine: row.machine_id, agent: row.agent, name: row.name, kind: row.kind, model: row.model, source: keyOf(row), state: stateOf(row), host: row.host }]
       })
       return { ...withAddresses(answer, computers, rows), ...(sharedSources.length && { sharedSources }) }

@@ -2,7 +2,8 @@ import type { AccountId, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { What } from './decide.ts'
 
 export type Brought = What | 'held'
-export type ToldRow = { run: RunId; what: Brought | 'asked_person' | 'waits' | 'reported' | 'long_wait' | 'had_text'; at: Date; times: number; toldIn: RunId | null; hasWords: boolean }
+export const NOT_WOKEN = 'not_woken'
+export type ToldRow = { run: RunId; what: Brought | 'asked_person' | 'waits' | 'reported' | 'long_wait' | 'had_text' | typeof NOT_WOKEN; at: Date; times: number; toldIn: RunId | null; hasWords: boolean }
 
 export async function toldOf(q: Queryable, accountId: AccountId, mainSession: string): Promise<ToldRow[]> {
   const { rows } = await q.query<ToldRow>('select sub_run as run, what, told_in as "toldIn", has_words as "hasWords", told_at as at, times from subagents_told where account_id = $1 and main_session = $2', [accountId, mainSession])

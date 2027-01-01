@@ -316,6 +316,9 @@ export type RunSettled = { runId: RunId; accountId: AccountId; sessionId: string
 const SOURCE_CLOSED = { reason: 'source_closed', error: 'A source is no longer available.' } as const
 export const FACTORY_ACCESS_LOST = { reason: 'factory_access_lost', error: 'The person who started this work can’t use Factory in this project any more.' } as const
 const FACTORY_ACCESS_TOPIC = 'runs.factory_access_lost'
+const COMPUTER_ACCESS_LOST = { reason: 'computer_access_lost', error: 'The person who started this work can no longer use this computer. Choose another computer and run it again.' } as const
+const COMPUTER_BECAME_SHARED = { reason: 'shared_work', error: 'This computer is now shared. Run this work again to start it in shared mode.' } as const
+const COMPUTER_ACCESS_TOPIC = 'runs.computer_access_lost'
 const factoryTracked = (workspace: AccountId, person: AccountId) => person !== workspace
 const asksFactory = (workspace: AccountId, person: AccountId, background: boolean) => !background || factoryTracked(workspace, person)
 export const WORK_TOPIC = 'runs.changed.factory'
@@ -1493,7 +1496,7 @@ export type Resolve = {
   (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx; person: AccountId; background?: boolean }): Promise<SourceAnswer>
 }
 
-type Machine = { machineId: MachineId; accountId: AccountId }
+type Machine = { machineId: MachineId; accountId: AccountId; shared?: boolean }
 
 export type Store = {
   asks: Asks
@@ -1925,9 +1928,9 @@ async function holdWithLate(tx: Tx, live: string, late: string, values: unknown[
   return rows.flatMap(({ is_live: isLive, ...row }) => (isLive ? [row] : []))
 }
 
-const holdOn = (tx: Tx, { accountId, machineId }: MachineRef): Promise<RunRow[]> => holdWithLate(
+const holdOn = (tx: Tx, { accountId, machineId }: MachineRef, questions = false): Promise<RunRow[]> => holdWithLate(
   tx,
-  "((claimed_by = $2 and (state in ('running', 'stopping') or (state = 'lost' and lease_hash is not null))) or (machine_id = $2 and state = 'queued'))",
+  `((claimed_by = $2 and (state in ('running', 'stopping') or (state = 'lost' and lease_hash is not null)${questions ? " or state = 'waiting_input'" : ''})) or (machine_id = $2 and state = 'queued'))`,
   'claimed_by = $2',
   [accountId, machineId],
 )
@@ -2229,6 +2232,53 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       for (const session of new Set(rows.map(row => row.session_id))) await showLine(tx, { account_id: workspace, session_id: session })
     }
     await records.factoryWorkEnded.clear(tx, workspace, [...runs, ...messages])
+    await wake.notify(tx, workspace)
+  }))
+
+  type ComputerEnding = { reason: string; error: string }
+  type ComputerWork = KindRow & Pick<RunRow, 'id' | 'started_by' | 'shared_computer' | 'resume_session_id' | 'state'>
+  function endsOnComputer(row: ComputerWork, computer: Parameters<typeof mayUse>[0], checkMode: boolean) {
+    if (!mayUse(computer, row.started_by)) return COMPUTER_ACCESS_LOST
+    if (!checkMode || !sharedRuns.sharedComputer(computer)) return null
+    const mode = sharedRuns.sharedKindBlock({ kind: kindOf(row), session: !!row.resume_session_id, ...sharedRuns.sharedJob(row.work) })
+    if (mode) return { reason: mode.reason, error: mode.text }
+    return !row.shared_computer && row.state !== 'queued' ? COMPUTER_BECAME_SHARED : null
+  }
+
+  type ComputerLoss = { accountId: AccountId; candidates: { id: RunId; computer: MachineId }[]; checkMode: boolean }
+  async function computerAccessMoved(tx: Tx, workspace: AccountId, id: MachineId | null, teams: readonly string[] = []) {
+    const computers = new Map((await machines.affectedAudiences(tx, workspace, id ? [id] : [], teams)).map(computer => [computer.id, computer]))
+    if (!computers.size) return
+    const target = "coalesce(case when r.state <> 'queued' then r.claimed_by end, r.machine_id, r.bound->>'only')"
+    const { rows } = await tx.query<ComputerWork & { computer: MachineId }>(
+      `select r.id, r.kind, r.work, r.factory, r.document_id, r.shared_computer, r.resume_session_id, r.state,
+              coalesce(r.started_by, r.account_id) as started_by, ${target} as computer
+       from runs_runs r where account_id = $1 and ${target} = any($2)
+         and (r.state in ('queued', 'running', 'stopping', 'waiting_input') or (r.state = 'lost' and (r.lease_hash is not null or r.late->>'lease' is not null)) or ${isMovingIn('r.moving')})`,
+      [workspace, [...computers.keys()]],
+    )
+    const candidates: ComputerLoss['candidates'] = []
+    const checkMode = id !== null
+    for (const row of rows) {
+      const computer = computers.get(row.computer)
+      if (computer && endsOnComputer(row, computer, checkMode)) candidates.push({ id: row.id, computer: row.computer })
+    }
+    if (candidates.length) await platform.outbox.add(tx, COMPUTER_ACCESS_TOPIC, newId('req'), { accountId: workspace, candidates, checkMode } satisfies ComputerLoss)
+  }
+  records.onTeamAccessMoved((tx, workspace, teams) => computerAccessMoved(tx, workspace, null, teams))
+  machines.onAudienceChange((tx, workspace, id) => computerAccessMoved(tx, workspace, id))
+  platform.outbox.on<ComputerLoss>(COMPUTER_ACCESS_TOPIC, ({ payload: { accountId: workspace, candidates, checkMode } }) => db.tx(async tx => {
+    const byId = new Map(candidates.map(({ id, computer }) => [id, computer]))
+    const computers = new Map((await machines.affectedAudiences(tx, workspace, [...new Set(byId.values())], [], true)).map(computer => [computer.id, computer]))
+    const { rows } = await tx.query<RunRow>(
+      `select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) order by n for update`, [workspace, [...byId.keys()]],
+    )
+    for (const row of rows) {
+      const id = (row.state === 'queued' ? null : row.claimed_by) ?? row.machine_id ?? row.bound?.only
+      const computer = id && id === byId.get(row.id) ? computers.get(id) : null
+      const problem = computer && endsOnComputer(row, computer, checkMode)
+      if (problem && (LIVE.includes(row.state) || row.state === 'lost' || isMoving(row) || await stillAsks(tx, row))) await endAccess(tx, row, problem)
+    }
     await wake.notify(tx, workspace)
   }))
 
@@ -3701,6 +3751,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     }
     const kind = KIND_OF[input.work.action]
     const sharing = sharedRuns.sharedComputer(held)
+    if (sharing) {
+      await holdWorkspace(tx, { account_id: accountId })
+      if (!await machines.usableComputer(tx, accountId, input.startedBy, input.machineId)) throw removed()
+    }
     const sharedAddress = sharing && hasAgent(input.work) ? await machines.addresses.sharedAddress(tx, input.machineId, input.work.account) : null
     const shared = sharing ? sharedRuns.sharedWorkBlock(held, { kind, addresses: machines.addresses.inUse(accountId), source: sharedAddress, ...sharedRuns.sharedJob(input.work) }) : null
     if (shared) throw new HttpError(422, shared.reason, shared.text)
@@ -4507,7 +4561,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return source && computer && computerCredential.mayUseComputerCredential(computer, row.started_by, source.credential) ? source : undefined
   }
 
-  async function sharedAt(tx: Tx, row: RunRow, machine: MachineId, computer: Awaited<ReturnType<MachinesHandle['mayClaim']>>) {
+  async function sharedAt(tx: Tx, row: RunRow, machine: MachineId, computer: sharedRuns.SharedComputer | null) {
     if (!computer || !sharedRuns.sharedComputer(computer)) return null
     const source = hasAgent(row.work) ? await machines.addresses.sharedAddress(tx, machine, row.source) : null
     return sharedRuns.sharedWorkBlock(computer, { kind: kindOf(row), addresses: machines.addresses.inUse(row.account_id), session: !!row.resume_session_id, source: source?.agent === row.agent ? source : null, ...sharedRuns.sharedJob(row.work) })
@@ -4555,7 +4609,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         if (!sharing) return false
         const problem = await sharedAt(tx, row, poll.machineId, asking)
         if (!problem) return false
-        if (row.work?.action === 'compare' || githubRead(row.work)) {
+        if (row.work?.action === 'compare' || githubRead(row.work) || (problem.reason === 'shared_work' && row.machine_id === poll.machineId)) {
           await endWithoutRunner(tx, row, { reason: problem.reason, error: problem.text })
           return true
         }
@@ -5088,22 +5142,39 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return {}
   }
 
-  async function report(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }> {
+  type ReportingComputer = Awaited<ReturnType<MachinesHandle['mayClaim']>>
+  async function withReportingRun<T>(machine: Machine, runId: RunId, handleReport: (tx: Tx, row: RunRow, computer: ReportingComputer) => Promise<T>): Promise<T> {
+    const lockFirst = Symbol()
+    let hold = machine.shared === true
+    for (;;) {
+      const result = await db.tx(async tx => {
+        const computer = hold ? await machines.mayClaim(tx, machine.machineId) : null
+        const row = await one(tx, `select ${COLUMNS} from runs_runs where id = $1 and account_id = $2 and claimed_by = $3 for update`, [runId, machine.accountId, machine.machineId])
+        if (!row) throw notFound()
+        if (row.shared_computer && !hold) return lockFirst
+        return handleReport(tx, row, computer)
+      })
+      if (result !== lockFirst) return result
+      hold = true
+    }
+  }
+
+  async function report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }> {
     for (let i = 1; i < events.length; i++) {
       if (events[i]?.seq !== (events[0]?.seq ?? 0) + i) throw new HttpError(422, 'events_out_of_order', 'Send the events of a batch in order, with no seq missing.')
     }
-    return db.tx(async tx => {
-      const row = await one(tx, `select ${COLUMNS} from runs_runs where id = $1 and account_id = $2 and claimed_by = $3 for update`, [runId, machine.accountId, machine.machineId])
-      if (!row) throw notFound()
+    return withReportingRun<{ stop?: true }>(machine, runId, async (tx, row, computer) => {
       const log = logFor(row)
-      if (row.state === 'stopped' && (row.reason === 'source_closed' || row.reason === FACTORY_ACCESS_LOST.reason)) return { stop: true }
+      if (row.state === 'stopped' && (row.reason === SOURCE_CLOSED.reason || row.reason === FACTORY_ACCESS_LOST.reason || row.reason === COMPUTER_ACCESS_LOST.reason || row.reason === COMPUTER_BECAME_SHARED.reason)) return { stop: true }
       if (!sameHash(row.lease_hash, leaseToken)) {
         const late = await openLate(tx, row, leaseToken)
         if (late) return takeLate(tx, row, late, events)
         log.info('runs.report_refused', { state: row.state })
         throw leaseLost()
       }
-      if ((!FINAL.has(row.state) || row.state === 'waiting_input') && await stoppedByAccess(tx, row, machine.machineId)) return { stop: true }
+      if (!FINAL.has(row.state) || row.state === 'waiting_input') {
+        if (await stoppedByComputer(tx, row, computer) || await stoppedByAccess(tx, row, machine.machineId)) return { stop: true }
+      }
       const now = clock.now()
       const confirms = unconfirmed(row)
       row.confirmed_at ??= now
@@ -5234,15 +5305,16 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function checkFactoryAccess(machine: Machine, runId: RunId, leaseToken: string): Promise<{ allowed: true }> {
-    const refused = await db.tx(async tx => {
-      const row = await one(tx, `select ${COLUMNS} from runs_runs where id = $1 and account_id = $2 and claimed_by = $3 for update`, [runId, machine.accountId, machine.machineId])
-      if (!row || !row.work) throw notFound()
+    const refused = await withReportingRun<ComputerEnding | null>(machine, runId, async (tx, row, computer) => {
+      if (!row.work) throw notFound()
       if (row.reason === FACTORY_ACCESS_LOST.reason) return FACTORY_ACCESS_LOST
+      if (row.reason === COMPUTER_ACCESS_LOST.reason) return COMPUTER_ACCESS_LOST
       if (!sameHash(row.lease_hash, leaseToken) || row.state !== 'running') throw leaseLost()
+      const ended = await stoppedByComputer(tx, row, computer)
+      if (ended) return ended
       if (await stoppedByAccess(tx, row, machine.machineId)) return FACTORY_ACCESS_LOST
       if (row.shared_computer) {
-        const computer = await machines.mayClaim(tx, machine.machineId)
-        if (!computer || !sharedRuns.sharedComputer(computer) || !mayUse(computer, row.started_by) || !await factoryRunOpen(tx, { workspace: row.account_id, person: row.started_by }, row, true)) return FACTORY_ACCESS_LOST
+        if (!computer || !sharedRuns.sharedComputer(computer) || !await factoryRunOpen(tx, { workspace: row.account_id, person: row.started_by }, row, true)) return FACTORY_ACCESS_LOST
         const problem = await sharedAt(tx, row, machine.machineId, computer)
         if (problem) return { reason: problem.reason, error: problem.text }
         return await sharedCodeBlock(tx, row, machine.machineId)
@@ -5638,14 +5710,30 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function stoppedByAccess(tx: Tx, row: RunRow, machine?: MachineId) {
-    if (machine && githubRead(row.work) && readsForAnother(row, (await machines.mayClaim(tx, machine))?.owner)) {
-      await endAccess(tx, row, FACTORY_ACCESS_LOST)
-      return true
+    if (machine && githubRead(row.work)) {
+      const computer = await machines.get(row.account_id, machine, tx)
+      if (readsForAnother(row, computer?.owner)) {
+        await endAccess(tx, row, FACTORY_ACCESS_LOST)
+        return true
+      }
+      if (computer && sharedRuns.sharedComputer(computer)) {
+        const problem = endsOnComputer(row, computer, true)
+        if (problem) {
+          await endAccess(tx, row, problem)
+          return true
+        }
+      }
     }
     const factory = !!(row.work || row.factory)
     if (!(factory ? await factoryRunClosed(tx, row, true) : await sourceClosed(tx, row))) return false
     await endAccess(tx, row, factory ? FACTORY_ACCESS_LOST : SOURCE_CLOSED)
     return true
+  }
+
+  async function stoppedByComputer(tx: Tx, row: RunRow, computer: ReportingComputer) {
+    const problem = computer ? endsOnComputer(row, computer, true) : row.shared_computer ? COMPUTER_ACCESS_LOST : null
+    if (problem) await endAccess(tx, row, problem)
+    return problem
   }
 
   async function stoppedBeforeEarlierCode(tx: Tx, row: RunRow) {
@@ -5752,7 +5840,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     let without = row.without
     const removed = new Set<string>()
     const readGone = (await readDeleted(account, active, tx)).length > 0
-    const brought = readGone && await rules.brings?.broughtTo(tx, account, row.session_id, row.id) || []
+    const brought = readGone && [...await rules.brings?.broughtTo(tx, account, row.session_id, row.id) ?? [], ...row.inputs.flatMap(({ broughtBy }) => broughtBy ?? [])] || []
     const goneRuns = [
       ...brought.length ? await closedRuns(account, brought, { asked: row.document_id, tx }) : [],
       ...await rules.brings?.deletedIn(tx, account, row.session_id, row.id) ?? [],
@@ -5928,10 +6016,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   async function computerChanged(tx: Tx, machine: MachineRef, change: MachineChange) {
     if (change === 'resumed' || change === 'limit') return wake.notify(tx, machine.accountId)
-    const rows = await holdOn(tx, machine)
+    const questions = change === 'revoked' && (machine.audience === 'team' || machine.audience === 'workspace')
+    const rows = await holdOn(tx, machine, questions)
     if (change === 'revoked') await tx.query(`update runs_runs set ${CLOSE_LATE} where id in (select id from runs_runs where account_id = $1 and claimed_by = $2 and ${LATE_OPEN} order by n for update)`, [machine.accountId, machine.machineId])
     const ended = endedBy(`“${machine.name}”`, change)
-    for (const row of rows) await endOnComputer(tx, row, ended, change === 'revoked')
+    for (const row of rows) {
+      if (row.state !== 'waiting_input' || await stillAsks(tx, row)) await endOnComputer(tx, row, ended, change === 'revoked')
+    }
   }
 
   async function endOnComputer(tx: Tx, row: RunRow, ended: { reason: string; error: string }, revoked: boolean) {

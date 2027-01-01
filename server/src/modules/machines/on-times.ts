@@ -5,6 +5,7 @@ import { hubIsSetOn, notFound } from './hubs.ts'
 import type { Part, PartContext } from './parts.ts'
 import type { Report } from './poll.ts'
 import { ownComputer } from './store.ts'
+import { privatePersonSql } from './management.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 const KEEP_DAYS = 90
@@ -119,7 +120,7 @@ export function createOnTimes({ platform, requireReader }: PartContext): Part {
       const serverAway = await serverWasAway(tx, machineId, last)
       const wasOff = isQuiet(last) && (!serverAway || (silence !== undefined && silence.why !== 'no_internet'))
       const { rows: [now] } = await tx.query<Now>(
-        `select (select coalesce(owner_id, account_id) = account_id from machines_computers where id = $1) as own,
+        `select (select ${privatePersonSql('c')} = account_id from machines_computers c where id = $1) as own,
            coalesce(bool_or(kind = 'computer'), false) as computer, coalesce(bool_or(kind = 'hub'), false) as hub,
            coalesce((select answering from machines_hubs where machine_id = $1), false) as answering,
            exists (select 1 from machines_on_times where machine_id = $1 and kind = 'hub') as was_hub,

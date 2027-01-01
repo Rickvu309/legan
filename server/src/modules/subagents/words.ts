@@ -6,13 +6,14 @@ import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
 import { endInChat, endLine, GO_ON, isKnownEnd, PERSON_GOES_ON } from './whyEnded.ts'
 import { oneLine, quoted } from './names.ts'
-import { isRefused, notAgain, refusedBecause, workSays } from './workText.ts'
+import { isRefused, notAgain, refusedBecause, WAITS_FOR_OWN, workSays } from './workText.ts'
 
 export const EACH_CHARS = 8_000
 export const ALL_CHARS = 24_000
 export const MOST_FILES = 20
+const TASK_CHARS = 80
 
-export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; maybeRead?: string }
+export type Part = { name: string; title: string; isOwnTitle: boolean; what: What; run: Pick<Progress, 'runId' | 'text' | 'question' | 'error' | 'reason' | 'resetsAt' | 'waits' | 'isClean' | 'stopAsked' | 'files' | 'state'>; given?: number; stoppedBy: 'main_agent' | 'person' | 'with_main' | null; asksPerson: boolean; hears: 'words' | 'later' | 'never' | 'closed' | 'other'; isAsked?: true; isWork?: true; isWish?: true; isReview?: true; wentOn?: true; isUnread?: true; isDeleted?: true; note?: string; tasks?: readonly string[]; maybeRead?: string }
 
 const WENT_ON = 'Its computer restarted once, and it went on by itself.'
 const WITH_WORDS: ReadonlySet<What> = new Set(['done', 'failed', 'asks'])
@@ -50,7 +51,7 @@ const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, 
 }
 
 type BroughtFile = { fileId: FileId; path: string; broughtBy: RunId }
-type Titled = Pick<Part, 'name' | 'title' | 'isOwnTitle'>
+type Titled = Pick<Part, 'name' | 'title' | 'isOwnTitle'> & { waitsForOwn?: true }
 const labelOf = ({ name, title, isOwnTitle }: Titled): string => (isOwnTitle && title ? `${name} ${quoted(title)}` : name)
 const titleOf = ({ title, isOwnTitle }: Titled): string | null => (isOwnTitle || !title ? null : `Its title: ${oneLine(title)}`)
 
@@ -86,7 +87,7 @@ function freeName(name: string, taken: Set<string>): string {
 }
 
 function namedFiles({ name, what, run }: Pick<Part, 'name' | 'what' | 'run'>, most: number, taken: Set<string>): BroughtFile[] {
-  return filesOf({ what, run }).slice(0, most).map(({ fileId, path }) => ({ fileId, path: `${name}/${freeName(path.split('/').at(-1)!, taken)}`, broughtBy: run.runId }))
+  return filesOf({ what, run }).slice(0, most).map(({ fileId, path, broughtBy }) => ({ fileId, path: `${name}/${freeName(path.split('/').at(-1)!, taken)}`, broughtBy: broughtBy ?? run.runId }))
 }
 
 export function filesFor(parts: readonly Pick<Part, 'name' | 'what' | 'run' | 'hears'>[]): BroughtFile[][] {
@@ -114,7 +115,7 @@ export const notesOf = (parts: readonly Pick<Part, 'hears' | 'what' | 'run' | 'i
   })
 
 export const notDone = (parts: readonly Titled[]): BroughtPart[] =>
-  parts.length ? [{ says: `Not done yet: ${parts.map(labelOf).join(', ')}.`, words: null }] : []
+  parts.length ? [{ says: [`Not done yet: ${parts.map(labelOf).join(', ')}.`, ...parts.flatMap(part => (part.waitsForOwn ? [`${part.name}: ${WAITS_FOR_OWN}`] : []))].join(' '), words: null }] : []
 
 export function partsOf(parts: readonly Part[]): BroughtPart[] {
   const words = parts.map(part => (part.hears === 'words' ? wordsOf(part) : ''))
@@ -126,6 +127,7 @@ export function partsOf(parts: readonly Part[]): BroughtPart[] {
     const its = hasWords(part) ? 'Its words' : 'Its files'
     const line = [
       `${labelOf(part)} ${says(part)}`,
+      part.tasks && WITH_FILES.has(part.what) && `This is the end of ${part.tasks.length === 1 ? 'this task' : 'these tasks'}: ${part.tasks.map(task => quoted(task, TASK_CHARS)).join(', ')}.`,
       part.wentOn && (part.what === 'done' || part.what === 'failed') && WENT_ON,
       (part.what === 'done' || part.what === 'failed' || part.what === 'stopped') && part.maybeRead,
       part.hears === 'words' && part.what === 'done' && part.note,
