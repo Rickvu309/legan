@@ -1353,6 +1353,7 @@ export type QueueInput = {
   inputs: RunFile[]
   retry: boolean
   previous: RunId | null
+  hadProject?: string | null
   repeats?: RunId
   restart?: RunId
   unlessMoved?: boolean
@@ -1426,7 +1427,8 @@ export type OpenSources = WorkspaceHandle['openRunSources']
 
 type WaitingRow = RunRow & { given: string[] | null; kinds: SourceKinds | null; quote: QuoteSource[] | null }
 type Rewrite = { row: WaitingRow; removed: string[]; gone?: readonly string[]; without: RunId[]; outside: boolean; web: boolean }
-type About = { rewrite?: Rewrite; messageCarries?: readonly RunId[]; wasBrought?: boolean } & Pick<QueueInput, 'chosen' | 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat' | 'startedBy' | 'carries' | 'writtenBy'> & Partial<Pick<QueueInput, 'message'>>
+type StartProjects = { there: Set<string>; gone: Set<string> }
+type About = { rewrite?: Rewrite; left?: ReadonlySet<string>; messageCarries?: readonly RunId[]; wasBrought?: boolean } & Pick<QueueInput, 'chosen' | 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat' | 'startedBy' | 'carries' | 'writtenBy'> & Partial<Pick<QueueInput, 'message'>>
 
 export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { starts?: true; sessionId?: string | null; quote?: readonly QuoteSource[] | undefined; carries?: readonly RunId[] } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'chosen'>>
 export type BuildAsk = { starts?: true; openBuilds?: OpenBuild[]; sessionId: string; repository: string; pick: SourcePick | null }
@@ -2383,7 +2385,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (factory) await requireFactoryOwner(accountId, input.startedBy)
     const all = [...new Set([...earlier, ...sources])]
     const sourceIds = rewrite ? all.filter(id => !rewrite.removed.includes(id) && (rewrite.row.given?.includes(id) ?? true)) : all
-    return { sources, documentId, sourceIds, kinds, projectId: input.projectId ?? (input.previous || factory ? last?.project_id : null) ?? null, factory, earlier: rows, cutoff }
+    const projectId = input.projectId ?? (input.previous || factory ? last?.project_id : null) ?? null
+    return { sources, documentId, sourceIds, kinds, projectId: projectId && input.left?.has(projectId) ? null : projectId, factory, earlier: rows, cutoff }
   }
 
   async function readRecords(accountId: AccountId, input: About, projectOfSession: string | null, sourceIds: string[], kinds: ReadonlyMap<string, readonly SourceKind[]>): Promise<WorkspaceRecord[]> {
@@ -2958,7 +2961,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (newer.rowCount) throw superseded()
   }
 
-  const queue = (accountId: AccountId, input: QueueInput): Promise<RunView> => rules.brings ? bringing(input.writtenBy?.by === 'legan', how => retryRun(() => queueOnce(accountId, input, how))) : retryRun(() => queueOnce(accountId, input))
+  const queue = (accountId: AccountId, input: QueueInput): Promise<RunView> => {
+    const projects: StartProjects = { there: new Set(input.hadProject ? [input.hadProject] : []), gone: new Set() }
+    return rules.brings ? bringing(input.writtenBy?.by === 'legan', how => retryRun(() => queueOnce(accountId, input, projects, how))) : retryRun(() => queueOnce(accountId, input, projects))
+  }
 
   async function withdraw(tx: Tx, row: RunRow): Promise<'news'> {
     Object.assign(row, { state: 'stopped', reason: WITHDRAWN, ended_at: clock.now(), queued_reason: null, queued_cause: null })
@@ -3292,7 +3298,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return repeat && doneWith(tx, repeat, input.done)
   })
 
-  async function queueOnce(accountId: AccountId, given: QueueInput, how: BringHow = 'all'): Promise<RunView | 'news' | null> {
+  async function queueOnce(accountId: AccountId, given: QueueInput, projects: StartProjects, how: BringHow = 'all'): Promise<RunView | 'news' | null> {
     if (given.still && !given.hasChecked) await db.tx(given.still)
     const to: BringTo = { accountId, sessionId: given.sessionId, person: given.startedBy, documentId: given.documentId, repeats: given.repeats ?? null }
     const brought = await rules.brings?.ready(to, how) ?? null
@@ -3307,9 +3313,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         throw notFound()
       }
     }
-    const [gathered, computers, settings] = await Promise.all([gather(accountId, sent), machines.list(accountId), settingsOf(accountId)])
+    const [gathered, computers, settings] = await Promise.all([gather(accountId, { ...sent, left: projects.gone }), machines.list(accountId), settingsOf(accountId)])
     const input = { ...sent, documentId: gathered.documentId, sources: gathered.sources, ...await whereNow(accountId, sent, computers) }
     const { factory, earlier, chat, read, context, issue } = gathered
+    for (const record of read) if (record.collection === 'projects' && record.data) projects.there.add(record.id)
     const refused = gathered.refused ?? (input.restart && input.issueId ? (await readableIssue(accountId, input.issueId)).refused : null)
     const denied = gathered.denied ?? (refused && new HttpError(409, refused.reason, refused.text))
     if (denied) {
@@ -3446,13 +3453,14 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await passOnChats(tx, accountId, id, [...input.carries ?? [], ...(input.quote ?? []).map(place => place.run)])
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
-      if (input.issueId && issue) {
-        const issueNow = (await records.get(accountId, 'issues', input.issueId, { tx }))?.data
-        if (!issueNow) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
-        if ((issueNow['project'] || null) !== (issue['project'] || null)) throw new AnswerEnded()
-      }
+      const issueNow = input.issueId && issue ? (await records.get(accountId, 'issues', input.issueId, { tx }))?.data : null
+      if (input.issueId && issue && !issueNow) throw new HttpError(409, ISSUE_GONE.reason, ISSUE_GONE.error)
       const { projectId } = context
-      if (projectId && read.some(record => record.collection === 'projects' && record.id === projectId && record.data) && !(await records.get(accountId, 'projects', projectId, { tx }))?.data) throw new HttpError(409, PROJECT_GONE.reason, PROJECT_GONE.error)
+      const hasGone = !!projectId && projects.there.has(projectId) && !(await records.get(accountId, 'projects', projectId, { tx }))?.data
+      const staysBehind = hasGone && !!input.issueId && issueNow?.['project'] !== projectId
+      if (staysBehind) projects.gone.add(projectId)
+      if (staysBehind || (issue && issueNow && (issueNow['project'] || null) !== (issue['project'] || null))) throw new AnswerEnded()
+      if (hasGone) throw new HttpError(409, PROJECT_GONE.reason, PROJECT_GONE.error)
       await requireSwitchedOn()
       if (reach.mode === 'outside' && reach.web && !(await isAllowed(tx))) throw new AnswerEnded()
       if (reach.mode === 'outside' && !input.issueId) {
