@@ -7,6 +7,7 @@ import { notedWith } from './watched.ts'
 import { carriedBy } from './carried.ts'
 import { choose, type Choice, type Known } from './choose.ts'
 import type { OutsideNow } from './judged.ts'
+import { withUsual } from './chosenModel.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
 import { nextModel } from './nextModel.ts'
 import { LEASE_MS, type RunRow } from './store.ts'
@@ -154,7 +155,7 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       const known = await facts(accountId, list)
       const placed = (pick: NonNullable<Parameters<typeof choose>[0]['pick']>, modes: boolean, turn?: Marked): Choice | null => {
         try {
-          const found = choose({ kind: 'chat', starter: person, pick, modes, outside, ...(turn && { mark: markOf(turn) }) }, known)
+          const found = choose({ kind: 'chat', starter: person, pick: { ...pick, ...withUsual(pick.model, !!pick.model && turn?.bound?.model === pick.model) }, modes, outside, ...(turn && { mark: markOf(turn) }) }, known)
           return found.waiting || !found.machine || found.agent !== agent ? null : found
         } catch (error) {
           if (error instanceof HttpError) return null

@@ -439,7 +439,7 @@ export const Picked = story('Issue, a tool uses the model chosen on the issue, a
   server.answer = accepts
   await tryAgain(canvasElement)
   await working(canvasElement)
-  const chosen = { agent: 'claude', model: 'haiku' }
+  const chosen = { agent: 'claude', model: 'haiku', usualModel: false }
   await expect(server.starts.map(sent => sent.pick)).toEqual([undefined, undefined, chosen, chosen])
   const [first, second, third, fourth] = server.starts.map(sent => sent.requestId)
   await expect([second === first, third === first, fourth === third]).toEqual([true, false, true])

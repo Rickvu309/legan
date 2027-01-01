@@ -47,6 +47,17 @@ test('a sub-agent at the key that the order brought the chat to waits when the k
   assert.equal((await s.works(sub.run)).id, sub.run)
 })
 
+test('a model that the person named with an own address goes along to the sub-agent and to its next message', async () => {
+  const { s, source } = await withKey()
+  const main = await s.main({ pick: null, message: 'Let a sub-agent do this with small-model on DeepSeek.' })
+  const sub = await s.started(main.id, { pick: { source, model: 'small-model' } })
+  const job = await s.works(sub.run)
+  assert.deepEqual([(await s.run(sub.run)).choice?.source, job.model], [source, 'small-model'])
+  await s.done(job)
+  const next = await s.started(main.id, { to: sub.session })
+  assert.deepEqual([(await s.run(next.run)).choice?.source, (await s.works(next.run)).model], [source, 'small-model'])
+})
+
 test('the next message to a sub-agent does not go on at a key that left the order', async () => {
   const { s, source } = await withKey()
   const main = await s.main({ pick: null })

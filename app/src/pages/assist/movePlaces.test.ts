@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentRun, Computer, OrderAccount, SessionActivity } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { atComputer, checkDestination, chooseAccount, destinationOf, firstDestination, mayHaveActed, moveModelLabel, movePlaces, suggestedName, subagentsLine, whyNoPlace } from './movePlaces.ts'
+import { AGENT_IDS, AGENTS } from '../../lib/agent/computer.ts'
+import { ACCOUNT_DEFAULT, atComputer, checkDestination, chooseAccount, destinationOf, firstDestination, mayHaveActed, moveModelLabel, movePlaces, suggestedName, subagentsLine, whyNoPlace } from './movePlaces.ts'
 
 const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
   id, name, os: 'Linux', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '1', model: null }], ...more,
@@ -102,7 +103,7 @@ test('the first move option describes the model the destination can use', () => 
   const offered = [{ value: 'gpt-6-luna', label: 'Luna' }]
   const run = { agent: 'codex', requestedModel: 'gpt-6-luna', model: 'gpt-6-luna' } as const
   assert.equal(moveModelLabel(run, account, offered, 'other'), 'Keep the current model')
-  assert.equal(moveModelLabel({ ...run, agent: 'claude' }, account, offered, 'gpt-6-luna'), 'Your usual model')
+  assert.equal(moveModelLabel({ ...run, agent: 'claude' }, account, offered, 'gpt-6-luna'), 'Your usual model, Luna')
   assert.equal(moveModelLabel(run, account, [{ value: 'other', label: 'Other' }], 'other'), 'Use the account’s default model')
   assert.equal(moveModelLabel({ ...run, requestedModel: null }, account, offered, 'gpt-6-luna'), 'Use the account’s default model')
   assert.equal(moveModelLabel({ ...run, model: 'default' }, account, offered, 'other'), 'Use Luna')
@@ -178,7 +179,7 @@ test('only a confirmed charge to this person permits a paid destination by defau
   const facts = { computers: [studio, office], agentAccounts: [signIn('office', { source: key, method: 'api_key' })] }
   for (const source of ['claude/hub/A', 'claude/hub/guest_abc', 'asrc_local/1']) {
     const run = { ...works, agent: 'claude', requestedModel: 'opus', choice: { source, kind: 'chat', label: 'Here', reason: 'picked', computer: 'your_default' } } as const
-    assert.equal(moveModelLabel(run, other, [], 'haiku'), 'Your usual model')
+    assert.equal(moveModelLabel(run, other, [], 'haiku'), 'Your usual model, Claude Haiku')
     const limits = { at: new Date(), accounts: [billing(source, true), billing(key, true)] }
     const options = movePlaces(run, accountsOf(facts), facts, limits)
     assert.equal(firstDestination(options, source)?.source, source.startsWith('asrc_') ? key : null)
@@ -250,4 +251,23 @@ test('after a person chooses a computer only its own accounts count as alternati
   const chosen = { ...initial, computerChosen: true }
   assert.equal(checkDestination(options, chosen)?.source, plan.value)
   assert.equal(destinationOf(options, chosen, inventory([]))?.pick.machine, office.id)
+})
+
+for (const agent of AGENT_IDS) test(`${agent}: an account without the chosen model asks for another one before the move, and comes after one that has it`, () => {
+  const source = (name: string) => `${agent}/mark/${name}`
+  const at = (id: string, models?: string[]) => computer(id, id, { agents: [{ id: agent, name: agent, version: '1', model: null, ...(models && { models }) }] })
+  const [without, unknown, has] = [at('without', ['other']), at('unknown'), at('has', ['asked'])]
+  const agentAccounts = [without, unknown, has].map(({ id }) => signIn(id, { id, agent, source: source(id), label: id }))
+  const move = (computers: Computer[], choice: object = { modelChosen: true }) => movePlaces({ ...works, agent, requestedModel: 'asked', choice } as unknown as AgentRun, accountsOf({ computers, agentAccounts }), { computers, agentAccounts })
+  const places = move([without, unknown, has])
+  const reports = AGENTS[agent].reports
+  assert.deepEqual(places.map(({ accounts }) => !!accounts[0]!.needsModel), [reports, false, false])
+  assert.equal(firstDestination(places, null)?.machine, reports ? 'unknown' : 'without')
+  assert.deepEqual(move([without], {}).map(({ accounts }) => !!accounts[0]!.needsModel), [false])
+  if (!reports) return
+  assert.match(places[0]!.accounts[0]!.notice ?? '', /^This account doesn’t have asked\.$/)
+  const known = { computers: [without] }
+  const choice = atComputer(places[0], null)!
+  assert.equal(destinationOf(places, choice, known)?.waits, true)
+  assert.deepEqual([destinationOf(places, { ...choice, model: 'other' }, known)?.waits, destinationOf(places, { ...choice, model: 'other' }, known)?.pick.model, destinationOf(places, { ...choice, model: ACCOUNT_DEFAULT }, known)?.pick.model], [undefined, 'other', null])
 })

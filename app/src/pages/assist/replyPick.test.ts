@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentId, Computer, SourcePick } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
-import { otherModelLine } from './replyPick.ts'
+import { changedPick, otherModelLine } from './replyPick.ts'
 
 const desk = { id: 'mach_desk', name: 'Desktop', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: null }, { id: 'codex', version: '0.177.3', model: null }] } as Computer
 const chat = (model?: string, ran: string | null = 'opus') => ({ ...(model && { model }), runs: [{ id: 'run-1', state: 'waiting_input' as const, startedAt: '2027-01-01T00:00:00.000Z', agent: 'claude' as AgentId, ...(ran && { model: ran }) }] })
@@ -48,4 +48,20 @@ test('an edited message that goes without a model names the default one', () => 
 
 test('an edited message for another AI names it, also when only the message knows which', () => {
   assert.equal(otherModelLine(chat(), state(), edit({ source: 'codex/mark/studio', pickedAccount: true }, undefined, 'codex')), 'Your reply goes to Codex. Opus did the work so far.')
+})
+
+test('a chat whose chosen model its computer no longer has goes on with the model that the box shows, and the line says so', () => {
+  const chatOfCodex = (model?: string) => ({ ...(model && { model }), runs: [{ id: 'run-1', state: 'done' as const, startedAt: '2027-01-01T00:00:00.000Z', agent: 'codex' as AgentId }] })
+  const at = (models: string[] | undefined, more: object = {}) => ({ ...state({ machine: desk.id, requestedModel: 'gpt-6-luna', choice: { source: 'codex/mark/one', modelChosen: true }, ...more }), computers: [{ ...desk, agents: [{ id: 'codex', version: '0.177.3', model: null, ...(models && { models }) }] }] }) as unknown as ReturnType<typeof state>
+  assert.deepEqual(changedPick(chatOfCodex(), at(['gpt-6-astra'])), { agent: 'codex', model: 'default', usualModel: true })
+  assert.match(otherModelLine(chatOfCodex(), at(['gpt-6-astra'])) ?? '', /^Your reply goes to .*default.* GPT-6 Luna did the work so far\.$/)
+  for (const one of [at(['gpt-6-luna']), at(undefined), at(['gpt-6-astra'], { choice: { source: 'codex/mark/one' } }), at(['gpt-6-astra'], { choice: { source: 'asrc_one', modelChosen: true } })]) assert.equal(changedPick(chatOfCodex(), one), null)
+  assert.deepEqual(changedPick(chatOfCodex('gpt-6-astra'), at(['gpt-6-astra'])), { agent: 'codex', model: 'gpt-6-astra' })
+})
+
+test('after a move to another account with another model the line is still true', () => {
+  const moved = state({ requestedModel: 'haiku', choice: { source: 'claude/mark/two' } })
+  assert.equal(otherModelLine(chat('haiku', 'haiku'), moved), null)
+  assert.equal(otherModelLine(chat('opus', 'haiku'), moved), 'Your reply goes to Opus. Haiku did the work so far.')
+  assert.deepEqual(changedPick(chat('opus', 'haiku'), moved), { agent: 'claude', model: 'opus' })
 })

@@ -112,7 +112,7 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
             setText('')
             clear()
           }}
-          footerLeft={ModelChip && <ModelChip only={firstAble('factoryChat')} about={{ projectId: project }} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { ...s.workView?.runWith, agent, model, pickedAgent: true } } }) as Partial<typeof s>)} />} />
+          footerLeft={ModelChip && <ModelChip only={firstAble('factoryChat')} about={{ projectId: project }} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { ...s.workView?.runWith, agent, model, pickedAgent: true, usualModel: false } } }) as Partial<typeof s>)} />} />
       )}</PromptExtras>
       {AccountLine && <AccountLine only={firstAble('factoryChat')} about={{ projectId: project }} />}
       {!text && (

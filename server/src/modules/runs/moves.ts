@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AgentId, RunMove, SourcePick, WorkSpec } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { Mark } from './accountOrder.ts'
+import { namedModel } from './chosenModel.ts'
 import type { Choice } from './choose.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
 import { partialAnswer, savedDraft } from './moveContext.ts'
@@ -78,7 +79,11 @@ export function withAccount(row: Marked & Pick<MovingRow, 'source'>, pick: Sourc
   return { ...pick, ...(account !== undefined && { account }) }
 }
 
-export const markIn = (row: Marked, pick: SourcePick): { mark?: Mark } => (pick.source && !pick.pickedAccount ? { mark: markOf(row) } : {})
+export const markIn = (row: Marked, pick: SourcePick): { mark?: Mark } => {
+  if (!pick.source || pick.pickedAccount) return {}
+  const model = namedModel(pick)
+  return { mark: { ...markOf(row), ...(model !== undefined && { named: { source: pick.source, model } }) } }
+}
 
 export const shownState = (row: { state: RunState; moving: { state: Moving['state'] } | null }): RunState => row.moving?.state === 'starting' ? 'stopping' : row.state
 export const stateIn = (row: string): string => `case when ${isMovingIn(`${row}.moving`)} then 'stopping' else ${row}.state end`

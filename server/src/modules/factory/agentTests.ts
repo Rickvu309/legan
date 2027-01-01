@@ -129,7 +129,7 @@ export function createAgentTests({ requireReader, platform, records, machines, r
     const run = await runs.start(accountId, {
       startedBy: person,
       sessionId: `test-${id}`, requestId: `test:${id}:${request}`, projectId: testRun.project, message: `Test attempt ${attempt.n}`, prompt: testPrompt(texts.map((text, i) => ({ ...text, key: asked[i]!.data.key })), checks),
-      agent, model: target.model, machineId: target.machine as MachineId, pick: { source, machine: target.machine, model: target.model },
+      agent, model: target.model, machineId: target.machine as MachineId, pick: { source, machine: target.machine, model: target.model, usualModel: true },
       work,
     }, { tx })
     await tx.query('insert into factory_test_jobs (account_id, run_id, cases) values ($1, $2, $3)', [accountId, run.id, JSON.stringify(Object.fromEntries(cases.map((one, i) => [one, texts[i]])))])
