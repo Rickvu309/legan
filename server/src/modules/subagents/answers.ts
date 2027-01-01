@@ -1,6 +1,7 @@
 import type { RunState } from '../../../../shared/index.ts'
-import { oneLine, shortTitle } from './shortNames.ts'
-import { endLine } from './whyEnded.ts'
+import { quoted } from './names.ts'
+import { shortTitle } from './shortNames.ts'
+import { endInChat } from './whyEnded.ts'
 
 export type Who = { name: string; title: string | null }
 export type StartedPart = Who & { ai: string; computer: string | null; waits: string | null; note: string | null }
@@ -33,7 +34,7 @@ const knownLine = (part: KnownPart): string => {
 }
 
 function startedLine(part: StartedPart): string {
-  const where = part.computer ? `, on “${part.computer}”` : ''
+  const where = part.computer ? `, on ${quoted(part.computer)}` : ''
   return [`${headOf(part)}: ${part.ai}${where}.`, part.waits, part.note].filter(Boolean).join(' ')
 }
 
@@ -48,17 +49,17 @@ const time = (minutes: number): string => (minutes < 1 ? 'for less than a minute
 
 function stateLine(one: Checked): string {
   const { state, ai, computer, minutes, waits, step, asks, question, ended, said, isReadable } = one
-  const at = computer ? `, on “${computer}”` : ''
+  const at = computer ? `, on ${quoted(computer)}` : ''
   if (state === 'queued') return `waits to start, ${ai}${at}.${waits ? ` ${waits}` : ''}`
-  if (state === 'running') return `works ${time(minutes)}, ${ai}${at}.${step ? ` Newest step: ${oneLine(step, STEP)}` : ''}`
+  if (state === 'running') return `works ${time(minutes)}, ${ai}${at}.${step ? ` Newest step: ${quoted(step, STEP)}` : ''}`
   if (state === 'stopping') return 'is stopping.'
   if (state === 'waiting_input') {
     if (asks !== 'main') return 'asks something that only the person can answer. The person sees the question.'
-    return question && isReadable ? `asks something. It asks: ${oneLine(question, QUESTION)}. Answer with message_chat, only from what the person said or what is in the files.` : 'asks something. You get the question with your next turn.'
+    return question && isReadable ? `asks something. It asks: ${quoted(question, QUESTION)}. Answer with message_chat, only from what the person said or what is in the files.` : 'asks something. You get the question with your next turn.'
   }
   if (state === 'lost') return `${ENDED.lost}. It may go on when the computer is back.`
   if (state === 'done') return `${ENDED.done}. What it wrote comes with your next turn${isReadable ? ', or read it with read_chat' : ''}.`
-  return [state === 'failed' ? endLine(ended) : `${ENDED[state]}.`, said && `It said: ${oneLine(said, STEP)}.`, isReadable && 'Read what it wrote with read_chat.'].filter(Boolean).join(' ')
+  return [state === 'failed' ? endInChat(ended) : `${ENDED[state]}.`, said && `It said: ${quoted(said, STEP)}.`, isReadable && 'Read what it wrote with read_chat.'].filter(Boolean).join(' ')
 }
 
 const checkedLine = (one: Checked): string => [`${headOf(one)}: ${stateLine(one)}`, one.titleOutside !== null && `Title: ${shortTitle(one.titleOutside)}`].filter(Boolean).join(' ')

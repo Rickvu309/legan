@@ -31,7 +31,7 @@ const wish = (id: string, fields: Partial<SubagentsWish> = {}): SubagentsWish =>
 
 let asked: Asked[] = []
 
-function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) => ({ state: which === 'yes' ? 'sent' : 'no' }), others = false, later = false }: { answer?: (...asked: Asked) => Promise<SubagentsWishAnswer>; others?: boolean; later?: boolean } = {}) {
+function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) => ({ state: which === 'yes' ? 'sent' : 'no' }), others = false, later = false, title = 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng' }: { title?: string; answer?: (...asked: Asked) => Promise<SubagentsWishAnswer>; others?: boolean; later?: boolean } = {}) {
   return page('/work', {
     beforeEach: () => {
       const before = { ...subagentCalls }
@@ -43,7 +43,7 @@ function open(wishes: readonly SubagentsWish[], { answer = async (_, __, which) 
     setup: () => {
       update(s => ({
         subagentsHere: true, ...(others && { workspace: { ...s.workspace, isShared: true } }),
-        agentSessions: [chat(MAIN, 'Lên kế hoạch cho chuyến công tác tại Đà Nẵng', { wishes: later ? [] : wishes.map(({ id }) => id) }), chat(HOTELS, 'Compare the hotel offers')].map(one => ({ ...one, creator: s.session.me })),
+        agentSessions: [chat(MAIN, title, { wishes: later ? [] : wishes.map(({ id }) => id) }), chat(HOTELS, 'Compare the hotel offers')].map(one => ({ ...one, creator: s.session.me })),
       }))
       return '/work/' + MAIN
     },
@@ -113,6 +113,24 @@ const LONG = Array.from({ length: 60 }, (_, i) => `${i + 1}. Compare the price, 
 const MIXED = [wish('wish-1', { kind: 'work', text: LONG }), wish('wish-2', { kind: 'read', text: '', agent: 'codex' }), wish('wish-3', { chat: 'ses-gone', text: null })]
 const WORK = 'Claude Code wants to give work to “Compare the hotel offers”'
 const READ = 'Codex wants to read “Compare the hotel offers”'
+
+const REVIEW = 'Claude Code wants a review from “Compare the hotel offers”'
+
+export const Review: Story = {
+  ...open([wish('wish-1', { review: true, text: 'Please check this contract until you agree.' })]),
+  name: 'An agent wants a review from another chat',
+  play: async ({ canvasElement }) => {
+    const c = await card(canvasElement, REVIEW)
+    await expect(c.getByText(/^The two chats go on until they agree, for up to 5 rounds\./)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: `Send: ${REVIEW}` }))
+    await waitFor(() => expect(asked).toEqual([[MAIN, 'wish-1', 'yes']]))
+  },
+}
+
+export const ReviewStill: Story = {
+  ...open([wish('wish-1', { review: true, text: 'Please check the hotel part of this plan until you agree.' })], { title: 'Plan the business trip to Đà Nẵng' }),
+  name: 'An agent wants a review from another chat, still',
+}
 
 export const EachKind: Story = {
   ...open(MIXED),

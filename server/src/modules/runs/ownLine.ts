@@ -7,6 +7,7 @@ import type { GoesOn, Hold, WaitingState } from './waiting.ts'
 
 export const IN_ORDER = 'from_session is not null, coalesce(place, n)'
 export const WAITS = "state in ('waiting', 'own_waiting')"
+export const IN_TURN = "state in ('handed', 'unclear')"
 export const STATE = "case when state = 'own_waiting' then 'waiting' else state end"
 
 export type Sent = {
@@ -110,7 +111,7 @@ export const lineIn = (records: Pick<WorkspaceHandle, 'get' | 'mutate'>, { clock
 export async function forgetPerson(tx: Tx, { clock }: Pick<Platform, 'clock'>, show: ShowLine, accountId: AccountId, person: AccountId): Promise<void> {
   const { rows } = await tx.query<{ session: string }>(
     `update runs_waiting set message = '', sent = null, said = null, reason = case when state = 'stopped' then reason else 'starter_left' end, state = 'stopped', ended_at = coalesce(ended_at, $3)
-     where account_id = $1 and person_id = $2 and from_session is null and state in ('own_waiting', 'refused', 'stopped') returning session_id as session`, [accountId, person, clock.now()])
+     where account_id = $1 and person_id = $2 and from_session is null and (state in ('own_waiting', 'refused', 'stopped') or ${IN_TURN}) returning session_id as session`, [accountId, person, clock.now()])
   for (const session of new Set(rows.map(row => row.session))) await show(tx, accountId, session)
 }
 

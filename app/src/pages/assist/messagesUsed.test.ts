@@ -6,6 +6,9 @@ globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { startStore, update } = await import('../../lib/store.ts')
 const { messagesUsedLine, usedHere, wroteToChats } = await import('./messagesUsed.ts')
 
+startStore([])
+update({ subagentsHere: true })
+
 const at = '2026-12-18T09:00:00.000Z'
 const chat = (state: RunState, fields: Partial<AgentSession> = {}): AgentSession => ({
   id: 'main', title: 'Plan the trip', issue: null, document: null, project: null, creator: 'me', createdAt: at, agent: 'codex', sessionId: 'main', plan: null,
@@ -36,7 +39,6 @@ test('a chat is asked about its messages once it wrote to another chat, also whe
 })
 
 test('in a shared workspace only the person whose chat it is sees it', () => {
-  startStore([])
   update(s => ({ workspace: { ...s.workspace, isShared: true } }))
   try {
     const activities = [step('mcp__legan__message_chat')]

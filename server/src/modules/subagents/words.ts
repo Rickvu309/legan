@@ -4,7 +4,8 @@ import type { What } from './decide.ts'
 import { ASK_FOR_PART, SHORTENED } from './askText.ts'
 import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
-import { endLine, isKnownEnd } from './whyEnded.ts'
+import { endInChat, endLine, GO_ON, isKnownEnd, PERSON_GOES_ON } from './whyEnded.ts'
+import { oneLine, quoted } from './names.ts'
 import { isRefused, refusedBecause, workSays } from './workText.ts'
 
 export const EACH_CHARS = 8_000
@@ -31,13 +32,14 @@ const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: bo
 
 const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, isWish, isReview }: Part): string => {
   if (isWish) return run.waits ?? ''
-  if (isWork) return workSays(name, what, run, endLine(run))
+  if (isWork) return workSays(name, what, run, endInChat(run))
   if (isAsked) return askSays(what, run, stoppedBy === 'person', !!isReview)
+  const mayWrite = hears !== 'closed' && hears !== 'other'
   switch (what) {
     case 'done': return 'is done.'
-    case 'failed': return hears === 'other' ? 'failed.' : endLine(run)
-    case 'stopped': return stoppedBy === 'with_main' ? 'was stopped together with this chat.' : stoppedBy === 'person' || run.stopAsked ? 'was stopped by the person.' : 'was stopped by its computer before it was done. Nobody asked for that. You can start the work again.'
-    case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere.'
+    case 'failed': return hears === 'other' ? 'failed.' : endInChat(run, mayWrite)
+    case 'stopped': return stoppedBy === 'with_main' ? 'was stopped together with this chat.' : stoppedBy === 'person' || run.stopAsked ? 'was stopped by the person.' : `was stopped by its computer before it was done. Nobody asked for that. ${mayWrite ? GO_ON : PERSON_GOES_ON}`
+    case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
     case 'asks':
       if (asksPerson) return 'asks something that only the person can answer. The person sees the question.'
       return `asks something. ${hears === 'closed' || hears === 'other' ? '' : 'Answer with message_chat if the person already said it here or it is in your files. Never answer a question about permission, the web, money, sending, sharing or deleting, or about what the person likes, in any language: only the person can. '}If you can’t answer, end your turn, and the person gets the question.`
@@ -48,8 +50,7 @@ const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, 
 
 type BroughtFile = { fileId: FileId; path: string; broughtBy: RunId }
 type Titled = Pick<Part, 'name' | 'title' | 'isOwnTitle'>
-const oneLine = (title: string): string => title.replace(/\s+/g, ' ').trim()
-const labelOf = ({ name, title, isOwnTitle }: Titled): string => (isOwnTitle && title ? `${name} “${oneLine(title)}”` : name)
+const labelOf = ({ name, title, isOwnTitle }: Titled): string => (isOwnTitle && title ? `${name} ${quoted(title)}` : name)
 const titleOf = ({ title, isOwnTitle }: Titled): string | null => (isOwnTitle || !title ? null : `Its title: ${oneLine(title)}`)
 
 export const beforeOf = (parts: readonly Titled[]): BroughtPart[] =>
@@ -95,8 +96,8 @@ export function filesFor(parts: readonly Pick<Part, 'name' | 'what' | 'run' | 'h
 
 function filesLine(made: number, given: number, name: string): string | false {
   if (!made) return false
-  if (given === made) return `Files it made are in the folder “${name}”.`
-  return given ? `${given} of its ${made} files ${given === 1 ? 'is' : 'are'} in the folder “${name}”. Read the rest with read_chat and the name ${name}.` : `It made ${made === 1 ? 'a file that is' : `${made} files that are`} not here. Read ${made === 1 ? 'it' : 'them'} with read_chat and the name ${name}.`
+  if (given === made) return `Files it made are in the folder ${quoted(name)}.`
+  return given ? `${given} of its ${made} files ${given === 1 ? 'is' : 'are'} in the folder ${quoted(name)}. Read the rest with read_chat and the name ${name}.` : `It made ${made === 1 ? 'a file that is' : `${made} files that are`} not here. Read ${made === 1 ? 'it' : 'them'} with read_chat and the name ${name}.`
 }
 
 const LEFT_OUT = {

@@ -4,6 +4,7 @@ import type { AccountId, Platform, Queryable, RunId } from '../../platform/index
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, StartInput } from '../runs/index.ts'
 import { time } from './computersText.ts'
+import { quoted } from './names.ts'
 import { NotStarted, type OtherAi } from './refused.ts'
 import type { Setting } from './setting.ts'
 
@@ -15,7 +16,7 @@ type For = { carries: readonly RunId[]; main: Main; usual: Setting; session: str
 type Deps = { platform: Pick<Platform, 'clock' | 'db'>; machines: Pick<MachinesHandle, 'list' | 'signIns' | 'sources' | 'costsMoney' | 'hubs' | 'addresses' | 'fullUntil'>; runs: Pick<RunsHandle, 'resolve' | 'chats'> }
 type Place = SourcePlace & { costs: boolean }
 type About = Pick<For, 'main' | 'usual' | 'message'>
-type Known = { places: readonly Place[]; named: readonly Place[]; computers: readonly SourceComputer[] }
+export type Known = { places: readonly Place[]; named: readonly Place[]; computers: readonly SourceComputer[] }
 
 const OFF: ReadonlySet<SourcePlace['state']> = new Set(['disconnected', 'source_off', 'sources_off'])
 const ASKS_FOR_ANOTHER: ReadonlySet<string> = new Set(['turned_off', 'only_named', 'costs', 'plan_limit', 'not_ready', 'not_held'])
@@ -83,7 +84,7 @@ function checkComputer(computers: readonly SourceComputer[], machine: string | u
   if (!machine) return
   const computer = computers.find(({ id }) => id === machine)
   if (!computer) throw new NotStarted({ ok: false, reason: 'unknown_computer', text: 'The person has no computer with that id. Name one of their own computers, or leave the computer out.' })
-  if (computer.state !== 'ready') throw new NotStarted({ ok: false, reason: 'not_ready', text: `“${computer.name}” ${AWAY[computer.state]}, so no sub-agent can start there now. Name another computer, or leave the computer out.` })
+  if (computer.state !== 'ready') throw new NotStarted({ ok: false, reason: 'not_ready', text: `${quoted(computer.name)} ${AWAY[computer.state]}, so no sub-agent can start there now. Name another computer, or leave the computer out.` })
 }
 
 const turnedOff = (name: string) => new NotStarted({ ok: false, reason: 'turned_off', text: `${name} is turned off in Legan, so no sub-agent can use it. The person can turn it on in Router. Until then, choose another AI.` })
@@ -104,7 +105,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     const found = (account ? named.filter(place => place.account === account) : places).filter(place => at(place, source) && (!machine || place.machine === machine))
     const [first] = found
     if (!first) throw new NotStarted({ ok: false, reason: 'not_ready', text: 'That AI account isn’t on any of the person’s computers now. Choose another AI.' })
-    const name = first.custom || first.guest ? `“${first.label}”` : `The ${nameOf(first.agent)} account of the person`
+    const name = first.custom || first.guest ? quoted(first.label) : `The ${nameOf(first.agent)} account of the person`
     if (found.every(isOff)) throw turnedOff(name)
     if (staysOff(places, first, about, model)) throw new NotStarted({ ok: false, reason: 'only_named', text: `${name} is turned off for sub-agents, so one uses it only when the person’s own message names it. The person can turn it on in Settings, or choose another default for sub-agents in Router. Until then, choose another AI.` })
     const allowed = found.some(place => isAllowed(about, place))
@@ -132,7 +133,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     const [first] = found
     if (first && found.some(place => place.costs) && !named && !found.some(place => isAllowed({ main, usual }, place))) {
       const why = first.guest ? 'belongs to another person' : 'may cost money for each use'
-      throw new NotStarted({ ok: false, reason: 'costs', text: `That chat runs on “${first.label}”, which ${why}, so you can write to it only when the person names that chat with @ in this request. Read it with read_chat instead.` })
+      throw new NotStarted({ ok: false, reason: 'costs', text: `That chat runs on ${quoted(first.label)}, which ${why}, so you can write to it only when the person names that chat with @ in this request. Read it with read_chat instead.` })
     }
   }
 
@@ -162,7 +163,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     const instead = asked && pick?.agent && chosen ? await insteadOf(accountId, { agent: pick.agent, source: chosen.source, model: chosen.model }, asked, about, facts) : null
     if (instead) return instead
     const meant = pick ? places.filter(place => (pick.source ? at(place, pick.source) : place.agent === pick.agent)) : places.filter(place => chosen?.source ? at(place, chosen.source) : place.agent === chosen?.agent)
-    const name = pick?.agent ? nameOf(pick.agent) : meant[0] ? `“${meant[0].label}”` : 'That AI'
+    const name = pick?.agent ? nameOf(pick.agent) : meant[0] ? quoted(meant[0].label) : 'That AI'
     if (meant.length && meant.every(isOff)) throw turnedOff(name)
     if (no) throw new NotStarted({ ok: false, reason: no.reason, text: no.text })
     if (waiting?.cause === 'hub_limit') throw new NotStarted({ ok: false, reason: 'plan_limit', text: `The limit of ${name} is reached for now. Choose another AI.` })
@@ -201,8 +202,7 @@ export function createAi({ platform, machines, runs }: Deps) {
     return ready.filter((_, i) => able[i]).map(({ agent, source, label }) => ({ agent, name: nameOf(agent), source, label }))
   }
 
-  async function choose(accountId: AccountId, asked: AskedAi | null, about: For): Promise<ChosenAi> {
-    const facts = await known(platform.db, accountId)
+  async function choose(accountId: AccountId, asked: AskedAi | null, about: For, facts: Known): Promise<ChosenAi> {
     const own = asked && (pickOf(asked) || asked.machine) ? asked : null
     const label = own?.source ? facts.places.find(place => at(place, own.source ?? '')) : undefined
     const named = !!own && isNamed(about.message, { ...own, ...(label && { agent: label.agent }) }, label?.label)
@@ -226,5 +226,5 @@ export function createAi({ platform, machines, runs }: Deps) {
     }
   }
 
-  return { choose, check, checkAsked, checkCosts }
+  return { known, choose, check, checkAsked, checkCosts }
 }
