@@ -46,6 +46,7 @@ type Deps = {
   hasLeft(tx: Tx, accountId: AccountId, person: AccountId): Promise<boolean>
   member(tx: Tx, accountId: AccountId, person: AccountId): Promise<void>
   hasChat(tx: Tx, accountId: AccountId, session: string): Promise<boolean>
+  factorySession(tx: Tx, reader: { workspace: AccountId; person: AccountId }, session: string, project?: string | null, factory?: boolean): Promise<void>
   mayOpen(accountId: AccountId, person: AccountId, session: string): Promise<boolean>
   issuesBehind(tx: Tx, accountId: AccountId, sent: Sent): Promise<string[]>
   targetClosed(tx: Tx, accountId: AccountId, words: Words): Promise<boolean>
@@ -183,7 +184,10 @@ async function mustBeNewest(tx: Tx, accountId: AccountId, { person, session, req
   if (rows.length) throw alreadyGiven()
 }
 
-export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, show, hasLeft, member, hasChat, mayOpen, issuesBehind, targetClosed, closed, costs, resolves, named, startGivesLess, wake, tellRefused }: Deps): OwnLine {
+export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, show, hasLeft, member, hasChat, mayOpen, factorySession, issuesBehind, targetClosed, closed, costs, resolves, named, startGivesLess, wake, tellRefused }: Deps): OwnLine {
+  const checkFactory = (tx: Tx, accountId: AccountId, row: Row) =>
+    factorySession(tx, { workspace: accountId, person: row.person }, row.session, row.sent?.projectId, !!row.sent?.factory)
+
   const isClosed = async (tx: Tx, accountId: AccountId, words: Words) => quoteSpans(words.message, true).length > 0 && await closed(tx, accountId, words)
 
   const says = async (tx: Tx, accountId: AccountId, words: Words, { code, message }: Refusal): Promise<Refusal> =>
@@ -248,6 +252,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
       const row = await byKey(db, accountId, requestId)
       if (!row) return null
       if (row.person !== person) throw notFound()
+      await db.tx(tx => checkFactory(tx, accountId, row))
       return answerOf(row)
     },
 
@@ -270,9 +275,13 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
       return db.tx(async tx => {
         await member(tx, accountId, person)
         const last = await hold(tx, accountId, session)
+        await factorySession(tx, { workspace: accountId, person }, session, sent.projectId, !!sent.factory)
         const known = await byKey(tx, accountId, requestId)
         if (known && known.person !== person) throw notFound()
-        if (known) return answerOf(known)
+        if (known) {
+          await checkFactory(tx, accountId, known)
+          return answerOf(known)
+        }
         const paused = await stoppedSince(tx, accountId, session, placed.duringRun)
         if (!last || last.person !== person || last.work || (!paused && last.state === 'waiting_input') || !await hasChat(tx, accountId, session) || await runOf(tx, accountId, person, [requestId])) return null
         if (insteadOf.length && await runOf(tx, accountId, person, insteadOf)) throw new HttpError(409, 'start_arrived', 'Legan already has this message. This chat shows it in a moment.')
@@ -292,6 +301,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
 
     async send(accountId, person, id, seen) {
       const before = await own(db, accountId, person, id)
+      await db.tx(tx => checkFactory(tx, accountId, before))
       const now = before.sent ? await resolves(accountId, person, before.session, before.sent).then(paid => ({ paid, no: null }), (error: unknown) => {
         if (!(error instanceof HttpError) || error.status >= 500) throw error
         return { paid: null, no: error }
@@ -300,6 +310,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await member(tx, accountId, person)
         const last = await hold(tx, accountId, before.session)
         const row = await own(tx, accountId, person, id)
+        await checkFactory(tx, accountId, row)
         if (unlisted(row) || !stillShown(answerOf(row), seen)) return changed(tx, accountId, row)
         if (row.reason === 'costs_now' && !seen) {
           await tx.query(`update runs_waiting set said = $3, ${refusalTime('$4')} where account_id = $1 and id = $2`, [accountId, id, RELOAD_FOR_PRICE, clock.now()])
@@ -326,6 +337,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await member(tx, accountId, person)
         const last = await hold(tx, accountId, session)
         const row = await own(tx, accountId, person, id)
+        await checkFactory(tx, accountId, row)
         if (unlisted(row) || !stillShown(answerOf(row), seen) || (row.paused && !seen)) return changed(tx, accountId, row)
         if (row.state !== 'waiting' || !last) return answerOf(row)
         await tryNow(tx, accountId, row, last.id)
@@ -340,6 +352,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         await member(tx, accountId, person)
         await hold(tx, accountId, session)
         const row = await own(tx, accountId, person, id)
+        await checkFactory(tx, accountId, row)
         if (row.state === 'handed' && (await tx.query(`select 1 from runs_waiting where id = $1 and ${STAYS}`, [id])).rowCount) throw staysWithAgent()
         const { rowCount } = await tx.query("update runs_waiting set state = 'stopped', reason = 'taken_back', ended_at = $3, starts_after = null, run_id = null where account_id = $1 and id = $2 and (state in ('own_waiting', 'refused', 'unclear') or (state = 'handed' and told_at is null)) and reason is distinct from 'chat_deleted'", [accountId, id, clock.now()])
         if (!rowCount && (row.state === 'handed' || row.state === 'read')) {
@@ -364,6 +377,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
       const row = await own(db, accountId, person, id)
       if (!await mayOpen(accountId, person, row.session)) throw notFound()
       return withNames(accountId, await db.tx(async tx => {
+        await checkFactory(tx, accountId, row)
         if (unlisted(row)) {
           await hold(tx, accountId, row.session)
           await show(tx, accountId, row.session)

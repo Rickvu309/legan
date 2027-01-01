@@ -53,6 +53,7 @@ test('browser batches keep the first earlier text and group a person’s writing
   assert.deepEqual(queries, [])
   assert.deepEqual(await list(), written)
 
+  queries.length = 0
   t.platform.clock.advance(9 * 60_000)
   assert.deepEqual(await send(patch('still', { title: 'Still writing' })), ['applied'])
   assert.equal(queries.length, 2)

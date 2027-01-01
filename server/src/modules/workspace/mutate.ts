@@ -662,7 +662,7 @@ async function takeOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>,
     const invalid = validate(m)
     if (invalid) return refused(invalid)
     if (policy.openWhile && !policy.openWhile((await readOne(tx, accountId, SETTINGS_RECORD.collection, SETTINGS_RECORD.id))?.data?.['value'])) return refused('switched_off')
-    const taken = await policy.takes!(tx, accountId, m)
+    const taken = await policy.takes!(tx, accountId, m, { workspace: accountId, person: by?.own?.person ?? accountId })
     return taken.status === 'refused' ? refused(taken.reason) : taken
   }
   const outcome = await decided()

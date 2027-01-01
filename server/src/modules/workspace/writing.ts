@@ -114,7 +114,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
     if (policy) policies.set(collection, { ...policy, rewrite: webAfterEdit(reader, policy) })
   }
   const role = membership?.role
-  const mayWriteProjectRecord = (collection: string) => PROJECT_PLACED.includes(collection) && (collection === 'updates' ? role !== 'Guest' : role === 'Owner')
+  const mayWriteProjectRecord = (collection: string) => PROJECT_PLACED.includes(collection) && (collection === 'updates' ? role !== 'Guest' : membership?.factory)
   const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || FOLLOWS_WRITTEN.includes(collection) || mayWriteProjectRecord(collection) || isItem(collection) || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
   const allowed = sent.filter(mayWrite)
   if (!membership || !role || !allowed.length) return sent.map(({ mutationId }) => ({ mutationId, ...refused('not_found') }))
@@ -136,7 +136,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
         if (stored.row?.deleted && m.op !== 'put' && isRuled(m.collection)) return { refused: 'not_found' }
         if (isItem(m.collection)) return itemRule(m, stored)
         if (mayWriteProjectRecord(m.collection)) {
-          const { answerFor } = (await placeRolesIn(tx, workspace))(reader, role)
+          const { answerFor } = (await placeRolesIn(tx, workspace))(reader, role, membership.factory)
           const before = stored.row?.deleted ? await stored.last() : stored.row?.data ?? null
           if ((stored.row && !answerFor(m.collection, before)) || (!stored.row && m.op !== 'put')) return { refused: 'not_found' }
           const after = m.op === 'patch' ? { ...before, ...m.data } : m.data ?? null

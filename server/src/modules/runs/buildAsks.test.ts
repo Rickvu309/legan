@@ -4,8 +4,7 @@ import type { AgentId, SourcePick, WorkSpec } from '../../../../shared/index.ts'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError, type AccountId } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
-import { account, bench, MARK, REPO, type Paired } from './testing/router.ts'
-import { newAccount } from './testing/setup.ts'
+import { account, bench, joinedFactory, MARK, REPO, type Paired } from './testing/router.ts'
 
 const BOTH = [account('claude', MARK), account('codex', null)]
 const ASKS = [409, 'agent_not_chosen', 'Codex works only for people who chose it themselves. Choose Codex to use it here, or choose another agent.']
@@ -24,7 +23,7 @@ function byChoice(t: TestContext, can = {}) {
 async function world(router: boolean) {
   const s = await bench({ router })
   const owner = s.person.accountId
-  const colleague = newAccount()
+  const colleague = await joinedFactory(s)
   const [mine, theirs] = [await s.computer('Mine', BOTH), await s.computer('Theirs', BOTH, undefined, colleague)]
   let n = 0
   const place = async (agent: AgentId, on: Paired) => {
@@ -36,12 +35,12 @@ async function world(router: boolean) {
     const at = await place(agent, on)
     const of = { order: `wor_${++n}`, key: `WO-${n}`, attempt: 1, repository: REPO, account: at.account, proxy: null }
     return s.start({
-      startedBy: by, sessionId: `${action}-${n}`, prompt: 'Do it.', agent, machineId: on.machineId as NonNullable<StartInput['machineId']>, pick: pick === undefined ? { ...at.pick, ...(clicked && { chosen: true }) } : pick,
+      startedBy: by, projectId: 'portal', sessionId: `${action}-${n}`, prompt: 'Do it.', agent, machineId: on.machineId as NonNullable<StartInput['machineId']>, pick: pick === undefined ? { ...at.pick, ...(clicked && { chosen: true }) } : pick,
       work: (action === 'build' ? { action, ...of, title: 'Add it', branch: `legan/wo-${n}`, from: null } : { action, ...of, testRun: `run-${n}`, commit: COMMIT, cases: ['case-1'] }) as WorkSpec, ...more,
     })
   }
   const plainWork = (work: object, by = owner, agent: AgentId = 'codex') =>
-    s.start({ startedBy: by, sessionId: `plain-${++n}`, agent, machineId: (by === owner ? mine : theirs).machineId as NonNullable<StartInput['machineId']>, work: work as WorkSpec })
+    s.start({ startedBy: by, projectId: 'portal', sessionId: `plain-${++n}`, agent, machineId: (by === owner ? mine : theirs).machineId as NonNullable<StartInput['machineId']>, work: work as WorkSpec })
   const agents = async () => (await s.platform.db.query<{ agent: string }>('select agent from runs_runs order by n')).rows.map(({ agent }) => agent)
   return { s, owner, colleague, mine, theirs, build: agentWork('build'), agentTest: agentWork('test'), plainWork, agents }
 }

@@ -444,7 +444,7 @@ test('a work order’s session takes no chat and no rerun, and another account c
   await assert.rejects(s.runs.rerun(s.accountId, run.id, { startedBy: s.accountId }), { code: 'work_order_run' })
   await assert.rejects(s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'wo-wor_1', agent: 'claude', message: 'Hi' }), { code: 'work_order_run' })
   assert.equal(await s.runs.get(newAccount(), run.id), null)
-  const other = newAccount()
+  const { accountId: other } = await testSignIn(s.app, s.platform)
   await assert.rejects(s.runs.start(other, { ...work(s.laptop.machineId), startedBy: other }), { code: 'machine_revoked' })
 })
 

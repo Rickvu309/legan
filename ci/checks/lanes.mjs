@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, matchesGlob, normalize, posix } from 'node:path'
 import { UI_TEST_FILES } from '../remote/ui-tests.mjs'
-import { DEV_TESTS, GROUPS } from '../tests.mjs'
+import { GROUPS, stackTests } from '../tests.mjs'
 
 export const summary = 'every test file is run by some lane'
-export const fix = 'a lane runs a test only when one of its globs matches the path. Put the test where a glob already reaches, or widen the glob where the lane reads it: GROUPS or DEV_TESTS in ci/tests.mjs, UI_TEST_FILES in ci/remote/ui-tests.mjs, the node --test script in the package.json of that package, or the default list in server/scripts/test.mjs.'
+export const fix = 'a lane runs a test only when one of its globs matches the path. Put the test where a glob already reaches, or widen the glob where the lane reads it: GROUPS or stackTests in ci/tests.mjs, UI_TEST_FILES in ci/remote/ui-tests.mjs, the node --test script in the package.json of that package, or the default list in server/scripts/test.mjs.'
 
 export const isTest = file => /\.(?:ui-)?(?:test|spec)\.[cm]?[jt]sx?$/.test(file)
 
@@ -50,7 +50,7 @@ export const ownPackage = (packages, file) => packages.filter(pkg => file.starts
 export function lanes(root, packages) {
   return [
     ...GROUPS.map(group => ({ name: `ci/tests.mjs ${group.name}`, globs: group.globs })),
-    { name: 'ci/tests.mjs DEV_TESTS', globs: [DEV_TESTS] },
+    { name: 'ci/tests.mjs stackTests', globs: stackTests(root) },
     { name: 'ci/remote/ui-tests.mjs UI_TEST_FILES', globs: [UI_TEST_FILES] },
     ...packages.flatMap(pkg => packageLanes(root, pkg)),
   ]

@@ -75,3 +75,21 @@ export async function joined(s: Pick<Awaited<ReturnType<typeof bench>>, 'app' | 
   await members.join(accountId, 'Member')
   return accountId
 }
+
+export async function joinedFactory(s: Awaited<ReturnType<typeof bench>>): Promise<AccountId> {
+  const workspace = s.person.accountId
+  s.platform.config.factoryMembersFor = new Set([workspace])
+  const person = await joined(s)
+  const changed = await s.request('PATCH', '/api/members/' + person, { headers: s.person.headers, body: { factory: true } })
+  assert.equal(changed.status, 200)
+  const reader = { workspace, person: workspace }
+  const [team] = await s.records.mutate<string>(reader, 'browser', [
+    { collection: 'teams', id: 'studio', mutationId: 'factory-team', op: 'put', data: { name: 'Studio', access: 'open', members: [workspace] } },
+  ])
+  assert.equal(team?.status, 'applied')
+  const [project] = await s.records.mutate<string>(reader, 'browser', [
+    { collection: 'projects', id: 'portal', mutationId: 'factory-project', op: 'put', data: { name: 'Portal', team: 'studio' } },
+  ])
+  assert.equal(project?.status, 'applied')
+  return person
+}
