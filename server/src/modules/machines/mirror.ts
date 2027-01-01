@@ -69,7 +69,7 @@ const SHOWN: Record<keyof Shown, true> = {
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 
-type Row = ComputerRow & { owner: AccountId; account_id: AccountId; audience: string; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
+type Row = ComputerRow & { owner: AccountId; account_id: AccountId; audience: string; audience_request: string | null; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
 
 const same = (a: Shown | null, b: Shown | null) => {
   if (!a || !b) return a === b
@@ -99,7 +99,7 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
 
   async function reconcile(tx: Tx, machineId: MachineId, audienceChanged = false): Promise<void> {
     const { rows } = await tx.query<Row>(
-      `select account_id, coalesce(owner_id, account_id) as owner, audience, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
+      `select account_id, coalesce(owner_id, account_id) as owner, audience, audience_request, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
       [machineId],
     )
     const row = rows[0]
@@ -113,7 +113,7 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     if (isTurning) await holdLater(tx, machineId)
     const rev = row.shown_rev + 1
     const mutationId = `machines:${machineId}:${rev}`
-    const personal = row.audience === 'person'
+    const personal = row.audience === 'person' && row.audience_request === null
     const data = next && (personal ? next : { ...next, sharedComputer: true })
     const [result] = await workspace.mutate(
       row.account_id,

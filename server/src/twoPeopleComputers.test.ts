@@ -108,6 +108,8 @@ const TRIES: readonly Try[] = [
   ['POST /api/machines/:id/same', 'old', (id, _ids, mine) => ({ path: `/machines/${mine}/same`, body: { earlier: id, same: false } }), 'left out'],
   ['POST /api/machines/:id/same', 'again', (id, { old }) => ({ path: `/machines/${id}/same`, body: { earlier: old, same: true } })],
   ['PUT /api/machines/:id/paused', 'desk', id => ({ path: `/machines/${id}/paused`, body: { paused: true } })],
+  ['PUT /api/machines/:id/audience', 'desk', id => ({ path: `/machines/${id}/audience`, body: { kind: 'person' } })],
+  ['POST /api/machines/:id/audience/answer', 'desk', id => ({ path: `/machines/${id}/audience/answer`, body: { yes: true, requestedAt: '2026-12-16T10:00:00.000Z' } }), 'left out'],
   ['DELETE /api/machines/:id', 'attic', id => ({ path: `/machines/${id}` })],
 ]
 

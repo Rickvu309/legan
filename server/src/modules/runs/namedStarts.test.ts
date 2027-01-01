@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, OrderEntry, SourceComputer, SourcePlace, SourceSetting, SourceState } from '../../../../shared/index.ts'
-import { decide, placedAgain, type Bound, type RuleAsk, type RuleFacts, type WaitsFor } from './rule.ts'
+import { decide, mayMove, placedAgain, type Bound, type Chosen, type RuleAsk, type RuleFacts, type WaitsFor } from './rule.ts'
 
 const ME = 'me'
 const AT = '2026-12-01T00:00:00.000Z'
@@ -66,6 +66,9 @@ const withYes = (facts: RuleFacts, name: string): RuleFacts => ({
   })])),
 })
 
+const waitingAs = (ask: RuleAsk, { reason, model, picked }: Chosen, bound: Bound) => (given: RuleFacts) =>
+  placedAgain(ask.kind, { bound, picked }, model, given, { moves: mayMove(ask.kind, bound, reason), anew: () => ask.setting })
+
 test('every account that a waiting sentence names starts the work when the person does what the sentence says', () => {
   const random = randomFrom(1156)
   const seen = { unpaid: 0, paid: 0, limit: 0, waiting: 0, unnamed: 0 }
@@ -74,7 +77,9 @@ test('every account that a waiting sentence names starts the work when the perso
     const found = decide(ask, facts)
     const { waits } = found
     const world = JSON.stringify({ n, ask, facts: { ...facts, rests: [...facts.rests!.keys()] }, waits })
-    const starts = (name: string) => startsAt(decide(ask, withYes(facts, name)) as Partial<Found>) === name
+    const again = 'refused' in found || !found.bound ? null : waitingAs(ask, found, found.bound)
+    const startsAnew = (name: string) => startsAt(decide(ask, withYes(facts, name)) as Partial<Found>) === name
+    const starts = (name: string) => startsAnew(name) && (!again || startsAt(again(withYes(facts, name))) === name)
     if (waits?.unpaid) {
       seen.unpaid++
       if (waits.state === 'rests') seen.limit++
@@ -91,14 +96,11 @@ test('every account that a waiting sentence names starts the work when the perso
       seen.paid++
       assert.equal(startsAt(decide({ ...ask, pick: { source: waits.paid, model: 'asked', pickedAccount: true } }, facts) as Partial<Found>), waits.paid, world)
     }
-    if ('refused' in found || !found.bound || !waits) continue
-    const held = { bound: found.bound, picked: found.picked }
-    const how = { moves: !!found.bound.free || found.reason === 'your_setting' || found.reason === 'default_agent', anew: () => ask.setting }
-    const again = (given: RuleFacts) => placedAgain(ask.kind, held, found.model, given, how)
+    if (!again || !waits) continue
     const later = again(facts)
     if (!later.waits?.unpaid) continue
     seen.waiting++
-    assert.equal(startsAt(again(withYes(facts, later.waits.unpaid))), later.waits.unpaid, world)
+    assert.ok(starts(later.waits.unpaid), world)
   }
   for (const [what, count] of Object.entries(seen)) assert.ok(count > 20, `${what} ${count}`)
 })

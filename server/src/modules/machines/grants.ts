@@ -50,7 +50,7 @@ type GrantRow = {
   ended_reason: string | null
 }
 
-type Side = { id: MachineId; owner: AccountId; allowed: boolean; name: string; revoked: boolean; paused: boolean; online: boolean; silent: boolean; proxy: string | null; version: string | null; command: boolean }
+type Side = { id: MachineId; owner: AccountId; planPerson: AccountId | null; allowed: boolean; name: string; revoked: boolean; paused: boolean; online: boolean; silent: boolean; proxy: string | null; version: string | null; command: boolean }
 type Moment = 'issue' | 'open' | 'redeem' | 'beat' | 'hand_over'
 
 const AFTER_START: ReadonlySet<Moment> = new Set(['beat', 'hand_over'])
@@ -135,8 +135,8 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
   let mayHandOver = noHandOver
 
   async function side(tx: Tx, owner: AccountId, id: MachineId, starter: AccountId | null): Promise<Side | null> {
-    const { rows } = await tx.query<{ owner: AccountId; allowed: boolean; name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null; runner_version: string | null; not_taken: Computer['notTaken'] | null }>(
-      `select coalesce(owner_id, account_id) as owner, ${mayUseComputerSql('c', '$3')} as allowed,
+    const { rows } = await tx.query<{ owner: AccountId; plan_person_id: AccountId | null; allowed: boolean; name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null; runner_version: string | null; not_taken: Computer['notTaken'] | null }>(
+      `select coalesce(owner_id, account_id) as owner, plan_person_id, ${mayUseComputerSql('c', '$3')} as allowed,
          name, revoked_at, paused_at, last_seen_at, proxy, runner_version, not_taken
        from machines_computers c where id = $1 and account_id = $2`,
       [id, owner, starter],
@@ -145,7 +145,7 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
     if (!row) return null
     const online = freshness(row.last_seen_at, clock.now()).status === 'online'
     const silent = !row.last_seen_at || clock.now().getTime() - row.last_seen_at.getTime() >= SILENT_MS
-    return { id, owner: row.owner, allowed: row.allowed, name: row.name, revoked: row.revoked_at !== null, paused: row.paused_at !== null, online, silent, proxy: row.proxy?.address ?? null, version: row.runner_version, command: waitsForCommand(row.runner_version, row.not_taken) }
+    return { id, owner: row.owner, planPerson: row.plan_person_id, allowed: row.allowed, name: row.name, revoked: row.revoked_at !== null, paused: row.paused_at !== null, online, silent, proxy: row.proxy?.address ?? null, version: row.runner_version, command: waitsForCommand(row.runner_version, row.not_taken) }
   }
 
   async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id' | 'run_id' | 'started_by'>, moment: Moment, source?: string | null) {

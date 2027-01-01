@@ -96,6 +96,8 @@ const WAYS = [
   way('POST /api/machines/:id/same', (at, own) => ({ path: `/machines/${own('again')}/same`, body: { earlier: at('old'), same: false } })),
   way('POST /api/machines/:id/same', at => ({ path: `/machines/${at('again')}/same`, body: { earlier: at('old'), same: true } })),
   way('PUT /api/machines/:id/paused', at => ({ path: `/machines/${at('desk')}/paused`, body: { paused: true } })),
+  way('PUT /api/machines/:id/audience', at => ({ path: `/machines/${at('desk')}/audience`, body: { kind: 'person' } })),
+  way('POST /api/machines/:id/audience/answer', at => ({ path: `/machines/${at('desk')}/audience/answer`, body: { yes: true, requestedAt: '2026-12-16T10:00:00.000Z' } })),
   way('DELETE /api/machines/:id', at => ({ path: `/machines/${at('spare')}` })),
 ]
 
