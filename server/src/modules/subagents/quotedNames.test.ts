@@ -34,7 +34,7 @@ const refusedBy = (all: Choices, wanted: Parameters<typeof findAi>[1]): string =
 
 const checked = (over: Partial<Checked> = {}): string => checkedText([{ name: 'A1', title: null, titleOutside: null, asks: 'main', state: 'running', ai: 'Codex', computer: null, minutes: 4, waits: null, step: null, question: null, ended: { reason: null, resetsAt: null }, said: null, isReadable: true, ...over }]).split('\n\n')[0]!
 const part = (over: Partial<Part>): Part => ({ name: 'A1', title: '', isOwnTitle: true, what: 'done', stoppedBy: null, asksPerson: false, hears: 'words', run: { runId: 'run_1' as RunId, state: 'done', text: '', question: null, error: null, reason: null, resetsAt: null, waits: null, isClean: true, stopAsked: false, files: [] }, ...over })
-const turn = (files: string[]): Reading['turns'][number] => ({ runId: 'run_1' as RunId, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: 'Done.', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files })
+const turn = (files: string[]): Reading['turns'][number] => ({ runId: 'run_1' as RunId, number: 1, at: '2026-12-30T10:00:00.000Z', agent: 'claude', state: 'done', message: 'Go', answer: 'Done.', writer: null, quotes: false, reason: null, resetsAt: null, leftOut: false, files, later: [] })
 
 const ONE: Record<string, (name: string) => string> = {
   'the title of a chat': titleLine,

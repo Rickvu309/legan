@@ -20,10 +20,10 @@ function onlyTheirs(prompt: string, message: string, typed: readonly string[]): 
   })
 }
 
-export function skillsFor(row: Pick<RunRow, 'ask' | 'work' | 'mode' | 'factory' | 'written_by' | 'message'>, prompt: string): Pick<RunSpec, 'noSkills'> {
+export function skillsFor(row: Pick<RunRow, 'ask' | 'work' | 'mode' | 'factory' | 'written_by' | 'message'>, prompt: string, later: readonly string[] = []): Pick<RunSpec, 'noSkills'> {
   if (row.work) return { noSkills: [] }
   const own = !row.ask && !row.written_by
-  const typed = own ? skillNamesIn(typedIn(row.message)) : []
+  const typed = own ? [row.message, ...later].flatMap(text => skillNamesIn(typedIn(text))) : []
   if (own && row.mode === 'work' && !row.factory && onlyTheirs(prompt, row.message, typed)) return { noSkills: false }
   return { noSkills: [...new Set(typed)].filter(name => name.length <= LONGEST).slice(0, MOST_SAID) }
 }

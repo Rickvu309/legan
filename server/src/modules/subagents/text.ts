@@ -60,7 +60,9 @@ export const headOf = ({ title, agent, at, state }: Pick<Glance, 'title' | 'agen
 
 type Written = Pick<Reading['turns'][number], 'writer' | 'quotes'>
 
-const writerName = ({ writer }: Written): string =>
+const WHILE = 'Written while it worked, by'
+
+const writerName = ({ writer }: Pick<Written, 'writer'>): string =>
   writer?.by === 'agent' ? `an AI agent in ${writer.chat}, not the person` : writer ? 'Legan itself, not the person' : 'the person'
 
 const by = (said: Written): string => `by ${writerName(said)}${said.quotes ? ', with text from someone else in it' : ''}`
@@ -68,14 +70,17 @@ const by = (said: Written): string => `by ${writerName(said)}${said.quotes ? ', 
 const noAnswer = ({ state, agent, reason, resetsAt }: Pick<Told, 'state' | 'agent' | 'reason' | 'resetsAt'>, nameOf: Names): string => state === 'failed' ? `(no answer, it ${whyEnded({ reason, resetsAt })})` : `(${state === 'running' ? `${nameOf(agent)} is working on it, no answer yet` : state === 'queued' ? 'waits to start, no answer yet' : `${STATES[state]}, no answer`})`
 
 export function foundText({ hit, last, earlier }: Pick<Glance, 'hit' | 'last' | 'earlier'>, words: string, wordsIn: WordsIn, nameOf: Names): string {
-  const [message, answer] = [oneLine(hit?.message ?? ''), oneLine(hit?.answer ?? '')]
-  const [inQuestion, inAnswer] = [hitsIn(message, words, wordsIn), hitsIn(answer, words, wordsIn)]
+  const answer = oneLine(hit?.answer ?? '')
+  const messages = hit ? [hit, ...hit.later.map(one => ({ ...one, quotes: false }))].map(one => ({ ...one, message: oneLine(one.message) })) : []
+  const found = messages.map(one => ({ one, hits: hitsIn(one.message, words, wordsIn) })).reduce<{ one: Written & { message: string }; hits: Hits } | null>((best, next) => (best && kinds(best.hits) >= kinds(next.hits) ? best : next), null)
+  const [inQuestion, inAnswer] = [found?.hits ?? [], hitsIn(answer, words, wordsIn)]
   const inMessage = kinds(inQuestion) >= kinds(inAnswer)
   const answered = (said: Told, name: string) => (said.answer ? `${name}: ${short(oneLine(said.answer), 400)}` : noAnswer(said, nameOf))
-  const asked = (said: Told, name: string) => said.message && `${name}, ${by(said)}: ${short(oneLine(said.message), hit ? 200 : 300)}`
+  const line = (message: string) => short(oneLine(message), hit ? 200 : 300)
+  const asked = (said: Told, name: string) => [said.message && `${name}, ${by(said)}: ${line(said.message)}`, ...said.later.slice(-1).map(one => `${WHILE} ${writerName(one)}: ${line(one.message)}`)].filter(Boolean).join('\n')
   return [
     hit && !inMessage && `Match in an answer: ${around(answer, inAnswer, 500)}`,
-    ...(hit && inMessage ? [`Match in a message ${by(hit)}: ${around(message, inQuestion, 500)}`, answered(hit, 'Answer to it')] : []),
+    ...(hit && found && inMessage ? [`Match in a message ${by(found.one)}: ${around(found.one.message, inQuestion, 500)}`, answered(hit, 'Answer to it')] : []),
     ...(last && last.runId !== hit?.runId ? [asked(last, 'Last message'), answered(last, 'Last answer')] : []),
     ...(earlier && earlier.runId !== hit?.runId ? [asked(earlier, 'Earlier message'), answered(earlier, 'Answer to it')] : []),
   ].filter(Boolean).join('\n')
@@ -94,8 +99,10 @@ export function namedText({ last, earlier }: Pick<Glance, 'last' | 'earlier'>, n
   }
   const both = (said: Told | null, message: string, answer: string) => (said ? [
     said.message && `${message} there, ${by(said)}:\n${part(said.message, 2000)}`,
+    ...said.later.slice(-1).map(one => `${WHILE} ${writerName(one)}:\n${part(one.message, 2000)}`),
     said.answer ? `${answer}:\n${part(said.answer, 6000)}` : noAnswer(said, nameOf),
   ] : [])
+  isCut = [last, earlier].some(said => (said?.later.length ?? 0) > 1)
   const text = [...both(last, 'Last message', 'Last answer there'), ...both(earlier, 'Earlier message', 'Answer to it')].filter(Boolean).join('\n')
   return { text, isCut }
 }
@@ -114,8 +121,8 @@ const FOOT = 300
 const safe = (text: string, at: number): number => (at > 0 ? cut(text, at).length : 0)
 
 export function readText({ turns, total, isBack }: Pick<Reading, 'turns' | 'total' | 'isBack'>, { words, from, room }: { words?: string | undefined; from?: number | undefined; room: number }, nameOf: Names, wordsIn: WordsIn): { text: string; foot: string; texts: RunId[] } {
-  const whole = ({ agent, state, reason, resetsAt, message, answer, ...said }: Turn) =>
-    [message && `Message ${by(said)}: ${message}`, answer ? `${nameOf(agent)}: ${answer}` : noAnswer({ agent, state, reason, resetsAt }, nameOf), madeText(said.files)].filter(Boolean).join('\n\n')
+  const whole = ({ agent, state, reason, resetsAt, message, later, answer, ...said }: Turn) =>
+    [message && `Message ${by(said)}: ${message}`, ...later.map(one => `${WHILE} ${writerName(one)}: ${one.message}`), answer ? `${nameOf(agent)}: ${answer}` : noAnswer({ agent, state, reason, resetsAt }, nameOf), madeText(said.files)].filter(Boolean).join('\n\n')
   const start = (text: string) => (from !== undefined ? safe(text, from) : words && text.length > SHOWN_OF_TURN ? safe(text, startAt(text, hitsIn(text, words, wordsIn), SHOWN_OF_TURN / 2) - BEFORE_WORDS) : 0)
   const shown = turns.map((turn, i) => {
     const { number, at, leftOut } = turn

@@ -30,6 +30,7 @@ import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { choicesOf, fullPlans, unaskedAgents, type Choices } from './choices.ts'
 import { firstFor, lineUp, loadOf, UNTAKEN_MS, type AnyOf, type InLine, type Job, type Line } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
+import { laterIn, laterWords, shownLater, withLater, type LaterMessage } from './laterMessages.ts'
 import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { saysGap, type Lacks } from './gaps.ts'
@@ -1002,7 +1003,7 @@ function withoutOrder(work: Extract<WorkSpec, { proxy: unknown }>) {
   return told
 }
 
-function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, { tools, proxy, signIn, hub, own, material }: { tools: RunTools | null; proxy: WorkProxy | null; signIn: RunSpec['signIn']; hub: Omit<NonNullable<RunSpec['hub']>, 'kind'> | null; own: string | null; material: string | null }): RunSpec {
+function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, { tools, proxy, signIn, hub, own, material, later }: { later: readonly LaterMessage[]; tools: RunTools | null; proxy: WorkProxy | null; signIn: RunSpec['signIn']; hub: Omit<NonNullable<RunSpec['hub']>, 'kind'> | null; own: string | null; material: string | null }): RunSpec {
   const search = searchOf(row, tools)
   const prompt = [promptOf(row, version, tools), material].filter(Boolean).join('\n\n')
   return {
@@ -1012,7 +1013,7 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     agent: row.agent,
     model: sentModel(row, agents),
     prompt,
-    ...skillsFor(row, prompt),
+    ...skillsFor(row, prompt, later.flatMap(({ by, message }) => (by ? [] : message))),
     ...(row.resume_session_id && { resumeSessionId: row.resume_session_id }),
     folder: row.folder,
     inputs: [...row.inputs, ...moved].map(({ fileId, path, sha256: sha, size }) => ({ fileId, path, ...(sha && size !== undefined && { sha256: sha, size }) })),
@@ -1561,7 +1562,7 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 
   const activities = rows[0]?.activities ?? []
   const status = beforeStart(attempts)
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
-  const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && (run ? a.runId === (run.repeats ?? run.id) : a.body === input.message))
+  const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && !a.inside && (run ? a.runId === (run.repeats ?? run.id) : a.body === input.message))
   let dropped = 0
   const earlier = (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
     if (!a.body?.trim() || a.signal || a.about === 'result' || !include(a)) return []
@@ -2155,7 +2156,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     )
     const current = rows[0] ?? { activities: [], runs: [], plan: null, agent_session_id: null }
     const isGone = row.reason === WITHDRAWN
-    const activities = isGone ? current.activities.filter(a => a.runId !== row.id) : withRunActivities([...current.activities, ...asked], row.id, folded.activities)
+    const later = (await laterIn(tx, row.account_id, { runs: [row.id] })).map(shownLater)
+    const activities = isGone ? current.activities.filter(a => a.runId !== row.id) : withRunActivities([...current.activities, ...asked], row.id, folded.activities, later)
     const known = current.runs.find(r => r.id === row.id)
     const summary = sessionRun(row, known ? known.startedIn : row.request_id && (await rules.startedIn?.(tx, { accountId: row.account_id, runId: row.id, requestId: row.request_id })))
     const runs = isGone ? current.runs.filter(r => r.id !== row.id) : known ? current.runs.map(r => (r.id === row.id ? summary : r)) : [...current.runs, summary]
@@ -2989,7 +2991,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const { rewrite } = input
     const revisions = new Map<string, number>()
     const readDocument = ({ id: document, rev }: { id: string; rev: number }) => revisions.set(document, Math.max(rev, revisions.get(document) ?? 0))
-    const about: PromptRulesRun = { readDocument, ...(rewrite && { retained: { inputs: input.inputs, removed: rewrite.removed } }), runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, projectId: context.projectId, sources: input.sources, given: gathered.given, chosen: mayChange, factory, tool: input.tool, hasSources, message: input.message, startedBy: input.startedBy }
+    const attempt = rewrite ? rewrite.row.repeats && rewrite.row.id : input.repeats
+    const later = attempt ? await laterIn(db, accountId, { attemptsOf: attempt }) : []
+    const about: PromptRulesRun = { readDocument, ...(rewrite && { retained: { inputs: input.inputs, removed: rewrite.removed } }), runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, projectId: context.projectId, sources: input.sources, given: gathered.given, chosen: mayChange, factory, tool: input.tool, hasSources, message: withLater(input.message, later), startedBy: input.startedBy }
     const added = chat ? null : await firstOf(rules.providers, provider => provider(accountId, about))
     const fresh = [...(added?.inputs ?? []), ...(input.brought?.files ?? [])]
     const closed = rewrite ? new Set(rewrite.without) : await closedRuns(accountId, earlier.map(run => run.id), { asked: input.documentId })
@@ -3095,6 +3099,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         damaged,
         cutShort,
         message: message.text,
+        later: later.map(laterWords).map(({ quoted, ...words }) => ({ ...words, ...(outsideRules.on && quoted && { quoted }) })),
         writer: written?.wrote ?? null,
         ...(outsideRules.on && { quoted: message.quoted ?? [], answer: omitQuote ? null : said.answer ?? null }),
         ...(held.mode === 'outside' && { outside: outsideIds }),
@@ -3873,7 +3878,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return true
   }
 
-  async function toolsFor(tx: Tx, row: RunRow, poll: PollRequest, computer: Partial<Omit<Computer, 'id'>> | null): Promise<RunTools | null> {
+  const laterOf = async (tx: Tx, row: RunRow): Promise<LaterMessage[]> => (row.repeats ? laterIn(tx, row.account_id, { attemptsOf: row.id }) : [])
+
+  async function toolsFor(tx: Tx, row: RunRow, poll: PollRequest, computer: Partial<Omit<Computer, 'id'>> | null, later: readonly LaterMessage[]): Promise<RunTools | null> {
     if (row.work || row.ask) return null
     await holdWeb(tx, row)
     const os = computer?.os ?? null
@@ -3894,7 +3901,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       factory: row.factory,
       mode: row.mode ?? 'outside',
       tool: row.tool,
-      message: row.message,
+      message: withLater(row.message, later),
       agent: row.agent,
       agentVersion: poll.agents.find(a => a.id === row.agent)?.version ?? null,
       runnerVersion: poll.version,
@@ -4212,7 +4219,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         if (shown) await save(tx, row)
         else await show(tx, row, false)
         await tellGiven(tx, row, now)
-        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+        const later = await laterOf(tx, row)
+        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null, later), later, proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
         logFor(row).info('runs.redelivered', {})
       }
       if (poll.running.length && await accounts.isShared(tx, poll.accountId)) {
@@ -4344,7 +4352,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
           await tellGiven(tx, row, now)
-          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+          const later = await laterOf(tx, row)
+          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null, later), later, proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
           if (row.code_start) logFor(row).info('runs.code_started', countedCode(row.code_start))
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
