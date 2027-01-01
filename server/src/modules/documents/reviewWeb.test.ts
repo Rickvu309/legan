@@ -47,12 +47,13 @@ async function answeredBy(s: Setup, about: Parameters<Setup['work']>[0]) {
   return { asks: [asks.mode, asks.web], goesOn: [goesOn.mode, goesOn.web], run: goesOn.id, prompt: goesOn.prompt }
 }
 
+const web = (chat: string) => `/api/runs/chats/${chat}/web`
+const at = (sessionId: string) => ({ sessionId, projectId: 'p-1' })
+
 for (const [place, { make, address, about }] of Object.entries(PLACES)) test(`probe: a later result of a thread with an answer, carried on from chat to chat, brings no web, for ${place}`, async () => {
   const s = await setup()
   await s.project('p-1', { outside: true })
   await make(s)
-  const web = (chat: string) => `/api/runs/chats/${chat}/web`
-  const at = (sessionId: string) => ({ sessionId, projectId: 'p-1' })
   for (const chat of ['second', 'third']) await s.sends(at(chat))
   for (const one of [address, web('second'), web('third')]) assert.equal(await s.allow(one), 200)
   s.minute()

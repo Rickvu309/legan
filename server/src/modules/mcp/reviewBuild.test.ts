@@ -31,9 +31,9 @@ for (const how of ['narrow', 'words', 'lowered', 'ended'] as const) test(`probe:
       const work = use(runs)
       const held: RunsHandle = {
         ...work,
-        answer(accountId, runId, input, { still, done } = {}) {
+        answer(accountId, runId, said, { still, done } = {}) {
           let asked = 0
-          return work.answer(accountId, runId, input, {
+          return work.answer(accountId, runId, said, {
             ...(done && { done }),
             async still(tx, about) {
               asked += 1
@@ -76,7 +76,10 @@ for (const how of ['narrow', 'words', 'lowered', 'ended'] as const) test(`probe:
     between.judged = AsyncResource.bind(async () => {
       delete between.judged
       changes += 1
-      await (how === 'ended' ? b.c.grants.disconnect(reader, id).then(isGone => assert.equal(isGone, true, 'control')) : b.c.db.query("update grants_grants set repositories = '{github.com/kestrel/other}' where id = $1", [id]))
+      if (how === 'ended') return assert.equal(await b.c.grants.disconnect(reader, id), true, 'control')
+      const was = { level: 'act', projects: ['portal'], repositories: 'all' } as const
+      const repositories = ['github.com/kestrel/other']
+      assert.deepEqual((await b.c.change(reader, id, was, { ...was, repositories }, { projects: [{ id: 'portal', name: 'Portal' }], repositories }))?.repositories, repositories, 'control')
     })
     const sent = await near('answer_question', { id: first.id, text: 'Hanoi' })
     assert.equal(changes, 1, 'control')
