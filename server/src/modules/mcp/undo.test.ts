@@ -317,3 +317,11 @@ test('a child keeps its new title and another child keeps its new parent', async
   assert.deepEqual([left?.title, left?.parent], ['Later', 'ONE'])
   assert.equal((await b.records.get(b.place, 'issues', 'right'))?.data?.parent, 'other')
 })
+
+test('a project stays while work is active before a link exists', async t => {
+  const b = await setup(t)
+  const id = String(factOf(await b.agent.use('save_project', { name: 'Plan', team: 'crew', request_id: 'made' }))['id'])
+  t.mock.method(b.runs, 'isWorkingOn', async (_tx: unknown, _workspace: unknown, about: { project?: string }) => about.project === id)
+  assert.match((await b.undo('made')).content[0].text, /new work/)
+  assert.ok(await b.records.get(b.place, 'projects', id))
+})
