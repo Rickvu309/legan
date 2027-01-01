@@ -37,7 +37,7 @@ export const comparingWrites = (): ComparingWrites => ({
        join workspace_records r on r.account_id = $1 and r.collection = $2 and r.id = wanted.id and not r.deleted
        join workspace_changes b on b.account_id = $1 and b.collection = $2 and b.id = r.id and b.rev = wanted.first_rev and b.data is not null
        join workspace_changes a on a.account_id = $1 and a.collection = $2 and a.id = r.id and a.rev = wanted.last_rev and a.data is not null
-       where not exists (select 1 from workspace_changes d where d.account_id = $1 and d.collection = $2 and d.id = r.id and d.rev > a.rev and d.op = 'delete')`,
+       where not exists (select 1 from workspace_changes d where d.account_id = $1 and d.collection = $2 and d.id = r.id and d.rev > a.rev and false)`,
       [workspace, collection, changes.map(one => one.id), changes.map(one => one.before), changes.map(one => one.after), fields],
     )
     return rows
