@@ -42,6 +42,12 @@ async function shop(t: TestContext) {
       const orders = orderTargets({ ...parts, factory: { ...parts.factory, builds: { ...builds, async start(...args) {
         await outside(() => between.act())
         return builds.start(...args)
+      }, async goOn(...args) {
+        await outside(() => between.act())
+        return builds.goOn(...args)
+      }, async leaveLine(...args) {
+        await outside(() => between.act())
+        return builds.leaveLine(...args)
       } } } })
       const targets = [...issueTargets(parts), ...orders]
       return [...workTools({ ...parts, targets }), ...orders.flatMap(order => order.tools), ...waitTools({ ...parts, kinds: [{ kind: 'waiting', app: 'office', find: async () => async () => [] }] })]
@@ -210,7 +216,7 @@ test('checks repeat online or install again and run all, and an offline build ex
   }
 })
 
-test('a hold can be released once by the attempt that waits behind it', async t => {
+for (const pageFirst of [false, true]) test(`a hold can be released once, with the page first: ${pageFirst}`, async t => {
   const s = await shop(t)
   await s.atOnce(1)
   const ids = [await s.add(), await s.add()]
@@ -220,9 +226,88 @@ test('a hold can be released once by the attempt that waits behind it', async t 
   const first = run.work.order
   const next = ids.find(one => one !== first)!
   await s.desk.report(run, [{ seq: 1, type: 'failed', error: 'Limit reached.', reason: 'plan_limit', limit: { window: 'five_hour' } }])
-  assert.ok((await s.attemptOf(next))?.hold)
+  const hold = (await s.attemptOf(next))?.hold
+  assert.ok(hold)
   const resume = () => s.use('go_on', { id: `${next}:1`, request_id: 'resume' })
-  factOf(await resume())
+  if (!pageFirst) {
+    const answer = await resume()
+    factOf(answer)
+    assert.equal((await s.attemptOf(next))?.hold, undefined)
+    assert.deepEqual(await resume(), answer)
+    return
+  }
+  s.between.act = async () => {
+    assert.equal((await s.post(`/factory/holds/${hold.id}/go-on`)).status, 200)
+  }
+  assert.deepEqual(await resume(), refusal('This attempt is no longer on that hold.'))
   assert.equal((await s.attemptOf(next))?.hold, undefined)
-  factOf(await resume())
+})
+
+test('a batch refuses the same work order twice even by different names and starts nothing', async t => {
+  const s = await shop(t)
+  const id = await s.add()
+  const { key } = (await s.orderOf(id)).data
+  for (const ids of [[id, id], [key, key], [key, id]]) {
+    assert.deepEqual(await s.start(ids, pick), refusal('Give each work order once.'))
+    assert.equal((await s.orderOf(id)).data.attempts, 0)
+    assert.deepEqual(await s.desk.claim(), [])
+  }
+})
+
+for (const installing of [false, true]) test(`check replies keep the active run and mode after it ends, with installation: ${installing}`, async t => {
+  const s = await shop(t)
+  const order = await s.add()
+  const id = `${order}:1`
+  factOf(await s.start([order], pick))
+  const run = await s.claimed()
+  assert.ok(run.work?.action === 'build')
+  const checks = evidence().checks.map(check => ({ ...check, online: true as const }))
+  await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ branch: run.work.branch, checks, packages: { changed: ['package.json'] } }) }])
+  const ask = (request: string, install: boolean) => s.use('run_checks', { id, request_id: request, ...(install && { install: 'npm ci' }) })
+  const first = await ask('first', installing)
+  const check = await s.claimed()
+  assert.ok(check.work?.action === 'checks')
+  assert.equal(check.work.install, installing)
+  const other = await ask('other', !installing)
+  const same = await ask('same', installing)
+  assert.equal((await s.attemptOf(order))?.press?.run, check.id)
+  for (const answer of [other, same]) {
+    const facts = factOf(answer)
+    assert.equal(facts['install'], installing)
+    assert.equal(facts['already'], true)
+    assert.match(answer.content[0].text, installing ? /installation and all checks/i : /internet checks only/i)
+    assert.match(answer.content[0].text, /already running.*nothing new was started/i)
+  }
+  assert.match(other.content[0].text, /ask again/i)
+  assert.doesNotMatch(same.content[0].text, /ask again/i)
+  assert.equal(factOf(first)['already'], false)
+  await s.desk.report(check, [{ seq: 1, type: 'failed', error: 'Check failed' }])
+  assert.deepEqual(await ask('first', installing), first)
+  assert.deepEqual(await ask('other', !installing), other)
+  assert.deepEqual(await ask('same', installing), same)
+  assert.deepEqual(await s.desk.claim(), [])
+})
+
+test('an order that left the line while the tool was starting is not reported stopped', async t => {
+  const s = await shop(t)
+  const id = await s.add([s.id])
+  factOf(await s.start([id, await s.add([s.id])], pick))
+  s.between.act = async () => {
+    assert.equal((await s.post(`/factory/work-orders/${id}/leave-line`)).status, 200)
+  }
+  assert.deepEqual(await s.use('stop_work', { kind, id }), refusal('This order is no longer in that line.'))
+})
+
+test('an ended build is neither stopped nor answered', async t => {
+  const s = await shop(t)
+  const id = await s.add()
+  factOf(await s.start([id], pick))
+  assert.equal(await s.built(await s.claimed()), 200)
+  const stop = await s.use('stop_work', { kind, id })
+  assert.deepEqual(factOf(stop), { stopped: false })
+  assert.match(stop.content[0].text, /already ended/)
+  const answer = await s.use('answer_question', { kind, id, text: 'Yes' })
+  assert.equal(answer.isError, true)
+  assert.match(answer.content[0].text, /answer was not used/)
+  assert.deepEqual(await s.desk.claim(), [])
 })
