@@ -8,6 +8,7 @@ import type { GoesOn, Hold, WaitingState } from './waiting.ts'
 export const IN_ORDER = 'from_session is not null, coalesce(place, n)'
 export const WAITS = "state in ('waiting', 'own_waiting')"
 export const IN_TURN = "state in ('handed', 'unclear')"
+export const AWAY = 'away'
 export const STATE = "case when state = 'own_waiting' then 'waiting' else state end"
 
 export type Sent = {
@@ -80,7 +81,7 @@ const COSTS_NOW = { code: 'costs_now', message: 'The AI for this message costs m
 const stateOf = ({ state, paused, reason }: Pick<Row, 'state' | 'paused' | 'reason'>): WaitingAnswer['state'] =>
   state === 'stopped' ? 'removed' : state === 'waiting' && paused ? 'paused' : state === 'refused' && reason === 'chat_deleted' ? 'removed' : state
 
-const answerOf = (row: Row): WaitingAnswer => ({ id: row.id, requestId: row.key, state: stateOf(row), ...(row.run && { run: row.run }), ...(row.state === 'refused' && { reason: row.reason ?? 'refused', says: row.said ?? '' }) })
+const answerOf = (row: Row): WaitingAnswer => ({ id: row.id, requestId: row.key, state: stateOf(row), ...(row.run && { run: row.run }), ...(row.state === 'refused' && { reason: row.reason ?? 'refused', says: row.said ?? '' }), ...(row.reason === AWAY && stateOf(row) === 'paused' && { reason: AWAY }) })
 
 export async function ownItems(q: Queryable, accountId: AccountId, session: string): Promise<WaitingItem[]> {
   const { rows } = await q.query<Row>(`select ${FIELDS} from runs_waiting where account_id = $1 and session_id = $2 and from_session is null and state in ('own_waiting', 'refused') order by ${IN_ORDER}`, [accountId, session])
