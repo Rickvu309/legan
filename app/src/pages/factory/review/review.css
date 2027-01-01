@@ -209,3 +209,9 @@
 }
 .fac-rv-files > .fac-rv-key { margin-top: var(--space-4); }
 .fac-rv-since { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-top: var(--space-3); font: var(--type-caption); color: var(--caption); }
+
+.fac-rv-github, .fac-rv-github-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); overflow-wrap: anywhere; font-size: var(--text-sm); }
+.fac-rv-github .fac-rv-read { justify-self: start; max-width: 100%; height: auto; min-height: 28px; white-space: normal; }
+.fac-rv-github-item { border-top: 1px solid var(--rule); padding-top: var(--space-2); }
+.fac-rv-github-item label { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.fac-rv-github-item a { justify-self: start; text-decoration: underline; }

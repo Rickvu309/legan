@@ -95,6 +95,9 @@
     "`delivery-refresh:${deliveryId}:${request}`": ["request"],
     "`refresh:${deliveryId}:${request}`": ["request"]
   },
+  "factory/githubReviews.ts": {
+    "`github:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
+  },
   "factory/press.ts": {
     "`press:${id}:${request}`": ["request"]
   },

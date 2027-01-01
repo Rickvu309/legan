@@ -107,7 +107,7 @@ export type WorkspaceHandle = {
   closedRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource>
   openRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource>
   isAlone(tx: Tx, reader: Reader): Promise<boolean>
-  mayUseFactory(tx: Tx, reader: Reader, projects: readonly string[], options?: { settled?: boolean }): Promise<boolean>
+  mayUseFactory(tx: Tx, reader: Reader, projects: readonly string[], options?: { settled?: boolean; order?: string }): Promise<boolean>
   replayKey(reader: Reader, id: string): string
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
@@ -131,6 +131,7 @@ export type WorkspaceHandle = {
     list<C extends string>(collection: C, options?: Reading): Promise<WorkspaceRecord<C>[]>
   }
   policy(collection: string, rules: Policy): void
+  onProjectRemoval(handler: NonNullable<Policy['removed']>): void
   onProjectsDeleted(handler: (tx: Tx, workspace: AccountId, documents: readonly string[]) => Promise<void>): void
   onFactoryAccessLost(handler: FactoryLossHandler): void
   factoryWorkEnded: {
@@ -289,10 +290,17 @@ export const workspace: Module<WorkspaceHandle> = {
         const member = await signedIn.membershipIn(tx, reader)
         return !!member && soleOwner(member)
       },
-      async mayUseFactory(tx, reader, projects, { settled = false } = {}) {
+      async mayUseFactory(tx, reader, projects, { settled = false, order } = {}) {
         if (settled) await lockForWrite(tx, reader.workspace)
         const member = await signedIn.membershipIn(tx, reader)
         if (!member?.factory) return false
+        if (order) {
+          const found = await handle.get(reader.workspace, 'workOrders', order, { tx })
+          if (!found?.data || found.deleted || (projects.length && !projects.includes(found.data.project))) return false
+          const project = await handle.get(reader.workspace, 'projects', found.data.project, { tx })
+          if (!project?.data || project.deleted) return false
+          projects = [found.data.project]
+        }
         if (soleOwner(member) || !projects.length) return true
         const places = await placeRolesIn(tx, reader.workspace)
         const { projectOpen } = places(reader, member.role, member.factory)
@@ -391,6 +399,9 @@ export const workspace: Module<WorkspaceHandle> = {
         rules.set(collection, { owner: policy.owner, reads: registeredReads(collection, policy.reads), ...(policy.refuses && { refuses: policy.refuses }), ...(policy.titleField && { titleField: policy.titleField }), serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.listMarks && { listMarks: policy.listMarks }), ...(policy.openWhile && { openWhile: policy.openWhile }), ...(policy.rewrite && { rewrite: policy.rewrite }), ...(policy.takes && { takes: policy.takes }) })
         if (policy.written) rules.get(collection)!.written = policy.written
         if (policy.removed) rules.get(collection)!.removed = policy.removed
+      },
+      onProjectRemoval(handler) {
+        rules.get('projects')!.removed = handler
       },
       onProjectsDeleted(handler) {
         detachDocuments = handler

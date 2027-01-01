@@ -14,6 +14,7 @@ import { Decision } from './Decision.tsx'
 import { Files } from './Files.tsx'
 import { Report } from './Report.tsx'
 import { FollowUps } from './FollowUps.tsx'
+import { GithubGiven } from './Github.tsx'
 import { History } from './History.tsx'
 import { orderPath, reviewPath } from './paths.ts'
 import { ChangedPaths, OldNames, ShowFile } from './Place.tsx'
@@ -36,7 +37,7 @@ function Intro({ review }: { review: ReviewState }) {
       <h1 className="type-section"><a href={hrefTo(orderPath(order.key))}>{attempt.title}</a></h1>
       <p className="fac-rv-by">{order.key}, attempt {attempt.n}. {builtBy(attempt.target.agent)} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
       {before && judging && before.review.decision === 'changes_requested' && (
-        <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || 'See the criteria you marked below.'}</p></Callout>
+        <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || (before.review.githubCount ? 'See the GitHub items below.' : 'See the criteria you marked below.')}</p></Callout>
       )}
     </header>
   )
@@ -140,6 +141,7 @@ function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: 
         <div className="fac-rv-left">
           <div ref={scroll} className="fac-rv-scroll">
             <Intro review={review} />
+            {attempt.github && <GithubGiven attempt={attempt} />}
             <FollowUps order={order} attempts={attempts} only={attempt.id} />
             <Criteria review={review} />
             <Report order={order} attempt={attempt} />

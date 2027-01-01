@@ -195,7 +195,7 @@ export async function setReach(q: Queryable, run: string, mode: 'work' | 'outsid
 export const readsAlone = async (q: Queryable, run: string): Promise<void> => void await q.query("update runs_runs set read = '{}' where id = $1", [run])
 
 export type Marks = { used: boolean | null; saw: boolean; read: string[]; given: string[]; carried: string[]; kinds: Record<string, string[]> }
-export const clearMarks = async (db: Db, run: string): Promise<void> => void await db.query("update runs_runs set used_web = null, given = '{}', kinds = null where id = $1", [run])
+export const clearMarks = async (db: Db, run: string): Promise<void> => void await db.query("update runs_runs set used_web = null, saw_chats = false, read_runs = '{}', given = '{}', kinds = null where id = $1", [run])
 
 export const addMarks = async (q: Queryable, run: string, own: { given: string; quoted: string }): Promise<void> => void await q.query(
   `update runs_runs set used_web = true, given = given || $2::text, kinds = coalesce(kinds, '{}') || jsonb_build_object($2::text, '["documents"]'::jsonb), quote = coalesce(quote, '[]') || jsonb_build_array(jsonb_build_object('run', $3::text, 'document', null, 'carried', true)) where id = $1`, [run, own.given, own.quoted])

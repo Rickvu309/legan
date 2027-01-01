@@ -971,3 +971,45 @@ export const ComputerGrokSavedDefault: Story = {
     await expect(screen.getByRole('menuitemradio', { name: 'Codex' })).not.toHaveAttribute('aria-disabled', 'true')
   },
 }
+
+const SLOW = 'Codex 0.177.3 on Linux needs 2 seconds longer to end its work when it uses Legan’s tools. Version 0.178.0 and newer don’t. On that computer, run:'
+const onLinux = (subagentsHere: boolean, version = '0.177.3') => page(PATH, {
+  setup: () => update({ subagentsHere, computers: [{ ...STUDIO, name: 'Build box', os: 'Ubuntu 24.04', agents: STUDIO.agents.map(agent => agent.id === 'codex' ? { ...agent, version } : agent) }] }),
+})
+
+export const ComputerCodexEndsSlowly: Story = {
+  ...onLinux(true),
+  name: 'One computer, its Codex needs longer to end and an update helps',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(await region(canvasElement, 'What it can run'), 'Codex')
+    await expect(row).toHaveTextContent(SLOW)
+    await expect(within(row).getByRole('button', { name: 'Copy npm install -g @openai/codex@latest' })).toBeVisible()
+    await expect(row.querySelector('.pc-state')).toHaveTextContent(/^(Ready|Installed)$/)
+    await expect(row.querySelector('.pc-problem')).toBeNull()
+    update({ subagentsHere: false })
+    await waitFor(() => expect(row).not.toHaveTextContent('longer'))
+    update({ subagentsHere: true })
+    await waitFor(() => expect(row).toHaveTextContent(SLOW))
+  },
+}
+
+export const ComputerCodexEndsSlowlyOnAPhone: Story = {
+  ...inFrame('pages--computer-codex-ends-slowly', 320, 'One computer whose Codex needs an update, on a phone'),
+  name: 'One computer, its Codex needs longer to end, on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--computer-codex-ends-slowly', found => found.querySelector('.pc-detail .pc-run'))
+    const chip = doc.querySelector('.pc-detail .pc-run .btn')!
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(320)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+  },
+}
+
+export const ComputerCodexNew: Story = {
+  ...onLinux(true, '0.178.0'),
+  name: 'One computer, its Codex ends at once',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(await region(canvasElement, 'What it can run'), 'Codex')
+    await expect(row).toHaveTextContent('Version 0.178.0')
+    await expect(row).not.toHaveTextContent('longer')
+  },
+}

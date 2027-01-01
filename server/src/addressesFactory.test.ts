@@ -75,6 +75,9 @@ async function sample(who: Person, words: typeof MARKED) {
   const { delivery } = await ok<{ delivery: { id: string } }>('POST', `/factory/attempts/${delivered.attempt}/deliver`, { requestId: fresh() })
   const pull = await desk.next(isFor(delivered.order))
   await desk.report(pull, { type: 'started' }, { type: 'done', text: 'Open.', pullRequest: { url: 'https://github.com/kestrel/client-portal/pull/7', number: 7, title: words.order, branch: delivered.branch, head: 'b'.repeat(40), state: 'open', seenAt: platform.clock.now().toISOString() } })
+  const { run } = await ok<{ run: string }>('POST', `/factory/attempts/${delivered.attempt}/github`, { requestId: fresh() })
+  ids['read'] = run
+  await desk.report(await desk.next(isFor(delivered.order)), { type: 'done', text: 'Read.', feedback: { number: 7, head: 'b'.repeat(40), readAt: platform.clock.now().toISOString(), comments: [], checks: [{ name: words.order }] } })
   const waits = await built()
   Object.assign(ids, {
     done: delivered.attempt, delivery: delivery.id, attempt: waits.attempt, built: waits.order, order: await orderOf(), blocker: await orderOf(),
@@ -135,6 +138,9 @@ const WAYS = [
   way('GET /api/factory/versions/:id/:n', at => ({ path: `/factory/versions/${at('requirement')}/1` })),
   way('POST /api/factory/specs/:id/restore', at => acts(`specs/${at('requirement')}/restore`, { mark: 'none', version: 1, versionMark: 'none' })),
   way('GET /api/factory/attempts/:id', at => ({ path: `/factory/attempts/${at('attempt')}` })),
+  way('POST /api/factory/attempts/:id/github', at => acts(`attempts/${at('done')}/github`)),
+  way('GET /api/factory/attempts/:id/github/:run', at => ({ path: `/factory/attempts/${at('done')}/github/${at('read')}` })),
+  way('GET /api/factory/attempts/:id/github', at => ({ path: `/factory/attempts/${at('done')}/github` })),
   way('GET /api/factory/attempts/:id/pull-request', at => ({ path: `/factory/attempts/${at('done')}/pull-request` })),
   way('POST /api/factory/requirements', at => makes('requirements', at('portal'))),
   way('POST /api/factory/requirements', (at, own) => makes('requirements', own('portal'), { parent: at('requirement') })),

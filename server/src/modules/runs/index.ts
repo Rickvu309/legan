@@ -7,7 +7,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import { cut, HttpError, newId, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type Queryable, type RunId, whole, type Tx } from '../../platform/index.ts'
-import type { OrderAccounts, SourcePick, WaitingAnswer, WaitingText, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
+import type { OrderAccounts, PullFeedback, SourcePick, WaitingAnswer, WaitingText, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
@@ -95,6 +95,7 @@ import {
   type WorkRunChanged,
   WORK_TOPIC,
   neverOpen,
+  feedbackCutoff,
 } from './store.ts'
 import { createOtherChats, type OtherChats } from './otherChats.ts'
 import { chatName, createSearch, type Search } from './search.ts'
@@ -111,6 +112,8 @@ import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import type { AddsInside, CostsOf } from './insideTurn.ts'
 import { createWake } from './wake.ts'
 
+export { MAX_BUILD_PROMPT } from './answered.ts'
+export { MESSAGE_LIMIT } from './chats.ts'
 export { cleaned } from './outsideText.ts'
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
@@ -123,8 +126,8 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; insteadOf?: readonly string[] | undefined; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
-export type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
+type AnswerInput = { knows?: Knows; startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; insteadOf?: readonly string[] | undefined; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
+type RerunInput = { knows?: Knows; startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean; moved?: { begun: string | null; mark?: Mark; also: Also } }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; still?: Still; hasChecked?: boolean; also?: Also; background?: boolean }): Promise<RunView>
@@ -158,6 +161,8 @@ export type RunsHandle = {
   mayReadSharedIssue(accountId: AccountId, runId: RunId): Promise<boolean>
   startedBy(accountId: AccountId, runId: RunId, person: AccountId, tx?: Tx): Promise<boolean>
   openToStarter(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
+  removeOrderWork(tx: Tx, accountId: AccountId, orders: readonly string[], removed?: 'project' | 'order'): Promise<void>
+  pullFeedback(tx: Tx, accountId: AccountId, person: AccountId, id: RunId): Promise<PullFeedback | null>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
   usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
@@ -455,7 +460,10 @@ export const runs: Module<RunsHandle> = {
       const reasons = fifth ? (await store.sweepSwitchedOff()) + (await store.sweepReasons()) : 0
       const saving = fifth ? await store.sweepSaving() : 0
       const compacted = fifth ? await store.sweepStreamed() : 0
-      if (fifth) await sweepQuiet(platform.db)
+      if (fifth) {
+        await sweepQuiet(platform.db)
+        await store.sweepFeedback()
+      }
       if (fifth) await line.own.tidy()
       if (fifth) await line.own.leftInside()
       if (fifth) await line.startsLeft()
@@ -843,6 +851,11 @@ export const runs: Module<RunsHandle> = {
       waitingForHub: store.waitingForHub,
       startedBy: async (accountId, runId, person, tx) => (await store.ownRuns(accountId, person, [runId], tx)).has(runId),
       openToStarter: async (accountId, runId, person) => await store.accessFor({ workspace: accountId, person }, runId) === 'starter',
+      removeOrderWork: store.removeOrderWork,
+      async pullFeedback(tx, accountId, person, id) {
+        const { rows } = await tx.query<{ feedback: PullFeedback | null }>("select feedback from runs_runs where account_id = $1 and id = $2 and coalesce(started_by, account_id) = $3 and state = 'done' and ended_at > $4", [accountId, id, person, feedbackCutoff(platform.clock.now())])
+        return rows[0]?.feedback ?? null
+      },
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {
         async stop(accountId, waitMs) {
