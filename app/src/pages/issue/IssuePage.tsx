@@ -847,7 +847,7 @@ const Event = memo(function Event({ a }: { a: FeedItem; day: string }) {
   return (
     <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={a.agent ? a.agent.name : gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : nameOf(a.who)}
       icon={a.agent ? AGENT_ICON : gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
-      action={<>{a.agent && `for ${nameOf(a.who)} `}{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
+      action={<>{a.agent && a.who !== 'legan' && `for ${nameOf(a.who)} `}{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {!!a.attach?.length && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
 })
