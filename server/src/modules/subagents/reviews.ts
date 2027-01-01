@@ -65,7 +65,8 @@ export async function reviewNotes(q: Queryable, deps: Reads, accountId: AccountI
   const rounds = new Map((await roundsOf(q, deps, accountId, reviewed, tx)).map(round => [round.run, round]))
   const stopped = await stoppedReviews(q, accountId, reviewed.map(({ review }) => review!))
   const closedBy = async ({ review, asked, mainRun }: AskRow): Promise<'stop' | 'no' | null> => (stopped.has(review!) ? 'stop' : await saidNo(q, deps.runs.chats, { accountId, main, asked, run: mainRun }) ? 'no' : null)
-  const newest = new Map(await Promise.all([...new Map(reviewed.map(row => [row.review, row])).values()].map(async row => [row.run, await closedBy(row)] as const)))
+  const newest = new Map<RunId, Awaited<ReturnType<typeof closedBy>>>()
+  for (const row of new Map(reviewed.map(one => [one.review, one])).values()) newest.set(row.run, await closedBy(row))
   return new Map(reviewed.flatMap(({ run, review }, i): [RunId, string][] => {
     if (!rounds.get(run)?.verdict) return []
     const soFar = reviewed.slice(0, i + 1).flatMap(row => (row.review === review ? [rounds.get(row.run)!] : []))
