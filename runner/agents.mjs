@@ -58,7 +58,7 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
   ]
 }
 
-const documentProfile = () => `legan_${randomUUID().replaceAll('-', '')}`
+const documentProfile = () => `legan_task_${randomUUID().replaceAll('-', '')}`
 
 export const codexProfileOf = args => JSON.parse(args.find(arg => arg.startsWith('default_permissions=')).slice('default_permissions='.length))
 

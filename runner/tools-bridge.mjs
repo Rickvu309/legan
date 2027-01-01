@@ -28,7 +28,8 @@ function carry(file) {
     } catch {
       if (id !== undefined) process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'The tools of Legan did not answer.' } })}\n`)
     }
-  }).on('close', () => process.exit())
+  })
+  process.stdin.once('end', () => process.exit())
 }
 
 if (import.meta.main) carry(process.argv[2])
