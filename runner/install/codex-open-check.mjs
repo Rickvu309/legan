@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -33,7 +34,7 @@ const agent = AGENTS.codex
 const first = 'FIRST-REQUEST'
 const putSkill = () => put(join(own, 'skills/sample-note/SKILL.md'), '---\nname: sample-note\ndescription: Read a note.\n---\nSKILL-CONTENT\n')
 
-async function turn(name, { from, expectOpen, steps, send, noSkills, prompt = first, opens = true } = {}) {
+async function turn(name, { service, from, expectOpen, steps, send, noSkills, prompt = first, opens = true } = {}) {
   const signal = AbortSignal.timeout(60000)
   const version = (await quiet(program, ['--version'], cwd, 10000, signal)).stdout.match(/\d+\.\d+\.\d+/)?.[0]
   const reach = await agent.reachOf({ command: program, cwd, signal, prompt, noSkills })
@@ -45,7 +46,7 @@ async function turn(name, { from, expectOpen, steps, send, noSkills, prompt = fi
   let sent = false
   let sessionId
   let started
-  const stand = await modelFor('codex', { name, steps, onStep: async id => {
+  const stand = service ?? await modelFor('codex', { name, steps, onStep: async id => {
     if (name === 'during' && id === 'print' && !existsSync(project)) {
       console.log('The test supplies the project file after the first command.', stand.state.answers.write)
       put(project, rule)
@@ -81,6 +82,10 @@ async function turn(name, { from, expectOpen, steps, send, noSkills, prompt = fi
     if (channel) channel.first(reach.request ?? prompt)
     else child.stdin.end(reach.request ?? prompt)
     const [status] = await once(child, 'close')
+    if (service) {
+      assert.equal(events.at(-1)?.type, 'failed', wrong)
+      return events.at(-1)
+    }
     assert.equal(status, 0, wrong)
     assert.equal(events.at(-1)?.type, 'done', events.at(-1)?.error ?? wrong)
     assert.ok(sessionId)
@@ -97,8 +102,27 @@ async function turn(name, { from, expectOpen, steps, send, noSkills, prompt = fi
     return { sessionId, body: stand.state.bodies[0], answers: stand.state.answers }
   } finally {
     channel?.close()
-    stand.close()
+    if (!service) stand.close()
     rmSync(reach.temp, REMOVE)
+  }
+}
+
+async function sameFailure(name, status, error) {
+  const server = createServer((request, response) => {
+    request.resume()
+    if (!request.url.endsWith('/responses')) return response.writeHead(404).end()
+    if (!status) return response.destroy()
+    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error }))
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const service = { url: `http://127.0.0.1:${server.address().port}` }
+  try {
+    const plain = await turn(name, { opens: false, expectOpen: false, service })
+    const live = await turn(name, { expectOpen: true, service })
+    assert.deepEqual(live, plain)
+    console.log(`pass  ${name} ends with the same error`)
+  } finally {
+    server.close()
   }
 }
 
@@ -126,6 +150,10 @@ try {
     assert.ok(next.body.includes('The answer of messages.'))
     const back = await turn('back', { from: next.sessionId, expectOpen: true })
     assert.ok(back.body.includes('The answer of again.'))
+    await sameFailure('limit', 429, { type: 'usage_limit_reached', message: 'The usage limit has been reached', plan_type: 'plus', resets_at: 1850000000, resets_in_seconds: 600 })
+    await sameFailure('sign-in', 401, { type: 'invalid_request_error', code: 'token_expired', message: 'Your authentication token has expired. Please sign in again.' })
+    await sameFailure('model', 400, { type: 'invalid_request_error', code: 'model_not_found', message: 'The requested model is not supported with your account.' })
+    await sameFailure('connection')
     const during = await turn('during', { expectOpen: true, steps: [
       code('write', `mkdir -p .codex/rules && printf '%s\\n' '${rule}' > .codex/rules/project.rules`),
       code('print', 'printf in-turn'),
