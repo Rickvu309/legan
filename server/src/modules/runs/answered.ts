@@ -1,9 +1,10 @@
 import type { WorkCodeStart, WorkSpec, WorkUnfinished } from '../../../../shared/index.ts'
-import type { AccountId, RunId } from '../../platform/index.ts'
+import { HttpError, type AccountId, type RunId } from '../../platform/index.ts'
 import type { RunState } from './states.ts'
 import { KEPT_MS } from './unfinished.ts'
-import { answeredPrompt, type FolderHolds } from './work.ts'
+import { answeredPrompt, longestHold, type FolderHolds } from './work.ts'
 
+export const MAX_BUILD_PROMPT = 600_000
 export const ANSWER_AGAIN_TOPIC = 'runs.answer_again'
 export const STARTS_AGAIN = { reason: 'answer_code_gone', error: 'The code from before the question wasn’t there any more, so the build starts again without it.' }
 
@@ -79,14 +80,34 @@ const givenPrompt = ({ work, prompt, other_prompt: other, code_start: start }: P
   return !from && code && start?.how === 'commit' ? other ?? prompt : prompt
 }
 
-export function resumeFrom(runs: readonly Past[], answer: string, { computer, now, without, carriesPull }: { computer: string; now: Date; without: string | null; carriesPull: boolean }): Resume {
-  const [first] = runs
+function fitAnswer(first: Past, talk: Parameters<typeof answeredPrompt>[1], accepted?: Resumed) {
+  const size = Math.max(first.prompt.length, first.other_prompt?.length ?? 0)
+  let excess = accepted ? 0 : size + answeredPrompt('', talk, longestHold).length - MAX_BUILD_PROMPT
+  if (excess <= 0 && accepted?.githubKept === undefined) return { first }
+  const sections = [...first.prompt.matchAll(/\n\n<github-evidence [^>]*>\n[\s\S]*?\n<\/github-evidence>/g)]
+  let count = accepted?.githubKept ?? sections.length
+  while (excess > 0 && count) excess -= sections[--count]![0].length
+  if (excess > 0) throw new HttpError(422, 'answer_too_long', 'The answer and earlier instructions are too long together. Shorten the answer or start a new attempt.')
+  const from = sections[count]
+  const last = sections.at(-1)
+  if (!from || !last) return { first }
+  const removed = first.prompt.slice(from.index, last.index + last[0].length)
+  return {
+    first: { ...first, prompt: first.prompt.replace(removed, ''), other_prompt: first.other_prompt?.replace(removed, '') ?? null },
+    githubKept: count,
+  }
+}
+
+export function resumeFrom(runs: readonly Past[], answer: string, { computer, now, without, carriesPull }: { computer: string; now: Date; without: string | null; carriesPull: boolean }, accepted?: Resumed): Resume {
+  const [original] = runs
   const asked = runs.findLast(run => run.state === 'waiting_input')
-  if (!first || !asked) throw new Error('This build asked nothing.')
+  if (!original || !asked) throw new Error('This build asked nothing.')
   const talk = runs.flatMap((run, i) => (run.state === 'waiting_input' ? [{ question: run.question ?? '', answer: run === asked ? answer : runs[i + 1]?.message ?? '' }] : []))
+  const { first, githubKept } = fitAnswer(original, talk, accepted)
+  const keptCount = githubKept === undefined ? {} : { githubKept }
   const start = buildIn(first.work)
   const scratch = (holds: FolderHolds, resumed: Resumed): Resume => ({
-    work: { ...start, resumed },
+    work: { ...start, resumed: { ...resumed, ...keptCount } },
     prompt: answeredPrompt(first.prompt, talk, holds),
     otherPrompt: first.other_prompt && answeredPrompt(first.other_prompt, talk, holds),
   })
@@ -99,7 +120,7 @@ export function resumeFrom(runs: readonly Past[], answer: string, { computer, no
   if (!kept) return scratch(lost ? 'lost' : 'nothing', { run: asked.id, ...(lost && { why: lost }) })
   return {
     work: {
-      ...start, from: null, resumed: { run: asked.id, ...(lost && { why: lost, some: true }) },
+      ...start, from: null, resumed: { run: asked.id, ...keptCount, ...(lost && { why: lost, some: true }) },
       code: { attempt: start.attempt, commit: kept.code.commit, branch: start.branch ?? '', ...(kept.run.machine_id && { machine: kept.run.machine_id }), computer, unfinished: true },
     },
     prompt: answeredPrompt(first.prompt, talk, 'lost'),

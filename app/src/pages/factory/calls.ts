@@ -1,5 +1,5 @@
 import type {
-  Blueprint, PullOptions, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, SpecRestored, SpecVersionContent, SpecVersionPage, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
+  Blueprint, PullOptions, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackCheck, FeedbackComment, FeedbackPick, FeedbackRead, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, SpecRestored, SpecVersionContent, SpecVersionPage, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
 } from '../../../../shared/index.ts'
 import type { Choice } from './target/target.ts'
 import type { api } from '../../lib/remote/index.ts'
@@ -19,6 +19,7 @@ export type RestoreInput = { requestId: string; mark: string } & RestorePlace
 export const VERSION_CHANGED = 'This version changed since you opened it. Read it again, then restore.'
 
 export type ReviewRequest = WithRequestId & {
+  github?: FeedbackPick
   after: string | null
   decision: WorkReview['decision']
   acceptUnproved: boolean
@@ -71,6 +72,10 @@ export const createCalls = (request: Request) => ({
     return (made.requirement ?? made.workOrder)!
   },
   createTheme: async (input: WithRequestId) => (await request<{ theme: FeedbackTheme }>('POST', '/factory/themes', { json: kept(input) })).theme,
+  readGithub: async (id: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/attempts/${at(id)}/github`, { json: kept(input) })).run,
+  stopGithub: async (run: string) => { await request('POST', `/runs/${at(run)}/stop`) },
+  githubRead: (id: string, run: string) => request<FeedbackRead>('GET', `/factory/attempts/${at(id)}/github/${at(run)}`),
+  githubGiven: async (id: string) => (await request<{ items: (FeedbackComment | FeedbackCheck)[] }>('GET', `/factory/attempts/${at(id)}/github`)).items,
   reviewAttempt: async (id: string, input: ReviewRequest) => (await request<{ review: WorkReview }>('POST', `/factory/attempts/${at(id)}/review`, { json: kept(input) })).review,
   decideProposal: async (id: string, decision: 'accept' | 'dismiss', input: WithRequestId & { mark?: string }) => (await request<{ proposal: SpecProposal }>('POST', `/factory/proposals/${at(id)}/${decision}`, { json: kept(input) })).proposal,
   decideSuggestions: async (input: { requestId: string; decision: 'accept' | 'reject'; items: DecideAsk[] }) => (await request<{ results: DecideResult[] }>('POST', '/factory/suggestions/decide', { json: kept(input) })).results,

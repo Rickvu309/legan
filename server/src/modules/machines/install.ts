@@ -6,6 +6,7 @@ export const TRIES_CHECKS_FROM = '0.2.86'
 
 export const FOLLOWS_FROM = '0.2.255'
 export const CARRIES_ONTO_FROM = '0.2.260'
+export const FEEDBACK_FROM = '0.2.268'
 
 export const CHECKS_BUILDS_FROM = '0.2.111'
 

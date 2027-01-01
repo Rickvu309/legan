@@ -315,7 +315,7 @@ export type WorkSpec =
     branch?: string
     code?: WorkCode
     onto?: PullStart
-    resumed?: { run: string; waits?: { since: string | null; seen: string | null }; why?: string; some?: true }
+    resumed?: { run: string; githubKept?: number; waits?: { since: string | null; seen: string | null }; why?: string; some?: true }
   }
   | {
     action: 'deliver'
@@ -365,6 +365,14 @@ export type WorkSpec =
     repository: string
     results: AskedResult[]
     quiet: true
+  }
+  | {
+    action: 'feedback'
+    order: string
+    key: string
+    attempt: number
+    repository: string
+    pullRequest: number
   }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
@@ -456,6 +464,7 @@ export type WorkAttempt = {
   target: WorkTarget
   repository: string
   checks: { name: string; command: string }[]
+  github?: { review: string; count: number; left: number }[]
   feedback: WorkFeedback[]
   answers?: WorkAnswer[]
   startedBefore?: string[]
@@ -502,6 +511,7 @@ export type WorkReview = {
   attempt: string
   n: number
   decision: 'accepted' | 'changes_requested'
+  githubCount?: number
   findings: ReviewFinding[]
   note: string
   criteria: CriterionVerdict[]
@@ -540,6 +550,46 @@ export type GuidanceNote = {
   state: 'proposed' | 'kept' | 'dismissed'
   at: string
   decidedAt: string | null
+}
+
+export type FeedbackComment = {
+  id: string
+  kind: 'line' | 'review' | 'general'
+  author: string
+  bot?: true
+  role: 'member' | 'other'
+  path?: string
+  line?: number
+  outdated?: true
+  state?: 'changes_requested' | 'commented' | 'approved'
+  text: string
+  cut?: true
+  url: string
+  at: string
+}
+
+export type FeedbackCheck = {
+  name: string
+  url?: string
+  step?: string
+  log?: string
+  why?: 'not_readable' | 'not_actions' | 'expired'
+  cut?: true
+}
+
+export type FeedbackPick = { run: string; ids: string[] }
+
+export type FeedbackRead = { feedback?: PullFeedback; problem?: string; waiting?: string }
+
+export type PullFeedback = {
+  headUnverified?: true
+  number: number
+  head: string
+  readAt: string
+  comments: FeedbackComment[]
+  checks: FeedbackCheck[]
+  more?: { comments?: number; checks?: number }
+  unread?: ('comments' | 'checks')[]
 }
 
 export type WorkDelivery = {

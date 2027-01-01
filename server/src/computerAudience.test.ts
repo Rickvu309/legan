@@ -95,7 +95,7 @@ test('a computer follows its team into lists, snapshots and work targets', async
   const commit = 'a'.repeat(40)
   const build = async (who: typeof owner) => runs.start(workspace, {
     startedBy: who.accountId, projectId: 'portal', sessionId: fresh(), requestId: fresh(),
-    machineId: machine, message: 'Add the release note', pick: { source: String(source), machine },
+    machineId: machine, message: 'Add the release note', prompt: 'Add the release note', pick: { source: String(source), machine },
     work: {
       action: 'build', order: 'order', key: 'WO-1', attempt: 1, title: 'Release note', repository: REPO, account, proxy: null,
       code: { attempt: 1, commit, branch: 'legan/earlier', machine: holder.machineId, computer: 'Code storage', other: true },

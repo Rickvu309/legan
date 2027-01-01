@@ -66,6 +66,33 @@ else if (args[0] === 'api' && verb === 'graphql') {
   if (Array.isArray(kept)) save()
   if (answer === 'hang') { setInterval(() => {}, 1000); return }
   if (!answer) return
+  if (typeof answer.raw === 'string') {
+    process.stdout.write(answer.raw)
+    if (answer.exit) process.exit(answer.exit)
+    return
+  }
+  process.stdout.write((typeof answer === 'string' ? answer : JSON.stringify(answer)) + '\\n')
+  if (answer.exit) process.exitCode = answer.exit
+}
+else if (args[0] === 'api') {
+  const path = args.find((arg, i) => i > 0 && !arg.startsWith('-') && args[i - 1] !== '--hostname')
+  const bare = String(path ?? '').split('?')[0]
+  const kept = state.rest && (state.rest[path] ?? state.rest[bare])
+  const answer = Array.isArray(kept) ? kept.shift() : kept
+  if (Array.isArray(kept)) save()
+  if (answer === 'hang') { setInterval(() => {}, 1000); return }
+  if (!answer) return
+  if (typeof answer.raw === 'string') {
+    process.stdout.write(answer.raw)
+    if (answer.exit) process.exit(answer.exit)
+    return
+  }
+  if (answer.status) {
+    const body = typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body ?? {})
+    process.stdout.write('HTTP/2.0 ' + answer.status + '\\r\\n' + (answer.headers ?? '') + '\\r\\n\\r\\n' + body)
+    if (answer.exit) process.exit(answer.exit)
+    return
+  }
   process.stdout.write((typeof answer === 'string' ? answer : JSON.stringify(answer)) + '\\n')
   if (answer.exit) process.exitCode = answer.exit
 }
