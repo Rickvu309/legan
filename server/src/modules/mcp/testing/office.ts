@@ -15,6 +15,7 @@ import { findTools } from '../tools/find.ts'
 import { issuesTools } from '../tools/issues.ts'
 import { projectsTools } from '../tools/projects.ts'
 import { removeTools } from '../tools/remove.ts'
+import { undoTools } from '../tools/undo.ts'
 import type { RecordKind } from '../types.ts'
 import { bench } from './bench.ts'
 
@@ -87,7 +88,7 @@ export async function office(t: TestContext, { kinds = [], markdown, unjudged, f
         return forAgents.text(...asked)
       }
       const parts = { platform, records: use(workspace), documents: { ...use(documents), forAgents: { ...forAgents, text: written }, ...(markdown && { markdown }), ...(unjudged && { unjudged }) } }
-      return [...findTools({ platform, kinds: [...officeKinds({ ...parts, files: { ...handle, text }, runs: use(runs), decks: engine }), ...kinds] }), ...documentsTools(parts), ...[issuesTools, projectsTools].flatMap(tools => tools({ ...parts, identity: use(identity) })), ...removeTools({ ...parts, runs: use(runs), factory: use(factory) })]
+      return [...findTools({ platform, kinds: [...officeKinds({ ...parts, files: { ...handle, text }, runs: use(runs), decks: engine }), ...kinds] }), ...documentsTools(parts), ...[issuesTools, projectsTools].flatMap(tools => tools({ ...parts, identity: use(identity) })), ...undoTools({ ...parts, factory: use(factory), runs: use(runs) }), ...removeTools({ ...parts, runs: use(runs), factory: use(factory) })]
     },
   })
   assert.ok(stored && engine)
