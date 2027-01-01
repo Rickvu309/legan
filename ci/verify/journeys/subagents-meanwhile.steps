@@ -128,6 +128,7 @@ fill textbox Reply = {stand-in:team:tells} Only the red sacks count, and count t
 press Enter
 see I told it, and I asked one more.
 see Waiting for 1 sub-agent.
+see The tokens of this request are not counted.
 note The person deletes the last one that works, and the chat goes on with what there is
 copy-link
 in region Sub-agents: click link Count the cups
