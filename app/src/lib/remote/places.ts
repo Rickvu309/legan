@@ -1,7 +1,7 @@
 import { slugShaped } from '../address.ts'
 import type { DeviceStorage } from './device.ts'
 
-export type Place = { id: string; slug: string; name: string; role: 'Owner' | 'Admin' | 'Member'; factory?: boolean; own?: true; oldSlugs?: string[] }
+export type Place = { id: string; slug: string; name: string; role: 'Owner' | 'Admin' | 'Member'; factory?: true; own?: true; oldSlugs?: string[] }
 export type Places = { person: string; workspaces: Place[] }
 const account = (id: unknown): id is string => typeof id === 'string' && /^acct_[a-zA-Z0-9_-]+$/.test(id)
 
@@ -16,6 +16,8 @@ export function placesOf(data: unknown): Places | null {
   }
   return { person: list.person, workspaces }
 }
+
+export const hasFactory = ({ role, factory }: { role?: string; factory?: unknown }) => role === 'Owner' || factory === true
 
 const lastKey = (person: string) => 'legan.workspace.last.' + person
 

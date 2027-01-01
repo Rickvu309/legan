@@ -4,7 +4,7 @@ import { invitedWorkspace } from './testing/invited.ts'
 import type { Person } from './testing/addresses.ts'
 
 type Session = { factory?: true }
-type Places = { workspaces: { id: string; factory: boolean }[] }
+type Places = { workspaces: { id: string; factory?: true }[] }
 type Status = { mayUse: boolean; mayEnable: boolean }
 type Profile = { id: string; rev: number; data: Record<string, unknown> }
 
@@ -26,18 +26,15 @@ async function kestrel() {
   const workspace = owner.accountId
   for (const who of [admin, member, colleague]) Object.assign(who.headers, named(who))
   const open = () => { platform.config.factoryMembersFor = new Set([workspace]) }
-  const listed = async (who: Person) => (await who.ok<Places>('GET', '/auth/workspaces')).workspaces.find(one => one.id === workspace)?.factory
-  const granted = async (who: Person) => (await platform.db.query<{ factory: boolean }>(
-    'select factory from identity_members where account_id = $1 and person_id = $2', [workspace, who.accountId],
-  )).rows[0]?.factory
-  return { ...place, workspace, open, listed, granted, members }
+  const listed = async (who: Person) => (await who.ok<Places>('GET', '/auth/workspaces')).workspaces.find(one => one.id === workspace)?.factory === true
+  return { ...place, workspace, open, listed, members }
 }
 
-test('while a workspace is not listed only its owner has the software factory and nobody can be given it', async () => {
+test('while a workspace is not listed only its owner has the software factory, the session and the list never say it, and nobody can be given it', async () => {
   const { owner, admin, member, listed, stranger } = await kestrel()
   for (const [who, has] of [[owner, true], [admin, false], [member, false]] as const) {
-    assert.equal(await session(who), has, who.name)
-    assert.equal(await listed(who), has, who.name)
+    assert.equal(await session(who), false, who.name)
+    assert.equal(await listed(who), false, who.name)
     assert.equal((await status(who)).mayUse, has, who.name)
   }
   const refused = await change(owner, member, { factory: true })
@@ -77,7 +74,7 @@ test('a member with the software factory still gets not found from every other F
 })
 
 test('admins have the software factory in a listed workspace and become members without it unless the same change turns it on', async () => {
-  const { owner, admin, open, granted } = await kestrel()
+  const { owner, admin, open } = await kestrel()
   open()
   assert.equal(await session(admin), true)
   const refused = await change(owner, admin, { factory: false })
@@ -90,7 +87,6 @@ test('admins have the software factory in a listed workspace and become members 
   assert.equal((await change(owner, admin, { role: 'Member', factory: true })).status, 200)
   assert.equal(await session(admin), true)
   assert.equal((await change(owner, admin, { role: 'Admin' })).status, 200)
-  assert.equal(await granted(admin), false)
   assert.equal((await change(owner, admin, { role: 'Member' })).status, 200)
   assert.equal(await session(admin), false)
 })

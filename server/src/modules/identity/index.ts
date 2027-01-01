@@ -522,7 +522,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       [person],
     )
     const entries = rows.map(({ old, factory, ...fields }) => {
-      const row = { ...fields, factory: hasFactory(platform.config.factoryMembersFor, fields.id, { role: fields.role, factory }) }
+      const given = fields.role !== 'Owner' && hasFactory(platform.config.factoryMembersFor, fields.id, { role: fields.role, factory })
+      const row = { ...fields, ...(given && { factory: true }) }
       return row.id === person ? { ...row, own: true, oldSlugs: old } : row
     })
     return c.json({ person, workspaces: entries }, 200, { 'cache-control': 'no-store' })
@@ -569,7 +570,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     if (!account) throw unauthenticated()
     startCountAgain(c)
     const invites = connected && openFor(reader.workspace) && (row.role === 'Owner' || row.role === 'Admin')
-    const factory = hasFactory(platform.config.factoryMembersFor, reader.workspace, { role: row.role, factory: row.factory === true })
+    const factory = row.role !== 'Owner' && hasFactory(platform.config.factoryMembersFor, reader.workspace, { role: row.role, factory: row.factory === true })
     const answer = { ...sessionBody(account), ...(invites && { invites: true }), ...(factory && { factory: true }) }
     if (!page) return c.json(answer)
     const signIn = typeof rule === 'object' ? pageSession(made.mark, hash) : !answer.workspace && setupSession(hash)

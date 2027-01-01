@@ -2,6 +2,7 @@ import { createMembers } from './members.ts'
 import { joinedKeys, markRemoved, removeMissing, showNotices } from './removed.ts'
 import { forgetOtherPerson } from './lastPerson.ts'
 import { OWN_KEYS, knownAgents, withAgents, choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, staysHere, type Page } from './workspaces.ts'
+import { hasFactory } from './places.ts'
 import { createTakenOut } from './takenOut.ts'
 import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
@@ -314,7 +315,7 @@ export async function startRemote({
   const entries = (places: NonNullable<typeof membership>) => places.workspaces.map(({ id, name, slug, role, own }) => ({
     id, name, slug, role, initials: initialsOf(name), current: id === (page.workspace ?? account.id), ...(own && { own }),
   }))
-  update({ ...start, workspace, workspaceInvites: answer.invites === true, workspaceFactory: answer.factory === true, workspaces: membership ? entries(membership) : [], session: { ...session, me: start.session.me, signedIn: true, newAccount: false, alone: !workspace.isShared }, ...(goingOn && { leaving: COVER }) })
+  update({ ...start, workspace, workspaceInvites: answer.invites === true, workspaceFactory: hasFactory({ role: workspace.role, factory: answer.factory }), workspaces: membership ? entries(membership) : [], session: { ...session, me: start.session.me, signedIn: true, newAccount: false, alone: !workspace.isShared }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
@@ -331,7 +332,7 @@ export async function startRemote({
   let roster = start.people
   const checkRole = () => {
     const me = roster.find(person => person.id === account.id)
-    if (me && (me.role !== workspace?.role || (me.role === 'Member' && (me.factory === true) !== getState().workspaceFactory))) page.recheck?.()
+    if (me && (me.role !== workspace?.role || (me.role === 'Member' && hasFactory(me) !== getState().workspaceFactory))) page.recheck?.()
   }
   const stopWorkspace = subscribe(() => {
     const { workspace: shown, people } = getState()
@@ -494,7 +495,7 @@ export async function startRemote({
       if (session?.status === 401 && current()) return goToLogin()
       if (session?.status !== 200) return retry(session?.status ?? 0)
       const next = await session.json() as SessionAnswer
-      if (current() && next?.account?.id === account.id && next.workspace?.slug === workspace!.slug) update({ workspaceInvites: next.invites === true, workspaceFactory: next.factory === true })
+      if (current() && next?.account?.id === account.id && next.workspace?.slug === workspace!.slug) update({ workspaceInvites: next.invites === true, workspaceFactory: hasFactory({ role: workspace!.role, factory: next.factory }) })
     }
     if (!page.workspace) {
       if (places.workspaces.some(w => !w.own)) return reload()
@@ -502,7 +503,7 @@ export async function startRemote({
     }
     if (places.workspaces.some(w => w.id === page.workspace)) {
       const role = roleIn(places)
-      const factory = places.workspaces.find(entry => entry.id === page.workspace)?.factory === true
+      const factory = hasFactory({ role, factory: places.workspaces.find(entry => entry.id === page.workspace)?.factory })
       workspace = { ...workspace!, role }
       update(s => ({
         workspaces: entries(places),
