@@ -3603,7 +3603,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     },
   })
 
-  const startMoved = createMoved<RunRow>({ inTx: job => db.tx(job), hold: heldRow, settle, show: (tx, row) => show(tx, row, true) })
+  const startMoved = createMoved<RunRow>({ now: () => clock.now(), inTx: job => db.tx(job), hold: heldRow, settle, show: (tx, row) => show(tx, row, true) })
 
   async function stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null> {
     return db.tx(async tx => {
