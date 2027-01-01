@@ -29,7 +29,7 @@ function LeftOutDialog({ left, start, close }: { left: readonly LeftOut[]; start
       <Button ref={first} kind="primary" icon="plus" onClick={() => start(left.map(one => one.id))}>New work order</Button>
     </>}>
       <div className="dialog-body">
-        <p className="fac-hint">You approved these, but no work order has them yet. A new work order starts with all of them, and you can remove some there.</p>
+        <p className="fac-hint">These are approved, but no work order has them yet. A new work order starts with all of them, and you can remove some there.</p>
         {requirements.map(requirement => (
           <section key={requirement.id} className="fac-left" aria-label={`${requirement.key} ${requirement.title}`}>
             <div className="fac-refs"><RefRow kind="requirement" record={requirement} onClick={close} /></div>
