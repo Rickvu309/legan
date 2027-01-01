@@ -149,7 +149,7 @@ async function pulledStart(repo, onto, tip, signal, log) {
 async function startingPoint(repo, from, signal, log, unfinished = false, onto = null) {
   return alone(repo.path, async () => {
     const tip = await fetchBase(repo, signal, log)
-    if (onto) return pulledStart(repo, onto, tip, signal, log)
+    if (onto && !from) return pulledStart(repo, onto, tip, signal, log)
     if (!from) return tip
     if (!await builtHere(repo.path, from) && !(unfinished && await unfinishedHere(repo.path, from))) throw new WorkError('commit_missing', `The earlier attempt this one builds on is not in ${repo.key} on this computer.`)
     const base = await must(['rev-parse', '--verify', `${from}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the earlier attempt started')
@@ -545,6 +545,7 @@ async function withStart(job, prompt, dir, context) {
     await name().catch(error => { throw new ProxyFailure('code_not_kept', error.message, { cause: error }) })
   })
   const from = await findCode(code, { repo, dir, tip: async () => (await newestTip(repo, signal, log)).base, context, step, keep })
+  if (!from && code.unfinished && job.onto) throw new WorkError('unfinished_not_here', 'The unfinished code didn’t come, so this build didn’t start.')
   return { job: { ...job, from }, prompt: promptFor(from) }
 }
 
@@ -579,7 +580,7 @@ export async function build(asked, context) {
     if (question) return { type: 'question', text: question, ...cost }
 
     onDone()
-    saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job.onto ? { ...job, from: null } : job, place, { base, start }, wanted))
+    saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
     if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${firstPart(redact(report, secrets), 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job

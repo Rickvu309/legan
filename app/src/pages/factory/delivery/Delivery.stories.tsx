@@ -34,26 +34,27 @@ const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
   url: `https://${REPOSITORY}/pull/128`, number: 128, title: `WO-1 ${TITLE}`, branch: 'legan/wo-1-attempt-2', head: HEAD, state: 'open', seenAt: ago(5), ...extra,
 })
 
-type Case = { stage: WorkOrder['stage']; delivery?: Partial<WorkDelivery> | null; run?: Partial<AgentRun>; title?: string; repository?: string; branch?: string; computer?: string; os?: string; redacted?: boolean }
+type Case = { stage: WorkOrder['stage']; delivery?: Partial<WorkDelivery> | null; run?: Partial<AgentRun>; title?: string; repository?: string; branch?: string; computer?: string; os?: string; redacted?: boolean; onto?: WorkAttempt['onto']; accepted?: boolean; decision?: WorkReview['decision'] }
 
-const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSITORY, branch = 'legan/wo-1-attempt-2', computer = 'Studio Mac', os = 'macOS 15.2', redacted = false }: Case) => () => {
+const setup = ({ stage, delivery = null, run, title = TITLE, repository = REPOSITORY, branch = 'legan/wo-1-attempt-2', computer = 'Studio Mac', os = 'macOS 15.2', redacted = false, onto, accepted = true, decision = 'accepted' }: Case) => () => {
   Object.assign(standIn, { reachable: true, refusesEdits: false, waitMs: 0 })
   const pins = { blueprint: { id: 'bpr-1', revision: 2 }, requirements: [{ id: 'rqm-1', revision: 2 }], at: ago(900) }
   const criteria = [{ id: 'c1', text: 'A client gets one email three days before the due date.' }, { id: 'c2', text: 'Running the job twice on the same day sends nothing new.' }]
   const attempt: WorkAttempt = {
     id: 'wor-1:2', order: 'wor-1', project: 'invoices', n: 2, run: 'run-b', session: 'wo-wor-1', state: 'done', title, outOfScope: '', criteria, pins, repository, checks: [], builtOn: null, feedback: [], summary: 'Added the job.', error: null, reason: null, review: 'rev-1', startedAt: ago(90), endedAt: ago(70),
     target: { machine: 'mach-studio', machineName: computer, account: 'acc-1', accountLabel: 'Claude Code Max', accountMachine: 'mach-studio', accountMachineName: computer, agent: 'claude', model: 'sonnet' },
+    ...(onto && { onto }),
     evidence: { repository, base: 'a'.repeat(40), head: HEAD, branch, files: [], patch: null, patchTruncated: false, checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }, { name: 'Lint', command: 'npm run lint', status: 'not_run', exitCode: null, durationMs: null, log: null }], redacted },
   }
   const order: WorkOrder = {
     id: 'wor-1', key: 'WO-1', project: 'invoices', title, body: [{ id: 'b1', type: 'p', text: 'Add the hourly job.' }], outOfScope: 'The email template.', criteria, ready: true, repository, target: null, pins, stage, attempts: 2,
-    latestAttempt: attempt.id, acceptedAttempt: attempt.id, latestDelivery: delivery ? 'dlv-1' : null, createdAt: ago(1000), updatedAt: ago(60),
+    latestAttempt: attempt.id, acceptedAttempt: accepted ? attempt.id : null, latestDelivery: delivery ? 'dlv-1' : null, createdAt: ago(1000), updatedAt: ago(60),
   }
-  const review = { id: 'rev-1', order: order.id, attempt: attempt.id, n: 2, decision: 'accepted', findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: ago(65), by: 'mv' } as WorkReview
+  const review = { id: 'rev-1', order: order.id, attempt: attempt.id, n: 2, decision, findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: ago(65), by: 'mv' } as WorkReview
   const made: WorkDelivery = { id: 'dlv-1', order: order.id, attempt: attempt.id, n: 1, run: 'run-d', state: 'queued', repository, branch, head: HEAD, pullRequest: null, error: null, reason: null, startedAt: ago(10), endedAt: null, ...delivery }
   const revision = (kind: SpecRevision['kind'], of: string, key: string, name: string): SpecRevision => ({ id: `${of}:2`, kind, of, key, project: 'invoices', n: 2, title: name, criteria: [], requirements: [], mark: 'm', at: ago(950), by: 'mv', cause: 'approved' })
   update(s => ({
-    workOrders: [order], workAttempts: [attempt], workReviews: [review], workDeliveries: delivery ? [made] : [],
+    workOrders: [order], workAttempts: made.attempt === attempt.id ? [attempt] : [{ ...attempt, n: 1, id: made.attempt, review: null }, attempt], workReviews: [review], workDeliveries: delivery ? [made] : [],
     factoryRevisions: [revision('requirement', 'rqm-1', 'REQ-1', 'Remind clients before an invoice is due'), revision('blueprint', 'bpr-1', 'BP-1', 'Send reminders from an hourly job')],
     computers: [{ id: 'mach-studio', name: computer, os, status: 'online', lastSeenAt: ago(0), agents: [], runnerVersion: '0.2.18', updateAvailable: false, repos: [{ key: repository, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }] } as Computer],
     agentRuns: run ? [...(s.agentRuns ?? []), { id: 'run-d', session: 'wo-wor-1', state: 'running', queuedReason: null, error: null, ...run } as AgentRun] : s.agentRuns ?? [],
@@ -516,6 +517,75 @@ const narrow = (id: string, name: string): Story => ({
 })
 export const WorstCaseAt320 = narrow('worst-case', 'Long names at 320 px')
 export const DeliveredAt320 = narrow('delivered', 'Delivered at 320 px')
+
+export const RequestChanges: Story = {
+  ...at(delivered()),
+  name: 'Delivered with an open pull request: Request changes opens the review',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const next = within(canvas.getByRole('region', { name: 'Next step' }))
+    const ask = next.getByRole('link', { name: 'Request changes' })
+    const open = next.getByRole('link', { name: 'Open pull request' })
+    await expect(open.className).toMatch(/\bprimary\b/)
+    await expect(ask.className).not.toMatch(/\bprimary\b/)
+    ask.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().query['ask']).toBe('changes'))
+    await expect(getRoute().path).toBe('/work-order/WO-1/review')
+    await expect(getRoute().query['attempt']).toBe('2')
+  },
+}
+
+export const RequestChangesStill: Story = at(delivered())
+
+export const RequestChangesAt320: Story = {
+  ...inFrame('pages-factory-delivery--request-changes-still', 320, 'Request changes at 320 px'),
+  name: 'Request changes at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-delivery--request-changes-still', found => found.querySelector('.wo-next-acts'))
+    const acts = doc.querySelector('.wo-next-acts')!
+    await expect(acts.scrollWidth, 'the next step wraps').toBeLessThanOrEqual(acts.clientWidth)
+    await expect(acts.getBoundingClientRect().right, 'the next step stays on screen').toBeLessThanOrEqual(320)
+  },
+}
+
+export const UpdatePullRequest: Story = {
+  ...at({ stage: 'accepted', onto: { number: 128, head: HEAD }, delivery: { state: 'delivered', pullRequest: pullRequest(), endedAt: ago(20) } }),
+  name: 'Accepted follow-up: Update pull request adds one commit',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByRole('button', { name: 'Update pull request' })).toBeVisible()
+    await expect(canvas.getByText('Adds one commit to pull request #128. Legan doesn’t merge it.')).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Deliver' })).toBeNull()
+    await expect(canvas.getByText('Builds on pull request #128. Changes other people made stay.')).toBeVisible()
+  },
+}
+
+export const Updating: Story = {
+  ...at({ stage: 'delivering', onto: { number: 128, head: HEAD }, delivery: { pullRequest: pullRequest() }, run: { state: 'running' } }),
+  name: 'Delivering a follow-up says it is adding one commit',
+  play: async ({ canvasElement }) => {
+    const note = await within(canvasElement).findByText('Adding one commit to pull request #128.')
+    await expect(note).toBeVisible()
+    await expect(note.closest('[role=status]'), 'a screen reader hears it').not.toBeNull()
+  },
+}
+
+export const PullMoved: Story = {
+  ...at({ stage: 'delivery_failed', onto: { number: 128, head: HEAD }, delivery: { state: 'failed', reason: 'pull_request_moved', error: 'Pull request #128 got new commits, so build again on top of them.', pullRequest: pullRequest(), endedAt: ago(2) } }),
+  name: 'The pull request gained commits: build again, and the pull request stays open',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Open')).toBeVisible()
+    await expect(canvas.queryByText('Not opened yet')).toBeNull()
+    await expect(canvas.getByText('The pull request has new commits')).toBeVisible()
+    await expect(canvas.getByText(/Nothing was changed on GitHub\. Build again on top of them\./)).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: /Deliver again/ })).toBeNull()
+    await expect(canvas.queryByText(/Remove the branch/)).toBeNull()
+  },
+}
 export const ClosedPullAt320 = narrow('closed-pull', 'Closed without a merge at 320 px')
 
 const LONG_CHECK = `Typecheck_${'x'.repeat(160)}`
@@ -540,6 +610,11 @@ export const ChecksFailed: Story = {
     await expect(within(card).getByText('2 of 14 checks failed').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
     await expect(within(card).getByText('Changes requested').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
     await expect(within(card).getByText('Draft').closest('.dlv-fact')).not.toHaveAttribute('data-tone')
+    const next = within(canvasElement).getByRole('region', { name: 'Next step' })
+    const ask = within(next).getByRole('link', { name: 'Request changes' })
+    const open = within(next).getByRole('link', { name: 'Open pull request' })
+    await expect(ask.className).toMatch(/\bprimary\b/)
+    await expect(open.className).not.toMatch(/\bprimary\b/)
   },
 }
 
@@ -583,6 +658,49 @@ export const Conflicts: Story = {
     const card = await section(canvasElement)
     await expect(within(card).getByText('Conflicts with the default branch')).toBeVisible()
     await expect(within(card).getByText('Conflicts with the default branch').closest('.dlv-fact')).toHaveAttribute('data-tone', 'bad')
+    const next = within(canvasElement).getByRole('region', { name: 'Next step' })
+    const ask = within(next).getByRole('link', { name: 'Request changes' })
+    const open = within(next).getByRole('link', { name: 'Open pull request' })
+    await expect(open.className).toMatch(/\bprimary\b/)
+    await expect(ask.className).not.toMatch(/\bprimary\b/)
+    open.focus()
+    await expect(open).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(open).toHaveFocus()
+  },
+}
+
+export const NotAdded: Story = {
+  ...at({ stage: 'delivered', accepted: false, decision: 'changes_requested', delivery: { state: 'delivered', pullRequest: pullRequest({ state: 'merged' }), endedAt: ago(5) } }),
+  name: 'Merged pull request: the last request was not added',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const card = await section(canvasElement)
+    await expect(within(card).getByText('Merged')).toBeVisible()
+    const next = within(canvas.getByRole('region', { name: 'Next step' }))
+    const open = next.getByRole('link', { name: 'Open pull request' })
+    await expect(open.className).toMatch(/\bprimary\b/)
+    await expect(next.queryByRole('link', { name: 'Request changes' })).toBeNull()
+    await expect(next.getByText('The last follow-up or request was not added.')).toBeVisible()
+    await expect(next.queryByText(/^Delivered /)).toBeNull()
+    open.focus()
+    await expect(open).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(open).toHaveFocus()
+  },
+}
+
+export const NotAddedAt390: Story = {
+  ...inFrame('pages-factory-delivery--not-added', 390, 'A merged request that was not added, at 390 px'),
+  name: 'Merged request not added, at 390 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-delivery--not-added', found => found.querySelector('.wo-next-acts'))
+    const acts = doc.querySelector('.wo-next-acts')!
+    await expect(acts.scrollWidth, 'the next step wraps').toBeLessThanOrEqual(acts.clientWidth)
+    await expect(acts.getBoundingClientRect().right, 'the next step stays on screen').toBeLessThanOrEqual(390)
+    const open = [...doc.querySelectorAll('a')].find(link => link.textContent === 'Open pull request')!
+    open.focus()
+    await expect(doc.activeElement).toBe(open)
   },
 }
 
@@ -596,5 +714,28 @@ export const ChecksFailedAt320: Story = {
     await expect(card.getBoundingClientRect().right, 'the card stays on screen').toBeLessThanOrEqual(320)
     const name = [...doc.querySelectorAll('a')].find(link => (link.textContent ?? '').startsWith('Typecheck_'))!
     await expect(name.scrollWidth, 'a long check name stays in the card').toBeLessThanOrEqual(card.clientWidth)
+  },
+}
+
+const failedUpdate = (lost: boolean): Story => ({
+  ...at({ stage: 'delivery_failed', onto: { number: 128, head: HEAD }, delivery: { state: 'failed', reason: 'pull_request_closed', pullRequest: pullRequest({ state: lost ? 'open' : 'closed', ...(lost && { lost: true }), branch: 'legan/wo-1-attempt-1', pushed: 'e'.repeat(40) }), endedAt: ago(5) } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Check GitHub' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
+    await expect(within(await section(canvasElement)).getByText('legan/wo-1-attempt-1')).toBeVisible()
+    if (lost) await expect(canvas.getByText(/Restore commit eeeeeee/)).toBeVisible()
+  },
+})
+
+export const ClosedDuringUpdate = failedUpdate(false)
+export const LostDuringUpdate = failedUpdate(true)
+
+export const MergedBeforeUpdate: Story = {
+  ...at({ stage: 'delivered', onto: { number: 128, head: HEAD }, delivery: { attempt: 'wor-1:1', state: 'delivered', pullRequest: pullRequest({ state: 'merged' }), endedAt: ago(5) } }),
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await expect(next.getByRole('link', { name: 'Open pull request' })).toHaveAttribute('href', `https://${REPOSITORY}/pull/128`)
+    await expect(next.getByText('The last follow-up or request was not added.')).toBeVisible()
   },
 }

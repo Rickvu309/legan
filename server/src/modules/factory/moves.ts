@@ -171,6 +171,11 @@ export function createMoves(factory: Factory): Lane {
     const destination = source ? { ...input, pick: { source, machine, account, model: input.model, pickedAccount: true } } : input
     const { pick, target, model } = await starts.place(own, attempt.repository, destination, oneBuild(factory, tx, accountId, person))
     if (!input.pick) requireDestination(input, target)
+    if (attempt.onto) {
+      const computer = await records.get(accountId, 'computers', target.machine, { tx })
+      const old = machines.tooOldToFollow(target.machineName, computer?.data, attempt.state !== 'queued' || !!attempt.builtOn)
+      if (old) throw new HttpError(409, 'runner_outdated', old)
+    }
     const { machine: holder } = await machines.followed(tx, accountId, person, attempt.target)
     const { machine: first, machineName, accountMachine, accountMachineName } = attempt.target
     await moves.begin(tx, { ...asked, person, pick }, { machine: target.machine, computer: target.machineName, agent: target.agent, account: target.account, model }, async () => {
