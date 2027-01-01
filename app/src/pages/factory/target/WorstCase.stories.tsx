@@ -32,10 +32,10 @@ const scene = ({ desk = {}, account = {}, target = { machine: 'studio', account:
 
 async function openMenu(canvasElement: HTMLElement, label: string) {
   const canvas = within(canvasElement)
-  await canvas.findByRole('button', { name: new RegExp(`^${label}: `) })
+  await canvas.findByRole('textbox', { name: 'Work order title' })
   const rest = canvas.queryByRole('button', { name: 'All properties' })
   if (rest?.getAttribute('aria-expanded') === 'false') await userEvent.click(rest)
-  await userEvent.click(canvas.getByRole('button', { name: new RegExp(`^${label}: `) }))
+  await userEvent.click(await canvas.findByRole('button', { name: new RegExp(`^${label}: `) }))
   return within(await screen.findByRole('menu', { name: label }))
 }
 

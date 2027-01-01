@@ -8,7 +8,7 @@ const WHAT = 'A sub-agent is another chat that an agent starts to do a part of y
 
 function lineOf({ account, costs }: ForSubagents, isDefault: boolean): string | null {
   if (costs) return `${account.hub?.guest ? 'Belongs to someone else.' : account.paid ? 'Costs money.' : 'May cost money.'} ${isDefault ? 'You chose it for sub-agents in Router.' : 'Used only if you choose it for sub-agents in Router.'}`
-  if (!isDefault && asksFirst(account)) return 'Sub-agents can use it after you choose it once yourself.'
+  if (!isDefault && asksFirst(account)) return 'Use it in a chat first or set it as a default in Router.'
   return account.stops ? `${account.stops}.` : null
 }
 
@@ -33,7 +33,7 @@ export function SubagentSettings() {
         </SettingsCard>
       </SettingsSection>
       {settings?.on && list.length > 0 && (
-        <SettingsSection className="s-section" title="AI that sub-agents may use" description={<span role="status">{onlyNamed ? 'Agents can use only an AI that you name in your message.' : 'Your work goes to each company that is on.'}</span>}>
+        <SettingsSection className="s-section" title="AI that sub-agents may use" description={<span role="status">{onlyNamed ? 'Agents can use only an AI that you name in your message.' : 'A sub-agent’s task goes to whoever runs the AI it uses.'}</span>}>
           <SettingsCard flush>
             {list.map(one => (
               <SettingsRow key={one.account.source} label={one.label} description={lineOf(one, one.account.source === chosen?.source)}>

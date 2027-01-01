@@ -50,9 +50,10 @@ test('a name that is no switch, and a When without one side, stop the build', ()
 test('the agent page explains suggested moves only when sub-agents are open', () => {
   const page = readFileSync(join(import.meta.dirname, '../content/docs/product/agent.mdx'), 'utf8')
   const shown = subagents => mdxToMarkdown(page, { open: { subagents } })
-  assert.doesNotMatch(shown(false), /Move to Office desktop|dismisses the suggestion/)
+  assert.doesNotMatch(shown(false), /Move to Office desktop|dismisses the suggestion|sub-agent/i)
   assert.match(shown(false), /Move to another computer/)
   assert.match(shown(true), /Move to Office desktop….*dismisses the suggestion/)
+  assert.match(shown(true), /A sub-agent keeps working on its original computer/)
 })
 
 test('the agent page and the Teams page say what the conversation reads only once it is open', () => {

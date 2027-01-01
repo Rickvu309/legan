@@ -99,8 +99,11 @@ export function lineAloud(chat: Pick<Chat, 'runs'>, line: readonly Shown[]): Rea
   const [first] = waiting
   const text = first && whyWaits(first, chat, line).text
   const count = waiting.filter(item => whyWaits(item, chat, line).text === text).length
+  const message = first?.state === 'paused' && first.reason === 'stopped'
+    ? paused(first, latestRun(chat), count).text
+    : text?.startsWith('Waits') ? aloud(text, count) : null
   return [
     ...refused.map(({ requestId, reason, says }) => ({ key: `${requestId}\nrefused\n${reason}`, text: `A message wasn’t sent. ${says ?? ''}`.trim() })),
-    ...(text?.startsWith('Waits') && !refused.length ? [{ key: `${latestRun(chat)?.id}\n${text}`, text: aloud(text, count) }] : []),
+    ...(message && !refused.length ? [{ key: `${latestRun(chat)?.id}\n${text}`, text: message }] : []),
   ]
 }

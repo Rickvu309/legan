@@ -271,6 +271,15 @@ export const GoesOnByItself: Story = {
   },
 }
 
+export const SeparateChat: Story = {
+  ...open([main(), HOTELS], {}, { at: 'sub-hotels' }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Chat options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show separately from main chat' }))
+    await waitFor(() => expect(getState().agentSessions.find(one => one.id === 'sub-hotels')?.parent).toBeNull())
+  },
+}
+
 export const ListAndArchive: Story = {
   ...open([main(), HOTELS, sub('sub-visa', 'Read the visa rules', 'done', 'ended')]),
   name: 'The list folds sub-agents that ended, and archive takes them along',

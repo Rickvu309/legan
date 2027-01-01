@@ -55,5 +55,6 @@ test('release keys are cleaned up after success, failure and refused registratio
   await assert.rejects(withReleaseKey(env, async () => { throw new Error('failed release') }, api), /failed release/)
   await assert.rejects(withReleaseKey(env, assert.fail, () => ({})), /did not register/)
   assert.deepEqual(removed, ['temporary', 'temporary'])
+  assert.equal(readFileSync(join(HOME, '.ssh/known_hosts'), 'utf8'), readFileSync(join(import.meta.dirname, '../../../.railway/known_hosts'), 'utf8'))
   assert.ok(!existsSync(key) && !existsSync(key + '.pub'))
 })
