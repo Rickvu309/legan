@@ -57,7 +57,7 @@ test('teammates whose name was removed are one line, and nobody is put there bec
   assert.deepEqual(tokenTable(week([row({ caller: 'guest_a' }), row({ caller: 'guest_b' })], { callers: [former('guest_a'), former('guest_b')] }), 'model').rows.length, 1)
 })
 
-test('weeks start on Monday and go back to the first count', () => {
+test('weeks start on Monday and switch back to the first count', () => {
   assert.equal(thisWeek(new Date(2026, 11, 24, 23, 50)), '2026-12-21')
   assert.equal(thisWeek(new Date(2026, 11, 27, 0, 5)), '2026-12-21')
   assert.equal(thisWeek(new Date(2026, 11, 28, 0, 5)), '2026-12-28')

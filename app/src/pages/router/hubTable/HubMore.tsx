@@ -29,7 +29,7 @@ export function JoinersDialog({ hub, joiners, onToggle, onClose }: { hub: string
         <SettingsCard flush>
           {joiners.map(({ id, name, may, joins, says }) => (
             <SettingsRow key={id} className="pc-row" label={name} description={says}>
-              {may ? <Checkbox checked={joins} label={`${name} uses the hub`} onChange={() => onToggle(id)} /> : <Dot tone={joins ? 'review' : 'neutral'}>{joins ? 'Uses it' : 'Stays out'}</Dot>}
+              {may ? <Checkbox checked={joins} label={`${name} uses the hub`} onChange={() => onToggle(id)} /> : <Dot tone={joins ? 'review' : 'neutral'}>{joins ? 'Uses the hub' : 'Left out'}</Dot>}
             </SettingsRow>
           ))}
         </SettingsCard>

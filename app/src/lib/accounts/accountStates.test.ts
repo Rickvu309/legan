@@ -286,7 +286,7 @@ test('a sign-in of Grok Build is named, asks to sign in again, and promises no p
 test('an agent whose sign-in was not checked is not said to have no account', () => {
   const agents = [...computer.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, problem: 'unchecked' }]
   const { state, tone, help, lines, byItself } = accountView({ ...computer, agents }, 'grok', null)
-  assert.deepEqual([state, tone, help, lines, byItself], ['Not checked yet', 'neutral', null, [], 'Legan checks the sign-in on Studio Mac by itself.'])
+  assert.deepEqual([state, tone, help, lines, byItself], ['Not checked yet', 'neutral', null, [], 'Legan checks the sign-in on Studio Mac on its own.'])
   assert.equal(accountView({ ...computer, agents }, 'claude', null).byItself, null)
 })
 

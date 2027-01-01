@@ -60,11 +60,11 @@ From the runner:
 | A step searches or opens the web | The search words, or the address of the page |
 | A message reaches the agent while it works | Which message it was, by its id, and whether the runner has it, the agent read it, it was taken back or it came too late. When the work ends, also which of these messages the agent read, which it didn't, and for which the runner can't tell. Not the text of a message, but the answer can quote it |
 | You run `legan hub on` | The computer asks Legan whether your workspace may have a hub |
-| You turn your hub on or off, restart it, or press **Keep awake** or **Start by itself** in Legan | What you asked for, whether it worked and, if not, one of a fixed list of reasons. Never an address or a key |
+| You turn your hub on or off, restart it, or press **Keep awake** or **Start automatically** in Legan | What you asked for, whether it worked and, if not, one of a fixed list of reasons. Never an address or a key |
 | You sign a computer in to Tailscale from Legan | What you asked for, how far the sign-in is, if it didn't work one of a fixed list of reasons, and the link to Tailscale's own sign-in page. Whoever opens that link decides whose network the computer joins, so only you can open it in Legan, and only within an hour of signing in to Legan or of confirming with a code from your email. Legan deletes it when the computer is connected, or after 10 minutes. Tailscale itself may accept it for longer. Never a Tailscale password or key |
 | You choose a hub and the computers that should join it | Your choice, how far each computer is and, if it can't join, one of a fixed list of reasons. Never a link or an address |
 | Your hub is on | The hub's Tailscale address, the names of its accounts, which computers joined it through Legan, which devices you let in with a command, and which teammates use it. [The full list](/your-computer/hub#what-legans-server-receives) |
-| A computer joins your hub through Legan, or changes over to another hub | Its own Tailscale address, a fingerprint of its key for the hub, and whether it joined or why not |
+| A computer joins your hub through Legan, or switches to another hub | Its own Tailscale address, a fingerprint of its key for the hub, and whether it joined or why not |
 | This computer uses a teammate's hub | The name of the hub's owner, whether it answers, what it offers you, and your own token counts. [The full list](/your-computer/hub#what-legans-server-receives) |
 | Your hub has done requests | The token counts of each day, by computer, account, model and kind of work, with the names of those computers and accounts. [More about it](/your-computer/hub#what-legans-server-receives) |
 | The work ends | Every new or changed file in the task folder, the final answer, the question for you or what went wrong, and the cost, time or token count the agent reports. If a limit of your AI plan stopped the work, also which limit and when it resets, if the tool says so. Files are sent as they are |
@@ -155,7 +155,7 @@ The runner runs as your own user, never as administrator, so it can only reach w
 
 ## Updates
 
-When Legan has a new version, the runner gets it within minutes and installs it as soon as it is not working. The download is checked against what Legan expects before it runs. If a computer is back on an earlier version, or a new version didn't start on it, its page says so and names that version. If a new version comes with a newer Node.js, the runner can't install it by itself, and the page has the command for it.
+When Legan has a new version, the runner gets it within minutes and installs it as soon as it is not working. The download is checked against what Legan expects before it runs. If a computer is back on an earlier version, or a new version didn't start on it, its page says so and names that version. If a new version comes with a newer Node.js, the runner can't install it on its own, and the page has the command for it.
 
 <Callout tone="neutral" title="Remove everything at any time">
 Remove a computer in **Settings**, **Router**, then run `~/.legan/bin/legan uninstall` on it, or on Windows the command under [Remove a computer](/your-computer/install#remove-a-computer). If `LEGAN_HOME` on it is set to your home folder or a system folder, remove the computer in **Router** only, and don't run `legan uninstall`. Your task folders, answers that Legan couldn't store in `~/.legan/unsent`, and build folders in `~/.legan/work` stay on your computer until you delete them.

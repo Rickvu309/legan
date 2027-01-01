@@ -80,7 +80,7 @@ function UsedHub({ use, view }: { use: HubUse; view: UsedView }) {
         <SettingsCard flush>
           <SettingsRow className="pc-row" label="Its owner can read what you send and what comes back, and can change the answers" description={`${anyAgent('hub')} on ${computer} acts on those answers. The hub is on its owner’s computer. They choose its accounts and pay for what you use.`} />
         </SettingsCard>
-        {state !== 'refused' && <UsedFor hub={use.mark} none="No kind of work is set to use this hub. Choose it there for the work you want to send through it." />}
+        {state !== 'refused' && <UsedFor hub={use.mark} none="No work is set to use this hub. Choose it there for the work you want to send through it." />}
       </SettingsSection>
       {state !== 'refused' && <Offers use={use} view={view} />}
       <Tokens key={current} id={use.machine} call="used" groupings={OWN_GROUPINGS} words={HUB_WORDS} current={current} now={now} newest={newest} description={<span className="pc-line">{`This counts requests from ${computer} through another person’s hub, also those from your own tools.`}</span>} />
