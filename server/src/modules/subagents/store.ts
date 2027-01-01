@@ -194,7 +194,9 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
   },
   async stopped(tx, accountId, runs, by) {
     await tx.query('update subagents_asks set stopped_by = $3 where account_id = $1 and run_id = any($2)', [accountId, runs, by])
-    await tx.query('update subagents_starts set stopped_by = $3, main_stop_run = null, stop_actor = null where account_id = $1 and run_id = any($2)', [accountId, runs, by])
+    await tx.query(`update subagents_starts set stopped_by = case when main_stop_run is null then $3 else stopped_by end,
+      stop_actor = case when main_stop_run is not null then $3 end
+      where account_id = $1 and run_id = any($2)`, [accountId, runs, by])
   },
   async add(tx, accountId, { session, run, title, mainRun, startedBy, mainSession, key, requestRun, isNext, asked, each, at }) {
     const { rows } = await tx.query<{ number: number }>(
