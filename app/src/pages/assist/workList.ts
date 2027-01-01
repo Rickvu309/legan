@@ -1,4 +1,4 @@
-import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, opensTurn, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
+import { SESSION_MARK, STATE_LABEL, askedAt, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
 import { besideOthers, isOwnChat } from '../../lib/rights/rights.ts'
 import { waitingOf } from '../../lib/waiting/waiting.ts'
 import { checkingOn, waitingForComputer, withConfirmation } from './waiting.ts'
@@ -126,7 +126,7 @@ function sessionItem(s: AgentSession, subagents: readonly AgentSession[], issueF
   const waiting = waitingOf(run, agentRuns)
   const checking = !waiting && checkingOn(run, agentRuns, computers)
   const named = threadDocumentId(s)
-  const asked = s.activities.findLast(opensTurn)?.at
+  const asked = askedAt(s)
   const issue = s.issue ? issueFor(s.issue) : null
   const state = sessionState(s)
   const waits = waitsHere(s, subagents)

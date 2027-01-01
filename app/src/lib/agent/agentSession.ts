@@ -306,6 +306,14 @@ export function sourcesBrief({ documents = [], issues = [] }: { documents?: read
   ].filter(Boolean).join('\n')
 }
 
+const writtenAt = ({ type, at, inside, wroteAt }: SessionActivity): string | undefined => (type !== 'prompt' ? undefined : inside ? wroteAt : at)
+
+export const askedAt = ({ activities }: Pick<AgentSession, 'activities'>): string | undefined =>
+  activities.reduce<string | undefined>((last, activity) => {
+    const at = writtenAt(activity)
+    return at && (!last || at > last) ? at : last
+  }, undefined)
+
 export const opensTurn = ({ type, inside }: { type: string; inside?: true }): boolean => type === 'prompt' && !inside
 
 export function thread(session: Pick<AgentSession, 'runs' | 'activities'>): Segment[] {
