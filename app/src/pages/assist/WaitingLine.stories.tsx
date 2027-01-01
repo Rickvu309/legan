@@ -29,7 +29,7 @@ const DESK: Computer = { id: 'mach_desk', name: 'Desktop', os: 'Ubuntu 24.04', s
 const OPUS = { agent: 'claude', machine: DESK.id, source: 'claude/mark/studio', model: 'opus' } as const
 let seen: WaitingItem | undefined
 let reads = 0
-let sent: { message: string; insteadOf?: string[]; waits?: boolean }[] = []
+let sent: { message: string; insteadOf?: string[]; waits?: boolean; run?: string }[] = []
 
 const change = (line: (before: WaitingItem[]) => WaitingItem[], runs?: (before: AgentSession['runs']) => AgentSession['runs']) =>
   update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, line: line(one.line ?? []), ...(runs && { runs: runs(one.runs) }) } : one)) }))
@@ -58,6 +58,10 @@ function open(state: RunState, messages: readonly Message[] = LINE, { choices, e
         change(before => [...before, { ...waiting, state: 'waiting', at: at(10) }])
         return { waiting }
       }
+      const answer = async (run: string, { text, insteadOf }: { text: string; insteadOf?: string[] }) => {
+        sent.push({ message: text, ...(insteadOf && { insteadOf }), run })
+        return { id: 'run-answer', state: 'queued' }
+      }
       const waiting = {
         read: async (id: string) => {
           if (unread) throw new Error('offline')
@@ -81,7 +85,7 @@ function open(state: RunState, messages: readonly Message[] = LINE, { choices, e
           return { ...textOf(id), state: 'removed' }
         },
       }
-      scriptRuns({ start, stop: start, answer: start, rerun: start, waiting } as unknown as Parameters<typeof scriptRuns>[0])
+      scriptRuns({ start, stop: start, answer, rerun: start, waiting } as unknown as Parameters<typeof scriptRuns>[0])
       return () => { scriptRuns(null); if (choices) scriptWillRun(null) }
     },
     setup: () => {
@@ -378,7 +382,7 @@ export const EditedAnswerLeaves: Story = {
     await userEvent.click(await button(await list(canvasElement), 'Edit', TRAIN))
     await waitFor(async () => expect(await box(canvasElement)).toHaveValue(TRAIN))
     await userEvent.type(await box(canvasElement), '{Enter}')
-    await waitFor(() => expect(sent.map(({ message, insteadOf }) => [message, insteadOf])).toEqual([[TRAIN, ['req-0']]]))
+    await waitFor(() => expect(sent).toEqual([{ message: TRAIN, insteadOf: ['req-0'], run: expect.any(String) }]))
     await waitFor(() => expect(within(canvasElement).queryByText(/goes to Legan as the answer/)).toBeNull())
   },
 }
