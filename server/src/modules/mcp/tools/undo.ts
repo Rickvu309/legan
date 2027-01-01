@@ -24,7 +24,7 @@ const fields = {
 }
 const label = (field: string) => field.startsWith('due') ? 'due' : field === 'descriptionBody' ? 'description' : field
 const names = [...new Set([...Object.values(fields).flat().map(label), 'update'])]
-const facts = Object.fromEntries([...names, 'threads'].map(name => [name, 'boolean' as const]))
+const facts = Object.fromEntries([...names, 'threads', 'related'].map(name => [name, 'boolean' as const]))
 const later = 'There is new work here. Keep it and make any changes on the page.'
 
 export function instead(tool: string): string | null {
@@ -40,6 +40,7 @@ export function instead(tool: string): string | null {
 
 export function summary({ records, facts: left }: Outcome) {
   const skipped = names.filter(name => left[name])
+  if (left['related']) skipped.push('related records')
   const changed = records.length
   const said = left['threads'] ? `Undone. ${LOST}` : changed ? 'Undone.' : 'Nothing changed.'
   return { text: skipped.length ? `${said} Kept later changes to ${skipped.join(', ')}.` : said, data: { changed, skipped } }
@@ -90,7 +91,7 @@ async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope,
     return { collection, id, before, after }
   })
   const returning = await records.forAgents.returning(tx, grant, changes, key)
-  if (!returning) throw new ToolRefused(MISSING)
+  if (!returning) throw new ToolRefused('This deletion no longer matches the record or its history.')
   const { batch } = returning
   const named = { issues: new Set<string>(), documents: new Set<string>(), projects: new Set<string>(), files: new Set<string>() }
   const root = batch[0]!
@@ -111,7 +112,7 @@ async function restore({ records, factory }: Sources, tx: Tx, scope: WriteScope,
     }
     const touched = (await returning.restored()).map(({ collection, ...one }) => ({ kind: LOGGED[collection]!, ...one }))
     await scope.require({ [root.collection]: [root.id] })
-    return { records: touched, facts: { threads: !!outcome.facts['threads'] } }
+    return { records: touched, facts: { threads: !!outcome.facts['threads'], related: returning.skipped } }
   })
 }
 
