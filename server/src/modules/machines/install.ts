@@ -1,6 +1,6 @@
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 
-export const LATEST_RUNNER_VERSION = '0.2.269'
+export const LATEST_RUNNER_VERSION = '0.2.270'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 

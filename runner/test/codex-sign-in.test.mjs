@@ -247,6 +247,19 @@ test('new settings, another program, another version, another environment and a 
   for (let i = 0; i < 2; i++) assert.deepEqual(await check(), FRESH, 'an unknown version')
 })
 
+test('Codex before 0.177.3 is checked at every start, and a newer one is not', async t => {
+  const { check, time } = await started(t)
+  for (const version of ['0.139.0', '0.177.2']) {
+    time.version = version
+    for (let i = 0; i < 3; i++) assert.deepEqual(await check(), FRESH, version)
+  }
+  for (const version of ['0.177.3', '0.180.0', '1.0.0']) {
+    time.version = version
+    assert.deepEqual(await check(), FRESH, version)
+    for (let i = 0; i < 2; i++) assert.deepEqual(await check(), KEPT, version)
+  }
+})
+
 test('a key or a token in the environment is checked each time', async t => {
   const { check } = await started(t)
   await check()
