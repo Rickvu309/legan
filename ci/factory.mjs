@@ -14,7 +14,7 @@ export async function runFactory({ io, groups = Object.keys(FACTORY), up = stack
   }
   let stack
   try {
-    stack = await up({ build: true, invitations: groups.includes('stop') })
+    stack = await up({ build: true, invitations: groups.includes('stop') || groups.includes('build'), ...(groups.includes('build') && { switches: ['addresses'] }) })
   } catch (error) {
     io.err(error.message)
     return 2

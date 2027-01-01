@@ -120,14 +120,14 @@ export function createDeliveries(factory: Factory): Lane {
     }
   }
 
-  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest' | 'options'>; title: string; body: string; base: string }, quiet = false, onto?: WorkAttempt['onto']) => {
+  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base, acceptedHead }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest' | 'options'>; title: string; body: string; base: string; acceptedHead?: string }, quiet = false, onto?: WorkAttempt['onto']) => {
     const { machine } = await factory.machines.followed(tx, accountId, startedBy, attempt.target)
     return runs.start(accountId, {
       startedBy, sessionId: quiet ? `pull-${attempt.order}` : attempt.session, requestId: request, projectId: attempt.project, title: firstPart(`${order.key} ${order.title}`, 200), message,
       agent: attempt.target.agent, kind: 'delivery', machineId: machine as NonNullable<RunView['machineId']>,
       work: {
         action: 'deliver', order: attempt.order, key: order.key, attempt: attempt.n, repository: delivery.repository, branch: delivery.branch,
-        base, head: delivery.head, title, body, pullRequest: onto ? null : delivery.pullRequest?.number ?? null, ...(quiet && { quiet }), ...(!onto && delivery.pullRequest?.target && { needsTarget: true }), ...(!delivery.pullRequest && delivery.options && { options: delivery.options }), ...(onto && { onto }),
+        base, head: delivery.head, title, body, pullRequest: onto ? null : delivery.pullRequest?.number ?? null, ...(acceptedHead && { acceptedHead }), ...(quiet && { quiet }), ...(!onto && delivery.pullRequest?.target && { needsTarget: true }), ...(!delivery.pullRequest && delivery.options && { options: delivery.options }), ...(onto && { onto }),
       },
     }, { tx, background: quiet })
   }
@@ -178,7 +178,9 @@ export function createDeliveries(factory: Factory): Lane {
     const attempt = await attempts.content(accountId, delivery.attempt, tx)
     if (!attempt?.evidence || !delivery.pullRequest || order.latestDelivery !== deliveryId) throw new HttpError(409, 'not_delivered', `${order.key} has no pull request to check yet.`)
     const { number, title } = delivery.pullRequest
-    const run = await startRun(tx, accountId, person, request, `Check pull request #${number}`, { attempt, order, delivery: { ...delivery, head: landedHead(delivery.pullRequest, delivery) }, title, body: '', base: attempt.evidence.base }, quiet)
+    const head = landedHead(delivery.pullRequest, delivery)
+    const acceptedHead = head === attempt.evidence.head ? undefined : attempt.evidence.head ?? undefined
+    const run = await startRun(tx, accountId, person, request, `Check pull request #${number}`, { attempt, order, delivery: { ...delivery, head }, title, body: '', base: attempt.evidence.base, acceptedHead }, quiet)
     await orders.record(tx, accountId, { delivery })
     return run
   }

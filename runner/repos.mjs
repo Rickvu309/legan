@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import { firstPart } from './cut.mjs'
 import { git, gitSaid } from './git.mjs'
 import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
+import { sharedTools } from './shared.mjs'
 import { redact } from './redact.mjs'
 import { repository, unnamed } from './report.mjs'
 import { sandboxLines } from './sandbox.mjs'
@@ -161,6 +162,17 @@ const holdsSecret = (text, secrets) => secrets.some(secret => String(text).toLow
 
 export function placeProblem(repo, repos = [], options) {
   return checkPlaces(repo, repos, placesOf, options)
+}
+
+export async function sharedRepoTools(repo, repos, programs = []) {
+  const tools = repo.tools ?? []
+  const stored = await Promise.all(repos.filter(one => existsSync(one.path)).map(placesOf))
+  for (const place of stored) {
+    if (!place.known) throw Object.assign(new Error(NOT_SAID), { reason: 'repo_unsupported' })
+    if ([place.folder, ...place.store].some(everyBuildReads)) throw Object.assign(new Error(STORE_READ), { reason: 'repo_unsupported' })
+  }
+  sharedTools([...tools, ...programs], stored.flatMap(place => [place.folder, ...place.store]))
+  return tools.map(mayOpen).filter(Boolean)
 }
 
 async function checkPlaces(repo, repos, lookup, { codex = null, secrets = [] } = {}) {

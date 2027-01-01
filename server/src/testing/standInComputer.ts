@@ -7,6 +7,8 @@ export const REPO = 'github.com/kestrel/client-portal'
 const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }]
 const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test', online: true }] }]
 
+export { SHARED_REPORT } from '../modules/machines/testing/install.ts'
+
 export async function standInComputer({ platform, runs, send }: Two, who: Person, name: string, more: Record<string, unknown> = {}, method: 'claude.ai' | 'api_key' = 'claude.ai') {
   const { code } = await who.ok<{ code: string }>('POST', '/machines/pairing')
   const json = { 'content-type': 'application/json' }

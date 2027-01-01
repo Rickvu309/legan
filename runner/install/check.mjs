@@ -757,7 +757,7 @@ async function main() {
       })
       const inSandbox = inTurn([
         ...(groups.includes('sources') ? ['tests-sandbox', ...(process.platform === 'linux' ? ['grok-wall', 'grok-program', 'grok-stop'] : [])] : []),
-        ...(groups.includes('build') ? ['linked-sandbox'] : []),
+        ...(groups.includes('build') ? ['linked-sandbox', ...(process.platform === 'linux' ? ['shared'] : [])] : []),
       ], (args, timeout) => spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...args], { encoding: 'utf8', timeout, killSignal: 'SIGKILL' }))
       await step('the commands of a test run stay inside their own copy', async () => {
         console.log(`Tested with the sandbox on, the commands of a test run: ${inSandbox('tests-sandbox')}`)
@@ -771,6 +771,9 @@ async function main() {
       group = 'build'
       await step("a build works when Legan's folder is reached through a link", async () => {
         console.log(`Tested with the sandbox on, a build through a link: ${inSandbox('linked-sandbox')}`)
+      })
+      if (process.platform === 'linux') await step('builds on a shared computer keep their own files', async () => {
+        console.log(`Tested with the sandbox on, builds on a shared computer: ${inSandbox('shared')}`)
       })
     }
 

@@ -73,6 +73,8 @@ export const repository = record({ key: exact(REPOSITORY), name: text(100) }, {
 })
 
 export const pollReport = record({}, {
+  sharedComputer: flag,
+  sharedLinux: flag,
   agents: list(record({ id: exact(WORD), name: text(80), version: exact(AGENT_VERSION) }, { model: orNull(exact(MODEL)), problem: exact(WORD), settings: exact(WORD), models: list(exact(MODEL)), forks: flag, takesMessages: flag, messagesStay: flag })),
   agentsHeld: list(exact(WORD)),
   accounts: unlessNull(list(record({ agent: exact(WORD), method: exact(WORD) }, {

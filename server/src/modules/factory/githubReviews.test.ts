@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { eraseAccount } from '../../platform/testing/index.ts'
+import { SHARED_REPORT } from '../machines/testing/install.ts'
 import { factoryMember, giveDeskTo } from './testing/twoPeople.ts'
 import { FIRST, given as savedCommit } from './testing/answers.ts'
 import { withFactory } from './testing/bench.ts'
-import { setStarter } from '../runs/testing/kept.ts'
 import type { FeedbackRead, PullFeedback, WorkReview } from '../../../../shared/index.ts'
 import { MAX_PROMPT_CHARS, withGithub } from './prompt.ts'
 import { HEAD, evidence } from './testing/builds.ts'
@@ -372,19 +372,45 @@ for (const stage of ['queued', 'handed', 'running', 'question', 'saving']) test(
   assert.ok((await t.press('retry')).status >= 400)
 })
 
-test('a shared computer never reads GitHub with its owner’s sign-in for someone else', async () => {
+test('every GitHub read on a shared computer is refused', async () => {
   const t = await opened()
   const other = await t.someone('member@example.com', 'their-project')
   const member = await factoryMember(t, other.accountId)
   Object.assign(other.headers, { 'x-legan-account': member, 'x-legan-workspace': t.person.accountId })
+  t.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await t.desk.claim([], SHARED_REPORT)
+  const queued = await t.start('queued-on-personal')
+  assert.equal(queued.status, 200, JSON.stringify(queued.body))
   assert.equal(await t.machines.setAudience(t.person.accountId, t.desk.machineId, 'workspace', null), true)
   const asked = await t.call(other, 'POST', `/factory/attempts/${t.attemptId}/github`, { requestId: 'theirs' })
   assert.equal(asked.status, 409, JSON.stringify(asked.body))
   assert.match(JSON.stringify(asked.body), /machine_revoked/)
   const started = await t.start('mine')
+  assert.equal(started.status, 409, JSON.stringify(started.body))
+  assert.match(JSON.stringify(started.body), /shared_work/)
+  assert.deepEqual(await t.desk.claim([], SHARED_REPORT), [])
+  const ended = await t.runs.get(t.person.accountId, queued.body.run)
+  assert.deepEqual([ended?.state, ended?.reason], ['failed', 'shared_work'])
+})
+
+for (const same of [true, false]) test(`a shared build ${same ? 'receives its starter’s selected GitHub feedback' : 'keeps another reader’s GitHub feedback out of the prompt'}`, async () => {
+  const t = await opened()
+  const { run } = (await t.start('read')).body
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'done', text: 'Read.', feedback: data }])
+  assert.equal((await t.review({ run, ids: ['c0'] })).status, 200)
+  const other = await t.someone('member@example.com', 'their-project')
+  const member = await factoryMember(t, other.accountId)
+  const workspace = t.person.accountId
+  Object.assign(other.headers, { 'x-legan-account': member, 'x-legan-workspace': workspace })
+  t.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await t.desk.claim([], SHARED_REPORT)
+  assert.equal(await t.machines.setAudience(workspace, t.desk.machineId, 'workspace', null), true)
+  const address = (await t.records.snapshot(workspace)).records.find(row => row.collection === 'aiSources')
+  assert.ok(address)
+  const started = await t.press('shared', { account: address.id, from: 'default_branch', model: 'gpt-5.4-mini' }, same ? t.person : other)
   assert.equal(started.status, 200, JSON.stringify(started.body))
-  await setStarter(t.platform.db, t.person.accountId, member, { id: started.body.run })
-  assert.deepEqual(await t.desk.claim(), [])
-  const ended = await t.runs.get(t.person.accountId, started.body.run)
-  assert.deepEqual([ended?.state, ended?.reason], ['failed', 'machine_revoked'])
+  const [job] = await t.desk.claim([], SHARED_REPORT)
+  assert.ok(job?.work?.action === 'build' && job.work.shared)
+  assert.equal(job.prompt.includes('outside-only'), same)
+  assert.equal(Boolean(started.body.attempt.github?.length), same)
 })

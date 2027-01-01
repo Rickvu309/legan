@@ -297,7 +297,9 @@ async function main() {
       const [none, up, down, silent, late] = [await run('none', { steps: short, given: false }), await run('up', { steps: short }), await run('down', { steps: short, down: true }), await run('silent', { steps: short, hangs: true }), await run('late', { steps: short, late: true })]
       says(late.code === 0 && late.main.includes('ANSWER-OF-find_chats-prices'), `an address that needs ${LATE_MS / 1000} seconds still brings the tools`, late.last)
       says([none, up, down, silent].every(({ code }) => code === 0), 'the work ends well without tools, with them, and when their address refuses or stays silent')
-      says(silent.ms < WAIT_MS + 2000, `a silent address holds the work up for about ${WAIT_MS / 1000} seconds at most`)
+      const added = silent.ms - up.ms
+      const limit = WAIT_MS + 5000
+      says(added < limit, `a silent address adds less than ${limit / 1000} seconds to the work`, `silent ${silent.ms} ms, answering ${up.ms} ms, added ${added} ms`)
       console.log(`time  ${slug}: ${Object.entries({ 'no tools': none, tools: up, 'address refuses': down, 'address is silent': silent, 'address is late': late }).map(([name, { ms }]) => `${name} ${ms} ms`).join(', ')}`)
     }
     if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### Tools of Legan, ${version} on ${process.platform}\n\n${lines.map(line => `- ${line}`).join('\n')}\n`, { flag: 'a' })

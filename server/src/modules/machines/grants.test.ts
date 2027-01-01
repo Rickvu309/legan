@@ -162,13 +162,13 @@ test('a build borrows an account only for the person who paired the computer tha
 
 test('a grant on a shared computer follows the current kind of sign-in', async t => {
   const bench = await setup(t)
-  const { platform, computers, owner, mac, signIn, issue, granted, poll, connect, open, redeem, beat } = bench
+  const { platform, owner, mac, signIn, issue, granted, poll, connect, open, redeem, beat } = bench
   const colleague = newId('acct')
   await membersFor(platform.db, owner.accountId).allowSeveral()
   await fixtureMember(platform.db, owner.accountId, colleague)
-  await computers.setAudience(owner.accountId, mac.machineId, 'workspace', null)
+  await platform.db.query("update machines_computers set audience = 'workspace' where id = $1", [mac.machineId])
   const plan = { startedBy: colleague, caller: mac.machineId, account: signIn }
-  failed(await issue(plan), 'personal_plan', /Admin can add an API key/)
+  failed(await issue(plan), 'personal_plan', /Admin can add an AI address/)
   await granted({ ...plan, startedBy: owner.accountId })
 
   const key = claude({ method: 'api_key', plan: null, label: 'API key', fingerprint: null })
@@ -176,7 +176,7 @@ test('a grant on a shared computer follows the current kind of sign-in', async t
   const use = { ...plan, account: await connect(mac, key) }
   const different = await granted(use)
   assert.equal((await open(different.grant, mac, null)).status, 200)
-  denied(await redeem(different.grant, { address: null, signedIn: [claude()] }, mac), 'personal_plan', /Admin can add an API key/)
+  denied(await redeem(different.grant, { address: null, signedIn: [claude()] }, mac), 'personal_plan', /Admin can add an AI address/)
   denied(await redeem(different.grant, { address: null, signedIn: [key] }, mac), 'grant_refused', /ended/)
   const waiting = await granted(use)
   const opened = await granted(use)
@@ -186,9 +186,9 @@ test('a grant on a shared computer follows the current kind of sign-in', async t
   assert.equal((await redeem(started.grant, { session, address: null, signedIn: [key] }, mac)).status, 200)
   assert.equal((await beat(session, mac)).status, 200)
   await poll(mac, { accounts: [claude()] })
-  denied(await open(waiting.grant, mac, null), 'personal_plan', /Admin can add an API key/)
-  denied(await redeem(opened.grant, { address: null, signedIn: [key] }, mac), 'personal_plan', /Admin can add an API key/)
-  denied(await beat(session, mac), 'personal_plan', /Admin can add an API key/)
+  denied(await open(waiting.grant, mac, null), 'personal_plan', /Admin can add an AI address/)
+  denied(await redeem(opened.grant, { address: null, signedIn: [key] }, mac), 'personal_plan', /Admin can add an AI address/)
+  denied(await beat(session, mac), 'personal_plan', /Admin can add an AI address/)
   denied(await beat(session, mac), 'grant_refused', /ended/)
 })
 

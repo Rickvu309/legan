@@ -4,7 +4,7 @@ import { AGENT_IDS, can, isAgent, listed as listedAgent, nameOf, namesOf } from 
 import { cut, HttpError, newId, retryLocks, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
-import { computerCredential, isHubKey, mayUseComputer as mayUse, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { computerCredential, isHubKey, mayUseComputer as mayUse, sharedRuns, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { SourceKind } from './latest.ts'
 import type { Mutation, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, IssueRead, JobTokens, PlanLimit, PullFeedback, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkCodeStart, WorkUnfinished, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
@@ -12,7 +12,7 @@ import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, nextFor, NOT_YOUR_SOURCE, orderIn, placeAgain, mayWorkNow, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { bringing, isHindered, isSame, saysBefore, saysBrought, LOOK_TOPIC, NoWebToKeep, WITHDRAWN, type BringHow, type Brings, type BringTo, type BroughtPart, type SubagentsLook } from './brings.ts'
-import { behindRead, carriedBy, passOnChats, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
+import { behindRead, carriedBy, passOnChats, withQuoted, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
 import { chats as chatStore, planLimit, RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
@@ -196,6 +196,7 @@ export type StartInput = {
 export type IncomingEvent = { seq: number; type: string } & Record<string, unknown>
 
 export type RunRow = {
+  shared_computer: boolean
   id: RunId
   account_id: AccountId
   session_id: string
@@ -866,12 +867,12 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
   }
 }
 
-const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, chosen, agent, model, message, prompt, inputs, resume_session_id, folder,
+const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, chosen, agent, model, message, prompt, inputs, resume_session_id, folder, shared_computer,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
   question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, feedback, issue_read, factory, continued, mode, web, note, sign_in, on_plan, kind, source, source_label, source_reason, computer_reason, bound, picked_account, ${STARTER}, started_from, tool, turn, ask, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web, given_again, chats, read_runs, other_prompt, code_start, build_lease, unfinished, tools_off, moving, takes_messages, messages_stay, jsonb_path_query_first(quote, '$[*].wrote') as written_by`
 
 const MUTABLE = [
-  'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
+  'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model', 'shared_computer',
   'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'feedback', 'issue_read', 'continued', 'sign_in', 'on_plan', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'picked_account', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web', 'given_again', 'code_start', 'build_lease', 'unfinished', 'tools_off', 'moving', 'takes_messages', 'messages_stay',
 ] as const
 
@@ -1029,7 +1030,9 @@ function withoutOrder(work: Extract<WorkSpec, { proxy: unknown }>) {
   return told
 }
 
-function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, { tools, proxy, signIn, hub, own, material, later, checkFactoryAccess }: { checkFactoryAccess?: boolean; later: readonly LaterMessage[]; tools: RunTools | null; proxy: WorkProxy | null; signIn: RunSpec['signIn']; hub: Omit<NonNullable<RunSpec['hub']>, 'kind'> | null; own: string | null; material: string | null }): RunSpec {
+type SharedRun = { shared: { starter: string }; requestedBy?: string }
+
+function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, { tools, proxy, signIn, hub, own, material, later, checkFactoryAccess, shared }: { checkFactoryAccess?: boolean; later: readonly LaterMessage[]; tools: RunTools | null; proxy: WorkProxy | null; signIn: RunSpec['signIn']; hub: Omit<NonNullable<RunSpec['hub']>, 'kind'> | null; own: string | null; material: string | null; shared?: SharedRun | null }): RunSpec {
   const search = searchOf(row, tools)
   const prompt = [promptOf(row, version, tools), material].filter(Boolean).join('\n\n')
   return {
@@ -1050,9 +1053,9 @@ function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents
     ...(row.factory && { closed: true as const }),
     ...(own && { source: own }),
     ...(row.read && reads(row.read) && { read: { repository: row.read.repository } }),
-    ...(row.work && { work: hasAgent(row.work) ? { ...withCode(withoutOrder(row.work), row.other_prompt), proxy } : row.work }),
+    ...(row.work && { work: shared || hasAgent(row.work) ? { ...(hasAgent(row.work) ? { ...withCode(withoutOrder(row.work), row.other_prompt), proxy } : row.work), ...shared } : row.work }),
     ...(hub && { hub: { ...hub, kind: kindOf(row) } }),
-    ...(checkFactoryAccess && { checkFactoryAccess: true as const }),
+    ...((shared || checkFactoryAccess) && { checkFactoryAccess: true as const }),
     ...askSpec(row),
     ...(row.takes_messages && { opens: true as const }),
   }
@@ -2068,6 +2071,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const judged = (places: readonly SourcePlace[]) => withCosts(machines, places, signIns)
     return {
       ...own,
+      sharedAddresses: machines.addresses.inUse(accountId),
       ...(inOrder && { orderOf: accountId, order, rests: await machines.rests(q, accountId, accountId) }),
       ...(hubs.accounts.length > 0 && { named: judged(hubs.accounts) }),
       places: judged([...own.places, ...hubs.places, ...await machines.addresses.places(q, accountId, computers)]),
@@ -3076,7 +3080,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ...(carries && { carries }), sources, inputs, chosen, quote, previous: latest?.id ?? null, factory: kind === 'factory_chat' ? { record: null } : null, chat: kind === 'thread', startedBy,
       wasBrought: !!latest && await rules.brings?.concerns(db, accountId, latest.session_id) === 'main',
     }
-    const [gathered, pages] = await Promise.all([gather(accountId, about), quotedPages(accountId, quote)])
+    const asked = await withQuoted(db, accountId, about)
+    const [gathered, pages] = await Promise.all([gather(accountId, asked), quotedPages(accountId, quote)])
     if (gathered.denied) throw gathered.denied
     return { refused: gathered.refused, factory: gathered.factory, ...(await judge(accountId, gathered, inputs, pages.outside)) }
   }
@@ -3297,10 +3302,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const textLater = inputs.filter(f => f.textLater && !f.path.endsWith('.txt')).map(f => f.path)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
-    const passed = await passedOn(accountId, input.carries ?? [])
+    const taken = rewrite?.row.read_runs ?? []
+    const stays = (await passedOn(accountId, taken)).filter(known => rewrite?.row.given?.includes(known) && !rewrite.removed.includes(known))
+    const passed = [...new Set([...await passedOn(accountId, input.carries ?? []), ...stays])]
     const own = [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string')
     const noted = await records.withOrigins(accountId, [...passed, ...own])
-    const behind = passed.length ? await watchedIn(accountId, input.carries ?? []) : new Set<string>()
+    const behind = passed.length ? await watchedIn(accountId, [...input.carries ?? [], ...taken]) : new Set<string>()
     const watched = await withoutWatched(accountId, [...passed, ...own], new Set([...behind].filter(source => !own.includes(source))))
     const readAs = new Map<string, Set<SourceKind>>([...gathered.kinds].map(([source, as]) => [source, new Set(as)]))
     const names = (source: string | null | undefined, kind: SourceKind) => {
@@ -3386,7 +3393,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const fromWeb = carried.usedWeb || earlier.some(run => run.marked) || ((revisions.size || shown.issues.size) && await rules.webBehind?.(tx, accountId, revisions, [...shown.issues])) || await markedResults(tx, accountId, quotedRuns, results)
       return { asking, prompt, freshPrompt, snapshot: fromWeb ? true : null }
     }
-    const places = [...(quotes.length > 0 ? from : []), ...(carried.outside ? input.carries ?? [] : []).map(run => ({ run, document: null, carried: true as const })), ...(written ? [written] : [])]
+    const places = [...(quotes.length > 0 ? from : from.filter(place => place.run)), ...(carried.outside ? input.carries ?? [] : []).map(run => ({ run, document: null, carried: true as const })), ...(written ? [written] : [])]
     return { marked, reach, held, folder, inputs, note, added, without, noted, kinds, prompts, places }
   }
 
@@ -3429,7 +3436,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     await db.tx(tx => factorySession(tx, reader, given.sessionId, given.projectId, !!given.factory))
     const to: BringTo = { accountId, sessionId: given.sessionId, person: given.startedBy, documentId: given.documentId, repeats: given.repeats ?? null }
     const brought = await rules.brings?.ready(to, how) ?? null
-    const sent = brought ? { ...given, brought, wasBrought: true, messageCarries: given.carries ?? [], carries: [...(given.carries ?? []), ...brought.carries] } : given
+    const unquoted = brought ? { ...given, brought, wasBrought: true, messageCarries: given.carries ?? [], carries: [...(given.carries ?? []), ...brought.carries] } : given
+    const sent = await withQuoted(db, accountId, unquoted)
     if (!sent.previous) {
       const { rows: [last] } = await db.query<Pick<RunRow, 'state' | 'started_by'>>(
         `select state, ${STARTER} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, sent.sessionId])
@@ -3545,6 +3553,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
       const direct = !chosen && input.machineId && computers.find(computer => computer.id === input.machineId)
+      const shared = direct && sharedRuns.sharedWorkBlock(direct, { kind, addresses: machines.addresses.inUse(accountId) })
+      if (shared) throw new HttpError(422, shared.reason, shared.text)
       if (direct && direct.owner !== input.startedBy) {
         const signIn = signIns.find(reported => reported.machine === direct.id && reported.agent === agent)
         if (!computerCredential.mayUseComputerCredential(direct, input.startedBy, signIn?.credential ?? 'personal')) throw new HttpError(422, computerCredential.PERSONAL_PLAN.reason, computerCredential.PERSONAL_PLAN.error)
@@ -3586,7 +3596,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       const byPerson = input.chosen === 'by the person in the app' || !!input.repeats || !!input.previous
       if (byPerson && await sourceClosed(tx, inserted)) throw notFound()
-      await passOnChats(tx, accountId, id, { carries: input.carries ?? [], quotes: (input.quote ?? []).map(place => place.run) })
+      const isWork = input.writtenBy?.by === 'agent' && !await rules.brings?.isSubagent(tx, accountId, input.sessionId)
+      await passOnChats(tx, accountId, id, { carries: input.carries ?? [], quotes: (input.quote ?? []).map(place => place.run), isWork })
       if (latest?.state === 'waiting_input' && earlier.some(turn => turn.written)) await rules.brings?.answered?.(tx, accountId, input.sessionId)
       if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
@@ -3597,7 +3608,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       }
       await notice(tx, inserted, 'inbox-start')
-      if (refusesOutside(inserted, holdsIn(accountId)) && input.carries?.length) throw notHeld(holdsIn(accountId))
+      if (refusesOutside(inserted, holdsIn(accountId)) && unquoted.carries?.length) throw notHeld(holdsIn(accountId))
       if (refusesOutside(inserted, holdsIn(accountId))) await endWithoutRunner(tx, inserted, notHeldBy(holdsIn(accountId)))
       else await wake.notify(tx, accountId)
       await input.also?.(tx, view(inserted))
@@ -3688,6 +3699,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       for (const row of previous.rows) await stopRow(tx, row)
     }
     const kind = KIND_OF[input.work.action]
+    const sharing = sharedRuns.sharedComputer(held)
+    const sharedAddress = sharing && hasAgent(input.work) ? await machines.addresses.sharedAddress(tx, input.machineId, input.work.account) : null
+    const shared = sharing ? sharedRuns.sharedWorkBlock(held, { kind, addresses: machines.addresses.inUse(accountId), source: sharedAddress, ...sharedRuns.sharedJob(input.work) }) : null
+    if (shared) throw new HttpError(422, shared.reason, shared.text)
+    const sharedCode = sharing && await sharedCodeBlock(tx, { account_id: accountId, started_by: input.startedBy, work: input.work }, input.machineId)
+    if (sharedCode) throw new HttpError(422, sharedCode.reason, sharedCode.error)
     const answered = (answers || again) && latest ? latest : null
     const before = answered ?? (kind === 'build' && (platform.config.router || !input.pick) ? await latestBuildOf(tx, accountId, input.sessionId) : null)
     const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
@@ -3700,11 +3717,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const known = platform.config.router || hub || kind === 'test' ? await looks.known() : null
     if (known) await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before) }, known.settings, known.places))
     const chosen = known && choose(
-      { kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: answered || kind !== 'build' ? input.machineId : null, free: !answered && kind === 'build' && await isFree(tx, accountId, before?.session_id, known) },
+      { kind, starter: input.startedBy, pick: sharedAddress ? { source: sharedAddress.source, machine: input.machineId, model: input.model } : answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: sharing || answered || kind !== 'build' ? input.machineId : null, free: !answered && kind === 'build' && await isFree(tx, accountId, before?.session_id, known), ...sharedRuns.sharedJob(input.work) },
       known,
     )
     if (chosen && !answered && hasAgent(input.work) && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', kind === 'test' ? 'What this test runs on has changed. Look at it again, then try again.' : 'What this build runs on has changed. Look at it again, then press Build.')
-    const agent = chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
+    const agent = sharedAddress?.agent ?? chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
     if (!isAgent(agent)) throw agentUnknown()
     if (!known && hasAgent(input.work)) await notClosed(tx, { accountId, person: input.startedBy }, agent)
     const working = hasAgent(input.work) ? agent : null
@@ -3724,7 +3741,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
          kind, source, source_label, source_reason, computer_reason, bound, started_by, other_prompt, rev, shown_at, picked_account)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, 'queued', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, 1, $14, $24) returning ${COLUMNS}`,
       [id, accountId, input.sessionId, input.requestId, input.projectId, agent, model, input.message, input.prompt,
-        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify({ ...input.work, ...(byOrder && { byOrder }) }), kind, source, label, reason, because, bound && JSON.stringify(bound), input.startedBy, input.otherPrompt ?? null, picked],
+        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify({ ...input.work, ...(byOrder && { byOrder }) }), kind, sharedAddress?.source ?? source, label, reason, because, bound && JSON.stringify(bound), input.startedBy, input.otherPrompt ?? null, picked],
     )
     if (!inserted) throw new Error('A work run was not written.')
     await showNew(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
@@ -4489,6 +4506,28 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return source && computer && computerCredential.mayUseComputerCredential(computer, row.started_by, source.credential) ? source : undefined
   }
 
+  async function sharedAt(tx: Tx, row: RunRow, machine: MachineId, computer: Awaited<ReturnType<MachinesHandle['mayClaim']>>) {
+    if (!computer || !sharedRuns.sharedComputer(computer)) return null
+    const source = hasAgent(row.work) ? await machines.addresses.sharedAddress(tx, machine, row.source) : null
+    return sharedRuns.sharedWorkBlock(computer, { kind: kindOf(row), addresses: machines.addresses.inUse(row.account_id), session: !!row.resume_session_id, source: source?.agent === row.agent ? source : null, ...sharedRuns.sharedJob(row.work) })
+  }
+
+  const NO_SHARED_CODE = { reason: 'shared_code', error: 'This work can only use code saved for its starter on this shared computer.' }
+
+  async function sharedCodeBlock(tx: Tx, row: Pick<RunRow, 'account_id' | 'started_by' | 'work'>, machine: MachineId) {
+    const job = row.work
+    const readingPull = job?.action === 'deliver' && !!job.pullRequest && !job.onto
+    const commit = job?.action === 'build' ? job.code?.commit ?? job.from : job?.action === 'deliver' ? (readingPull ? job.acceptedHead ?? job.head : job.head) : job?.action === 'checks' ? job.commit : null
+    if (!commit || !job) return job?.action === 'build' ? null : NO_SHARED_CODE
+    const earlier = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and work->>'order' = $2 and work->>'action' = 'build' and shared_computer and claimed_by = $4 and coalesce(started_by, account_id) = $5
+      and (evidence->>'head' = $3 or unfinished->>'commit' = $3) order by n desc limit 1`, [row.account_id, job.order, commit, machine, row.started_by])
+    if (!earlier || !await factoryRunOpen(tx, { workspace: row.account_id, person: row.started_by }, earlier, true)) return NO_SHARED_CODE
+    if (job.action === 'deliver' && !readingPull && earlier.evidence?.files.some(({ path, from }) => [path, from].some(name => name === '.github' || name?.startsWith('.github/')))) {
+      return { reason: 'shared_workflows', error: 'This change edits the repository’s GitHub workflows. Deliver it from your own computer.' }
+    }
+    return null
+  }
+
   async function placeFacts(poll: PollRequest) {
     const { rows } = await db.query<{ places: boolean | null }>(`select bool_or($2 or bound is not null or read is not null) as places from runs_runs where account_id = $1 and state = 'queued'`, [poll.accountId, platform.config.router])
     const places = rows[0]?.places ?? null
@@ -4503,6 +4542,28 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const facts = await placeFacts(poll)
     return db.tx(async tx => {
       const asking = await machines.mayClaim(tx, poll.machineId)
+      const sharing = !!asking && sharedRuns.sharedComputer(asking)
+      const scope = readOnce((person: AccountId) => sharedRuns.sharedScope(tx, poll.accountId, person))
+      const sharedFor = async (row: RunRow): Promise<SharedRun | null> => {
+        if (!sharing) return null
+        const profile = row.work?.action === 'deliver' ? await records.get(row.account_id, 'people', records.storedPerson({ workspace: row.account_id, person: row.started_by }), { tx }) : null
+        const display = profile?.data?.name?.trim() || 'a workspace member'
+        return { shared: { starter: await scope(row.started_by) }, ...(row.work?.action === 'deliver' && { requestedBy: display }) }
+      }
+      const waitForShared = async (row: RunRow, offered = false): Promise<boolean> => {
+        if (!sharing) return false
+        const problem = await sharedAt(tx, row, poll.machineId, asking)
+        if (!problem) return false
+        if (row.work?.action === 'compare' || githubRead(row.work)) {
+          await endWithoutRunner(tx, row, { reason: problem.reason, error: problem.text })
+          return true
+        }
+        const changed = row.queued_reason !== problem.text
+        Object.assign(row, { queued_cause: 'chosen_not_ready', queued_reason: problem.text })
+        if (offered) await requeue(tx, row)
+        else if (changed) await show(tx, row, true)
+        return true
+      }
       const owner = asking?.owner
       const mayClaim = !!asking?.open
       const removed = { reason: machines.removed.reason, error: machines.removed.text }
@@ -4614,9 +4675,19 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         const shut = (await closedOf(tx, poll.accountId, [row])).has(row.id)
         if (shut ? await endForIssue(tx, row, await closedInSession(tx, row)) : await checkAtTake(tx, row, poll.machineId, left)) continue
         if (await stoppedByAccess(tx, row)) continue
+        if (row.shared_computer !== sharing) {
+          await endAccess(tx, row, FACTORY_ACCESS_LOST)
+          continue
+        }
         if (checksFactoryAccess(row) && !isAtLeast(poll.version, FACTORY_ACCESS_FROM)) continue
         if (!asking || !mayUse(asking, row.started_by) || readsForAnother(row, owner)) {
           await endWithoutRunner(tx, row, removed)
+          continue
+        }
+        if (await waitForShared(row, true)) continue
+        const sharedCode = sharing && await sharedCodeBlock(tx, row, poll.machineId)
+        if (sharedCode) {
+          await endWithoutRunner(tx, row, sharedCode)
           continue
         }
         if (!mayTakeSignIn(row)) {
@@ -4704,7 +4775,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         else await show(tx, row, false)
         await tellGiven(tx, row, now)
         const later = await laterOf(tx, row)
-        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null, later), later, checkFactoryAccess: checksFactoryAccess(row), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null, later), later, checkFactoryAccess: checksFactoryAccess(row), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text, shared: await sharedFor(row) }) })
         logFor(row).info('runs.redelivered', {})
       }
       if (poll.running.length) {
@@ -4713,7 +4784,19 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           `select ${COLUMNS} from runs_runs where account_id = $1 and claimed_by = $2 and id = any($3)
            and state = 'running' and ($4 or work->>'action' in ('feedback', 'issues')) order by n for update skip locked`, [poll.accountId, poll.machineId, poll.running, shared],
         )
-        for (const row of active.rows) await stoppedByAccess(tx, row)
+        for (const row of active.rows) {
+          if (await stoppedByAccess(tx, row)) continue
+          if (row.shared_computer !== sharing) {
+            await endAccess(tx, row, FACTORY_ACCESS_LOST)
+            continue
+          }
+          if (!sharing) continue
+          if (!asking || !mayUse(asking, row.started_by)) await endAccess(tx, row, FACTORY_ACCESS_LOST)
+          else {
+            const problem = await sharedAt(tx, row, poll.machineId, asking)
+            if (problem) await endAccess(tx, row, { reason: problem.reason, error: problem.text })
+          }
+        }
       }
       const stopping = await tx.query<RunRow>(
         `update runs_runs set stop_sent_at = $4 where id in (
@@ -4791,6 +4874,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
             continue
           }
           if ((await stoppedBySwitch(tx, row)) || (await checkAtTake(tx, row, poll.machineId, left)) || (await stoppedByAccess(tx, row)) || (await stoppedBeforeEarlierCode(tx, row))) continue
+          if (await waitForShared(row)) continue
+          const sharedCode = sharing && await sharedCodeBlock(tx, row, poll.machineId)
+          if (sharedCode) {
+            await endWithoutRunner(tx, row, sharedCode)
+            continue
+          }
           if (checksFactoryAccess(row) && !isAtLeast(poll.version, FACTORY_ACCESS_FROM)) {
             const text = 'Legan on this computer needs to update before this work can start.'
             if (row.queued_reason !== text) await show(tx, Object.assign(row, { queued_reason: text, queued_cause: 'chosen_not_ready' }), true)
@@ -4865,14 +4954,14 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           const next = lease()
           const signIn = signInUsed(row, signInOf(row))
           const onPlan = own ? false : signIn && (await machines.account(tx, row.account_id, signIn))?.plan
-          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), ...taking, held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), ...taking, held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null, shared_computer: sharing })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
           await tellGiven(tx, row, now)
           const later = await laterOf(tx, row)
-          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null, later), later, checkFactoryAccess: checksFactoryAccess(row), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll, builder?.data ?? null, later), later, checkFactoryAccess: checksFactoryAccess(row), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text, shared: await sharedFor(row) }) })
           if (row.code_start) logFor(row).info('runs.code_started', countedCode(row.code_start))
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
@@ -5150,6 +5239,13 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       if (row.reason === FACTORY_ACCESS_LOST.reason) return FACTORY_ACCESS_LOST
       if (!sameHash(row.lease_hash, leaseToken) || row.state !== 'running') throw leaseLost()
       if (await stoppedByAccess(tx, row, machine.machineId)) return FACTORY_ACCESS_LOST
+      if (row.shared_computer) {
+        const computer = await machines.mayClaim(tx, machine.machineId)
+        if (!computer || !sharedRuns.sharedComputer(computer) || !mayUse(computer, row.started_by) || !await factoryRunOpen(tx, { workspace: row.account_id, person: row.started_by }, row, true)) return FACTORY_ACCESS_LOST
+        const problem = await sharedAt(tx, row, machine.machineId, computer)
+        if (problem) return { reason: problem.reason, error: problem.text }
+        return await sharedCodeBlock(tx, row, machine.machineId)
+      }
       return null
     })
     if (refused) throw new HttpError(403, refused.reason, refused.error)
