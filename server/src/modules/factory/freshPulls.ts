@@ -36,8 +36,11 @@ const saysNothingNew = ({ seenAt: _seen, ...now }: PullRequest, { unseen, pullRe
 }
 
 const withKnownFacts = (now: PullRequest, known: PullRequest | null): PullRequest => {
+  if (known?.unasked) now = { ...now, unasked: known.unasked }
+  if (known?.unconfirmed) now = { ...now, unconfirmed: known.unconfirmed }
+  if (known?.targetChanged) now = { ...now, targetChanged: true }
   const base = now.pushed ? now : { ...now, ...(known?.pushed && { pushed: known.pushed }) }
-  if (!known || now.state !== 'open' || now.merge || now.review || now.checks || known.head !== now.head) return base
+  if (!known || now.state !== 'open' || now.merge || now.review || now.checks || known.head !== now.head || known.target !== now.target) return base
   const { draft, merge, review, checks } = known
   return { ...base, ...(draft && { draft }), ...(merge && { merge }), ...(review && { review }), ...(checks && { checks }) }
 }

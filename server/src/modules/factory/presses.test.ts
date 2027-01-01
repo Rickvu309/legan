@@ -904,3 +904,13 @@ test('a repeated press starts one build, in a conversation of its own', async ()
   assert.equal((await s.runs.get(s.person.accountId, chat.id))?.requestId, requestId)
   assert.equal((await s.post('/runs', { sessionId: 'notes', requestId: requestId + '/build', message: 'Notes' })).status, 400)
 })
+
+test('merging outside the default branch keeps dependent work waiting', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  await s.deliverAs('release', { state: 'merged', target: 'release', otherBranch: true })
+  await s.look()
+  assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', { kind: 'not_merged', order: s.id, target: 'release' }])
+  assert.match(messageOf(await start(s, id)) ?? '', /merged into release/)
+})
