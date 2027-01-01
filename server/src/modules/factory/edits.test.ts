@@ -146,7 +146,7 @@ for (const kind of KINDS) {
       assert.deepEqual(await seen(agent), {
         rev: expected.rev,
         data: { ...expected.data, ...criteria, ...(row.marked && { outside: true, agentWords: at }), ...textBy },
-        versions: isNewText ? [{ ...latest, agent: AGENT, ...textBy, ...(fresh.length > 0 && { mark: markOf(own) }) }, ...older] : expected.versions,
+        versions: isNewText ? [{ ...latest, agent: AGENT, ...textBy, ...(fresh.length > 0 && { mark: markOf({ title: String(own['title']), body: own['body'], criteria: own['criteria'] }) }) }, ...older] : expected.versions,
       }, `${row.name}, sent by an agent`)
       assert.deepEqual(answer, (await s.kept(kind, agent)).data)
       assert.deepEqual(s.told, [[{ kind: kind === 'workOrder' ? 'work_order' : kind, id: agent, before, after: before + 1 }]], row.name)
