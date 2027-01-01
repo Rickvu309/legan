@@ -265,11 +265,13 @@ const FULL = {
   stopped: [{ ...spent }, Object.keys(spent)],
 }
 
-test('every kind of event has a smallest form that keeps what the server decides with', () => {
+const GIVES_ITS_PLACE = ['message']
+
+test('every kind of event has a smallest form that keeps what the server decides with, and the news of a message gives its place to an empty step', () => {
   const listed = /EVENT_TYPES = \[([^\]]*)\]/.exec(readFileSync(new URL('../../server/src/modules/runs/index.ts', import.meta.url), 'utf8'))[1].match(/\w+/g).sort()
   assert.ok(listed.length > 5)
-  assert.deepEqual(Object.keys(SMALLEST).sort(), listed)
-  assert.deepEqual(Object.keys(FULL).sort(), listed)
+  assert.deepEqual([...Object.keys(SMALLEST), ...GIVES_ITS_PLACE].sort(), listed)
+  assert.deepEqual([...Object.keys(FULL), ...GIVES_ITS_PLACE].sort(), listed)
   for (const [type, [fields, keeps]] of Object.entries(FULL)) {
     const event = { seq: 7, type, ...fields }
     const small = smaller(event, { computer: 'Desk', place: PLACE })
