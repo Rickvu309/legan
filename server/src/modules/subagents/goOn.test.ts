@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
+import { LONGEST_AWAY_MS } from './goesOn.ts'
 import { toolsOf } from './testing/tools.ts'
 import { bench } from './testing/bench.ts'
 import { family } from './testing/turns.ts'
@@ -13,10 +14,11 @@ const KEPT = /Its conversation is kept, so ask it with message_chat to go on, an
 for (const [how, end, why] of [
   ['whose computer restarted', { type: 'failed', error: 'Raw words', reason: 'runner_restarted' }, /failed, because Legan restarted on its computer\./],
   ['that its computer stopped', { type: 'stopped' }, /was stopped by its computer before it was done\. Nobody asked for that\./],
-] as const) test(`a sub-agent ${how} is asked to go on, and its next turn goes on in the same conversation`, async () => {
+] as const) test(`a sub-agent ${how} after more than a day away is asked to go on, and its next turn goes on in the same conversation`, async () => {
   const s = await bench()
   const { main, subs, specs, wakes } = await family(s, 1)
   await s.done(main)
+  s.platform.clock.advance(LONGEST_AWAY_MS + 1)
   await s.report(specs[0]!, [end])
   await s.drain()
   const [wake] = await wakes()

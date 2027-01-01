@@ -168,3 +168,20 @@ for (const [name, named] of [
   const { source: at, only, account, picked } = next
   assert.deepEqual({ source: at, only, account, picked }, named ? { source, only: null, account: local, picked: { source, account: local } } : { source: CLAUDE, only: laptop.machineId, account: null, picked: null })
 })
+
+test('a sub-agent that goes on by itself after a restart stays at its account of the hub, and at a key that the order brought', async () => {
+  const hub = await withHub()
+  const key = await withKey()
+  await orderIs(hub.s, [{ source: hub.source, account: hub.local }])
+  for (const [s, source, account] of [[hub.s, hub.source, hub.local], [key.s, key.source, null]] as const) {
+    const main = await s.main({ pick: null })
+    const sub = await s.started(main.id)
+    await s.report(await s.works(sub.run), [{ type: 'failed', error: 'Raw words', reason: 'runner_restarted' }])
+    await s.drain()
+    const next = [...(await s.runs.chats.newest(s.platform.db, s.me, [sub.session])).values()][0]!
+    assert.notEqual(next.runId, sub.run)
+    const asked = await s.runs.chats.asker(s.platform.db, s.me, next.runId)
+    assert.deepEqual([asked?.source, asked?.account, asked?.mark], [source, account, (await s.runs.chats.asker(s.platform.db, s.me, sub.run))?.mark])
+    assert.equal((await s.works(next.runId)).id, next.runId)
+  }
+})

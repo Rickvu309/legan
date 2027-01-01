@@ -96,7 +96,7 @@ export const chats: Omit<Chats, 'outsideNow' | 'closedFor' | 'openChats' | 'show
       `select reason, plan_limit from (
          select source, reason, plan_limit, ended_at, state, claimed_by from runs_runs
          where account_id = $1 and ended_at is not null order by ended_at desc limit $3) recent
-       where source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input') order by ended_at desc limit 1`,
+       where source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input') and reason is distinct from 'runner_restarted' order by ended_at desc limit 1`,
       [accountId, source, RECENT_RUNS],
     )
     const resetsAt = last?.reason === 'plan_limit' ? last.plan_limit?.resetsAt : undefined

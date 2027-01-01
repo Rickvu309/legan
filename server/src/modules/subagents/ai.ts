@@ -229,3 +229,5 @@ export function createAi({ platform, machines, runs }: Deps) {
 
   return { choose, check, checkAsked, checkCosts }
 }
+
+export type Ai = ReturnType<typeof createAi>
