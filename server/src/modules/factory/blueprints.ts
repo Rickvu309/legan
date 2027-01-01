@@ -34,10 +34,10 @@ export async function linked({ store }: Pick<Factory, 'store'>, tx: Tx, accountI
   return found
 }
 
-export const unapprovedWords = (key: string): string => `${key} is not approved yet, so no work order can be cut from it. Tell the person to read and approve it first.`
+export const unapprovedWords = (key: string): string => `${key} is not approved yet, so no work order can be cut from it. It has to be read and approved first.`
 
 export const editedWords = (key: string, revision: number, edited: string | null): string =>
-  `${edited ?? 'A requirement'} was edited after revision ${revision} of ${key} was approved, so the text you see is not the approved one and no work order can be cut from it. Tell the person to approve ${key} again first.`
+  `${edited ?? 'A requirement'} was edited after revision ${revision} of ${key} was approved, so the text you see is not the approved one and no work order can be cut from it. ${key} has to be approved again first.`
 
 export async function approvalIn({ store, revisions }: Pick<Factory, 'store' | 'revisions'>, tx: Tx, accountId: AccountId, id: string, blueprint: Draft<'blueprints'>['data']): Promise<{ revision: number; edited: { id: string; key: string | null } | null } | null> {
   const { approved, key, project } = blueprint
