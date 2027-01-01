@@ -312,10 +312,10 @@ const LIMIT = 60_000
 const MARKS = [300_000, 600_000]
 const SILENT = { state: 'silent' }
 
-async function watchedAt(t, times, { answer = () => SILENT, onAsk = () => {}, holds = false } = {}) {
+async function watchedAt(t, times, { answer = () => SILENT, onAsk = () => {}, holds = false, looks = Infinity } = {}) {
   const clock = { now: 0 }
-  t.mock.method(performance, 'now', () => clock.now)
   const [asked, ended] = [[], []]
+  t.mock.method(performance, 'now', () => asked.length === times.length && looks-- <= 0 ? LIMIT : clock.now)
   const settled = Promise.withResolvers()
   const watch = watchGrok({
     kept: { look: 'before', mark: 'same' }, lookMs: 1, laterMs: 1, giveUpMs: LIMIT, heldMs: MARKS,
@@ -340,6 +340,14 @@ test('an ask that ends just past the limit ends the work, also before its timer 
   for (const at of [LIMIT, LIMIT + 1]) {
     const { asked, ended } = await watchedAt(t, [LIMIT - 1, LIMIT - 1, LIMIT - 1, at])
     assert.deepEqual([asked.at(-1), ended], [at, [{ state: 'unanswered' }]])
+    t.mock.restoreAll()
+  }
+})
+
+test('a limit that passes between two looks at the clock ends the work', UNIX, async t => {
+  for (const looks of [0, 1, 2, 3, 4, 5]) {
+    const { ended } = await watchedAt(t, [LIMIT - 1, LIMIT - 1], { looks })
+    assert.deepEqual([looks, ended], [looks, [{ state: 'unanswered' }]])
     t.mock.restoreAll()
   }
 })
