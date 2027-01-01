@@ -113,6 +113,7 @@ export type SessionActivity = {
   files?: string[]
   about?: 'result'
   inside?: true
+  wroteAt?: string
   attach?: ActivityFile[]
   connection?: string
   link?: ActivityLink

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { AgentSession } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
@@ -86,6 +87,20 @@ test('a runner that waits for work hears a message at once, also when its turn w
   })
   assert.deepEqual(await waits.reply, ['say Two'])
   assert.ok(Date.now() - from < 8_000)
+})
+
+test('a message read in a turn says when the person wrote it, and the time it stands at stays the time it was read', async () => {
+  const s = await open()
+  const spec = await s.begin()
+  const [one] = await s.handed(spec, 'One')
+  const wrote = (await s.line())[0]!.at
+  s.platform.clock.advance(5 * 60_000)
+  await s.says(spec, s.about(one!, 'read'))
+  const times = async () => ((await s.records.get(s.me, 'agentSessions', CHAT))!.data as unknown as AgentSession).activities.filter(({ type }) => type === 'prompt').map(({ body, at, wroteAt }) => [body, wroteAt, wroteAt && Date.parse(at) - Date.parse(wroteAt) >= 5 * 60_000])
+  const shown = [['Go', undefined, undefined], ['One', wrote, true]]
+  assert.deepEqual(await times(), shown)
+  await s.says(spec, { type: 'done', text: 'So', messages: { read: [one], unread: [], unclear: [] } })
+  assert.deepEqual(await times(), shown)
 })
 
 test('the chat shows a message as read at once, whatever was shown a moment before', async () => {
