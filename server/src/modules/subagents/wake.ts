@@ -7,7 +7,7 @@ import { decide, whatOf, type Decision, type GoesOn, type MainRun, type SubRun, 
 import type { BringHow, Brings, BroughtPart, Progress, WaitingMessage } from './fromRuns.ts'
 import { AFTER_A_RESTART, createGoesOn, endedBefore, endedByItsComputer, type Family } from './goesOn.ts'
 import type { Ai } from './ai.ts'
-import { deletedOf, deletedProgress, isDeleted, keepDeleted } from './deleted.ts'
+import { deletedOf, deletedProgress, goneRun, isDeleted, keepDeleted } from './deleted.ts'
 import { createLater, LATER_TOPIC, type Later } from './later.ts'
 import { NOT_TAKEN_MS } from './limits.ts'
 import { LONG_WAIT_MS, saysLongWait } from './longWait.ts'
@@ -28,7 +28,7 @@ import { beforeOf, bringsAny, filesFor, notDone, notesOf, partsOf, wakeMessage, 
 type Deps = { platform: Pick<Platform, 'db' | 'clock' | 'outbox' | 'log'>; store: Store; records: Pick<WorkspaceHandle, 'get'>; machines: Pick<MachinesHandle, 'fullUntil'>; runs: Pick<RunsHandle, 'start' | 'chats' | 'closedRuns' | 'askPerson' | 'reportEnd' | 'search' | 'asks' | 'line' | 'get'>; ai: Pick<Ai, 'check'>; askAgain: (chat: Chat) => Promise<void>; endNotTaken: (accountId: AccountId, run: RunId) => Promise<void>; endOver: Next['endOver'] }
 type Chat = { accountId: AccountId; main: string }
 type Named = { name: string; title: string; isOwnTitle: boolean; from: readonly RunId[]; isAsked?: true; isWork?: true; isWish?: true; isDeleted?: true }
-type Seen = Family & { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; hasOver: boolean; decision: Decision }
+type Seen = Family & { wants: Wish[]; person: AccountId; turns: Progress[]; subs: SubRun[]; names: ReadonlyMap<string, Named>; told: (ToldRow & { isRead: boolean })[]; notes: ReadonlyMap<RunId, string>; reviews: ReadonlySet<RunId>; resumed: ReadonlyMap<RunId | null, RunId>; unread: ReadonlyMap<RunId, number>; hasOver: boolean; decision: Decision }
 
 const IN_LINE = 'wait_'
 const MESSAGE_AFTER_A_RESTART = `${AFTER_A_RESTART} Finish what you were doing, and do what this message asks.`
@@ -170,7 +170,8 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const messages = first ? await nextMessages(q, runs, chat, clock.now()) : null
     const resumed = new Map(parts.flatMap(run => { const by = endedByItsComputer(run) && messages?.after.get(run.runId); return by ? [[by.run, run.runId] as const] : [] }))
     const wentOn = new Set<RunId | null>([...parts.map(endedBefore), ...resumed.values()])
-    const unread = (messages?.ended ?? []).filter(({ last }) => names.has(last.session)).map(one => unreadNews(one, told))
+    const isGone = new Set(deleted.map(({ session }) => session))
+    const unread = (messages?.ended ?? []).filter(({ last }) => names.has(last.session) && !isGone.has(last.session)).map(one => ({ ...unreadNews(one, told), count: one.count }))
     const starting = parts.flatMap(run => (newest.get(run.sessionId) === run.runId && ENDED.has(run.state) ? messages?.goes.get(run.sessionId)?.slice(0, 1) ?? [] : [])).map(waitsNow)
     const startsNext = new Set(starting.map(({ sub }) => sub.session))
     const isFollowed = (run: Progress, i: number) => !!messages?.goes.has(run.sessionId) || parts.slice(i + 1).some(next => next.sessionId === run.sessionId && asked.has(next.runId))
@@ -205,7 +206,7 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     if (!person) return null
     const [notes, rounds] = [notesOn(asks, await runs.asks.read(q, accountId, asks.map(({ run }) => run))), await reviewNotes(q, { runs }, accountId, main, asks, tx)]
     for (const [run, round] of rounds) notes.set(run, [notes.get(run), round].filter(Boolean).join(' '))
-    return { wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, resumed, hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
+    return { wants: wishes.filter(({ state }) => state === 'open'), person, ...family, names, told, resumed, unread: new Map(unread.map(({ sub, count }) => [sub.run, count])), hasOver: !!messages?.over.length, notes, reviews: new Set(asks.flatMap(({ run, review }) => (review ? [run] : []))), decision }
   }
 
   const goOn = createGoesOn({ platform, store, records, runs, ai, read })
@@ -415,12 +416,16 @@ export function createWakeUp({ platform, store, records, machines, runs, askAgai
     const named = seen?.names.get(session)
     if (!seen || !named || seen.main.state === 'stopped' || seen.main.stopAsked) return
     const ready = new Set(seen.decision.ready.map(({ run }) => run))
-    const its = seen.subs.filter(sub => sub.session === session && sub.isAsked && sub.stoppedBy !== 'with_main' && (ready.has(sub.run) || (sub.isNewest && !ENDED.has(sub.state))))
+    const turn = seen.turns.find(({ goesOn, state }) => goesOn && state !== 'waiting_input')?.runId
+    const isBrought = (run: RunId) => !!turn && seen.told.some(one => one.run === run && one.toldIn === turn)
+    const isAwaited = (sub: SubRun) => ready.has(sub.run) || (sub.isNewest && !ENDED.has(sub.state))
+    const its = seen.subs.filter(sub => sub.session === session && sub.isAsked && sub.stoppedBy !== 'with_main' && (isAwaited(sub) || isBrought(sub.run)))
     const start = (await store.latest(tx, accountId, main)).find(row => row.session === session)
     if (!its.length || !start) return
     const { seen: open } = await readable(seen, [], { accountId, person: start.startedBy, documentId: seen.turns.at(-1)?.documentId ?? null }, tx)
     const { title, isOwnTitle } = open.names.get(session)!
-    await keepDeleted(tx, accountId, main, { session, person: start.startedBy, mainRun: start.from[1]!, number: start.number, title: isOwnTitle && title ? title : null, each: its.some(({ each }) => each), at: clock.now() })
+    await keepDeleted(tx, accountId, main, { session, person: start.startedBy, mainRun: start.from[1]!, number: start.number, title: isOwnTitle && title ? title : null, each: its.some(({ each }) => each), unread: its.reduce((sum, { run }) => sum + (seen.unread.get(run) ?? 0), 0), at: clock.now() })
+    if (turn && !its.some(isAwaited)) await tell(tx, accountId, main, turn, [{ run: goneRun(session), what: 'stopped', hasWords: false }], clock.now())
   }
 
   return {

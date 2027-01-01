@@ -7,6 +7,7 @@ create table subagents_deleted (
   number int not null,
   title text,
   tell_each boolean not null,
+  unread int not null,
   deleted_at timestamptz not null,
   primary key (account_id, main_session, session_id)
 );
