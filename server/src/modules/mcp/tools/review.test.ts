@@ -226,3 +226,72 @@ test('a connection checks the repository of the attempt even if the order is all
   await d.save('patch', 'workAttempts', d.id, { repository: 'github.com/kestrel/other' })
   refused(await d.review(), /repository/)
 })
+
+test('even without evidence, requesting changes requires a reading of the finished attempt', async t => {
+  const d = await desk(t)
+  await d.save('patch', 'workAttempts', d.id, { evidence: null })
+  refused(await d.review(changes), /read/i)
+  await d.readOne(d.id)
+  refused(await d.review(), /no evidence/i)
+  factOf(await d.review(changes))
+})
+
+test('new wording of a criterion invalidates a reading with the same ids', async t => {
+  const d = await desk(t)
+  await d.read()
+  await d.save('patch', 'workAttempts', d.id, { criteria: CRITERIA.map(one => ({ ...one, text: 'New wording' })) })
+  refused(await d.review(), /read/i)
+})
+
+for (const field of ['id', 'note']) test(`a changed review ${field} requires reading even with identical verdicts`, async t => {
+  const d = await desk(t)
+  await d.read()
+  const first = String(factOf(await d.review(changes))['id'])
+  await d.readOne(d.id)
+  let after = first
+  if (field === 'id') after = String(factOf(await d.review({ ...changes, after: first }))['id'])
+  else await d.save('patch', 'workReviews', first, { note: 'Again' })
+  refused(await d.review({ after }), /read/i)
+  await d.readOne(d.id)
+  factOf(await d.review({ after }))
+})
+
+const sample = ['gh', 'p_', 'FAKE'.repeat(9)].join('')
+for (const field of ['title', 'outOfScope', 'files', 'criteria', 'feedback', 'reason']) {
+  test(`a possible key in ${field} prevents agent acceptance`, async t => {
+    const d = await desk(t)
+    const more = field === 'files' ? { evidence: { ...d.shown, files: [{ path: sample, added: 1, removed: 0, change: 'added' }] } }
+      : field === 'criteria' ? { criteria: CRITERIA.map(one => ({ ...one, text: sample })) }
+        : field === 'feedback' ? { feedback: [{ attempt: 1, note: sample, unmet: [] }] }
+          : { [field]: sample }
+    if (field !== 'reason') await d.save('patch', 'workAttempts', d.id, more)
+    await d.read()
+    const answer = await d.review(field === 'reason' ? { criteria: verdicts.map(one => ({ ...one, reason: sample })) } : {})
+    refused(answer, /looks like a key/)
+    assert.ok(!JSON.stringify(answer).includes(sample))
+    assert.deepEqual(await d.records.everyId(d.place, 'workReviews'), [])
+    factOf(await d.review(changes))
+  })
+}
+
+for (const field of ['title', 'outOfScope', 'files', 'criteria', 'feedback', 'unproved', 'saved', 'current']) {
+  test(`delivery checks ${field} independently after the person accepts`, async t => {
+    const { s, d, id, proof } = await finished(t)
+    const criteria = [{ id: 'c1', verdict: 'met' }]
+    const noChecks = { evidence: { ...proof, checks: [] } }
+    if (field === 'saved') await d.save('patch', 'workAttempts', id, noChecks)
+    if (field === 'title' || field === 'outOfScope') await d.save('patch', 'workAttempts', id, { [field]: sample })
+    if (field === 'criteria') await d.save('patch', 'workAttempts', id, { criteria: [{ id: 'c1', text: sample }] })
+    if (field === 'feedback') await d.save('patch', 'workAttempts', id, { feedback: [{ attempt: 1, note: 'Again', unmet: [sample] }] })
+    if (field === 'files') await d.save('patch', 'workAttempts', id, { evidence: { ...proof, files: [{ path: sample, added: 1, removed: 0, change: 'added' }] } })
+    const review = await s.make(`/factory/attempts/${id}/review`, { after: null, decision: 'accepted', changesShown: true, acceptUnproved: true, criteria: field === 'unproved' ? [] : criteria })
+    if (field === 'saved') await d.save('patch', 'workAttempts', id, { evidence: proof })
+    if (field === 'current') await d.save('patch', 'workAttempts', id, noChecks)
+    await d.readOne(id)
+    await d.readOne(id, `patch.1.${proof.patch}`)
+    const answer = await d.full.use('deliver_work', { id, review })
+    refused(answer, ['saved', 'current', 'unproved'].includes(field) ? /not proved/ : /looks like a key/)
+    assert.ok(!JSON.stringify(answer).includes(sample))
+    assert.deepEqual(await s.desk.claim(), [])
+  })
+}
