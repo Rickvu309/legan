@@ -72,7 +72,7 @@ async function keepValid(records: Sources['records'], tx: Tx, scope: WriteScope,
   if (typeof parent === 'string' && (!(await scope.keep([parent], ref => ({ issues: [ref] }))).length || await records.forAgents.isAtOrUnder(tx, grant.workspace, parent, id))) keep('parent')
   if (Array.isArray(labels) && labels.length) {
     const known = await createNames(records).namesIn(tx, grant, 'labels')
-    if (labels.some(label => !known.has(label))) keep('labels')
+    if (labels.some(ref => !known.has(ref))) keep('labels')
   }
   if (Array.isArray(milestones) && milestones.length > MOST_MILESTONES) keep('milestones')
 }
