@@ -7,6 +7,7 @@ import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import type { Also, QuoteSource, RunView } from './store.ts'
 import { nextChange, refusalTime, REVISION, stillShown, stoppedSince, TARGET_CLOSED, type Seen } from './waitingSend.ts'
 import type { GoesOn, Hold, WaitingState } from './waiting.ts'
+import { tellRun } from './wake.ts'
 
 export const IN_ORDER = 'from_session is not null, coalesce(place, n)'
 export const WAITS = "state in ('waiting', 'own_waiting')"
@@ -312,6 +313,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
           [newId('wait', clock.now().getTime()), accountId, session, person, requestId, message, JSON.stringify({ ...sent, costs: costsNow, ...(quoteSpans(message, true).length > 0 && { issues: await issuesBehind(tx, accountId, sent) }) }), place, clock.now(), insteadOf, paused ? clock.now() : null, paused ? 'stopped' : null])
         if (!row) throw notFound()
         if (now && !paused) await tryNow(tx, accountId, row, last.id)
+        await tellRun(tx, last.id)
         await goesOn(tx, accountId, session, last, true)
         return changed(tx, accountId, row)
       })
@@ -345,6 +347,7 @@ export function createOwnLine({ platform: { db, clock, config }, hold, goesOn, s
         const sent = { ...row.sent, costs: now.paid ?? row.sent?.costs }
         await tx.query(`update runs_waiting set state = 'own_waiting', paused_at = null, reason = null, said = null, ended_at = null, let_go_at = ${nextChange('$4')}, run_id = null, handed_at = null, told_at = null, taken_at = null, leaves_at = null, not_now = null, sent = $3 where account_id = $1 and id = $2`, [accountId, id, JSON.stringify(sent), at])
         await goesOn(tx, accountId, row.session, last, true)
+        if (last) await tellRun(tx, last.id)
         return changed(tx, accountId, row)
       })
     },

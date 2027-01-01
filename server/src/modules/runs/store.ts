@@ -69,7 +69,7 @@ import { askSpec, createAsks, endedAsk, type AskOf, type Asks } from './asks.ts'
 import { afterSearch, buildsSlides, chatsRule, CHAT_TOOLS_PATH, findsChats, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, endsUnnamed, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsOnWindows, waitsUnnamed } from './waits.ts'
-import type { Wake } from './wake.ts'
+import { EVENTS_CHANNEL, type Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
 export type Agent = AgentId
@@ -333,7 +333,6 @@ const CLAIM_BATCH = 5
 const MOVED_FILES = 200
 const EVENTS_PAGE = 500
 const EVENTS_LIMIT = 100_000
-const EVENTS_CHANNEL = 'runs_events'
 const departureKey = (workspace: AccountId, person: AccountId) => `leave:${workspace}:${person}`
 const CONVERSATION_GONE = 'conversation_gone'
 const HUB_OUTDATED = 'hub_outdated'
