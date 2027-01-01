@@ -294,10 +294,10 @@ async function launchCdp() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-stories-'))
   const proc = spawn(await chromeForCheck(), [
     ...CHROME_ARGS, '--disable-gpu',
-    '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     ...(capture ? [
       `--force-device-scale-factor=${scale}`, '--disable-lcd-text', '--force-color-profile=srgb',
       '--hide-scrollbars',
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     ] : []),
     `--user-data-dir=${userDataDir}`, `--window-size=${viewport.width},${viewport.height}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })

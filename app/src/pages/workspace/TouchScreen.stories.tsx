@@ -3,7 +3,7 @@ import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { WorkSessionGroup, WorkSessionItem } from '../../design-system/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
-import { touchScreen } from './touchScreen.tsx'
+import { touchScreen } from '../../design-system/testing/pointer.tsx'
 import type { Block } from '../../../../shared/index.ts'
 
 const meta = {

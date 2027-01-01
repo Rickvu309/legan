@@ -1,3 +1,4 @@
+import { desktopPointer } from '../../../design-system/testing/pointer.tsx'
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -140,6 +141,7 @@ function hoverAsAttribute() {
 }
 
 export const Pointing: Story = {
+  decorators: [desktopPointer],
   ...editPage('edit-pointing'),
   play: async ({ canvasElement }) => {
     const canvas = await openSlide(canvasElement, second)

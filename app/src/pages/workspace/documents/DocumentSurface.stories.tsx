@@ -1,3 +1,4 @@
+import { desktopPointer } from '../../../design-system/testing/pointer.tsx'
 import { useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
@@ -845,6 +846,7 @@ const charactersPerLine = (block: HTMLElement) => {
 }
 
 export const ReadingMeasure: Story = {
+  decorators: [desktopPointer],
   name: 'Reading, lines hold 60 to 80 characters and a wide table runs past them',
   render: () => <OnPage id="reading-measure" setup={() => {
     addReport('reading-measure', 2)
