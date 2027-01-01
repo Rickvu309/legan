@@ -69,7 +69,7 @@ export const factory: Module<FactoryHandle> = {
       whenRead: visibleFits(records),
       removed: removeOrderWork,
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
-      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'lineEnded', 'fits'],
+      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'lineEnded', 'fits', 'continuesResolution'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     records.policy('factoryPhases', { owner: 'factory', reads: 'place', openWhile: factoryOn })

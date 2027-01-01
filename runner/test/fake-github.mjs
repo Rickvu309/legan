@@ -20,6 +20,7 @@ const flag = name => args[args.indexOf(name) + 1]
 const git = (...a) => execFileSync('git', ['--git-dir', bare, ...a], { encoding: 'utf8' }).trim()
 const fail = (code, text) => { process.stderr.write(text + '\\n'); process.exit(code) }
 const show = pr => {
+  pr.baseRefName ??= state.base
   if (pr.state === 'OPEN' && !state.stale) try { pr.headRefOid = git('rev-parse', 'refs/heads/' + pr.headRefName); git('update-ref', 'refs/pull/' + pr.number + '/head', pr.headRefOid) } catch {}
   return pr
 }

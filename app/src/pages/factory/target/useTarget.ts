@@ -99,9 +99,12 @@ export type Target = {
   mayWait: boolean
 }
 
-export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'>, picks = true, keep: (target: NonNullable<WorkOrder['target']>) => void = target => editRecord('workOrders', order.id, { target })): Target {
-  const session = useStore(s => s.workAttempts?.find(one => one.id === order.latestAttempt)?.session ?? null)
-  const { checking, retry, ...facts } = useTargetFacts(order.repository, session)
+export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'> & Partial<Pick<WorkOrder, 'stage' | 'latestDelivery' | 'continuesResolution'>>, picks = true, keep: (target: NonNullable<WorkOrder['target']>) => void = target => editRecord('workOrders', order.id, { target })): Target {
+  const latest = useStore(s => s.workAttempts?.find(one => one.id === order.latestAttempt))
+  const pull = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)?.pullRequest)
+  const { checking, retry, ...available } = useTargetFacts(order.repository, latest?.session ?? null)
+  const resolving = order.stage === 'delivered' ? pull?.state === 'open' && pull.merge === 'conflicts' : !!order.continuesResolution
+  const facts = { ...available, resolving }
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
   const last = useLastTarget(order.repository, order.id)
   useEffect(() => () => {
@@ -119,7 +122,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     const full = picked(facts, order.repository, choice, next)
     if (next.account) heardPick(order.id, sourceOf(readTarget(facts, order.repository, full), full))
     const { machine, account, model } = full
-    if (!machine || !account) return setView(order.id, { draft: full, opened: null })
+    if (!machine || !account || order.stage === 'delivered') return setView(order.id, { draft: full, opened: null })
     setView(order.id, null)
     keep({ machine, account, model })
   }

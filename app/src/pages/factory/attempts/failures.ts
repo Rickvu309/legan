@@ -11,7 +11,7 @@ import { explainBlock, type Fix, type TargetNames, type TargetReason } from '../
 import { isWithoutCode, withoutCode } from './builtOn.ts'
 import { stoppedByServer } from './stops.ts'
 
-type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'target' | 'repository'> & Partial<Pick<WorkAttempt, 'builtOn'>>
+type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'target' | 'repository'> & Partial<Pick<WorkAttempt, 'builtOn' | 'onto'>>
 
 export type Failure = { title: string; text: string; command?: string; log?: string; action?: NonNullable<Fix['action']>; about: string; blocks?: TargetReason }
 
@@ -102,6 +102,8 @@ export function failureOf(attempt: Attempt, computers?: readonly Computer[]): Fa
   const unknown = { title: UNKNOWN, text: error?.trim() || without, about }
   if (state === 'lost') return { ...LOST(names, ''), about, blocks: 'machine_offline' }
   if (!reason) return unknown
+  if (attempt.onto?.resolve && reason === 'patch_refused') return { title: 'The conflicts couldn’t be resolved', text: error || 'Resolve them in Git.', about }
+  if (reason === 'no_conflicts') return { title: 'The pull request no longer conflicts', text: 'No files changed. Check GitHub for the latest status.', about }
   if (isWithoutCode(attempt)) return { ...withoutCode({ builtOn: attempt.builtOn ?? null, target }), about }
   const address = isAddress(target.account) && atAddress(attempt, error?.trim() ?? '')
   if (address) return { ...address, about: target.accountMachine }

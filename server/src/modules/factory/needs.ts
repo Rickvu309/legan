@@ -142,6 +142,7 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
   const step = stage === 'accepted' && attempt?.onto ? 'Update the pull request' : STEPS[stage]
   if (!step) return []
   if (stage === 'failed' && attempt?.state === 'stopped' && !STOPPED_BY_SERVER.has(attempt.reason) && !place.lastRun.get(attempt.session)?.interrupted) return row('waiting', 'You stopped it. Build it again')
+  if (stage === 'delivery_failed' && latestDelivery && place.deliveries.get(latestDelivery)?.reason === 'target_rewritten') return row('failed', 'Resolve again')
   if (stage === 'delivery_failed' && latestDelivery && NEEDS_BUILD.has(place.deliveries.get(latestDelivery)?.reason)) return row('failed', 'Build it again')
   return row(stage === 'failed' || stage === 'delivery_failed' ? 'failed' : 'waiting', step)
 }
@@ -150,6 +151,7 @@ function buildingStep(stage: WorkOrderStage, attempt: WorkAttempt | undefined, r
   if (stage === 'delivering') return attempt?.onto ? 'Updating the pull request' : 'Opening the pull request'
   if (stage === 'queued') return run?.queuedCause === 'plan_limit' ? 'Waiting for the AI account' : 'Waiting for a computer'
   if (attempt?.state === 'stopping') return attempt.moving && isOnTheMove(attempt) ? `${attempt.moving.waits ? 'Waiting to move' : 'Moving'} to ${attempt.moving.computer}` : 'Stopping'
+  if (attempt?.onto?.resolve) return `Resolving conflicts on pull request #${attempt.onto.number}`
   return attempt?.target.machineName ? `Building on ${attempt.target.machineName}` : 'Building'
 }
 

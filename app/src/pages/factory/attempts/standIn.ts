@@ -49,13 +49,14 @@ function playBuild({ id, order, run, repository, checks, n }: WorkAttempt): void
   }, STARTS_AFTER_MS + BUILDS_FOR_MS)
 }
 
-export function startAttempt(order: WorkOrder, { machine, account, model }: Target, unsent?: string, anyway?: true, from?: 'unfinished' | 'default_branch'): WorkAttempt {
+export function startAttempt(order: WorkOrder, { machine, account, model }: Target, unsent?: string, anyway?: true, from?: 'unfinished' | 'default_branch', resolve?: true): WorkAttempt {
   const { computers, accounts: agentAccounts, demo } = fleet()
   const { workReviews = [], workAttempts = [], workOrders = [], workDeliveries = [] } = getState()
   const builder = computers.find(one => one.id === machine)
   const signedIn = agentAccounts.find(one => one.id === account)
   const home = computers.find(one => one.id === signedIn?.machine)
-  if (!stageIs(order.stage, 'starts')) throw refused('work_order_building', `${order.key} is already being built.`)
+  const pull = workDeliveries.find(one => one.id === order.latestDelivery)?.pullRequest
+  if (!stageIs(order.stage, 'starts') && !(resolve && order.stage === 'delivered' && pull?.merge === 'conflicts')) throw refused('work_order_building', `${order.key} is already being built.`)
   if (!builder || !signedIn || !home || !order.pins || !order.repository) throw refused('machine_revoked', 'The computer or the account you chose isn’t here any more.')
   const unmerged = unmergedOf(order, byId(workOrders), workDeliveries)
   if (unmerged.length && !anyway) throw refused('work_order_waits', `${order.key} waits for ${unmerged.map(id => getState().workOrders?.find(one => one.id === id)?.key ?? 'a deleted work order').join(' and ')} to be merged.`)
@@ -65,13 +66,13 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
   const last = earlier.findLast(one => one.review)
   const goesOn = from === 'unfinished' ? goesOnFrom(order, earlier, computers) : null
   if (from === 'unfinished' && !goesOn) throw refused('unfinished_gone', `The unfinished code of ${order.key} is no longer there. Start fresh.`)
-  const pull = workDeliveries.find(one => one.id === order.latestDelivery)?.pullRequest
   if (goesOn && !startsWhere(goesOn, pull?.state === 'open' ? pull : null)) throw refused('unfinished_gone', 'The pull request changed since this unfinished build. Start fresh to keep the current files.')
   const target = { machine, machineName: builder.name, account, accountLabel: signedIn.label, accountMachine: home.id, accountMachineName: home.name, agent: signedIn.agent, model }
   const listed = { checks: builder.repos?.find(one => one.key === order.repository)?.checks ?? [] }
   const run = { ...queuedRun({ action: 'build', order: order.id, key: order.key, attempt: n }, `wo-${order.id}`, target), ...(demo && { queuedReason: null }) }
   const attempt: WorkAttempt = {
     id: `${order.id}:${n}`, order: order.id, project: order.project, n, run: run.id, session: run.session, state: 'queued', title: order.title, outOfScope: order.outOfScope, criteria: order.criteria, pins: order.pins, target,
+    ...(pull?.state === 'open' && { onto: { number: pull.number, head: pull.head, ...((resolve || earlier.at(-1)?.onto?.resolve) && { resolve: true as const }) } }),
     repository: order.repository, builtOn: goesOn ? { attempt: goesOn.n, how: 'commit', unfinished: true } : last ? { attempt: last.n, how: from !== 'default_branch' && last.evidence?.head && last.target.machine === machine ? 'commit' : 'summary' } : null,
     feedback: reviews.map(review => ({ attempt: earlier.find(one => one.id === review.attempt)?.n ?? 0, note: review.note, unmet: review.criteria.flatMap(({ id, verdict }) => verdict === 'unmet' ? [order.criteria.find(one => one.id === id)?.text ?? id] : []) })),
     ...(unsent && { answers: [{ attempt: order.attempts, question: getState().agentRuns?.find(one => one.id === earlier.at(-1)?.run)?.question ?? '', answer: unsent, withNextBuild: true as const }] }),
@@ -80,7 +81,7 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
   bodies.set(attempt.id, order.body)
   update(s => ({ agentRuns: [...(s.agentRuns ?? []), run] }))
   insert('workAttempts', attempt)
-  patch('workOrders', order.id, { attempts: n, latestAttempt: attempt.id, stage: 'queued', line: null })
+  patch('workOrders', order.id, { attempts: n, latestAttempt: attempt.id, acceptedAttempt: null, stage: 'queued', line: null })
   if (demo) playBuild(attempt)
   return attempt
 }
