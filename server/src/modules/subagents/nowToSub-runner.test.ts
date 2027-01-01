@@ -54,7 +54,7 @@ test('with the real runner a main agent writes to its sub-agent, which reads it 
   const { from, answer } = await until(() => answers()[1], said('the main agent to write to its sub-agent'))
   assert.match(answer!, /has your message and reads it at its next step/)
   const heard = await until(() => heardBy('sub')[1], said('the sub-agent to hear it'))
-  assert.match(heard.text!, new RegExp(`^Another AI agent wrote this message[^]*\\n\\n${TEXT}$`))
+  assert.match(heard.text!, new RegExp(`^A message that was written while you work:\\n\\nAnother AI agent wrote this message[^]*\\n\\n${TEXT}$`))
   const told = await until(() => heardBy('main')[2], said('the main agent to get the result'))
   assert.match(told.text!, /There are 12 rooms\./)
 

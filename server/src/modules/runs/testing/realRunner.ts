@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { serve } from '@hono/node-server'
-import type { Module } from '../../../platform/index.ts'
+import type { AccountId, MachineId, Module } from '../../../platform/index.ts'
 import { ENDS_WITH_TEST, NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../../platform/testing/index.ts'
 import { files } from '../../files/index.ts'
 import { identity, testSignIn } from '../../identity/index.ts'
@@ -18,9 +18,21 @@ import { runs } from '../index.ts'
 
 const CLI = new URL('../../../../../runner/cli.mjs', import.meta.url).pathname
 const ONE_WAY_MS = 50
-export const NETWORK_MS = ONE_WAY_MS * 2
+export const NETWORK_MS: number = ONE_WAY_MS * 2
 
 type Options = { script: string; more?: readonly Module[]; options?: TestPlatformOptions }
+
+export type RealRunner<Line> = {
+  app: Awaited<ReturnType<typeof testApp>>['app']
+  platform: Awaited<ReturnType<typeof testApp>>['platform']
+  me: AccountId
+  headers: Record<string, string>
+  post<T>(path: string, body?: object): Promise<T>
+  lines(): ({ at: number } & Line)[]
+  said(what: string): () => string
+  records: WorkspaceHandle
+  machine: MachineId
+}
 
 const agentProgram = (log: string, body: string): string => `#!${process.execPath}
 const fs = require('node:fs')
@@ -54,7 +66,7 @@ export async function until<T>(look: () => Promise<T | null | false | undefined>
   throw new Error(`Timed out waiting for ${label()}`)
 }
 
-export async function realRunner<Line extends object>(t: TestContext, { script, more = [], options = {} }: Options) {
+export async function realRunner<Line extends object>(t: TestContext, { script, more = [], options = {} }: Options): Promise<RealRunner<Line>> {
   let h: { machines: MachinesHandle; records: WorkspaceHandle } | undefined
   const probe: Module = { name: 'probe', migrations: NO_MIGRATIONS, start(_platform, use) { h = { machines: use(machines), records: use(workspace) }; return {} } }
   const { app, platform } = await testApp([identity, workspace, files, machines, runs, ...more, probe], { messagesNow: true, ...options })
