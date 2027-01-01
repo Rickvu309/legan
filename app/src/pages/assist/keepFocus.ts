@@ -11,7 +11,8 @@ export function keepFocus(gone: HTMLElement) {
   const place = thread ? gone.closest('.as-sess, .ap, .ses-card, .ses-threaded') : nearestWithBox(gone)
   const pressed = document.activeElement
   const opensKeyboard = !pressed?.matches(':focus-visible') && matchMedia('(pointer: coarse)').matches
-  requestAnimationFrame(() => {
+  const overlay = pressed?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')
+  const restore = () => {
     if (document.activeElement !== document.body) return
     const box = place?.querySelector<HTMLElement>(thread ? 'textarea:not(:disabled)' : 'textarea')
     if (box && !opensKeyboard && !box.matches(':disabled')) return box.focus({ preventScroll: true })
@@ -19,7 +20,22 @@ export function keepFocus(gone: HTMLElement) {
     if (!(rest instanceof HTMLElement)) return
     rest.tabIndex = -1
     rest.focus({ preventScroll: true })
+  }
+  if (!overlay) {
+    requestAnimationFrame(restore)
+    return
+  }
+  const stop = () => {
+    observer.disconnect()
+    document.removeEventListener('focusin', stop)
+  }
+  const observer = new MutationObserver(() => {
+    if (overlay.isConnected) return
+    stop()
+    requestAnimationFrame(restore)
   })
+  observer.observe(document.body, { childList: true, subtree: true })
+  document.addEventListener('focusin', stop)
 }
 
 export function useKeepFocus(ref: RefObject<HTMLElement | null>) {
