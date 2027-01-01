@@ -14,16 +14,17 @@ export async function openWire({ name, to, opening, stops, host = '127.0.0.1' })
     log.push({ at: Date.now(), wire: name, conn, way: 'open' })
     const far = connect({ host: '127.0.0.1', port: to })
     const pass = (from, into, way) => {
+      const waiting = []
       let last = 0
+      const next = () => {
+        while (waiting.length && waiting[0].due <= Date.now()) waiting.shift().done()
+        if (waiting.length) setTimeout(next, waiting[0].due - Date.now())
+      }
       const later = done => {
         const half = way === 'out' ? Math.floor(wire.rtt / 2) : Math.ceil(wire.rtt / 2)
-        const due = Math.max(Date.now() + half, last, way === 'out' ? ready + half : 0)
-        last = due
-        const wait = due - Date.now()
-        if (wait > 0 || into.waits) {
-          into.waits = (into.waits ?? 0) + 1
-          setTimeout(() => { into.waits--; done() }, Math.max(0, wait))
-        } else done()
+        last = Math.max(Date.now() + half, last, way === 'out' ? ready + half : 0)
+        waiting.push({ due: last, done })
+        if (waiting.length === 1) next()
       }
       from.on('data', part => {
         if (wire.isDead) return
