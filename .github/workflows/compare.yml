@@ -13,23 +13,17 @@ concurrency:
 
 jobs:
   compare:
-    name: ${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    name: how ${{ matrix.version }} ends
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { row: review, try: 1, more: claude, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 1, more: codex, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 2, more: claude, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 2, more: codex, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 3, more: claude, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 3, more: codex, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 4, more: claude, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 4, more: codex, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 5, more: claude, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
-          - { row: review, try: 5, more: codex, legan: d83092d8b4e978072590fc56120b3c2186a9ca5f }
+          - { version: 0.177.3, os: ubuntu-24.04 }
+          - { version: 0.139.0, os: ubuntu-24.04 }
+          - { version: latest, os: ubuntu-24.04 }
+          - { version: 0.177.3, os: macos-15 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -37,24 +31,29 @@ jobs:
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
-      - env:
-          LEGAN_REF: ${{ matrix.legan }}
-        run: |
-          echo "legan $LEGAN_REF" > ci/compare/variants
-          mkdir "$RUNNER_TEMP/variants"
-          while read -r name ref; do
-            git fetch --quiet --depth 1 origin "$ref"
-            git worktree add --detach "$RUNNER_TEMP/variants/$name" FETCH_HEAD
-            git -C "$RUNNER_TEMP/variants/$name" apply "$PWD/ci/compare/marks.patch"
-            cp -r ci/compare "$RUNNER_TEMP/variants/$name/ci/compare"
-            for part in app server; do bun install --frozen-lockfile --cwd "$RUNNER_TEMP/variants/$name/$part"; done
-          done < ci/compare/variants
-      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3
-      - run: node ci/compare/stat-look.mjs
-      - run: ONLY_LEGAN=1 AGAIN=6 LEGAN_CHECK_SUDO=1 REAL_CODEX="$RUNNER_TEMP/claude/node_modules/.bin/codex" VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node "$RUNNER_TEMP/variants/legan/ci/compare/run.mjs" "${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}"
-      - if: always()
+      - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" "@openai/codex@${{ matrix.version }}"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y strace > /dev/null && echo "TRACED=$RUNNER_TEMP/trace.txt" >> "$GITHUB_ENV"
+      - run: node ci/compare/codex-end.mjs "$RUNNER_TEMP/codex/node_modules/.bin/codex" "${{ matrix.os }}"
+      - if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ${{ matrix.row }}-${{ matrix.try }}-${{ matrix.more }}
-          path: compare-out
+          name: trace-${{ matrix.version }}
+          path: ${{ runner.temp }}/trace.txt
           retention-days: 7
+  tests-first:
+    name: the new tests on main as it is
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+        with:
+          cache-scope: app-server
+      - run: |
+          git fetch --quiet --depth 1 origin 2b8fe3bd8f9a3d010096a65642cd87d881efb2cc
+          git worktree add --detach "$RUNNER_TEMP/main" FETCH_HEAD
+          cp ci/compare/files-first-new.mjs "$RUNNER_TEMP/main/runner/test/files-first.test.mjs"
+          cd "$RUNNER_TEMP/main" && { node --test --test-name-pattern='changed while it was sent|changes again in the second|deleted while|says why' runner/test/files-first.test.mjs || true; }
