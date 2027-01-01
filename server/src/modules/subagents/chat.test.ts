@@ -48,7 +48,7 @@ test('the page reads what each sub-agent does and what the main chat waits for',
   assert.deepEqual(await (await read(s, subs[1]!.session)).json(), { subagent: { of: session, stoppedBy: null } })
 })
 
-test('a question to another chat is no sub-agent for the page: alone it shows nothing, and beside a sub-agent only the turn that comes', async () => {
+test('a question to another chat is no sub-agent for the page: alone it shows only the talk, and beside a sub-agent only the turn that comes', async () => {
   const s = await bench()
   await s.poll(s.desk, { agents: FORKS })
   await oldChat(s, 'ses-prices00')
@@ -59,7 +59,7 @@ test('a question to another chat is no sub-agent for the page: alone it shows no
   await s.done(alone, spent(100, 0))
   const waiting = await s.subagents.waits(s.me, s.me, 'only-asks')
   assert.deepEqual([waiting?.asked?.length, waiting?.goesOn], [1, 'when_done'])
-  assert.deepEqual([(await read(s, 'only-asks')).status, await press(s, 'only-asks/stop-all')], [404, 404])
+  assert.deepEqual([Object.keys(await (await read(s, 'only-asks')).json() as object), await press(s, 'only-asks/stop-all')], [['talks'], 404])
   const { main, session, subs, specs } = await family(s, 1)
   for (const spec of [main, specs[0]!]) await s.report(spec, [])
   await leaves(question(s, main, 'chat-prices00', 'And in summer?'))

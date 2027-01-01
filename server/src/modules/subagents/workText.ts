@@ -1,5 +1,5 @@
 import type { HeldBy, Progress } from './fromRuns.ts'
-import { because } from './whyEnded.ts'
+import { because, GO_ON } from './whyEnded.ts'
 import type { What } from './decide.ts'
 
 const day = (at: string): string => `${at.slice(0, 16).replace('T', ' ')} UTC`
@@ -10,7 +10,7 @@ const HELD: Record<HeldBy['state'], string> = {
   waiting_input: 'it asks the person something, and that comes first',
   lost: 'the computer of that chat is gone',
 }
-const REFUSED: Readonly<Record<string, string>> = {
+const REFUSED = {
   subagents_off: 'sub-agents were turned off',
   only_named: 'the person lets you use only the chats that they name with @ in this chat',
   not_agreed: 'the person has to agree first now, and has not agreed to this',
@@ -19,9 +19,10 @@ const REFUSED: Readonly<Record<string, string>> = {
   costs: 'its AI may cost money for each use, and the person didn’t name that chat with @ in this request',
   not_for_work: 'that chat takes no work from other chats',
 }
+export type Refusal = keyof typeof REFUSED
 
-export const isRefused = (reason: string | null): boolean => reason !== null && Object.hasOwn(REFUSED, reason)
-export const refusedBecause = (reason: string | null): string => (isRefused(reason) ? REFUSED[reason!]! : because(reason) ?? 'Legan couldn’t start it there')
+export const isRefused = (reason: string | null): reason is Refusal => reason !== null && Object.hasOwn(REFUSED, reason)
+export const refusedBecause = (reason: string | null): string => (isRefused(reason) ? REFUSED[reason] : because(reason) ?? 'Legan couldn’t start it there')
 
 const back = (name: string): string => `take it back with stop_subagent and the name ${name}, and give the work to another chat`
 
@@ -44,8 +45,8 @@ export function workSays(name: string, what: What, { state, reason, waits, stopA
   switch (what) {
     case 'done': return 'has done the work that you gave it.'
     case 'failed': return isInLine ? `couldn’t start the work that you gave it, because ${waits ?? refusedBecause(reason)}.` : `did not finish the work that you gave it. It ${ended}`
-    case 'stopped': return isInLine ? 'didn’t start the work that you gave it, because what it did before was stopped.' : stopAsked ? 'was stopped by the person before the work that you gave it was done.' : 'was stopped by its computer before the work that you gave it was done. Nobody asked for that. You can send the work again.'
-    case 'lost': return 'has lost contact with its computer while it did the work that you gave it. It may go on when the computer is back. You can wait, or give the work to another chat.'
+    case 'stopped': return isInLine && reason === 'talk_stopped' ? 'didn’t start the work that you gave it, because the person stopped this talk. Don’t write to that chat again now. A new message of the person opens the way again.' : isInLine ? 'didn’t start the work that you gave it, because what it did before was stopped.' : stopAsked ? 'was stopped by the person before the work that you gave it was done.' : `was stopped by its computer before the work that you gave it was done. Nobody asked for that. ${GO_ON}`
+    case 'lost': return 'has lost contact with its computer while it did the work that you gave it. It may go on when the computer is back. You can wait, or give the work to another chat, but then it may be done twice.'
     case 'asks': return 'asks something about the work that you gave it. The person sees the question in that chat.'
     default: return isInLine ? `can’t start the work that you gave it yet. ${waits ?? ''} ${waysOn(name, reason)}` : `can’t start the work that you gave it yet. ${(state === 'queued' && waits) || 'Its computer or its AI isn’t ready.'} You can wait, or give the work to another chat.`
   }

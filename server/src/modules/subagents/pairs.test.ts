@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import { answer, asker, askRuns, office, oldChat, question, refusal } from './testing/asks.ts'
+import { round } from './testing/reviews.ts'
 import { calm, give, news, newsTurn, PRICES, TO, turnsOf, working } from './testing/work.ts'
 
 const MAIL = { issueId: 'OUT-1', message: 'Mail: how much?', quoted: [[0, 5]] as [number, number][] }
@@ -47,6 +48,19 @@ for (const [now, codexOutside] of Object.entries(SWITCH)) for (const from of AGE
   const next = await newsTurn(s, main)
   assert.equal(next.agent, from)
   isOnlyText(next.prompt, TOLD)
+})
+
+for (const from of AGENT_IDS) for (const to of AGENT_IDS) test(`${from} has ${to} review a text in two rounds, and names in both stay text`, async () => {
+  const s = await office()
+  await oldChat(s, TO, undefined, by(to))
+  const main = await asker(s, by(from))
+  const one = await round(s, main, ASKED, `Open points:\n1. ${TOLD}`)
+  assert.equal(one.copy.agent, to)
+  const two = await round(s, main, ASKED + ' Now?', 'Agreed')
+  for (const { copy, told } of [one, two]) for (const words of [copy.prompt, told]) assert.doesNotMatch(words, /^\s*[/$]/)
+  isOnlyText(two.copy.prompt, TOLD)
+  assert.equal(two.copy.sessionId, one.copy.sessionId)
+  assert.match(two.told, /It agrees, after 2 rounds/)
 })
 
 test('two chats that ask each other at the same time both get an answer, and neither copy can ask on', async () => {

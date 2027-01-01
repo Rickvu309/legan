@@ -98,7 +98,7 @@ test('a stop and a next message are answered by name', () => {
 const end = (reason: string | null, resetsAt: string | null = null) => ({ ended: { reason, resetsAt } })
 
 test('a sub-agent that failed says why in the words of Legan, and its own words come only when Legan has none, in quotes', () => {
-  assert.equal(line('failed', end('plan_limit', '2026-12-31T14:30:00.000Z')), 'A1 “Compare prices”: ended, because its AI reached its plan limit. It can go on at 2026-12-31 14:30 UTC. You can give the work to another AI. Read what it wrote with read_chat.')
+  assert.equal(line('failed', end('plan_limit', '2026-12-31T14:30:00.000Z')), 'A1 “Compare prices”: ended, because its AI reached its plan limit. It can go on at 2026-12-31 14:30 UTC. You can give the work to another AI. This one keeps its conversation, so after the limit it can go on where it stopped. Read what it wrote with read_chat.')
   assert.match(line('failed', end('plan_limit')) ?? '', /reached its plan limit\. You can give/)
   assert.match(line('failed', end('account_signed_out')) ?? '', /: failed, because its AI is signed out on that computer\. The person has to sign in there again\./)
   assert.match(line('failed', end('constructor')) ?? '', /: failed\. Read what it wrote/)

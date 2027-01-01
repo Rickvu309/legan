@@ -1,6 +1,7 @@
 import type { AgentSession, MessagesUsed, SubagentsChat } from '../../../../shared/index.ts'
 import { latestRun, sessionState } from '../../lib/agent/agentSession.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
+import { seesSubagents } from './seesSubagents.ts'
 import { asksFirst } from './askFirst.ts'
 import type { Reason } from './threadVoice.ts'
 
@@ -14,7 +15,7 @@ export const wroteToChats = (chat: Chat): boolean => isOwnChat(chat) && chat.act
 
 export function usedHere(chat: Chat, read: SubagentsChat | null): MessagesUsed | null {
   const used = read && 'messagesUsed' in read ? read.messagesUsed : undefined
-  if (!used || used.run !== latestRun(chat)?.id || sessionState(chat) !== 'complete' || asksFirst(chat) || !isOwnChat(chat)) return null
+  if (!used || used.run !== latestRun(chat)?.id || sessionState(chat) !== 'complete' || asksFirst(chat) || !seesSubagents(chat)) return null
   return used
 }
 
