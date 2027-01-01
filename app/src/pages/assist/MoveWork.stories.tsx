@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, AgentRun, AgentSession, Computer, MoveSuggestion, RunMove } from '../../../../shared/index.ts'
+import { orderServer } from '../../lib/order/testing/orderServer.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { subagentCalls } from './subagentsRead.ts'
@@ -32,13 +33,13 @@ const ACCOUNTS = [
 ]
 const move = (state: RunMove['state'], more: Partial<RunMove> = {}): RunMove => ({ state, machine: OFFICE.id, computer: OFFICE.name, agent: 'claude', ...more })
 
-type Scene = { state?: AgentRun['state']; moving?: RunMove; next?: boolean; tool?: string; subagents?: number }
+type Scene = { model?: string | null; state?: AgentRun['state']; moving?: RunMove; next?: boolean; tool?: string; subagents?: number }
 
-function scene({ state = 'running', moving, next = false, tool = 'Read', subagents = 0 }: Scene) {
+function scene({ model = 'sonnet', state = 'running', moving, next = false, tool = 'Read', subagents = 0 }: Scene) {
   const over = state === 'stopped' || state === 'done'
-  const run = { id: RUN, state, startedAt: ago(9), claimedAt: ago(9), agent: 'claude', model: 'sonnet', ...(over && { endedAt: ago(4) }), ...(state === 'lost' && { lostAt: ago(4) }), ...(moving && { moving }) }
+  const run = { id: RUN, state, startedAt: ago(9), claimedAt: ago(9), agent: 'claude', ...(model && { model }), ...(over && { endedAt: ago(4) }), ...(state === 'lost' && { lostAt: ago(4) }), ...(moving && { moving }) }
   const later = { id: NEXT, state: 'running', startedAt: ago(4), claimedAt: ago(3), agent: 'claude', model: 'sonnet' }
-  const record = { id: RUN, session: ID, state, agent: 'claude', machine: 'mach_studio', choice: { kind: 'chat', source: 'claude/mark/one', label: 'm…v@kestrel.example', reason: 'default_agent', computer: 'your_default' }, ...(moving && { moving }) }
+  const record = { id: RUN, session: ID, state, agent: 'claude', model, requestedModel: model, machine: 'mach_studio', choice: { kind: 'chat', source: 'claude/mark/one', label: 'm…v@kestrel.example', reason: 'default_agent', computer: 'your_default' }, ...(moving && { moving }) }
   update(s => ({
     computers: [computer('mach_studio', 'Studio Mac', 'macOS 16.2', state === 'lost' ? 'offline' : 'online'), OFFICE], agentAccounts: ACCOUNTS, computer: { ...s.computer, agent: 'claude', machine: 'mach_studio' },
     agentRuns: [record, ...(next ? [{ ...record, id: NEXT, state: 'running', machine: OFFICE.id, moving: undefined }] : [])] as unknown as AgentRun[],
@@ -214,7 +215,8 @@ export const MoveBackToFirstComputer: Story = {
     setup: () => {
       const path = scene({})
       const other = computer('other', 'Laptop', 'Ubuntu 24.04')
-      update(s => ({ computers: [...s.computers ?? [], other], agentAccounts: [...ACCOUNTS, account('four', other.id, 'm…v@kestrel.example')] }))
+      const office = { ...OFFICE, agents: OFFICE.agents.map(one => one.id === 'codex' ? { ...one, models: ['gpt-6-luna'] } : one) }
+      update(s => ({ computer: { ...s.computer, models: { ...s.computer.models, codex: 'gpt-6-luna' } }, computers: [...(s.computers ?? []).map(one => one.id === OFFICE.id ? office : one), other], agentAccounts: [...ACCOUNTS, account('four', other.id, 'm…v@kestrel.example')] }))
       return path
     },
     beforeEach: taking(never),
@@ -224,12 +226,78 @@ export const MoveBackToFirstComputer: Story = {
     const dialog = await open(canvasElement)
     await userEvent.click(dialog.getByLabelText('Agent and account'))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Model')).toHaveTextContent('Your usual model'))
     await userEvent.click(dialog.getByLabelText('Computer'))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Laptop' }))
     await userEvent.click(dialog.getByLabelText('Computer'))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
     await waitFor(() => expect(sent).toEqual([[RUN, { source: 'codex/mark/four', machine: OFFICE.id }]]))
+  },
+}
+
+export const MovePaid: Story = {
+  ...page('/work', {
+    setup: () => {
+      const path = scene({})
+      update(() => ({
+        agentAccounts: ACCOUNTS.filter(one => one.machine !== OFFICE.id),
+        aiSources: [{ id: 'gateway', machine: OFFICE.id, agent: 'claude', name: 'My gateway', source: 'asrc_gateway/1', kind: 'key', host: 'gateway.example', state: 'ready', model: 'big-model' }],
+      }))
+      return path
+    },
+    beforeEach: taking(never),
+  }),
+  name: 'The person chooses an address charged per use',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Choose an account'))
+    await expect(dialog.getByRole('button', { name: 'Move' })).toBeDisabled()
+    await userEvent.click(dialog.getByLabelText('Agent and account'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /My gateway.*Charged per use/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Charged per use'))
+    await expect(dialog.getByLabelText('Model')).toHaveTextContent('Use the model set for this address')
+    await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
+    await expect(sent).toEqual([])
+  },
+}
+
+export const MoveAtLimit: Story = {
+  ...page('/work', {
+    setup: () => scene({}),
+    beforeEach: [taking(never), () => orderServer({ accounts: [{
+      source: 'claude/mark/one', agent: 'claude', label: 'Plan', computers: [OFFICE.name], state: 'ready', costs: false, restsUntil: ago(-10),
+    }] }).install()],
+  }),
+  name: 'Another account is ready while the current plan is at its limit',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent('Codex'))
+    await userEvent.click(dialog.getByLabelText('Agent and account'))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /limit until/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Agent and account')).toHaveTextContent(/limit until .*\d\d:\d\d/))
+    await expect(dialog.getByRole('button', { name: 'Move to Office desktop' })).toBeEnabled()
+    await expect(sent).toEqual([])
+  },
+}
+
+export const MoveModel: Story = {
+  ...on({}),
+  name: 'The same agent keeps the current model',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await waitFor(() => expect(dialog.getByLabelText('Model')).toHaveTextContent('Keep the current model'))
+  },
+}
+
+export const MoveWithoutModel: Story = {
+  ...on({ model: null }),
+  name: 'Without a requested model the destination account chooses',
+  play: async ({ canvasElement }) => {
+    const dialog = await open(canvasElement)
+    await waitFor(() => expect(dialog.getByLabelText('Model')).toHaveTextContent('Use the account’s default model'))
+    await userEvent.click(dialog.getByRole('button', { name: 'Move to Office desktop' }))
+    await waitFor(() => expect(sent).toEqual([[RUN, { source: 'claude/mark/one', machine: OFFICE.id }]]))
   },
 }
 

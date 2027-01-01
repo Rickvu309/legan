@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, AgentRun, Computer, SessionActivity } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, Computer, OrderAccount, SessionActivity } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { atComputer, destinationOf, firstDestination, mayHaveActed, movePlaces, suggestedName, subagentsLine, whyNoPlace } from './movePlaces.ts'
+import { atComputer, destinationOf, firstDestination, mayHaveActed, moveModelLabel, movePlaces, suggestedName, subagentsLine, whyNoPlace } from './movePlaces.ts'
 
 const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
   id, name, os: 'Linux', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '1', model: null }], ...more,
@@ -96,3 +96,69 @@ for (const suggested of [false, true]) {
     assert.equal(destinationOf(local, { ...choice, model: 'opus' }, { aiSources: [source] }), null)
   })
 }
+
+test('the first move option describes the model the destination can use', () => {
+  const account = { agent: 'codex', value: 'codex/mark/two' } as const
+  const offered = [{ value: 'gpt-6-luna', label: 'Luna' }]
+  const run = { agent: 'codex', requestedModel: 'gpt-6-luna', model: 'gpt-6-luna' } as const
+  assert.equal(moveModelLabel(run, account, offered, 'other'), 'Keep the current model')
+  assert.equal(moveModelLabel({ ...run, agent: 'claude' }, account, offered, 'gpt-6-luna'), 'Your usual model')
+  assert.equal(moveModelLabel(run, account, [{ value: 'other', label: 'Other' }], 'other'), 'Use the account’s default model')
+  assert.equal(moveModelLabel({ ...run, requestedModel: null }, account, offered, 'gpt-6-luna'), 'Use the account’s default model')
+  assert.equal(moveModelLabel({ ...run, model: 'default' }, account, offered, 'other'), 'Use Luna')
+  assert.equal(moveModelLabel(run, { ...account, value: 'asrc_local/1' }, offered, 'other'), 'Use the model set for this address')
+})
+
+test('a sign-in or address charged per use needs a choice when the current account is on a plan', () => {
+  const facts = {
+    computers: [studio, office],
+    agentAccounts: [signIn('studio'), signIn('office', { source: 'claude/mark/key', method: 'api_key' })],
+    aiSources: [{ id: 'gateway', source: 'asrc_gateway/1', agent: 'claude', machine: 'office', name: 'Gateway', host: 'gateway.example', kind: 'key', model: 'local', state: 'ready' } as const],
+  }
+  const accounts = accountsOf(facts)
+  const options = movePlaces(works, accounts, facts)
+  const here = options[0]!
+  assert.equal(here.accounts.length, 2)
+  assert.equal(firstDestination(options, other.value)?.source, null)
+  for (const { value, label } of here.accounts) {
+    assert.match(label, /Charged per use/)
+    assert.equal(atComputer(here, value)?.source, null)
+    assert.equal(firstDestination(options, other.value, { ...offer, agent: 'claude', source: value })?.source, null)
+    const selected = atComputer(here, value, true)
+    assert.equal(destinationOf(options, selected, facts)?.pick.source, value)
+  }
+  const alreadyPaid = movePlaces({ ...works, choice: { source: 'claude/mark/key', kind: 'chat', label: 'Key', reason: 'picked', computer: 'your_default' } }, accounts, facts)
+  assert.equal(firstDestination(alreadyPaid, 'claude/mark/key')?.source, 'claude/mark/key')
+})
+
+test('the dialog prefers a free plan across computers and on the computer the person chooses', () => {
+  const at = new Date(2026, 11, 18, 14)
+  const reset = new Date(2026, 11, 18, 14, 10)
+  const limits: { at: Date; accounts: OrderAccount[] } = { at, accounts: [{ source: other.value, agent: 'claude', label: 'Plan', state: 'ready', computers: ['Office'], costs: false, restsUntil: reset.toISOString() }] }
+  const facts = { computers: [studio, office], agentAccounts: both }
+  const options = movePlaces(works, accountsOf(facts), facts, limits)
+  const full = options[0]!
+  assert.match(full.accounts[0]!.label, /limit until 14:10/)
+  assert.equal(firstDestination(options, other.value)?.source, other.value)
+  const free = { id: 'laptop', name: 'Laptop', accounts: [plan] }
+  const mixed = { ...full, accounts: [...full.accounts, plan] }
+  assert.equal(firstDestination([full, free], other.value)?.machine, free.id)
+  assert.equal(firstDestination([full, free], other.value, { ...offer, agent: other.agent, source: other.value })?.source, null)
+  assert.equal(atComputer(mixed, other.value)?.source, plan.value)
+  assert.equal(atComputer(mixed, other.value, true)?.source, other.value)
+  const after = movePlaces(works, accountsOf(facts), facts, { ...limits, at: reset })
+  assert.doesNotMatch(after[0]!.accounts[0]!.label, /limit/)
+  assert.equal(firstDestination(after, other.value)?.machine, office.id)
+})
+
+test('changing computers does not repeat a paid choice or hide the preferred account', () => {
+  const charged = { ...plan, needsChoice: true }
+  const onlyPaid = { id: 'key', name: 'Key', accounts: [charged] }
+  const mixed = { id: 'office', name: 'Office', accounts: [charged, other] }
+  assert.equal(firstDestination([onlyPaid, mixed], plan.value)?.machine, mixed.id)
+  const manual = atComputer(mixed, plan.value, true)!
+  assert.equal(manual.source, plan.value)
+  assert.equal(atComputer(onlyPaid, manual.preferred)?.source, null)
+  assert.equal(atComputer(mixed, manual.preferred)?.source, other.value)
+  assert.equal(destinationOf([mixed], atComputer(places[0], plan.value), {}), null)
+})
