@@ -34,8 +34,10 @@ export async function outsideAgent(page, { site, server }, name, project) {
   let returned
   const callback = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1')
-    if (url.pathname === '/callback') returned = url.searchParams
-    if (returned && url.pathname === '/callback') return res.writeHead(303, { location: '/done' }).end()
+    if (url.pathname === '/callback') {
+      returned = url.searchParams
+      return res.writeHead(303, { location: '/done' }).end()
+    }
     res.writeHead(200, { 'content-type': 'text/plain' }).end('Back in the app')
   })
   callback.listen(0, '127.0.0.1')
@@ -59,10 +61,21 @@ export async function outsideAgent(page, { site, server }, name, project) {
     },
   }
   const statuses = []
+  let drop = false
+  let lost
   const send = async (input, init) => {
     const sent = new Request(input, init)
     const answer = await loopback(new URL(server).port, sent)
-    if (sent.url === address.href && sent.method === 'POST') statuses.push(answer.status)
+    if (sent.url === address.href && sent.method === 'POST') {
+      statuses.push(answer.status)
+      if (drop) {
+        drop = false
+        const text = await answer.text()
+        const event = text.split('\n').findLast(line => line.startsWith('data:'))
+        lost = JSON.parse(event ? event.slice(5) : text).result
+        throw new TypeError('Lost the answer')
+      }
+    }
     return answer
   }
   const open = () => {
@@ -111,6 +124,13 @@ export async function outsideAgent(page, { site, server }, name, project) {
   }
   return {
     name, tools, writes, call, use, read,
+    async lose(name, args) {
+      drop = true
+      lost = null
+      await assert.rejects(call(name, args), /Lost the answer/)
+      assert.ok(lost && !lost.isError, `${name} answered ${lost?.content[0].text}`)
+      return lost.structuredContent
+    },
     async disconnected() {
       statuses.length = 0
       await assert.rejects(call('status'), UnauthorizedError)
@@ -196,7 +216,7 @@ export function losingAnswers(agent) {
     async use(name, args) {
       if (!agent.writes.includes(name)) return agent.use(name, args)
       const sent = { request_id: requestId(), ...args }
-      const lost = await agent.use(name, sent)
+      const lost = await agent.lose(name, sent)
       const answer = await agent.use(name, sent)
       assert.deepEqual(answer, lost, name)
       repeated.add(name)
@@ -224,11 +244,10 @@ export async function tryEveryTool(limited, full, repository) {
   await reached(full, attempt, 'done')
   const decision = await inspectBuild(full, attempt, 'passed')
   const { id: review } = await full.use('review_work', decision)
-  const { items: [blueprint] } = await full.use('find', { project, kind: 'blueprint' })
-  const { items: [requirement] } = await full.use('find', { project, kind: 'requirement' })
+  const { blueprint, requirement } = plan
   const { id: run } = await full.use('start_work', { ids: [issue], agent: 'claude', model: 'haiku' })
   const ids = { project, issue, document, suggested, attempt, review, target, run, order: plan.order.id, blueprint: blueprint.id, requirement: requirement.id }
-  const missing = Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, id.replace(/[a-z0-9]+(?=(:1)?$)/i, word => 'Z'.repeat(word.length))]))
+  const missing = Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, id.replace(/[a-z0-9]+(?=(:1)?$)/i, word => /^\d+$/.test(word) ? '999999' : 'Z'.repeat(word.length))]))
   const inputs = p => ({
     status: {},
     find: { project: p.project },
