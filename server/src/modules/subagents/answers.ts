@@ -1,7 +1,7 @@
 import type { RunState } from '../../../../shared/index.ts'
 import { quoted } from './names.ts'
 import { shortTitle } from './shortNames.ts'
-import { endLine } from './whyEnded.ts'
+import { endInChat } from './whyEnded.ts'
 
 export type Who = { name: string; title: string | null }
 export type StartedPart = Who & { ai: string; computer: string | null; waits: string | null; note: string | null }
@@ -45,6 +45,12 @@ export function startedText(parts: readonly (StartedPart | KnownPart | RefusedPa
   return [started > 0 && `Started ${started} of ${parts.length}.`, lines, going > 0 && `${END} Legan starts your next turn ${wait(going, each && started > 0)}.`].filter(Boolean).join('\n\n')
 }
 
+export function asItWasText(paths: readonly string[]): string {
+  const names = paths.slice(0, CHOICES).map(path => quoted(path, STEP)).join(', ')
+  const more = paths.length > CHOICES ? ` and ${paths.length - CHOICES} more` : ''
+  return `${names}${more} went along as ${paths.length === 1 ? 'it was' : 'they were'} when this turn began. What you changed since then is not in ${paths.length === 1 ? 'it' : 'them'}.`
+}
+
 const time = (minutes: number): string => (minutes < 1 ? 'for less than a minute' : minutes === 1 ? 'for 1 minute' : `for ${minutes} minutes`)
 
 function stateLine(one: Checked): string {
@@ -59,7 +65,7 @@ function stateLine(one: Checked): string {
   }
   if (state === 'lost') return `${ENDED.lost}. It may go on when the computer is back.`
   if (state === 'done') return `${ENDED.done}. What it wrote comes with your next turn${isReadable ? ', or read it with read_chat' : ''}.`
-  return [state === 'failed' ? endLine(ended) : `${ENDED[state]}.`, said && `It said: ${quoted(said, STEP)}.`, isReadable && 'Read what it wrote with read_chat.'].filter(Boolean).join(' ')
+  return [state === 'failed' ? endInChat(ended) : `${ENDED[state]}.`, said && `It said: ${quoted(said, STEP)}.`, isReadable && 'Read what it wrote with read_chat.'].filter(Boolean).join(' ')
 }
 
 const checkedLine = (one: Checked): string => [`${headOf(one)}: ${stateLine(one)}`, one.titleOutside !== null && `Title: ${shortTitle(one.titleOutside)}`].filter(Boolean).join(' ')

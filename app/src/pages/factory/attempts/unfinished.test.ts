@@ -33,6 +33,11 @@ test('the line says where the code is and until when, or why it isn’t kept', (
   assert.equal(unfinishedLine(attempt(1)), null)
   const apart = { machine: 'studio', machineName: 'Studio Mac', accountMachine: 'desk', accountMachineName: 'Workstation' } as WorkAttempt['target']
   assert.equal(unfinishedLine(attempt(1, { unfinished: { why: 'nothing' }, target: apart })), 'The agent worked on Workstation. Its files come back only when it finishes, so none were kept.')
+  const line = (why: string, more = {}) => unfinishedLine(attempt(1, { unfinished: { why, there: true, ...more }, target: apart }))
+  assert.equal(line('nothing'), 'It had changed no file yet.')
+  assert.match(line('change_holds_key') ?? '', /a key that is saved on Workstation, so Legan didn’t bring the files back/)
+  assert.match(line('runner_outdated') ?? '', /^The agent worked on Workstation\. Legan there is too old/)
+  for (const why of ['timed_out', 'proxy_cut', 'not_brought', 'machine_revoked', 'toString']) assert.equal(line(why), 'The agent worked on Workstation, and its files couldn’t be brought back from there, so the next build can’t go on from them.')
 })
 
 test('an install command that failed on earlier code offers a fresh start and says when that helps', () => {

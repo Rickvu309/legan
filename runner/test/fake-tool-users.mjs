@@ -33,12 +33,20 @@ async function talk({ url, authorization, prefix, asks, close, secret }) {
       const { content, isError } = await ask('tools/call', { name, arguments: args })
       steps.push({ name, ok: !isError, text: content[0].text })
     }
+    const own = /\\[calls (.*)\\]/.exec(globalThis.said ?? '')
+    if (own) {
+      for (const { write, name, args } of JSON.parse(own[1])) {
+        if (write) require('node:fs').writeFileSync(write.path, write.text)
+        else await call(name, args)
+      }
+      return { offered: [], steps, secret, leaks }
+    }
     await call('find_chats', { words: 'prices' })
     await call('find_chats', { words: 'refuse' })
     return { offered: tools.map(tool => prefix + tool.name), steps, secret, leaks }
   } catch (error) { return { offered: [], steps: [], went: error.message.slice(0, 40) } } finally { close?.() }
 }
-const heard = async () => { let text = ''; for await (const part of process.stdin) text += part; return text }
+const heard = async () => { let text = ''; for await (const part of process.stdin) text += part; globalThis.said = text; return text }
 const out = event => console.log(JSON.stringify(event))
 const now = Date.now().toString(16).padStart(12, '0')
 const fresh = now.slice(0, 8) + '-' + now.slice(8) + '-7000-8000-' + require('node:crypto').randomBytes(6).toString('hex')
