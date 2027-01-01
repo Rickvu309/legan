@@ -246,7 +246,7 @@ test('the tools that act say that their id may come again, and a tool says so on
   const res = await s.call(main.tools!.path, main.tools!.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
   const { result: { tools } } = await res.json() as { result: { tools: { name: string; annotations: { readOnlyHint: boolean; idempotentHint?: boolean }; _meta?: Record<string, unknown> }[] } }
   assert.deepEqual(tools.filter(({ _meta: meta }) => meta?.['legan/repeats'] === 'same-id').map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent'])
-  assert.deepEqual(tools.filter(({ annotations }) => !annotations.readOnlyHint).map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent'])
+  assert.deepEqual(tools.filter(({ annotations }) => !annotations.readOnlyHint).map(({ name }) => name).toSorted(), ['message_chat', 'start_subagent', 'stop_subagent', 'suggest_move'])
   assert.ok(tools.every(({ annotations }) => !('idempotentHint' in annotations)))
   assert.deepEqual(tools.flatMap(({ name, _meta: meta }) => (meta?.['legan/files'] ? [[name, meta['legan/files']]] : [])).toSorted(), [['message_chat', 'messages'], ['start_subagent', 'subagents']])
   const plain = tool('send', 'Send it', { reads: false, input: z.strictObject({}), use: async () => 'sent' })

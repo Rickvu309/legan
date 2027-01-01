@@ -182,6 +182,7 @@ export type AgentSession = {
   creator?: string | null
   model?: string
   parent?: string | null
+  moveSuggestion?: { id: string; run: string } | null
   wishes?: string[]
   talks?: SubagentsTalkSign[]
   line?: WaitingItem[]

@@ -124,6 +124,19 @@ export const SignIn: Story = {
 export const SignInView: Story = { ...opened('account:claude'), name: 'A subscription’s details' }
 export const SignInDark: Story = { ...opened('account:claude'), globals: { theme: 'dark' } }
 
+const OPUS_USED = { ...CLAUDE, windows: [...CLAUDE.windows, { ...left('seven_day_opus', 0, at(21, 9)), someModels: true as const }] }
+export const OneModelUsedUp: Story = {
+  ...opened('account:claude', { accounts: [OPUS_USED, CHATGPT, DEEPSEEK] }),
+  name: 'A subscription with only its Opus limit used up keeps the number of the whole plan',
+  play: async ({ canvasElement }) => {
+    const claude = await pane(canvasElement, 'Claude')
+    const limits = await claude.findByRole('region', { name: 'Limits' })
+    await expect([...limits.querySelectorAll('.hubt-limit b')].map(words)).toEqual(['62% left', '71% left', '0% left'])
+    await expect(within(limits).getByText('Weekly Opus window')).toBeVisible()
+    await expect(claude.getByText(/^62% left at /)).toBeVisible()
+  },
+}
+
 const DOCUMENTS = { agent: 'claude', source: CLAUDE.source, model: null, machine: 'desktop' } as const
 const CHATS = { agent: 'claude', source: CLAUDE.source, model: null, machine: 'laptop' } as const
 export const ChooseWork: Story = {

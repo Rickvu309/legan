@@ -5,6 +5,7 @@ import type { AgentSession, RunState, SubagentsWish } from '../../../../shared/i
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { startStore, update } = await import('../../lib/store.ts')
 const { alsoLine, askedAloud, foldedText, openWishes, startOf, waitsHere, wantsLine } = await import('./askFirst.ts')
+const { moveSign } = await import('./seesSubagents.ts')
 const { workList } = await import('./workList.ts')
 
 startStore([])
@@ -66,4 +67,16 @@ test('a long text is cut at letters or lines, and never inside a letter', () => 
   assert.equal(startOf(`One\n${'\n'.repeat(40)}Two`), 'One…')
   assert.equal(foldedText({ text: 'a'.repeat(701), outside: false }), `${'a'.repeat(700)}…`)
   assert.equal(foldedText({ text: 'a'.repeat(100_000), outside: true }), null)
+})
+
+test('a move suggestion is read only while the matching turn runs with sub-agents on', () => {
+  const moveSuggestion = { id: 'suggestion', run: 'run' }
+  const session = chat('running', { moveSuggestion })
+  const enabled = (on: boolean) => update(s => ({ computer: { ...s.computer, subagents: { on } } }))
+  enabled(true)
+  assert.equal(moveSign(session), moveSuggestion.id)
+  assert.equal(moveSign(chat('done', { moveSuggestion })), null)
+  assert.equal(moveSign(chat('running', { moveSuggestion: { ...moveSuggestion, run: 'earlier' } })), null)
+  enabled(false)
+  assert.equal(moveSign(session), null)
 })

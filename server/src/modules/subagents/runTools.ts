@@ -3,8 +3,10 @@ import { z } from 'zod'
 import { isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import { tool, ToolRefused, type Clock, type Db, type RunId, type Tool } from '../../platform/index.ts'
 import type { RunFile, RunsHandle, RunView } from '../runs/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import { asItWasText, checkedText, forThePerson, messagedAgainText, messagedText, startedText, stillWorks, stoppedText, type Checked, type KnownPart, type RefusedPart, type StartedPart } from './answers.ts'
 import { keepTold, messagePart, partOf, toldBefore } from './calls.ts'
+import type { Access } from './choiceRules.ts'
 import { whatItIs, type Choices } from './computersText.ts'
 import type { Along, NamesFiles, OpenFiles } from './filesAlong.ts'
 import { filesNamed } from './givenFiles.ts'
@@ -13,6 +15,7 @@ import type { Holding } from './keys.ts'
 import { AT_ONCE, FILE_CHARS, FILES_AT_ONCE, KEY_LIMIT, MESSAGES_AT_ONCE, MOST_ROUNDS, TITLE_LIMIT } from './limits.ts'
 import { uniqueNames } from './names.ts'
 import { givesText } from './rights.ts'
+import { settingOf } from './setting.ts'
 import { sendEach, type ToSend } from './several.ts'
 import { shortName, subagentNamed } from './shortNames.ts'
 import type { Call } from './start.ts'
@@ -26,7 +29,7 @@ After you start sub-agents, finish what you can do without them, say in one or t
 
 export type ToChat = { files: NamesFiles; open: OpenFiles; ask(holder: Holding, name: string, question: string, asksInCall: number, kind: 'ask' | 'review', along: Along, note: string | null): Promise<string>; work(holder: Holding, name: string, message: string): Promise<string>; takeBack(holder: Holding, name: string): Promise<string> }
 export type QuestionFor = (holder: Holding, session: string) => Promise<'main' | 'person' | null>
-type Deps = { work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
+type Deps = { records: Pick<WorkspaceHandle, 'get'>; work: Pick<RunsHandle, 'choices' | 'get' | 'events' | 'chats' | 'search'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; db: Db; clock: Clock; questionFor: QuestionFor; given: Store['given']; toChat: ToChat }
 
 type Begun = { session: string; isNew: boolean; note: string | null }
 
@@ -71,9 +74,11 @@ const notesOf = (...notes: (string | false | null | undefined)[]): string => not
 const NONE_ALONG: Along = { files: [], byName: [] }
 const whoOf = (one: ListedSubagent) => ({ name: shortName(one), title: one.clean ? one.title : null })
 
-export function runTools({ work, subagents, db, clock, questionFor, given: everGiven, toChat }: Deps, holder: () => Holding): readonly Tool[] {
-  async function working({ workspace, runId }: Holding): Promise<void> {
-    if ((await work.get(workspace, runId))?.state !== 'running') throw closed()
+export function runTools({ records, work, subagents, db, clock, questionFor, given: everGiven, toChat }: Deps, holder: () => Holding): readonly Tool[] {
+  async function working({ workspace, runId }: Holding) {
+    const run = await work.get(workspace, runId)
+    if (run?.state !== 'running') throw closed()
+    return run
   }
   const listed = ({ workspace, runId }: Holding) => subagents.list(workspace, runId)
 
@@ -97,10 +102,10 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
     return new Set(texts)
   })
 
-  async function startPart(held: Holding, part: Part, choices: Choices, files: readonly RunFile[], isKnown: boolean, each: boolean, call: Call): Promise<RefusedPart | Begun> {
+  async function startPart(held: Holding, part: Part, choices: Choices, access: Access | null, files: readonly RunFile[], isKnown: boolean, each: boolean, call: Call): Promise<RefusedPart | Begun> {
     const { key, title, task, documents } = part
     const refusal = (refused: string): RefusedPart => ({ title, refused })
-    const ai = isKnown ? { pick: {}, note: null } : findAi(choices, part)
+    const ai = isKnown ? { pick: {}, note: null } : findAi(choices, part, access)
     if ('refused' in ai) return refusal(ai.refused)
     const given = isKnown ? { files: [], byName: [] } : await filesNamed(part.files ?? [], files, 'task', some => toChat.open(held, some))
     if ('refused' in given) return refusal(given.refused)
@@ -160,19 +165,21 @@ export function runTools({ work, subagents, db, clock, questionFor, given: everG
       }),
       async use({ subagents: parts, each = false }) {
         const held = holder()
-        await working(held)
-        const [choices, before, files] = await Promise.all([
+        const main = await working(held)
+        const [choices, before, files, setting] = await Promise.all([
           work.choices(held.workspace, held.person, held.outside),
           listed(held),
           parts.some(part => part.files?.length) ? work.chats.files(db, held.workspace, held.runId) : [],
+          settingOf(records, held.workspace),
         ])
+        const access = setting && { ownSource: main.choice?.source ?? null, usual: setting.source ?? null, not: setting.not }
         const known = new Set(before.map(({ session }) => session))
         const keys = new Set<string>()
         const done: (RefusedPart | Begun)[] = []
         const call: Call = {}
         for (const part of parts) {
           if (keys.has(part.key)) done.push({ title: part.title, refused: 'Another part of this call has the same key. Give each part its own key.' })
-          else done.push(await startPart(held, part, choices, files, known.has(startIds(held.session, part.key).session), each, call))
+          else done.push(await startPart(held, part, choices, access, files, known.has(startIds(held.session, part.key).session), each, call))
           keys.add(part.key)
         }
         const now = await listed(held)

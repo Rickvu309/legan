@@ -105,7 +105,7 @@ test('an invited person has no tools, no text of a named chat and no sub-agent, 
   }
   assert.deepEqual(await ask(token), await ask('subs_never'))
   const calls = {
-    start_subagent: { subagents: [{ key: 'one', title: 'Part', task: 'Read it' }] }, check_subagents: {}, stop_subagent: { chat: 'A1' }, message_chat: { messages: [{ chat: 'A1', message: 'Go on' }] }, list_computers: {},
+    start_subagent: { subagents: [{ key: 'one', title: 'Part', task: 'Read it' }] }, check_subagents: {}, stop_subagent: { chat: 'A1' }, message_chat: { messages: [{ chat: 'A1', message: 'Go on' }] }, list_computers: {}, suggest_move: { computer: 'Desk' },
   }
   for (const [name, input] of Object.entries(calls)) {
     assert.ok(mine.tools.allow.includes(`mcp__legan__${name}`), name)

@@ -7,7 +7,7 @@ import { FORM_OF } from './hubCosts.ts'
 import { closed, notFound, type Hubs } from './hubs.ts'
 import type { createPlansLeft } from './left.ts'
 import type { Part, PartContext } from './parts.ts'
-import { fullAsBefore, type createRests } from './rests.ts'
+import { fullAsBefore, isWholePlan, type createRests } from './rests.ts'
 import { PLAN_SIGN_INS, usesPlan } from './sources.ts'
 import type { Computer } from './store.ts'
 
@@ -30,7 +30,7 @@ function signInState(computer: Computer, { agent, state }: SignIn, rests: boolea
 }
 
 const windowsOf = ({ plans }: PlansLeft, source: string | undefined): HeldWindow[] =>
-  (plans.find(plan => plan.source === source)?.windows ?? []).map(({ window, used, resetsAt, reportedAt }) => ({ name: window, leftPercent: 100 - used, resetsAt, reportedAt }))
+  (plans.find(plan => plan.source === source)?.windows ?? []).map(({ window, used, resetsAt, reportedAt }) => ({ name: window, leftPercent: 100 - used, resetsAt, reportedAt, ...(!isWholePlan(window) && { someModels: true as const }) }))
 
 const planName = (agent: AgentId): string => AGENTS[agent].planSignIn.label.replace(/ account$/, '')
 

@@ -95,7 +95,7 @@ test('a subscription says what is left of each limit and when that was reported,
   assert.equal(state, 'ready')
   assert.deepEqual(windows.toSorted((a, b) => a.name.localeCompare(b.name)), [
     { name: 'five_hour', leftPercent: 62, resetsAt: RESETS, reportedAt: now },
-    { name: 'seven_day_opus', leftPercent: 0, resetsAt: RESETS, reportedAt: now },
+    { name: 'seven_day_opus', leftPercent: 0, resetsAt: RESETS, reportedAt: now, someModels: true },
   ])
   s.platform.clock.advance(60_000)
   const soon = new Date(s.platform.clock.now().getTime() + 60_000).toISOString()

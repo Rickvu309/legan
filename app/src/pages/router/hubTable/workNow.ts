@@ -3,7 +3,7 @@ import { untilText, whenText } from '../../../lib/when.ts'
 import { hubSources } from '../../../lib/hubs/hubs.ts'
 import { jobPath, jobTitle } from '../jobs.ts'
 import { spanText } from './onWeek.ts'
-import { QUIET, accountTile, and, idsOf, isOver, isToday, type HubTable, type Says } from './tableFacts.ts'
+import { QUIET, accountTile, and, idsOf, isOver, isToday, planWindows, type HubTable, type Says } from './tableFacts.ts'
 
 export type HubJob = { id: string; title: string; to: string | null; agent: string; computer: string | null; account: string | null; says: string; time: string | null; forHub: boolean }
 
@@ -119,7 +119,7 @@ export function limitNews({ accounts }: HubTable, held: readonly HeldAccount[], 
   const resting = accounts.filter(({ rests }) => rests)
   const [first] = resting
   if (!first) return null
-  const fullOf = (id: string) => held.find(account => account.id === id)!.windows.filter(window => window.leftPercent <= 0 && !isOver(window, now)).sort((a, b) => (a.resetsAt ?? '').localeCompare(b.resetsAt ?? ''))
+  const fullOf = (id: string) => planWindows(held.find(account => account.id === id)!).filter(window => window.leftPercent <= 0 && !isOver(window, now)).sort((a, b) => (a.resetsAt ?? '').localeCompare(b.resetsAt ?? ''))
   const ends = resting.map(({ id }) => fullOf(id).at(-1)?.resetsAt ?? null).filter(at => at !== null).sort()
   const said = resting.length > 1 ? `${and(resting.map(({ name }) => name))} have reached their limits.` : `${and([first.name])}’s ${limitName(fullOf(first.id).at(-1)?.name)} is used up.`
   const next = resting.length === 1 ? nextOf(held.find(({ id }) => id === first.id)!.source) : null
