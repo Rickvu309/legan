@@ -21,14 +21,14 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
     return found.texts
   }
 
-  async function requireRead(tx: Tx, call: WriteCall, id: string): Promise<void> {
+  async function requireRead(tx: Tx, call: WriteCall, id: string, marks: Readonly<Record<string, string>>): Promise<void> {
     const texts = await textsOf(tx, call, id)
     const scope = await call.scopeIn(tx)
     const open = await scope.keep(texts, ({ kind, id: one }) => ({ [kind === 'blueprint' ? 'blueprints' : 'requirements']: [one] }))
     if (open.length < texts.length) throw new ToolRefused(heldBack(texts[0]?.key ?? id))
     const unread: string[] = []
     for (const one of texts) {
-      if (!(await served.wasWholeTextWithThisMarkSentTo(tx, call.actor.agent.id, one))) unread.push(one.key ?? one.id)
+      if (one.mark !== marks[one.id] || !(await served.wasWholeTextWithThisMarkSentTo(tx, call.actor.agent.id, one))) unread.push(one.key ?? one.id)
     }
     if (unread.length) throw new ToolRefused(notRead(unread))
   }
@@ -84,7 +84,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
           ...actor,
           async still(tx: Tx, about?: Parameters<JudgedActor['still']>[1]) {
             await actor.still(tx, about)
-            await requireRead(tx, call, id)
+            await requireRead(tx, call, id, marks)
           },
           async done(tx: Tx, touched: Outcome['records'] | null) {
             const approval = await reads.approval(tx, call.actor, id)
