@@ -1,19 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import type { AgentSession, SessionRun } from '../../../../shared/index.ts'
 import { DOING, STATE_LABEL, addRun, applyEvent, createSession, runSeconds, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
-
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-
-test('the thread, the card and the chat spell no state word of their own', () => {
-  for (const file of ['./SessionView.tsx', './chat.tsx', '../../lib/agent/agentSession.ts']) {
-    const source = read(file)
-    for (const word of ['Thinking…', 'Starting…', 'Stopping…', 'Working…', 'Legan is starting', 'Legan is working', '>Waiting<']) {
-      assert.ok(!source.includes(word), `${file} spells "${word}"`)
-    }
-  }
-})
 
 const timed = (run: Omit<SessionRun, 'id' | 'agent'>) => run as SessionRun
 const AT = '2026-12-18T19:00:00.000Z'

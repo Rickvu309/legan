@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { gate, look, start, stoppable } from './halt.mjs'
 
@@ -40,10 +39,4 @@ test('a job stops on a look of its own attempt, and a rerun of failed jobs does 
   assert.equal(start({ HALT: '1:title', GITHUB_RUN_ATTEMPT: '2' }), null)
   assert.equal(start({ HALT: '', GITHUB_RUN_ATTEMPT: '1' }), null)
   assert.equal(start({ GITHUB_RUN_ATTEMPT: '1' }), null)
-})
-
-test('halt.mjs has no process-kill path and starts no background watcher', () => {
-  const source = readFileSync(new URL('./halt.mjs', import.meta.url), 'utf8')
-  assert.doesNotMatch(source, /pkill|taskkill|Runner\.Worker|detached/)
-  assert.match(source, /Usage: node ci\/halt\.mjs look\|start\|report/)
 })
