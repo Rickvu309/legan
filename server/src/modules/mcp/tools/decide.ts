@@ -83,7 +83,7 @@ export function decideTools({ platform: { db }, factory: { plan, read: reads }, 
         return plan.approveBlueprint({
           ...actor,
           async still(tx: Tx, about?: Parameters<JudgedActor['still']>[1]) {
-            await actor.still(tx, about)
+            if (id === '') await actor.still(tx, about)
             await requireRead(tx, call, id)
           },
           async done(tx: Tx, touched: Outcome['records'] | null) {
