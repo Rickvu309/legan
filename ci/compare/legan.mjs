@@ -12,14 +12,14 @@ import { client, cookieHeader } from '../verify/core/session.mjs'
 import { makeComputer } from '../verify/factory/bench.mjs'
 import { endAll } from './open.mjs'
 import { PLACE } from './service.mjs'
-import { putClaude, until, withoutOwn } from './shared.mjs'
+import { putClaude, putCodex, until, withoutOwn } from './shared.mjs'
 import { openWire } from './wire.mjs'
 
 const { talkFacts, talksOf } = await import('../../app/src/pages/assist/talks.ts').catch(() => ({ talksOf: () => [] }))
 const NAMES = { here: 'First computer', there: PLACE }
 const id = () => `compare-${randomBytes(6).toString('hex')}`
 
-export async function openLegan({ work, real, service, stops }) {
+export async function openLegan({ work, real, codex = null, service, stops }) {
   const { site, server } = await startLegan({ work, stops, assets: { fetch: async () => new Response('') }, switches: ['subagents'] })
   const api = client(site.origin)
   const wires = {}
@@ -46,7 +46,7 @@ export async function openLegan({ work, real, service, stops }) {
   for (const [i, [place, name]] of Object.entries(NAMES).entries()) {
     const computer = makeComputer(join(work, `computer-${i}`), { remotes: join(work, 'remotes') })
     mkdirSync(computer.env.LEGAN_HOME, { recursive: true })
-    const env = { ...withoutOwn(), HOME: computer.home, ...computer.env, LEGAN_CLAUDE: putClaude(join(computer.home, 'own'), { real, service, email }) }
+    const env = { ...withoutOwn(), HOME: computer.home, ...computer.env, LEGAN_CLAUDE: putClaude(join(computer.home, 'own'), { real, service, email }), ...(codex && { LEGAN_CODEX: await putCodex(computer.home, { real: codex, service }) }) }
     const legan = args => spawn(process.execPath, [join(import.meta.dirname, '../../runner/cli.mjs'), ...args], { env, stdio: ['ignore', 'ignore', 'inherit'], detached: true })
     const { code: pairing } = await call('POST', '/machines/pairing', {})
     const [exit] = await once(legan(['pair', pairing, '--server', `http://localhost:${wires[place].port}`, '--name', name]), 'exit')
@@ -60,25 +60,38 @@ export async function openLegan({ work, real, service, stops }) {
   }
   const machines = await until(async () => {
     const { computers: seen = [] } = await call('GET', '/machines')
-    return seen.length === 2 && seen.every(({ status, agents = [] }) => status === 'online' && agents.length) && seen
+    return seen.length === 2 && seen.every(({ status, agents = [] }) => status === 'online' && agents.length >= (codex ? 2 : 1)) && seen
   }, 'both computers')
   console.log(JSON.stringify(machines.map(({ name, agents }) => [name, agents])))
   const accounts = await until(async () => {
     const { records } = await call('GET', '/sync/snapshot')
     const read = records.filter(({ collection, deleted, data }) => collection === 'agentAccounts' && !deleted && data.method !== 'unread')
-    return read.length >= 2 && read
+    return read.length >= (codex ? 4 : 2) && read
   }, 'both accounts')
   for (const { data: { machine, agent, method, label, person = null } } of accounts) await call('POST', `/machines/${machine}/accounts`, { agent, method, label, person })
   const at = Object.fromEntries(Object.entries(NAMES).map(([place, name]) => [place, machines.find(one => one.name === name).id]))
   await call('POST', '/sync/mutations', { mutations: [{ mutationId: id(), collection: 'settings', id: 'computer', op: 'put', data: { machine: at.here, subagents: { on: true } } }] })
-  const answerOf = async (run, words) => {
-    for (let after = 0; ;) {
+  const answerOf = async (first, words, sessionId) => {
+    let [run, after] = [first, 0]
+    for (const end = Date.now() + 300_000; Date.now() < end;) {
       const { events, lastSeq } = await pageAsk('GET', `/runs/${run}/events?after=${after}&wait=1`)
       if (JSON.stringify(events).includes(words)) return Date.now()
+      if (!events.length) {
+        const { records } = await pageAsk('GET', '/sync/snapshot')
+        const chat = records.find(({ collection, id: one }) => collection === 'agentSessions' && one === sessionId)
+        const next = chat && latestRun({ id: sessionId, runs: [], activities: [], ...chat.data })?.id
+        if (next && next !== run) {
+          [run, after] = [next, 0]
+          continue
+        }
+        await new Promise(done => setTimeout(done, 50))
+      }
       after = lastSeq
     }
+    throw new Error('The page did not get the answer')
   }
   return {
+    root: join(homes.here),
     wires: Object.values(wires),
     turnOff() {
       wires.there.isDead = true
@@ -93,16 +106,16 @@ export async function openLegan({ work, real, service, stops }) {
       const { computers } = await call('GET', '/machines')
       return computers.find(({ id: one }) => one === at.there).status === 'offline'
     },
-    async start(message, place, words = null) {
+    async start(message, place, words = null, agent = 'claude') {
       if (words) {
         await pageAsk('GET', '/auth/session')
         await new Promise(done => setTimeout(done, 50))
       }
       const began = Date.now()
       const sessionId = id()
-      const send = (ask, text) => ask('POST', '/runs', { requestId: id(), sessionId, message: text, pick: { agent: 'claude', machine: at[place], chosen: true } })
+      const send = (ask, text) => ask('POST', '/runs', { requestId: id(), sessionId, message: text, pick: { agent, machine: at[place], chosen: true } })
       const { run } = await send(words ? pageAsk : call, message)
-      const shown = words && answerOf(run.id, words)
+      const shown = words && answerOf(run.id, words, sessionId)
       shown?.catch(() => {})
       const sessions = async () => {
         const { records } = await call('GET', '/sync/snapshot')

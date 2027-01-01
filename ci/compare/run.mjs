@@ -5,6 +5,7 @@ import { asks } from './asks.mjs'
 import { disagree } from './disagree.mjs'
 import { faults } from './faults.mjs'
 import { openPrograms } from './open.mjs'
+import { review } from './review.mjs'
 import { PLACE, startService, toldText } from './service.mjs'
 import { output, putClaude, until, withoutOwn } from './shared.mjs'
 import { openT3, VERSION } from './t3.mjs'
@@ -35,20 +36,32 @@ async function main() {
   const service = await startService(join(out, 'service.jsonl'))
   stops.push(service.close)
   const claude = (await output(real, ['--version'])).trim()
+  const isReview = row === 'review'
+  const codex = isReview ? resolve(process.env.REAL_CODEX) : null
+  let codexVersion = ''
+  if (codex) {
+    const { letSandboxStart } = await import('../../runner/install/let-sandbox-start.mjs')
+    await letSandboxStart()
+    codexVersion = `, Codex ${(await output(codex, ['--version'])).trim()}`
+    const { models } = JSON.parse(await output(codex, ['debug', 'models', '--bundled']))
+    process.env.CODEX_MODEL = models.filter(({ visibility }) => visibility === 'list').toSorted((a, b) => a.priority - b.priority)[0].slug
+    codexVersion += ` (${process.env.CODEX_MODEL})`
+  }
   const products = {}
   const opens = [...await Promise.all(VARIANTS.map(async name => [name, (await import(resolve(process.env.VARIANTS_AT, name, 'ci/compare/legan.mjs'))).openLegan])), ...OTHERS]
   for (const [name, open] of opens) {
     try {
-      products[name] = await open({ work: join(work, name), real, service: service.url, stops, out })
+      products[name] = await open({ work: join(work, name), real, codex, service: service.url, stops, out })
       console.log(`${name} is ready`)
     } catch (error) {
       console.log(`${name} is not ready: ${error.stack}`)
     }
   }
   const left = name => openPrograms(work, NAMES).filter(one => one.product === name && one.isFirst).length
-  const head = `Claude Code ${claude}, T3 Code ${VERSION}, Legan ${readFileSync(join(import.meta.dirname, 'variants'), 'utf8').trim()}. Round ${tries}. Seconds from the message of the person.`
-  if (['faults', 'disagree'].includes(row) && Object.keys(products).length < NAMES.length) throw new Error('Not every product is ready.')
+  const head = `Claude Code ${claude}${codexVersion}, T3 Code ${VERSION}, Legan ${readFileSync(join(import.meta.dirname, 'variants'), 'utf8').trim()}. Round ${tries}. Seconds from the message of the person.`
+  if (['faults', 'disagree', 'review'].includes(row) && Object.keys(products).length < NAMES.length) throw new Error('Not every product is ready.')
   if (row === 'faults') return faults({ products, service, out, head, left, round: tries, calm: Number(only ?? 2), full: 1 })
+  if (isReview) return review({ products, service, out, head, left, round: tries, writers: only ? [only] : ['claude', 'codex'] })
   if (row === 'disagree') return disagree({ products, service, out, head, left, round: tries })
   if (row === 'gone') return asks({ products: Object.fromEntries(tries % 2 ? Object.entries(products) : Object.entries(products).toReversed()), service, tries: 0, out, head: `Claude Code ${claude}, T3 Code ${VERSION}. Try ${tries}: ${Object.keys(products).length} products.` })
   if (row === 'asks') return asks({ products, service, tries, out, head: `Claude Code ${claude}, T3 Code ${VERSION}, Legan ${process.env.GITHUB_SHA?.slice(0, 10)}. ${tries} tries for each cell.` })
@@ -128,7 +141,7 @@ async function main() {
   if (wrong.length || Object.keys(products).length < NAMES.length) process.exitCode = 1
 }
 
-const MINUTES = ['faults', 'disagree'].includes(row) ? 50 : 25
+const MINUTES = ['faults', 'disagree', 'review'].includes(row) ? 50 : 25
 const limit = setTimeout(() => { console.log(`Stopped after ${MINUTES} minutes.`); process.exit(1) }, MINUTES * 60_000)
 await main().finally(async () => {
   clearTimeout(limit)

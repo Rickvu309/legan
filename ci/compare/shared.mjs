@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -28,4 +28,15 @@ export function putClaude(bin, { real, service, email }) {
   return path
 }
 
-export const withoutOwn = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ANTHROPIC|CLAUDE|GITHUB_|ACTIONS_|RUNNER_|LEGAN_|T3)/.test(name)))
+export async function putCodex(home, { real, service }) {
+  const { signedInCodex } = await import('../../runner/install/codex-tools-check.mjs')
+  const at = join(home, '.codex')
+  mkdirSync(at, { recursive: true })
+  mkdirSync(join(home, 'bin'), { recursive: true })
+  writeFileSync(join(at, 'auth.json'), signedInCodex())
+  writeFileSync(join(at, 'config.toml'), `model_provider = "stand"\nchatgpt_base_url = "${service}/codex/backend-api"\n[model_providers.stand]\nname = "stand"\nbase_url = "${service}/codex/v1"\nwire_api = "responses"\nrequires_openai_auth = true\n`)
+  symlinkSync(real, join(home, 'bin/codex'))
+  return real
+}
+
+export const withoutOwn = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ANTHROPIC|CLAUDE|CODEX|OPENAI|GITHUB_|ACTIONS_|RUNNER_|LEGAN_|T3)/.test(name)))

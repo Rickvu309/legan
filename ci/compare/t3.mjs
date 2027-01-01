@@ -4,7 +4,7 @@ import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { endAll } from './open.mjs'
 import { PLACE } from './service.mjs'
-import { output, putClaude, until, withoutOwn } from './shared.mjs'
+import { output, putClaude, putCodex, until, withoutOwn } from './shared.mjs'
 import { openWire } from './wire.mjs'
 
 export const VERSION = '0.1.18'
@@ -59,8 +59,10 @@ async function openPage(origin, code) {
   return { ask, shown }
 }
 
-export async function openT3({ work, real, service, stops, out }) {
+export async function openT3({ work, real, codex = null, service, stops, out }) {
   const at = join(work, 't3')
+  const newest = (await output('npm', ['view', 't3', 'version'])).trim()
+  if (newest !== VERSION) console.log(`The newest T3 Code is ${newest}. The other rows used ${VERSION}, and so does this one.`)
   mkdirSync(at, { recursive: true })
   await output('npm', ['install', '--prefix', at, '--ignore-scripts', '--no-audit', '--no-fund', `t3@${VERSION}`])
   const { packages } = JSON.parse(readFileSync(join(at, 'package-lock.json'), 'utf8'))
@@ -74,6 +76,7 @@ export async function openT3({ work, real, service, stops, out }) {
     mkdirSync(join(base, 'userdata'), { recursive: true })
     mkdirSync(project, { recursive: true })
     putClaude(join(home, 'bin'), { real, service, email: 'person@compare.test' })
+    if (codex) await putCodex(home, { real: codex, service })
     const env = { ...withoutOwn(), HOME: home, PATH: `${join(home, 'bin')}:${process.env.PATH}`, T3CODE_TELEMETRY_ENABLED: 'false' }
     const t3 = (...args) => output(program, args, { env, cwd: project })
     writeFileSync(join(project, 'README.md'), '# Shop\n')
@@ -129,6 +132,7 @@ export async function openT3({ work, real, service, stops, out }) {
     one.projectId = /"(?:projectId|id)":"([^"]+)"/.exec(projects)[1]
   }
   return {
+    root: join(side.here.home, 'shop'),
     wires: [wire],
     turnOff() {
       wire.isDead = true
@@ -143,10 +147,10 @@ export async function openT3({ work, real, service, stops, out }) {
       const { links } = await side.here.use('t3_environment_links', {})
       return links.every(({ status }) => status !== 'reachable')
     },
-    async start(message, place, words = null) {
+    async start(message, place, words = null, agent = 'claude') {
       const { use, page, projectId } = side[place]
       const began = Date.now()
-      const { threadId } = await page.ask('orchestration.launchThread', { commandId: randomUUID(), projectId, title: message.slice(0, 80), initialMessage: { text: message, attachments: [] }, runtimeMode: 'full-access', interactionMode: 'default', modelSelection: { instanceId: 'claudeAgent', model: 'claude-sonnet-5-5' }, workspaceStrategy: { type: 'root' } })
+      const { threadId } = await page.ask('orchestration.launchThread', { commandId: randomUUID(), projectId, title: message.slice(0, 80), initialMessage: { text: message, attachments: [] }, runtimeMode: 'full-access', interactionMode: 'default', modelSelection: agent === 'codex' ? { instanceId: 'codex', model: process.env.CODEX_MODEL } : { instanceId: 'claudeAgent', model: 'claude-sonnet-5-5' }, workspaceStrategy: { type: 'root' } })
       const shown = words && page.shown(threadId, words)
       shown?.catch(() => {})
       return {

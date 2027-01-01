@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
+import { claudeOffer, codexOffer } from './offers.mjs'
 import { answerOfRole } from './roles.mjs'
 
 const MARK = /\[(told|find|read|ask|copy|work|question) (\w+)(?: (here|there))?\]/
@@ -92,6 +93,8 @@ export function answerTo(body) {
   const all = body.messages.flatMap(blocksOf)
   const words = all.map(({ text }) => text ?? '').join('\n')
   if (!tools.some(({ name }) => name === 'Read') && !/\[question \w+\]/.test(words)) return { side: true, text: 'ok' }
+  const ofOffer = claudeOffer(body)
+  if (ofOffer) return ofOffer
   const ofRole = answerOfRole(body, PLACE)
   if (ofRole) return ofRole
   const isCopy = /This is a copy of your conversation|asks this copy of your conversation|asks something about the conversation below/.test(words)
@@ -143,6 +146,24 @@ export async function startService(logFile) {
     for await (const part of req) parts.push(part)
     const path = req.url.split('?')[0]
     const say = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
+    if (path.startsWith('/codex/')) {
+      if (!path.endsWith('/responses') || req.method !== 'POST') {
+        log.push({ at, other: `${req.method} ${path}` })
+        res.writeHead(404, { 'content-type': 'application/json' })
+        return res.end('{}')
+      }
+      const asked = JSON.parse(Buffer.concat(parts).toString())
+      const { entry: own, item } = codexOffer(asked)
+      const entry = { at, ...own, model: asked.model }
+      const usage = { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 }
+      res.on('finish', () => {
+        entry.end = Date.now()
+        log.push(entry)
+        appendFileSync(logFile, `${JSON.stringify(entry)}\n`)
+      })
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      return res.end([{ type: 'response.created', response: { id: 'r' } }, { type: 'response.output_item.done', output_index: 0, item }, { type: 'response.completed', response: { id: 'r', output: [], usage } }].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+    }
     if (path.endsWith('/count_tokens')) return say({ input_tokens: 1 })
     if (!path.endsWith('/messages') || req.method !== 'POST') {
       log.push({ at, other: `${req.method} ${path}` })
