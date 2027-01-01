@@ -33,6 +33,18 @@ const KEYS = {
   End: { code: 'End', keyCode: 35 },
   ContextMenu: { code: 'ContextMenu', keyCode: 93 },
 }
+const MOVES_MS = 1000
+const RESTS = `async function (most) {
+  const frame = () => new Promise(done => { requestAnimationFrame(done); setTimeout(done, 50) })
+  const box = () => { const { x, y, width, height } = this.getBoundingClientRect(); return [x, y, width, height].join() }
+  const end = performance.now() + most
+  for (let before = box(); performance.now() < end;) {
+    await frame()
+    const now = box()
+    if (now === before) return
+    before = now
+  }
+}`
 const MODIFIERS = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Shift: 8, Mod: process.platform === 'darwin' ? 4 : 2 }
 
 function startChrome({ width, height }) {
@@ -278,8 +290,14 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     }
   }
 
+  const rests = async backendNodeId => {
+    const { object } = await cdp.send('DOM.resolveNode', { backendNodeId })
+    await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: RESTS, arguments: [{ value: MOVES_MS }], awaitPromise: true })
+  }
+
   const centre = async backendNodeId => {
     await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => {})
+    await rests(backendNodeId).catch(() => {})
     const { model } = await cdp.send('DOM.getBoxModel', { backendNodeId })
     const [x1, y1, , , x3, y3] = model.border
     return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 }
