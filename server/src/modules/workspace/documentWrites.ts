@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Tx } from '../../platform/index.ts'
 import { documentSharing, validatedSharing } from './documentSharing.ts'
 import type { Mutation, Reader } from './index.ts'
-import { readOne } from './read.ts'
+import { readLastData, readOne } from './read.ts'
 import { documentRolesIn, personIn } from './reading.ts'
 import { sharingHistory } from './sharingHistory.ts'
 import { gateIn } from './visible.ts'
@@ -21,6 +21,9 @@ const KEPT: readonly string[] = [...SHARING, 'movedAt']
 const CLOSED: readonly unknown[] = [undefined, 'Only you', 'Restricted']
 const AHEAD_MS = 5 * 60_000
 const STORED_OWNER = 'mv'
+const DELETED = 'deletedDocuments'
+const EDITS: readonly unknown[] = ['Owner', 'Can edit']
+export const FOLLOWS_WRITTEN: readonly string[] = ['library', DELETED]
 const SOMEBODY_ELSE = 'somebody else'
 const forbidden = { refused: 'forbidden' } as const
 
@@ -146,5 +149,22 @@ export async function documentWritesIn(tx: Tx, { reader, membership, members, no
     return m.op === 'delete' || !data ? { m } : changed(m, data, row, stored, own, pending)
   }
 
-  return { roleOf, rule }
+  async function documentRole(id: unknown) {
+    if (typeof id !== 'string' || !id) return null
+    const live = await readOne(tx, workspace, 'documents', id)
+    return roleOf(live ? live.data : (await readLastData(tx, workspace, 'documents', [id])).get(id) ?? null)
+  }
+
+  const isMine = (data: Data | null) => !!data && personIn(workspace, data['user']) === person
+
+  const follows: Rule = async (m, { row, last }) => {
+    const before = !row ? null : row.deleted ? await last() : row.data
+    const after = m.op === 'delete' ? null : isData(m.data) ? (m.op === 'patch' ? { ...before, ...m.data } : m.data) : null
+    const living = row && !row.deleted ? before : null
+    if (m.collection === DELETED) return (living && !isMine(living)) || (after && !isMine(after)) ? { refused: 'not_found' } : { m }
+    for (const data of [living, after]) if (data && !EDITS.includes(await documentRole(data['doc']))) return { refused: 'not_found' }
+    return { m }
+  }
+
+  return { roleOf, rule, follows }
 }

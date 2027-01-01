@@ -14,8 +14,8 @@
 .ws-sp-row:last-of-type { margin-bottom: 7px; }
 .ws-sp-options { padding: 0 6px 6px; max-height: 240px; }
 .ws-sp-opt { padding: 0 8px; border-radius: var(--r-item); cursor: default; }
-.ws-sp-opt .wx-n { flex: 0 1 auto; }
-.ws-sp-opt small { flex: 0 100 auto; min-width: 48px; margin-inline-start: auto; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; color: var(--caption); font-size: var(--text-xs); }
+.ws-sp-opt .wx-n, .ws-sp-from .wx-n { flex: 0 1 auto; }
+.ws-sp-opt small, .ws-sp-from small { flex: 0 100 auto; min-width: 48px; margin-inline-start: auto; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; color: var(--caption); font-size: var(--text-xs); }
 .ws-sp-opt.active { background: var(--hover-raised); }
 .ws-sp-none { padding: 8px 14px 14px; font-size: var(--text-sm); color: var(--caption); }
 .ws-sp-solo { padding: 0 14px 12px; font-size: var(--text-sm); line-height: 18px; color: var(--muted); text-wrap: pretty; }
