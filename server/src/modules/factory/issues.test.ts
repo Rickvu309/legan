@@ -324,6 +324,18 @@ test('a shared computer reads no GitHub issues, for its owner either, and a requ
   assert.match(refused.body.error?.message ?? '', /A shared computer runs builds/)
 })
 
+test('GitHub issues open on the personal computer when a shared computer also has the repository', async () => {
+  const s = await setupBuilds()
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await s.desk.claim([], SHARED_REPORT)
+  assert.equal(await s.machines.setAudience(s.person.accountId, s.desk.machineId, 'workspace', null), true)
+  const personal = await s.computer(s.person, 'Personal')
+  const read = await requestRead(s)
+  assert.ok(read)
+  assert.equal((await personal.claim())[0]?.id, read)
+  assert.deepEqual(await s.desk.claim([], SHARED_REPORT), [])
+})
+
 for (const target of ['project', 'order']) test(`deleting the ${target} stops the build and erases its quoted issue`, async () => {
   const s = await setupBuilds()
   const workspace = s.person.accountId

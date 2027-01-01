@@ -5,7 +5,7 @@ export type TalkRow = AskRow & { n: string; kind: 'ask' | 'work'; main: string }
 export type Pair = Pick<TalkRow, 'main' | 'asked'>
 export type Talk = Pair & { person: AccountId; messages: number; latest: readonly TalkRow[]; review: readonly TalkRow[] }
 
-const FIELDS = 'n, kind, main_session as main, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at, files'
+const FIELDS = 'n, kind, main_session as main, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at, files, ended_run as "endedRun"'
 
 const KINDS = 2
 export const CURSOR = /^\d{1,18}$/

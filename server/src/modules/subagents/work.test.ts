@@ -146,11 +146,16 @@ test('work that fails, is stopped by the person or asks something', async () => 
     const wakes = await news(s, main)
     if (says) assert.match(wakes.at(-1) ?? '', says, how)
     else {
-      assert.deepEqual(wakes, [])
+      assert.equal(wakes.length, 1)
+      assert.match(wakes[0]!, /asks something about the work that you gave it\. The person sees the question in that chat\.[\s\S]*Which client\?/)
+      await s.done(await newsTurn(s, main))
+      assert.equal((await news(s, main)).length, 1)
       await s.runs.answer(s.me, its.id as RunId, { text: 'Client B', startedBy: s.me })
       const answered = await working(s, 'Client B')
       await s.done(answered, { text: 'The offer for B is ready.' })
-      assert.match((await news(s, main)).at(-1) ?? '', /The offer for B is ready/)
+      const after = await news(s, main)
+      assert.equal(after.length, 2)
+      assert.match(after.at(-1)!, /The offer for B is ready/)
     }
   }
 })

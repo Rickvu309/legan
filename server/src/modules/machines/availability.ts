@@ -7,6 +7,7 @@ import { numbersOf } from './minimum.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import { notOwnAccount } from './whose.ts'
 import type { Computer } from './store.ts'
+import { detailsBelongTo } from './audience.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
 
@@ -262,7 +263,7 @@ export function sharedWorkTargets(computers: readonly Computer[], repository: st
     const unavailable = computerBlock(computer, 'computer')
     const repositoryProblem = unavailable ? null : buildBlock(computer, repository)
     const reason = unavailable?.reason ?? repositoryProblem?.reason
-    const block = computer.owner === person ? unavailable ?? repositoryProblem : reason ? onComputer(reason, unavailable ? 'This computer is not ready for work.' : 'This computer can’t build this repository.') : null
+    const block = detailsBelongTo(computer, person) ? unavailable ?? repositoryProblem : reason ? onComputer(reason, unavailable ? 'This computer is not ready for work.' : 'This computer can’t build this repository.') : null
     return { id: computer.id, accounts: {}, block, warning: null }
   })
 }

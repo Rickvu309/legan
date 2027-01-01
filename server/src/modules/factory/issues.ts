@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Tx } from '../../platform/index.ts'
+import { mayUseComputer, sharedRuns } from '../machines/index.ts'
 import { requireFactory } from './access.ts'
 import type { Factory, Lane } from './context.ts'
 import { createSwitch, requireOn } from './switch.ts'
@@ -42,8 +43,13 @@ export function createIssueReads(factory: Factory): Lane {
           await factory.store.lock(tx, workspace)
           await requireOn(off, tx, workspace)
           await requireFactory(factory.records, tx, reader, [])
-          const added = (await machines.list(workspace, tx)).filter(one => one.owner === person && one.repos?.some(repo => repo.key === repository && !repo.problem))
-          if (!added.length) throw new HttpError(422, 'repo_missing', 'Add this repository on one of your computers first.')
+          const withRepo = (await machines.list(workspace, tx)).filter(one => one.repos?.some(repo => repo.key === repository && !repo.problem))
+          const added = withRepo.filter(one => one.owner === person && !sharedRuns.sharedComputer(one))
+          if (!added.length) {
+            const usableShared = withRepo.some(one => sharedRuns.sharedComputer(one) && ((one.planPerson ?? one.owner) === person || mayUseComputer(one, person)))
+            if (usableShared) throw new HttpError(422, 'shared_work', 'A shared computer runs builds, checks without the internet, and deliveries only. Add this repository on one of your own computers to read GitHub issues.')
+            throw new HttpError(422, 'repo_missing', 'Add this repository on one of your computers first.')
+          }
           const online = added.filter(one => one.status === 'online' && !one.pausedAt)
           if (!online.length) throw new HttpError(409, 'offline', 'Bring a computer with this repository online and resume it, then try again.')
           const computer = online.find(one => !machines.tooOldFor(one, work, [], []))

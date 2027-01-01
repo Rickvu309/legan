@@ -10,6 +10,8 @@ import type { Part, PartContext } from './parts.ts'
 import { fullAsBefore, isWholePlan, type createRests } from './rests.ts'
 import { PLAN_SIGN_INS, usesPlan } from './sources.ts'
 import type { Computer } from './store.ts'
+import { privatePersonSql } from './management.ts'
+import { detailsBelongTo } from './audience.ts'
 
 type Reader = Awaited<ReturnType<PartContext['requireReader']>>
 type SignIn = Omit<AgentAccount, 'id'>
@@ -62,12 +64,12 @@ export function createHubAccounts({ platform, computer: find, requireReader }: P
   async function holds({ workspace: accountId, person }: Reader, asked: string, page: PageAgents): Promise<HubHolds> {
     const machineId = parseId('mach', asked)
     const computer = machineId && await find(accountId, machineId)
-    if (!computer || computer.owner !== person) throw notFound()
+    if (!computer || !detailsBelongTo(computer, person)) throw notFound()
     const [{ rows: [hub] }, { rows }, left] = await Promise.all([
       db.query<{ report: HubReport | null }>('select report from machines_hubs where machine_id = $1', [machineId]),
       db.query<Row>(
         `select a.id, a.machine_id, a.shown from machines_accounts a join machines_computers c on c.id = a.machine_id
-         where a.account_id = $1 and coalesce(c.owner_id, c.account_id) = $2 and c.revoked_at is null and a.shown is not null order by a.machine_id`,
+         where a.account_id = $1 and ${privatePersonSql('c')} = $2 and c.revoked_at is null and a.shown is not null order by a.machine_id`,
         [accountId, person],
       ),
       plansLeft(accountId, person, page.knows),

@@ -22,6 +22,7 @@ import { requestAt } from './request.ts'
 import { talkOf, type AskRow, type StoppedBy, type Store } from './store.ts'
 import { tell, tellAnew } from './told.ts'
 import { closed, missing, namesIn } from './tools.ts'
+import { endsOfWork, type Follow, type Options, type WorkEnd } from './workEnds.ts'
 import { againText, heldBackText, noneWaitsText, refusedBecause, sentText, startsNowText, takenBackText, whyHeld } from './workText.ts'
 
 type Deps = {
@@ -32,8 +33,28 @@ type Deps = {
   runs: RunsHandle
   asking: Pick<Asking, 'allowed'>
   lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void>
+  follow: Follow
 }
-export type WorkItem = { waitsForConsent?: true; line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null; refusal?: string | null }
+export type WorkItem = { waitsForConsent?: true; own?: readonly RunId[]; line: string; progress: Progress; isNewest: boolean; dueAt?: Date | null; heldSince?: Date; stoppedBy: StoppedBy | null; refusal?: string | null; waitsForOwn?: true; note?: string; task?: string; isTold?: boolean; isLost?: boolean }
+
+export type SharedItem = Omit<WorkItem, 'line' | 'task' | 'isLost'> & { lines: string[]; tasks?: string[] }
+
+export function shared(items: readonly WorkItem[]): SharedItem[] {
+  const isToTell = ({ isTold, isLost }: WorkItem) => !isTold || !!isLost
+  const toTell = Map.groupBy(items.filter(item => item.isNewest && isToTell(item)), ({ progress }) => progress.sessionId)
+  return [...Map.groupBy(items, ({ progress }) => progress.runId).values()].map(its => {
+    const ends = its.filter(({ isNewest }) => isNewest)
+    const isTold = ends.every(item => item.isTold)
+    const now = !ends.length ? its : isTold ? ends : ends.filter(isToTell)
+    const { line: _, task: _task, isLost: _lost, ...one } = now[0]!
+    const own = one.progress.files.filter(({ broughtBy }) => !broughtBy)
+    const files = new Map([...now.flatMap(({ progress }) => progress.files), ...own].map(file => [file.path, file]))
+    const note = now.find(item => item.note)?.note
+    const isOneOfMore = ends.length > 1 || (now.some(isToTell) && (toTell.get(one.progress.sessionId)?.length ?? 0) > 1)
+    return { ...one, isTold, ...(note && { note }), ...(isOneOfMore && { tasks: now.flatMap(({ task }) => task || []) }), lines: now.map(({ line }) => line), progress: now.length > 1 ? { ...one.progress, files: [...files.values()], isClean: now.every(({ progress }) => progress.isClean) } : one.progress }
+  })
+}
+
 export type Working = {
   send(held: Holding, asked: string, message: string): Promise<string>
   check(tx: Tx, held: Holding, asked: string, message: string): Promise<string | null>
@@ -50,22 +71,21 @@ const itself = { text: null, question: null, error: null, files: [], isClean: tr
 
 const dueOf = ({ state, at }: HeldBy): Date => (state === 'lost' ? new Date(at.getTime() + LOST_MS) : at)
 
-export async function workItems(q: Queryable, { store, runs }: { store: Pick<Store, 'works'>; runs: Pick<RunsHandle, 'chats' | 'line'> }, accountId: AccountId, main: string, these?: readonly AskRow[]): Promise<WorkItem[]> {
+export type WorkDeps = { store: Pick<Store, 'works' | 'begun' | 'goesOnIn'>; runs: Pick<RunsHandle, 'chats' | 'line'>; follow: Follow }
+
+export async function workItems(q: Queryable, deps: WorkDeps, accountId: AccountId, main: string, { these, ...options }: { these?: readonly AskRow[] } & Options = {}): Promise<WorkItem[]> {
+  const { store, runs } = deps
   const rows = these ?? await store.works(q, accountId, main)
   if (!rows.length) return []
   const lines = new Map((await runs.line.of(q, accountId, main)).map(line => [line.id, line]))
-  const pairs = rows.flatMap(row => {
-    const line = lines.get(row.run)
-    return line ? [{ row, line }] : []
-  })
-  const inLine = pairs.filter(({ line }) => line.state === 'waiting').map(({ row }) => row.asked)
-  const held = await runs.line.held(q, accountId, [...new Set(inLine)])
-  const turns = await runs.chats.progress(q, accountId, pairs.flatMap(({ row, line }) => (line.state === 'started' ? [row.asked] : [])))
-  return pairs.flatMap(({ row, line }) => (line.state === 'started' ? startedItems(line, turns.filter(turn => turn.sessionId === row.asked)) : [lineItem(line, held.get(row.asked))]))
+  const its = rows.flatMap(row => { const line = lines.get(row.run); return line ? [{ line, row }] : [] })
+  const held = await runs.line.held(q, accountId, [...new Set(its.flatMap(({ line: { state, session } }) => (state === 'waiting' ? [session] : [])))])
+  const ends = await endsOfWork(q, deps, accountId, main, its, options)
+  return its.flatMap(({ line, row }) => (line.state === 'started' ? startedItems(line, ends.get(line.id)) : [lineItem(line, held.get(line.session))]).map(item => ({ ...item, task: line.message, isTold: row.endedRun === item.progress.runId, isLost: !!options.anew?.has(item.progress.runId) })))
 }
 
 export const synthetic = ({ id, session, person, sentAt }: Pick<WaitingMessage, 'id' | 'session' | 'person' | 'sentAt'>, more: Partial<Progress> & Pick<Progress, 'state'>): Progress => ({
-  ...itself, files: [], runId: id as RunId, sessionId: session, person, createdAt: sentAt, endedAt: null, goesOn: false, cause: null, waits: null, reason: null, ...more,
+  ...itself, n: Infinity, files: [], runId: id as RunId, sessionId: session, person, createdAt: sentAt, endedAt: null, goesOn: false, cause: null, waits: null, reason: null, ...more,
 })
 const refusedItem = (line: WaitingMessage, reason: string | null): WorkItem => ({ line: line.id, progress: synthetic(line, { state: 'failed', endedAt: line.endedAt ?? line.sentAt, reason: 'work_refused', waits: refusedBecause(reason) }), isNewest: true, stoppedBy: null, refusal: reason })
 
@@ -75,17 +95,16 @@ function lineItem(line: WaitingMessage, held: HeldBy | undefined): WorkItem {
   return { line: line.id, progress: synthetic(line, { state: 'queued', goesOn: true, ...(held && { cause: 'agent_not_ready' as const, waits: whyHeld(held), reason: held.state }) }), isNewest: true, dueAt: held ? dueOf(held) : null, ...(held && { heldSince: held.since }), stoppedBy: null }
 }
 
-function startedItems(line: WaitingMessage, turns: readonly Progress[]): WorkItem[] {
-  const own: Progress[] = []
-  for (const [i, turn] of turns.entries()) {
-    const before = turns[i - 1]
-    if (turn.runId === line.run || own.some(one => one.runId === turn.repeats) || (before?.state === 'waiting_input' && own.at(-1) === before)) own.push(turn)
-  }
-  if (!own.length) return line.reason === 'chat_deleted' ? [refusedItem(line, line.reason)] : []
-  return own.map((progress, i) => ({ line: line.id, progress, isNewest: i === own.length - 1, stoppedBy: null }))
+function startedItems(line: WaitingMessage, end: WorkEnd | 'told' | null | undefined): WorkItem[] {
+  if (end === 'told') return []
+  if (!end) return line.reason === 'chat_deleted' ? [refusedItem(line, line.reason)] : []
+  const { last, earlier, isCut, isWaiting, own, note } = end
+  const before = earlier.map(progress => ({ line: line.id, progress, isNewest: false, stoppedBy: null }))
+  if (isCut) return [...before, { line: line.id, progress: synthetic(line, { state: 'failed', endedAt: last.endedAt ?? line.sentAt, reason: 'chat_deleted' }), isNewest: true, stoppedBy: null, refusal: 'chat_deleted' }]
+  return [...before, { line: line.id, progress: last, isNewest: true, stoppedBy: null, ...(isWaiting && { waitsForOwn: true as const }), own, ...(note && { note }) }]
 }
 
-export function createWorking({ platform: { db, clock }, store, records, machines, runs, asking, lookLater }: Deps): Working {
+export function createWorking({ platform: { db, clock }, store, records, machines, runs, asking, lookLater, follow }: Deps): Working {
   const { search, chats, line } = runs
   const ai = createAi({ platform: { db, clock }, machines, runs })
 
@@ -152,16 +171,17 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     const same = gave.filter(row => known.get(row.run)?.message === message.trim())
     const waiting = same.map(row => known.get(row.run)!).find(one => one.state === 'waiting')
     if (waiting || !same.length) return { waiting, hasIt: !!waiting }
-    const states = new Map((await workItems(tx, { store, runs }, accountId, main, same)).flatMap(({ line: id, progress, isNewest }) => (isNewest ? [[id, progress.state] as const] : [])))
-    const hasIt = ({ run, mainRun }: AskRow, state = states.get(run) ?? '') => GOES_ON.has(state) || (mainRun === runId && MAY_BE_DONE.has(state))
-    return { waiting, hasIt: same.some(row => hasIt(row)) }
+    const items = new Map((await workItems(tx, { store, runs, follow }, accountId, main, { these: same, tx })).flatMap(item => (item.isNewest ? [[item.line, item] as const] : [])))
+    const hasIt = ({ run, mainRun }: AskRow, state: string = items.get(run)?.progress.state ?? '') => GOES_ON.has(state) || (mainRun === runId && MAY_BE_DONE.has(state))
+    const has = same.filter(row => hasIt(row))
+    return { waiting, hasIt: has.length > 0, waitsForOwn: has.some(({ run }) => items.get(run)?.waitsForOwn) }
   }
 
   async function given(tx: Tx, held: Holding, asked: string, message: string): Promise<string> {
     const { workspace: accountId, session: main, runId } = held
     const name = search.nameOf(asked)
     const now = await asking.allowed(tx, held)
-    const { waiting, hasIt } = await previous(tx, held, asked, message)
+    const { waiting, hasIt, waitsForOwn } = await previous(tx, held, asked, message)
     const heldNow = async () => (await line.held(tx, accountId, [asked])).get(asked)
     if (waiting) {
       const before = await heldNow()
@@ -171,7 +191,7 @@ export function createWorking({ platform: { db, clock }, store, records, machine
       await tellAnew(tx, accountId, main, waiting.id as RunId, 'cant_start')
       return before && !after ? startsNowText(name) : againText(name)
     }
-    if (hasIt) return againText(name)
+    if (hasIt) return againText(name, waitsForOwn)
     await asking.allowed(tx, held, { asked, kind: 'work', run: runId })
     await mayGiveMore(tx, held, asked, now.first)
     const put = await putInLine(tx, held, asked, message, now.first.run)
@@ -195,7 +215,8 @@ export function createWorking({ platform: { db, clock }, store, records, machine
     async check(tx, held, asked, message) {
       fits(message)
       await store.hold(tx, held.workspace, held.session)
-      if ((await previous(tx, held, asked, message)).hasIt) return againText(search.nameOf(asked))
+      const { hasIt, waitsForOwn } = await previous(tx, held, asked, message)
+      if (hasIt) return againText(search.nameOf(asked), waitsForOwn)
       await mayGiveMore(tx, held, asked, (await asking.allowed(tx, held)).first).catch(saidWhy(asked))
       return null
     },

@@ -34,7 +34,7 @@ type Scene = Awaited<ReturnType<typeof scene>>
 
 const revs = async ({ page, here }: Scene) => [(await page.signs(here))[0]!.rev, (await page.signs(TO))[0]!.rev] as const
 const waitingLooks = async (s: Bench) => (await outboxMessages(s.platform)).filter(({ topic, delivered }) => topic === CLOSED_TOPIC && !delivered).length
-const refresh = async ({ s, here }: Scene) => createTalks({ platform: s.platform, records: s.records, runs: s.runs, store: createStore(s.platform), stillGoes: async () => false }).refresh(s.me, here)
+const refresh = async ({ s, here }: Scene) => createTalks({ platform: s.platform, records: s.records, runs: s.runs, store: createStore(s.platform), stillGoes: async () => false, follow: async () => null }).refresh(s.me, here)
 
 async function closing(s: Bench, run: string, look: () => Promise<void>): Promise<void> {
   const { closedRuns } = s.runs
