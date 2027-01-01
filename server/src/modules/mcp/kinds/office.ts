@@ -1,9 +1,10 @@
 import { parseId, type AccountId, type FileId, type Tx } from '../../../platform/index.ts'
-import type { ActivityItem, Block, Doc, HealthLabel, Issue, Project, Update } from '../../../../../shared/index.ts'
+import type { ActivityItem, Doc, HealthLabel, Issue, Project, Update } from '../../../../../shared/index.ts'
 import type { DecksHandle } from '../../decks/index.ts'
 import type { Named, Scope } from '../scope.ts'
 import type { Call, Found, Parts, RecordKind } from '../types.ts'
 import { oneLine } from '../names.ts'
+import { describedIn } from './described.ts'
 import { isFree, lineOf, printed, shownFact, type Fact, type Marked } from './facts.ts'
 import { createNames, OUTSIDE_FIELDS, type Names, type Row } from './names.ts'
 import { linkPart, pieceOf, textIn, type Part, type Whole } from './pieces.ts'
@@ -179,7 +180,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
       const { workspace, data, rev, issues, listed, updates, open, people, labels } = found
       const personOf = (person: string): Marked => people.get(person) ?? { id: person, name: '', outside: true }
       const outside = isOutside(data)
-      const { made: [body = ''], note } = await textIn(async () => (data.descriptionBody?.length ? documents.markdown(workspace, [data.descriptionBody as Block[]]) : [data.description ?? '']), [data.description ?? ''])
+      const { made: [body = ''], note } = await textIn(() => documents.markdown(workspace, [describedIn(data)]), [data.description ?? ''])
       const said = (part: string, text: string, isLabelled = outside): Part[] => (text.trim() ? [{ key: part, line: `${part[0]?.toUpperCase()}${part.slice(1)}`, text, outside: isLabelled, data: { part } }] : [])
       const dated = (part: string, value: unknown) => said(part, textOf(value) ?? '', outside || isFree(textOf(value) ?? ''))
       const membership = namesOf('members', (data.members ?? []).map(personOf))
@@ -199,7 +200,7 @@ export function officeKinds({ platform: { db }, records, files, documents, runs,
       return pieceOf({
         kind: 'project', id, title: data.name, status: textOf(data.status), rev, outside,
         facts: {
-          priority: textOf(data.priority) ?? 'none', team: { own: data.team }, ...(data.health && { health: healthOf(data.health) }), ...(data.lead && { lead: people.get(data.lead) ?? data.lead }),
+          priority: textOf(data.priority) ?? 'none', team: data.team ? { own: data.team } : null, ...(data.health && { health: healthOf(data.health) }), ...(data.lead && { lead: people.get(data.lead) ?? data.lead }),
           ...membership.facts, ...labelled.facts, issues: { counts: issues }, ...(note && { note: { own: note } }),
         },
         parts: [...dated('start', data.start), ...dated('target', data.target), ...said('summary', data.summary ?? ''), ...said('description', body), ...membership.parts, ...labelled.parts, ...milestones, ...news, ...fileParts(listed.map(file => ({ ...file, outside: true })), open)],

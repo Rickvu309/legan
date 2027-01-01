@@ -18,6 +18,7 @@ const revOf = (sent: Sent): number => Number(factOf(sent)['rev'])
 const STEP = { status: 'todo', labels: [] }
 const DRAFT: Milestone = { id: 'm-1', name: 'Draft', date: 'Dec 20', done: false, count: 2, total: 5 }
 const REVIEW: Milestone = { id: 'm-2', name: 'Review', date: '', done: false, count: 0, total: 0 }
+const READ_FIRST = 'This would replace or remove something that is there, and somebody may have changed it. Read the project, then give the revision that you read as expected. Nothing was changed.'
 const OPENED: ActivityNote = { id: 'act-1', who: 'mv', text: 'Ann created the project', time: '2026-12-01T10:00:00.000Z' }
 
 async function studio(t: TestContext) {
@@ -111,20 +112,24 @@ test('the name of a milestone alone marks a project as text from outside, and a 
   assert.deepEqual((await stored('visit')).milestones, [{ ...DRAFT, name: 'First draft', date: 'Jan 8' }, REVIEW])
 })
 
-test('milestones are added, changed and removed one by one, and one with issues is never lost', async t => {
+test('milestones are added, changed and removed one by one, and one is removed only with the revision that was read', async t => {
   const { owner, connect, stored } = await studio(t)
   const { use } = await connect(owner, { level: 'act' })
-  const saved = await use('save_project', { id: 'visit', milestones: [{ name: 'Launch' }, { id: 'review', remove: true }, { id: 'm-1', done: true }] })
+  const asked = [{ name: 'Launch' }, { id: 'review', remove: true }, { id: 'm-1', done: true }]
+  for (const one of [asked, [{ id: 'm-1', remove: true }]]) assert.equal(said(await use('save_project', { id: 'visit', milestones: one })), READ_FIRST)
+  assert.deepEqual((await stored('visit')).milestones, [DRAFT, REVIEW])
+  const saved = await use('save_project', { id: 'visit', expected: 1, milestones: asked })
   const { milestones = [] } = await stored('visit')
   assert.deepEqual(milestones.map(({ id: _id, ...one }) => one), [{ name: 'Draft', date: 'Dec 20', done: true, count: 5, total: 5 }, { name: 'Launch', date: '', done: false, count: 0, total: 0 }])
-  const refused = async (...asked: Data[]) => said(await use('save_project', { id: 'visit', milestones: asked }))
-  assert.match(await refused({ name: 'Extra' }, { id: 'm-1', remove: true }), /^The milestone “m-1” has issues, so only a person can remove it/)
+  const refused = async (...wrong: Data[]) => said(await use('save_project', { id: 'visit', milestones: wrong }))
   assert.match(await refused({ id: 'm-1', done: false }, { id: 'Draft', name: 'Again' }), /is named twice/)
   assert.match(await refused({ id: 'nowhere', done: true }), /^There is no milestone “nowhere” here.*Milestones: m-1/)
   assert.match(await refused({ date: '2027-01-01' }), /needs a name/)
   assert.match(await refused({ name: 'Extra', remove: true }), /needs its id/)
   assert.deepEqual((await stored('visit')).milestones, milestones)
   assert.equal(revOf(saved), 2)
+  assert.ok(factOf(await use('save_project', { id: 'visit', expected: 2, milestones: [{ id: 'm-1', remove: true }] })))
+  assert.deepEqual((await stored('visit')).milestones?.map(({ name }) => name), ['Launch'])
 })
 
 test('a project holds 200 milestones from an agent and no more', async t => {
@@ -170,6 +175,7 @@ const WRONG: readonly { name: string; given: Data; says: RegExp }[] = [
   { name: 'a label that is not there', given: { labels: ['email', 'nowhere'] }, says: /^There is no label “nowhere” here.*Labels: email Email, report Report$/ },
   { name: 'an end before the start', given: { start: '2027-01-20', target: '2027-01-19' }, says: /^The target date is before the start date/ },
   { name: 'a day that is none', given: { start: '2027-02-30' }, says: /^start: / },
+  { name: 'a year before 1000', given: { start: '0999-12-31' }, says: /^start: Give a year from 1000 on\.$/ },
   { name: 'a status that is none', given: { status: 'done' }, says: /^status: / },
   { name: 'a field that is none', given: { deleted: true }, says: /deleted/ },
 ]
@@ -192,12 +198,92 @@ test('text that is there is replaced only with the revision that was read, and e
   assert.ok(factOf(await use('save_project', { id: 'visit', summary: 'Two days', description: 'Pack first.' })))
   const before = await row('visit')
   for (const given of [{ name: 'The visit' }, { summary: 'Three days' }, { summary: '' }, { description: 'Pack last.' }, { milestones: [{ id: 'm-1', name: 'First draft' }] }]) {
-    assert.equal(said(await use('save_project', { id: 'visit', status: 'active', ...given })), 'This would replace text that is there, and somebody may have changed it. Read the project, then give the revision that you read as expected. Nothing was changed.', JSON.stringify(given))
+    assert.equal(said(await use('save_project', { id: 'visit', status: 'active', ...given })), READ_FIRST, JSON.stringify(given))
   }
   assert.deepEqual(await row('visit'), before)
   assert.equal(factOf(await use('save_project', { id: 'visit', expected: before.rev, name: 'The visit', summary: '' }))['name'], 'The visit')
   await patch(place, 'projects', 'visit', { name: 'By hand' })
   assert.match(said(await use('save_project', { id: 'visit', expected: before.rev + 1, name: 'By an agent' })), /these fields changed: name\./)
+})
+
+const DESCRIBED: readonly { name: string; body: Data[]; isKept: boolean }[] = [
+  { name: 'a table', body: [{ id: 'b-1', type: 'table', rows: [['Item', 'Cost'], ['Hall', '900']], text: '' }], isKept: true },
+  { name: 'a link', body: [{ id: 'b-1', type: 'issue', ref: 'ISS-1' }], isKept: true },
+  { name: 'text', body: [{ id: 'b-1', type: 'p', text: 'By hand' }], isKept: true },
+  { name: 'an empty line', body: [{ id: 'b-1', type: 'p', text: '' }], isKept: false },
+]
+
+for (const { name, body, isKept } of DESCRIBED) test(`a description that holds only ${name} is ${isKept ? 'replaced only with the revision that was read' : 'filled without a revision'}`, async t => {
+  const { owner, place, patch, connect, row, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  await patch(place, 'projects', 'visit', { descriptionBody: body, description: '' })
+  const before = await row('visit')
+  const sent = await use('save_project', { id: 'visit', description: 'By an agent' })
+  if (isKept) {
+    assert.equal(said(sent), READ_FIRST)
+    assert.deepEqual(await row('visit'), before)
+    assert.ok(factOf(await use('save_project', { id: 'visit', expected: before.rev, description: 'By an agent' })))
+  }
+  assert.equal((await stored('visit')).description, 'By an agent')
+})
+
+test('the plain text of the form for a new project reads as Markdown that gives the same lines again', async t => {
+  const { owner, place, patch, connect, row, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  const lines = ['First line', 'Second line', '# of seats: 4', '* starred', '1. one', 'a_b_c <b>x</b>']
+  await patch(place, 'projects', 'visit', { description: lines.join('\n') })
+  const before = await row('visit')
+  const [read] = partsOf(await use('read', { ids: ['visit'] }), 'description')
+  assert.ok(read)
+  assert.equal(factOf(await use('save_project', { id: 'visit', description: read.text }))['change'], 'unchanged')
+  assert.deepEqual(await row('visit'), before)
+  assert.equal(said(await use('save_project', { id: 'visit', description: 'By an agent' })), READ_FIRST)
+  assert.ok(factOf(await use('save_project', { id: 'visit', expected: before.rev, description: `${read.text}\n\nThird line` })))
+  const { description, descriptionBody } = await stored('visit')
+  assert.equal(description, [...lines, 'Third line'].join('\n'))
+  assert.deepEqual(descriptionBody?.map(block => (block as Data)['type']), Array(7).fill('p'))
+})
+
+test('a new project without words in its description holds no block', async t => {
+  const { owner, connect, stored } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  for (const description of ['', ' \n']) {
+    const made = await stored(idOf(await use('save_project', { name: 'Plan', description })))
+    assert.deepEqual([made.description, made.descriptionBody], ['', undefined], JSON.stringify(description))
+  }
+})
+
+test('a project that is too large to save is refused in words, new or there', async t => {
+  const { owner, connect, all } = await studio(t)
+  const { use } = await connect(owner, { level: 'act' })
+  const before = await all()
+  for (const about of [{ name: 'Plan' }, { id: 'visit' }]) {
+    assert.equal(said(await use('save_project', { ...about, description: '*a*\n\n'.repeat(19_990) })), 'This is too large to save, so nothing was changed. Split it in two.')
+    assert.match(said(await use('save_project', { ...about, description: 'ế'.repeat(99_000) })), /^This text is 297 KB\. An agent can save at most 200 KB of Markdown in one text, so nothing was saved\./)
+    assert.equal(said(await use('save_project', { ...about, description: 'a\n\n'.repeat(33_000) })), 'This text can’t be saved: it is too long: at most 20,000 items')
+  }
+  assert.deepEqual(await all(), before)
+})
+
+test('a project without a team says so, in read, in the answer and when the change is not allowed', async t => {
+  const { owner, place, put, connect, member, row } = await studio(t)
+  const { person } = await member()
+  await put(place, [
+    ['projects', 'ours', { name: 'Ours', team: null, status: 'active', lead: 'mv', members: ['mv'] }],
+    ['projects', 'theirs', { name: 'Theirs', team: null, status: 'active', lead: person, members: [person] }],
+    ['projects', 'blank', { name: 'Blank', team: '', status: 'active', lead: 'mv', members: ['mv'] }],
+  ])
+  const { use } = await connect(owner, { level: 'act' })
+  const saved = await use('save_project', { id: 'ours', status: 'planned' })
+  const read = await use('read', { ids: ['ours'] })
+  assert.deepEqual([factOf(saved)['team'], readsOf(read)[0]?.['team']], [null, null])
+  for (const sent of [saved, read]) assert.doesNotMatch(textOf(sent), /team null/)
+  for (const id of ['theirs', 'blank']) {
+    const before = await row(id)
+    assert.equal(said(await use('save_project', { id, status: 'planned' })), 'This project has no team, so this change is not allowed here and nothing was changed. Give it a team, or ask its lead or a member to make the change.', id)
+    assert.deepEqual(await row(id), before)
+  }
+  assert.equal(factOf(await use('save_project', { id: 'blank', team: 'crew', status: 'planned' }))['team'], 'crew')
 })
 
 test('labels and members of a project that is there are added and removed one by one, and what somebody else added stays', async t => {
@@ -271,12 +357,14 @@ test('with a revision that is no longer the present one nothing is saved, and th
   const { owner, place, patch, connect, row } = await studio(t)
   const { use } = await connect(owner, { level: 'act' })
   assert.equal(revOf(await use('save_project', { id: 'visit', expected: 1, status: 'active' })), 2)
-  await patch(place, 'projects', 'visit', { name: 'Our visit', descriptionBody: [{ id: 'b-1', type: 'p', text: 'Two days' }], description: 'Two days', issues: 4 })
+  await patch(place, 'projects', 'visit', { name: 'Our visit', descriptionBody: [{ id: 'b-1', type: 'p', text: 'Two days' }], description: 'Two days', issues: 4, color: 'blue', repository: 'site' })
   const before = await row('visit')
   assert.equal(said(await use('save_project', { id: 'visit', expected: 2, status: 'planned' })), 'This project is at revision 3 now, so nothing was changed. Since revision 2 these fields changed: description, name. Read it again, then call again with expected 3.')
   assert.equal(said(await use('save_project', { id: 'visit', expected: 9, status: 'planned' })), 'This project never had revision 9. It is at revision 3 now, so nothing was changed. Read it again, then call again.')
   assert.deepEqual(await row('visit'), before)
-  assert.equal(revOf(await use('save_project', { id: 'visit', expected: 3, status: 'planned' })), 4)
+  await patch(place, 'projects', 'visit', { repository: 'shop' })
+  assert.equal(said(await use('save_project', { id: 'visit', expected: 3, status: 'planned' })), 'This project is at revision 4 now, so nothing was changed. None of the fields that this tool names is different from revision 3. Read it again, then call again with expected 4.')
+  assert.equal(revOf(await use('save_project', { id: 'visit', expected: 4, status: 'planned' })), 5)
 })
 
 test('two agents that change two fields at once both succeed without a revision', async t => {
@@ -345,6 +433,9 @@ test('a link in a description leads only where the connection can go, and one it
   assert.deepEqual(refs.toSorted(), ['ISS-1', 'ISS-2'])
   const read = readsOf(await use('read', { ids: ['visit'] }))
   assert.doesNotMatch(JSON.stringify(read), /ISS-2/)
+  await patch(place, 'projects', 'visit', { descriptionBody: [hidden], description: '' })
+  assert.ok(factOf(await use('save_project', { id: 'visit', description: 'Open' })))
+  assert.deepEqual(((await stored('visit')).descriptionBody as { ref?: string; text?: string }[]).map(({ ref, text }) => ref ?? text).toSorted(), ['ISS-2', 'Open'])
   assert.match(JSON.stringify(readsOf(await (await connect(owner)).use('read', { ids: ['visit'] }))), /ISS-2/)
 })
 
@@ -363,6 +454,15 @@ test('an update is posted with the health, signed and marked, and read says who 
   assert.deepEqual(partsOf(read, 'update').map(({ text, outside: marked, by, app, health: told }) => ({ text, marked, by, app, told })), [{ text: 'Two rooms are booked.\nOne is left.', marked: true, by: { id: 'mv', name: 'Ann Vale', outside: true }, app: { name: 'Stand-in', outside: true }, told: 'At risk' }])
   for (const lines of [[], [' '], ['\u200b'], ['One\ntwo']]) assert.match(said(await use('save_project', { id: 'visit', update: { lines } })), /^update\.lines/, JSON.stringify(lines))
   assert.equal((await updates()).length, 1)
+})
+
+const news = (target: string, line: string, kind = 'project'): Data => ({ kind, target, who: 'mv', date: '2026-12-01T10:00:00.000Z', health: 'On track', style: 'bullets', lines: [line], summary: line, links: [] })
+
+test('read shows only the updates of the project that is read', async t => {
+  const { owner, place, put, connect } = await studio(t)
+  await put(place, [['updates', 'u-1', news('visit', 'Ours')], ['updates', 'u-2', news('fair', 'Of the fair')], ['updates', 'u-3', news('visit', 'Of an initiative', 'initiative')]])
+  const { use } = await connect(owner)
+  for (const [id, line] of [['visit', 'Ours'], ['fair', 'Of the fair']]) assert.deepEqual(partsOf(await use('read', { ids: [id] }), 'update').map(({ text }) => text), [line])
 })
 
 test('in a workspace of several people an update is refused in words and the rest of the call with it', async t => {
@@ -401,6 +501,7 @@ test('names, texts and lists over their longest are refused before anything is r
     let text = ''
     assert.equal(await queriesOf(async () => { text = said(await use('save_project', given)) }), none, field)
     assert.ok(text.startsWith(`${field}: `), `${field}: ${text}`)
+    assert.doesNotMatch(text, /document/)
   }
   for (const name of ['', ' ', '\u200b', 'One\ntwo']) assert.match(said(await use('save_project', { name })), /^name: /)
   assert.equal((await stored(idOf(await use('save_project', { name: 'q'.repeat(500) })))).name, 'q'.repeat(500))

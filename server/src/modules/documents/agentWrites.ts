@@ -40,7 +40,7 @@ const moved = (now: number, read: number) => new ToolRefused(`This document has 
 
 function fitting(text: string): string {
   const bytes = Buffer.byteLength(text)
-  if (bytes > MOST_BYTES) throw new ToolRefused(`This text is ${Math.ceil(bytes / 1_000)} KB. A document can take at most ${MOST_BYTES / 1_000} KB of Markdown from an agent, so nothing was saved. Split it into two documents.`)
+  if (bytes > MOST_BYTES) throw new ToolRefused(`This text is ${Math.ceil(bytes / 1_000)} KB. An agent can save at most ${MOST_BYTES / 1_000} KB of Markdown in one text, so nothing was saved. Split it in two.`)
   return text
 }
 
@@ -53,10 +53,10 @@ const edited = (text: string, edits: NonNullable<Asked['edits']>): string => edi
 
 async function written({ workspace }: Reader, seen: Pick<Seen, 'body' | 'shown'> | null, { text, edits }: Pick<Asked, 'text' | 'edits'>): Promise<Pick<Draft, 'body' | 'links' | 'dropped'>> {
   const previous = seen?.shown ?? []
-  if (!parseDocumentBody(previous).ok) throw new ToolRefused('This document holds something Legan can’t read as text, so an agent can’t change it. Ask a person to change it on the page.')
+  if (!parseDocumentBody(previous).ok) throw new ToolRefused('There is something in this text that Legan can’t read, so an agent can’t change it. Ask a person to change it on the page.')
   const markdown = fitting(edits ? edited((await markdownOf(workspace, [previous])).join(''), edits) : text ?? '')
   const read = await blocksIn(markdown, previous, { line: 'starts', account: workspace }, true)
-  if (!read.ok) throw new ToolRefused(`This text can’t be saved: ${read.problems.map(problem => problem.replace(/^report\.md: /, '')).join(' ')}`)
+  if (!read.ok) throw new ToolRefused(`This text can’t be saved: ${read.problems.map(problem => problem.replace(/^report\.md: /, '').replace(/^document /, 'it ')).join(' ')}`)
   const known = new Set(previous.map(({ id }) => id))
   const [lost] = read.lost
   if (lost && read.body.some(({ id }) => !known.has(id))) throw new ToolRefused(`${quoted(lost)} has formatting that Markdown can’t hold, and this change would lose it, so nothing was saved. Leave that part as it was. To replace it, first save the text without that part and with nothing new, then add your new words in a second save.`)
