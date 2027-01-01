@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
 import { HttpError } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
+import { COMPARES_FROM, oneBefore, SHARED_REPORT } from '../machines/testing/install.ts'
 import { setStarter } from '../runs/testing/kept.ts'
 import { evidence, HEAD, REPO } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
@@ -110,6 +110,35 @@ test('after a merge the results that wait in the same repository are compared ag
   assert.deepEqual([stage, updatedAt], ['review', updated], 'the order keeps its stage and its place in a list')
   assert.equal(await s.later(24 * 60), null)
   assert.equal(s.runsMade(), 1)
+})
+
+test('comparisons wait without retrying while their computer is shared', async () => {
+  const s = await bench(2, { paired: false })
+  const { accountId } = s.person
+  const { machineId } = s.desk
+  s.platform.config.ownSourcesFor = { mode: 'on', accounts: new Set() }
+  await s.desk.claim([], SHARED_REPORT)
+  assert.equal(await s.machines.setAudience(accountId, machineId, 'workspace', null), true)
+  const start = s.runs.start
+  let asked = 0
+  s.runs.start = async (...args) => {
+    if (args[1].work?.action === 'compare') asked++
+    return start(...args)
+  }
+  assert.equal(await s.round(), null)
+  assert.deepEqual([asked, await s.minutesLeft(), (await s.row())?.run], [0, null, null])
+  for (const id of s.results) assert.equal((await s.allOf(id))?.wait, 'shared_compare')
+  const writes = await Promise.all(s.results.map(id => s.orderOf(id)))
+  assert.equal(await s.later(10), null)
+  assert.equal(asked, 0)
+  assert.deepEqual(await Promise.all(s.results.map(id => s.orderOf(id))), writes)
+  assert.equal(await s.machines.setAudience(accountId, machineId, 'person', null), true)
+  await s.platform.outbox.drain()
+  const job = await s.round()
+  assert.ok(job)
+  assert.equal(asked, 1)
+  assert.equal(await s.answer(job), 200)
+  for (const id of s.results) assert.equal((await s.allOf(id))?.wait, undefined)
 })
 
 test('an answer that was asked for before the last merge leaves the result marked as old, and it is asked again', async () => {

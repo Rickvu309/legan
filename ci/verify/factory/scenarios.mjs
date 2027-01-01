@@ -6,6 +6,7 @@ import { CHECKS, changeRemote, checkoutState, git, pullRequests } from './bench.
 import { setMode } from './state.mjs'
 import { requestId, sleep, until } from './world.mjs'
 import { FEEDBACK, HALF as HALF_PATH, LIST, fakeSecrets } from './work.mjs'
+import { sharedBuilds } from './shared-builds.mjs'
 
 const branches = w => git(w.bench.checkout, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads').split('\n')
 const statuses = attempt => attempt.evidence.checks.map(check => check.status)
@@ -81,6 +82,7 @@ const FAILED_DELIVERIES = {
 }
 
 export const SCENARIOS = {
+  'shared-computer': { what: 'two starters build on one shared computer, and the second delivers their build', checks: [], run: sharedBuilds },
   'review-then-second-attempt': {
     what: 'asking for changes sends the feedback to a second attempt, and accepting that one leaves the first and its review as they were',
     async run(w) {

@@ -62,7 +62,7 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
     ['team', 'open', [owner, inside, outside, admin]],
     ['workspace', null, [owner, inside, outside, admin]],
   ] as const) {
-    if (kind !== 'person') await computers.setAudience(owner, machineId, kind, team)
+    if (kind !== 'person') await db.query('update machines_computers set audience = $2, audience_team = $3 where id = $1', [machineId, kind, team])
     const { rows } = await db.query<Answer>(`select c.owner_id as owner, people.starter, ${audienceFactsSql('c')}, ${mayUseComputerSql('c', 'people.starter')} as allowed
       from machines_computers c cross join unnest($2::text[]) with ordinality as people(starter, position)
       where c.id = $1 order by people.position`, [machineId, people])
@@ -73,7 +73,7 @@ test('the in-memory and SQL rules admit the same people to a computer', async t 
   }
   await assert.rejects(computers.setAudience(owner, machineId, 'team', null), { code: '23514' })
   await assert.rejects(computers.setAudience(owner, machineId, 'person', 'invite'), { code: '23514' })
-  await computers.setAudience(owner, machineId, 'team', 'invite')
+  await db.query("update machines_computers set audience = 'team', audience_team = 'invite' where id = $1", [machineId])
   const nextCode = await computers.createPairingCode(owner)
   const linked = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: nextCode.code, name: 'New Workbench', os: 'Linux', previousToken: token }) })
   assert.equal(linked.status, 200)

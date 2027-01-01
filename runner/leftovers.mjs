@@ -91,7 +91,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
 
   async function save(note, contextOf, signal) {
     if (note.away) return { why: note.away }
-    const { repo, contain, secrets, identity } = await contextOf(note)
+    const { repo, contain, secrets, identity, code } = await contextOf(note)
     if (!repo) return { why: 'repo_missing' }
     if (note.finished) return await builtHere(repo.path, note.commit, { signal }) ? note : { why: 'commit_missing' }
     const dir = folderOf(note)
@@ -105,6 +105,7 @@ export function createLeftovers({ home, api, openPlace, signal: lifetime, log = 
       write(found)
     }
     if (!await unfinishedHere(repo.path, found.commit, { signal })) await bringUnfinished(place, found, given)
+    code?.keep(found.commit)
     return found
   }
 

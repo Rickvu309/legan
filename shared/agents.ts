@@ -457,4 +457,4 @@ export type TargetAnswer = { target: WorkTarget; warning: string | null } | { ta
 
 export type TargetComputer = WorkAvailability & { resolveBlock?: WorkBlock; id: string; accounts: Record<string, WorkAvailability> }
 
-export type WorkTargets = { repository: string | null; computers: TargetComputer[]; accounts: Record<string, WorkAvailability> }
+export type WorkTargets = { repository: string | null; computers: TargetComputer[]; accounts: Record<string, WorkAvailability>; sharedSources?: import('./router.ts').AiSource[] }

@@ -147,9 +147,9 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     return workOrder.id
   }
 
-  const press = async (id, { machine, account }, request = requestId(), who = api) => {
-    const source = (await accountRows(who)).find(row => row.id === account)?.data?.source
-    return ask('POST', `/factory/work-orders/${id}/attempts`, { requestId: request, machine, account, model: 'haiku', ...(source && { pick: { source, machine, model: 'haiku' } }) }, who)
+  const press = async (id, { machine, account, source: address, model = 'haiku' }, request = requestId(), who = api) => {
+    const source = address ?? (await accountRows(who)).find(row => row.id === account)?.data?.source
+    return ask('POST', `/factory/work-orders/${id}/attempts`, { requestId: request, machine, account, model, ...(source && { pick: { source, machine, model } }) }, who)
   }
   const attempt = async (id, n = 1) => (await ask('GET', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}`)).data?.attempt ?? null
   const reached = (id, n, states, ms) => until(async () => {
@@ -163,7 +163,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
     if (answer.status !== 200) throw new Error(`accept answered ${answer.status} ${answer.code} ${answer.message}`)
     return answer.data.review
   }
-  const deliver = (id, n = 1, request = requestId()) => ask('POST', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}/deliver`, { requestId: request })
+  const deliver = (id, n = 1, request = requestId(), who = api) => ask('POST', `/factory/attempts/${encodeURIComponent(`${id}:${n}`)}/deliver`, { requestId: request }, who)
   const deliveries = async id => (await all('workDeliveries')).filter(row => row.data.order === id).map(row => row.data).sort((a, b) => a.n - b.n)
   const delivered = (id, n = 1, ms = 60_000) => until(async () => (await deliveries(id)).find(each => each.n === n && ['delivered', 'failed'].includes(each.state)), `delivery ${n} to end`, ms)
   const lend = async name => {

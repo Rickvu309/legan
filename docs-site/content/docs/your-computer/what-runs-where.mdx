@@ -36,6 +36,7 @@ From the runner:
 | You add the computer | The computer's name, its system (such as macOS 15.2), and the one-time code from the app. If it was connected before, also the key Legan gave it then |
 | While the runner is on | Which agents are installed, their versions and models, whether each is signed in and ready, whether it can answer a question from a copy of a chat, whether it can take a message while it works, whether a message stays with the agent once handed over, and when the runner last checked them |
 | While the runner is on | The runner's version, a newer version that did not start, did not keep running there or needs a newer Node.js, which jobs are running, which of them it was told to stop, whether it is checking the computer again right now, whether the computer can run commands in a sandbox, whether your Claude Code settings are too open for documents and chats, and whether the runner can do a job that may only read |
+| While the runner is on | Whether the computer runs Linux and whether the runner last worked in shared mode |
 | While the runner is on | [The details of your accounts](#what-the-computer-tells-legan-about-your-accounts) |
 | While the runner is on | What the tool last said about the limits of your Claude or ChatGPT plan: [the name of each limit, how much of it is used, and when it resets](#what-the-computer-tells-legan-about-your-accounts) |
 | You look for a GitHub issue | Using your own `gh` sign-in, the runner sends back up to 15 matches with each issue number and its title. For the chosen issue it sends the repository, its link, when it was read, the text and up to eight comments. For each it includes who wrote it, whether text was removed or shortened and how many were left out. Only you can use the results, for one day. When you create a work order, it keeps its own copy. It doesn’t follow links or keep the copy in sync. You read and start the work. GitHub closes the issue when the pull request in that repository merges into the default branch. |
@@ -43,7 +44,7 @@ From the runner:
 | While the runner is on | Whether Tailscale works on the computer, when its Tailscale key expires, whether it blocks incoming connections, whether it shares its accounts, and a scrambled mark of your Tailscale network. Never the network's name, or another device |
 | The computer was silent for a while and is back | [Why Legan didn't hear from it](#when-a-computer-was-on), as one word, and how long ago the runner started or last heard from Legan |
 | While the runner is on | Whether the computer can stay on all day: whether it sleeps when nobody uses it, whether a hub on it would start again after a restart, whether it runs on mains power, and whether it has a battery. For each of the first three: yes, no or not known, with one word for the reason and one word for what would change it. Legan keeps this only if your workspace may have a hub |
-| You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, the names of the variables you added with `--env`, never their values, and any problem the runner found with it |
+| You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, the names of the variables you added with `--env`, never their values, and any problem the runner found with it. On a shared computer, the install command reaches public HTTP and HTTPS addresses through a proxy. A provider can route the computer’s public address back to the computer itself. |
 | You run `legan source add` | The computer asks Legan whether your workspace may use AI addresses of your own. If not, nothing is saved |
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
 | That address is on your own network | Once your workspace may use it: whether it is on that computer or on another of your devices, and whether Tailscale opens it to the internet. When you select **Check address** in Legan, also what the check found, and that it is still running |
@@ -127,6 +128,8 @@ xAI's own terms apply to what xAI does with all this and how long it keeps it. A
 If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), or Legan sends your work through your hub or a teammate's, the requests go to that address first. Whoever runs it can read them.
 
 Either way, they do not pass through Legan's server.
+
+On a shared computer, a Codex build can see the folder names where Legan keeps its work. Those names can include the computer’s login name.
 
 ## How the agent is limited
 

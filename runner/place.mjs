@@ -6,6 +6,7 @@ import { capture } from './checks.mjs'
 import { namesOf } from './facts.mjs'
 import { validFolder } from './files.mjs'
 import { removeReal } from './real-files.mjs'
+import { sharedStarter } from './shared.mjs'
 
 const MAX_COPIES = 50
 const TIDY_MS = 5 * 60 * 1000
@@ -54,14 +55,21 @@ function freshFolder(root, id) {
   throw new Error('This run was given out too many times.')
 }
 
-const nameOf = ({ repository, order, key }) => createHash('sha256').update(JSON.stringify([repository, order ?? key])).digest('hex').slice(0, 20)
+function nameOf(job) {
+  const { repository, order, key } = job
+  const names = [repository, order ?? key]
+  const starter = sharedStarter(job)
+  if (starter) names.push(starter)
+  return createHash('sha256').update(JSON.stringify(names)).digest('hex').slice(0, 20)
+}
 
 export async function claimFolder(job, { id, home, repo, blocked, contained, signal, log, waitMs = WAIT_MS }) {
   const run = validFolder(id) ? id : 'run'
   const own = () => freshFolder(home.work, run)
   if (!repo.install || blocked) return { dir: own(), kept: null, leave() {}, release: async () => {} }
   const name = nameOf(job)
-  const [dir, kept] = [`order-${name}`, `kept-${name}`].map(folder => join(home.work, folder))
+  const prefix = sharedStarter(job) ? 'shared-' : ''
+  const [dir, kept] = [`${prefix}order-${name}`, `${prefix}kept-${name}`].map(folder => join(home.work, folder))
   const tidied = (folder, saved) => tidy(folder, contained, saved).catch(error => log(`couldn't tidy ${folder}: ${error.message}`))
   const isEnding = () => held.get(dir)?.left || held.get(dir)?.signal.aborted
   const waited = AbortSignal.any([signal, AbortSignal.timeout(waitMs)])

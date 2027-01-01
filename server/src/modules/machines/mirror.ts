@@ -20,6 +20,7 @@ export type ComputerRow = {
   agents: ComputerAgent[]
   repos: MachineRepository[] | null
   commands: boolean | null
+  shared_linux?: boolean | null
   proxy: MachineProxy | null
   github: MachineGitHub | null
   last_seen_at: Date | null
@@ -30,7 +31,7 @@ export type ComputerRow = {
   at_once: number
 }
 
-export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once'
+export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once, shared_linux'
 
 export const isInstalled = ({ version, problem }: ComputerAgent): boolean => version !== null || problem !== 'missing'
 
