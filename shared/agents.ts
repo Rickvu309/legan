@@ -96,7 +96,7 @@ export type ActivityAction = {
   folded?: { tools: Record<string, number>; failed: number }
 }
 
-export type MessageWriter = { by: 'agent'; chat: string } | { by: 'legan' }
+export type MessageWriter = { by: 'agent'; chat: string } | { by: 'legan'; chat?: string }
 
 export type SessionActivity = {
   id: string

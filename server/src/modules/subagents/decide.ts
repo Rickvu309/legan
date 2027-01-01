@@ -12,6 +12,7 @@ export type SubRun = {
   state: RunState
   isNewest: boolean
   isAsked: boolean
+  wentOn?: boolean
   each: boolean
   cause: QueuedCause | null
   createdAt: Date
@@ -52,6 +53,7 @@ const momentOf = (sub: SubRun): number => (sub.endedAt ?? dueOf(sub) ?? sub.crea
 
 export function whatOf(sub: SubRun, now: Date): What | null {
   const { state, isNewest, isAsked, cause } = sub
+  if (sub.wentOn) return null
   if (state === 'done' || state === 'failed') return isNewest || isAsked ? state : null
   if (!isNewest) return null
   if (state === 'stopped') return 'stopped'

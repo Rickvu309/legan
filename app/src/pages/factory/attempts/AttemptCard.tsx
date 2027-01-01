@@ -140,7 +140,7 @@ function Run({ attempt, run, session, SessionBody }: RunProps) {
       <div className="fac-at-quiet">
         <p>{hold ? time(heldWords(hold)) : saidOf(run) ?? `Waiting for ${target.machineName} to be free.`}</p>
         <p>Nothing has started yet. What the agent does shows here as it works.</p>
-        {hold && <><p>Go on lets every build that waits with this one start.</p><GoOn hold={hold.id} /></>}
+        {hold && <><p>Go on ends this wait for all builds. Another limit can still keep some waiting.</p><GoOn hold={hold.id} /></>}
       </div>
     )
   }

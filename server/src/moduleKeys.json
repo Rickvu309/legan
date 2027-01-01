@@ -200,6 +200,9 @@
     "`runs:text:${input.fileId}`": [],
     "`runs:artifact:${runId}:${sha256(path)}:${content}`": []
   },
+  "subagents/goesOn.ts": {
+    "againId(run)": []
+  },
   "subagents/wake.ts": {
     "wakeId(requestRun, times ? `${base.runId}:${times}` : base.runId)": []
   },
