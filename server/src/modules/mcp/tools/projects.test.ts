@@ -456,9 +456,10 @@ test('an update is posted with the health, signed and marked, and read says who 
   assert.equal((await updates()).length, 1)
 })
 
+const news = (target: string, line: string, kind = 'project'): Data => ({ kind, target, who: 'mv', date: '2026-12-01T10:00:00.000Z', health: 'On track', style: 'bullets', lines: [line], summary: line, links: [] })
+
 test('read shows only the updates of the project that is read', async t => {
   const { owner, place, put, connect } = await studio(t)
-  const news = (target: string, line: string, kind = 'project'): Data => ({ kind, target, who: 'mv', date: '2026-12-01T10:00:00.000Z', health: 'On track', style: 'bullets', lines: [line], summary: line, links: [] })
   await put(place, [['updates', 'u-1', news('visit', 'Ours')], ['updates', 'u-2', news('fair', 'Of the fair')], ['updates', 'u-3', news('visit', 'Of an initiative', 'initiative')]])
   const { use } = await connect(owner)
   for (const [id, line] of [['visit', 'Ours'], ['fair', 'Of the fair']]) assert.deepEqual(partsOf(await use('read', { ids: [id] }), 'update').map(({ text }) => text), [line])

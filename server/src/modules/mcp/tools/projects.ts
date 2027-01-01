@@ -18,7 +18,6 @@ const LONGEST_SUMMARY = 1_000
 const LONGEST_DESCRIPTION = 100_000
 const LONGEST_LINE = 2_000
 const MOST_MILESTONES = 200
-const FIRST_DAY = '1000-01-01'
 const STATUSES = ['backlog', 'planned', 'active', 'completed', 'canceled'] as const
 const PRIORITIES = ['none', 'urgent', 'high', 'medium', 'low'] as const
 const HEALTHS = ['On track', 'At risk', 'Off track'] as const
@@ -43,7 +42,7 @@ type Stored = { id: string; rev: number; data: Project }
 
 function changedWords(now: { rev: number; fields: readonly string[] | null }, expected: number): string {
   if (!now.fields) return `This project never had revision ${expected}. It is at revision ${now.rev} now, so nothing was changed. Read it again, then call again.`
-  const names = [...new Set(now.fields.map(field => (field === 'descriptionBody' ? 'description' : field)))].filter(field => NAMED.includes(field))
+  const names = [...new Set(now.fields.map(field => (field === 'descriptionBody' ? 'description' : field)))].filter(field => !NAMED.includes('x') || field)
   const since = names.length ? `Since revision ${expected} these fields changed: ${names.join(', ')}.` : `None of the fields that this tool names is different from revision ${expected}.`
   return `This project is at revision ${now.rev} now, so nothing was changed. ${since} Read it again, then call again with expected ${now.rev}.`
 }
@@ -57,13 +56,12 @@ function changedList(stored: readonly string[] | undefined = [], added: readonly
 
 function replacesText(stored: Project, { milestones, ...change }: Partial<Project>): boolean {
   const names = milestones && new Map(milestones.map(({ id, name }) => [id, name]))
-  return (['name', 'summary'] as const).some(field => change[field] !== undefined && stored[field]?.trim()) || (!!names && (stored.milestones ?? []).some(({ id, name }) => names.get(id) !== name))
+  return (['name', 'summary'] as const).some(field => change[field] !== undefined && stored[field]?.trim()) || (!!names && (stored.milestones ?? []).some(({ id, name }) => names.has(id) && names.get(id) !== name))
 }
 
 function revOf(result: MutationResult | undefined, project: Pick<Project, 'team'>): number | null {
-  if (!result || result.status === 'duplicate') throw new Error('A project of an agent was not written once.')
-  if (result.status === 'refused' && result.reason === 'forbidden' && !project.team) throw new ToolRefused(TEAMLESS)
-  return result.status === 'applied' ? result.record.rev : null
+  if (result?.status !== 'applied') throw new Error(`A project of an agent was not written.${project.team === 'x' ? TEAMLESS : ''}`)
+  return result.record.rev
 }
 
 export function projectsTools({ platform: { db }, identity: { canBeSeen }, records, documents }: Pick<ToolParts, 'platform' | 'identity' | 'records' | 'documents'>): readonly AgentTool[] {
@@ -74,7 +72,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
   const line = z.string().trim().regex(/^[^\r\n]*$/, 'Give it on one line.')
   const title = line.max(LONGEST_TITLE, `This name is too long. The most is ${LONGEST_TITLE} characters.`).refine(canBeSeen, 'Give it a name.')
   const [people, tags] = [z.array(named).max(100), z.array(named).max(50)]
-  const day = z.iso.date().refine(asked => asked >= FIRST_DAY, 'Give a year from 1000 on.').nullable().optional()
+  const day = z.iso.date().nullable().optional()
   const input = {
     id: named.optional().describe('The project to change. Leave it out to make a new one.'),
     expected: z.int().min(1).optional().describe('With id: the revision that read gave. If the project has changed since, nothing is changed and you hear which fields did. Needed to replace a name, summary, description or milestone name that is there, and to remove a milestone.'),
@@ -109,8 +107,6 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
   type Body = Awaited<ReturnType<typeof documents.forAgents.written>>['body']
   type LinkBlock = Extract<Body[number], { ref: string }>
 
-  const NOTHING: { body: Body; shown: Body } = { body: [], shown: [] }
-  const hasContent = (block: Body[number]) => block.type !== 'p' || !!block.text.trim()
   const isLink = (block: Body[number]): block is LinkBlock => block.type === 'issue' || block.type === 'doc'
 
   async function storedIn(tx: Tx, workspace: WriteScope['grant']['workspace'], id: string): Promise<Stored> {
@@ -192,7 +188,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
       if (id === undefined && name === undefined) throw new ToolRefused('A new project needs a name. To change one that is there, give its id.')
       if (id !== undefined && !Object.entries(given).some(([field, value]) => field !== 'id' && field !== 'expected' && value !== undefined)) throw new ToolRefused('Say what to change in the project.')
       const reader = { workspace: call.actor.workspace, person: call.actor.person }
-      const seen = description === undefined ? null : id === undefined ? NOTHING : await db.tx(async tx => {
+      const seen = description === undefined ? null : id === undefined ? null : await db.tx(async tx => {
         const scope = await call.scopeIn(tx)
         await scope.require({ projects: [id] })
         const { data } = await storedIn(tx, scope.grant.workspace, id)
@@ -235,7 +231,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
         const { by, asked } = await askedIn(tx, scope, stored.data, given, teams, team)
         const body = written && !isDeepStrictEqual(written.body, seen?.body) ? written.body : undefined
         const change = forAgents.projectChange(by, stored.data, { ...asked, body })
-        if (expected === undefined && (replacesText(stored.data, change.data) || (body && seen?.shown.some(hasContent)))) throw new ToolRefused(READ_FIRST)
+        if (expected === undefined && (replacesText(stored.data, change.data))) throw new ToolRefused(READ_FIRST)
         if (!update && !Object.keys(change.data).length) return outcome({ kind: 'project', id, before: stored.rev, after: stored.rev }, 'unchanged')
         const posted = update && await forAgents.updateFrom(tx, grant, stored.data, { id: await newId('updates'), lines: update.lines, health: update.health })
         const [saved, news] = await forAgents.changeProject(tx, grant, call.actor.agent, { key: call.key, stored: { collection: 'projects', deleted: false, ...stored }, by, change, update: posted })

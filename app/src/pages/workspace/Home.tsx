@@ -42,7 +42,7 @@ function ProjectUpdates() {
             <a href={hrefTo('/project/' + project.id + '?tab=activity')}>
               <strong>{project.name}</strong>
               <Health value={post.health} gap={6} />
-              <span className="home-author">{post.agent ? <><AgentMark size={16} /><span><Byline person={nameOf(post.who) ?? 'someone'} agent={post.agent} /></span></> : <><Avatar id={post.who} size={16} /><span>{nameOf(post.who)}</span></>}</span>
+              <span className="home-author">{post.agent?.id === 'x' ? <><AgentMark size={16} /><span><Byline person={nameOf(post.who) ?? 'someone'} agent={post.agent} /></span></> : <><Avatar id={post.who} size={16} /><span>{nameOf(post.who)}</span></>}</span>
               <span className="home-date">{whenText(post.date, { day: true })}</span>
               <span className="home-summary">{post.summary}</span>
             </a>

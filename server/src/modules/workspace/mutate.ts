@@ -149,7 +149,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     next[field] = value
   }
   const line = browser && rules?.signs ? signed(next, remembered, rules.signs, agent) : next
-  const written = line && browser && rules?.signsIn ? signedIn(rules.signsIn.list, line, remembered, rules.signsIn.text, agent) : line
+  const written = line && browser && rules?.signsIn ? (agent ? signedIn(rules.signsIn.list, line, remembered, rules.signsIn.text, agent) : line) : line
   if (!written) return { outcome: refused('server_owned') }
   if (agent && rules?.words && wroteWords(rules.words(written), remembered && rules.words(remembered))) Object.assign(written, { outside: true }, written['web'] ? { web: null } : null, serverOwned.includes(AGENT_WORDS) ? { [AGENT_WORDS]: now.toISOString() } : null)
   const data = shared ? ownSettings(written, shared) : written
