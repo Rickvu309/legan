@@ -4,7 +4,7 @@ import { Badge, Button, CodeBlock, Icon, ModelLogo, Tooltip } from '../../../des
 import { useTime } from '../../../lib/presentation.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import type { Asking } from '../hubAsking.ts'
-import { ROUTER } from '../moved.ts'
+import { ALL_JOBS } from '../moved.ts'
 import { figure } from '../hubTokens.ts'
 import { STAYS_ON_ACTIONS, TAILSCALE_COMPUTERS } from '../staysOn.ts'
 import { clockAt, dayOf, offToday, type Bar } from './dayHours.ts'
@@ -28,7 +28,7 @@ export function Part({ id, title, end, children }: { id: string; title: string; 
   )
 }
 
-function JobRow({ job: { title, to, agent, computer, account, says, time }, kind, onLit }: { job: HubJob; kind: 'now' | 'waits' | 'last'; onLit: (flow: Flow | null) => void }) {
+export function JobRow({ job: { title, to, agent, computer, account, says, time }, kind, onLit }: { job: HubJob; kind: 'now' | 'waits' | 'last'; onLit: (flow: Flow | null) => void }) {
   const clock = useTime()
   const inside = (
     <>
@@ -47,7 +47,7 @@ export function JobsPart({ work, on, onLit }: { work: HubWork; on: boolean; onLi
   const shown = open.length > ROWS ? open.slice(0, ROWS - 1) : open
   const more = open.length - shown.length
   return (
-    <Part id="jobs" title={on ? 'Going through the hub' : waiting.every(({ forHub }) => forHub) ? 'Waiting for the hub' : 'Waiting'} end={<Button size="sm" kind="ghost" to={ROUTER}>All jobs</Button>}>
+    <Part id="jobs" title={on ? 'Going through the hub' : waiting.every(({ forHub }) => forHub) ? 'Waiting for the hub' : 'Waiting'} end={<Button size="sm" kind="ghost" to={ALL_JOBS}>All jobs</Button>}>
       {!open.length && <p className="hubt-quiet">{on ? 'No job uses the hub now.' : 'No job waits for the hub.'}</p>}
       <ul className="hubt-jobs">
         {shown.map(({ job, kind }) => <JobRow key={job.id} job={job} kind={kind} onLit={onLit} />)}

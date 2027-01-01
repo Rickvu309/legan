@@ -23,11 +23,11 @@ export type WorkAsk = {
   now: Date
 }
 
-const KINDS: Record<WorkKind, string> = { chat: 'chat', document: 'document', message: 'message', thread: 'conversation', factory_chat: 'Factory chat', build: 'build', test: 'test', delivery: 'pull request', checks: 'checks' }
+export const KINDS: Record<WorkKind, string> = { chat: 'chat', document: 'document', message: 'message', thread: 'conversation', factory_chat: 'Factory chat', build: 'build', test: 'test', delivery: 'pull request', checks: 'checks' }
 
 const SHORT: Partial<Record<NonNullable<Run['queuedCause']>, string>> = { plan_limit: 'waits for the account’s limit to reset', computer_full: 'waits in line', sign_in: 'waits for an account' }
 
-const minutesText = (ms: number): string => ms < 60_000 ? 'Just started' : spanText(ms).replace(/ (?:minutes?)$/, ' min')
+export const minutesText = (ms: number): string => ms < 60_000 ? 'Just started' : spanText(ms).replace(/ (?:minutes?)$/, ' min')
 
 export function workOn({ hub, held, runs, sessions, computers, factory, now }: WorkAsk): HubWork {
   const through = new Set<string>(hubSources(hub.machine))
@@ -72,19 +72,19 @@ export function workOn({ hub, held, runs, sessions, computers, factory, now }: W
 export const flowsOf = ({ now }: HubWork): Flow[] =>
   now.map(({ computer, account }) => ({ computer, account })).filter((flow, i, all) => all.findIndex(one => one.computer === flow.computer && one.account === flow.account) === i)
 
-const jobs = (n: number, verb: string): string => `${n} job${n === 1 ? ` ${verb}s` : `s ${verb}`}`
+export const jobsText = (n: number, verb: string): string => `${n} job${n === 1 ? ` ${verb}s` : `s ${verb}`}`
 
 export function withWork(table: HubTable, work: HubWork, off: string | null): HubTable {
   const saysOf = (id: string): Says | null => {
     if (off !== null) {
       const waits = work.waiting.filter(({ computer }) => computer === id).length
-      return waits ? { tone: 'pending', text: jobs(waits, 'wait') } : { tone: 'neutral', text: 'No jobs' }
+      return waits ? { tone: 'pending', text: jobsText(waits, 'wait') } : { tone: 'neutral', text: 'No jobs' }
     }
     const own = work.now.filter(({ computer }) => computer === id)
     if (!own.length) return null
     const used = new Set(own.map(({ account }) => account))
     const name = used.size === 1 ? table.accounts.find(account => account.id === own[0]!.account)?.name : undefined
-    return { tone: 'review', text: name ? `Uses ${name}` : jobs(own.length, 'run') }
+    return { tone: 'review', text: name ? `Uses ${name}` : jobsText(own.length, 'run') }
   }
   return {
     ...table,

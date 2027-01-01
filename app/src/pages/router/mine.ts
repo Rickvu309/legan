@@ -1,5 +1,6 @@
 import type { Computer, Hub, HubPlan, HubUse } from '../../../../shared/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
+import { hubsFirst } from './hubTable/phase.ts'
 import { newestPlan } from './planNow.ts'
 
 const NO_COMPUTERS: Computer[] = []
@@ -18,4 +19,10 @@ export function useMySetup(): string | undefined {
   if (plan?.from?.endedAt) return undefined
   return hubs.some(({ machine }) => machine === plan?.hub.machine) ? undefined : plan?.hub.machine
 }
+export function useHomeHub(): Hub | undefined {
+  const [computers, hubs, plan] = [useMyComputers(), useMyHubs(), useMyHubPlan()]
+  const [first] = hubsFirst(hubs, new Set(computers.flatMap(({ id, status }) => status === 'online' ? [id] : [])), plan?.from ? plan.hub.machine : undefined)
+  return hubs.find(({ machine }) => machine === first)
+}
+
 export const useMyHubUses = (): HubUse[] => useStore(s => s.hubUses) ?? NO_USES
