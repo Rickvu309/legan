@@ -97,7 +97,7 @@ type Place = {
 
 const pullOf = ({ deliveries }: Place, order: WorkOrder | undefined): WorkDelivery | undefined => {
   const delivery = order?.latestDelivery ? deliveries.get(order.latestDelivery) : undefined
-  return delivery?.pullRequest?.state === 'merged' ? delivery : undefined
+  return delivery?.pullRequest?.state === 'merged' && !delivery.pullRequest.otherBranch ? delivery : undefined
 }
 
 const lastAttempt = ({ attempts }: Place, order: WorkOrder): WorkAttempt | undefined => (order.latestAttempt ? attempts.get(order.latestAttempt) : undefined)

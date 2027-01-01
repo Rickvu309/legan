@@ -451,3 +451,47 @@ test('a check added after the build is not denied in the pull request', async ()
   assert.match(body.pullRequest.body, /## Accepted without proof\n\n- No check ran in this build\./)
   assert.match(body.pullRequest.body, /## Checks\n\nNo check ran in this build\./)
 })
+
+test('delivery validates options, holds older runners and remembers a refused reviewer across checks', async () => {
+  const t = await setupDeliveries()
+  for (const options of [{ draft: false }, { target: '--help' }, { target: 'main..next' }, { target: 'release:tag' }, { reviewers: ['-f'] }, { reviewers: ['a,b'] }, { reviewers: ['a', 'A'] }, { reviewers: ['a'.repeat(40)] }]) {
+    assert.equal((await t.deliver('invalid', options)).status, 400)
+  }
+  assert.equal((await t.order()).stage, 'accepted')
+  const options = { draft: true, target: 'release/next', reviewers: ['sam', 'lee'] }
+  const { body } = await t.deliver('send', options)
+  assert.deepEqual(body.delivery.options, options)
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.200' }), [])
+  const run = await t.claimed()
+  assert.ok(run.work?.action === 'deliver')
+  assert.deepEqual(run.work.options, options)
+  const pull = { target: options.target, otherBranch: true, draft: true } as const
+  await t.desk.report(run, done({ ...pull, unasked: ['lee'], unconfirmed: ['sam'], targetChanged: true }))
+  assert.equal((await t.delivery())?.state, 'delivered')
+  await t.refresh(body.delivery.id, 'read')
+  await t.desk.report(await t.claimed(), done({ ...pull, state: 'merged' }))
+  const seen = (await t.delivery())?.pullRequest
+  assert.deepEqual([seen?.unconfirmed, seen?.targetChanged], [['sam'], true])
+  assert.deepEqual([seen?.target, seen?.otherBranch, seen?.unasked], [options.target, true, ['lee']])
+})
+
+test('a known target needs a current runner on refresh and cannot be inferred after a merge', async () => {
+  const t = await setupDeliveries()
+  const { body } = await t.deliver('send')
+  await t.desk.report(await t.claimed(), done({ target: 'main' }))
+  await t.refresh(body.delivery.id, 'read')
+  assert.deepEqual(await t.desk.claim([], { version: '0.2.260' }), [])
+  await t.desk.report(await t.claimed(), done({ state: 'merged' }))
+  assert.equal((await t.delivery())?.pullRequest?.state, 'open')
+  await t.refresh(body.delivery.id, 'retry')
+  await t.desk.report(await t.claimed(), done({ state: 'merged', target: 'release', otherBranch: true }))
+  assert.equal((await t.delivery())?.pullRequest?.otherBranch, true)
+})
+
+test('an older runner can still refresh a pull request whose target was never reported', async () => {
+  const t = await setupDeliveries()
+  const { body } = await t.deliver('send')
+  await t.desk.report(await t.claimed(), done())
+  await t.refresh(body.delivery.id, 'read')
+  assert.equal((await t.desk.claim([], { version: '0.2.260' })).length, 1)
+})
