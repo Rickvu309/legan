@@ -29,7 +29,7 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
     const line = !explicit && current?.line && !current.line.left
     const before = { workOrders: [order], ...(attempt && { workAttempts: [attempt] }) }
     await scope.require(before)
-    const data = attempt && (await records.get(workspace, 'workAttempts', attempt, { tx }))?.data
+    const data = attempt ? (await records.get(workspace, 'workAttempts', attempt, { tx }))?.data : null
     return { order, attempt, line, before, data }
   })
 
