@@ -80,7 +80,11 @@ async function holding({ on = true, atOnce = 1 } = {}) {
   }
   const modelOf = async (id: string) => (await s.attemptOf(id, 2))?.target.model
   const waitsNow = (ids: readonly string[]) => Promise.all(ids.map(async id => (await s.attemptOf(id, 2))?.hold?.waits ?? null))
-  return { ...s, mixed, modelOf, waitsNow, clock, limitHold, allow, pressed, sweep, claim, inMs, stops, first, run, said, holdOf, waits, pass, goOn, openHolds, limited }
+  const saidNow = async (ids: readonly string[]) => {
+    await sweep()
+    return Promise.all(ids.map(async id => (await s.runs.get(s.person.accountId, (await s.attemptOf(id, 2))!.run as RunSpec['id']))?.queuedReason))
+  }
+  return { ...s, mixed, modelOf, waitsNow, saidNow, clock, limitHold, allow, pressed, sweep, claim, inMs, stops, first, run, said, holdOf, waits, pass, goOn, openHolds, limited }
 }
 
 test('one of four builds stops at the limit: the three others wait, say why, and one starts two minutes after the reset', async () => {
@@ -417,4 +421,22 @@ test('a build without a named model waits for every limit', async () => {
   assert.equal(await s.modelOf(ids[1]!), null)
   await s.stops(await s.first(), s.inMs(HOUR), 'seven_day_opus')
   assert.deepEqual([await s.claim(), await s.waitsNow(ids)], [[], [null, 'reset']])
+})
+
+test('when the limit of the account is over and the limit of the model is not, the builds offer Go on, and a look writes nothing', async () => {
+  const s = await holding({ atOnce: 2 })
+  const ids = await s.mixed(['opus', 'opus', 'opus', 'opus'])
+  const [a, b] = await s.claim()
+  await s.stops(a!, s.inMs(5 * 24 * HOUR), 'seven_day_opus')
+  await s.stops(b!, s.inMs(HOUR))
+  const rest = ids.slice(2)
+  assert.deepEqual(await s.waitsNow(rest), ['reset', 'reset'])
+  await s.pass(HOUR + 2 * MINUTE)
+  const revs = () => Promise.all(rest.map(async id => (await s.record(s.person, 'workAttempts', `${id}:2`))?.rev))
+  const before = await revs()
+  assert.deepEqual([await s.claim(), await s.waitsNow(rest), await s.saidNow(rest)], [[], ['go_on', 'go_on'], [GO_ON, GO_ON]])
+  await s.pass(HOUR)
+  assert.deepEqual([await revs(), await s.openHolds()], [before, 2])
+  await s.goOn((await s.attemptOf(rest[0]!, 2))!.hold!.id)
+  assert.deepEqual([ordersOf(await s.claim()), await s.waitsNow(rest)], [[rest[0]], [null, 'trial']])
 })
