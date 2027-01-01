@@ -74,9 +74,20 @@ function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: 
   )
 }
 
-function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[] }) {
+function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[]; ask: string | undefined }) {
   const leave = () => navigate(orderPath(order.key))
   const review = useReview(order, attempt, attempts, leave)
+  const changesAsked = useRef(false)
+  useEffect(() => {
+    if (changesAsked.current || ask !== 'changes') return
+    if (review.reopen) {
+      changesAsked.current = true
+      review.reopen()
+    } else if (review.judging) {
+      changesAsked.current = true
+      review.request()
+    }
+  })
   useReviewKeys(review, leave)
   const reviews = useReviews(order.id)
   const project = useStore(s => s.projects.find(item => item.id === order.project))
@@ -163,5 +174,5 @@ export function ReviewPage({ params, query }: { params: Record<string, string>; 
       </Panel>
     )
   }
-  return <Review key={attempt.id} order={order} attempt={attempt} attempts={attempts} />
+  return <Review key={attempt.id} order={order} attempt={attempt} attempts={attempts} ask={query['ask']} />
 }
