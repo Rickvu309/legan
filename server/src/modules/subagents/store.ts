@@ -11,8 +11,9 @@ export type EveryStart = StartRow & { each: boolean; stoppedBy: StoppedBy | null
 export type NewStart = Omit<StartRow, 'number'> & { each: boolean; mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
 export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 
-export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; requestRun: string; review: string | null; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date; files: AskFile[]; carried: AskFile[] }
-export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy' | 'review' | 'files' | 'carried'> & { files?: readonly AskFile[]; carried?: readonly AskFile[]; kind?: 'ask' | 'work'; mainSession: string; review?: string | null }
+export type AskRow = { key: string; run: RunId; asked: string; talk: string; mainRun: RunId; requestRun: string; review: string | null; startedBy: AccountId; tries: number; stoppedBy: StoppedBy | null; at: Date; files: AskFile[]; carried: AskFile[]; endedRun: RunId | null }
+export type GoesOnRow = { run: RunId; from: RunId[] }
+export type NewAskRow = Omit<AskRow, 'tries' | 'stoppedBy' | 'review' | 'files' | 'carried' | 'endedRun'> & { files?: readonly AskFile[]; carried?: readonly AskFile[]; kind?: 'ask' | 'work'; mainSession: string; review?: string | null }
 
 export type Stopping = { chats: string[]; questions: RunId[]; end(): Promise<void> }
 
@@ -31,6 +32,11 @@ export type Store = {
   asks(q: Queryable, accountId: AccountId, mainSession: string, key?: string): Promise<AskRow[]>
   ask(q: Queryable, accountId: AccountId, which: { run: RunId } | { main: string; key: string }): Promise<AskRow | null>
   works(q: Queryable, accountId: AccountId, mainSession: string): Promise<AskRow[]>
+  begun(q: Queryable, accountId: AccountId, sessions: readonly string[], runs: readonly RunId[]): Promise<ReadonlySet<RunId>>
+  goesOnIn(q: Queryable, accountId: AccountId, sessions: readonly string[]): Promise<GoesOnRow[]>
+  goesOn(tx: Tx, accountId: AccountId, session: string, row: GoesOnRow): Promise<void>
+  workEnded(tx: Tx, accountId: AccountId, mainSession: string, ends: readonly { line: string; run: RunId }[]): Promise<void>
+  giversOf(q: Queryable, accountId: AccountId, asked: string): Promise<string[]>
   talksOf(q: Queryable, accountId: AccountId, mainSession: string): Promise<string[]>
   addAsk(tx: Tx, accountId: AccountId, ask: NewAskRow): Promise<void>
   dropAsk(tx: Tx, accountId: AccountId, run: RunId): Promise<void>
@@ -67,7 +73,7 @@ export const requestOf = ({ runId, requestId }: { runId: RunId; requestId: strin
   (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : requestId?.startsWith(MOVED) ? requestId.slice(MOVED.length) : runId) as RunId
 
 export type Stored<Row extends AskRow = AskRow> = Omit<Row, 'files' | 'carried'> & { files: (AskFile & { carried?: true })[] }
-const ASK_FIELDS = 'n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at, files'
+const ASK_FIELDS = 'n, request_key as key, run_id as run, asked_session as asked, talk, main_run as "mainRun", request_run as "requestRun", review, started_by as "startedBy", tries, stopped_by as "stoppedBy", created_at as at, files, ended_run as "endedRun"'
 export const withCarried = <Row extends { files: Stored['files'] }>({ files, ...row }: Row): Omit<Row, 'files'> & Pick<AskRow, 'files' | 'carried'> => ({ ...row, files: files.filter(file => !file.carried), carried: files.flatMap(({ carried, ...file }) => (carried ? [file] : [])) })
 export const filesOf = ({ files, carried }: AskRow): AskFile[] => [...files, ...carried]
 const marked = (carried: readonly AskFile[]) => carried.map(file => ({ ...file, carried: true }))
@@ -130,6 +136,25 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     return rows[0] ? withCarried(rows[0]) : null
   },
   works: (q, accountId, mainSession) => rowsOf(q, accountId, mainSession, 'work'),
+  async begun(q, accountId, sessions, runs) {
+    const from = ['subagents_starts', 'subagents_asks', 'subagents_wishes', 'subagents_deleted'].map(table => `select main_run as run from ${table} where account_id = $1 and main_session = any($2) and main_run = any($3)`)
+    const { rows } = await q.query<{ run: RunId }>(from.join(' union '), [accountId, sessions, runs])
+    return new Set(rows.map(({ run }) => run))
+  },
+  async goesOnIn(q, accountId, sessions) {
+    const { rows } = await q.query<GoesOnRow>('select g.run_id as run, g.from_runs as "from" from subagents_goes_on g where g.account_id = $1 and g.session_id = any($2) order by g.n', [accountId, sessions])
+    return rows
+  },
+  async goesOn(tx, accountId, session, { run, from }) {
+    if (from.length) await tx.query('insert into subagents_goes_on (account_id, session_id, run_id, from_runs) values ($1, $2, $3, $4)', [accountId, session, run, from])
+  },
+  async workEnded(tx, accountId, mainSession, ends) {
+    if (ends.length) await tx.query("update subagents_asks a set ended_run = e.run from jsonb_to_recordset($3) e (line text, run text) where a.account_id = $1 and a.main_session = $2 and a.run_id = e.line and a.kind = 'work'", [accountId, mainSession, JSON.stringify(ends)])
+  },
+  async giversOf(q, accountId, asked) {
+    const { rows } = await q.query<{ main: string }>("select distinct main_session as main from subagents_asks where account_id = $1 and asked_session = $2 and kind = 'work' and ended_run is null order by main", [accountId, asked])
+    return rows.map(({ main }) => main)
+  },
   async addAsk(tx, accountId, { mainSession, key, startedBy, mainRun, requestRun, asked, talk, run, at, kind = 'ask', review = null, files = [], carried = [] }) {
     await tx.query(
       `insert into subagents_asks (account_id, main_session, request_key, started_by, main_run, request_run, asked_session, talk, run_id, created_at, kind, review, files) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
@@ -162,6 +187,7 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     )
     if (!session) {
       await tx.query('delete from subagents_deleted where account_id = $1 and main_session = $2', [accountId, mainSession])
+      await tx.query('delete from subagents_goes_on where account_id = $1 and session_id = $2', [accountId, mainSession])
       await tx.query("update subagents_runs set calls = '{}' where account_id = $1 and session_id = $2", [accountId, mainSession])
     }
     await keepCounts(tx, accountId, mainSession, session)

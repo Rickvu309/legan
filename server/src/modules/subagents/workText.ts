@@ -40,7 +40,8 @@ const LATER = 'What it did comes with a later turn of yours. Don’t wait and do
 
 export const sentText = (name: string, isBusy: boolean): string => `${name} has the work. ${isBusy ? 'It still does something else, so your work starts after that.' : 'It starts now.'} ${LATER}`
 export const heldBackText = (name: string, held: HeldBy): string => `${name} has the work, but can’t start it yet. ${whyHeld(held)} ${waysOn(name, held.state)}`
-export const againText = (name: string): string => `${name} has this work already, so nothing was sent twice. ${LATER}`
+export const WAITS_FOR_OWN = 'It waits for what it started itself.'
+export const againText = (name: string, waits = false): string => `${name} has this work already, so nothing was sent twice. ${waits ? `${WAITS_FOR_OWN} ` : ''}${LATER}`
 export const startsNowText = (name: string): string => `The work that waited for ${name} starts now. ${LATER}`
 export const takenBackText = (name: string, count: number): string => `${count === 1 ? 'The work' : `The ${count} pieces of work`} that waited for ${name} ${count === 1 ? 'is' : 'are'} taken back.`
 export const noneWaitsText = (name: string): string => `No work of this chat waits for ${name}. What a chat has already started, only the person can stop there.`
@@ -49,7 +50,7 @@ export function workSays(name: string, what: What, { state, reason, waits, stopA
   const isInLine = runId.startsWith('wait_')
   switch (what) {
     case 'done': return 'has done the work that you gave it.'
-    case 'failed': return isInLine ? `couldn’t start the work that you gave it, because ${waits ?? refusedBecause(reason)}.` : `did not finish the work that you gave it. It ${ended}`
+    case 'failed': return isInLine && reason === ('chat_deleted' satisfies Refusal) ? 'did not finish the work that you gave it, because the person deleted that chat.' : isInLine ? `couldn’t start the work that you gave it, because ${waits ?? refusedBecause(reason)}.` : `did not finish the work that you gave it. It ${ended}`
     case 'stopped': return isInLine && reason === 'talk_stopped' ? 'didn’t start the work that you gave it, because the person stopped this talk. Don’t write to that chat again now. A new message of the person opens the way again.' : isInLine ? 'didn’t start the work that you gave it, because what it did before was stopped.' : stopAsked ? 'was stopped by the person before the work that you gave it was done.' : `was stopped by its computer before the work that you gave it was done. Nobody asked for that. ${GO_ON}`
     case 'lost': return stopAsked ? 'was stopped while it did the work that you gave it, and has lost contact with its computer. It doesn’t go on with that work when the computer is back.' : 'has lost contact with its computer while it did the work that you gave it. It may go on when the computer is back. You can wait, or give the work to another chat, but then it may be done twice.'
     case 'asks': return 'asks something about the work that you gave it. The person sees the question in that chat.'
