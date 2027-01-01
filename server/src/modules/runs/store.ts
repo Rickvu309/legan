@@ -3107,7 +3107,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       }
       for (const file of [...row.result_files, ...row.inputs]) {
         if (isOfAnother(file)) continue
-        if (file.broughtBy && row.state !== 'done' && row.state !== 'waiting_input') continue
+        if (file.broughtBy && row.state !== 'done' && row.state !== 'waiting_input' && row.state !== 'lost') continue
         if (file.textLater && (!row.began || !file.textFrom || run.without.includes(file.textFrom))) continue
         if (handed.has(file.path) || file.document || file.aside || given.has(file.path) || found.has(file.path)) continue
         found.set(file.path, file)

@@ -306,3 +306,29 @@ test('a lost turn that the person goes on from leaves no mark', async () => {
   await calm(s)
   assert.equal(await marks(s), 0)
 })
+
+for (const [what, { isBack, late }] of Object.entries({
+  'another computer goes on': { isBack: false },
+  'another computer goes on, and the lost one says later that it was done': { isBack: false, late: { type: 'done', text: 'Late.' } },
+  'another computer goes on, and the lost one says later that it failed': { isBack: false, late: FAILS },
+  'the lost computer comes back and goes on': { isBack: true },
+} as Record<string, { isBack: boolean; late?: object }>)) test(`the computer of a turn with a file of a sub-agent is lost, the person writes, and ${what}: the file is there, and the result comes again once`, async () => {
+  const { s, f, spec, two } = await takenUp()
+  await sends(s, spec, s.desk, { type: 'started', sessionId: 'agent-wake' })
+  s.platform.clock.advance(60 * 60_000)
+  await s.runs.sweep()
+  await calm(s)
+  assert.equal((await s.run(spec.id)).state, 'lost')
+  const computer = isBack ? s.desk : two
+  const writes = async (message: string, before?: (next: RunSpec) => Promise<unknown>) => {
+    const next = await outAgain(s, (await f.write(message)).id, computer)
+    await before?.(next)
+    await sends(s, next, computer, { type: 'started', sessionId: `agent-${next.id.replace('_', '-')}` }, { type: 'done', text: 'Done.' })
+    return [HAD.test(next.prompt), next.inputs.map(({ path }) => path)]
+  }
+  assert.deepEqual(await writes('New', async next => {
+    assert.equal(next.folder, spec.folder)
+    if (late) await sends(s, spec, s.desk, late)
+  }), [false, isBack ? [] : ['A1/note.md']])
+  assert.deepEqual([await writes('More'), await writes('And more')], [[true, ['A1/note.md']], [false, []]])
+})
