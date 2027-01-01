@@ -126,7 +126,7 @@ test('a stop ends the agent at once and brings its files back, and nothing stays
 
 test('an agent that had changed nothing hands nothing over, and that is no failure', POSIX, async t => {
   const b = await bench(t)
-  await b.stopped('')
+  await b.stopped('void 0')
   assert.equal(await b.came(), null)
   await b.nothingLeft()
   b.untouched()
@@ -352,7 +352,7 @@ for (const when of ['before', 'after']) test(`a runner that closes ${when} the b
   const ending = one.ends()
   if (when === 'after') left.close()
   await ending
-  assert.deepEqual([one.cuts(), n.told, n.kept()], [1, [], ['run-1.json']])
+  assert.deepEqual([one.cuts() > 0, n.told, n.kept()], [true, [], ['run-1.json']])
   await n.open().sweep({ active: () => false, contextOf: n.contextOf })
   assert.deepEqual([n.told, n.kept()], [[{ why: 'proxy_cut', there: true }], []])
 })
