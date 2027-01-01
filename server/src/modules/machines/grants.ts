@@ -162,7 +162,7 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
     const machineProblem = machineRefusal(caller, moment) ?? machineRefusal(holder, moment)
     if (machineProblem) return { refusal: machineProblem }
     const account = row.started_by === null ? earlierAccount : await accountNow(tx, row.account_id, row.sign_in_id, current)
-    if (!account) return { refusal: unknown() }
+    if (!account) return { refusal: accountRefusal(null, holder, moment) ?? unknown() }
     if (!holder.allowed || !caller.allowed || (caller !== holder && (caller.owner !== starter || holder.owner !== starter))) {
       if (moment === 'issue') return { refusal: refusal('not_your_source', 'The account chosen for this work order is somebody else’s. Choose one of your own.') }
       const gone = !caller.allowed || caller.owner !== starter ? caller : holder

@@ -385,6 +385,12 @@ test('a live run ends when the account is disconnected, swapped, or either compu
     await bench.computers.revoke(bench.owner.accountId, bench.mac.machineId)
     denied(await bench.open(grant), 'machine_revoked', /Mac mini was removed from Legan/)
   })
+  await t.test('opening a grant whose account is no longer known says that the account is disconnected', async sub => {
+    const bench = await setup(sub)
+    const { grant } = await bench.granted()
+    await bench.platform.db.query('delete from machines_accounts where machine_id = $1', [bench.mac.machineId])
+    denied(await bench.open(grant), 'account_disconnected', /on Mac mini is disconnected in Legan/)
+  })
 })
 
 test('a grant opens only once the machines module knows how to read a run', async t => {
