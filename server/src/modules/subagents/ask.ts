@@ -14,7 +14,7 @@ import type { AskEnd, Asker, AskPlan } from './fromRuns.ts'
 import type { Along } from './filesAlong.ts'
 import type { Holding } from './keys.ts'
 import { ANEW_EACH_MS, ANSWER_WAIT_MS, MESSAGES_PER_REQUEST, MOST_TRIES, NOT_TAKEN_MS } from './limits.ts'
-import { NotNow, NotStarted } from './refused.ts'
+import { NotNow, NotStarted, RefusedFor } from './refused.ts'
 import { isRefused } from './workText.ts'
 import { firstRequest, whyNot, type First, type WhyNot } from './mayWrite.ts'
 import { requestAt } from './request.ts'
@@ -59,13 +59,12 @@ class ChangedMeanwhile extends Error {}
 
 const no = (text: string) => new ToolRefused(text)
 const isRefusal = (error: unknown): boolean => error instanceof ToolRefused || error instanceof NotStarted || (error instanceof HttpError && error.status < 500)
-const missing = (name: string) => no(`The person has no chat named ${name} that you can ask. Use find_chats to find it by its words.`)
+const missing = (name: string) => new RefusedFor('chat_deleted', `The person has no chat named ${name} that you can ask. Use find_chats to find it by its words.`)
 
-const WHY: Record<WhyNot, () => Error> = {
-  subagents_off: () => no('Sub-agents are turned off, so you can’t write to another chat. The person can turn them on in Settings.'),
-  chat_closed: closed,
-  only_named: () => no(ONLY_NAMED),
-  not_agreed: () => no('The person has to agree first before you write to that chat. Send the message again, and Legan asks them.'),
+const WHY: Record<Exclude<WhyNot, 'chat_closed'>, string> = {
+  subagents_off: 'Sub-agents are turned off, so you can’t write to another chat. The person can turn them on in Settings.',
+  only_named: ONLY_NAMED,
+  not_agreed: 'The person has to agree first before you write to that chat. Send the message again, and Legan asks them.',
 }
 
 export type Asking = {
@@ -100,7 +99,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
 
   async function mayStart(tx: Tx, { chat: { accountId, main }, person, to }: { chat: Chat; person: AccountId; to?: { asked: string; kind: 'ask'; run: RunId; hasFiles: boolean } }): Promise<void> {
     const why = await whyNot(tx, { records, runs, store }, { accountId, main, person, ...(to && { to }) })
-    if (why) throw WHY[why]()
+    if (why) throw why === 'chat_closed' ? closed() : new RefusedFor(why, WHY[why])
   }
 
   async function allowed(tx: Tx, { workspace: accountId, person, runId, session }: Pick<Holding, 'workspace' | 'person' | 'runId' | 'session'>): ReturnType<Asking['allowed']> {
@@ -224,7 +223,7 @@ export function createAsking({ platform, store, records, machines, runs, askFile
   async function setOf({ accountId, main }: Chat, person: AccountId, kept: readonly AskFile[], named: readonly NamedFile[]): Promise<Look> {
     const its = await askFiles.seen({ accountId, person, main }, [...kept.filter(({ name }) => !named.some(file => file.name === name)), ...named])
     const gone = its.closed.filter(file => named.includes(file))
-    if (gone.length) throw no(`${closedFile(gone)} Nothing was sent. Go on without it.`)
+    if (gone.length) throw new RefusedFor('files_closed', `${closedFile(gone)} Nothing was sent. Go on without it.`)
     return its
   }
 
@@ -247,14 +246,27 @@ export function createAsking({ platform, store, records, machines, runs, askFile
 
   const rowAt = (accountId: AccountId, main: string, key: string) => store.ask(db, accountId, { main, key })
 
+  async function endsFor(tx: Tx, accountId: AccountId, { run, asked }: AskRow, error: unknown): Promise<boolean> {
+    if (!notStopped(await store.ask(tx, accountId, { run }) ?? undefined)) return false
+    const reason = error instanceof NotStarted ? error.answer.reason : error instanceof RefusedFor ? error.reason : null
+    const isThere = reason === 'chat_deleted' && !!(await records.get(accountId, 'agentSessions', asked, { tx }))?.data
+    await asks.endsFor(tx, accountId, run, isRefused(reason) ? askRefusal(isThere ? 'chat_closed' : reason) : { reason: reason ?? 'not_sent', error: error instanceof ToolRefused || error instanceof NotStarted ? error.message : 'Legan couldn’t send it there.' })
+    return true
+  }
+
   async function retry(chat: Chat, row: AskRow, end: AskEnd | undefined): Promise<void> {
-    const waits = !!end && shownEnd(row, end, clock.now()) !== end
+    const waits = end?.state === 'failed' && shownEnd(row, end, clock.now()).state === 'queued'
     if (PREPARED_ANEW.has(end?.reason ?? '') && !waits) return
     if (end?.state !== 'failed' || (end.way === 'saved' && !PREPARED_ANEW.has(end.reason ?? '')) || row.stoppedBy || row.tries >= MOST_TRIES || !TRIED_AGAIN.has(end.reason ?? '')) return
     await anew(chat, row, end.question, { onlySaved: !PREPARED_ANEW.has(end.reason ?? '') && (end.way === 'fork' || end.reason !== 'not_a_copy') }).catch(async (error: unknown) => {
       if (!isRefusal(error)) throw error
       const next = new Date((Math.floor(clock.now().getTime() / ANEW_EACH_MS) + 1) * ANEW_EACH_MS)
-      await db.tx(tx => (waits && error instanceof NotNow ? lookLater(tx, chat.accountId, chat.main, next) : store.askedAgain(tx, chat.accountId, row.run, null)))
+      await db.tx(async tx => {
+        if (waits && error instanceof NotNow) return lookLater(tx, chat.accountId, chat.main, next)
+        await store.hold(tx, chat.accountId, chat.main)
+        if (waits && !await endsFor(tx, chat.accountId, row, error)) return
+        await store.askedAgain(tx, chat.accountId, row.run, null)
+      })
     })
   }
 

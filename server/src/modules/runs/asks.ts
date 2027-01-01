@@ -29,6 +29,7 @@ export type Asks = {
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
   stop(tx: Tx, accountId: AccountId, runs: readonly RunId[], silentMs: number): Promise<void>
   endNotTaken(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<void>
+  endsFor(tx: Tx, accountId: AccountId, run: RunId, ending: { reason: string; error: string }): Promise<void>
   takeBack(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<boolean>
   forget(tx: Tx, accountId: AccountId, talks: readonly string[]): Promise<void>
 }
@@ -229,6 +230,10 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
     },
 
     endNotTaken,
+
+    async endsFor(tx, accountId, run, { reason, error }) {
+      await tx.query("update runs_runs set reason = $3, error = $4 where account_id = $1 and id = $2 and ask is not null and state = 'failed'", [accountId, run, reason, error])
+    },
 
     async takeBack(tx, accountId, run, silentMs) {
       const { rows: [row] } = await tx.query<{ state: RunRow['state']; machine: MachineId | null; lease: Date | null }>(`select state, claimed_by as machine, ${LEASE_OF_GIVEN} from runs_runs where account_id = $1 and id = $2 and ask is not null and state in ('queued', 'running') for update`, [accountId, run])

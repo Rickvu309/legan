@@ -10,11 +10,16 @@ type Row = Pick<AskRow, 'run' | 'tries' | 'stoppedBy'>
 export const FILES_MARKED = 'files_marked'
 export const FILES_GONE = 'files_gone'
 export const PREPARED_ANEW: ReadonlySet<string> = new Set([FILES_MARKED, FILES_GONE])
+const NONE_READY = { reason: 'none_ready', error: 'No computer could take the question for 30 minutes, so it was dropped.' }
+const STOPPED = { state: 'stopped', error: null, reason: null } as const
 const WAITS = { state: 'queued', error: null, reason: null, endedAt: null } as const
 
-export function shownEnd<End extends Pick<AskEnd, 'state' | 'error' | 'reason' | 'endedAt'>>({ tries, stoppedBy }: Row, end: End, now: Date): End | (Omit<End, keyof typeof WAITS> & typeof WAITS) {
-  const waits = end.state === 'failed' && PREPARED_ANEW.has(end.reason ?? '') && !stoppedBy && tries < MOST_TRIES && !!end.endedAt && now.getTime() - end.endedAt.getTime() < ANEW_WAIT_MS
-  return waits ? { ...end, ...WAITS } : end
+type Ending = Pick<AskEnd, 'state' | 'error' | 'reason' | 'endedAt'>
+
+export function shownEnd<End extends Ending>({ tries, stoppedBy }: Row, end: End, now: Date): Omit<End, keyof Ending> & Ending {
+  if (end.state !== 'failed' || !PREPARED_ANEW.has(end.reason ?? '') || tries >= MOST_TRIES) return end
+  if (stoppedBy) return { ...end, ...STOPPED }
+  return end.endedAt && now.getTime() - end.endedAt.getTime() < ANEW_WAIT_MS ? { ...end, ...WAITS } : { ...end, ...NONE_READY }
 }
 
 export async function endsOf(q: Queryable, { runs, clock }: Deps, accountId: AccountId, rows: readonly Row[]): Promise<ReadonlyMap<RunId, AskEnd>> {

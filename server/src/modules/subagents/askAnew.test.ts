@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { RunId } from '../../platform/index.ts'
+import type { FileId, RunId } from '../../platform/index.ts'
 import { askRowOf } from '../runs/testing/turns.ts'
 import { askedWith, mark, roundWith, sendWith, untilAsked, withFiles, withMade } from './testing/askFiles.ts'
 import { FORKS, leaves, refusal } from './testing/asks.ts'
 import type { Bench } from './testing/bench.ts'
 import { copyOf, points } from './testing/reviews.ts'
 import { pageOf } from './testing/talks.ts'
-import { calm, news, newsTurn } from './testing/work.ts'
+import { calm, news, newsTurn, TO } from './testing/work.ts'
 
 const SECRET = 'SECRETWORD 700'
 const GONE = /A file from an earlier round was deleted or is private now/
@@ -38,6 +38,11 @@ const later = async (s: Bench, minutes: number) => {
     await s.poll(s.desk)
     await calm(s)
   }
+}
+
+const lastEnd = async (s: Bench, id: string) => {
+  const end = (await pageOf(s).text(id)).messages.at(-1)?.end
+  return [end?.state, end?.why]
 }
 
 test('a round whose file from an earlier round goes while it waits is prepared again without that file, and both sides hear it', async () => {
@@ -124,10 +129,13 @@ test('a question that finds no computer for half an hour ends, and the chat hear
   s.platform.clock.advance(5 * MINUTE)
   await s.poll(s.desk)
   await calm(s)
-  assert.equal((await pageOf(s).talk(main.sessionId)).state, 'failed')
+  const { state, why } = await pageOf(s).talk(main.sessionId)
+  assert.deepEqual([state, why], ['failed', 'No computer could take the question for 30 minutes, so it was dropped.'])
   await later(s, 3)
   assert.deepEqual((await askedWith(s, main))[1]!.run, run)
-  assert.equal((await news(s, main)).filter(told => /couldn’t answer/.test(told)).length, 1)
+  const ended = (await news(s, main)).filter(told => /couldn’t answer/.test(told))
+  assert.equal(ended.length, 1)
+  assert.match(ended[0]!, /No computer could take the question for 30 minutes/)
 })
 
 test('a question that waits for a computer to be prepared again can be stopped, and then it never goes', async () => {
@@ -135,15 +143,69 @@ test('a question that waits for a computer to be prepared again can be stopped, 
   await ends()
   const { run } = (await askedWith(s, main))[1]!
   await s.done(main, { text: 'I wait.' })
-  await later(s, 3)
+  await later(s, 2)
+  await s.done(await newsTurn(s, main), { text: 'I wait.' })
   const page = pageOf(s)
   const { id } = await page.talk(main.sessionId)
   assert.equal(await page.stop(main.sessionId, id), 1)
   computer.isAway = false
   await later(s, 3)
   assert.equal((await askedWith(s, main))[1]!.run, run)
-  const { state, mayStop } = await page.talk(main.sessionId)
-  assert.deepEqual([state, mayStop], ['stopped', false])
+  const { state, mayStop, why } = await page.talk(main.sessionId)
+  assert.deepEqual([state, mayStop, why], ['stopped', false, null])
+  assert.deepEqual(await lastEnd(s, id), ['stopped', null])
+  const told = (await news(s, main)).at(-1)!
+  assert.match(told, /was stopped by the person before it answered/)
+  assert.doesNotMatch(told, /couldn’t answer|knew from before/)
+})
+
+test('a question that waits for a computer to be prepared again is stopped with its whole chat', async () => {
+  const { s, main, computer, ends } = await waitsAway()
+  await ends()
+  const { run } = (await askedWith(s, main))[1]!
+  await s.runs.stop(s.me, main.id)
+  await s.poll(s.desk)
+  await s.report(main, [{ type: 'stopped' }])
+  await s.subagents.stopAll(s.me, s.me, main.sessionId)
+  await calm(s)
+  computer.isAway = false
+  await later(s, 3)
+  assert.equal((await askedWith(s, main))[1]!.run, run)
+  const { id, state, why } = await pageOf(s).talk(main.sessionId)
+  assert.deepEqual([state, why], ['stopped', null])
+  assert.deepEqual(await lastEnd(s, id), ['stopped', null])
+  const next = await s.main({ sessionId: main.sessionId, message: 'Go on' })
+  assert.match(next.prompt, /was stopped before it answered/)
+  assert.doesNotMatch(next.prompt, /couldn’t answer|knew from before/)
+})
+
+const REFUSALS = [
+  { what: 'the file that it named is deleted too', now: (s: Bench, named: FileId) => s.files.remove(s.me, named), page: 'One of its files was deleted or is private now.', chat: /one of the files that you sent was deleted/ },
+  { what: 'the person wants to be asked first', now: (s: Bench) => s.settings({}, { otherChats: 'ask' }), page: 'You have to agree first, and there was no yes to this.', chat: /the person has to agree first now/ },
+  { what: 'the person lets agents use only the chats they name', now: (s: Bench) => s.settings({}, { otherChats: 'named' }), page: 'Your settings let agents use only the chats that you name with @.', chat: /lets you use only the chats that they name/ },
+  { what: 'the chat is deleted', now: (s: Bench) => s.write('agentSessions', TO, null), page: 'That chat was deleted.', chat: /that chat was deleted/ },
+]
+for (const { what, now, page: shown, chat } of REFUSALS) test(`a question that waits to be prepared again while ${what} ends with that reason, for the person and for the chat`, async () => {
+  const { s, main, inputs } = await withFiles({ 'plan.md': SECRET, 'new.md': 'New' })
+  await roundWith(s, main, ['plan.md'], points(1))
+  const { asks } = s.runs
+  const { plan } = asks
+  const reply = sendWith(s, main, ['new.md'], 'review', 'Look again').told()
+  await untilAsked(s, main, 2)
+  asks.plan = async () => ({ refused: { reason: 'not_ready', text: 'The computer is away.' } })
+  await s.files.remove(s.me, inputs[0]!.fileId)
+  await s.poll(s.desk)
+  await reply
+  await s.done(main, { text: 'I wait.' })
+  await now(s, inputs[1]!.fileId)
+  asks.plan = plan
+  await later(s, 2)
+  const { id, state, why } = await pageOf(s).talk(main.sessionId)
+  assert.deepEqual([state, why], ['failed', shown])
+  assert.deepEqual(await lastEnd(s, id), ['failed', shown])
+  const told = (await news(s, main)).at(-1)!
+  assert.match(told, chat)
+  assert.doesNotMatch(told, /knew from before/)
 })
 
 async function moving() {
