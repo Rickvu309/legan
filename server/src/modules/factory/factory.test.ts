@@ -116,3 +116,20 @@ test('finished, accepted and delivered are three different stages', () => {
   assert.deepEqual((['open', 'merged', 'closed'] as const).map(state => stageOf({ ...facts, attempt, review: { decision: 'accepted' }, delivery: { state: 'delivered', pullRequest: { url: '', number: 7, title: '', branch: '', head: '', state, seenAt: '' } } })), ['delivered', 'delivered', 'closed'])
   assert.equal(stageOf({ ...facts, attempt: { state: 'lost' } }), 'failed')
 })
+
+test('a merged pull request is delivered once nothing is in progress, and a pull request opened late stays as it was', () => {
+  const facts = { canceled: false, ready: true, attempt: null, review: null, delivery: null }
+  const attempt = { state: 'done' } as const
+  const merged = { state: 'delivered' as const, pullRequest: { url: '', number: 7, title: '', branch: '', head: '', state: 'merged' as const, seenAt: '' } }
+  assert.equal(stageOf({ ...facts, attempt: { state: 'running' }, latest: merged }), 'running')
+  assert.equal(stageOf({ ...facts, attempt: { state: 'stopping' }, latest: merged }), 'running')
+  assert.equal(stageOf({ ...facts, attempt: { state: 'queued' }, latest: merged }), 'queued')
+  assert.equal(stageOf({ ...facts, attempt: { state: 'waiting_input' }, latest: merged }), 'needs_input')
+  assert.equal(stageOf({ ...facts, attempt, review: { decision: 'changes_requested' }, latest: merged }), 'delivered')
+  assert.equal(stageOf({ ...facts, attempt, review: { decision: 'accepted' }, latest: merged }), 'delivered')
+  assert.equal(stageOf({ ...facts, attempt, review: { decision: 'accepted' }, delivery: { state: 'failed', pullRequest: merged.pullRequest, reason: 'pull_request_closed' } }), 'delivered')
+  assert.equal(stageOf({ ...facts, attempt, review: { decision: 'changes_requested' }, delivery: { state: 'failed', pullRequest: merged.pullRequest, reason: 'opened_late' } }), 'changes_requested')
+  assert.equal(stageOf({ ...facts, attempt, review: { decision: 'accepted' }, delivery: { state: 'delivering', pullRequest: merged.pullRequest } }), 'delivering')
+  assert.equal(stageOf({ ...facts, attempt: { state: 'lost' }, latest: merged }), 'delivered')
+  assert.equal(stageOf({ ...facts, attempt: { state: 'failed' } }), 'failed')
+})

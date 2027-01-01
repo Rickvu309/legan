@@ -151,7 +151,7 @@ export const ChooseWork: Story = {
     await userEvent.click(dialog.getByRole('checkbox', { name: 'Documents and decks' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(getState().computer.routes).toEqual({ chat: CHATS }))
-    await expect(await claude.findByText('No kind of work is set to use this account on Desktop.')).toBeVisible()
+    await expect(await claude.findByText('No work is set to use this account on Desktop.')).toBeVisible()
   },
 }
 export const ChooseWorkView: Story = { ...opened('account:claude', { routes: { document: DOCUMENTS } }), name: 'A subscription that work uses' }
@@ -217,8 +217,8 @@ export const TheHub: Story = {
     const hub = await pane(canvasElement, 'Desktop')
     await expect((await hub.findAllByRole('region')).map(one => one.querySelector('h2, h3')!.textContent)).toEqual(['What goes through this computer', 'Hub', 'What goes where', 'This week', 'Teammates'])
     await waitFor(async () => expect((await factsOf(hub, 'Hub')).map(([name]) => name)).toEqual(['Started', 'Address']))
-    await userEvent.click(await hub.findByRole('button', { name: 'All counts' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'All counts on Desktop' }))
+    await userEvent.click(await hub.findByRole('button', { name: 'All usage' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Usage on Desktop' }))
     await expect(await dialog.findByRole('table', { name: /^Tokens by day/ })).toBeVisible()
     await expect(getRoute().query).toEqual({ open: 'hub', show: 'counts' })
     await userEvent.keyboard('{Escape}')
@@ -273,7 +273,7 @@ export const WhileAway: Story = {
   play: async ({ canvasElement }) => {
     const laptop = await pane(canvasElement, 'Laptop')
     await expect(laptop.getByText('Laptop can’t use your AI accounts until the hub on Desktop is back.')).toBeVisible()
-    await expect(await laptop.findByText('These are the counts up to 2:10 AM, when Legan last heard from the hub.')).toBeVisible()
+    await expect(await laptop.findByText('Counted up to 2:10 AM, when Legan last heard from the hub.')).toBeVisible()
   },
 }
 export const PlanWhileAway: Story = {

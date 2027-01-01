@@ -29,8 +29,8 @@ test('each state of Tailscale has its one button, and a connected computer has n
 })
 
 test('the first approval says that work needs a paid plan', () => {
-  assert.match(view(found('signed_out'))!.lines.join(' '), /for work you need a paid one/)
-  assert.match(view(found('signed_out', { signIn: signIn('link') }))!.lines.join(' '), /for work you need a paid one/)
+  assert.match(view(found('signed_out'))!.lines.join(' '), /Work needs a paid plan/)
+  assert.match(view(found('signed_out', { signIn: signIn('link') }))!.lines.join(' '), /Work needs a paid plan/)
 })
 
 test('a sign-in goes from the link to Tailscale’s page, and asks for a right only with a command', () => {
@@ -80,7 +80,7 @@ test('a computer that can’t be asked gets the way out instead of a button that
   assert.equal(view(found('signed_out'), 'offline')?.act?.wait, 'Laptop is offline.')
   const old = view(found('signed_out', { not: 'too_old' }))
   assert.equal(old?.act, null)
-  assert.match(old!.lines.join(' '), /too old/)
+  assert.match(old!.lines.join(' '), /needs an update/)
   for (const not of ['not_open', 'windows'] as const) assert.equal(view(found('signed_out', { not })), null)
   assert.equal(view(found(null)), null)
   assert.equal(view(null), null)
@@ -98,7 +98,7 @@ test('a computer in another network is named and can’t join the hub', () => {
 test('a Mac that waits for its person says what to do there, and never to sign in there itself', () => {
   const on = (os: string, state: TailscaleOnComputer) => signInView(state, { name: 'Mini', hub: 'Desktop', computer: { status: 'online', os } })
   const mac = on('macOS 26.1', found('unreadable'))
-  assert.deepEqual([mac?.label, mac?.lines, mac?.act], ['Open Tailscale on Mini', ['Allow what macOS asks there. It asks this once, after Tailscale is installed.', 'This page goes on by itself.'], null])
+  assert.deepEqual([mac?.label, mac?.lines, mac?.act], ['Open Tailscale on Mini', ['Allow what macOS asks there. It asks only once, after Tailscale is installed.', 'This page continues on its own.'], null])
   assert.equal(on('Ubuntu 24.04', found('unreadable'))?.label, 'Legan can’t read Tailscale on Mini')
   const ended = (tailscale: TailscaleFound) => found(tailscale, { signIn: signIn('failed', 'unreadable') })
   assert.doesNotMatch(JSON.stringify([on('macOS 26.1', ended('unreadable')), on('macOS 26.1', ended('signed_out'))]), /Sign in on Mini itself/)

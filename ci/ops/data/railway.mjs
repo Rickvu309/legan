@@ -1,3 +1,4 @@
+import { toolEnv } from '../release/run.mjs'
 import { spawn } from 'node:child_process'
 import { lastSaid } from './said.mjs'
 
@@ -7,7 +8,7 @@ export const MINUTE = 60_000
 
 export function railway(args, { env, timeoutMs }) {
   return new Promise((resolve, reject) => {
-    const child = spawn('railway', args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn('railway', args, { env: toolEnv(env, 'railway'), stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
     let timedOut = false

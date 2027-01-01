@@ -5,6 +5,7 @@ import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
+import { pageMain } from '../../../design-system/testing/pageMain.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { LEAD } from './HubChoose.tsx'
@@ -80,12 +81,12 @@ export const PickOnce: Story = {
     await heading(canvasElement, LEAD.title)
     const c = within(canvasElement)
     await expect(await c.findByText('Laptop, Studio and Mini will use it.')).toBeVisible()
-    await expect(c.getByText(/^Whoever controls Desktop can read every prompt sent through it\. .*for work you need a paid one\.$/)).toBeVisible()
+    await expect(c.getByText(/^Anyone who controls Desktop can read every prompt sent through it\. .*Work needs a paid plan\.$/)).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Make Desktop the hub' }))
     await heading(canvasElement, 'Turn on the hub on Desktop')
     await expect([getRoute().path, server.asked]).toEqual([ON_DESKTOP, [['plan', 'desktop', ['laptop', 'studio', 'mini']]]])
     await step(canvasElement, 'Turning on the hub')
-    await expect(c.getByText('Laptop and Mini join by themselves. Studio needs you after that.')).toBeVisible()
+    await expect(c.getByText('Laptop and Mini join automatically. Studio needs you after that.')).toBeVisible()
     await expect(mains(canvasElement)).toEqual([])
     update({ hubs: [HUB] })
     planMoves({ hub: { machine: 'desktop', state: 'on', reason: null } })
@@ -133,7 +134,7 @@ export const LeaveOneOut: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Choose computers' }))
     const all = within(await screen.findByRole('dialog', { name: 'Computers that use the hub on Desktop' }))
     await waitFor(() => expect(all.getByText('Needs your approval in Tailscale')).toBeVisible())
-    await waitFor(() => expect(all.getByText('Legan is paused on Kitchen. Resume it, and Kitchen joins by itself.')).toBeVisible())
+    await waitFor(() => expect(all.getByText('Legan is paused on Kitchen. Resume it, and Kitchen joins automatically.')).toBeVisible())
     await userEvent.click(all.getByRole('checkbox', { name: 'Laptop uses the hub' }))
     await userEvent.click(all.getByRole('button', { name: 'Done' }))
     await expect(await c.findByText(/You left out Laptop\.$/)).toBeVisible()
@@ -225,7 +226,7 @@ export const HubSetToOff: Story = {
   ...first({ state: 'off' }),
   name: 'The person turned the hub off in the middle, and one press goes on',
   play: async ({ canvasElement }) => {
-    await userEvent.click((await step(canvasElement, 'so nothing goes on by itself')).getByRole('button', { name: 'Turn on' }))
+    await userEvent.click((await step(canvasElement, 'so the setup has stopped')).getByRole('button', { name: 'Turn on' }))
     await waitFor(() => expect(server.asked).toEqual([['again', 'desktop']]))
   },
 }
@@ -403,14 +404,14 @@ export const LeavesTheLastOne: Story = {
 }
 export const AsksAgain: Story = {
   ...table([entry('laptop', 'needs_approval'), entry('mini', 'joining')], FOUR, { path: `${ON_DESKTOP}?open=computer:laptop` }),
-  name: 'Tailscale can’t be read there, so Legan asks again by itself',
+  name: 'Tailscale can’t be read there, so Legan asks again on its own',
   play: async ({ canvasElement }) => {
     const laptop = within(await within(canvasElement).findByRole('complementary', { name: 'Laptop' }))
     await userEvent.click(laptop.getByRole('button', { name: 'Approve: Laptop' }))
-    await expect(await laptop.findByText('Asks again by itself')).toBeVisible()
-    await expect(laptop.getByText('Legan can’t read Tailscale on Laptop yet. Open it there and allow what macOS asks. Legan asks again by itself.')).toBeVisible()
+    await expect(await laptop.findByText('Keeps trying')).toBeVisible()
+    await expect(laptop.getByText('Legan can’t read Tailscale on Laptop yet. Open it there and allow what macOS asks. Legan keeps trying.')).toBeVisible()
     update({ hubPlans: [] })
-    await waitFor(() => expect(laptop.queryByText('Asks again by itself')).toBeNull())
+    await waitFor(() => expect(laptop.queryByText('Keeps trying')).toBeNull())
   },
 }
 export const EndedElsewhere: Story = {
@@ -468,7 +469,7 @@ export const ReadyButOneWaits: Story = {
 }
 export const JoinsLater: Story = {
   ...table([entry('studio', 'joined'), entry('kitchen', 'left_out', 'paused'), entry('garage', 'left_out', 'too_old')], [DESKTOP, STUDIO, KITCHEN, computer('garage', 'Garage', LINUX)], { hubs: [{ ...HUB, callers: allIn('studio'), accounts: KEY }] }),
-  name: 'A paused computer and one with an old Legan join later by themselves',
+  name: 'A paused computer and one with an old Legan join later on their own',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Desktop')
     await expect(await others(canvasElement)).toEqual(['StudioConnected', 'KitchenLegan is paused', 'GarageLegan updates first'])
@@ -520,7 +521,7 @@ export const OffInTheMiddle: Story = {
   name: 'The hub was turned off in the middle, and its button is the only one that stands out',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'The hub on Desktop is off')
-    await expect(within(canvasElement).getByText(/was turned off, so nothing goes on by itself/)).toBeVisible()
+    await expect(within(canvasElement).getByText(/was turned off, so the setup has stopped/)).toBeVisible()
     await expect(mains(canvasElement)).toEqual(['Turn the hub on'])
   },
 }
@@ -532,7 +533,7 @@ export const NotTurnedOff: Story = {
   name: 'Turning the hub off didn’t work, and the setup can go on',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByRole('alert')).toHaveTextContent('You asked to turn this hub off, so the setup doesn’t go on by itself.')
+    await expect(await c.findByRole('alert')).toHaveTextContent('You turned this hub off, so the setup has stopped.')
     await expect((await others(canvasElement)).join()).toContain('LaptopWaits for the setup')
     await expect(mains(canvasElement)).toEqual(['Continue setup'])
     await userEvent.click(c.getByRole('button', { name: 'Continue setup' }))
@@ -551,16 +552,16 @@ export const PickedAgainWhileOff: Story = {
 }
 export const PausedInTheMiddle: Story = {
   ...shows([{ ...DESKTOP, pausedAt: ago(5) }, LAPTOP, STUDIO], { path: ON_DESKTOP, plan: planOf([entry('laptop', 'joining')], { state: 'blocked', reason: 'paused' }), hubs: [{ ...HUB, on: false }] }),
-  name: 'Legan was paused in the middle, and the hub goes on by itself after that',
+  name: 'Legan was paused in the middle, and the hub comes on after that',
 }
 
 export const ContinueSetup: Story = {
   ...first({ state: 'turning_on' }, FOUR, { path: '/router' }),
   name: 'Router leads back to a setup that isn’t finished',
   play: async ({ canvasElement }) => {
-    const hub = within(await within(canvasElement).findByRole('region', { name: 'Hub' }))
-    await expect(hub.getByText('Your hub isn’t ready yet')).toBeVisible()
-    await userEvent.click(hub.getByRole('link', { name: 'Continue setup' }))
+    const home = within(await pageMain(canvasElement))
+    await expect(await home.findByText('Almost ready')).toBeVisible()
+    await userEvent.click(home.getByRole('link', { name: 'Continue setup' }))
     await step(canvasElement, 'Turning on the hub')
   },
 }

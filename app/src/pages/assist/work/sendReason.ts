@@ -66,7 +66,7 @@ export function sendReason({ busy = false, waiting = null, issue = null, remote 
   if (chosen.status !== 'online') {
     const other = computers.some(c => c.id !== chosen.id && c.status === 'online')
     const said = computerSaid(chosen, computers)
-    return { text: other ? `“${said}” is offline. Choose another computer.` : `${computers.length > 1 ? `“${said}”` : said} is offline. Wake it, or start Legan on it again.`, action: other ? 'choose' : 'computers', blocked: true }
+    return { text: other ? `“${said}” is offline. Choose another computer.` : `${computers.length > 1 ? `“${said}”` : said} is offline. Wake it up, or start Legan there.`, action: other ? 'choose' : 'computers', blocked: true }
   }
   if (!remote) return null
   const text = failedFiles(files)

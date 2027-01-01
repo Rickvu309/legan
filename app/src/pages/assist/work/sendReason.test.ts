@@ -17,7 +17,7 @@ test('an offline computer offers another one when one is online', () => {
 })
 
 test('an offline computer with no other online says how to bring it back and opens Computers', () => {
-  assert.deepEqual(sendReason({ remote: true, chosen: THINKPAD, computers: [THINKPAD] }), { text: 'Your computer is offline. Wake it, or start Legan on it again.', action: 'computers', blocked: true })
+  assert.deepEqual(sendReason({ remote: true, chosen: THINKPAD, computers: [THINKPAD] }), { text: 'Your computer is offline. Wake it up, or start Legan there.', action: 'computers', blocked: true })
 })
 
 test('a failed upload blocks sending until it is removed', () => {
@@ -136,7 +136,7 @@ test('an agent that is still being checked there keeps the server’s words', ()
 test('a file that is uploading is said on the file and not on the page', () => {
   const files = [{ state: 'uploading' }]
   assert.equal(saidOnPage(hosted({ files }), { files }), null)
-  assert.equal(saidOnPage(hosted({ files, chosen: THINKPAD, computers: [THINKPAD] }), { files }), 'Your computer is offline. Wake it, or start Legan on it again.')
+  assert.equal(saidOnPage(hosted({ files, chosen: THINKPAD, computers: [THINKPAD] }), { files }), 'Your computer is offline. Wake it up, or start Legan there.')
 })
 
 test('the page says why Send is held, and stays quiet when Send opens the chat that is running', () => {

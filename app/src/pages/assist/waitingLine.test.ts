@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { setImmediate as settled } from 'node:timers/promises'
-import type { AgentSession, RunState, WaitingItem } from '../../../../shared/index.ts'
+import type { AgentSession, RunState, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 
 const standIns = new Map([
   ['/lib/mode.ts', 'export const remoteMode = () => true, shownHost = () => ""'],
@@ -23,17 +23,18 @@ const hooks = registerHooks({
   },
 })
 const { getState, update } = await import('../../lib/store.ts')
-const { followUp } = await import('./sessions.ts')
+const { followUp, scriptSaves, setSessionModel, stopRun } = await import('./sessions.ts')
 const { scriptLocks } = await import('./sendLock.ts')
-const { backToBox, keptReplies, replyDraftKey, scriptRuns } = await import('./replies.ts')
+const { backToBox, keptReplies, replyDraftKey, retryReply, scriptRuns, sentAgainWith, unsentReply } = await import('./replies.ts')
 const { scriptDraftOwner } = await import('./putBackOnce.ts')
 const { saveDraft } = await import('../../lib/drafts.ts')
-const { typeDraft } = await import('./keptExtras.ts')
+const { editWaiting, putInBox } = await import('./lateEdit.ts')
+const { extrasOf, typeDraft } = await import('./keptExtras.ts')
 const { endDrafts } = await import('../../lib/remote/testing/unsent.ts')
 const { lineAloud, lineOf, othersLine, readText, setTaken, takesLine, tendLine, whyWaits } = await import('./waitingLine.ts')
 hooks.deregister()
 
-const ID = 'ses-main'
+let ID = 'ses-main'
 const at = new Date(Date.now() - 60_000).toISOString()
 const chatOf = (state: RunState, line: WaitingItem[] = []): AgentSession => ({
   id: ID, title: 'Trip', issue: null, document: null, project: null, agent: 'claude', creator: 'mv', createdAt: at, sessionId: null, plan: null, line,
@@ -41,16 +42,18 @@ const chatOf = (state: RunState, line: WaitingItem[] = []): AgentSession => ({
 })
 const item = (id: string, state: WaitingItem['state'] = 'waiting', more: Partial<WaitingItem> = {}): WaitingItem => ({ id: `wait-${id}`, requestId: id, at, state, ...more })
 
-type Sent = { requestId: string; message: string; waits?: true; insteadOf?: string[] }
+type Sent = { duringRun?: string; requestId: string; message: string; waits?: true; insteadOf?: string[] }
+type Kept = ReturnType<typeof keptReplies>[number][1]
 
-function open(t: { after(fn: () => void): void }, state: RunState, more: object = {}) {
+function open(t: { after(fn: () => void): void }, state: RunState, more: object = {}, stop = async () => ({})) {
+  ID = crypto.randomUUID()
   const stored = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key), key: () => null, length: 0 } })
   const sent: Sent[] = []
   const answers: { give: (answer?: object) => void; fail: (error: object) => void }[] = []
   scriptLocks(null)
   scriptDraftOwner('mv')
-  scriptRuns({ start: (input: Sent) => new Promise((resolve, reject) => {
+  scriptRuns({ stop, start: (input: Sent) => new Promise((resolve, reject) => {
     sent.push(input)
     answers.push({ give: answer => resolve(answer ?? { waiting: { id: `wait-${input.requestId}`, requestId: input.requestId, state: 'waiting' } }), fail: error => reject(Object.assign(new Error('No.'), error)) })
   }) } as unknown as Parameters<typeof scriptRuns>[0])
@@ -204,22 +207,22 @@ test('each waiting message says what it waits for, and offers Send only when not
   const says = (state: RunState, one = item('a'), line = [one]) => Object.values(whyWaits(one, chatOf(state), line))
   assert.deepEqual(says('running'), ['Waits until Legan is done.', false])
   assert.deepEqual(says('waiting_input'), ['Waits until you answer.', false])
-  assert.deepEqual(says('waiting_input', item('a', 'paused')), ['Waits until you answer.', false])
+  assert.deepEqual(says('waiting_input', item('a', 'paused')), ['Answer the question first.', false])
   assert.deepEqual(says('done'), ['Starts in a moment.', false])
   assert.deepEqual(says('failed'), ['Waits, because the work before it failed.', true])
   const second = item('b')
   assert.deepEqual(says('failed', second, [item('a'), second]), ['Waits, because the work before it failed.', false])
   assert.deepEqual(says('failed', second, [item('a', 'paused'), second]), ['Waits, because the work before it failed.', true])
   assert.deepEqual(says('lost'), ['Waits, because the computer lost contact.', true])
-  assert.deepEqual(says('stopped', item('a', 'paused')), ['Waits, because you stopped Legan.', true])
-  assert.deepEqual(says('done', item('a', 'paused', { reason: 'away' })), ['Waits, because Legan was away for a while. Send it if you still want it.', true])
+  assert.deepEqual(says('stopped', item('a', 'paused', { reason: 'stopped' })), ['Waits, because you stopped Legan.', true])
+  assert.deepEqual(says('done', item('a', 'paused', { reason: 'away' })), ['Waits, because more than an hour passed. Press Send to start it.', true])
   const stopped = (more: object) => whyWaits(second, { runs: [{ ...chatOf('stopped').runs[0]!, ...more }] }, [item('a', 'paused'), second])
   assert.deepEqual(stopped({}), { text: 'Starts in a moment.', canSend: false }, 'sent after Stop')
   assert.deepEqual(stopped({ interrupted: true }), { text: 'Waits, because the work before it stopped.', canSend: true })
   assert.deepEqual(stopped({ moving: { state: 'refused' } }), { text: 'Waits, because the work before it stopped.', canSend: true })
   assert.deepEqual(stopped({ reason: 'source_closed' }), { text: 'Waits, because the work before it stopped.', canSend: true }, 'its page was closed to the person')
   assert.deepEqual(stopped({ interrupted: true, reason: 'withdrawn' }), { text: 'Starts in a moment.', canSend: false })
-  const [no, after] = [item('a', 'refused', { says: 'A file is gone.' }), item('b', 'paused')]
+  const [no, after] = [item('a', 'refused', { says: 'A file is gone.' }), item('b', 'paused', { reason: 'earlier_refused' })]
   assert.deepEqual(says('done', no, [no, after]), ['Not sent. A file is gone.', true])
   assert.deepEqual(says('done', after, [no, after]), ['Waits, because a message before it wasn’t sent.', true])
   assert.deepEqual([othersLine(1), othersLine(3)], ['A message waits.', '3 messages wait.'])
@@ -273,14 +276,15 @@ test('a message that failed to reach the server or started at once leaves no cop
 
 test('why messages wait is said once for the chat, and each refused message once', () => {
   const said = (state: RunState, line: WaitingItem[]) => lineAloud(chatOf(state), line).map(({ text }) => text)
-  assert.deepEqual(said('stopped', [item('a', 'paused'), item('b', 'paused'), item('c', 'paused')]), ['Your messages wait, because you stopped Legan.'])
-  assert.deepEqual(said('stopping', [item('a', 'paused'), item('b')]), ['Your message waits, because you stopped Legan.'], 'the one sent after Stop starts by itself')
+  const stopped = (id: string) => item(id, 'paused', { reason: 'stopped' })
+  assert.deepEqual(said('stopped', [stopped('a'), stopped('b'), stopped('c')]), ['Your messages wait, because you stopped Legan.'])
+  assert.deepEqual(said('stopping', [stopped('a'), item('b')]), ['Your message waits, because you stopped Legan.'], 'the one sent after Stop starts by itself')
   assert.deepEqual(said('failed', [item('a')]), ['Your message waits, because the work before it failed.'])
   assert.deepEqual(said('failed', [item('a'), item('b')]), ['Your messages wait, because the work before them failed.'])
   assert.deepEqual(said('done', [item('a', 'refused', { reason: 'x', says: 'A file is gone.' }), item('b', 'paused')]), ['A message wasn’t sent. A file is gone.'])
   const away = (id: string) => item(id, 'paused', { reason: 'away' })
-  assert.deepEqual(said('done', [away('a')]), ['Your message waits, because Legan was away for a while. Send it if you still want it.'])
-  assert.deepEqual(said('done', [away('a'), away('b')]), ['Your messages wait, because Legan was away for a while. Send them if you still want them.'])
+  assert.deepEqual(said('done', [away('a')]), ['Your message waits, because more than an hour passed. Press Send to start it.'])
+  assert.deepEqual(said('done', [away('a'), away('b')]), ['Your messages wait, because more than an hour passed. Press Send to start them.'])
   assert.deepEqual([said('done', [item('a')]), said('running', [])], [[], []])
   const key = (line: WaitingItem[]) => lineAloud(chatOf('running'), line)[0]!.key
   assert.equal(key([item('a')]), key([item('a'), item('b')]), 'one more message is not said again')
@@ -313,4 +317,306 @@ test('a message that went in at once shows that, before the chat itself comes ba
   assert.deepEqual(lineOf(chat(), getState()), [])
   tendLine(getState())
   assert.deepEqual(getState().waitingTexts, {})
+})
+
+test('Stop separates replies in the order they were written with both answers still pending', async t => {
+  const gate = Promise.withResolvers<void>()
+  const { sent, answers } = open(t, 'running', {}, async () => {
+    await gate.promise
+    return { state: 'stopped' }
+  })
+  followUp(ID, 'First')
+  followUp(ID, 'Second')
+  await settled()
+  const stopped = stopRun(ID)
+  followUp(ID, 'Third')
+  answers[0]!.give()
+  await settled()
+  answers[1]!.give()
+  await settled()
+  const before = sent.map(({ message, duringRun }) => [message, duringRun])
+  gate.resolve()
+  await stopped
+  await settled()
+  answers[2]!.give()
+  await settled()
+  assert.deepEqual(before, [['First', 'run-1'], ['Second', 'run-1']])
+  assert.deepEqual(sent.map(({ message, duringRun }) => [message, duringRun]), [...before, ['Third', undefined]])
+})
+
+for (const state of ['running', 'done'] as const) test('a listed message stays gone when its answer comes later, starting from ' + state, async t => {
+  const { sent, answers } = open(t, state)
+  followUp(ID, 'First')
+  await settled()
+  const { requestId } = sent[0]!
+  update({ agentSessions: [chatOf('running', [item(requestId)])] })
+  update({ agentSessions: [chatOf('running')] })
+  answers[0]!.give()
+  await settled()
+  update({ agentSessions: [chatOf('done')] })
+  assert.deepEqual(shown(), [])
+  assert.equal(words(requestId), undefined)
+})
+
+test('Edit uses the original target, account, model and computer after the chat changes', async t => {
+  const { sent, answers } = open(t, 'running')
+  const pick = { agent: 'codex', model: 'gpt-5', machine: 'desk', chosen: true, source: 'codex/default' } as const
+  const original = { pick, agent: pick.agent, model: pick.model, machineId: 'desk', issueId: 'issue-1', projectId: 'project-1', documentId: 'doc-1' }
+  putInBox(ID, { text: 'Plan', sent: { ...original, sources: ['doc-2'], addedByHand: ['doc-2'] }, insteadOf: ['one'] })
+  typeDraft(replyDraftKey(ID), 'Plan tomorrow')
+  followUp(ID, draft())
+  await settled()
+  answers[0]!.give()
+  await settled()
+  assert.deepEqual({ ...sent[0], ...original, sources: ['doc-2'], addedByHand: ['doc-2'] }, sent[0])
+})
+
+test('a pause explains only its saved reason even after the earlier message is gone', () => {
+  const says = (reason: string) => whyWaits(item('a', 'paused', { reason }), chatOf('done'), []).text
+  assert.match(says('earlier_refused'), /before it wasn’t sent/)
+  assert.match(says('late_report'), /computer.*late.*Send/)
+  assert.doesNotMatch(says(''), /you stopped/)
+  assert.doesNotMatch(whyWaits(item('a', 'paused'), chatOf('waiting_input'), []).text, /until you answer/)
+})
+
+test('a paused reply shows the saved reason and revision before the chat refreshes', async t => {
+  const { sent, answers } = open(t, 'running')
+  followUp(ID, 'Stay here')
+  await settled()
+  const one = item(sent[0]!.requestId, 'paused', { revision: '101', reason: 'late_report' })
+  answers[0]!.give({ waiting: one })
+  await settled()
+  const [waiting] = lineOf(chat(), getState())
+  assert.deepEqual([waiting?.state, waiting?.reason, waiting?.revision], [one.state, one.reason, one.revision])
+})
+
+for (const failure of [{ network: true }, { status: 503 }]) test('a reply waits for Stop to finish and retries its own failure after ' + ('network' in failure ? 'going offline' : 'a server error'), async t => {
+  const gate = Promise.withResolvers<void>()
+  const { sent, answers } = open(t, 'running', {}, async () => {
+    await gate.promise
+    throw Object.assign(new Error('Stop failed'), failure)
+  })
+  const notices: string[] = []
+  const stopped = assert.rejects(stopRun(ID, text => notices.push(text)), /Stop failed/)
+  followUp(ID, 'After')
+  await settled()
+  assert.equal(sent.length, 0)
+  gate.resolve()
+  await stopped
+  await settled()
+  assert.equal(notices.length, 1)
+  assert.deepEqual(sent.map(one => [one.message, one.duringRun]), [['After', undefined]])
+  assert.equal(retryReply(ID, sent[0]!.requestId), null)
+  answers[0]!.fail({ network: true })
+  await settled()
+  update({ agentSessions: [chatOf('done')] })
+  const requestId = sent[0]!.requestId
+  const retry = retryReply(ID, requestId)
+  await settled()
+  assert.deepEqual(sent.map(one => one.requestId), [requestId, requestId])
+  answers[1]!.give()
+  assert.ok(await retry)
+})
+
+const opus = {
+  agent: 'claude', model: 'opus', machineId: 'desk', issueId: 'issue-1', projectId: 'project-1', documentId: 'doc-1',
+  pick: { agent: 'claude', source: 'claude/second', machine: 'desk', account: 'main', model: 'opus' },
+} as const
+
+for (const change of ['model', 'computer']) test('Edit takes a new ' + change + ' and keeps the other choices', async t => {
+  const { sent, answers } = open(t, 'running')
+  putInBox(ID, { text: 'Plan', sent: opus, insteadOf: ['one'] })
+  const before = chat().model
+  if (change === 'model') setSessionModel(ID, 'haiku')
+  followUp(ID, draft(), change === 'computer' ? { touched: { agent: 'claude', model: null, machine: 'laptop' } } : {})
+  await settled()
+  const model = change === 'model' ? 'haiku' : 'opus'
+  const machine = change === 'computer' ? 'laptop' : 'desk'
+  assert.deepEqual(sent[0], { ...sent[0], ...opus, model, machineId: machine, pick: { ...opus.pick, model, machine } })
+  assert.equal(chat().model, before)
+  answers[0]!.give()
+  await settled()
+})
+
+for (const when of ['working', 'reloaded', 'another edit']) test('Try again uses the saved edit while ' + when, async t => {
+  const { sent, answers } = open(t, 'running')
+  putInBox(ID, { text: 'Plan', sent: { ...opus, sources: ['doc-2'] }, insteadOf: ['one'] })
+  followUp(ID, draft())
+  await settled()
+  answers[0]!.fail({ network: true })
+  await settled()
+  if (when === 'reloaded') update({ olderReplies: {}, agentSessions: [chatOf('done')] })
+  if (when === 'another edit') putInBox(ID, { text: 'Plan', sent: { model: 'haiku', machineId: 'other', issueId: 'issue-2' }, insteadOf: ['two'] })
+  const reply = unsentReply(ID, sent[0]!.requestId)!
+  followUp(ID, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
+  await settled()
+  const { duringRun: _first, ...first } = sent[0]!
+  const { duringRun: _again, ...again } = sent[1]!
+  assert.deepEqual(again, { ...first, ...opus })
+  if (when === 'another edit') assert.deepEqual([draft(), extrasOf(replyDraftKey(ID)).original?.model], ['Plan', 'haiku'])
+  answers[1]!.give()
+  await settled()
+})
+
+for (const order of ['Second first', 'Stop first', 'already ended', 'after Stop', 'after First appears']) test('a quiet chat keeps the order while First is on its way: ' + order, async t => {
+  const gate = Promise.withResolvers<void>()
+  const { sent, answers } = open(t, 'done', {}, async () => {
+    await gate.promise
+    return { state: 'stopped' }
+  })
+  const before = !order.startsWith('after')
+  followUp(ID, 'First')
+  await settled()
+  if (before) followUp(ID, 'Second')
+  const stopped = stopRun(ID)
+  if (order === 'after Stop') followUp(ID, 'Second')
+  answers[0]!.give({ id: 'run-2', state: 'queued' })
+  await settled()
+  const first = chatOf('running')
+  first.runs[0] = { ...first.runs[0]!, id: 'run-2', requestId: sent[0]!.requestId }
+  update({ agentSessions: [first] })
+  if (order === 'after First appears') followUp(ID, 'Second')
+  await settled()
+  const held = sent.length
+  if (order === 'Second first') answers[1]!.give()
+  gate.resolve()
+  await stopped
+  if (order === 'already ended') update({ agentSessions: [{ ...first, runs: [{ ...first.runs[0]!, state: 'stopped' }] }] })
+  await settled()
+  assert.equal(held, before ? 2 : 1)
+  assert.deepEqual(sent.map(one => [one.message, one.duringRun]), [['First', undefined], ['Second', before ? 'run-2' : undefined]])
+  if (order === 'Stop first' || order === 'already ended') {
+    answers[1]!.fail({ network: true })
+    await settled()
+    const reply = unsentReply(ID, sent[1]!.requestId)!
+    if (order === 'already ended') void retryReply(ID, reply.requestId)
+    else followUp(ID, reply.text, sentAgainWith(reply))
+    await settled()
+    assert.deepEqual(sent[2], sent[1])
+    answers[2]!.give()
+  } else if (order !== 'Second first') answers[1]!.give()
+  await settled()
+})
+
+test('the first failed Stop leaves a second Stop in place', async t => {
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  let calls = 0
+  const { sent, answers } = open(t, 'running', {}, async () => {
+    await (++calls === 1 ? first : second).promise
+    return {}
+  })
+  const failed = assert.rejects(stopRun(ID), /offline/)
+  const stopped = stopRun(ID)
+  first.reject(new Error('offline'))
+  await failed
+  followUp(ID, 'After')
+  await settled()
+  const held = sent.length
+  second.resolve()
+  await stopped
+  await settled()
+  assert.deepEqual([held, sent.length, sent[0]?.duringRun], [0, 1, undefined])
+  answers[0]!.give()
+  await settled()
+})
+
+for (const reason of ['away', 'late_report']) test(reason + ' gives only the next available action', () => {
+  const one = item('one', 'paused', { reason })
+  const question = whyWaits(one, chatOf('waiting_input'), [])
+  assert.equal(question.canSend, false)
+  assert.doesNotMatch(question.text, /Send/)
+  assert.match(question.text, /Answer/)
+  assert.doesNotMatch(whyWaits(one, chatOf('running'), []).text, /start it/)
+})
+
+for (const sent of [{ agent: 'codex' } as const, { model: 'opus' }, { pick: { agent: 'claude', machine: 'desk' } } as const]) test('Edit keeps just the saved ' + Object.keys(sent)[0], async t => {
+  const actions = open(t, 'running')
+  putInBox(ID, { text: 'Plan', sent, insteadOf: ['one'] })
+  followUp(ID, draft())
+  await settled()
+  const first = actions.sent[0]!
+  assert.deepEqual(first, { ...first, ...sent, ...('pick' in sent && { machineId: 'desk' }) })
+  assert.equal(extrasOf(replyDraftKey(ID)).original, undefined)
+  actions.answers[0]!.give()
+  await settled()
+})
+
+test('Edit checks the state and keeps earlier edits once, until cleared', async t => {
+  open(t, 'running')
+  const one = item('one')
+  const message: WaitingText = { ...one, text: 'Plan', sent: opus }
+  update({ agentSessions: [chatOf('running', [one])], waitingTexts: { one: { ...message, at, files: [], session: ID, insteadOf: ['earlier'] } } })
+  let removed = 0
+  const edit = (value: WaitingText) => editWaiting(ID, one, async () => value, async () => {
+    removed++
+    return { ...value, state: 'removed' }
+  }, () => {})
+  await edit({ ...message, state: 'started' })
+  assert.deepEqual([draft(), removed], ['', 0])
+  await edit(message)
+  await edit(message)
+  assert.deepEqual([draft(), extrasOf(replyDraftKey(ID)).insteadOf], ['Plan', ['earlier', 'one']])
+  typeDraft(replyDraftKey(ID), '')
+  assert.equal(extrasOf(replyDraftKey(ID)).original, undefined)
+})
+
+for (const status of [409, 503]) test('Second goes without a run when First gets ' + status, async t => {
+  const { sent, answers } = open(t, 'done')
+  followUp(ID, 'First')
+  await settled()
+  followUp(ID, 'Second')
+  answers[0]!.fail({ status })
+  await settled()
+  assert.deepEqual(sent.map(one => [one.message, one.duringRun]), [['First', undefined], ['Second', undefined]])
+  answers[1]!.give()
+  await settled()
+})
+
+test('Stop holds the messages written while the first is still being saved', async t => {
+  const { sent, answers } = open(t, 'done', { documents: [{ id: 'doc-1', title: 'Plan' }] })
+  const save = Promise.withResolvers<null>()
+  scriptSaves(() => save.promise)
+  t.after(() => scriptSaves(null))
+  followUp(ID, 'First', { documentId: 'doc-1' })
+  await settled()
+  followUp(ID, 'Second')
+  const stop = stopRun(ID)
+  followUp(ID, 'After')
+  await stop
+  save.resolve(null)
+  await settled()
+  assert.deepEqual(sent.map(one => one.message), ['After'])
+  answers[0]!.give()
+  await settled()
+  assert.deepEqual(kept().sort(), [['First', 'stopped'], ['Second', 'stopped']])
+})
+
+const tries = { retryReply: (reply: Kept) => void retryReply(ID, reply.requestId), followUp: (reply: Kept) => void followUp(ID, reply.text, sentAgainWith(reply)) }
+
+for (const [name, again] of Object.entries(tries)) for (const times of [1, 2]) test(`a message written after a stopped one was sent again names its run, ${name}, ${times} of 2`, async t => {
+  const { sent, answers } = open(t, 'done', { documents: [{ id: 'doc-1', title: 'Plan' }] })
+  let save = Promise.withResolvers<null>()
+  let saves = true
+  scriptSaves(() => saves ? save.promise : null)
+  t.after(() => scriptSaves(null))
+  followUp(ID, 'First', { documentId: 'doc-1' })
+  await settled()
+  for (let stopped = 1; stopped <= times; stopped++) {
+    await stopRun(ID)
+    save.resolve(null)
+    await settled()
+    assert.deepEqual([kept(), sent.length], [[['First', 'stopped']], 0])
+    save = Promise.withResolvers()
+    saves = stopped < times
+    again(keptReplies(getState())[0]![1])
+    await settled()
+  }
+  followUp(ID, 'Second')
+  await settled()
+  answers[0]!.give({ id: 'run-2', state: 'queued' })
+  await settled()
+  assert.deepEqual(sent.map(one => [one.message, one.duringRun]), [['First', undefined], ['Second', 'run-2']])
+  answers[1]!.give()
+  await settled()
 })

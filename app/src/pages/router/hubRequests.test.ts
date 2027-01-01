@@ -82,7 +82,7 @@ test('a hub that somebody turned on again says why it stays on, and offers no �
 test('a turn-off that is kept for a computer that is away says so, and isn’t shown as going on', () => {
   const kept = (state: HubRequest['state']): HubRequest => ({ ...request('hub_off', state), kept: true })
   const seen = (one: HubRequest, away: boolean) => [isGoing(one, away), powerOf({ requests: [one] }, !away, 'Desktop', null, away).going, waitsText(one, away, 'Desktop')]
-  const says = 'Desktop turns off its hub by itself when it’s back.'
+  const says = 'Desktop turns off its hub as soon as it’s back.'
   for (const state of ['asked', 'working'] as const) {
     assert.deepEqual([state, ...seen(kept(state), true)], [state, false, null, says])
     assert.deepEqual([state, ...seen(kept(state), false)], [state, true, 'hub_off', null])
@@ -110,20 +110,20 @@ test('the question before turning off names who loses the accounts and only the 
   const sessions = ['a', 'b', 'c', 'd'].map(id => ({ id, title: `Job ${id}` }))
   assert.deepEqual(turnOffLines(hub, [{ id: 'laptop', name: 'Laptop' }], runs as never, sessions), [
     'Laptop and An can’t use its accounts until you turn it on again.',
-    'This job uses it now: “Job a”. Open answers get up to 30 seconds to finish.',
-    'Teammate codes that nobody has used yet stop working.',
+    'This job uses it now: “Job a”. Answers in progress get up to 30 seconds to finish.',
+    'Unused teammate codes stop working.',
   ])
   assert.equal(turnOffLines({ machine: 'desktop', callers: [], guests: [], allowed: [] }, [], [], [])[0], 'No computer uses it now.')
 })
 
 test('turning the hub off names the devices that a command let in, and says what it can’t know', () => {
-  const codes = 'Teammate codes that nobody has used yet stop working.'
+  const codes = 'Unused teammate codes stop working.'
   const devices = [{ id: 'a', name: 'Old iPad' }, { id: 'b', name: 'Build box' }]
   const lines = (more: Partial<Parameters<typeof turnOffLines>[0]>) => turnOffLines({ machine: 'desktop', callers: [], guests: [], allowed: [], ...more }, [{ id: 'desktop', name: 'Desktop' }], [], [])
   const condition = 'If you allowed a device of your own there with a command, it can’t use the hub until you turn it on again.'
   assert.deepEqual(lines({ allowed: devices }), ['Old iPad and Build box can’t use its accounts until you turn it on again.', codes])
   assert.deepEqual(lines({ allowed: undefined }), ['Legan knows of no computer that uses it now.', condition, codes])
-  assert.deepEqual(lines({ guests: undefined, allowed: undefined }), ['Legan knows of no computer that uses it now.', 'Legan on Desktop is too old to say which teammates use its hub.', condition, codes])
+  assert.deepEqual(lines({ guests: undefined, allowed: undefined }), ['Legan knows of no computer that uses it now.', 'Legan on Desktop needs an update to say which teammates use its hub.', condition, codes])
 })
 
 test('a refusal because of another press goes when that press has ended, and any other stays', () => {

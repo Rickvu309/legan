@@ -1,18 +1,23 @@
 import type { FitsWait, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Factory } from './context.ts'
+import { landedHead } from './follow.ts'
 
 type Stores = Pick<Factory, 'platform' | 'records' | 'store'>
 
 export type OpenResult = { order: string; key: string; attempt: string; n: number; head: string; machine: string; endedAt: string; moved: boolean; fits: OrderFits | null }
 
-const OPEN: ReadonlySet<WorkOrderStage> = new Set(['review', 'accepted', 'delivering', 'delivery_failed', 'delivered'])
+const OPEN: ReadonlySet<WorkOrderStage> = new Set(['review', 'accepted', 'delivering', 'delivery_failed', 'delivered', 'changes_requested'])
 
 type Merged = Pick<WorkDelivery, 'pullRequest'> | null | undefined
 
 const isMerged = (delivery: Merged): boolean => delivery?.pullRequest?.state === 'merged'
 
-export const staysOpen = (stage: WorkOrderStage, delivery: Merged): boolean => OPEN.has(stage) && !isMerged(delivery)
+export const staysOpen = (stage: WorkOrderStage, delivery: Merged): boolean => {
+  if (!OPEN.has(stage) || isMerged(delivery)) return false
+  if (stage === 'changes_requested') return delivery?.pullRequest?.state === 'open'
+  return true
+}
 
 export const startsToWait = (before: WorkOrderStage, after: WorkOrderStage, delivery: Merged): boolean => !OPEN.has(before) && staysOpen(after, delivery)
 
@@ -22,7 +27,7 @@ export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, 
     return data && !data.archivedAt && OPEN.has(data.stage) && current ? [{ ...data, id, current }] : []
   })
   if (!orders.length) return []
-  const deliveries = new Map((await records.list(accountId, 'workDeliveries', { tx, ids: orders.flatMap(one => one.latestDelivery ?? []), fields: ['attempt', 'head', 'pullRequest'] })).map(({ id, data }) => [id, data]))
+  const deliveries = new Map((await records.list(accountId, 'workDeliveries', { tx, ids: orders.flatMap(one => one.latestDelivery ?? []), fields: ['attempt', 'head', 'branch', 'pullRequest'] })).map(({ id, data }) => [id, data]))
   const deliveryOf = ({ latestDelivery, current }: (typeof orders)[number]) => {
     const found = latestDelivery ? deliveries.get(latestDelivery) : null
     return found?.attempt === current ? found : null
@@ -34,7 +39,7 @@ export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, 
     const head = attempt?.evidence?.head
     if (!attempt || attempt.state !== 'done' || attempt.repository !== repository || !head || head === attempt.evidence?.base) return []
     const delivery = deliveryOf(one)
-    const moved = !!delivery?.pullRequest && delivery.pullRequest.head !== delivery.head
+    const moved = !!delivery?.pullRequest && delivery.branch !== undefined && delivery.pullRequest.head !== landedHead(delivery.pullRequest, delivery)
     return [{ order: one.id, key: one.key, attempt: one.current, n: attempt.n, head, machine: attempt.target.machine, endedAt: attempt.endedAt ?? attempt.startedAt, moved, fits: one.fits ?? null }]
   }).toSorted((a, b) => (a.endedAt === b.endedAt ? 0 : a.endedAt < b.endedAt ? 1 : -1))
 }

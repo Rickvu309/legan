@@ -8,7 +8,7 @@ import { findRun, run as liveDev, targetOf, verdictOf } from '../dev/live.mjs'
 import { readList } from '../products.mjs'
 import { LOCAL_ONLY, parseSteps, readSteps } from './core/steps.mjs'
 import { familyTag } from './core/session.mjs'
-import { addressOf, checkAccount, filesHolding, ownSteps, signedLinkSteps, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
+import { addressOf, checkAccount, filesHolding, ownSteps, signedAt, signedLinkSteps, signedPlaces, mint, run, SECRET, sessionFromEnv, siteOf, STEPS, summaryMarkdown, WORKSPACE_NAME, WORKSPACE_SLUGS } from './live.mjs'
 
 const [WORKSPACE_SLUG, HYPHEN_SLUG] = WORKSPACE_SLUGS
 const { products: PRODUCTS } = readList(join(import.meta.dirname, '..', '..'))
@@ -284,4 +284,18 @@ test('the signed-in link is opened at legan.app and must land at the address peo
   assert.deepEqual(at('split'), [...at('on'), ...opens(FACTORY), ...opens(ROOM), 'open /legancicheck?choose', 'url https://legan.app/legancicheck', 'find link ~Office', 'find link ~Factory', 'find link ~Room'])
   assert.deepEqual(ownSteps(ROOM, WORKSPACE_SLUG), [...opens(ROOM), 'shot room'])
   for (const steps of [at('split'), ownSteps(ROOM, WORKSPACE_SLUG)]) assert.equal(parseSteps(steps).length, steps.length)
+})
+
+test('the walk is signed in at every address a page can lead to, and its browser stays the one it opened', async () => {
+  const at = move => signedPlaces({ apps: APPS, move })
+  assert.deepEqual(at('split'), APPS.map(app => app.address))
+  assert.deepEqual(at('on'), [TASK.address])
+  assert.deepEqual(at('back'), [])
+  const set = []
+  let tab = 'A'
+  const page = await signedAt(at('split'), async () => ({ get log() { return tab }, setSession: async (origin, session) => set.push([origin, session]) }))()
+  await page.setSession(TASK.address, TOKEN)
+  assert.deepEqual(set, APPS.map(app => [app.address, TOKEN]))
+  tab = 'B'
+  assert.equal(page.log, 'B')
 })

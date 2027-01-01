@@ -10,7 +10,7 @@ export type Stay = { id: StaysOnId | 'week' | 'unknown'; ok: boolean | null; nam
 
 export type Standing = { on: boolean; title: string; short: string | null; status: string; more: string | null; since: string | null; gone: string | null; text: string | null }
 
-const LINE = 'The last seven days'
+const LINE = 'Last seven days'
 
 const ofComputer = (name: string, says: string): string => `${name} ${says.startsWith('Sleeps') ? '' : 'was '}${says.charAt(0).toLowerCase()}${says.slice(1)}`
 
@@ -18,7 +18,7 @@ const SHORT: Record<StaysOnId, string> = { sleep: 'sleep', restart: 'after a res
 
 const BY_SLEEP: ReadonlySet<Silence> = new Set(['asleep', 'not_heard'])
 
-const LIKELY = 'Likely why it went off'
+const LIKELY = 'Why it probably went off'
 
 const plain = ({ id, state, label, says, lines, fix, action, going, problem, command }: StaysOnRow): Stay =>
   ({ id, ok: state === 'yes' ? true : state === 'no' ? false : null, name: label, says, lines, week: null, act: { fix, action, going, problem, command } })
@@ -33,7 +33,7 @@ export function staysOf({ holder, times, facts: known, asked, state, need, now }
   const facts = withSleep(known, lasting ? lasting.sleptAt : known.sleptAt)
   const rows = staysOnRows(facts, computer, now, asked).map(plain)
   const isLikely = state === 'offline' && facts.sleep.why === 'idle' && BY_SLEEP.has(times?.computer.at(-1)?.ended ?? 'not_heard')
-  const said = rows.map((row): Stay => row.id === 'signIn' && need ? { ...row, ok: false, name: 'Tailscale sign-in', says: `${need}. What to do stands at the top.`, lines: [], act: null }
+  const said = rows.map((row): Stay => row.id === 'signIn' && need ? { ...row, ok: false, name: 'Tailscale sign-in', says: `${need}. See the top of this page.`, lines: [], act: null }
     : row.id === 'sleep' ? { ...row, ...(isLikely && { says: LIKELY }), week: facts.sleptAt && lasting ? lasting.week : null } : row)
   const same = said.filter(({ ok, says, lines, act }) => ok === null && !lines.length && !act?.command && says === said.find(one => one.ok === null && one.id !== 'signIn')?.says)
   const lines = same.length < 2 ? said : [...said.filter(row => !same.includes(row)), { ...same[0]!, id: 'unknown' as const, name: capital(new Intl.ListFormat('en').format(same.map(({ id }) => SHORT[id as StaysOnId]))) }]
@@ -48,13 +48,13 @@ function awaySince(state: HubView['state'], times: OnTimes | null, seenAt: strin
 }
 
 const WHY: Partial<Record<Silence, (name: string) => string>> = {
-  asleep: name => `${name} went to sleep. Wake it.`,
-  restarted: name => `${name} was restarted, and Legan hasn’t heard from it since. Check it there.`,
+  asleep: name => `${name} went to sleep. Wake it up.`,
+  restarted: name => `${name} was restarted, and Legan hasn’t heard from it since. Check that it’s on.`,
   not_running: name => `Legan stopped running on ${name}. Start it again there.`,
   no_internet: name => `${name} lost its internet connection.`,
 }
 
-const ENDED: Partial<Record<Silence, string>> = { stopped: 'It stopped by itself. ', turned_off: 'It was turned off. ' }
+const ENDED: Partial<Record<Silence, string>> = { stopped: 'It stopped unexpectedly. ', turned_off: 'It was turned off. ' }
 
 function whyAway(name: string, times: OnTimes | null, since: string | null): string {
   const ended = times?.computer.at(-1)?.ended

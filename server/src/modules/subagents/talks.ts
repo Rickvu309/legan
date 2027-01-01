@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { newId, type AccountId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
+import { endsOf } from './askEnds.ts'
 import { TALKS_SHOWN } from './limits.ts'
 import { firstRequest } from './mayWrite.ts'
 import { requestIn } from './request.ts'
@@ -62,7 +63,7 @@ export function createTalks({ platform: { db, clock, outbox }, store, records, r
   async function seen(q: Queryable, accountId: AccountId, talks: readonly Talk[], options: { tx?: Tx } = {}): Promise<Seen[]> {
     const rows = [...new Map(talks.flatMap(({ latest, review }) => [...latest, ...review]).map(row => [row.run, row])).values()]
     const works = await worksIn(q, { store, runs }, accountId, rows.filter(({ kind }) => kind === 'work'), options)
-    const asks = await runs.asks.read(q, accountId, rows.flatMap(({ kind, run }) => (kind === 'ask' ? [run] : [])))
+    const asks = await endsOf(q, { runs, clock }, accountId, rows.filter(({ kind }) => kind === 'ask'))
     const about = [...asks.keys(), ...[...works.values()].flatMap(({ line, progress: { runId } }) => (runId === line ? [] : [runId]))]
     const closed = new Set<string>()
     for (const person of new Set(talks.map(talk => talk.person))) for (const run of await closedTo(runs, { accountId, person, documentId: null }, [...new Set([...about, ...rows.map(({ mainRun }) => mainRun)])], options)) closed.add(run)
