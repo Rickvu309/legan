@@ -158,3 +158,140 @@ test('undo in a shared workspace preserves another person’s web permission', a
   factOf(await undo('edit'))
   assert.deepEqual((await read())?.web, web)
 })
+
+test('a later choice stands even when it matches an earlier title', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.patch(b.place,'issues','ONE',{title:'Later',description:'Written'})
+  await b.patch(b.place,'issues','ONE',{title:'New'})
+  const result = factOf(await b.undo('edit'))
+  const now = await b.read()
+  assert.deepEqual([now?.title,now?.description,now?.priority,result.skipped],['New','Written','low',['title','description']])
+})
+
+test('a newly filled description goes back to empty', async t => {
+  const b = await setup(t)
+  await b.save()
+  factOf(await b.undo('edit'))
+  assert.ok(!(await b.read())?.description)
+})
+
+test('a later team keeps its project rules', async t => {
+  const b = await setup(t)
+  factOf(await b.agent.use('save_issue',{id:'ONE',project:null,request_id:'move'}))
+  await b.patch(b.place,'issues','ONE',{team:'quiet'})
+  await b.undo('move')
+  assert.equal((await b.read())?.project,null)
+})
+
+test('a project used by an initiative stays', async t => {
+  const b = await setup(t)
+  const {id} = factOf(await b.agent.use('save_project',{name:'Plan',team:'crew',request_id:'plan'}))
+  await b.put(b.place,[['initiatives','list',{name:'List', projects:[id]}]])
+  const result = await b.undo('plan')
+  assert.ok(await b.records.get(b.place,'projects',String(id)),result.content[0].text)
+})
+
+test('a newer document version stays', async t => {
+  const b = await setup(t)
+  const {id,rev} = factOf(await b.agent.use('save_document',{title:'First',project:'launch',text:'Before'}))
+  const after = factOf(await b.agent.use('save_document',{id,title:'Second',text:'After',revision:rev,request_id:'doc'}))
+  factOf(await b.agent.use('save_document',{id,title:'Third',text:'Latest',revision:after.rev}))
+  assert.deepEqual(factOf(await b.undo('doc')), {changed:0,skipped:['title','body']})
+})
+
+test('project lists keep later additions', async t => {
+  const b = await setup(t)
+  factOf(await b.agent.use('save_project',{id:'launch',add_members:['me'],milestones:[{name:'First'}],request_id:'list'}))
+  const get = async () => (await b.records.get(b.place,'projects','launch'))?.data
+  await b.patch(b.place,'projects','launch',{members:['mv','second'],milestones:[...(await get())?.milestones ?? [],{id:'next',name:'Next'}]})
+  const before = await get()
+  factOf(await b.undo('list'))
+  assert.deepEqual(await get(),before)
+})
+
+test('issue labels keep later additions', async t => {
+  const b = await setup(t)
+  await b.put(b.place,[['labels','first',{name:'First'}],['labels','second',{name:'Second'}]])
+  factOf(await b.agent.use('save_issue',{id:'ONE',add_labels:['first'],request_id:'label'}))
+  await b.patch(b.place,'issues','ONE',{labels:['first','second']})
+  assert.deepEqual(factOf(await b.undo('label')),{changed:0,skipped:['labels']})
+  assert.deepEqual((await b.read())?.labels,['first','second'])
+})
+
+test('one reversal from two surfaces', async t => {
+  const b = await setup(t)
+  await b.save()
+  const [a,p] = await Promise.all([b.undo('edit'),b.c.page(b.owner,'POST',b.path+'/undo',{target:'edit'})])
+  assert.equal(Number(!a.isError)+Number(p.status===200),1)
+  assert.equal((await b.read())?.title,'Original')
+})
+
+test('a repeat keeps the original target', async t => {
+  const b = await setup(t)
+  await b.save()
+  factOf(await b.undo('edit'))
+  assert.equal((await b.undo('other')).isError,true)
+})
+
+test('a day and an empty log both leave the change in place', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.c.db.query("update mcp_actions set done_at = clock_timestamp() - interval '24 hours' where request_id='edit'")
+  assert.equal((await b.undo('edit')).isError,true)
+  await b.c.db.query("update mcp_actions set done_at = clock_timestamp(), outcome = jsonb_set(outcome,'{records}','[]') where request_id='edit'")
+  assert.equal((await b.undo('edit','empty')).isError,true)
+  assert.equal((await b.read())?.title,'New')
+})
+
+test('the web choice stays personal across two restorations', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.records.allowWeb(b.place,'ONE',{requestId:'permit',allowed:true})
+  for (const request_id of ['one','two']) {
+    const revision = (await b.records.get(b.place,'issues','ONE'))!.rev
+    factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision,request_id}))
+    factOf(await b.undo(request_id,request_id+'back'))
+    assert.ok(!(await b.read())?.web)
+  }
+})
+
+test('another favourite stays while a deleted issue returns', async t => {
+  const b = await setup(t)
+  await b.put(b.place,[['storeValues','favorites',{value:[{kind:'issue',id:'ONE'}]}]])
+  factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision:1,request_id:'gone'}))
+  await b.patch(b.place,'storeValues','favorites',{value:[{kind:'issue',id:'TWO'}]})
+  const answer = await b.undo('gone')
+  assert.equal((await b.read())?.title,'Original',answer.content[0].text)
+})
+
+test('a removed parent stays gone', async t => {
+  const b = await setup(t)
+  await b.put(b.place,[['issues','child',issue('Child',{parent:'ONE'})]])
+  factOf(await b.agent.use('delete',{kind:'issue',id:'child',revision:1,request_id:'gone'}))
+  await b.drop(b.place,'issues','ONE')
+  assert.equal((await b.undo('gone')).isError,true)
+})
+
+test('an ended connection leaves undo to the person', async t => {
+  const b = await setup(t)
+  await b.save()
+  await b.agent.end()
+  assert.equal((await b.undo('edit')).isError,true)
+})
+
+test('guest and former member history reflects current access', async t => {
+  const b = await setup(t)
+  const member = await b.c.join(b.owner,await b.c.person('Workshop'))
+  const agent = await b.connect(member)
+  factOf(await agent.use('save_issue',{id:'ONE',expected:1,title:'Changed title',request_id:'edit'}))
+  const {membersFor} = await import('../identity/testing/members.ts')
+  const members = membersFor(b.c.db,b.place)
+  const path = '/connections/'+agent.id
+  await members.setRole(member.person,'Guest')
+  await b.patch(b.place,'issues','ONE',{team:'quiet',project:null})
+  assert.doesNotMatch(JSON.stringify((await b.c.page(member,'GET',path+'/actions')).body),/Changed title|ONE/)
+  assert.notEqual((await b.c.page(member,'POST',path+'/undo',{target:'edit'})).status,200)
+  await members.leave(member.person)
+  assert.notEqual((await b.c.page(member,'GET',path+'/actions')).status,200)
+})
