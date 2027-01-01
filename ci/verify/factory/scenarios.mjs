@@ -1008,15 +1008,15 @@ const OUTSIDE = {
     const pair = [await w.order('limit'), await w.order('stall')]
     const { started } = await agent.use('start_work', buildWith(pair))
     await reached(agent, started[0], 'failed')
-    const id = started[1]
+    const observed = started[1]
     const held = await until(async () => {
       const a = await w.attempt(pair[1])
       if (a?.hold || a?.state === 'running') return { state: a.state, waits: a.hold?.waits }
     }, 'the second build to be held or claimed')
     await until(async () => (await w.attempt(pair[1]))?.state === 'running', 'the poll to claim the second build', 6000)
-    const result = await agent.call('go_on', { id })
+    const result = await agent.call('go_on', { id: observed })
     const after = await w.attempt(pair[1])
-    const wait = await agent.use('wait', { id })
+    const wait = await agent.use('wait', { id: observed })
     throw new Error(JSON.stringify({ held, result: result.content[0].text, after: after.state, hold: after.hold ?? null, wait: wait.status }))
     const checks = await startedBy(agent, await w.order('good'))
     await reached(agent, checks, 'done')
