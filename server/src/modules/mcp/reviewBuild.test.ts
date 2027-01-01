@@ -79,7 +79,9 @@ for (const how of ['narrow', 'words', 'lowered', 'ended'] as const) test(`probe:
       if (how === 'ended') return assert.equal(await b.c.grants.disconnect(reader, id), true, 'control')
       const was = { level: 'act', projects: ['portal'], repositories: 'all' } as const
       const repositories = ['github.com/kestrel/other']
-      assert.deepEqual((await b.c.change(reader, id, was, { ...was, repositories }, { projects: [{ id: 'portal', name: 'Portal' }], repositories }))?.repositories, repositories, 'control')
+      const less = await b.c.change(reader, id, was, { ...was, repositories }, { projects: [{ id: 'portal', name: 'Portal' }], repositories })
+      assert.ok(typeof less === 'object', String(less))
+      assert.deepEqual(less.repositories, repositories, 'control')
     })
     const sent = await near('answer_question', { id: first.id, text: 'Hanoi' })
     assert.equal(changes, 1, 'control')
