@@ -3,7 +3,7 @@ import type { Chosen, Level } from '../../lib/agentChoices/agentChoice.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 
 export type Allowed = { level: Level; projects: Chosen; repositories: Chosen }
-export type Connection = Allowed & { id: string; agent: string; isNamed: boolean; returnsTo: string | null; connectedAt: string; usedAt: string | null; seen: string }
+export type Connection = Allowed & { id: string; agent: string; isNamed: boolean; returnsTo: string | null; connectedAt: string; usedAt: string | null; seen: string; endedAt?: string }
 export type Connected = { connections: readonly Connection[]; projects: readonly { id: string; name: string }[]; repositories: readonly string[] }
 
 type Answer = Awaited<ReturnType<ReturnType<typeof api>['grants']['address']>>
@@ -28,7 +28,11 @@ async function taken<T>(asked: Promise<Answer>): Promise<T> {
   return answer.data as T
 }
 
+type Action = { id: string; at: string; label: string; link?: { path: string; title: string }; canUndo: boolean; note: string | null }
+
 export const agentCalls = {
+  actions: (id: string): Promise<Action[]> => taken(api().grants.actions(id)),
+  undo: (id: string, target: string): Promise<{ message: string }> => taken(api().grants.undo(id, target)),
   address: async (): Promise<string | null> => (remote() ? (await taken<{ address: string | null }>(api().grants.address())).address : null),
   list: (): Promise<Connected> => taken(api().grants.connections()),
   change: async ({ id, seen }: Connection, allowed: Allowed): Promise<string> => (await taken<{ seen: string }>(api().grants.change(id, seen, allowed))).seen,
