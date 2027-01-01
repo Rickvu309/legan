@@ -5,7 +5,7 @@ import { readPlaces } from '../lib/places/places.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { CHOICES, factorySettings, type AppLink } from './apps.ts'
 import { keepLastApp, readLastApp } from './lastApp.ts'
-import { straightTo } from './straightTo.ts'
+import { factoryAccess, straightTo, type Access } from './straightTo.ts'
 import { ProductArt } from './ProductArt.tsx'
 import './choose.css'
 
@@ -18,7 +18,6 @@ type Answer = Awaited<ReturnType<ReturnType<typeof createAuthApi>['session']>>
 type Workspace = { slug: string; name: string }
 type Session = { signIn?: string; account: { id: string; email?: string }; workspace: Workspace | null }
 type Ready = { signIn: string | undefined; account: string; email: string | undefined; workspace: Workspace; last: string | null }
-type Access = { enabled: boolean; mayEnable: boolean; mayBuild: boolean }
 
 export type ChooseEnv = SignOut & {
   session: () => Promise<Answer>
@@ -47,7 +46,8 @@ const browser: ChooseEnv = {
   leaving: api.leaving,
 }
 
-const OPEN: Access = { enabled: true, mayEnable: true, mayBuild: true }
+const OPEN = factoryAccess()
+const DENIED = factoryAccess({ mayUse: false })
 const FACTORY_WAIT_MS = 1500
 const WARM_AFTER_MS = 1000
 const LOADS_WITHIN_MS = 3000
@@ -58,7 +58,7 @@ const STEPS: Partial<Record<string, number>> = { ArrowDown: 1, ArrowRight: 1, Ar
 
 function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
   const [ready, setReady] = useState<Ready | null>(null)
-  const [factory, setFactory] = useState(OPEN)
+  const [factory, setFactory] = useState<Access | null>(null)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   useEffect(() => {
@@ -69,9 +69,12 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
     readPlaces()
     setFailed(false)
     const sessionAnswer = env.session()
-    const access = env.factory().then(answer => (answer.ok ? { ...OPEN, ...(answer.data as Partial<Access> | null) } : OPEN), () => OPEN)
+    setFactory(null)
+    const access = env.factory().then(answer => {
+      if (answer.ok) return factoryAccess(answer.data as Partial<Access> | null)
+      return answer.status === 403 || answer.status === 404 ? DENIED : OPEN
+    }, () => OPEN)
     void access.then(now => { if (live) setFactory(now) })
-    const accessSoon = () => Promise.race([access, new Promise<Access>(resolve => { patience = setTimeout(resolve, FACTORY_WAIT_MS, OPEN) })])
 
     async function open() {
       const answer = await sessionAnswer
@@ -86,8 +89,10 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
       if (!workspace) return env.leave('/login')
       const kept = readLastApp(account)
       const last = kept?.slug === workspace.slug ? kept.app : null
+      const accessSoon = Promise.race([access, new Promise<Access>(resolve => { patience = setTimeout(resolve, FACTORY_WAIT_MS, OPEN) })])
+      void accessSoon.then(now => { if (live) setFactory(now) })
       if (!fromMenu && !api.notices.current().missed && !api.notices.current().words.length) {
-        const direct = straightTo(apps, last, null) ?? straightTo(apps, last, (await accessSoon()).enabled)
+        const direct = straightTo(apps, last, null) ?? straightTo(apps, last, await accessSoon)
         if (!live) return
         const target = direct?.href(workspace.slug)
         if (target && target !== '/' + workspace.slug) return env.leave(target)
@@ -215,13 +220,13 @@ function Failed({ again, retry }: { again: boolean; retry: () => void }) {
   )
 }
 
-function AppLinks({ ready, apps, factory }: { ready: Ready; apps: readonly AppLink[]; factory: Access }) {
-  const { account, workspace: { slug, name }, last } = ready
+function AppLinks({ ready, apps, factory }: { ready: Ready; apps: readonly AppLink[]; factory: Access | null }) {
+  const { account, workspace: { slug }, last } = ready
   const list = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const links = Array.from(list.current?.querySelectorAll('a') ?? [])
     focusIfFree(links.find(link => link.dataset['app'] === last) ?? links[0])
-  }, [last, factory.enabled])
+  }, [last, factory])
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing) return
@@ -246,11 +251,12 @@ function AppLinks({ ready, apps, factory }: { ready: Ready; apps: readonly AppLi
   return (
     <nav ref={list} aria-label="Products" onKeyDown={onKeyDown}>
       {apps.map((app, index) => {
-        const off = app.id === 'factory' && !factory.enabled
+        if (app.id === 'factory' && !factory?.mayUse) return null
+        const off = app.id === 'factory' && !factory?.enabled
         const title = off ? 'Factory is off' : app.name
         const description = off
-          ? factory.mayEnable ? 'Turn it on in workspace settings' : `Ask someone who manages ${name} to turn it on.`
-          : app.id === 'factory' && !factory.mayBuild ? 'Building isn’t open for your account yet.' : app.text
+          ? factory?.mayEnable ? 'Turn it on in workspace settings' : 'Ask the Owner to turn it on in workspace settings.'
+          : app.id === 'factory' && !factory?.mayBuild ? 'Building isn’t open for your account yet.' : app.text
         const body = (
           <>
             <ProductArt id={app.id} icon={app.icon} />
@@ -260,7 +266,7 @@ function AppLinks({ ready, apps, factory }: { ready: Ready; apps: readonly AppLi
             </span>
           </>
         )
-        if (off && !factory.mayEnable) return <div className="choose-option" key={app.id}>{body}</div>
+        if (off && !factory?.mayEnable) return <div className="choose-option" key={app.id}>{body}</div>
         const keep = () => { if (!off) keepLastApp(account, { app: app.id, slug }) }
         return (
           <a className="choose-option" key={app.id} href={off ? factorySettings(slug) : app.href(slug)}

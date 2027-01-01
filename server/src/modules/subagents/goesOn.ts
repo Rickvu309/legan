@@ -68,7 +68,7 @@ export function createGoesOn({ platform: { db, log }, store, records, runs, ai, 
         if (!family || !usual || !goOnNow(family, now()).includes(run) || !(await records.get(accountId, 'agentSessions', ended.sessionId, { tx }))?.data || (await runs.line.held(tx, accountId, [ended.sessionId])).size) throw changed()
         const [itsNow, askerNow] = [await runs.chats.asker(tx, accountId, run), await runs.chats.asker(tx, accountId, mainRun)]
         if (!itsNow || !askerNow || chosen.some(id => !itsNow.chosen.includes(id) || !askerNow.chosen.includes(id))) throw changed()
-        await ai.check(tx, accountId, { source, ...(account && { account }), model: ended.model }, { main: askerNow, usual, message })
+        await ai.check(tx, accountId, { source, ...(account && { account }), model }, { session: ended.sessionId, main: askerNow, usual, message })
       },
     })
   }

@@ -14,10 +14,10 @@ import { EVERYTHING, FORMER, markGaps, pagesFor, PUBLISHED, withLegalTag } from 
 import { readTimes } from './times.mjs'
 
 const NAV = ['<a href="#what-legan-can-do">Product</a>', '<a href="#private-by-design">Privacy</a>', ''].join('\n      ')
-const BLUEPRINT = 'pages-factory--blueprint-approved-light.webp'
+const gallery = join(src, 'gallery')
 const fields = readImages(['canopy.webp', 'light.webp', 'shade.webp'])
 const landingImages = [...fields, ...readImages(['limestone.webp', 'fern.webp', 'timber.webp'])]
-const homeImages = [...fields, ...readImages([BLUEPRINT], join(appDir, '../docs-site/public/shots'))]
+const homeImages = readImages(readdirSync(gallery).filter(name => /\.(webp|pdf|woff2)$/.test(name)), gallery)
 
 const vite = join(appDir, 'node_modules/.bin/vite')
 if (!existsSync(vite)) throw new Error('The app is not installed. Run bun install --frozen-lockfile --cwd app from the repository root, then build again.')
@@ -41,7 +41,7 @@ async function buildScript(name, outDir) {
 }
 
 const landingCss = buildCss({ font: landingFont, styles: ['frame.css', 'landing.css', 'motion.css'], images: landingImages })
-const homeCss = buildCss({ font: landingFont, styles: ['frame.css', 'home.css'], images: homeImages })
+const homeCss = readFileSync(join(src, 'cover.css'), 'utf8').replaceAll('{{font}}', landingFont.url)
 const readingCss = buildCss({ font: landingFont, display: 'optional', styles: ['frame.css', 'reading.css'] })
 const times = Object.fromEntries(Object.entries(await readTimes()).map(([key, time]) => [`time:${key}`, time]))
 const legal = name => published => markGaps(buildPage(name, {
@@ -55,7 +55,7 @@ const landing = script => published => buildPage('index.html', {
   images: landingImages,
   values: { scriptLanding: script, home: '/', login: '/login', signup: '/signup', nav: NAV, legal: legalLinks(published) },
 })
-const home = script => published => homePage({ published, css: homeCss, images: homeImages, script, blueprint: '/' + BLUEPRINT })
+const home = script => published => homePage({ published, css: homeCss, images: homeImages, script })
 
 async function writeSite(name, published, options) {
   const dist = openDist(name)
@@ -74,6 +74,7 @@ async function writeSite(name, published, options) {
   writeFileSync(join(dist, 'sitemap.xml'), sitemap(SITE, shown.map(({ path }) => path).filter(Boolean)))
   const images = [...new Map([...(published.home ? homeImages : landingImages), ...(published.products ? productImages : [])].map(image => [image.hashed, image])).values()]
   for (const { hashed, bytes } of images) writeFileSync(join(dist, hashed), bytes)
+  if (published.home) copyFileSync(join(gallery, 'Newsreader-OFL.txt'), join(dist, 'fonts/Newsreader-OFL.txt'))
   for (const asset of ['robots.txt', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
   writeShared(dist, { fonts: [appFont, landingFont], immutable: [...files, ...frame.files, ...images.map(image => '/' + image.hashed)], rules: APP_HEADER_RULES })
   const installer = buildInstall(dist)

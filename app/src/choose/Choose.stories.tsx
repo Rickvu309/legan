@@ -7,6 +7,7 @@ import { keepLastApp, readLastApp } from './lastApp.ts'
 
 const OFFICE = 'https://office.example.com'
 const FACTORY = 'https://factory.example.com'
+const ROUTER = 'https://router.example.com'
 const answer = (data: unknown) => ({ ok: true as const, status: 200, data })
 const NETWORK = { ok: false as const, status: 0 as const, code: 'network' as const }
 type Leaver = Awaited<ReturnType<ChooseEnv['leaving']>>
@@ -14,6 +15,7 @@ const account = { id: 'acct_1', email: 'mai@kestrel.example' }
 const workspace = { slug: 'kestrel-co', name: 'Kestrel Co' }
 const signedIn = answer({ account, workspace })
 const MAIN = APPS.find(app => app.id === 'task')!.name
+const BOTH = APPS.filter(app => !app.minor)
 const mainLink = new RegExp('^' + MAIN)
 
 const leaver = (steps: Partial<Leaver> = {}): Leaver => ({ press: fn(async () => true), stay: fn(async () => false), lose: fn(async () => true), warm: fn(), ...steps })
@@ -37,10 +39,10 @@ const meta = {
   component: Choose,
   tags: ['!autodocs'],
   parameters: { layout: 'fullscreen' },
-  args: { env: env(), apps: APPS },
+  args: { env: env(), apps: BOTH },
   beforeEach: () => {
     localStorage.removeItem(LAST)
-    document.head.insertAdjacentHTML('beforeend', placesTag({ factory: FACTORY, task: OFFICE }))
+    document.head.insertAdjacentHTML('beforeend', placesTag({ factory: FACTORY, router: ROUTER, task: OFFICE }))
     const tag = document.head.lastElementChild!
     return () => {
       tag.remove()
@@ -94,7 +96,7 @@ const watchOpened = () => {
 }
 
 export const One: Story = {
-  args: { apps: APPS.slice(0, 1), env: env({ fromMenu: () => true }) },
+  args: { apps: BOTH.slice(0, 1), env: env({ fromMenu: () => true }) },
   play: async ({ canvasElement, args }) => {
     const { c } = await ready(canvasElement)
     await expect(within(c.getByRole('navigation')).getAllByRole('link')).toHaveLength(1)
@@ -120,7 +122,7 @@ export const Four: Story = {
     const { c, main } = await ready(canvasElement)
     const router = c.getByRole('link', { name: /^Router Beta/ })
     const bot = c.getByRole('link', { name: /^Bot Beta/ })
-    await expect(router).toHaveAttribute('href', OFFICE + '/kestrel-co/router')
+    await expect(router).toHaveAttribute('href', ROUTER + '/kestrel-co/router')
     await expect(bot).toHaveAttribute('href', OFFICE + '/kestrel-co/bot')
     await expect(router).toHaveAttribute('aria-keyshortcuts', '3')
     await expect(bot).toHaveAttribute('aria-keyshortcuts', '4')
@@ -132,7 +134,7 @@ export const Four: Story = {
     const { opened, stop } = watchOpened()
     try {
       await userEvent.keyboard('34')
-      await expect(opened).toEqual([OFFICE + '/kestrel-co/router', OFFICE + '/kestrel-co/bot'])
+      await expect(opened).toEqual([ROUTER + '/kestrel-co/router', OFFICE + '/kestrel-co/bot'])
       await expect(readLastApp(account.id)).toEqual({ app: 'bot', slug: workspace.slug })
     } finally {
       stop()
@@ -231,6 +233,7 @@ export const FactoryLate: Story = {
   beforeEach: () => lateFactory.pause(),
   play: async ({ canvasElement }) => {
     const { c } = await ready(canvasElement)
+    await expect(c.queryByRole('link', { name: /^Factory/ })).toBeNull()
     const top = () => c.getByRole('button', { name: /^Account/ }).getBoundingClientRect().top
     const before = top()
     lateFactory.go()
@@ -253,10 +256,11 @@ export const MayNotBuildDark: Story = { ...MayNotBuild, ...dark, name: 'May not 
 export const OffAndMayNotBuild: Story = { ...FactoryOff, args: { env: env({ fromMenu: () => true, factory: async () => answer({ enabled: false, mayEnable: true, mayBuild: false }) }) } }
 
 export const MayNotTurnOn: Story = {
-  args: { env: env({ fromMenu: () => true, factory: async () => answer({ enabled: false, mayEnable: false, mayBuild: false }) }) },
+  args: { env: env({ fromMenu: () => true, factory: async () => answer({ enabled: true, mayUse: false, mayEnable: false, mayBuild: false }) }) },
   play: async ({ canvasElement }) => {
     const { c, main } = await ready(canvasElement)
-    await expect(await c.findByText('Ask someone who manages Kestrel Co to turn it on.')).toBeVisible()
+    await expect(c.queryByText('Factory', { exact: true })).toBeNull()
+    await expect(c.queryByText('Factory is off')).toBeNull()
     await expect(within(c.getByRole('navigation', { name: 'Products' })).getAllByRole('link')).toEqual([main])
   },
 }
@@ -382,6 +386,16 @@ export const RememberedProduct: Story = {
   beforeEach: () => keepLastApp(account.id, { app: 'factory', slug: workspace.slug }),
   play: async ({ args }) => {
     await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith(FACTORY + '/kestrel-co/factory'))
+  },
+}
+
+export const RememberedFactoryDenied: Story = {
+  ...MayNotTurnOn,
+  args: { env: env({ factory: async () => answer({ enabled: true, mayUse: false }) }) },
+  beforeEach: () => keepLastApp(account.id, { app: 'factory', slug: workspace.slug }),
+  play: async ({ args }) => {
+    await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith(OFFICE + '/kestrel-co'))
+    await expect(args.env!.leave).toHaveBeenCalledTimes(1)
   },
 }
 

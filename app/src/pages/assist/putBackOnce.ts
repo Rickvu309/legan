@@ -1,4 +1,4 @@
-import { remote } from '../../lib/remote/index.ts'
+import { flushDrafts, remote } from '../../lib/remote/index.ts'
 import { exclusively } from './sendLock.ts'
 
 const MARKS = 'legan.drafts.back'
@@ -40,6 +40,7 @@ export function putBackOnce(id: string, tried: readonly string[], { put, follow,
   return exclusively(id, async () => {
     if (tryOr(() => marks().includes(id), false)) return follow()
     put()
+    flushDrafts()
     for (let waited = 0; waited < STORED_WITHIN_MS && !tryOr(stored, false); waited += LOOK_MS) await new Promise(resolve => setTimeout(resolve, LOOK_MS))
     if (tryOr(stored, false)) tryOr(() => localStorage.setItem(MARKS, JSON.stringify([...marks(), id, ...tried].slice(-MOST_MARKS))), undefined)
   })

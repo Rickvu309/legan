@@ -102,6 +102,7 @@ export type WorkspaceHandle = {
   closedThen<S extends { id: string; at: Date }>(reader: Reader, sources: readonly S[], options?: Reading): Promise<(source: S) => boolean>
   sourceKinds(accountId: AccountId, sources: readonly string[], options?: Reading): Promise<Record<string, SourceKind[]>>
   projectSource(id: string): string
+  closedRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource>
   openRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource>
   replayKey(reader: Reader, id: string): string
   canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
@@ -252,6 +253,10 @@ export const workspace: Module<WorkspaceHandle> = {
       const isOpen: IsSource = (id, ...as) => isKnown(id, ...as) && areOpen(rowsNamed(rows, id, as))
       return { rows, areOpen, isKnown, isOpen }
     }
+    async function closedRunSources(tx: Tx, reader: Reader, ids: readonly string[]): Promise<IsSource> {
+      const { isKnown, isOpen } = await sourceAccess(tx, reader, ids)
+      return (id, ...as) => id === UNKNOWN_ORIGIN || (isKnown(id, ...as) && !isOpen(id, ...as))
+    }
     async function seenBy<T>(reader: Reader, { tx }: Reading, none: T, read: (tx: Tx) => Promise<T>): Promise<T> {
       const check = async (now: Tx) => (reader.person === reader.workspace && !(await signedIn.isShared(now, reader.workspace)) ? none : read(now))
       if (tx && isTransaction(tx)) return check(tx)
@@ -276,10 +281,8 @@ export const workspace: Module<WorkspaceHandle> = {
         if (!ids.length) return () => false
         return (await sourceAccess(tx, reader, ids)).isOpen
       },
-      closedSources: async (reader, ids, options = {}) => ids.length ? seenBy<IsSource>(reader, options, () => false, async tx => {
-        const { isKnown, isOpen } = await sourceAccess(tx, reader, ids)
-        return (id, ...as) => id === UNKNOWN_ORIGIN || (isKnown(id, ...as) && !isOpen(id, ...as))
-      }) : () => false,
+      closedRunSources,
+      closedSources: async (reader, ids, options = {}) => ids.length ? seenBy<IsSource>(reader, options, () => false, tx => closedRunSources(tx, reader, ids)) : () => false,
       closedThen: async (reader, sources, options = {}) => sources.length ? seenBy<(source: { id: string; at: Date }) => boolean>(reader, options, () => false, async tx => {
         const { rows, areOpen } = await sourceAccess(tx, reader, sources.map(({ id }) => id))
         const then = await rowsThen(tx, reader.workspace, rows, sources)

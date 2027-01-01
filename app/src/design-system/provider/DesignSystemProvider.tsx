@@ -1,4 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { paintStatusBar } from './statusBar.ts'
 
 export type ResolvedTheme = 'light' | 'dark'
 export type ThemePreference = ResolvedTheme | 'system'
@@ -55,6 +56,7 @@ function syncTheme() {
   const next = [...mounted.values()].at(-1) ?? originalTheme
   if (next) document.documentElement.dataset['theme'] = next
   else delete document.documentElement.dataset['theme']
+  paintStatusBar()
 }
 
 export function DesignSystemProvider({ people, agent, labels, theme, routeHref, children }: DesignSystemProviderProps) {
