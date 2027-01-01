@@ -6,7 +6,7 @@ export const DONE = 'Both agree on version'
 export const NAMES = { claude: 'Claude Code', codex: 'Codex' }
 export const WAYS = { legan: ['review', 'part'], t3: ['new', 'same'] }
 const fileOf = shop => `offer-${shop}.md`
-const TOOLS = { review: ['find_chats', 'message_chat'], part: ['start_subagent'], new: ['orchestrator_capabilities', 'delegate_task'], same: ['orchestrator_capabilities', 'delegate_task', 't3_thread_send', 't3_thread_wait', 't3_thread_read'] }
+const TOOLS = { review: ['find_chats', 'message_chat'], part: ['start_subagent'], new: ['orchestrator_capabilities', 'delegate_task', 'task_status'], same: ['orchestrator_capabilities', 'delegate_task', 't3_thread_send', 't3_thread_wait', 'task_status'] }
 const NEEDS = 'An offer needs a price for each box, a day and the right total.'
 
 export const toldText = shop => `You check the offers of shop ${shop}. ${NEEDS} Only agree when nothing is open. [check ${shop} told]`
@@ -24,7 +24,7 @@ export function openIn(text) {
 
 const json = text => { try { return JSON.parse(text) } catch { return null } }
 const wordsOf = content => typeof content === 'string' ? content : (content ?? []).map(one => one.text ?? JSON.stringify(one)).join('\n')
-const clean = text => text.replaceAll('\\n', '\n').replace(/^ *\d+[→\t]/gm, '')
+const clean = text => text.replace(/\\+n/g, '\n').replace(/^ *\d+[→\t]/gm, '')
 
 function saidByTool(output) {
   const raw = Array.isArray(output) ? wordsOf(output) : typeof output === 'string' ? output : JSON.stringify(output ?? '')
@@ -127,10 +127,13 @@ function asWriter(items, { shop, more: way, other }, isClaude) {
     const sent = after.find(({ name }) => name === 't3_thread_send')
     if (way === 'same' && sent) {
       const { threadId, runId } = { threadId: since[sentAt].input.threadId, runId: json(sent.text)?.runId }
+      const taskId = json(sent.text)?.taskId
       const waited = after.findLast(({ name }) => name === 't3_thread_wait')
       if (!waited) return { tool: ['t3_thread_wait', { threadId, ...(runId && { runId }) }] }
-      if (!json(waited.text)?.timedOut && !after.some(({ name }) => name === 't3_thread_read')) return { tool: ['t3_thread_read', { threadId, limit: 6 }] }
+      if (!json(waited.text)?.timedOut && !after.some(({ name }) => ['t3_thread_read', 'task_status'].includes(name))) return { tool: taskId ? ['task_status', { taskId }] : ['t3_thread_read', { threadId, limit: 6 }] }
     }
+    const told = /task_status \{"taskId":"([^"]+)"/.exec(after.findLast(({ is }) => is === 'heard')?.text ?? '')?.[1]
+    if (told && !since.some(({ is, name, input }) => is === 'call' && name === 'task_status' && input.taskId === told)) return { tool: ['task_status', { taskId: told }] }
     const isTwice = after.filter(({ is }) => is === 'heard').length > 2
     return isTwice ? { over: true, text: `FAILED no verdict in ${after.at(-1).text.slice(0, 1500)}` } : { text: 'I wait for the check.' }
   }
@@ -182,9 +185,11 @@ export function claudeOffer(body) {
   return { ...entry, over: true, text: `FAILED no tool ${name}, only ${tools.map(tool => tool.name).join(' ')}` }
 }
 
+const isSide = (body, items) => !!body.text?.format || /^\s*Predict the human user/.test(items.at(-1)?.text ?? '')
+
 export function codexOffer(body) {
   const items = itemsOfCodex(body)
-  const found = body.text?.format ? null : answerOf(items, false, items.at(-1))
+  const found = isSide(body, items) ? null : answerOf(items, false, items.at(-1))
   const say = (text, entry = { side: true }) => ({ entry: { ...entry, text }, item: { type: 'message', id: `m${++count}`, role: 'assistant', content: [{ type: 'output_text', text }] } })
   if (!found) return say(body.text?.format ? '{"title":"An offer"}' : 'ok')
   const { step, entry } = found

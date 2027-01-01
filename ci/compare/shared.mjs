@@ -28,12 +28,11 @@ export function putClaude(bin, { real, service, email }) {
   return path
 }
 
-export async function putCodex(home, { real, service }) {
-  const { signedInCodex } = await import('../../runner/install/codex-tools-check.mjs')
+export function putCodex(home, { real, service }) {
   const at = join(home, '.codex')
   mkdirSync(at, { recursive: true })
   mkdirSync(join(home, 'bin'), { recursive: true })
-  writeFileSync(join(at, 'auth.json'), signedInCodex())
+  writeFileSync(join(at, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'made-up' }))
   writeFileSync(join(at, 'config.toml'), `model_provider = "stand"\nchatgpt_base_url = "${service}/codex/backend-api"\n[model_providers.stand]\nname = "stand"\nbase_url = "${service}/codex/v1"\nwire_api = "responses"\nrequires_openai_auth = true\n`)
   symlinkSync(real, join(home, 'bin/codex'))
   return real
