@@ -15,6 +15,6 @@ export const nextModel = ({ source, model }: Next, last: LastTurn | null): strin
 export async function nextModelIn(q: Queryable, accountId: AccountId, sessionId: string | null, next: Next): Promise<string | null> {
   if (sessionId === null || next.model !== null) return nextModel(next, null)
   const { rows: [last] } = await q.query<LastTurn>(
-    `select source, model as asked, agent_model as reported from runs_runs where account_id = $1 and session_id = $2 and turn is null and reason is distinct from 'withdrawn' order by n desc limit 1`, [accountId, sessionId])
+    `select source, model as asked, agent_model as reported from runs_runs where account_id = $1 and session_id = $2 and turn is null and claimed_at is not null order by n desc limit 1`, [accountId, sessionId])
   return nextModel(next, last ?? null)
 }

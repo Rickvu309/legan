@@ -112,3 +112,23 @@ test('the person sets Opus as the default model after the last turn: a chat that
   const next = await s.started(main.id, { to: sub.session, task: 'The left one.' })
   assert.equal((await s.works(next.run)).model ?? null, null)
 })
+
+for (const [ran, goes] of [[SONNET, true], [OPUS, false]] as const) test(`a check after the next turn is written, before a computer has it, still sees that the last turn ran on ${ran}`, async () => {
+  const s = await bench()
+  const main = await s.main()
+  const sub = await s.started(main.id)
+  await s.report(await s.works(sub.run), [ranOn(ran), { type: 'question', text: 'Which shelf?' }])
+  const source = (await s.run(sub.run)).choice!.source!
+  await reaches(s)
+  const seen: (string | null)[] = []
+  const next = await s.runs.start(s.me, { sessionId: sub.session, requestId: 'next', message: 'The left one.', startedBy: s.me }, {
+    async also(tx, run) {
+      const model = await s.runs.chats.nextModel(tx, s.me, sub.session, { source, model: run.requestedModel })
+      const limit = await s.runs.chats.limit(tx, s.me, source, model, s.platform.clock.now())
+      seen.push(model, limit?.window ?? null)
+    },
+  })
+  assert.deepEqual(seen, [ran, goes ? null : FULL.window])
+  await s.report(await s.works(next.id), [])
+  assert.equal(await s.runs.chats.nextModel(s.platform.db, s.me, sub.session, { source, model: null }), null)
+})
