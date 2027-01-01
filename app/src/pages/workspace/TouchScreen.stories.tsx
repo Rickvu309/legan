@@ -95,3 +95,13 @@ export const DocumentTable: Story = {
     }
   },
 }
+
+export const FieldText: Story = {
+  ...page('/project/q1-launch'), name: 'Fields have text large enough that iOS does not zoom into them',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('region', { name: 'Milestones' })
+    const fields = [...canvasElement.querySelectorAll<HTMLElement>('input, textarea, [contenteditable=true], [contenteditable=plaintext-only]')].filter(field => field.getClientRects().length)
+    await expect(fields.length).toBeGreaterThan(1)
+    for (const field of fields) await expect(parseFloat(getComputedStyle(field).fontSize), field.getAttribute('aria-label') ?? field.className).toBeGreaterThanOrEqual(16)
+  },
+}
