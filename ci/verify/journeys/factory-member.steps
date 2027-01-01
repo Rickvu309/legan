@@ -96,18 +96,24 @@ reload
 click link Shared agenda
 url /document/
 see Topics for Friday
-go /factory
+go /projects
 drawn
 click cell Friday planning
+drawn
+click tab Factory
+url /factory/
 drawn
 click link Documents
 see Shared agenda
 click link Shared agenda
 see Topics for Friday
 tab B
-go /factory
+go /projects
 drawn
 click cell Friday planning
+drawn
+click tab Factory
+url /factory/
 drawn
 click link Documents
 click link Shared agenda
