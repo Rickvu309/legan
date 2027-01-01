@@ -33,7 +33,7 @@ const BECAUSE: Readonly<Record<string, string>> = {
   hub_account_refused: HUB,
   machine_revoked: 'its computer is no longer connected to Legan',
   machine_paused: 'its computer is paused in Router',
-  runner_restarted: 'Legan restarted on its computer. Start the work again',
+  runner_restarted: 'Legan restarted on its computer',
   not_held: 'its AI can’t take text from someone else yet. Give the work to another AI',
   agent_not_open: NOT_FOR_IT,
   agent_not_chosen: NOT_FOR_IT,
@@ -57,3 +57,12 @@ export function whyEnded({ reason, resetsAt }: Ended): string {
 }
 
 export const endLine = (ended: Ended): string => `${whyEnded(ended)}.${ended.reason === 'plan_limit' ? ' You can give the work to another AI.' : ''}`
+
+export const GO_ON = 'Its conversation is kept, so ask it with message_chat to go on, and to check first whether its last step was done.'
+
+const GOES_ON: Readonly<Record<string, string>> = {
+  runner_restarted: GO_ON,
+  plan_limit: 'This one keeps its conversation, so after the limit it can go on where it stopped.',
+}
+
+export const endInChat = (ended: Ended): string => [endLine(ended), ended.reason !== null && Object.hasOwn(GOES_ON, ended.reason) && GOES_ON[ended.reason]].filter(Boolean).join(' ')
