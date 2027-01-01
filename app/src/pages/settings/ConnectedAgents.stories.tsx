@@ -479,4 +479,4 @@ const feedback=(failed:boolean)=>shown(failed?'Failed undo':'Partial undo',{...h
   await expect(await screen.findByText(failed?'Already undone.':message)).toBeVisible()
 })
 export const AgentsPartial=feedback(false)
-export const AgentsFailed=feedback(true)
+export const AgentsUndoFailure=feedback(true)

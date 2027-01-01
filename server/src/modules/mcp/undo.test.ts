@@ -166,7 +166,7 @@ test('a later choice stands even when it matches an earlier title', async t => {
   await b.patch(b.place,'issues','ONE',{title:'New'})
   const result = factOf(await b.undo('edit'))
   const now = await b.read()
-  assert.deepEqual([now?.title,now?.description,now?.priority,result.skipped],['New','Written','low',['title','description']])
+  assert.deepEqual([now?.title,now?.description,now?.priority,result['skipped']],['New','Written','low',['title','description']])
 })
 
 test('a newly filled description goes back to empty', async t => {
@@ -196,7 +196,7 @@ test('a newer document version stays', async t => {
   const b = await setup(t)
   const {id,rev} = factOf(await b.agent.use('save_document',{title:'First',project:'launch',text:'Before'}))
   const after = factOf(await b.agent.use('save_document',{id,title:'Second',text:'After',revision:rev,request_id:'doc'}))
-  factOf(await b.agent.use('save_document',{id,title:'Third',text:'Latest',revision:after.rev}))
+  factOf(await b.agent.use('save_document',{id,title:'Third',text:'Latest',revision:after['rev']}))
   assert.deepEqual(factOf(await b.undo('doc')), {changed:0,skipped:['title','body']})
 })
 
@@ -294,4 +294,55 @@ test('guest and former member history reflects current access', async t => {
   assert.notEqual((await b.c.page(member,'POST',path+'/undo',{target:'edit'})).status,200)
   await members.leave(member.person)
   assert.notEqual((await b.c.page(member,'GET',path+'/actions')).status,200)
+})
+
+test('an action stays locked while the history is compared',async t=>{
+  const b=await setup(t)
+  await b.save()
+  const agent=b.records.forAgents
+  const original=agent.compareAt
+  let swept=-1
+  agent.compareAt=async (...args)=>{
+    swept=(await b.c.db.query("delete from mcp_actions where request_id in (select request_id from mcp_actions where request_id='edit' for update skip locked)")).rowCount
+    return original(...args)
+  }
+  factOf(await b.undo('edit'))
+  assert.equal(swept,0)
+})
+
+test('the switch is respected during reversal',async t=>{
+  const b=await setup(t)
+  await b.save()
+  const agent=b.records.forAgents
+  const original=agent.compareAt
+  let ran=false
+  agent.compareAt=async (...args)=>{
+    ran=true
+    Object.assign(b.c.platform.config.mcp,{mode:'off'})
+    return original(...args)
+  }
+  const result=await b.undo('edit')
+  assert.ok(ran)
+  assert.equal((await b.read())?.title,'New',result.content[0].text)
+})
+
+test('history is only for the current workspace and person',async t=>{
+  const b=await setup(t)
+  await b.save()
+  const other=await b.c.person('Workshop')
+  const joined=await b.c.join(b.owner,other)
+  for (const reader of [joined,other]) {
+    assert.equal((await b.c.page(reader,'GET',b.path+'/actions')).status,404)
+    assert.equal((await b.c.page(reader,'POST',b.path+'/undo',{target:'edit'})).status,404)
+  }
+})
+
+test('a restored issue can be restored a second time with its number',async t=>{
+  const b=await setup(t)
+  for (const request_id of ['first','second']) {
+    const revision=(await b.records.get(b.place,'issues','ONE'))!.rev
+    factOf(await b.agent.use('delete',{kind:'issue',id:'ONE',revision,request_id}))
+    factOf(await b.undo(request_id,request_id+'back'))
+    assert.equal((await b.read())?.title,'Original')
+  }
 })
