@@ -20,7 +20,7 @@ export async function laterIn(q: Queryable, accountId: AccountId, within: Within
   const { rows } = await q.query<LaterMessage>(
     `select w.id, w.request_key as key, w.run_id as run, w.message, case when w.from_session is not null then jsonb_build_object('by', 'agent', 'chat', w.from_session) end as by, w.ended_at as at
      from runs_waiting w join runs_runs r on r.account_id = w.account_id and r.id = w.run_id
-     where w.account_id = $1 and ${typedBy ? "w.state in ('handed', 'read') and w.person_id = $2 and w.from_session is null" : "w.state = 'read' and $2::text is null"} and ${scope}
+     where w.account_id = $1 and ${typedBy ? "w.state in ('handed', 'read') and (w.state = 'read' or w.leaves_at is null) and w.person_id = $2 and w.from_session is null" : "w.state = 'read' and $2::text is null"} and ${scope}
      order by r.n, w.ended_at, w.n`, [accountId, typedBy ?? null, ...values])
   return rows
 }

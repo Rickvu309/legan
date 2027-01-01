@@ -69,9 +69,10 @@ export type RunSpec = {
   ask?: 'fork' | 'again'
   noSkills: string[] | false
   hub?: { join: string; name: string; account?: string; kind: WorkKind }
+  opens?: true
 }
 
-export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'look' } | AddressAsk | ConnectionAsk | HubAsk
+export type RunnerCommand = { type: 'run'; run: RunSpec } | { type: 'stop'; runId: RunId } | { type: 'say'; runId: RunId; message: string; text: string } | { type: 'unsay'; runId: RunId; message: string } | { type: 'look' } | AddressAsk | ConnectionAsk | HubAsk
 
 export type PollRequest = {
   machineId: MachineId

@@ -96,6 +96,14 @@ export function findAndRead({ platform, records, work, store, subagents, questio
     return canRead || starts ? { holding: { ...place, ...holder, starts }, canRead } : null
   }
 
+  work.addsInside(async (tx, { accountId: workspace, startedBy: person, runId, sessionId: session, agent, message, ...holder }) => {
+    const asked = new Set(namesIn(message))
+    if (!asked.size || !isOpen(workspace, person)) return null
+    const names = [...new Set((await work.chats.ownWords(tx, workspace, person, { run: runId })).flatMap(namesIn))].filter(name => asked.has(name))
+    if (!names.length) return null
+    return chatsNamedIn(tx, work.search, { workspace, person, session, runId }, holder, names, !isShut(holder) && can(agent, 'readsChats') && await keys.has(tx, runId))
+  })
+
   work.tools(async (tx, run) => {
     const begun = await begin(tx, run, true)
     if (!begun) return null

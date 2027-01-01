@@ -104,6 +104,7 @@ import { createToolSets, type ToolSet } from './toolSets.ts'
 import { CHAT_TOOLS_PATH } from './toolWords.ts'
 import type { Asks } from './asks.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
+import type { AddsInside } from './insideTurn.ts'
 import { createWake } from './wake.ts'
 
 export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
@@ -166,6 +167,7 @@ export type RunsHandle = {
   askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
   reportEnd(tx: Tx, accountId: AccountId, runId: RunId, says?: string, asks?: boolean): Promise<void>
   promptRules(provider: PromptRules): void
+  addsInside(adds: AddsInside): void
   tools(provider: ToolsProvider, set: ToolSet, without?: ToolsMissing): void
   chatToolsPath: string
   chatTools(provider: ToolsProvider): void
@@ -194,7 +196,7 @@ const SWEEP_EVERY_MS = 1000
 const EVENTS_HOLD_MS = 25_000
 const REASONS_EVERY = 5
 const START_TRIES = 3
-const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'code', 'testResult', 'done', 'failed', 'stopped', 'question'] as const
+const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'code', 'testResult', 'message', 'done', 'failed', 'stopped', 'question'] as const
 const MAX_MESSAGE_BODY = 1_000_000
 const MAX_EVENT_BYTES = 256 * 1024
 const MAX_EVENTS_BODY = 4 * 1024 * 1024
@@ -291,6 +293,7 @@ const startBody = z.object({
   requestId,
   insteadOf: z.array(requestId).max(100).optional(),
   waits: z.boolean().optional(),
+  now: z.boolean().optional(),
   sessionId: recordId,
   ...about,
   addedByHand: sources,
@@ -385,7 +388,7 @@ export const runs: Module<RunsHandle> = {
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db, accounts)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; brings?: Brings } = { providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; brings?: Brings } = { providers: [], tools: [toolSets.provide], chatTools: [], toolsMissing: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null, addsInside: async () => null }
     const store = createStore(platform, accounts, records, computers, stored, wake, rules, search)
     records.onNoticeSources(store.noticeSources)
     computers.departure.withRuns()
@@ -424,6 +427,7 @@ export const runs: Module<RunsHandle> = {
       const compacted = fifth ? await store.sweepStreamed() : 0
       if (fifth) await sweepQuiet(platform.db)
       if (fifth) await line.own.tidy()
+      if (fifth) await line.own.leftInside()
       if (fifth) await line.startsLeft()
       return { lost, shown, reasons, saving, compacted }
     }
@@ -552,7 +556,7 @@ export const runs: Module<RunsHandle> = {
     const isIssue = async (tx: Tx, accountId: AccountId, id: string) => !!(await records.get(accountId, 'issues', id, { tx }))?.data
 
     const ownLine = (deps: Pick<Parameters<typeof createOwnLine>[0], 'hold' | 'goesOn'>): OwnLine => createOwnLine({
-      platform, ...deps, hasChat, show: lineIn(records, platform), member: store.holdStarter, costs: costsOf,
+      platform, ...deps, hasChat, show: lineIn(records, platform), member: store.holdStarter, costs: costsOf, wake: (tx, accountId) => wake.notify(tx, accountId),
       async hasLeft(tx, accountId, person) {
         const members = await accounts.membersIn(tx, accountId)
         return members.length > 0 && !members.some(one => one.person === person)
@@ -872,6 +876,9 @@ export const runs: Module<RunsHandle> = {
       promptRules(provider) {
         rules.providers.push(provider)
       },
+      addsInside(adds) {
+        rules.addsInside = adds
+      },
       tools(provider, set, without) {
         toolSets.add(provider, set)
         if (without) rules.toolsMissing.push(without)
@@ -930,10 +937,10 @@ export const runs: Module<RunsHandle> = {
           const body = startBody.parse(whole(await c.req.json()))
           await handle.checkStart(accountId, body)
           const page = pageAgents(c)
-          const { requestId: id, sessionId, waits = false, insteadOf = [], title = null, message, ...sent } = body
+          const { requestId: id, sessionId, waits = false, now = false, insteadOf = [], title = null, message, ...sent } = body
           const own = { session: sessionId, person, requestId: id, insteadOf }
           const answered = async (known: WaitingAnswer | null) => {
-            const run = known?.run ? await store.find(accountId, known.run as RunId) : null
+            const run = known?.state === 'started' && known.run ? await store.find(accountId, known.run as RunId) : null
             return run ? { run: page.run(run) } : known && { waiting: known }
           }
           for (let tries = 1; ; tries++) {
@@ -944,7 +951,7 @@ export const runs: Module<RunsHandle> = {
               return c.json({ run: page.run(run) })
             } catch (error) {
               if (!waits || !(error instanceof HttpError) || error.code !== 'session_busy') throw error
-              const put = await answered(await line.own.put(accountId, { ...own, message: message ?? '', sent }))
+              const put = await answered(await line.own.put(accountId, { ...own, now, message: message ?? '', sent }))
               if (put) return c.json(put)
               if (tries === START_TRIES) throw error
             }
@@ -957,6 +964,10 @@ export const runs: Module<RunsHandle> = {
         app.post('/runs/waiting/:id/send', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)
           return c.json(await line.own.send(accountId, person, c.req.param('id')) satisfies WaitingAnswer)
+        })
+        app.post('/runs/waiting/:id/now', async c => {
+          const { workspace: accountId, person } = await accounts.requireReader(c)
+          return c.json(await line.own.now(accountId, person, c.req.param('id')) satisfies WaitingAnswer)
         })
         app.post('/runs/waiting/:id/remove', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

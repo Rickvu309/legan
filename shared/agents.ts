@@ -190,9 +190,11 @@ export type AgentSession = {
   archivedAt?: string | null
 }
 
-export type WaitingItem = { id: string; requestId: string; at: string; state: 'waiting' | 'paused' | 'refused'; reason?: string; says?: string }
+export type NotNow = 'agent' | 'file' | 'quote' | 'document' | 'other_ai' | 'costs' | 'stopping' | 'full'
 
-export type WaitingAnswer = { id: string; requestId: string; state: WaitingItem['state'] | 'handed' | 'read' | 'unclear' | 'started' | 'removed' | 'question'; run?: string; reason?: string; says?: string }
+export type WaitingItem = { id: string; requestId: string; at: string; state: 'waiting' | 'paused' | 'refused' | 'handed' | 'unclear'; run?: string; notNow?: NotNow; leaving?: true; reason?: string; says?: string }
+
+export type WaitingAnswer = { id: string; requestId: string; state: WaitingItem['state'] | 'read' | 'started' | 'removed' | 'question'; run?: string; notNow?: NotNow; leaving?: true; reason?: string; says?: string }
 
 export type WaitingText = WaitingAnswer & {
   text: string
@@ -248,6 +250,7 @@ export type AgentRun = {
   stopRequested: boolean
   interrupted: boolean
   moving?: RunMove
+  takesMessages?: true
   lostWhile: 'running' | 'stopping' | null
   writtenBy?: MessageWriter
   sources: string[]

@@ -157,6 +157,7 @@ const WAYS = [
   way('POST /api/subagents/chats/:id/wishes/:wish/no', (at, own) => ({ path: `/subagents/chats/${own('main')}/wishes/${at('wish')}/no` })),
   way('GET /api/runs/waiting/:id', at => ({ path: `/runs/waiting/${at('waiting')}` })),
   way('POST /api/runs/waiting/:id/send', at => ({ path: `/runs/waiting/${at('waiting')}/send`, body: {} })),
+  way('POST /api/runs/waiting/:id/now', at => ({ path: `/runs/waiting/${at('waiting')}/now`, body: {} })),
   way('POST /api/runs/waiting/:id/remove', at => ({ path: `/runs/waiting/${at('waiting')}/remove`, body: {} })),
   way('POST /api/runs/:id/stop', at => ({ path: `/runs/${at('open')}/stop`, body: {} })),
   way('POST /api/documents/:id/ask', (at, own) => asking(own, { sessionId: at('second') })),

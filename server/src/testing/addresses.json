@@ -108,6 +108,7 @@
   "GET /api/runs/order/accounts": ["signed-in", "own accounts that an order can name", "office"],
   "GET /api/runs/waiting/:id": ["signed-in", "a message that waits, as its writer sent it", "office"],
   "POST /api/runs/waiting/:id/send": ["signed-in", "the state of a message that waits", "office"],
+  "POST /api/runs/waiting/:id/now": ["signed-in", "the state of a message for the agent that works", "office"],
   "POST /api/runs/waiting/:id/remove": ["signed-in", "the message that no longer waits", "office"],
   "GET /api/runs/:id": ["signed-in", "a run", "office"],
   "GET /api/runs/:id/events": ["signed-in", "events of a run", "office"],

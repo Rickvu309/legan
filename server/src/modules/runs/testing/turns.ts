@@ -119,3 +119,12 @@ export async function writeInside(q: Queryable, run: RunId | string, message: st
 
 export const insideOf = async (q: Queryable): Promise<{ message: string; state: string; reason: string | null; sent: unknown }[]> =>
   (await q.query<{ message: string; state: string; reason: string | null; sent: unknown }>('select message, state, reason, sent from runs_waiting order by n')).rows
+
+export async function turnEndedByEarlierServer(q: Queryable, run: string, at: Date): Promise<void> {
+  await q.query("update runs_runs set state = 'done', result_text = 'So', ended_at = $2, lease_expires_at = null where id = $1", [run, at])
+}
+
+export const whileTurnHeld = <T>(db: Db, run: string, act: () => Promise<T>): Promise<T> => db.tx(async tx => {
+  await tx.query('select id from runs_runs where id = $1 for update', [run])
+  return act()
+})
