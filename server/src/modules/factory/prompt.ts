@@ -178,7 +178,7 @@ export function buildPrompt({ inputs, checks, feedback, answers, guidance, earli
     ...reasons,
     guidance.length && section('notes', { from: 'earlier reviews in this project, as advice and not as requirements' }, listed(guidance.map(note => note.text))),
     earlier && !earlier.head && section('earlier-attempt', { attempt: earlier.attempt }, reportOf(earlier)),
-    ...answers.flatMap(({ attempt, question, answer, agent }) => [...(question ? [section('earlier-question', { attempt }, quotedLines(question))] : []), section('earlier-answer', { attempt, ...(agent && { from: 'a connected agent' }) }, answer)]),
+    ...answers.flatMap(({ attempt, question, answer, agent }) => [...(question ? [section('earlier-question', { attempt }, quotedLines(question))] : []), section('earlier-answer', { attempt, ...(agent && { from: 'a connected agent' }) }, agent ? quotedLines(answer) : answer)]),
     ...(earlier ? earlier.unpassed.map(resultSection(earlier.attempt)) : []),
     ...requests,
     section('language-sample', {}, sampleOf(feedback.findLast(item => item.note.trim())?.note ?? `${title}. ${ownWords}`)),
