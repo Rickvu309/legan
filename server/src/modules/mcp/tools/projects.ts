@@ -71,7 +71,7 @@ export function projectsTools({ platform: { db }, identity: { canBeSeen }, recor
   const day = z.iso.date().refine(asked => asked >= FIRST_DAY, 'Give a year from 1000 on.').nullable().optional()
   const input = {
     id: named.optional().describe('Left out: a new project.'),
-    expected: z.int().min(1).optional().describe('With id: the revision that read gave. Needed to replace a text or a name and to remove a milestone.'),
+    expected: z.int().min(1).optional().describe('With id: the revision that read gave. If it changed since, nothing is saved. Needed to replace a text or a name and to remove a milestone.'),
     name: title.optional().describe('One line. Needed for a new project.'),
     summary: line.max(LONGEST_SUMMARY).optional().describe('One line.'),
     description: z.string().max(LONGEST_DESCRIPTION, `This description is too long. The most is ${LONGEST_DESCRIPTION} characters.`).optional().describe('The whole Markdown, with all that should stay, at most 100,000 characters.'),
