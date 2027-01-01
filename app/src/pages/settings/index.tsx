@@ -19,6 +19,7 @@ import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
 import { ComputerRows, ComputerSettings, ComputerState, ModelsAndPermissions } from './computers.tsx'
+import { SharedComputers } from './sharedList.tsx'
 import { MySources } from './mySources.tsx'
 import { WhatGoesWhere } from './whatGoesWhere.tsx'
 import { OneComputer } from './oneComputer.tsx'
@@ -38,7 +39,7 @@ type RouteProps = { params: Record<string, string>; query: Record<string, string
 
 actions.addComputer = openAddComputer
 actions.editLabel = openLabel
-const PARTS = { computers: ComputerRows, ai: MySources, work: WhatGoesWhere, models: ModelsAndPermissions }
+const PARTS = { computers: ComputerRows, shared: SharedComputers, ai: MySources, work: WhatGoesWhere, models: ModelsAndPermissions }
 actions.Computers = ({ at, id }) => {
   if (at.part === 'hub') return id && <ComputersPlace value={at}><HubReachOf id={id} /></ComputersPlace>
   const Part = at.part ? PARTS[at.part] : ComputerSettings

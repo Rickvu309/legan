@@ -7,7 +7,7 @@ import { notedWith } from './watched.ts'
 import { carriedBy } from './carried.ts'
 import { choose, type Choice, type Known } from './choose.ts'
 import type { OutsideNow } from './judged.ts'
-import { withUsual } from './chosenModel.ts'
+import { modelLabel, withUsual } from './chosenModel.ts'
 import { accountOf, markOf, type Marked } from './marks.ts'
 import { nextModel } from './nextModel.ts'
 import { LEASE_MS, type RunRow } from './store.ts'
@@ -32,6 +32,7 @@ export type Asks = {
   start(tx: Tx, accountId: AccountId, plan: AskPlan, ask: NewAsk): Promise<RunId | null>
   read(q: Queryable, accountId: AccountId, runs: readonly RunId[]): Promise<ReadonlyMap<RunId, AskEnd>>
   wait(accountId: AccountId, run: RunId, signal: AbortSignal): Promise<void>
+  until<Found>(keys: readonly string[], signal: AbortSignal, look: () => Promise<Found | null>): Promise<Found | null>
   personWrites(accountId: AccountId, run: RunId, since: Date, signal: AbortSignal): Promise<PersonWrote | null>
   stop(tx: Tx, accountId: AccountId, runs: readonly RunId[], silentMs: number): Promise<void>
   endNotTaken(tx: Tx, accountId: AccountId, run: RunId, silentMs: number): Promise<void>
@@ -72,6 +73,7 @@ const modelOf = (chosen: Choice, { source, model, reported }: Turn) => nextModel
 const OVER: ReadonlySet<RunRow['state']> = new Set(['done', 'failed', 'stopped'])
 const CHANGES: ReadonlySet<RunRow['state']> = new Set(['running', 'stopping', 'lost'])
 const LOOK_AGAIN_MS = 1000
+const LOOK_ANYWAY_MS = 5000
 const TAKEN_MESSAGE_ENDS_WAITS_MS = 60_000
 const LONGEST_WAIT_MS = 30 * 60_000
 
@@ -181,6 +183,9 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
       }
       const chosen = can(agent, 'botConversation') ? (last.source && !notOn ? placed({ source: last.source, ...accountOf(last), model: last.model }, true, last) : null) ?? staying(placed({ agent }, true)) : null
       if (chosen?.machine) return { ...about, way: 'saved', machine: chosen.machine as MachineId, resume: null, folder: '', chosen, nextModel: modelOf(chosen, last) }
+      const lost = last.bound?.model
+      const isReady = (model: string | null) => !!placed({ agent, model }, outside, { bound: model === null ? null : last.bound, picked_account: null })
+      if (lost !== undefined && !isReady(lost) && isReady(null)) return refusal('not_ready', `That chat uses ${modelLabel(lost)}, and no computer that can answer now has this model. Read the chat with read_chat.`)
       return refusal('not_ready', `${nameOf(agent)}, the AI of that chat, isn’t ready on a computer that can answer now. Read the chat with read_chat.`)
     },
 
@@ -232,6 +237,21 @@ export function createAsks({ platform: { db, clock }, computers, computer, facts
           listener.off()
         }
       }
+    },
+
+    async until(keys, signal, look) {
+      const isLive = await tailReady()
+      while (!signal.aborted) {
+        const listeners = keys.map(tail)
+        try {
+          const found = await look()
+          if (found !== null) return found
+          await heardOrDone(Promise.race(listeners.map(({ heard }) => heard)), AbortSignal.any([signal, AbortSignal.timeout(isLive ? LOOK_ANYWAY_MS : LOOK_AGAIN_MS)]))
+        } finally {
+          for (const { off } of listeners) off()
+        }
+      }
+      return null
     },
 
     async personWrites(accountId, run, since, signal) {

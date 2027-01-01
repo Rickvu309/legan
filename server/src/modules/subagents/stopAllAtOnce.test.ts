@@ -51,6 +51,8 @@ test('a stop of the main turn ends the same four, and no one of them starts or w
   await s.done(busy)
   await calm(s)
   assert.deepEqual([(await turnsIn(s.platform.db, s.me, sub.session)).length, (await turnsIn(s.platform.db, s.me, BUSY)).length, (await wakesOf(s, main)).length], [1, 2, 0])
+  assert.equal(await s.subagents.stopAll(s.me, s.me, main.sessionId), 0)
+  assert.equal((await s.subagents.waits(s.me, s.me, main.sessionId))?.subagents[0]?.stoppedBy, 'with_main')
 })
 
 test('a chat with only a question ends it with Stop all', async () => {

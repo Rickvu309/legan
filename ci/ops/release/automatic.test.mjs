@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { sha256 } from '../data/files.mjs'
-import { checkedBackup, planRelease, release } from './automatic.mjs'
+import { checkedBackup, planRelease, release, reviewProblem } from './automatic.mjs'
 import { makeRepo } from './harness.mjs'
+import { losses } from './schema.mjs'
 
 test('compare the whole gap from each live component, including migrations and address changes', t => {
   const repo = makeRepo({ backendOrigin: 'https://api.example.org' })
@@ -23,10 +24,40 @@ test('compare the whole gap from each live component, including migrations and a
   assert.deepEqual(plan, { due: true, backup: true, expected: { site: app, backend: additive }, review: [] })
   const unsafe = commit({ [folder + '003_drop.sql']: 'drop table files;' })
   const last = commit({ 'site/wrangler.jsonc': '{}' })
-  assert.deepEqual(planRelease(work, live, last).review, ['routing change', folder + '003_drop.sql'])
+  assert.deepEqual(planRelease(work, live, last).review, [folder + '003_drop.sql drops a table'])
+  assert.match(reviewProblem(planRelease(work, live, last), 'auto', last), new RegExp('drops a table.*approve and commit ' + last))
+  assert.equal(reviewProblem(planRelease(work, live, last), 'approve', last), null)
   assert.throws(() => planRelease(work, { ...live, site: unsafe }, first))
   assert.throws(() => planRelease(work, live, '--help', true))
   assert.throws(() => planRelease(work, live, last, true))
+})
+
+test('only a migration that can lose data or break writes waits for a person', () => {
+  for (const sql of [
+    'create table a (id text); create index a_id on a (id);',
+    "alter table a add column kind text not null default 'x', add constraint a_kind check (kind <> '');",
+    'alter table a add column at timestamptz, add constraint a_at check (kind is null or (at is not null and size = 1));',
+    'alter table a add column n int generated always as identity not null;',
+    'lock table a in exclusive mode; update a set kind = id where kind is null;',
+    "insert into a values ('delete from a; truncate a');",
+    'create function f(x text) returns text language plpgsql as $$ begin delete from a; execute x; end $$;',
+    'create trigger t after insert on a for each row execute function f();',
+    'alter table a drop constraint a_kind;',
+    'create table b (a_id text references a on delete cascade);',
+  ]) assert.deepEqual(losses(sql), [], sql)
+  for (const [sql, why] of [
+    ['drop table a;', 'drops a table'],
+    ['alter table a drop column kind;', 'drops a column'],
+    ['alter table a rename to b;', 'renames a table or column'],
+    ['with old as (delete from a returning *) insert into b select * from old;', 'deletes rows'],
+    ['truncate a;', 'deletes rows'],
+    ['alter table a alter column kind type int using kind::int;', 'changes the type of a column'],
+    ['alter table a add column size int not null;', 'adds a required column with no default'],
+    ["alter table a add column kind text default 'x', add size int not null;", 'adds a required column with no default'],
+    ['do $$ begin alter table a drop column kind; end $$;', 'drops a column'],
+    ["do $$ begin execute 'drop table a'; end $$;", 'runs generated SQL'],
+    ['create function f() returns int language sql as $$ select 1 $$; do $$ begin delete from a; end $$;', 'deletes rows'],
+  ]) assert.ok(losses(sql).includes(why), sql)
 })
 
 function scenario() {
@@ -43,6 +74,8 @@ function scenario() {
     },
     read: () => live,
     plan: () => ({ due: true, expected: { site: 'next' }, review: [] }),
+    isOlder: sha => sha === 'rolled back',
+    prepare: () => calls.push('prepare'),
     perform: () => { calls.push('deploy'); live = { site: 'next' } },
     say: () => {},
     ...options,
@@ -50,36 +83,55 @@ function scenario() {
   return { run, calls, state: () => state }
 }
 
-test('pause before mutating, advance only after verifying, and stay paused after rollback', async () => {
+test('prepare first, pause before mutating, advance only after verifying, and stay paused after rollback', async () => {
   const { run, calls, state } = scenario()
   await run({ operation: 'plan' })
-  await run({ plan: () => ({ due: false }) })
+  assert.equal(await run({ plan: () => ({ due: false, review: [] }) }), 'none')
   assert.deepEqual(calls, [])
-  await run()
-  assert.deepEqual(calls, ['pause', 'restore', 'deploy', 'save', 'ready'])
+  assert.equal(await run(), 'released')
+  assert.deepEqual(calls, ['restore', 'prepare', 'pause', 'deploy', 'save', 'ready'])
   assert.equal(state().live.site, 'next')
-  await run({ operation: 'rollback' })
+  calls.length = 0
+  assert.equal(await run({ operation: 'rollback' }), 'paused')
+  assert.equal(calls[0], 'pause')
   assert.equal(state().paused, true)
-  const before = calls.length
-  await run()
-  assert.equal(calls.length, before)
+  calls.length = 0
+  for (const operation of ['auto', 'release']) assert.equal(await run({ operation }), 'paused')
+  assert.deepEqual(calls, [])
 })
 
-test('a failure, an unverified result, drift or a change requiring approval stops later automatic releases', async () => {
+test('a failure before production changed leaves later releases running', async () => {
   for (const options of [
-    { perform: () => { throw new Error('cut off') } },
-    { perform: () => {} },
-    { read: () => ({ site: 'rolled back' }) },
+    { prepare: () => { throw new Error('Cloudflare did not answer') } },
     { plan: () => ({ due: true, review: ['migration'] }) },
   ]) {
     const { run, calls, state } = scenario()
     await assert.rejects(run(options))
-    assert.equal(state().paused, true)
-    await run()
+    assert.equal(state().paused, false)
     assert.ok(!calls.includes('deploy'))
-    await run({ operation: 'resume' })
+    assert.equal(await run(), 'released')
+  }
+})
+
+test('a failure after production changed, an unverified result or a rollback by hand pauses until a person resumes', async () => {
+  for (const options of [
+    { perform: () => { throw new Error('cut off') } },
+    { perform: () => {} },
+    { read: () => ({ site: 'rolled back' }) },
+  ]) {
+    const { run, state } = scenario()
+    await assert.rejects(run(options))
+    assert.equal(state().paused, true)
+    assert.equal(await run(), 'paused')
+    assert.equal(await run({ operation: 'resume' }), 'released')
     assert.equal(state().paused, false)
   }
+})
+
+test('a newer version that someone released by hand is taken over', async () => {
+  const { run, state } = scenario()
+  assert.equal(await run({ read: (() => { let asked = 0; return () => ({ site: asked++ ? 'next' : 'by hand' }) })() }), 'released')
+  assert.equal(state().live.site, 'next')
 })
 
 test('a named backup must exist, be recent and still match the volume digest', async t => {

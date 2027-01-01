@@ -24,6 +24,8 @@ function reply(name, args, cwd, config, control, execFileSync) {
   const ok = (stdout = '') => ({ code: 0, stdout })
   const fail = (stdout = '') => ({ code: 1, stdout })
   if (name === 'gh') {
+    if (args[1]?.endsWith('/variables/LEGAN_AUTO_DEPLOY')) return ok((config.autoDeploy ?? 'off') + '\n')
+    if (args.includes('deploy.yml')) return ok()
     const state = sha => config.runs?.[sha] ?? config.ci
     const run = sha => state(sha) === 'in_progress' ? { headSha: sha, status: 'in_progress', conclusion: '' } : { headSha: sha, status: 'completed', conclusion: state(sha) }
     if (args.includes('--commit')) {

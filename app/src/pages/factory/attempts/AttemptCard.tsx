@@ -108,7 +108,7 @@ function LatestFailed({ order, failure, noneWith }: { order: WorkOrder; failure:
   return (
     <Callout tone="error" size="sm" title={title}>
       <p>{text}</p>
-      {noneWith && <p>No other account has {noneWith}, so this build stayed at its own. To go on now, choose another model, then build again.</p>}
+      {noneWith && <p>No other account in your order has {noneWith}. To go on now, choose another model, then build again.</p>}
       {(command || action) && (
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}

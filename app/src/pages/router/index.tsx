@@ -18,7 +18,7 @@ import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobFocus, jobsOn, type Job } from './jobs.ts'
-import { useHomeHub, useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
+import { useHomeHub, useMyComputers, useMyHubUses, useMyHubs, useSharedComputers } from './mine.ts'
 import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, usedHubPath } from './moved.ts'
 import { OrderRows, openOrder } from './order/AtItsLimit.tsx'
 import { RouterSidebar } from './RouterSidebar.tsx'
@@ -160,12 +160,14 @@ const AT: ComputersAt = {
   leaves: id => removalText(id, getState().hubs ?? NONE, getState().hubUses ?? NONE),
 }
 const COMPUTERS_AT: ComputersAt = { ...AT, part: 'computers' }
+const SHARED_AT: ComputersAt = { ...AT, part: 'shared' }
 const AI_AT: ComputersAt = { ...AT, part: 'ai' }
 const WORK_AT: ComputersAt = { ...AT, part: 'work' }
 const MODELS_AT: ComputersAt = { ...AT, part: 'models' }
 
 function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; back: string | null }) {
   const none = !useMyComputers().length
+  const shared = useSharedComputers()
   const hub = useHomeHub()
   const ran = useStore(s => !!s.agentRuns?.length)
   const current = thisWeek()
@@ -175,7 +177,7 @@ function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; b
     <Panel title="Router" actions={<>{back && <BackTo to={back} />}{head}</>}>
       <Suspense fallback={<div aria-busy="true" />}>
         <HomeScreen week={week}>
-          {(!none || ran) && (
+          {(!none || ran || shared) && (
             <SettingsPage className="s-page">
               {!none && (
                 <SettingsSection className="s-section" title="My computers">
@@ -185,6 +187,7 @@ function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; b
                   </SettingsCard>
                 </SettingsSection>
               )}
+              <Parts at={SHARED_AT} id={null} />
               {!none && <Parts at={AI_AT} id={null} />}
               {!none && <Parts at={WORK_AT} id={null} />}
               <HubHome />

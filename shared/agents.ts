@@ -369,6 +369,20 @@ export type Computer = {
   notTaken?: { version: string; why: 'went_back' | 'not_started' | 'needs_command' }
   updateCommand?: string
   sameAs?: SameComputer
+} & ComputerSharing
+
+export type ComputerAudienceKind = 'person' | 'team' | 'workspace'
+export type SharingText = { code: string; text: string }
+export type ComputerSharing = {
+  audience?: { kind: ComputerAudienceKind; team?: string | null; teamName: string | null }
+  connectedBy?: string | null
+  may?: { share: boolean; pause: boolean; limit: boolean; remove: boolean; answer: boolean }
+  shareMode?: 'request' | 'set' | null
+  mayMakePersonal?: boolean
+  shareRequest?: { kind: Exclude<ComputerAudienceKind, 'person'>; team: string | null; teamName: string | null; requestedAt: string } | null
+  shareBlock?: SharingText | null
+  shareSources?: { agent: AgentId; kind: 'key' | 'local'; ready: boolean }[]
+  keepsSharing?: SharingText
 }
 
 export type SameComputer = { id: string; lastSeenAt: string; holds: boolean; hub: boolean }

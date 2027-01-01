@@ -25,7 +25,7 @@ function opened(id: string) {
     const { choice, clicked, state } = now()
     return !!sentPick(state.account!.account.source!, choice, clicked).pickedAccount
   }
-  return { pick: (next: Parameters<ReturnType<typeof now>['pick']>[0]) => now().pick(next), isPicked }
+  return { pick: (next: Parameters<ReturnType<typeof now>['pick']>[0]) => now().pick(next), isPicked, isModelPicked: () => now().modelClicked }
 }
 
 test('a build counts its account as picked only after a click on that account, never because it is shown', () => {
@@ -47,4 +47,14 @@ test('a click counts no longer when another sign-in takes the place of that acco
   assert.equal(order.isPicked(), true)
   accountsAre(account('mine', 'claude/mark/new'))
   assert.equal(order.isPicked(), false)
+})
+
+test('a build counts its model as picked only after a click on it, and no longer once the account changes', () => {
+  accountsAre(account('mine', 'claude/mark/one'), { ...account('other', 'codex/mark/two'), agent: 'codex' })
+  const order = opened('wo-4')
+  assert.equal(order.isModelPicked(), false)
+  order.pick({ model: 'opus' })
+  assert.equal(order.isModelPicked(), true)
+  order.pick({ account: 'other' })
+  assert.equal(order.isModelPicked(), false)
 })

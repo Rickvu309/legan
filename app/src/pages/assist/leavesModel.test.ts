@@ -12,7 +12,7 @@ const LEAVING = JSON.parse(readFileSync(new URL('../../../../server/src/modules/
 const known = {
   computers: [{ id: 'desk', name: 'Desktop', agents: [{ id: 'codex', name: 'Codex', version: '1', model: null, models: ['gpt-6-luna'] }] }],
   agentAccounts: [{ id: 'a', machine: 'desk', agent: 'codex', source: 'codex/mark/one' }, { id: 'b', machine: 'desk', agent: 'claude', source: 'claude/mark/one' }],
-  aiSources: [{ id: 'c', machine: 'desk', agent: 'claude', source: 'asrc_one', model: 'big-model' }],
+  aiSources: [{ id: 'c', machine: 'desk', agent: 'claude', source: 'asrc_one', model: 'big-model' }, { id: 'd', machine: 'desk', agent: 'claude', source: 'asrc_plain', model: null }],
   usual: { codex: 'gpt-6-astra', claude: 'haiku' },
 } as unknown as Parameters<typeof modelAfterLeaving>[2]
 const ran = (source: string, agent: string, requestedModel: string, modelChosen = true) => ({ agent, requestedModel, choice: { source, ...(modelChosen && { modelChosen }) } }) as unknown as AgentRun
@@ -22,9 +22,12 @@ const codex = { source: 'codex/mark/one', agent: 'codex' } as const
 test('a job that leaves a hub or an own address says which model it goes on with', () => {
   assert.equal(modelAfterLeaving(ran('asrc_two', 'claude', 'big-model'), claude, known), 'Haiku')
   assert.equal(modelAfterLeaving(ran('claude/hub/one', 'claude', 'opus'), claude, known), 'Opus')
+  assert.equal(modelAfterLeaving(ran('claude/hub/one', 'claude', 'claude-opus-5-6'), claude, known), 'Opus')
   assert.equal(modelAfterLeaving(ran('claude/hub/one', 'claude', 'opus', false), claude, known), 'Haiku')
   assert.equal(modelAfterLeaving(ran('claude/hub/one', 'claude', 'opus'), { source: 'claude/hub/two', agent: 'claude' }, known), 'Opus')
   assert.equal(modelAfterLeaving(ran('claude/hub/one', 'claude', 'opus'), { source: 'asrc_one', agent: 'claude' }, known), 'big-model')
+  assert.equal(modelAfterLeaving(ran('claude/hub/one', 'claude', 'opus'), { source: 'asrc_plain', agent: 'claude' }, known), 'Opus')
+  assert.equal(modelAfterLeaving(ran('claude/hub/one', 'claude', 'opus', false), { source: 'asrc_plain', agent: 'claude' }, known), 'its default model')
   assert.equal(modelAfterLeaving(ran('codex/hub/one', 'codex', 'gpt-6-luna'), codex, known), 'GPT-6 Luna')
   assert.equal(modelAfterLeaving(ran('codex/hub/one', 'codex', 'gpt-6-sol'), codex, known), 'its default model')
   assert.equal(modelAfterLeaving(ran('asrc_two', 'claude', 'big-model'), claude, { ...known, usual: {} }), 'its default model')

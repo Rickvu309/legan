@@ -1,6 +1,7 @@
 import type { RunState } from '../../../../shared/index.ts'
 import { cut, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
+import { saysBrought, type BroughtPart } from './brings.ts'
 import { holdOutside, type Writer } from './carried.ts'
 import { cleaned, outsideBlock } from './outsideText.ts'
 import { laterIn } from './laterMessages.ts'
@@ -40,6 +41,7 @@ export type OtherChats = {
   read(tx: Tx, reader: Reader, sessionId: string, from: From, room: number): Promise<Reading | null>
   whole(tx: Tx, reader: Reader, sessionId: string): Promise<{ seen: RunId[]; hidden: RunId[] } | null>
   marked(text: string): string
+  brought(parts: readonly BroughtPart[]): string | null
   between(text: string): string
   wordsIn(text: string): { word: string; at: number }[]
   saw(tx: Tx, accountId: AccountId, runId: RunId, saw: { shown: boolean; texts: readonly RunId[]; chats: readonly string[] }): Promise<boolean>
@@ -207,6 +209,8 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
     },
 
     between: text => outsideBlock(text),
+
+    brought: saysBrought,
 
     marked: text => `${OUTSIDE}\n${outsideBlock(text)}`,
 
