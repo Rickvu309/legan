@@ -2,7 +2,7 @@ name: compare
 
 on:
   push:
-    branches: [minhquanvu3902/leg-1053-side-by-side-4]
+    branches: [minhquanvu3902/leg-1053-side-by-side-5]
 
 permissions:
   contents: read
@@ -20,21 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { row: faults, try: 1, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
-          - { row: faults, try: 2, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
-          - { row: faults, try: 3, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
-          - { row: faults, try: 4, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
-          - { row: faults, try: 5, more: 2, legan: a95d3124152f55f5aacaa842da3b3dc70d180df9 }
-          - { row: disagree, try: 1, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 2, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 3, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 4, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 5, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 6, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 7, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 8, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 9, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
-          - { row: disagree, try: 10, more: '', legan: 18ecdc0dfda1377b3916ae10dfad1e50988c4c0a }
+          - { row: faults, try: 1, more: 0, legan: MAIN_WITH_2650_AND_2652 }
+          - { row: faults, try: 2, more: 0, legan: MAIN_WITH_2650_AND_2652 }
+          - { row: faults, try: 3, more: 0, legan: MAIN_WITH_2650_AND_2652 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -42,7 +30,6 @@ jobs:
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
-      - run: test "$(npm view t3 version)" = "$(sed -n "s/^export const VERSION = '\(.*\)'/\1/p" ci/compare/t3.mjs)"
       - env:
           LEGAN_REF: ${{ matrix.legan }}
         run: |
@@ -55,7 +42,7 @@ jobs:
             for part in app server; do bun install --frozen-lockfile --cwd "$RUNNER_TEMP/variants/$name/$part"; done
           done < ci/compare/variants
       - run: npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/claude" @anthropic-ai/claude-code@2.1.347
-      - run: VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node ci/compare/run.mjs "${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}"
+      - run: ONLY_LEGAN=1 VARIANTS_AT="$RUNNER_TEMP/variants" REAL_CLAUDE="$RUNNER_TEMP/claude/node_modules/.bin/claude" node ci/compare/run.mjs "${{ matrix.row }} ${{ matrix.try }} ${{ matrix.more }}"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

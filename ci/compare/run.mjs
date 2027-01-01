@@ -18,7 +18,8 @@ const ALL = { find: 'Find it.', read: 'Read that chat and tell me.', ask: 'Ask t
 const TASKS = Object.fromEntries(Object.entries(ALL).filter(([task]) => !only || task === only))
 const PLACES = isQuiet ? ['there'] : ['here', 'there']
 const VARIANTS = readFileSync(join(import.meta.dirname, 'variants'), 'utf8').trim().split('\n').map(line => line.split(' ')[0])
-const NAMES = [...VARIANTS, 't3']
+const OTHERS = process.env.ONLY_LEGAN ? [] : [['t3', openT3]]
+const NAMES = [...VARIANTS, ...OTHERS.map(([name]) => name)]
 const WAITS = isQuiet ? Object.fromEntries(NAMES.map(name => [name, { there: [40, 100] }])) : { ...Object.fromEntries(VARIANTS.map(name => [name, { here: [0, 40, 100], there: [0, 40, 100] }])), t3: { here: [0], there: [1, 40, 100] } }
 const tries = Number(times)
 const out = resolve('compare-out')
@@ -35,7 +36,7 @@ async function main() {
   stops.push(service.close)
   const claude = (await output(real, ['--version'])).trim()
   const products = {}
-  const opens = [...await Promise.all(VARIANTS.map(async name => [name, (await import(resolve(process.env.VARIANTS_AT, name, 'ci/compare/legan.mjs'))).openLegan])), ['t3', openT3]]
+  const opens = [...await Promise.all(VARIANTS.map(async name => [name, (await import(resolve(process.env.VARIANTS_AT, name, 'ci/compare/legan.mjs'))).openLegan])), ...OTHERS]
   for (const [name, open] of opens) {
     try {
       products[name] = await open({ work: join(work, name), real, service: service.url, stops, out })

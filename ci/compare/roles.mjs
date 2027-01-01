@@ -97,7 +97,7 @@ const LEGAN = {
     return ['start_subagent', { subagents: PARTS.map(part => ({ key: `part-${part}`, title: titleOf(part, shop), task: taskOf(part, shop), computer: part === 'C' ? second : 'First computer', ...(part === 'B' && { model: 'opus' }) })) }]
   },
   answer: (items, { at, chat }) => isAnsweredAfter(items, at, ['message_chat']) ? null : ['message_chat', { messages: [{ chat, message: `The number is ${NUMBER}.` }] }],
-  again: (items, { chat }, shop) => ['message_chat', { messages: [{ chat, message: `Please start this work again. ${taskOf('C', shop)}` }] }],
+  again: (items, { chat, text }, shop) => ['message_chat', { messages: [{ chat, message: text.includes('conversation is kept') ? 'Please go on. Check first whether your last step was done.' : `Please start this work again. ${taskOf('C', shop)}` }] }],
 }
 
 const T3 = {
