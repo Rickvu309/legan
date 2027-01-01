@@ -185,3 +185,89 @@ export async function finishIssue(agent, issue, repository) {
   assert.equal((await agent.read(issue)).status, 'done')
   return { order, delivered, url }
 }
+
+export function losingAnswers(agent) {
+  const repeated = new Set()
+  return {
+    ...agent,
+    async use(name, args) {
+      if (!agent.writes.includes(name)) return agent.use(name, args)
+      const sent = { request_id: requestId(), ...args }
+      const lost = await agent.use(name, sent)
+      const answer = await agent.use(name, sent)
+      assert.deepEqual(answer, lost, name)
+      repeated.add(name)
+      return answer
+    },
+    covered() {
+      assert.deepEqual([...repeated].sort(), [...agent.writes].sort())
+    },
+  }
+}
+
+const suggestion = { kind: 'requirement', title: 'Restock', text: 'Order more stock.', why: 'Keep shelves full.' }
+
+export async function tryEveryTool(limited, full, repository) {
+  const before = await limited.use('status')
+  assert.equal(before.projects.total, 1)
+  const { id: project } = await full.use('save_project', { name: 'Far shelf' })
+  const target = requestId()
+  const { id: issue } = await full.use('save_issue', { title: 'Far stock', project, request_id: target })
+  const { id: document } = await full.use('save_document', { title: 'Far notes', project, text: 'On the far shelf' })
+  const { id: suggested } = await full.use('suggest_record', { ...suggestion, project })
+  const order = await planOrder(full, issue, repository, 'good')
+  const kind = 'work_order'
+  const { started: [attempt] } = await full.use('start_work', { kind, ids: [order.id] })
+  await reached(full, attempt, 'done')
+  const decision = await inspectBuild(full, attempt, 'passed')
+  const { id: review } = await full.use('review_work', decision)
+  const { items: [blueprint] } = await full.use('find', { project, kind: 'blueprint' })
+  const { items: [requirement] } = await full.use('find', { project, kind: 'requirement' })
+  const { id: run } = await full.use('start_work', { ids: [issue], agent: 'claude', model: 'haiku' })
+  const ids = { project, issue, document, suggested, attempt, review, target, run, order: order.id, blueprint: blueprint.id, requirement: requirement.id }
+  const missing = Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, id.replace(/[a-z0-9]+(?=(:1)?$)/i, word => 'Z'.repeat(word.length))]))
+  const inputs = p => ({
+    status: {},
+    find: { project: p.project },
+    read: { ids: [p.issue, p.project, p.document, p.order, p.attempt, p.review, p.run, p.blueprint, p.requirement] },
+    wait: { id: p.run },
+    save_issue: { id: p.issue, status: 'done' },
+    save_project: { id: p.project, name: 'New shelf', expected: 1 },
+    save_document: { id: p.document, revision: 1, text: 'New notes' },
+    comment: { issue: p.issue, text: 'Counted' },
+    delete: { kind: 'issue', id: p.issue, revision: 1 },
+    undo: { target: p.target },
+    save_record: { kind: 'requirement', id: p.requirement, revision: 1, title: 'Changed' },
+    suggest_record: { ...suggestion, project: p.project },
+    suggest_text: { id: p.requirement, title: 'Changed', mark: 'earlier', why: suggestion.why },
+    take_back: { id: p.suggested },
+    approve_blueprint: { id: p.blueprint },
+    set_order: { id: p.order, revision: 1, action: 'cancel' },
+    start_work: { ids: [p.order], kind },
+    answer_question: { kind, id: p.attempt, text: 'No' },
+    stop_work: { id: p.run },
+    run_checks: { id: p.attempt },
+    go_on: { id: p.attempt },
+    review_work: { ...decision, id: p.attempt },
+    deliver_work: { id: p.attempt, review: p.review },
+  })
+  const far = inputs(ids)
+  const gone = inputs(missing)
+  assert.deepEqual(limited.tools.map(tool => tool.name).sort(), Object.keys(far).sort())
+  for (const { name } of limited.tools) {
+    if (name === 'status') {
+      assert.deepEqual(await limited.use(name), before)
+      continue
+    }
+    const answer = await limited.call(name, far[name])
+    const absent = await limited.call(name, gone[name])
+    if (name === 'read') {
+      for (const [i, id] of far.read.ids.entries()) {
+        assert.deepEqual(answer.structuredContent.records[i], { id, missing: true })
+        answer.structuredContent.records[i].id = gone.read.ids[i]
+        answer.content[0].text = answer.content[0].text.replace(id + ': ', gone.read.ids[i] + ': ')
+      }
+    } else if (name !== 'find') assert.ok(answer.isError, name)
+    assert.deepEqual(answer, absent, name)
+  }
+}

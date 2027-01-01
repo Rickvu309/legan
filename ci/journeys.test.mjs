@@ -94,6 +94,7 @@ test('a stack that does not come up is a setup problem, and an unknown journey i
 })
 
 const SECONDS = {
+  'outside-scope': 35, 'outside-repeat': 75,
   'outside-agent': 35, 'outside-failed': 30, 'outside-race': 22, 'outside-level': 22,
   'outside-project': 20, 'outside-repository': 20, 'outside-restart': 24, 'outside-line': 60, 'outside-offline': 140,
   'acceptance': 148, 'factory-deliver': 140, 'factory-plan': 80, 'display-options': 69, 'documents': 56, 'pages-draw': 51,
@@ -103,9 +104,9 @@ const SECONDS = {
   'stored-copy': 90, 'bot-conversation': 16, 'bot-panel': 9, 'invitations': 65, 'build-on-another-computer': 75, 'subagents': 90, 'chats-ask-each-other': 77, 'messages-wait': 17, 'messages-now': 25, 'chats-review': 61,
 }
 
-test('the lane is 7 to 17 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
+test('the lane is 7 to 18 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
   const groups = Object.entries(GROUPS)
-  assert.ok(groups.length >= 7 && groups.length <= 17, `${groups.length} groups`)
+  assert.ok(groups.length >= 7 && groups.length <= 18, `${groups.length} groups`)
   assert.equal(new Set(LANE).size, LANE.length)
   assert.deepEqual(Object.keys(SECONDS).sort(), [...LANE].sort(), 'give each journey in the lane its median CI time in SECONDS here')
   for (const [group, names] of groups) {
