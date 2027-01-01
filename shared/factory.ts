@@ -214,7 +214,7 @@ export type ComparedResult = AskedResult & { fits: WorkFits; others?: ComparedPa
 
 export type FitsWait = 'factory_access_lost' | 'runner_outdated' | 'machine_revoked' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
 
-export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged: string; why?: FitsWait }; others?: OtherFits[]; wait?: FitsWait }
+export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged?: string; why?: FitsWait }; others?: OtherFits[]; wait?: FitsWait }
 
 export type ChangedFile = {
   path: string

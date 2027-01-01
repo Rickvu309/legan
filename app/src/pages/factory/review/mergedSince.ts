@@ -1,7 +1,7 @@
 import type { WorkAttempt, WorkDelivery, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
 
 export type Facts = {
-  orders: readonly (Pick<WorkOrder, 'id' | 'key' | 'stage'> & Partial<Pick<WorkOrder, 'project'>>)[]
+  orders: readonly Pick<WorkOrder, 'id' | 'key' | 'stage'>[]
   deliveries: readonly Pick<WorkDelivery, 'order' | 'attempt' | 'repository' | 'pullRequest'>[]
 }
 
@@ -16,7 +16,7 @@ export function mergedSince(attempt: Pick<WorkAttempt, 'id' | 'order' | 'reposit
   const since = merged
     .filter(one => one.order !== attempt.order && one.repository === attempt.repository && Date.parse(one.pullRequest?.seenAt ?? '') > compared)
     .toSorted((a, b) => (Date.parse(b.pullRequest?.seenAt ?? '') || 0) - (Date.parse(a.pullRequest?.seenAt ?? '') || 0))
-  return [...new Set(since.map(one => one.order))].flatMap(id => orders.find(one => one.id === id && one.project === own.project)?.key ?? [])
+  return [...new Set(since.map(one => one.order))].flatMap(id => orders.find(one => one.id === id)?.key ?? [])
 }
 
 export const mergedWords = (keys: readonly string[]): string => {

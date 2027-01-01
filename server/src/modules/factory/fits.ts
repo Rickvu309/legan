@@ -14,19 +14,29 @@ type Merged = Pick<WorkDelivery, 'pullRequest'> | null | undefined
 
 const isMerged = (delivery: Merged): boolean => delivery?.pullRequest?.state === 'merged'
 
-function fitsIn(project: string, given: OrderFits, projects: ReadonlyMap<string, string | undefined>): OrderFits {
+function visibleParts(given: OrderFits, canRead: (order: string) => boolean): OrderFits {
   const { old, others, ...fits } = given
-  const sameProject = (order: string) => !!project && projects.get(order) === project
-  const peers = others?.filter(one => sameProject(one.order))
-  return { ...fits, ...(old && sameProject(old.merged) && { old }), ...(peers?.length && { others: peers }) }
+  const peers = others?.filter(one => canRead(one.order))
+  return {
+    ...fits,
+    ...(old && { old: { since: old.since, ...(old.why && { why: old.why }), ...(old.merged && canRead(old.merged) && { merged: old.merged }) } }),
+    ...(peers?.length && { others: peers }),
+  }
 }
 
-export const visibleFits = (records: WorkspaceHandle): NonNullable<Parameters<WorkspaceHandle['policy']>[1]['whenRead']> => async (tx, reader, rows) => {
+export const visibleFits = (records: WorkspaceHandle): NonNullable<Parameters<WorkspaceHandle['policy']>[1]['whenRead']> => async (tx, reader, rows, reading) => {
   const orders = rows.flatMap(row => row.data ? [{ row, data: row.data as WorkOrder }] : [])
-  const refs = [...new Set(orders.flatMap(({ data }) => [...data.fits?.others?.map(one => one.order) ?? [], ...data.fits?.old?.merged ? [data.fits.old.merged] : []]))]
-  if (!refs.length) return new Map(orders.map(({ row, data }) => [row, data]))
-  const projects = new Map((await records.list(reader.workspace, 'workOrders', { tx, ids: refs, fields: ['project'] })).map(({ id, data }) => [id, data?.project]))
-  return new Map(orders.map(({ row, data }) => [row, data.fits ? { ...data, fits: fitsIn(data.project, data.fits, projects) } : data]))
+  if (reading.alone) return new Map(orders.map(({ row, data }) => [row, data]))
+  const refs = new Set<string>()
+  for (const { data: { fits } } of orders) {
+    for (const { order } of fits?.others ?? []) refs.add(order)
+    if (fits?.old?.merged) refs.add(fits.old.merged)
+  }
+  if (!refs.size) return new Map(orders.map(({ row, data }) => [row, data]))
+  const projects = new Map((await records.list(reader.workspace, 'workOrders', { tx, ids: [...refs], fields: ['project'] })).map(({ id, data }) => [id, data?.project]))
+  const open = new Set([...new Set(projects.values())].filter(project => project && reading.projectOpen(project)))
+  const canRead = (id: string) => open.has(projects.get(id) ?? '')
+  return new Map(orders.map(({ row, data }) => [row, data.fits ? { ...data, fits: visibleParts(data.fits, canRead) } : data]))
 }
 
 export const staysOpen = (stage: WorkOrderStage, delivery: Merged): boolean => {
@@ -38,13 +48,11 @@ export const staysOpen = (stage: WorkOrderStage, delivery: Merged): boolean => {
 export const startsToWait = (before: WorkOrderStage, after: WorkOrderStage, delivery: Merged): boolean => !OPEN.has(before) && staysOpen(after, delivery)
 
 export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, accountId: AccountId, repository: string): Promise<OpenResult[]> {
-  const listed = await records.list(accountId, 'workOrders', { tx, fields: ['project', 'key', 'stage', 'archivedAt', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'fits'] })
-  const orders = listed.flatMap(({ id, data }) => {
+  const orders = (await records.list(accountId, 'workOrders', { tx, fields: ['project', 'key', 'stage', 'archivedAt', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'fits'] })).flatMap(({ id, data }) => {
     const current = data?.acceptedAttempt ?? data?.latestAttempt
     return data && !data.archivedAt && OPEN.has(data.stage) && current ? [{ ...data, id, current }] : []
   })
   if (!orders.length) return []
-  const projects = new Map(listed.map(({ id, data }) => [id, data?.project]))
   const deliveries = new Map((await records.list(accountId, 'workDeliveries', { tx, ids: orders.flatMap(one => one.latestDelivery ?? []), fields: ['attempt', 'head', 'branch', 'pullRequest'] })).map(({ id, data }) => [id, data]))
   const deliveryOf = ({ latestDelivery, current }: (typeof orders)[number]) => {
     const found = latestDelivery ? deliveries.get(latestDelivery) : null
@@ -58,7 +66,7 @@ export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, 
     if (!attempt || attempt.state !== 'done' || attempt.repository !== repository || !head || head === attempt.evidence?.base) return []
     const delivery = deliveryOf(one)
     const moved = !!delivery?.pullRequest && delivery.branch !== undefined && delivery.pullRequest.head !== landedHead(delivery.pullRequest, delivery)
-    return [{ order: one.id, project: one.project, key: one.key, attempt: one.current, n: attempt.n, head, machine: attempt.target.machine, endedAt: attempt.endedAt ?? attempt.startedAt, moved, fits: one.fits ? fitsIn(one.project, one.fits, projects) : null }]
+    return [{ order: one.id, project: one.project, key: one.key, attempt: one.current, n: attempt.n, head, machine: attempt.target.machine, endedAt: attempt.endedAt ?? attempt.startedAt, moved, fits: one.fits ?? null }]
   }).toSorted((a, b) => (a.endedAt === b.endedAt ? 0 : a.endedAt < b.endedAt ? 1 : -1))
 }
 
@@ -73,7 +81,7 @@ export async function keepFits({ store }: Pick<Stores, 'store'>, tx: Tx, account
 export const ownFits = ({ attempt, head, fits }: OpenResult): OrderFits => (fits?.attempt === attempt && fits.head === head ? fits : { attempt, head, main: null })
 
 export const pairWith = (one: OpenResult, other: OpenResult): OtherFits | null =>
-  one.project === other.project ? ownFits(one).others?.find(({ order, attempt, head }) => order === other.order && attempt === other.attempt && head === other.head) ?? null : null
+  ownFits(one).others?.find(({ order, attempt, head }) => order === other.order && attempt === other.attempt && head === other.head) ?? null
 
 export const lacksPair = (one: OpenResult, other: OpenResult): boolean =>
   [pairWith(one, other), pairWith(other, one)].some(found => !found || found.answer === 'unknown')
@@ -95,9 +103,7 @@ export const askForPairs = ({ clock }: Pick<Factory['platform'], 'clock'>, tx: T
 export async function askToCompare(stores: Stores, tx: Tx, accountId: AccountId, before: Merged, { order, repository, pullRequest }: Pick<WorkDelivery, 'order' | 'repository' | 'pullRequest'>): Promise<void> {
   if (isMerged(before) || !isMerged({ pullRequest })) return
   const now = stores.platform.clock.now()
-  const project = (await stores.records.get(accountId, 'workOrders', order, { tx }))?.data?.project
-  if (!project) return
-  const open = (await openResults(stores, tx, accountId, repository)).filter(one => one.order !== order && one.project === project)
+  const open = (await openResults(stores, tx, accountId, repository)).filter(one => one.order !== order)
   for (const one of open) {
     const { wait: _wait, ...fits } = ownFits(one)
     await keepFits(stores, tx, accountId, one.order, { ...fits, old: { since: now.toISOString(), merged: order } })

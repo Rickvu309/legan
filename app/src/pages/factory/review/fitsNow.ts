@@ -32,11 +32,11 @@ export type FitsNow = { fits: WorkFits; note: string | null }
 const ownFits = (attempt: Attempt, fits: OrderFits | null | undefined): OrderFits | null =>
   fits?.attempt === attempt.id && fits.head === attempt.evidence?.head ? fits : null
 
-export function fitsNow(attempt: Attempt, order: (Pick<WorkOrder, 'fits'> & Partial<Pick<WorkOrder, 'project'>>) | undefined, facts: Facts, computer: Place): FitsNow | null {
+export function fitsNow(attempt: Attempt, order: Pick<WorkOrder, 'fits'> | undefined, facts: Facts, computer: Place): FitsNow | null {
   const own = ownFits(attempt, order?.fits)
   const fits = own?.main ?? attempt.evidence?.fits
   if (!fits) return null
-  if (own?.old && (!order?.project || facts.orders.some(one => one.id === own.old?.merged && one.project === order.project))) {
+  if (own?.old) {
     const { merged, why } = own.old
     const key = facts.orders.find(one => one.id === merged)?.key ?? 'Another result'
     const next = why ? waitWords(why, attempt.target.machineName, computer) : soonWords(computer, attempt.target.machineName)

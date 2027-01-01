@@ -948,7 +948,7 @@ export function sentModel(row: Pick<RunRow, 'agent' | 'model' | 'source'>, agent
 const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | null =>
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
-const FACTORY_ACCESS_FROM = [0, 2, 261]
+const FACTORY_ACCESS_FROM = [0, 2, 262]
 const CHECKS_FROM = [0, 2, 14]
 const READS_FROM = [0, 2, 105]
 export const FACTORY_CHARS = 160_000
@@ -2101,12 +2101,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   type FactoryRun = Pick<RunRow, 'project_id' | 'work' | 'factory'>
+  const factoryPlaceKey = (row: FactoryRun) => row.work?.action === 'compare'
+    ? JSON.stringify(row.work.results.map(({ order }) => order))
+    : row.project_id ?? row.work?.order ?? ''
   const factoryRunProjects = async (tx: Tx, workspace: AccountId, row: FactoryRun) => {
     if (row.work?.action === 'compare') {
       const ids = row.work.results.map(({ order }) => order)
       const orders = await records.list(workspace, 'workOrders', { tx, ids, fields: ['project'] })
       const projects = [...new Set(orders.flatMap(({ data }) => data?.project ? [data.project] : []))]
-      return { projects, valid: orders.length === ids.length && projects.length === 1 && (!row.project_id || projects[0] === row.project_id) }
+      return { projects, valid: orders.length === new Set(ids).size && orders.every(({ data }) => !!data?.project) }
     }
     const order = !row.project_id && row.work?.order ? await records.get(workspace, 'workOrders', row.work.order, { tx }) : null
     const project = row.project_id ?? order?.data?.project
@@ -2115,14 +2118,14 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const factoryRunOpen = async (tx: Tx, reader: Reader, row: FactoryRun, settled = false): Promise<boolean> => {
     if (!row.factory && !row.work) return true
+    if (row.work?.action === 'compare' && reader.person === reader.workspace && await records.isAlone(tx, reader)) return true
     const { projects, valid } = await factoryRunProjects(tx, reader.workspace, row)
     if (!valid && (reader.person !== reader.workspace || row.work?.action === 'compare')) return false
     return records.mayUseFactory(tx, reader, projects, { settled })
   }
 
   type FactoryStarter = FactoryRun & Pick<RunRow, 'account_id' | 'started_by'>
-  const factoryTracked = (workspace: AccountId, person: AccountId) => person !== workspace &&
-    (platform.config.factoryMembersFor === 'all' || platform.config.factoryMembersFor.has(workspace))
+  const factoryTracked = (workspace: AccountId, person: AccountId) => person !== workspace
   const checksFactoryAccess = (row: FactoryStarter) => factoryTracked(row.account_id, row.started_by) &&
     (row.work?.action === 'build' || (row.work?.action === 'deliver' && (!row.work.pullRequest || !!row.work.onto)))
 
@@ -2729,14 +2732,14 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const factoryAccess = new Map<string, boolean>()
     for (const row of rows) {
       if (!row.factory && !row.work) continue
-      const key = row.project_id ?? row.work?.order ?? ''
+      const key = factoryPlaceKey(row)
       if (!factoryAccess.has(key)) factoryAccess.set(key, await factoryRunOpen(tx, reader, row))
     }
     const allowed = new Map<string, Given>()
     for (const row of rows) {
       if (!ids.has(row.id)) continue
       const turns = upTo(rows, row.id)
-      if (turns.includes(row) && turns.every(turn => sourcesOpen(turn) && ((!turn.work && !turn.factory) || factoryAccess.get(turn.project_id ?? turn.work?.order ?? '') !== false))) allowed.set(row.id, row)
+      if (turns.includes(row) && turns.every(turn => sourcesOpen(turn) && ((!turn.work && !turn.factory) || factoryAccess.get(factoryPlaceKey(turn)) !== false))) allowed.set(row.id, row)
     }
     return { allowed, open }
   }
@@ -5225,7 +5228,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const closed = new Set<string>()
     const checked = new Map<string, boolean>()
     for (const row of rows) {
-      const key = row.project_id ?? row.work?.order ?? ''
+      const key = factoryPlaceKey(row)
       if (!checked.has(key)) checked.set(key, await factoryRunOpen(tx, reader, row))
       if (!checked.get(key)) closed.add(row.session_id)
     }

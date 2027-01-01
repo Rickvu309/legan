@@ -167,19 +167,15 @@ export function createCompares(factory: Factory): Lane {
     const sayLeftOut = async () => {
       await sayWait({ store }, tx, accountId, results.filter(one => !owned(one)), 'machine_revoked')
       await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
-      for (const group of Map.groupBy(known, one => one.project).values()) await sayWait({ store }, tx, accountId, group.slice(MOST_RESULTS), 'too_many')
+      await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
     }
-    const groups = [...Map.groupBy(known, one => one.project)].map(([project, group]) => {
-      const asked = group.slice(0, MOST_RESULTS)
-      return { project, asked, work: workOf(row.repository, asked) }
-    })
-    const candidate = groups.find(({ asked, work }) => asksPairs(work) || asked.some(one => ownFits(one).old))
-    if (!candidate) {
+    const asked = known.slice(0, MOST_RESULTS)
+    const work = workOf(row.repository, asked)
+    if (!asksPairs(work) && !asked.some(one => ownFits(one).old)) {
       await sayLeftOut()
       await keep(tx, row, { due_at: null })
       return
     }
-    const { project, asked, work } = candidate
     if (machines.tooOldFor(computer, work, [], [])) {
       await sayLeftOut()
       await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
@@ -187,7 +183,7 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const id = idOf(row)
-    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', projectId: project, machineId: row.machine as MachineId, work }, { tx })
+    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
     await sayLeftOut()
     await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
   }
@@ -208,26 +204,23 @@ export function createCompares(factory: Factory): Lane {
     const on = await resultsIn(tx, accountId, place.repository)
     await handOn(tx, accountId, place.repository, on)
     const row = await rowOf(tx, accountId, place) ?? place
-    const results = await on(row.machine)
-    const project = run?.projectId ?? null
-    const open = results.filter(one => one.project === project)
-    if (run?.reason === FACTORY_ACCESS_LOST.reason || (run?.state === 'done' && !project)) {
-      await keep(tx, row, { run: null, due_at: results.length ? clock.now() : null })
+    const open = await on(row.machine)
+    if (run?.reason === FACTORY_ACCESS_LOST.reason) {
+      await keep(tx, row, { run: null, due_at: open.length ? clock.now() : null })
       return
     }
     if (run?.state !== 'done' || !run.compared) {
       if (run?.reason === 'machine_revoked') {
-        const left = results.filter(one => one.machine === row.machine)
+        const left = open.filter(one => one.machine === row.machine)
         await sayWait({ store }, tx, accountId, left, 'machine_revoked')
-        await keep(tx, row, { run: null, due_at: left.length < results.length ? clock.now() : null })
+        await keep(tx, row, { run: null, due_at: left.length < open.length ? clock.now() : null })
         return
       }
       if (!NOT_ITS_FAULT.has(run?.reason ?? '')) return missed(tx, row, 'failed')
       await keep(tx, row, { run: null, due_at: row.due_at ?? later(AGAIN_MS) })
       return
     }
-    const wanted = new Set(run.work?.action === 'compare' ? run.work.results.map(item => item.order) : [])
-    const answers = new Map(run.compared.filter(one => wanted.has(one.order)).map(one => [one.order, one]))
+    const answers = new Map(run.compared.map(one => [one.order, one]))
     const noMain = run.compared.some(({ fits }) => fits.answer === 'unknown' && fits.why === 'not_fetched')
     for (const one of open) {
       const answer = answers.get(one.order)
@@ -237,7 +230,7 @@ export function createCompares(factory: Factory): Lane {
       await keepFits({ store }, tx, accountId, one.order, { attempt, head, main: noMain || (!old && answer.fits.answer === 'unknown') ? main : answer.fits, ...(old && (noMain || row.merges > row.asked) && { old }), ...(others.length && { others }) })
     }
     if (noMain && open.some(one => ownFits(one).old)) return missed(tx, row, 'not_fetched')
-    await keep(tx, row, { run: null, misses: 0, due_at: row.due_at ?? (results.some(one => one.project !== project) ? clock.now() : null) })
+    await keep(tx, row, { run: null, misses: 0 })
   })
 
   const lookAt = async (accountId: AccountId, rows: readonly Row[]): Promise<void> => {

@@ -46,7 +46,7 @@ test('Factory ends each kind of open work for the person whose access ends', { t
   }
   const storedRun = (id: string) => runs.get(workspace, id as RunId)
 
-  for (const loss of ['Factory grant', 'Admin role', 'project team', 'team membership', 'workspace membership', 'workspace switch'] as const) {
+  for (const loss of ['Factory grant', 'Admin role', 'project team', 'team membership', 'workspace membership', 'workspace switch', 'workspace leaves the rollout'] as const) {
     await t.test(loss, async () => {
       const named = loss.replaceAll(' ', '-').toLowerCase()
       const person = await env.person(named)
@@ -164,6 +164,17 @@ test('Factory ends each kind of open work for the person whose access ends', { t
       assert.ok(pull)
       assert.equal((await storedRun(queued.run))?.state, 'queued')
 
+      if (loss === 'workspace leaves the rollout') {
+        platform.config.factoryMembersFor = new Set()
+        const permit = await env.send('POST', { path: `/runner/runs/${publishingJob.id}/factory-access`, headers: desk.headers, body: { leaseToken: publishingJob.leaseToken } })
+        assert.equal(permit.status, 403, permit.text)
+        assert.equal((await other.claim()).some(({ id }) => id === queued.run), false)
+        assert.equal((await storedRun(queued.run))?.reason, CLOSED)
+        assert.equal((await storedRun(running.run))?.reason, CLOSED)
+        assert.equal((await storedRun(publishing.delivery.run))?.reason, CLOSED)
+        assert.equal((await storedRun(untouched.run))?.state, 'queued')
+        return
+      }
       if (loss === 'Factory grant') await patchMember({ factory: false })
       if (loss === 'Admin role') await patchMember({ role: 'Member' })
       if (loss === 'project team') await owner.patch('projects', project, { team: privateTeam })

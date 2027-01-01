@@ -12,6 +12,7 @@ export { personIn, storedPerson } from './recordAccess.ts'
 type Reading = {
   role: PersonRole | 'Owner' | null
   sole: boolean
+  projectOpen(id: string): boolean
   documentRole(data: unknown): DocAccessRole | null
   recordFor(record: WorkspaceRecord): WorkspaceRecord | null
   numbersFor(numbers: Readonly<Record<string, number>>, records: readonly WorkspaceRecord[]): Record<string, number>
@@ -175,8 +176,8 @@ export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
 
 export async function readingIn(tx: Tx, reader: Reader, membershipIn: IdentityHandle['membershipIn']): Promise<Reading> {
   const member = await membershipIn(tx, reader)
-  if (!member) return { role: null, sole: false, documentRole: () => null, recordFor: () => null, numbersFor: () => ({}) }
-  if (soleOwner(member)) return { ...member, documentRole: () => 'Owner', recordFor: record => record, numbersFor: numbers => ({ ...numbers }) }
+  if (!member) return { role: null, sole: false, projectOpen: () => false, documentRole: () => null, recordFor: () => null, numbersFor: () => ({}) }
+  if (soleOwner(member)) return { ...member, projectOpen: () => true, documentRole: () => 'Owner', recordFor: record => record, numbersFor: numbers => ({ ...numbers }) }
   const rolesOf = await placeRolesIn(tx, reader.workspace)
   return { ...member, sole: false, ...rolesOf(reader, member.role, member.factory) }
 }

@@ -378,32 +378,49 @@ test('a work order that has no room left for an answer never stops a merge from 
 
 const askedPairs = ({ results }: Compare) => results.flatMap(one => (one.with ?? []).map(other => [one.key, other].toSorted().join(' '))).toSorted()
 
-test('comparisons only use and show results from the same project', async () => {
-  const s = await bench(3, { paired: false })
-  const [one = '', two = '', three = ''] = s.results
-  await s.sync(s.person, { mutationId: 'other-project', collection: 'projects', id: 'another', op: 'put', data: { id: 'another', name: 'Another project' } })
-  for (const id of [two, three]) {
-    const [moved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
-      mutationId: 'factory:move-to-project:' + id, collection: 'workOrders', id, op: 'patch', data: { project: 'another' },
-    }])
-    assert.equal(moved?.status, 'applied')
-  }
+async function inTwoProjects(s: Awaited<ReturnType<typeof bench>>, team?: string) {
+  const [one = '', two = ''] = s.results
+  assert.equal((await s.sync(s.person, { mutationId: 'other-project', collection: 'projects', id: 'another', op: 'put', data: { name: 'Another project', ...(team && { team }) } }))?.status, 'applied')
+  const [moved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
+    mutationId: 'factory:move-to-project', collection: 'workOrders', id: two, op: 'patch', data: { project: 'another' },
+  }])
+  assert.equal(moved?.status, 'applied')
+  return [one, two] as const
+}
+
+test('a person on their own sees the comparison between their projects in one repository', async () => {
+  const s = await bench(2, { paired: false })
+  const [one, two] = await inTwoProjects(s)
+  const job = await s.round()
+  assert.ok(job)
+  assert.deepEqual(askedPairs(job.work), ['WO-1 WO-2', 'WO-1 WO-3', 'WO-2 WO-3'])
+  assert.equal(await s.answer(job), 200)
+  assert.deepEqual((await s.allOf(one))?.others?.map(result => result.order).toSorted(), [s.id, two].toSorted())
+  assert.deepEqual((await s.allOf(two))?.others?.map(result => result.order).toSorted(), [s.id, one].toSorted())
+})
+
+test('a comparison shows the pair only to a reader who may open both projects', async () => {
+  const s = await bench(2, { paired: false })
+  const member = await s.someone('member@example.com', 'their-project')
+  await factoryMember(s, member.accountId)
+  Object.assign(member.headers, { 'x-legan-workspace': s.person.accountId })
+  assert.equal((await s.sync(s.person, { mutationId: 'private-team', collection: 'teams', id: 'private', op: 'put', data: { name: 'Private team', access: 'private', members: [s.person.accountId] } }))?.status, 'applied')
+  const [one, two] = await inTwoProjects(s, 'private')
+  const job = await s.round()
+  assert.ok(job)
+  assert.equal(await s.answer(job, undefined, (a, b) => [a, b].includes('WO-3') ? { answer: 'no', files: ['private.ts'] } : { answer: 'yes' }), 200)
+  const fits = await s.allOf(one)
+  assert.ok(fits)
+  assert.ok(fits.others?.some(result => result.order === two && result.answer === 'no' && result.files.includes('private.ts')))
+  const since = s.clock.now().toISOString()
   const [saved] = await s.records.mutate(s.person.accountId, 'server:factory', [{
-    mutationId: 'factory:earlier-comparison', collection: 'workOrders', id: one, op: 'patch',
-    data: { fits: { attempt: one + ':1', head: HEAD, main: null, others: [{ order: two, attempt: two + ':1', head: HEAD, answer: 'no', files: ['private.ts'], at: s.clock.now().toISOString() }] } },
+    mutationId: 'factory:stale-comparison', collection: 'workOrders', id: one, op: 'patch', data: { fits: { ...fits, old: { since, merged: two } } },
   }])
   assert.equal(saved?.status, 'applied')
-  assert.deepEqual((await s.allOf(one))?.others ?? [], [])
-  const seen: string[] = []
-  for (let n = 0; n < 2; n++) {
-    const job = await s.round()
-    assert.ok(job)
-    seen.push(...askedPairs(job.work))
-    assert.equal(await s.answer(job), 200)
-  }
-  assert.deepEqual(seen.toSorted(), ['WO-1 WO-2', 'WO-3 WO-4'])
-  assert.deepEqual((await s.allOf(one))?.others?.map(result => result.order), [s.id])
-  assert.deepEqual((await s.allOf(two))?.others?.map(result => result.order), [three])
+  assert.equal((await s.allOf(one))?.old?.merged, two)
+  const visible = await s.record(member, 'workOrders', one)
+  assert.deepEqual(visible?.data?.['fits'], { ...fits, old: { since }, others: fits.others.filter(result => result.order === s.id) })
+  assert.equal(await s.record(member, 'workOrders', two), undefined)
 })
 
 test('results that wait are compared with each other, each pair once, and both keep the answer', async () => {

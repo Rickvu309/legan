@@ -115,11 +115,11 @@ async function closedNow(tx: Tx, reader: Reader, rows: readonly WorkspaceRecord[
 
 type Positioned = { ordinal: number; record: WorkspaceRecord }
 
-async function readNow(tx: Tx, reader: Reader, items: Positioned[], whenRead: ReadonlyMap<string, WhenRead>): Promise<Positioned[]> {
+async function readNow(tx: Tx, reader: Reader, items: Positioned[], whenRead: ReadonlyMap<string, WhenRead>, reading: Parameters<WhenRead>[3]): Promise<Positioned[]> {
   const told = new Map<WorkspaceRecord, Readonly<Record<string, unknown>>>()
   for (const [collection, read] of whenRead) {
     const living = items.flatMap(({ record }) => (record.collection === collection && !record.deleted ? [record] : []))
-    if (living.length) for (const [record, data] of await read(tx, reader, living)) told.set(record, data)
+    if (living.length) for (const [record, data] of await read(tx, reader, living, reading)) told.set(record, data)
   }
   return items.flatMap(({ ordinal, record }) => {
     if (record.deleted || !whenRead.has(record.collection)) return [{ ordinal, record }]
@@ -176,7 +176,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
         if (source && (!source.issue || open.has(source.issue)) && source.documents.every(id => readable.has(id))) visible.push({ ordinal, record: record.collection === 'documents' && record.data ? { ...record, data: withOwnWeb(reader, record.data) } : record })
       }
     }
-    return whenRead.size ? readNow(tx, reader, visible, whenRead) : visible
+    return whenRead.size ? readNow(tx, reader, visible, whenRead, { alone, projectOpen: reading.projectOpen }) : visible
   }
   return { membership, filter, filterCurrent: (rows: readonly WorkspaceRecord[]) => filter(rows, NONE, true), whenRead, numbers: reading.numbersFor }
 }
