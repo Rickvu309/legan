@@ -11,7 +11,7 @@ import { useBuildAccess } from '../target/mayBuild.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { TryOffer } from '../target/Tries.tsx'
-import { sentPick } from '../target/clicks.ts'
+import { isDefaultModel, sentPick } from '../target/clicks.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { askAnyway } from '../work-orders/OrderBlocked.tsx'
 import type { Before, Step } from '../work-orders/slots.ts'
@@ -57,6 +57,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
   const { choice: { machine, account, model }, state: { blocked, price, sends, warning, computer, account: shown } } = target
+  const defaults = useStore(s => s.computer?.models)
   const n = order.attempts + 1
   const known = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery)) ?? null
   const pull = known?.pullRequest ?? null
@@ -80,7 +81,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     const chosen = from.current
     const build = (anyway?: true): void => send(`build:${order.id}:${n}${chosen ? `:${chosen}` : ''}`, async requestId => {
       await saved()
-      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(resolve && { resolve: true }), ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
+      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(resolve && { resolve: true }), ...(source && { pick: sentPick(source, { machine, model }, target.clicked, !target.modelClicked && isDefaultModel(model, shown?.account.agent, defaults)) }), ...(answer && { answer }), ...(anyway && { anyway }), ...(chosen && { from: chosen }) })
       if (latest && answer) dropAnswer(latest.id, answer)
     }, error => {
       if (error instanceof ApiError && error.code === 'work_order_waits') return askAnyway(order.key, error.message, () => build(true))

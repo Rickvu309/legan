@@ -455,18 +455,22 @@ test('a model that the chat has does not go along when the person only changes t
   assert.deepEqual([(await s.jobs(desk, [KEY])).map(one => [one.source, one.model]), next.choice?.modelChosen], [[['src-one', KEY.model]], undefined])
 })
 
-test('a build on an address uses the address’s own model, whatever model was saved with the choice', async () => {
+test('a build on an address uses the address’s own model, and another one only when it is picked with the address', async () => {
   const s = await start()
   const desk = await s.computer('Desk')
   await s.report(desk, [KEY], { agents: OUT })
   const { id, source } = await s.only()
   const target = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: 'opus' }))
   assert.equal(target.target?.model, 'big-model')
-  await s.runs.start(s.person.accountId, {
-    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source, machine: desk.machineId, model: 'opus' }, model: 'opus', machineId: desk.machineId,
-    work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
-  })
-  assert.deepEqual((await s.jobs(desk, [KEY], { agents: OUT })).map(job => [job.source, job.model]), [['src-one', 'big-model']])
+  for (const [n, usualModel, model] of [[1, true, 'big-model'], [2, undefined, 'opus']] as const) {
+    const run = await s.runs.start(s.person.accountId, {
+      startedBy: s.person.accountId, sessionId: `wo-${n}`, requestId: `attempt-${n}`, message: 'Attempt 1', prompt: 'Build it.', pick: { source, machine: desk.machineId, model: 'opus', ...(usualModel && { usualModel }) }, model: 'opus', machineId: desk.machineId,
+      work: { action: 'build', order: `wo-${n}`, key: `WO-${n}`, attempt: 1, title: 'Build it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null },
+    })
+    const [job] = await s.jobs(desk, [KEY], { agents: OUT })
+    assert.deepEqual([job?.id, job?.source, job?.model], [run.id, 'src-one', model])
+    await s.finish(desk, run.id, job!.leaseToken, { type: 'done', text: 'Done.' })
+  }
 })
 
 test('a build that waits for a source that is gone ends with its name, and holds up no other job', async () => {

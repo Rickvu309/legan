@@ -6,7 +6,7 @@ import type { AnyOf } from './line.ts'
 import { hasModel, modelLabel, namedModel, takesModel, type NamedTogether } from './chosenModel.ts'
 import { becauseOfModel } from './modelWaits.ts'
 import { withYes } from './yesStarts.ts'
-import { allLack, costs, follow, holds, isPicked, mayWorkAt, type Mark, type OrderFacts, type PickedAccount } from './accountOrder.ts'
+import { allLack, costs, follow, holds, isPicked, mayWorkAt, noOtherHas, type Mark, type OrderFacts, type PickedAccount } from './accountOrder.ts'
 
 export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; code?: string; hubBecause?: HubBecause; account?: string; brought?: true; picked?: PickedAccount | null; modelChosen?: true; named?: NamedTogether | undefined }
 
@@ -391,10 +391,9 @@ function decideOn(ask: RuleAsk, given: RuleFacts): Decision {
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
   if (address) {
     if (address.audience && address.audience.kind !== 'person' && bound.model !== undefined && !hasModel(address, bound.model)) return lacksModel(address, bound.model)
-    model = address.custom?.model ?? bound.model ?? null
-    const { model: asked, ...rest } = bound
-    bound = asked !== undefined && asked === model ? bound : rest
+    model = bound.model ?? address.custom?.model ?? null
   }
+  if (kind === 'build' && bound.model !== undefined && bound.noneWith === undefined && noOtherHas(bound.agent, bound, facts, bound)) bound = { ...bound, noneWith: modelLabel(bound.model) }
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
   if (kind === 'build' && bound.lent && !can(bound.agent, 'lending')) return { refused: 'account_not_lent', waits: null, agent: bound.agent }
   if (needs && !can(bound.agent, needs)) return { refused: 'needs_claude', waits: null }

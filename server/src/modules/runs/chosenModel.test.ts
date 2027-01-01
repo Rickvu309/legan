@@ -214,5 +214,5 @@ test('a build stays at its limit when no other account has its model, keeps the 
   const given = await s.jobOf(stays.id)
   assert.ok(given?.job.work && !('noneWith' in given.job.work))
   const goes = await build(2, { agent: 'codex', model: ASTRA })
-  assert.deepEqual([goes.choice?.source, goes.choice?.noneWith], [TWO, undefined])
+  assert.deepEqual([goes.choice?.source, goes.choice?.noneWith], [TWO, 'GPT-6 Astra'])
 })

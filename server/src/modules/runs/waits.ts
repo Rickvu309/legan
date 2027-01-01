@@ -1,4 +1,5 @@
 import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
+import { EDIT_TO_CHOOSE } from './editToChoose.ts'
 import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { parseId } from '../../platform/index.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
@@ -97,8 +98,6 @@ export function saysLine({ ahead, any, kept }: { ahead: number; any?: true; kept
 }
 
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
-
-const EDIT_TO_CHOOSE = 'Edit the message to choose another model.'
 
 const choosesModel = ({ kind, unsent, refused }: Pick<Asked, 'kind' | 'unsent' | 'refused'>): string =>
   refused ? 'Choose another model or another account.' : buildsAgain(kind) ? 'Choose another model, then build again.' : unsent ? 'Choose another model.' : EDIT_TO_CHOOSE
