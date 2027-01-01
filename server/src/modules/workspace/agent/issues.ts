@@ -45,6 +45,9 @@ const CLOSED: readonly unknown[] = [DONE, 'canceled']
 const STATUS_LABELS: ReadonlyMap<string, string> = new Map(statusLabels.map(label => [label.toLowerCase().replace(' ', '-'), label]))
 const finishedLine = (id: string): string => `marked ${id} as Done`
 
+const childrenIn = (rows: readonly WorkspaceRecord<'issues'>[]): ReadonlyMap<unknown, readonly string[]> =>
+  new Map([...Map.groupBy(rows, ({ data }) => data?.parent)].map(([parent, children]) => [parent, children.map(({ id }) => id)]))
+
 function reachedFrom(start: string, below: ReadonlyMap<unknown, readonly string[]>, goesOn: (id: string) => boolean): string[] {
   const reached = [start]
   const seen = new Set(reached)
@@ -154,7 +157,7 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       const text = stored.description ?? ''
       if (description !== undefined && description !== text && description.trim() !== text) change({ description: description.trim() })
       if (status !== undefined && status !== stored.status) {
-        change({ status, ...(stored.finishedAt && !CLOSED.includes(status) && { finishedAt: null }) }, status === DONE ? finishedLine(id) : `changed status to ${STATUS_LABELS.get(status) ?? status}`)
+        change({ status }, status === DONE ? finishedLine(id) : `changed status to ${STATUS_LABELS.get(status) ?? status}`)
       }
       if (priority !== undefined && priority !== (stored.priority ?? 'none')) change({ priority }, priority === 'none' ? 'removed the priority' : `set priority to ${priority.charAt(0).toUpperCase()}${priority.slice(1)}`)
       if (assignee !== undefined && assignee !== (stored.assignee ?? null)) change({ assignee }, assignee ? `assigned ${id} to ${await personName(tx, reader, assignee)}` : 'removed the assignee')
@@ -183,18 +186,21 @@ export function issuesWrites(parts: AgentParts): IssuesWrites {
       return at === above
     },
     async openBelow(tx, reader, id, reach) {
-      const rows = (await readList(tx, reader.workspace, ISSUES_COLLECTION, { fields: ['parent', 'status'] })).filter(({ data }) => data?.parent && !CLOSED.includes(data.status))
-      const below = new Map([...Map.groupBy(rows, ({ data }) => data?.parent)].map(([parent, children]) => [parent, children.map(child => child.id)]))
-      const inReach = await reach(reachedFrom(id, below, () => true))
-      const reached = reachedFrom(id, below, one => inReach.has(one))
-      const others = reached.filter(one => !inReach.has(one))
-      return { finishes: reached.filter(one => inReach.has(one)), left: others.length ? (await records().openIssues(tx, reader, others)).size : 0 }
+      const rows = (await readList(tx, reader.workspace, ISSUES_COLLECTION, { fields: ['parent', 'status'] })).filter(({ data }) => data?.parent)
+      const open = rows.filter(({ data }) => !CLOSED.includes(data?.status))
+      const openChildren = childrenIn(open)
+      const inReach = await reach(reachedFrom(id, openChildren, () => true))
+      const finishes = reachedFrom(id, openChildren, one => inReach.has(one)).filter(one => inReach.has(one))
+      const [areOpen, areFinished] = [new Set(open.map(one => one.id)), new Set(finishes)]
+      const others = reachedFrom(id, childrenIn(rows), () => true).filter(one => areOpen.has(one) && !areFinished.has(one))
+      return { finishes, left: others.length ? (await records().openIssues(tx, reader, others)).size : 0 }
     },
     async changeIssue(tx, reader, agent, { key, id, change, finishes, newLine }) {
       const changes = [{ id, ...change }, ...finishes.map(child => ({ id: child, data: { status: DONE }, lines: [finishedLine(child)] }))]
       const patches = changes.map((one, at): Mutation => ({ mutationId: `${key}:${at}`, collection: ISSUES_COLLECTION, id: one.id, op: 'patch', data: one.data }))
       const entries: Mutation[] = []
-      for (const { id: issue, lines } of changes) for (const text of lines) entries.push(entryPut(parts, reader, { key: `${key}:line:${entries.length}`, id: await newLine() }, { issue, kind: 'event', text }))
+      const now = clock.now().getTime()
+      for (const { id: issue, lines } of changes) for (const [at, text] of lines.entries()) entries.push(entryPut(parts, reader, { key: `${key}:line:${entries.length}`, id: await newLine() }, { issue, kind: 'event', text, at: new Date(now + at).toISOString() }))
       const [all, results]: [Mutation[], MutationResult[]] = [[...patches, ...entries], []]
       for (let at = 0; at < all.length; at += LIMITS.mutationsPerBatch) results.push(...await records().mutate<string>(reader, 'browser', all.slice(at, at + LIMITS.mutationsPerBatch), { tx, agent }))
       return results.slice(0, patches.length)

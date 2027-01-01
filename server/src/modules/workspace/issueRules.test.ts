@@ -112,15 +112,15 @@ for (const [at, { name }] of (rules as unknown as Table).changed.entries()) {
       assert.ok(results.every(result => result?.status === 'applied'))
     })
     const now = await issues()
-    const said = Map.groupBy((await records.list<string>(owner, 'activity')).map(({ data }) => data), data => String(data?.['issue']))
+    const said = Map.groupBy((await records.list<string>(owner, 'activity')).map(({ data }) => data).toSorted((one, other) => String(one?.['at']).localeCompare(String(other?.['at']))), data => String(data?.['issue']))
     for (const issue of before) {
       const { finishedAt, changedAt: _, outside: _outside, agentWords: _words, ...kept } = now.get(issue.id)?.data ?? {}
       const { finishedAt: _finished, ...expected } = { ...issue, ...(issue.id === id ? record : lines[issue.id] && { status: 'done' }) } as Data
       assert.deepEqual(kept, expected, issue.id)
       assert.equal(!!finishedAt, ['done', 'canceled'].includes(String(expected['status'])), issue.id)
       const entries = said.get(issue.id) ?? []
-      assert.deepEqual(entries.map(entry => entry?.['text']).toSorted(), (lines[issue.id] ?? []).toSorted(), issue.id)
-      for (const entry of entries) assert.deepEqual(entry, { issue: issue.id, kind: 'event', who: row.me ? member : OWNER, text: entry?.['text'], at: table.now, agent: AGENT })
+      assert.deepEqual(entries.map(entry => entry?.['text']), lines[issue.id] ?? [], issue.id)
+      for (const [place, entry] of entries.entries()) assert.deepEqual(entry, { issue: issue.id, kind: 'event', who: row.me ? member : OWNER, text: entry?.['text'], at: new Date(Date.parse(table.now) + place).toISOString(), agent: AGENT })
       const isWritten = issue.id === id ? Object.keys(record).length > 0 : !!lines[issue.id]
       assert.equal(now.get(issue.id)?.rev, (stood.get(issue.id)?.rev ?? 0) + (isWritten ? 1 : 0), issue.id)
     }

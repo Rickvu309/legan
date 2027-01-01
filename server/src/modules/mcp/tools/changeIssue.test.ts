@@ -37,7 +37,7 @@ async function studio(t: TestContext) {
   const row = async (id = 'OPS-1') => (await records.get<string>(place, 'issues', id))
   const stored = async (id = 'OPS-1') => (await row(id))?.data ?? {}
   const revOf = async (id = 'OPS-1') => (await row(id))?.rev
-  const lines = async (id = 'OPS-1') => (await records.list<string>(place, 'activity', { issue: id })).map(({ data }) => String(data?.['text']))
+  const lines = async (id = 'OPS-1') => (await records.list<string>(place, 'activity', { issue: id })).toSorted((one, other) => String(one.data?.['at']).localeCompare(String(other.data?.['at'])) || one.id.localeCompare(other.id)).map(({ data }) => String(data?.['text']))
   const writes = async () => (await records.snapshot(place)).seq
   let n = 0
   const save = async (data: Data, from: Data = {}, id = 'OPS-1') => {
@@ -59,8 +59,8 @@ test('each field that is given changes, the rest stays, and the history has a si
   const { changedAt, ...now } = await stored()
   assert.equal(typeof changedAt, 'string')
   assert.deepEqual({ ...now, dueSort: DUE.dueSort }, { ...before, status: 'in-review', priority: 'high', assignee: person, labels: ['email', 'brief'], project: 'fair', parent: 'OPS-2', ...DUE, due: now['due'], dueFull: now['dueFull'] })
-  assert.deepEqual((await lines()).toSorted(), [
-    'added the label Brief', 'added the label Email', 'assigned OPS-1 to Linh Tran', 'changed status to In Review', 'moved OPS-1 to Fair', 'set priority to High', `set the due date to ${String(now['due'])}`,
+  assert.deepEqual(await lines(), [
+    'changed status to In Review', 'set priority to High', 'assigned OPS-1 to Linh Tran', 'added the label Email', 'added the label Brief', 'moved OPS-1 to Fair', `set the due date to ${String(now['due'])}`,
   ])
   for (const { data } of await records.list<string>(place, 'activity')) assert.deepEqual([data?.['who'], data?.['kind'], data?.['agent']], ['mv', 'event', { id: agent, name: 'Stand-in' }])
   assert.equal((await use('save_issue', { id: 'OPS-1', assignee: null, project: null, due: null, parent: null, priority: 'none', remove_labels: ['email'] })).isError, undefined)
@@ -96,20 +96,21 @@ test('done finishes the open issues below, leaves canceled ones, and only counts
     ['issues', 'OPS-3', below('Legs', {})], ['issues', 'OPS-4', below('Screws', { parent: 'OPS-3', status: 'triage' })],
     ['issues', 'OPS-5', below('Paint', { status: 'canceled' })], ['issues', 'OPS-6', below('Saffron', { project: 'fair' })],
     ['issues', 'OPS-7', below('Turmeric', { parent: 'OPS-6' })], ['issues', 'OPS-8', below('Cumin', { importedPrivate: true, project: null })],
+    ['issues', 'OPS-9', below('Nutmeg', { parent: 'OPS-7', project: 'fair' })], ['issues', 'OPS-10', below('Clove', { parent: 'OPS-5' })], ['issues', 'OPS-11', below('Anise', { parent: 'OPS-6', status: 'done' })],
   ])
   const { use } = await connect(owner, { level: 'act', projects: ['launch'] })
   const canceled = await stored('OPS-5')
   const sent = await use('save_issue', { id: 'OPS-1', status: 'done', request_id: 'a' })
   const { change, finished, left } = factOf(sent)
-  assert.deepEqual({ change, finished, left }, { change: 'changed', finished: 2, left: 2 })
-  assert.match(sent.content[0].text, /that are done now too: 2\.\n.*left as they are: 2\.$/)
-  assert.doesNotMatch(JSON.stringify(sent), /OPS-[678]|Saffron|Turmeric|Cumin|fair/i)
+  assert.deepEqual({ change, finished, left }, { change: 'changed', finished: 2, left: 5 })
+  assert.match(sent.content[0].text, /that are done now too: 2\.\nOpen issues under it that were not finished and stay open: 5\. They, or an issue above them, are closed to this connection or already done or canceled\.$/)
+  assert.doesNotMatch(JSON.stringify(sent), /OPS-([6-9]|1[01])|Saffron|Turmeric|Cumin|Nutmeg|Clove|Anise|fair/i)
   for (const id of ['OPS-1', 'OPS-3', 'OPS-4']) {
     const { status, finishedAt } = await stored(id)
     assert.deepEqual([status, typeof finishedAt, await lines(id)], ['done', 'string', [`marked ${id} as Done`]])
   }
   assert.deepEqual(await stored('OPS-5'), canceled)
-  for (const id of ['OPS-6', 'OPS-7', 'OPS-8']) assert.deepEqual([(await stored(id))['status'], await revOf(id), await lines(id)], ['todo', 1, []])
+  for (const id of ['OPS-6', 'OPS-7', 'OPS-8', 'OPS-9', 'OPS-10']) assert.deepEqual([(await stored(id))['status'], await revOf(id), await lines(id)], ['todo', 1, []])
   const { rows: [logged] } = await c.db.query<{ outcome: { records: unknown } }>("select outcome from mcp_actions where request_id = 'a'")
   assert.deepEqual(logged?.outcome.records, ['OPS-1', 'OPS-3', 'OPS-4'].map(id => ({ kind: 'issue', id, before: 1, after: 2 })))
   assert.equal((await use('save_issue', { id: 'OPS-1', status: 'todo' })).isError, undefined)
@@ -120,10 +121,10 @@ test('done finishes the open issues below, leaves canceled ones, and only counts
 test('a connection to all projects tells a member nothing about open issues below in a team that is closed to them', async t => {
   const { place, put, connect, member, stored } = await studio(t)
   const linh = await member()
-  await put(place, [['issues', 'QUI-2', issue('Hidden', { team: 'quiet', parent: 'OPS-1' })], ['issues', 'OPS-3', issue('Legs', { team: 'crew', parent: 'OPS-1' })]])
+  await put(place, [['issues', 'QUI-2', issue('Hidden', { team: 'quiet', parent: 'OPS-1' })], ['issues', 'OPS-3', issue('Legs', { team: 'crew', parent: 'OPS-1' })], ['issues', 'QUI-3', issue('Deep', { team: 'quiet', parent: 'QUI-2' })], ['issues', 'OPS-4', issue('Seen', { team: 'crew', parent: 'QUI-2' })]])
   const { use } = await connect(linh, { level: 'act' })
   const { finished, left } = factOf(await use('save_issue', { id: 'OPS-1', status: 'done' }))
-  assert.deepEqual([finished, left, (await stored('OPS-3'))['status'], (await stored('QUI-2'))['status']], [1, 0, 'done', 'todo'])
+  assert.deepEqual([finished, left, (await stored('OPS-3'))['status'], (await stored('QUI-2'))['status']], [1, 1, 'done', 'todo'])
   for (const id of ['QUI-1', 'QUI-9']) assert.equal(said(await use('save_issue', { id, status: 'done' })), MISSING)
   assert.equal(said(await use('save_issue', { id: 'OPS-1', project: 'hidden' })), 'There is no project “hidden” here, or this connection can’t open it. Projects: fair Fair, launch Launch')
 })
@@ -297,4 +298,52 @@ test('one change reads and writes in one transaction', async t => {
   const { owner, connect, secondOf } = await studio(t)
   const { use } = await connect(owner, { level: 'act' })
   assert.deepEqual(await secondOf(() => use('save_issue', { id: 'OPS-1', status: 'done', assignee: 'me', add_labels: ['email'], project: 'fair', parent: 'OPS-2', expected: 1 })), [])
+})
+
+test('an issue that the connection can’t open and one that is not there get the same answer, whatever else is asked', async t => {
+  const { owner, connect, member, writes } = await studio(t)
+  const [narrow, wide] = [await connect(owner, { level: 'act', projects: ['launch'] }), await connect(await member(), { level: 'act' })]
+  const before = await writes()
+  const givens: Data[] = [
+    { status: 'done' }, { status: 'done', expected: 1 }, { status: 'done', expected: 7 }, { title: 'Table' }, { assignee: 'nobody' }, { add_labels: ['nowhere'] }, { add_labels: ['email'], remove_labels: ['email'] },
+    { parent: 'OPS-99' }, { parent: 'QUI-1' }, { project: 'nowhere' }, { project: null }, { status: 'todo' },
+  ]
+  for (const [use, closed] of [[narrow.use, 'OPS-2'], [narrow.use, 'QUI-1'], [wide.use, 'QUI-1']] as const) {
+    for (const given of givens) for (const id of [closed, 'OPS-99']) assert.equal(said(await use('save_issue', { id, ...given })), MISSING, JSON.stringify({ id, ...given }))
+  }
+  assert.equal(await writes(), before)
+})
+
+test('who can be given an issue is judged at the project that it goes to', async t => {
+  const { owner, place, put, connect, member, stored } = await studio(t)
+  const { person } = await member()
+  await put(place, [['issues', 'OPS-3', issue('Out', { project: null })], ['issues', 'OPS-4', issue('In', { project: 'hidden' })]])
+  const { use } = await connect(owner, { level: 'act' })
+  assert.match(said(await use('save_issue', { id: 'OPS-3', project: 'hidden', assignee: 'Linh Tran' })), /^There is no person “Linh Tran” here/)
+  assert.equal((await stored('OPS-3'))['project'], null)
+  assert.equal(factOf(await use('save_issue', { id: 'OPS-4', project: 'fair', assignee: 'Linh Tran' }))['assignee'], person)
+})
+
+test('an issue without a team can go to any project that is open, and one in a project of another team can keep it', async t => {
+  const { owner, place, put, connect } = await studio(t)
+  await put(place, [['issues', 'OPS-3', issue('Loose', {})], ['issues', 'OPS-4', issue('Apart', { team: 'crew', project: 'stall' })]])
+  const { use } = await connect(owner, { level: 'act' })
+  for (const project of ['stall', 'launch']) assert.equal(factOf(await use('save_issue', { id: 'OPS-3', project }))['project'], project)
+  const { project, status, change } = factOf(await use('save_issue', { id: 'OPS-4', project: 'Stall', status: 'done' }))
+  assert.deepEqual({ project, status, change }, { project: 'stall', status: 'done', change: 'changed' })
+})
+
+test('done finishes up to 1,000 open issues below, and with one more it writes nothing and says to begin further down', async t => {
+  const { owner, place, put, connect, records, writes, drop } = await studio(t)
+  const rows = Array.from({ length: 1_001 }, (_, at) => ['issues', `OPS-${at + 10}`, issue(`Part ${at}`, { team: 'crew', parent: at ? `OPS-${at + 9}` : 'OPS-1' })] as const)
+  for (let at = 0; at < rows.length; at += 500) await put(place, rows.slice(at, at + 500))
+  const { use } = await connect(owner, { level: 'act' })
+  const before = await writes()
+  assert.equal(said(await use('save_issue', { id: 'OPS-1', status: 'done', priority: 'high' })), 'More than 1,000 open issues under this one would be done too, which is more than one call can do, so nothing was changed. Finish parts of the tree first: give done to issues further down, then to this one.')
+  assert.equal(await writes(), before)
+  await drop(place, 'issues', 'OPS-1010')
+  const from = performance.now()
+  assert.equal(factOf(await use('save_issue', { id: 'OPS-1', status: 'done' }))['finished'], 1_000)
+  assert.ok(performance.now() - from < 8_000)
+  assert.equal((await records.list<string>(place, 'issues')).filter(({ data }) => data?.['status'] === 'done').length, 1_001)
 })

@@ -5,7 +5,7 @@ import { ACTIVITY_COLLECTION, ISSUES_COLLECTION } from '../work.ts'
 import type { AgentParts } from './index.ts'
 import type { Agent } from './signing.ts'
 
-type Entry = Pick<ActivityItem, 'kind' | 'text' | 'replies' | 'attach'> & { issue: string }
+type Entry = Pick<ActivityItem, 'kind' | 'text' | 'replies' | 'attach' | 'at'> & { issue: string }
 
 export type NewEntry = { key: string; id: string }
 
