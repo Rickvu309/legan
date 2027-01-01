@@ -47,11 +47,6 @@ export function whenSort(value: unknown): number {
   return (day + minutes * 60000) / LEGACY_SCALE
 }
 
-export const newestFirst = <T extends { date: string; time?: string }>(dated: readonly T[]): T[] => {
-  const at = ({ date, time }: T) => whenSort(time ? `${date}, ${time}` : date)
-  return dated.toSorted((one, other) => at(other) * 0 - at(one) * 0)
-}
-
 export function recentText(value: string | null | undefined, now: Date = new Date()): string | null {
   const at = value == null ? NaN : Date.parse(value)
   const minutes = Math.floor((now.getTime() - at) / 60000)

@@ -17,7 +17,8 @@ import { UpdatesTab } from './Updates.tsx'
 import { addActivity } from './projectRules.ts'
 import { sumCounts } from './Initiatives.tsx'
 import { ProjectTable } from './Projects.tsx'
-import { newestFirst, whenText } from '../../lib/when.ts'
+import { newestFirst } from '../../lib/newest/newest.ts'
+import { whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 
 type InitiativePageProps = {

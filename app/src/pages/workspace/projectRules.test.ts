@@ -9,7 +9,7 @@ const hooks = registerHooks({
 })
 const { getState, insert, startStore, update } = await import('../../lib/store.ts')
 const { assemble } = await import('../../lib/remote/testing/records.ts')
-const { newestFirst } = await import('../../lib/when.ts')
+const { newestFirst } = await import('../../lib/newest/newest.ts')
 const { openUpdate, updateDetails } = await import('./activityDrafts.ts')
 const { shortDate } = await import('./kit/dates.ts')
 const { slug } = await import('./kit/lists.ts')

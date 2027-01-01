@@ -15,7 +15,8 @@ import { Today } from './home/Today.tsx'
 import { useNeeds } from './home/useNeeds.ts'
 import { actions } from '../../shell/actions.ts'
 import { canSwitchWorkspace, openSwitchWorkspace } from './WorkspaceMenu.tsx'
-import { newestFirst, whenText } from '../../lib/when.ts'
+import { newestFirst } from '../../lib/newest/newest.ts'
+import { whenText } from '../../lib/when.ts'
 
 function ProjectUpdates() {
   const projects = useStore(s => s.projects)
