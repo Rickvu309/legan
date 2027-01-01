@@ -256,7 +256,7 @@ export const ReadAndDone: Story = {
     const c = within(canvasElement)
     const folds = await c.findAllByRole('button', { name: /^Worked for/ })
     await expect(folds.map(one => one.textContent)).toEqual(['Worked for 4 minutes', 'Worked for 5 minutes'])
-    await inOrder(folds[0]!, c.getByText(TRAIN), folds[1]!, c.getByText(/^The plan is ready/))
+    await inOrder(folds[0]!, c.getByText(TRAIN), folds[1]!, canvasElement.querySelector<HTMLElement>('.ses-response')!)
   },
 }
 
