@@ -79,17 +79,17 @@ function rowsOf(n: number, width: number, from: { left: number; top: number }, p
   return { spots, bottom: from.top + (rows.length - 1) * pitch }
 }
 
-export type TableAsk = { room: Room; hub: Shape; joined: number; waiting: number; tiles: number; news: boolean; reasons: boolean }
+export type TableAsk = { room: Room; hub: Shape; joined: number; waiting: number; tiles: number; news: boolean; reasons: boolean; action?: number }
 
-function smallTable({ room, hub, joined, waiting, tiles, reasons }: TableAsk): TableLayout {
+function smallTable({ room, hub, joined, waiting, tiles, reasons, action = 0 }: TableAsk): TableLayout {
   const width = Math.min(room.width, 620)
   const left = (room.width - width) / 2
   const middle = room.width / 2
   const under = reasons ? UNDER_WITH_REASON : UNDER
   const accounts = rowsOf(tiles, width, { left, top: 84 }, 104, 0.74)
   const on = { x: middle, y: accounts.bottom + 192, k: 0.62 * AS_HUB[hub] }
-  const own = rowsOf(joined, width, { left, top: on.y + 170 }, 172, 0.5)
-  const slab = { left: left + 12, right: left + width - 12, top: on.y - 70, bottom: joined ? own.bottom + 84 : on.y + 82 }
+  const own = rowsOf(joined, width, { left, top: on.y + 170 + action }, 172, 0.5)
+  const slab = { left: left + 12, right: left + width - 12, top: on.y - 70, bottom: joined ? own.bottom + 84 : on.y + 82 + action }
   const others = rowsOf(waiting, width, { left, top: slab.bottom + 116 }, 154 + under - UNDER, 0.48)
   return {
     small: true, tight: false, hub: on, computers: [...own.spots, ...others.spots], drop: 38, label: width * 0.3 - 6, line: width * 0.33 - 4, hubDrop: 50, hubLabel: Math.min(width - 40, HUB_LABEL),
@@ -118,7 +118,7 @@ function wideComputers({ joined, waiting, reasons }: TableAsk, k: number, hubX: 
 }
 
 function wideTable(ask: TableAsk): TableLayout {
-  const { room, hub, joined, waiting, tiles, news, reasons } = ask
+  const { room, hub, joined, waiting, tiles, news, reasons, action = 0 } = ask
   const k = scaleOf(room.width)
   const tight = room.width < TIGHT
   const many = joined + waiting > ONE_ROW
@@ -138,7 +138,7 @@ function wideTable(ask: TableAsk): TableLayout {
     left: last < 0 ? hubX - 144 * k : many ? hubX - 144 * k - pitch * (last + 1) - 6 * k : spots[last]!.x - 90 * k,
     right: hubX + 156 * k,
     top: Math.min(hubY - 104 * k, ...held.map(spot => spot.y - 62 * spot.k)),
-    bottom: Math.max(hubY + DROP * k + Math.max(54 * k, 54), ...held.map(spot => spot.y + drop + UNDER + 8)),
+    bottom: Math.max(hubY + DROP * k + Math.max(54 * k, 54) + action, ...held.map(spot => spot.y + drop + UNDER + 8)),
   }
   const x = tight ? room.width - 196 : room.width - 296 * k
   const label = pitch - 10
@@ -271,8 +271,8 @@ function gapBeside({ x }: Spot, passed: readonly Spot[]): number {
 export function computerLine({ small, hub, computers }: Lines, index: number, joined: number): string {
   const at = computers[index]!
   if (!small) return route(cornered(at.y === hub.y ? [[at.x, at.y], [hub.x, hub.y]] : [[at.x, at.y], [hub.x, at.y], [hub.x, hub.y]]), RX, RY)
-  const bus = hub.y + 94
   const own = computers.slice(0, joined)
+  const bus = own[0]!.y - 76
   if (at.y === own[0]!.y) return route(cornered([[at.x, at.y], [at.x, bus], [hub.x, bus], [hub.x, hub.y]]), RX * 0.74, RY * 0.74)
   const aside = gapBeside(at, own.filter(({ y }) => y === own[0]!.y))
   return route(cornered([[at.x, at.y], [aside, at.y], [aside, bus], [hub.x, bus], [hub.x, hub.y]]), RX * 0.74, RY * 0.74)

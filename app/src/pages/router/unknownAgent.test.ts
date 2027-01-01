@@ -4,9 +4,11 @@ import type { AgentAccount, AgentId, AgentRun, Computer, TokenWeek } from '../..
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { arrives, type Arriving } from '../../lib/remote/testing/arrives.test.ts'
 import { getState } from '../../lib/store.ts'
-import { headlineOf } from './headline.ts'
+import { headlineOf, type Headline } from './headline.ts'
 import { jobsOn } from './jobs.ts'
 import { jobWeek } from './jobTokens.ts'
+
+const wordsOf = ({ title, text }: Headline): string[] => [title, text]
 
 const QUILL = 'quill' as AgentId
 const LAPTOP: Computer = {
@@ -22,7 +24,7 @@ const account = (data: AgentAccount): Arriving => ({ collection: 'agentAccounts'
 test('the heading of Router says what the page knows, whatever state another agent’s account is in', async () => {
   for (const state of ['ready', 'expired', 'signed_out', 'changed', 'disconnected', 'unknown'] as const) {
     const now = [computer(SENT), account({ ...CLAUDE, id: 'two', agent: QUILL, method: 'quill_sign_in', state })]
-    const heading = () => Object.values(headlineOf(getState().computers!, getState().agentAccounts!, 0, accountsOf(getState())))
+    const heading = () => wordsOf(headlineOf(getState().computers!, getState().agentAccounts!, 0, accountsOf(getState())))
     await arrives({ before: [computer(LAPTOP), account(CLAUDE)], now }, how => assert.deepEqual(heading(), ['Ready for work', 'Laptop is online. Claude Code is ready.'], `${state}, ${how}`))
     await arrives({ before: [computer(LAPTOP)], now }, how => assert.equal(heading()[0], 'Sign in on Laptop', `${state}, ${how}`))
   }

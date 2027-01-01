@@ -6,7 +6,9 @@ import { readyOn } from '../../lib/defaultAgent/readyOn.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
 import { howTheyUpdate } from '../../lib/updates/updates.ts'
 
-type Headline = { title: string; text: string }
+export type Headline = { title: string; text: string; calm: boolean }
+
+type Asks = Pick<Headline, 'title' | 'text'>
 
 const PEOPLE: ReadonlySet<string> = new Set(AGENT_IDS.flatMap(id => AGENTS[id].planSignIn?.method ?? []))
 
@@ -21,7 +23,7 @@ const problemOf = (computer: Computer | undefined, id: string): string | undefin
 
 const and = (names: readonly string[]): string => new Intl.ListFormat('en').format(names.length > NAMED + 1 ? [...names.slice(0, NAMED), `${names.length - NAMED} more`] : names)
 
-function uncheckedOn(open: readonly Computer[]): Headline | null {
+function uncheckedOn(open: readonly Computer[]): Asks | null {
   for (const computer of open) {
     for (const id of AGENT_IDS) {
       const { byItself } = accountView(computer, id, null)
@@ -31,7 +33,7 @@ function uncheckedOn(open: readonly Computer[]): Headline | null {
   return null
 }
 
-function needOf(open: readonly Computer[], usable: readonly AgentAccount[], accounts: readonly AgentAccount[]): Headline {
+function needOf(open: readonly Computer[], usable: readonly AgentAccount[], accounts: readonly AgentAccount[]): Asks {
   const on = (state: AgentAccount['state']) => accounts.filter(account => account.state === state && open.some(computer => computer.id === account.machine))
   const [off] = on('disconnected')
   if (off) return { title: `${AGENTS[off.agent].label} is disconnected`, text: `Connect ${AGENTS[off.agent].label} to let it take new work.` }
@@ -49,7 +51,7 @@ function needOf(open: readonly Computer[], usable: readonly AgentAccount[], acco
   return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: `Sign in to ${anyAgent()} to start work.` }
 }
 
-export function headlineOf(computers: readonly Computer[], every: readonly AgentAccount[], running: number, list: readonly Account[]): Headline {
+function asksOf(computers: readonly Computer[], every: readonly AgentAccount[], running: number, list: readonly Account[]): Asks & { calm?: true } {
   const cannotUse = (account: AgentAccount): boolean => {
     const computer = computers.find(({ id }) => id === account.machine)
     return !!computer && accountView(computer, account.agent, account).situation === 'unnamed'
@@ -81,9 +83,11 @@ export function headlineOf(computers: readonly Computer[], every: readonly Agent
   const names = !programs.length && own[0]?.called === 'hub' ? capital(and(ready)) : and(ready)
   const count = computers.length === 1 ? `${first.name} is online.` : `${online.length} of ${computers.length} computers are online.`
   const says = ready.length ? `${count} ${names} ${ready.length === 1 ? 'is' : 'are'} ready.` : count
-  if (running) return { title: running === 1 ? 'One job is running' : `${running} jobs are running`, text: says }
-  if (ready.length) return { title: 'Ready for work', text: says }
+  if (running) return { title: running === 1 ? 'One job is running' : `${running} jobs are running`, text: says, calm: true }
+  if (ready.length) return { title: 'Ready for work', text: says, calm: true }
   if (!open.length) return { title: able.length === 1 ? `${able[0]!.name} is paused` : 'Your computers are paused', text: 'Open a computer’s page to let it take new work.' }
   const { title, text } = list.find(one => one.lost)?.lost ?? needOf(open, usable, accounts)
   return { title, text: `${text}${byChoice(list)}` }
 }
+
+export const headlineOf = (...facts: Parameters<typeof asksOf>): Headline => ({ calm: false, ...asksOf(...facts) })
