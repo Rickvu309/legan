@@ -240,3 +240,21 @@ test('who may read which turn is the same as before, for made-up chats whose sou
   }
   for (const [name, count] of Object.entries(seen)) assert.ok(count > 100, `${name}: ${count}`)
 })
+
+test('a turn behind a Factory turn is open only to a person who may use the Factory, unless it left that turn out', async () => {
+  const { s, db, workspace, readers } = await studio()
+  const first = await s.start({ sessionId: 'ses-first' })
+  await s.runs.stop(workspace, first.id)
+  for (const [kind, more] of Object.entries({ chat: { factory: { record: null } }, build: { work: { action: 'build' } } })) {
+    const [plain, made, behind, without] = ['plain', 'made', 'behind', 'without'].map(name => `run_${kind}_${name}` as RunId)
+    for (const [id, own] of [[plain, {}], [made, more], [behind, {}], [without, { without: [made] }]] as const) {
+      await db.query(
+        `insert into runs_runs select (jsonb_populate_record(r, $2::jsonb || jsonb_build_object('n', (select max(n) + 1 from runs_runs)))).* from runs_runs r where id = $1`,
+        [first.id, JSON.stringify({ id, request_id: id, session_id: `ses-${kind}`, ...own })],
+      )
+    }
+    const closed = async (person: AccountId) => sorted(await s.runs.chats.closedFor({ workspace, person }, [plain!, behind!, without!]))
+    assert.deepEqual(await closed(readers[0]!), [], 'the owner may use the Factory')
+    assert.deepEqual(await closed(readers[1]!), [behind], 'this person may not')
+  }
+})
