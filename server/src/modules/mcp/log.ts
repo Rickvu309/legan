@@ -144,7 +144,7 @@ export function createActionLog({ db, log: notes, every }: Pick<Platform, 'db' |
     async once(asked, write) {
       const seen = await db.tx(tx => placeOf(tx, asked, 'look'))
       const place = seen === 'free' ? await claim(asked) : seen
-      if ('outcome' in place) return { outcome: place.outcome, isRepeat: true }
+      if ('outcome' in place) throw new ToolRefused(OTHER_CALL)
       const { hold } = place
       running.add(hold)
       try {
