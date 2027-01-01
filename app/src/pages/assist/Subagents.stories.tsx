@@ -325,3 +325,46 @@ export const InTheInbox: Story = {
     await expect(within(canvasElement).getByRole('textbox', { name: 'Reply' })).toBeEnabled()
   },
 }
+
+const TOLD = (fromMain: NonNullable<AgentSession['fromMain']>) => {
+  const offers = sub('sub-hotels', 'Compare the hotel offers', 'running', 'works')
+  return open([TRIP, { ...offers, session: { ...offers.session, fromMain } }], {}, { at: 'sub-hotels' })
+}
+const quiet = async (canvasElement: HTMLElement) => (await within(canvasElement).findByText(/wait/, { selector: '.ses-note' }))
+
+export const MainChatWaits: Story = {
+  ...TOLD({ later: 1, next: 0 }),
+  name: 'One message of the main chat waits',
+  play: async ({ canvasElement }) => {
+    const line = await quiet(canvasElement)
+    await expect(line).toHaveTextContent('A message from its main chat waits until this work is done.')
+    await expect(within(line).getByRole('link', { name: 'its main chat' })).toHaveAttribute('href', expect.stringContaining('/work/' + MAIN))
+    await expect(within(line).queryByRole('button')).toBeNull()
+    const tell = (fromMain: AgentSession['fromMain']) => update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === 'sub-hotels' ? { ...one, fromMain: fromMain ?? null } : one)) }))
+    tell({ later: 0, next: 1 })
+    await waitFor(() => expect(line).toHaveTextContent('A message from its main chat waits for the next step.'))
+    tell(null)
+    await waitFor(() => expect(line).not.toBeInTheDocument())
+    tell({ later: 1, next: 0 })
+    await quiet(canvasElement)
+    update(s => ({ agentSessions: s.agentSessions.filter(one => one.id !== MAIN) }))
+    await waitFor(async () => expect(within(await quiet(canvasElement)).queryByRole('link')).toBeNull())
+    await expect(await quiet(canvasElement)).toHaveTextContent('A message from its main chat waits until this work is done.')
+  },
+}
+
+export const MainChatWaitsStill: Story = { ...TOLD({ later: 1, next: 0 }), name: 'One message of the main chat waits, still' }
+
+export const MainChatWaitsThree: Story = { ...TOLD({ later: 3, next: 0 }), name: 'Three messages of the main chat wait, still' }
+
+export const MainChatNextStep: Story = { ...TOLD({ later: 0, next: 3 }), name: 'Three messages of the main chat wait for the next step, still' }
+
+export const MainChatWaitsPhone: Story = {
+  ...inFrame('pages-subagents--main-chat-waits-three', 320, 'A message of the main chat waits, on a phone'),
+  name: 'Messages of the main chat wait, on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-subagents--main-chat-waits-three', found => found.querySelector('.ses-note'))
+    await expect(doc.querySelector('.ses-note')).toHaveTextContent('3 messages from its main chat wait until this work is done.')
+    await fits(doc.documentElement)
+  },
+}
