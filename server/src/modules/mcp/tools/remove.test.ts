@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { AccountId, RunId, Tx } from '../../../platform/index.ts'
 import { outboxMessages, untilWaiting } from '../../../platform/testing/index.ts'
+import { endRun, markMoving } from '../../runs/testing/turns.ts'
 import { storedRows, type StoredRow } from '../../workspace/testing/queries.ts'
 import { deleteCases } from '../../workspace/testing/sharedTables.ts'
 import type { Sent } from '../answers.ts'
@@ -341,4 +342,68 @@ test('a deletion that would change more records than one call can is refused', a
   assert.match(said(await use('delete', ask('project', 'launch'))), /^More than 2,000 records would change with it/)
   await records.mutate(place, 'browser', [{ mutationId: 'one-less', collection: 'issues', id: 'A-0', op: 'delete' }])
   assert.equal(factOf(await use('delete', ask('project', 'launch')))['others'], 1_999)
+})
+
+test('two successive changes of place settle on the third read', { timeout: 30000 }, async t => {
+  const { owner, place, put, patch, runs } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })]])
+  const places = ['hidden', 'launch']
+  let tries = 0
+  const started = await runs.start(place, { sessionId: 'ses-1', agent: 'claude', issueId: 'A-1', startedBy: owner.person }, {
+    hasChecked: true,
+    still: async () => {
+      const project = places[tries++]
+      if (project) await patch(place, 'issues', 'A-1', { project })
+    },
+  })
+  assert.deepEqual([tries, started.projectId, (await runs.latest(place)).length], [3, 'launch', 1])
+})
+
+for (const mode of ['answer', 'rerun', 'move'] as const) {
+  test(`the project deletion wins before the ${mode} starts`, { timeout: 30000 }, async t => {
+    const { c, owner, place, put, run, connect, records, runs } = await deskOf(t)
+    await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })]])
+    const prior = await run('ses-1', { issueId: 'A-1' })
+    if (mode === 'answer') await endRun(c.db, prior, { state: 'waiting_input', question: 'Day?' })
+    else await runs.stop(place, prior)
+    const { use } = await connect(owner)
+    const rev = (await records.get(place, 'projects', 'launch'))!.rev
+    let starting: Promise<unknown> | undefined
+    let deleting: Promise<Sent> | undefined
+    await c.db.tx(async tx => {
+      await holdWorkspace(tx, place)
+      if (mode !== 'answer') {
+        deleting = use('delete', ask('project', 'launch', rev))
+        await untilWaiting(c.platform, 1)
+      }
+      const begin = mode === 'answer' ? runs.answer(place, prior, { startedBy: owner.person, text: 'Sunday' }) : runs.rerun(place, prior, { startedBy: owner.person, ...(mode === 'move' && { moved: { begun: null, also: async () => {} } }) })
+      starting = begin.catch((error: unknown) => error)
+      await untilWaiting(c.platform, mode === 'answer' ? 1 : 2)
+      if (mode === 'answer') {
+        const results = await records.mutate<string>(place, 'browser', [
+          { mutationId: 'delete-place', collection: 'projects', id: 'launch', op: 'delete' },
+          { mutationId: 'detach', collection: 'issues', id: 'A-1', op: 'patch', data: { project: null } },
+        ], { tx })
+        assert.ok(results.every(row => row.status === 'applied'))
+      }
+    })
+    if (deleting) factOf(await deleting)
+    assert.equal(await records.get(place, 'projects', 'launch'), null)
+    const started = await starting as { id?: RunId }
+    if (started.id) {
+      const saved = await runs.get(place, started.id)
+      assert.deepEqual([saved?.state, saved?.projectId], ['queued', null])
+    }
+  })
+}
+
+test('an ongoing move keeps both the project and the issue', async t => {
+  const { c, owner, place, put, run, connect, records } = await deskOf(t)
+  await put(place, [['issues', 'A-1', issue('Move', { project: 'launch' })]])
+  const prior = await run('ses-1', { issueId: 'A-1' })
+  await markMoving(c.db, prior, 'stopped', { state: 'starting', machine: 'm2', computer: 'Laptop', agent: 'claude' })
+  const { use } = await connect(owner)
+  for (const [kind, id] of [['project', 'launch'], ['issue', 'A-1']] as const) {
+    assert.equal(said(await use('delete', ask(kind, id, (await records.get<string>(place, kind + 's', id))?.rev))), WORKS)
+  }
 })

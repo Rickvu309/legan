@@ -494,3 +494,18 @@ test('each build action takes the connection, then the Factory, then the workspa
   }
   assert.deepEqual(blocked, [])
 })
+
+test('a build waiting its turn needs its project at start', async t => {
+  const s = await setupConnection(t)
+  const id = await s.add()
+  let starting: Promise<unknown> | undefined
+  await s.platform.db.tx(async tx => {
+    await LOCKS.factory(tx, s.accountId)
+    starting = s.builds.start(s.agent, id, { requestId: 'start', pick: s.pick }).catch((error: unknown) => error)
+    await untilWaiting(s.platform, 1)
+    const [result] = await s.records.mutate(s.accountId, 'browser', [{ mutationId: 'page', collection: 'projects', id: 'portal', op: 'delete' }], { tx })
+    assert.equal(result?.status, 'applied')
+  })
+  assert.equal((await starting as { code?: string }).code, 'project_deleted')
+  assert.deepEqual(await s.desk.claim(), [])
+})
