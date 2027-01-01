@@ -20,9 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { row: faults, try: 1, more: 0, legan: MAIN_WITH_2650_AND_2652 }
-          - { row: faults, try: 2, more: 0, legan: MAIN_WITH_2650_AND_2652 }
-          - { row: faults, try: 3, more: 0, legan: MAIN_WITH_2650_AND_2652 }
+          - { row: faults, try: 1, more: 0, legan: b9b3b023690b689c9d9421a0dcb5f59d831089f9 }
+          - { row: faults, try: 2, more: 0, legan: b9b3b023690b689c9d9421a0dcb5f59d831089f9 }
+          - { row: faults, try: 3, more: 0, legan: b9b3b023690b689c9d9421a0dcb5f59d831089f9 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
