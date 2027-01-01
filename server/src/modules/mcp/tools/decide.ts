@@ -55,8 +55,8 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
     if (unread.length) throw new ToolRefused(notRead(unread))
   }
 
-  async function answer({ records, facts: { revision } }: Outcome, call: Call) {
-    const target = records.find(({ kind }) => kind === 'blueprint')
+  async function answer({ records: changed, facts: { revision } }: Outcome, call: Call) {
+    const target = changed.find(({ kind }) => kind === 'blueprint')
     const found = target && await db.tx(async tx => {
       const scope = await call.scopeIn(tx)
       if (!(await scope.keep([target], ({ id }) => ({ blueprints: [id] }))).length) return null
@@ -152,7 +152,7 @@ export function decideTools({ platform: { db, config }, factory: { plan, read: r
           await actorFor(before, { id: saved }).done(tx, touched)
         })
         if ('review' in given) return reviews.deliver(actor, id, { requestId })
-        const criteria = given.criteria.map(({ id, verdict, reason }) => ({ id, verdict, note: reason }))
+        const criteria = given.criteria.map(({ id: criterion, verdict, reason }) => ({ id: criterion, verdict, note: reason }))
         const review = given.decision === 'accept' ? reviews.accept : reviews.requestChanges
         return review(actor, id, { requestId, after, checkedAt: evidence?.again?.at ?? null, changesShown: !!evidence?.patch, criteria, note: given.note ?? '' })
       })
