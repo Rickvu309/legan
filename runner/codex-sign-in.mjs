@@ -5,8 +5,10 @@ import { basename, join, resolve } from 'node:path'
 import { settingsFiles } from './codex-address.mjs'
 import { WINDOWS, resolveCommand } from './launch.mjs'
 import { programFile, real } from './reach.mjs'
+import { newer } from './restart.mjs'
 
 const KEPT_MS = 5 * 60_000
+const REMEMBERED_FROM = '0.177.3'
 const SETTLED_MS = 3000
 const FROM_ELSEWHERE = ['CODEX_API_KEY', 'CODEX_ACCESS_TOKEN']
 const secret = randomBytes(32)
@@ -60,7 +62,7 @@ const samePlace = (one, other) => {
 }
 
 export function codexSignInNow({ command, version, about = [], env = process.env }) {
-  if (!version || FROM_ELSEWHERE.some(name => env[name])) return null
+  if (!version || newer(REMEMBERED_FROM, version) || FROM_ELSEWHERE.some(name => env[name])) return null
   try {
     const folder = watched(env)
     const program = ownProgram(command)
