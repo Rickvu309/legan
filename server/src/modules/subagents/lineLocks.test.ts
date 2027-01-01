@@ -102,8 +102,10 @@ for (let lane = 0; lane < LANES; lane++) test(`everything that changes waiting m
     const gone = [first, second].includes('the chat that asked is deleted') ? [to, too] : [first, second].includes('the chat is deleted') ? [to] : []
     const kept = (await s.runs.line.of(s.platform.db, s.me, main.sessionId)).filter(({ session, message, state }) => gone.includes(session) && (message !== '' || state === 'waiting'))
     assert.deepEqual(kept, [], `${first}, then ${second}`)
-    for (const session of [to, too, main.sessionId]) for (const turn of await turnsIn(s.platform.db, s.me, session)) if (['queued', 'running'].includes(turn.state)) await s.runs.stop(s.me, turn.id)
-    for (const spec of [main, busy, also]) if ((await turnsIn(s.platform.db, s.me, spec.sessionId)).some(turn => turn.id === spec.id && turn.state === 'stopping')) await s.report(spec, [{ type: 'stopped' }])
-    await calm(s)
+    for (let rounds = 0; rounds < 2; rounds++) {
+      for (const session of [to, too, main.sessionId]) for (const turn of await turnsIn(s.platform.db, s.me, session)) if (['queued', 'running'].includes(turn.state)) await s.runs.stop(s.me, turn.id)
+      for (const spec of [main, busy, also]) if ((await turnsIn(s.platform.db, s.me, spec.sessionId)).some(turn => turn.id === spec.id && turn.state === 'stopping')) await s.report(spec, [{ type: 'stopped' }])
+      await calm(s)
+    }
   }
 })

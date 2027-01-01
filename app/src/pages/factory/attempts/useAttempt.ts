@@ -5,6 +5,7 @@ import { answerKey } from './answers.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { loadProblem, refusalOf } from '../kit/refusal.ts'
+import { isOnTheMove } from './move.ts'
 import { stopBuild } from './runApi.ts'
 import { runsOf } from './runs.ts'
 import { useSend } from './useSend.ts'
@@ -17,12 +18,12 @@ export function useRuns(attempt: WorkAttempt | null): AgentRun[] {
 }
 
 export function useStop(attempt: WorkAttempt | null, runs: readonly AgentRun[]): { stopping: boolean; stop: () => void } {
-  const { busy, send } = useSend(attempt?.state)
+  const { busy, send } = useSend(`${attempt?.state}:${attempt?.moving?.state}`)
   const run = runs.at(-1)?.id ?? attempt?.run
   const stop = () => {
     if (run) send(`stop:${run}`, () => stopBuild(run), error => toast(refusalOf(error), { tone: 'error' }))
   }
-  return { stopping: busy || attempt?.state === 'stopping', stop }
+  return { stopping: busy || (attempt?.state === 'stopping' && !isOnTheMove(attempt)), stop }
 }
 
 export { answerKey, dropAnswer } from './answers.ts'

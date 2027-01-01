@@ -38,7 +38,7 @@ export const subagents: Module<SubagentsHandle> = {
     if (mode !== 'off') work.search.openFor(mode === 'on' ? 'all' : accounts)
     const store = createStore(platform)
     const records = use(workspace)
-    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat) })
+    const wakeUp = createWakeUp({ platform, store, records, machines: use(machines), runs: work, askAgain: chat => asking.again(chat), endNotTaken: (accountId, run) => asking.endNotTaken(accountId, run) })
     const asking = createAsking({ platform, store, records, machines: use(machines), runs: work, lookLater: wakeUp.later.add })
     const giving = createWorking({ platform, store, records, machines: use(machines), runs: work, asking, lookLater: wakeUp.later.add })
     work.brings(wakeUp.brings)

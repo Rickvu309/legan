@@ -114,10 +114,10 @@ function planOf({ windows }: AgentChoice, now: Date): string {
   return told.map(({ window, used, resetsAt }) => `. ${used}% of its ${windowName(window)} limit is used${resetsAt ? `, until ${time(resetsAt)}` : ''}`).join('')
 }
 
-const placesOf = ({ places, load: { taken, waiting } }: ComputerChoices): string =>
-  `${Math.max(0, places - taken)} of ${places} ${places === 1 ? 'place' : 'places'} free${waiting ? `, ${waiting} waiting` : ''}`
+const placesOf = ({ places, load: { taken, waiting, kept } }: ComputerChoices): string =>
+  `${Math.max(0, places - taken)} of ${places} ${places === 1 ? 'place' : 'places'} free${waiting ? `, ${waiting} waiting` : ''}${kept ? `, but ${kept} kept for a job that needs two computers` : ''}`
 
-const isFree = ({ places, load }: ComputerChoices): boolean => load.taken < places && !load.waiting
+const isFree = ({ places, load }: ComputerChoices): boolean => load.taken + (load.kept ?? 0) < places && !load.waiting
 
 export function computersText(all: Choices, asked: Asked): string {
   const { wanted, now } = asked

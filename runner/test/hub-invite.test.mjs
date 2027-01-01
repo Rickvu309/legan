@@ -26,7 +26,7 @@ import { createTelling } from '../hub-used-send.mjs'
 import { redact } from '../redact.mjs'
 import { within } from './clock.mjs'
 import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { bytesOf, hubPort, standInProvider, startOnFreePort } from './hub-provider.mjs'
 import { ciOnly } from './real-processes.mjs'
 
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
@@ -74,22 +74,16 @@ async function world(t, { answer, wrong, start = true } = {}) {
   }
   const desk = computer('desk', HUB)
   let port
-  const choosePort = () => {
-    port = 24_000 + Math.floor(Math.random() * 8000)
+  const choosePort = free => {
+    port = free
     desk.store.saveSettings({ on: true, port, owner: 'Mira' })
   }
-  choosePort()
+  choosePort(hubPort())
   desk.store.mark([])
   desk.store.saveHeard(moment())
   desk.store.saveAccounts([account(provider.address)])
   const hub = createHub({ home: desk.home, network: desk.network, log: line => lines.push(line), lookMs: 30, seenMs: 20, wrong, fresh: { askMs: 0, keepMs: 0 } })
-  if (start && (await hub.start()).waiting) {
-    for (let tries = 0; !hub.address() && tries < 50; tries++) {
-      if (tries % 10 === 0) choosePort()
-      await sleep(30)
-    }
-    assert.ok(hub.address(), 'the hub found a free port')
-  }
+  if (start) await startOnFreePort(hub, choosePort)
   t.after(async () => {
     await hub.close({ waitMs: 0 })
     rmSync(dir, { recursive: true, force: true })

@@ -1,6 +1,7 @@
 import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import { roundText } from './askText.ts'
+import { NOT_TAKEN_MS } from './limits.ts'
 import { standingOf, verdictIn, type Round, type Standing } from './rounds.ts'
 import type { StillGoes } from './stillGoes.ts'
 import type { AskRow, Store } from './store.ts'
@@ -88,7 +89,7 @@ export const createTalkStop = ({ platform: { db, clock }, store, runs, stillGoes
     const goesOn = open.length > 0 || isNews || await stillGoes(tx, accountId, { main, request, by: last.mainRun })
     const { rowCount } = goesOn ? await stopReview(tx, { accountId, main, asked, request }, rows) : { rowCount: 0 }
     if (open.length || failed.length) await store.stopped(tx, accountId, [...open, ...failed], 'person')
-    if (open.length) await runs.asks.stop(tx, accountId, open)
+    if (open.length) await runs.asks.stop(tx, accountId, open, NOT_TAKEN_MS)
     if (open.length || rowCount) await lookLater(tx, accountId, main, clock.now())
   }
 

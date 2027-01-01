@@ -1,5 +1,5 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
-import type { AccountOrder, RunChoice, SourceRoutes, WorkKind } from './router.ts'
+import type { AccountOrder, RunChoice, SourcePick, SourceRoutes, WorkKind } from './router.ts'
 import type { ActivityFile, ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex' | 'grok'
@@ -180,12 +180,37 @@ export type AgentSession = {
   model?: string
   parent?: string | null
   wishes?: string[]
+  line?: WaitingItem[]
   seenAt?: string
   doneAt?: string | null
   snooze?: string | null
   pinned?: boolean
   markedUnread?: boolean
   archivedAt?: string | null
+}
+
+export type WaitingItem = { id: string; requestId: string; at: string; state: 'waiting' | 'paused' | 'refused'; reason?: string; says?: string }
+
+export type WaitingAnswer = { id: string; requestId: string; state: WaitingItem['state'] | 'started' | 'removed' | 'question'; run?: string; reason?: string; says?: string }
+
+export type WaitingText = WaitingAnswer & {
+  text: string
+  withoutQuotes?: true
+  sent: {
+    issueId?: string | null
+    documentId?: string | null
+    projectId?: string | null
+    sources?: string[]
+    addedByHand?: string[]
+    files?: { fileId: string; name?: string; size?: number }[]
+    quote?: { run: string | null; document: string | null }[]
+    pick?: SourcePick | null
+    agent?: AgentId
+    model?: string | null
+    machineId?: string | null
+    factory?: { record: string | null } | null
+    tool?: { id: string; template?: string } | null
+  }
 }
 
 export type NotReadHere = 'no_computer' | 'signed_out' | 'offline' | 'paused' | 'computer_not_ready' | 'elsewhere'
@@ -251,6 +276,8 @@ export type AgentRun = {
 }
 
 export type RunMove = {
+  waits?: { why: 'no_word' | 'out_of_reach' | 'not_kept' | 'not_yet'; text: string }
+  sent?: true
   state: 'stopping' | 'starting' | 'moved' | 'finished' | 'canceled' | 'refused'
   machine: string
   computer: string

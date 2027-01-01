@@ -1,4 +1,4 @@
-import type { AgentId, PlanLimit, RunState } from './agents.ts'
+import type { AgentId, PlanLimit, RunMove, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
 import type { ByOrder } from './router.ts'
@@ -276,6 +276,7 @@ export type PullRequest = {
   merge?: 'clean' | 'conflicts' | 'unknown'
   review?: 'approved' | 'changes_requested' | 'required' | 'none'
   checks?: PullChecks
+  pushed?: string
 }
 
 export type WorkAnswer = { attempt: number; question: string; answer: string; withNextBuild?: true }
@@ -303,6 +304,7 @@ export type WorkSpec =
     acceptUnchanged?: true
     branch?: string
     code?: WorkCode
+    onto?: { number: number; head: string }
   }
   | {
     action: 'deliver'
@@ -317,6 +319,7 @@ export type WorkSpec =
     body: string
     pullRequest: number | null
     quiet?: true
+    onto?: { number: number; head: string }
   }
   | {
     action: 'checks'
@@ -412,6 +415,7 @@ export type WorkFailure =
   | 'pull_request_refused'
   | 'pull_request_closed'
   | 'branch_moved'
+  | 'pull_request_moved'
   | 'commit_missing'
   | 'unfinished_not_here'
   | 'checks_changed'
@@ -451,6 +455,7 @@ export type WorkAttempt = {
   review: string | null
   press?: CheckPress
   unfinished?: WorkUnfinished
+  moving?: RunMove
   startedAt: string
   endedAt: string | null
 }

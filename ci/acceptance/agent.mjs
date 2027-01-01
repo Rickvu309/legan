@@ -152,6 +152,10 @@ function standIn(marker, prompt) {
     setInterval(() => {}, 1000)
     return
   }
+  if (marker === 'repeat') {
+    finish(`You said: ${prompt.split('[stand-in:repeat] ').at(-1).split('\n')[0].trim()}`)
+    return
+  }
   if (marker === 'ask') {
     finish('I need one thing first.\nLEGAN_QUESTION: Which month should the report focus on?')
     return
