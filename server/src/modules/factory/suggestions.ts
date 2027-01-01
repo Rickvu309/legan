@@ -80,7 +80,7 @@ export const withOpen = (text: SpecText, suggestion: Pick<FactorySuggestion, 'ch
 export const openRecord = (kind: FactoryRecordKind, id: string, key: string, data: Record<string, unknown>): OpenRecord => ({ ...textOf(data), id, kind, key, archived: !!data['archivedAt'], data })
 
 export function ownRecord(mine: readonly FactorySuggestion[], project: string, id: string, kind: FactoryKind): string | null {
-  const own = mine.find(item => item.id === id && item.kind === kind && item.project === project && !item.of)
+  const own = mine.find(item => item.id === id && item.kind === kind && !!project && !item.of)
   return own?.state === 'open' || own?.state === 'accepted' ? own.made ?? own.id : null
 }
 
