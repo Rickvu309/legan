@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
+import { newId } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
 import { factory } from '../factory/index.ts'
 import { evidence, REPO } from '../factory/testing/builds.ts'
@@ -24,7 +25,9 @@ const kind = 'work_order'
 const pick = { agent: 'claude', computer: 'Desk', model: 'haiku' }
 
 async function shop(t: TestContext) {
-  const s = await setupPresses()
+  const limitHold = new Set([newId('acct')])
+  const s = await setupPresses({ limitHold })
+  limitHold.add(s.person.accountId)
   const timers: Array<() => unknown> = []
   const platform = await testPlatform({ every: (ms, job) => { if (ms === 10_000) timers.push(job) }, database: s.platform.database, start: s.platform.clock.now(), mcp: { mode: 'on', host: 'mcp.legan.test' } })
   const workspaceId = s.person.accountId
@@ -88,8 +91,10 @@ test('the route and tool give the same codes and sentences, and both allow a bui
   }
   const cases = [
     [free, 'factory_off', () => s.turn(s.person, false)],
-    [free, 'build_not_open', async () => { await s.turn(s.person, true)
-      gate(false) }],
+    [free, 'build_not_open', async () => {
+      await s.turn(s.person, true)
+      gate(false)
+    }],
     [blocked, 'work_order_waits', () => gate(true)],
     [free, 'repo_missing', () => s.desk.claim([], { repos: [] })],
   ] as const
@@ -193,4 +198,21 @@ test('checks repeat online or install again and run all, and an offline build ex
     assert.deepEqual([check.work.install, check.work.shown?.install], [!!install, install ?? null])
     await s.desk.report(check, [{ seq: 1, type: 'failed', error: 'Check failed' }])
   }
+})
+
+test('a hold can be released once by the attempt that waits behind it', async t => {
+  const s = await shop(t)
+  await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce: 1 })
+  const ids = [await s.add(), await s.add()]
+  factOf(await s.start(ids, pick))
+  const run = await s.claimed()
+  assert.ok(run.work?.action === 'build')
+  const first = run.work.order
+  const next = ids.find(one => one !== first)!
+  await s.desk.report(run, [{ seq: 1, type: 'failed', error: 'Limit reached.', reason: 'plan_limit', limit: { window: 'five_hour' } }])
+  assert.ok((await s.attemptOf(next))?.hold)
+  const resume = () => s.use('go_on', { id: `${next}:1`, request_id: 'resume' })
+  factOf(await resume())
+  assert.equal((await s.attemptOf(next))?.hold, undefined)
+  factOf(await resume())
 })
