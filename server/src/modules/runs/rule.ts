@@ -1,6 +1,6 @@
 import type { AgentAbility, AgentId, ByOrder, ComputerReason, HubBecause, SourceComputer, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind } from '../../../../shared/index.ts'
 import { can, isAgent } from '../../platform/agents/agentList.ts'
-import { credentialAt, isHubKey, mayUseComputer as mayUse, mayUseComputerCredential } from '../machines/index.ts'
+import { computerCredential, isHubKey, mayUseComputer as mayUse } from '../machines/index.ts'
 import type { Gap } from '../../platform/holders/holders.ts'
 import type { AnyOf } from './line.ts'
 import { follow, holds, isPicked, mayWorkAt, type Mark, type OrderFacts, type PickedAccount } from './accountOrder.ts'
@@ -128,7 +128,7 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const removed = asked.repository === null && !facts.computers.some(c => c.id === asked.only)
   const bound = removed ? { ...asked, only: null } : asked
   const blocked = (place: SourcePlace) => place.agent === bound.agent &&
-    !mayUseComputerCredential({ owner: place.owner, allowed: true }, facts.starter, credentialAt(place))
+    !computerCredential.mayUseComputerCredential({ owner: place.owner, allowed: true }, facts.starter, computerCredential.credentialAt(place))
   let personal: SourcePlace | undefined
   facts.places = facts.places.filter(place => {
     if (!blocked(place)) return true

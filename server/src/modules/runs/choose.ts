@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
-import { credentialAt, isHubKey, mayUseComputer as mayUse, mayUseComputerCredential, PERSONAL_PLAN, type MachinesHandle } from '../machines/index.ts'
+import { computerCredential, isHubKey, mayUseComputer as mayUse, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, AgentId, ByOrder, NextAccount, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { isPicked, mayWorkAt, nextAfter, type Mark, type OrderFacts, type PickedAccount, type Start } from './accountOrder.ts'
@@ -65,7 +65,7 @@ const REFUSED: Record<Exclude<Refusal, 'machine_unknown' | 'cannot_start' | 'onl
   agent_unknown: AGENT_UNKNOWN.error,
   not_your_source: NOT_YOUR_SOURCE,
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
-  personal_plan: PERSONAL_PLAN.error,
+  personal_plan: computerCredential.PERSONAL_PLAN.error,
 }
 
 function notThere({ kind, pick, machine, starter }: Asked, { computers, blocked }: Known): string {
@@ -102,7 +102,7 @@ export const waitsForChoice = (agent: string, kind: WorkKind, outside: Holds | n
   listed(agent)?.byChoice === true && can(agent, USES[kind] ?? 'documents') && (!outside || outside(agent))
 
 function toChoose(kind: WorkKind, outside: boolean, known: Visible, own: Known['computers']): ToChoose | null {
-  const ready = factsFor(kind, known.starter, known, { outside }).places.filter(place => place.state === 'ready' && isAgent(place.agent) && own.some(c => c.id === place.machine) && mayUseComputerCredential(place, known.starter, credentialAt(place)))
+  const ready = factsFor(kind, known.starter, known, { outside }).places.filter(place => place.state === 'ready' && isAgent(place.agent) && own.some(c => c.id === place.machine) && computerCredential.mayUseComputerCredential(place, known.starter, computerCredential.credentialAt(place)))
   return ready[0] && ready.every(({ agent }) => waitsForChoice(agent, kind, outside ? known.holds : null)) ? { agent: ready[0].agent, computer: ready[0].machineName } : null
 }
 
@@ -161,7 +161,7 @@ function refusal(asked: Asked, { refused, waits, source = null, agent: named }: 
 }
 
 const signInAt = (known: Known, source: string | null, machine: string | null, starter: string): string | null =>
-  accountAt(known.places.find(place => place.source === source && place.machine === machine && mayUseComputerCredential(place, starter, credentialAt(place))))
+  accountAt(known.places.find(place => place.source === source && place.machine === machine && computerCredential.mayUseComputerCredential(place, starter, computerCredential.credentialAt(place))))
 
 export type Choice = Chosen & { waiting: Look['waiting']; account: string | null }
 

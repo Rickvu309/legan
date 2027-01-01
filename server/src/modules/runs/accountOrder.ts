@@ -1,4 +1,4 @@
-import { credentialAt, mayUseComputer, mayUseComputerCredential } from '../machines/index.ts'
+import { computerCredential, mayUseComputer } from '../machines/index.ts'
 import type { AccountOrder, AgentId, NextAccount, OrderAccount, OrderEntry, SkippedAccount, SourcePlace } from '../../../../shared/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 
@@ -13,7 +13,7 @@ export const holds = (place: SourcePlace, key: string): boolean => place.source 
 
 const costs = (place: SourcePlace): boolean => place.costs !== false
 
-const mayStand = (place: SourcePlace, starter: string): boolean => !place.guest && mayUseComputerCredential(place, starter, credentialAt(place))
+const mayStand = (place: SourcePlace, starter: string): boolean => !place.guest && computerCredential.mayUseComputerCredential(place, starter, computerCredential.credentialAt(place))
 
 export function placesOf({ source, account }: Pick<OrderEntry, 'source' | 'account'>, agent: AgentId, { places, named = [], starter }: Accounts): SourcePlace[] {
   const found = account === undefined ? places.filter(place => place.hub === undefined && holds(place, source)) : named.filter(place => place.source === source && place.account === account)
@@ -34,7 +34,7 @@ const sameAccount = (place: SourcePlace, source: string, account: string | undef
 
 const personalToSomeoneElse = (agent: AgentId, { source, account }: Start, { places, named = [], starter }: Accounts): boolean =>
   source !== null && (account === undefined ? places : named).some(place =>
-    place.agent === agent && sameAccount(place, source, account) && mayUseComputer(place, starter) && !mayUseComputerCredential(place, starter, credentialAt(place)))
+    place.agent === agent && sameAccount(place, source, account) && mayUseComputer(place, starter) && !computerCredential.mayUseComputerCredential(place, starter, computerCredential.credentialAt(place)))
 
 const listedIn = (agent: AgentId, facts: Accounts & OrderFacts): { place: SourcePlace; may: boolean }[] =>
   (facts.order?.[agent] ?? []).flatMap(entry => {
