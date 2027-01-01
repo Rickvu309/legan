@@ -25,6 +25,7 @@ on:
       - runner/toml-keys.mjs
       - runner/install/codex-*.mjs
       - runner/install/copy-check.mjs
+      - runner/install/let-sandbox-start.mjs
       - runner/install/open-check.mjs
       - runner/install/setup-check.mjs
       - runner/install/skills-check.mjs

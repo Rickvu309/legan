@@ -1,5 +1,6 @@
 import type { Computer, FitsUnknown, FitsWait, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
+import { landedHead } from '../kit/landed.ts'
 import { stageIs } from '../kit/stages.ts'
 import { visibleText } from './changes/parse.ts'
 import { fitsNow } from './fitsNow.ts'
@@ -20,7 +21,9 @@ export function openIn({ orders, attempts, deliveries }: PairFacts): OpenResults
     if (!attempt || attempt.state !== 'done' || !head || head === attempt.evidence?.base || order.archivedAt || !stageIs(order.stage, 'openResult')) return []
     const delivery = deliveryBy.get(order.latestDelivery ?? '')
     const pull = delivery?.attempt === attempt.id ? delivery.pullRequest : null
-    return pull?.state === 'merged' ? [] : [[order.id, { order, attempt, head, moved: !!pull && pull.head !== delivery?.head }]]
+    if (order.stage === 'changes_requested' && pull?.state !== 'open') return []
+    const landed = pull && delivery ? landedHead(pull, delivery) : null
+    return pull?.state === 'merged' ? [] : [[order.id, { order, attempt, head, moved: !!pull && pull.head !== landed }]]
   }))
 }
 

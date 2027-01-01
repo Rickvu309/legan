@@ -23,7 +23,7 @@ test('departure names the teams and projects losing their lead and private teams
 })
 
 test('each membership refusal has a short explanation', () => {
-  assert.deepEqual([403, 404, 503].map(status => membershipError({ status })), ['You can’t make this change.', 'Membership unavailable.', 'Nothing changed. Try again.'])
+  assert.deepEqual([403, 404, 503].map(status => membershipError({ status })), ['You can’t make this change.', 'Member not found. Reload the page.', 'Nothing changed. Try again.'])
 })
 
 test('a colleague with only a name appears in Members, search, CSV, profile and access', () => {
