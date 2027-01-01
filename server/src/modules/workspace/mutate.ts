@@ -13,7 +13,7 @@ import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
 import { repeatOf } from './replay.ts'
-import { advanceRights, noteRights, type Rights, type Touched } from './rights.ts'
+import { advanceRights, noteRights, renamedTeams, type Rights, type Touched } from './rights.ts'
 import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
 
 export const CHANNEL = 'workspace_changes'
@@ -647,7 +647,11 @@ export async function applyBatch(
   if (dirtyRecords.has(SETTINGS_KEY) && !isDeepStrictEqual(sharedSettings(before), shared())) await refreshSettings(tx, accountId, shared(), now)
   if (pendingMutations.length > 0) await remember(tx, accountId, pendingMutations, now)
   if (touched.size > 0) await advanceRights(tx, rights, accountId, touched)
-  if (pendingChanges.length > 0) await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
+  if (pendingChanges.length > 0) {
+    const teams = rights.teamRenameNotice && (origin !== 'browser' || by?.own) ? renamedTeams(touched) : []
+    if (teams.length) await rights.teamRenameNotice?.(tx, accountId, teams, CHANNEL)
+    else await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
+  }
   return results
 }
 
