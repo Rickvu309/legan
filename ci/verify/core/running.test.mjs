@@ -30,6 +30,16 @@ test('a request of a page that was left no longer counts, also when it is heard 
   assert.equal(running.isBusy(14, LONGEST), true)
 })
 
+test('a page that was left with nothing running does not count when its last request is heard of late', () => {
+  const running = createRunning()
+  running.opened('one')
+  running.opened('two')
+  running.sent('late', 'one', 5)
+  assert.equal(running.isBusy(6, LONGEST), false)
+  running.sent('own', 'two', 7)
+  assert.equal(running.isBusy(8, LONGEST), true)
+})
+
 test('a page that comes back counts again, and so does a frame inside the open page', () => {
   const running = createRunning()
   running.sent('old', 'one', 0)
