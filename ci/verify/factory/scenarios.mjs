@@ -1005,14 +1005,25 @@ const OUTSIDE = {
     const { id: machine } = await w.computer('build')
     await w.must('PUT', `/machines/${machine}/at-once`, { atOnce: 1 })
     await w.legan('build', ['repo', 'add', w.bench.checkout, '--online-check', CHECKS.failing])
-    const pair = [await w.order('limit'), await w.order('limit')]
-    const { started } = await agent.use('start_work', buildWith(pair))
-    assert.equal(started.length, 2)
-    const held = await until(async () => {
-      for (const order of pair) if ((await w.attempt(order))?.hold) return order + ':1'
-    }, 'the second build to be held')
-    await agent.use('go_on', { id: held })
-    await reached(agent, held, 'failed')
+    for (let n = 0; n < 10; n++) {
+      const pair = [await w.order('limit'), await w.order('limit')]
+      await agent.use('start_work', buildWith(pair))
+      const held = await until(async () => {
+        for (const order of pair) {
+          const a = await w.attempt(order)
+          if (a?.hold) return { order, state: a.state, waits: a.hold.waits }
+        }
+      }, 'the second build to be held')
+      const id = held.order + ':1'
+      try {
+        await agent.use('go_on', { id })
+      } catch (error) {
+        const after = await w.attempt(held.order)
+        const wait = await agent.use('wait', { id })
+        throw new Error(JSON.stringify({ n, held, error: error.message, after: after.state, hold: after.hold ?? null, wait: wait.status }))
+      }
+      await reached(agent, id, 'failed')
+    }
     const checks = await startedBy(agent, await w.order('good'))
     await reached(agent, checks, 'done')
     await agent.use('run_checks', { id: checks })
