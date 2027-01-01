@@ -91,7 +91,7 @@ type IssueResult = { kind: 'document' | 'deck' | 'file'; id: string; title: stri
 type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me' | 'alone'> }
 
 type ComputersAt = {
-  part?: 'computers' | 'ai' | 'work' | 'models' | 'hub'
+  part?: 'computers' | 'shared' | 'ai' | 'work' | 'models' | 'hub'
   defaultOnHome?: boolean
   jobs?: (computer: string, around?: (rows: ReactNode) => ReactNode) => ReactNode
   leaves?: (computer: string) => string | null

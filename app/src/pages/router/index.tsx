@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import type { AgentRun } from '../../../../shared/index.ts'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, hasOpenLayer, useHotkey } from '../../design-system/index.ts'
-import { computersOf } from '../../lib/agent/computer.ts'
+import { computersOf, isSharedComputer } from '../../lib/agent/computer.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { useOrder } from '../../lib/order/useOrder.ts'
@@ -160,12 +160,16 @@ const AT: ComputersAt = {
   leaves: id => removalText(id, getState().hubs ?? NONE, getState().hubUses ?? NONE),
 }
 const COMPUTERS_AT: ComputersAt = { ...AT, part: 'computers' }
+const SHARED_AT: ComputersAt = { ...AT, part: 'shared' }
 const AI_AT: ComputersAt = { ...AT, part: 'ai' }
 const WORK_AT: ComputersAt = { ...AT, part: 'work' }
 const MODELS_AT: ComputersAt = { ...AT, part: 'models' }
 
 function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; back: string | null }) {
-  const none = !useMyComputers().length
+  const places = useMyComputers()
+  const none = !places.length
+  const own = places.some(computer => !isSharedComputer(computer))
+  const asked = useStore(s => !!s.computers?.some(computer => computer.may?.answer))
   const hub = useHomeHub()
   const ran = useStore(s => !!s.agentRuns?.length)
   const current = thisWeek()
@@ -175,9 +179,9 @@ function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; b
     <Panel title="Router" actions={<>{back && <BackTo to={back} />}{head}</>}>
       <Suspense fallback={<div aria-busy="true" />}>
         <HomeScreen week={week}>
-          {(!none || ran) && (
+          {(!none || ran || asked) && (
             <SettingsPage className="s-page">
-              {!none && (
+              {own && (
                 <SettingsSection className="s-section" title="My computers">
                   <SettingsCard flush>
                     <Parts at={COMPUTERS_AT} id={null} />
@@ -185,6 +189,7 @@ function Home({ Parts, back }: { Parts: NonNullable<typeof actions.Computers>; b
                   </SettingsCard>
                 </SettingsSection>
               )}
+              <Parts at={SHARED_AT} id={null} />
               {!none && <Parts at={AI_AT} id={null} />}
               {!none && <Parts at={WORK_AT} id={null} />}
               <HubHome />

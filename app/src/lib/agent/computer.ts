@@ -144,8 +144,23 @@ export function modelOf(c: Partial<Pick<ThisComputer, 'agents' | 'models'>>, id:
     ?? { value: value ?? 'default', label: value ?? said(`${AGENTS[id].label} default`), description: 'Used until you pick one.' }
 }
 
+export const detailsMine = (computer: Pick<Computer, 'os'>): boolean => typeof computer.os === 'string'
+export const isSharedComputer = (computer: Computer): boolean =>
+  computer.audience ? computer.audience.kind !== 'person' : !detailsMine(computer) && !computer.shareRequest
+export const placeForMe = (computer: Computer): boolean => detailsMine(computer) || isSharedComputer(computer)
+
+const places = new WeakMap<Computer[], Computer[]>()
+export function myPlaces(list: Computer[]): Computer[] {
+  if (list.every(placeForMe)) return list
+  const known = places.get(list)
+  if (known) return known
+  const mine = list.filter(placeForMe)
+  places.set(list, mine)
+  return mine
+}
+
 export function computersOf(state: { computers?: Computer[] | undefined; computer?: ThisComputer | undefined }): { synced: boolean; list: ComputerEntry[] } {
-  if (state.computers || remoteMode()) return { synced: true, list: state.computers ?? [] }
+  if (state.computers || remoteMode()) return { synced: true, list: myPlaces(state.computers ?? []) }
   const c = state.computer
   return { synced: false, list: c?.name ? [{ id: 'this', name: c.name, os: c.os, status: c.status === 'online' ? 'online' : 'offline' }] : [] }
 }
