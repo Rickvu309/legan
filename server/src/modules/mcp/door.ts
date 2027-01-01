@@ -91,7 +91,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const place = await enter(grant, isWrite ? 'write' : waits ? 'wait' : 'read', AbortSignal.any([gone, shutdown]))
     if (!place) return refusal(shutdown.aborted ? RESTARTING : FULL[waits ? 'wait' : 'call'])
     const { ended, stop } = whileStanding(grant)
-    const longest = isWrite ? WRITES : waits ? { ...READS, answerMs: waits.answerMs, databaseMs: waits.answerMs + 250 } : READS
+    const longest = isWrite ? WRITES : waits ? { answerMs: waits.answerMs, databaseMs: waits.answerMs + 250, late: LATE.wait } : READS
     const late = new AbortController()
     const timer = setTimeout(() => late.abort(), longest.answerMs)
     const closing = setTimeout(place.closed, longest.databaseMs)
