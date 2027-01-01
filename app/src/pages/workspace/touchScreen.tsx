@@ -29,10 +29,12 @@ function TouchScreen({ children }: { children: ReactNode }) {
     const added = new MutationObserver(apply)
     added.observe(document.head, { childList: true, subtree: true })
     document.addEventListener('load', apply, true)
+    document.documentElement.dataset['touchScreen'] = ''
     apply()
     return () => {
       added.disconnect()
       document.removeEventListener('load', apply, true)
+      delete document.documentElement.dataset['touchScreen']
       for (const [media, text] of was) media.mediaText = text
     }
   }, [])
