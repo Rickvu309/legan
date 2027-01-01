@@ -41,12 +41,12 @@ export const SettingsPersonal: Story = {
     await expect(nav.getByRole('link', { name: 'Preferences' })).toHaveAttribute('aria-current', 'page')
     await expect(c.getByRole('heading', { level: 1, name: 'Preferences' })).toBeVisible()
     const groups = [...canvasElement.querySelectorAll('.s-group')].map(g => g.textContent)
-    await expect(groups[0]).toBe('Account')
+    await expect(groups[0]).toBe('My account')
     for (const name of ['Profile', 'Notifications', 'Appearance']) await expect(nav.getByRole('link', { name })).toBeVisible()
     await userEvent.click(nav.getByRole('link', { name: 'Appearance' }))
     await expect(await c.findByRole('heading', { level: 1, name: 'Appearance' })).toBeVisible()
-    await userEvent.click(nav.getByRole('link', { name: 'Members' }))
-    await expect(await c.findByRole('heading', { level: 1, name: 'Members' })).toBeVisible()
+    await userEvent.click(nav.getByRole('link', { name: 'Workspace' }))
+    await expect(await c.findByRole('heading', { level: 1, name: 'Workspace' })).toBeVisible()
     await oneSurface(canvasElement)
   },
 }
