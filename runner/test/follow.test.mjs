@@ -6,7 +6,7 @@ import { deliver } from '../deliver.mjs'
 import { invalidJob } from '../work.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
 import { fakeGitHub } from './fake-github.mjs'
-import { commit, run } from './git-fixture.mjs'
+import { commit, repository, run } from './git-fixture.mjs'
 import { eventually, setup } from './harness.mjs'
 
 const only = { skip: process.platform === 'win32' }
@@ -45,14 +45,21 @@ function opened(hub, { number = 1, branch, head, state = 'OPEN', fork = false })
   hub.set(() => ({ prs: [{ number, url: `https://github.com/Acme/app/pull/${number}`, title: 'Work', state, headRefName: branch, headRefOid: head, isCrossRepository: fork }] }))
 }
 
-async function pulled(t, { merge = false, release = false, ...options } = {}) {
-  const b = await builder(t, options)
+async function pulled(t, { merge = false, release = false, teammate = 'from the team\n', ...options } = {}) {
+  const hub = fakeGitHub(t)
+  const b = await builder(t, { ...options, gh: hub.gh, sourceIn: (...args) => {
+    const source = repository(...args)
+    const url = 'https://github.com/acme/app.git'
+    run(source.folder, 'config', '--add', `url.${source.bare}.insteadOf`, url)
+    run(source.folder, 'remote', 'set-url', 'origin', url)
+    return { ...source, key: 'github.com/acme/app' }
+  } })
   run(b.folder, 'checkout', '-q', '-b', 'legan/wo-1-attempt-0')
   if (release) {
     const tip = commit(b.folder, { 'release.txt': 'From release' }, 'Release')
     run(b.folder, 'push', '-q', 'origin', `${tip}:refs/heads/release`)
   }
-  const team = commit(b.folder, { 'team.txt': 'from the team\n' }, 'Teammate')
+  const team = commit(b.folder, { 'team.txt': teammate }, 'Teammate')
   let head = team
   let base = b.first
   if (merge) {
@@ -66,7 +73,8 @@ async function pulled(t, { merge = false, release = false, ...options } = {}) {
   run(b.folder, 'push', '-q', 'origin', 'legan/wo-1-attempt-0')
   run(b.bare, 'update-ref', 'refs/pull/1/head', head)
   run(b.folder, 'checkout', '-q', 'main')
-  return { b, team, head, base }
+  hub.set(() => ({ stale: true, prs: [{ number: 1, state: 'OPEN', headRefOid: head, baseRefName: 'main' }] }))
+  return { b, team, head, base, hub }
 }
 
 function saw(evidence, b) {
@@ -386,4 +394,234 @@ test('a retargeted pull request stops a follow-up before the push', only, async 
   const onto = { number: 1, head: hub.head, target: 'release' }
   assert.match(await refused(hub, 'pull_request_moved', { onto }), /another branch/)
   assert.equal(hub.remote(`refs/heads/${hub.branch}`), hub.head)
+})
+
+async function conflicting(t, content = 'main\n') {
+  const { b, head, hub } = await pulled(t, { files: { 'team.txt': 'old line\n' } })
+  const base = commit(b.folder, { 'team.txt': content, 'only-main.txt': 'keep\n' })
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  return { b, base, hub, onto: { number: 1, head, resolve: true, target: 'main' } }
+}
+
+const RESOLVE = `if (!prompt.includes('team.txt') || !fs.readFileSync('team.txt','utf8').includes('<<<<<<<')) throw Error('not marked')
+fs.writeFileSync('team.txt','from the team and main\\n')
+done('Resolved.')`
+
+test('only the two-parent update clears a same-line conflict and keeps a teammate commit', UNIX, async t => {
+  const { b, base, onto } = await conflicting(t)
+  const done = await b.last(b.order(RESOLVE, { onto }), SLOW_BUILD)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  const { branch, head, files, conflicts } = done.evidence
+  assert.equal(done.evidence.base, base)
+  assert.deepEqual(files.map(file => file.path), ['team.txt'])
+  assert.deepEqual(conflicts, ['team.txt'])
+  assert.equal(run(b.folder, 'show', `${head}:only-main.txt`), 'keep')
+  const hub = fakeGitHub(t)
+  hub.git('fetch', b.folder, onto.head, `+${branch}:refs/heads/${branch}`)
+  const later = hub.git('commit-tree', hub.git('rev-parse', `${base}^{tree}`), '-p', base, '-p', hub.base, '-m', 'Later')
+  hub.git('push', 'origin', `${later}:refs/heads/main`)
+  opened(hub, { branch: 'legan/wo-1-attempt-0', head: onto.head })
+  const one = hub.git('commit-tree', hub.git('rev-parse', `${head}^{tree}`), '-p', onto.head, '-m', 'One parent')
+  assert.throws(() => hub.git('merge-tree', '--write-tree', one, later), error => error.status === 1)
+  const stopped = await send(hub, { branch, base, head, onto }, {
+    async checkAccess() { throw Object.assign(new Error('Factory access ended.'), { code: 'factory_access_lost' }) },
+  })
+  assert.deepEqual(stopped, { type: 'stopped' })
+  assert.equal(hub.remote('refs/heads/legan/wo-1-attempt-0'), onto.head)
+  const result = await send(hub, { branch, base, head, onto })
+  assert.equal(result.type, 'done', JSON.stringify(result))
+  const pushed = result.pullRequest.pushed
+  assert.equal(hub.git('rev-list', '--parents', '-n1', pushed), `${pushed} ${onto.head} ${base}`)
+  assert.equal(hub.git('merge-tree', '--write-tree', pushed, later), hub.git('rev-parse', `${head}^{tree}`))
+  assert.equal(hub.remote('refs/heads/main'), later)
+  assert.equal((await send(hub, { branch, base, head, onto })).pullRequest.pushed, pushed)
+  assert.equal(hub.read().created.length, 0)
+})
+
+for (const [name, code, problem] of [
+  ['indented markers', "fs.writeFileSync('team.txt','   <<<<<<< ours\\nteam\\n  =======\\nmain\\n   >>>>>>> theirs\\n'); done('Indented.')", /markers/],
+  ['markers', "done('No edits.')", /markers/],
+  ['partial markers', "fs.writeFileSync('team.txt','=======\\n'); done('Partial.')", /markers/],
+  ['unmerged index', "const id = git('rev-parse', 'HEAD:team.txt'); require('node:child_process').execFileSync('git', ['update-index', '--index-info'], { input: '0 ' + '0'.repeat(40) + '\\tteam.txt\\n100644 ' + id + ' 2\\tteam.txt\\n' }); " + RESOLVE, /Unmerged/],
+  ['outside changes', "fs.unlinkSync('only-main.txt'); " + RESOLVE, /outside/],
+  ['mode change', "fs.chmodSync('team.txt',0o755); " + RESOLVE, /mode/],
+]) test(`a conflict build refuses ${name}`, UNIX, async t => {
+  const { b, onto } = await conflicting(t)
+  const done = await b.last(b.order(code, { onto }), SLOW_BUILD)
+  assert.equal(done.reason, 'patch_refused', JSON.stringify(done))
+  assert.match(done.error, problem)
+})
+
+test('clean branches start no agent and make no merge', UNIX, async t => {
+  const { b, head } = await pulled(t)
+  const done = await b.last(b.order('throw Error("started")', { onto: { number: 1, head, resolve: true } }), SLOW_BUILD)
+  assert.equal(done.reason, 'no_conflicts', JSON.stringify(done))
+  assert.match(done.error, /no longer conflicts/)
+})
+
+test('the resolution keeps literal markers from either side and the original base when carried', UNIX, async t => {
+  const { b, onto, base } = await conflicting(t, 'main\n=======\n')
+  const resolve = "fs.writeFileSync('team.txt','team plus main\\n=======\\n'); done('Kept the divider.')"
+  const first = await b.last(b.order(resolve, { onto }), SLOW_BUILD)
+  assert.equal(first.type, 'done', JSON.stringify(first))
+  const { head: from, branch } = first.evidence
+  commit(b.folder, { 'later.txt': 'new\n' })
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  const code = { attempt: 1, commit: from, branch, prompt: 'throw Error("lost")' }
+  const update = "fs.appendFileSync('team.txt','extra\\n'); done('Adjusted.')"
+  for (const unfinished of [false, true]) {
+    const next = await b.last(b.order(update, { attempt: unfinished ? 3 : 2, onto, from, code: { ...code, unfinished } }), SLOW_BUILD)
+    assert.equal(next.type, 'done', JSON.stringify(next))
+    assert.equal(next.evidence.base, base)
+    assert.equal(run(b.folder, 'show', `${next.evidence.head}:team.txt`), 'team plus main\n=======\nextra')
+  }
+  const gone = await b.last(b.order(update, { attempt: 4, onto, code: { ...code, commit: 'a'.repeat(40) } }), SLOW_BUILD)
+  assert.equal(gone.reason, 'commit_missing')
+})
+
+test('a binary conflict is left to the person', UNIX, async t => {
+  const { b, onto } = await conflicting(t, 'binary\0data')
+  const event = await b.last(b.order('throw Error("started")', { onto }), SLOW_BUILD)
+  assert.equal(event.reason, 'patch_refused', JSON.stringify(event))
+  assert.match(event.error, /binary/)
+})
+
+test('an unrelated target history cannot receive an accepted resolution', only, async t => {
+  const hub = fakeGitHub(t)
+  const other = fileCommit(hub, { a: 'other' }, 'Unrelated', [])
+  const accepted = keep(hub, fileCommit(hub, { a: 'both' }, 'Resolution', [other]), hub.branch)
+  opened(hub, { branch: 'legan/wo-1-attempt-1', head: hub.head })
+  const failure = await refused(hub, 'target_rewritten', { base: other, head: accepted, onto: { number: 1, head: hub.head, resolve: true, target: 'main' } })
+  assert.match(failure, /no longer on main/)
+  assert.equal(hub.remote('refs/heads/legan/wo-1-attempt-1'), hub.head)
+})
+
+for (const take of ['main', 'pull']) test(`review shows both parents and the result when it takes ${take} in full`, UNIX, async t => {
+  const { b, onto } = await conflicting(t)
+  const result = take === 'main' ? 'main\n' : 'from the team\n'
+  const done = await b.last(b.order(`fs.writeFileSync('team.txt',${JSON.stringify(result)}); done('Resolved.')`, { onto }), SLOW_BUILD)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  const { resolution, files } = done.evidence
+  assert.deepEqual(done.files, [])
+  assert.equal(resolution.empty, take === 'main')
+  assert.equal(files.length, take === 'main' ? 0 : 1)
+  assert.deepEqual(resolution.sides, [take === 'main' ? 'target' : 'pull'])
+  assert.deepEqual(JSON.parse(b.fileOf(resolution.versions)), [{ pull: 'from the team\n', target: 'main\n', result }])
+})
+
+test('retargeting stops a resolution before build and before push', UNIX, async t => {
+  const { b, onto, hub } = await conflicting(t)
+  const retarget = ({ prs }) => ({ prs: prs.map(pr => ({ ...pr, baseRefName: 'release' })) })
+  hub.set(retarget)
+  const event = await b.last(b.order('throw Error("started")', { onto }), SLOW_BUILD)
+  assert.equal(event.reason, 'pull_request_moved', JSON.stringify(event))
+  assert.match(event.error, /Check GitHub/)
+})
+
+test('retargeting after acceptance stops the push', only, async t => {
+  const hub = fakeGitHub(t)
+  const branch = 'legan/wo-1-attempt-1'
+  opened(hub, { branch, head: hub.head })
+  hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, baseRefName: 'release' })) }))
+  const accepted = keep(hub, fileCommit(hub, { a: 'both' }, 'Resolved', [hub.base]), hub.branch)
+  await refused(hub, 'pull_request_moved', { head: accepted, onto: { number: 1, head: hub.head, resolve: true, target: 'main' } })
+  assert.equal(hub.remote(`refs/heads/${branch}`), hub.head)
+})
+
+test('review hides a key in the target even when the patch would show no changes', UNIX, async t => {
+  const secret = 'lgg_' + 'x'.repeat(43)
+  const { b, onto } = await conflicting(t, secret + '\n')
+  const done = await b.last(b.order(`fs.writeFileSync('team.txt', 'lgg_' + 'x'.repeat(43) + '\\n'); done('Resolved.')`, { onto }), SLOW_BUILD)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.equal(done.evidence.redacted, true)
+  const [file] = JSON.parse(b.fileOf(done.evidence.resolution.versions))
+  assert.deepEqual([file.target, file.result], ['[redacted]\n', '[redacted]\n'])
+})
+
+for (const state of ['CLOSED', 'MERGED']) test(`a ${state} pull stops before the resolution agent`, UNIX, async t => {
+  const { b, hub, onto } = await conflicting(t)
+  hub.set(({ prs }) => ({ prs: prs.map(pr => ({ ...pr, state })) }))
+  const done = await b.last(b.order('throw Error("started")', { onto }), SLOW_BUILD)
+  assert.equal(done.reason, 'pull_request_closed', JSON.stringify(done))
+})
+
+test('resolution of a release pull uses release through delivery', UNIX, async t => {
+  const { b, head, hub } = await pulled(t, { files: { 'team.txt': 'old line\n' } })
+  const base = commit(b.folder, { 'team.txt': 'release\n' })
+  run(b.folder, 'push', 'origin', 'HEAD:refs/heads/release')
+  const onto = { number: 1, head, resolve: true, target: 'release' }
+  const target = ({ prs }) => ({ stale: !prs[0].headRefName, prs: prs.map(pr => ({ ...pr, baseRefName: 'release' })) })
+  hub.set(target)
+  const done = await b.last(b.order(RESOLVE, { onto }), SLOW_BUILD)
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  assert.equal(done.evidence.base, base)
+  assert.equal(done.evidence.resolution.target, 'release')
+  const branch = done.evidence.branch
+  hub.git('fetch', b.folder, head, `+${branch}:refs/heads/${branch}`)
+  hub.git('push', 'origin', `${base}:refs/heads/release`)
+  opened(hub, { branch: 'legan/wo-1-attempt-0', head })
+  hub.set(target)
+  const sent = await send(hub, { branch, base, head: done.evidence.head, onto })
+  assert.equal(sent.type, 'done', JSON.stringify(sent))
+  assert.equal(hub.git('show', '-s', '--format=%P', sent.pullRequest.pushed), `${head} ${base}`)
+  assert.equal(hub.remote('refs/heads/main'), hub.base)
+})
+
+for (const change of ['question', 'moved', 'rewritten']) test(`the resolution after an answer keeps both parents: ${change}`, UNIX, async t => {
+  const { b, onto, base } = await conflicting(t)
+  const edit = change === 'question' ? '' : "fs.writeFileSync('team.txt', 'partial'); "
+  const task = b.order(edit + "done('LEGAN_QUESTION: Keep both?')", { onto })
+  assert.equal((await b.last(task, SLOW_BUILD)).type, 'question')
+  const saved = await b.backend.until(() => b.backend.runs.get(task.id).unfinished, 60_000, 'resolution saved')
+  assert.ok(saved.commit, JSON.stringify(saved))
+  assert.equal(run(b.folder, 'rev-parse', saved.commit + '^'), base)
+  if (change === 'moved') run(b.bare, 'update-ref', 'refs/pull/1/head', base)
+  if (change === 'rewritten') run(b.bare, 'update-ref', 'refs/heads/main', b.first)
+  const prompt = change === 'question' ? RESOLVE : "if (fs.readFileSync('team.txt','utf8') !== 'partial') throw Error('lost'); fs.writeFileSync('team.txt','both'); done('Resolved.')"
+  const code = { attempt: 1, commit: saved.commit, branch: 'legan/wo-1-attempt-1', prompt, unfinished: true }
+  const result = await b.last(b.order('throw Error("not carried")', { onto, code }), SLOW_BUILD)
+  if (change === 'moved') return assert.equal(result.reason, 'pull_request_moved', JSON.stringify(result))
+  assert.equal(result.type, 'done', JSON.stringify(result))
+  assert.equal(result.evidence.base, base)
+  assert.equal(JSON.parse(b.fileOf(result.evidence.resolution.versions))[0].pull, 'from the team\n')
+})
+
+for (const attrs of ['', '* text=auto eol=crlf']) test(`a resolution preserves unchanged lines with autocrlf and ${attrs || 'no attributes'}`, UNIX, async t => {
+  const contents = side => 'first\n' + side + '\nlast\n'
+  const { b, head } = await pulled(t, { files: { 'team.txt': contents('old'), ...(attrs && { '.gitattributes': attrs + '\n' }) }, teammate: contents('team') })
+  run(b.folder, 'config', 'core.autocrlf', 'true')
+  commit(b.folder, { 'team.txt': contents('main') })
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  const onto = { number: 1, head, resolve: true, target: 'main' }
+  const result = await b.last(b.order(`
+    const text = fs.readFileSync('team.txt', 'utf8')
+    if (text.includes('\\r\\n') !== ${!!attrs}) throw Error('Wrong checkout endings')
+    fs.writeFileSync('team.txt', text.replace(/<<<<<<<[^]*?>>>>>>>[^\\r\\n]*/, 'both'))
+    done('Resolved.')
+  `, { onto }), SLOW_BUILD)
+  assert.equal(result.type, 'done', JSON.stringify(result))
+  assert.equal(JSON.parse(b.fileOf(result.evidence.resolution.versions))[0].result, contents('both'))
+  assert.deepEqual(result.evidence.files.map(({ added, removed }) => [added, removed]), [[1, 1]])
+})
+
+for (const size of [4, 12]) test(`a single leftover separator at marker size ${size} blocks review`, UNIX, async t => {
+  const { b, head } = await pulled(t, { files: { 'team.txt': 'old\n', '.gitattributes': 'team.txt conflict-marker-size=' + size + '\n' } })
+  commit(b.folder, { 'team.txt': 'main\n' })
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  const onto = { number: 1, head, resolve: true, target: 'main' }
+  const result = await b.last(b.order(`fs.writeFileSync('team.txt', '='.repeat(${size})); done('Incomplete.')`, { onto }), SLOW_BUILD)
+  assert.equal(result.reason, 'patch_refused', JSON.stringify(result))
+  assert.match(result.error, /markers/)
+})
+
+test('a resolution cannot rewrite a whole file with the editor’s line endings', UNIX, async t => {
+  const lines = side => 'one\n' + side + '\nthree\n'
+  const { b, head } = await pulled(t, { files: { 'team.txt': lines('old') }, teammate: lines('team') })
+  run(b.folder, 'config', 'core.autocrlf', 'true')
+  commit(b.folder, { 'team.txt': lines('main') })
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  const onto = { number: 1, head, resolve: true, target: 'main' }
+  const result = await b.last(b.order(`fs.writeFileSync('team.txt', ${JSON.stringify(lines('both').replaceAll('\n', '\r\n'))}); done('Resolved.')`, { onto }), SLOW_BUILD)
+  assert.equal(result.reason, 'patch_refused', JSON.stringify(result))
+  assert.match(result.error, /line endings/)
 })

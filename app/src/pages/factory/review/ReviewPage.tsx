@@ -11,7 +11,7 @@ import { VisibleText } from './changes/parts.tsx'
 import { Checks } from './Checks.tsx'
 import { Criteria } from './Criteria.tsx'
 import { Decision } from './Decision.tsx'
-import { Files } from './Files.tsx'
+import { Files, ResolutionNotice, useVersions } from './Files.tsx'
 import { Report } from './Report.tsx'
 import { FollowUps } from './FollowUps.tsx'
 import { GithubGiven } from './Github.tsx'
@@ -77,7 +77,8 @@ function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: 
 
 function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[]; ask: string | undefined }) {
   const leave = () => navigate(orderPath(order.key))
-  const review = useReview(order, attempt, attempts, leave)
+  const versions = useVersions(attempt.evidence)
+  const review = useReview(order, attempt, attempts, leave, versions.complete)
   const changesAsked = useRef(false)
   useEffect(() => {
     if (changesAsked.current || ask !== 'changes') return
@@ -141,6 +142,7 @@ function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: 
         <div className="fac-rv-left">
           <div ref={scroll} className="fac-rv-scroll">
             <Intro review={review} />
+            <ResolutionNotice evidence={attempt.evidence} unavailable={versions.unavailable} show={showFile} />
             {attempt.github && <GithubGiven attempt={attempt} />}
             <FollowUps order={order} attempts={attempts} only={attempt.id} />
             <Criteria review={review} />
@@ -154,7 +156,7 @@ function Review({ order, attempt, attempts, ask }: { order: WorkOrder; attempt: 
         <div className="fac-rv-right">
           {writing
             ? <SpecChangeEditor attempt={attempt} change={draft.change} onType={next => set(now => ({ change: next(now.change) }))} onClose={() => setWriting(false)} />
-            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} seek={seek} onShown={review.setChangesShown} /></section>}
+            : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} versions={versions} seek={seek} onShown={review.setChangesShown} /></section>}
         </div>
       </div>
     </Panel></ChangedPaths></OldNames></ShowFile>
