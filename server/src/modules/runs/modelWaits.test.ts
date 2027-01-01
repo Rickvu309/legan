@@ -41,6 +41,40 @@ for (const agent of AGENT_IDS.filter(id => AGENTS[id].models === 'reported')) {
   })
 }
 
+for (const agent of AGENT_IDS.filter(id => AGENTS[id].models === 'reported')) {
+  const place = (source: string, machine: string, over: Partial<SourcePlace> = {}): SourcePlace => ({ source, own: source, agent, label: source, machine, machineName: machine, owner: 'me', state: 'ready', on: true, shares: false, costs: false, ...over })
+  const has = { models: ['asked'] }
+  const lacks = { models: ['other'] }
+  const hub = (machine: string): SourcePlace => place(`${agent}/hub/mine`, machine, { hub: 'Mine', account: 'acc-1', models: [] })
+  const said = (places: SourcePlace[], { order = ['one'], named = [] }: { order?: string[]; named?: SourcePlace[] } = {}) => {
+    const all = [...places, ...named]
+    const facts: RuleFacts = {
+      starter: 'me', home: null, places, named, rests: new Map(), order: { [agent]: order.map(source => ({ source })) },
+      computers: [...new Set(all.map(({ machine }) => machine))].map(id => ({ id, name: id, owner: 'me', state: places.some(one => one.machine === id && one.state === 'offline') ? 'offline' : 'ready', repositories: [] })),
+    }
+    const found = decide({ kind: 'chat', setting: { agent, source: null, model: null }, pick: { agent, model: 'asked' } }, facts)
+    assert.ok('source' in found && found.waits, JSON.stringify(found))
+    return saysWaiting(found.waits, { kind: 'chat', agent, source: found.source ?? null, computers: facts.computers }).text.split('.')[0]
+  }
+  const off = place('one', 'Laptop', { ...has, state: 'offline' })
+  const ready = place('one', 'Desktop', lacks)
+  const ONLY_LAPTOP = 'Only “Laptop” has asked, and it is offline'
+  const PLAIN = '“Laptop” is offline'
+
+  test(`${AGENTS[agent].name}: a sentence about the model is said only when it is true`, () => {
+    assert.equal(said([off, ready]), ONLY_LAPTOP)
+    assert.equal(said([off, ready, place('address', 'Desktop', { ...has, custom: { kind: 'key', model: 'asked' } })]), PLAIN)
+    assert.equal(said([off, ready, place('address', 'Desktop', { ...has, custom: { kind: 'key', model: 'big-model' } })]), ONLY_LAPTOP)
+    assert.equal(said([off, ready, place('two', 'Desktop', has)]), PLAIN)
+    assert.equal(said([off, ready], { named: [hub('Desktop')] }), PLAIN)
+    assert.equal(said([place('one', 'Laptop', { state: 'offline' }), ready]), '“Desktop” doesn’t have asked, and “Laptop” is offline')
+    assert.equal(said([off, ready, place('two', 'Studio', has)]), '“Desktop” doesn’t have asked, and “Laptop” is offline')
+    assert.equal(said([off, ready, place('two', 'Laptop', has)]), '“Desktop” doesn’t have asked, and “Laptop” is offline')
+    assert.equal(said([off, ready], { named: [hub('Studio')] }), '“Desktop” doesn’t have asked, and “Laptop” is offline')
+    assert.equal(said([off, place('two', 'Desktop', lacks), place('three', 'Desktop', has)], { order: ['two', 'one'] }), PLAIN)
+  })
+}
+
 test('the reason names the computer that has the model, or the one that does not have it', () => {
   const asked = { kind: 'chat', agent: 'codex', source: 'codex/mark/one', computers: [] } as const
   const waits = { state: 'offline', computer: 'Laptop', model: 'GPT-6 Luna', instead: 'Desktop' } as const
@@ -75,4 +109,17 @@ test('a message without a chosen model goes to the computer that is on', async (
   await s.codexBeat(s.desktop)
   const run = await s.write({ agent: 'codex' })
   assert.equal(run.queuedReason, null)
+})
+
+test('a message that names no account keeps the model as the reason after Legan looks again', async () => {
+  const s = await modelBench({ laptop: [LUNA], desktop: [ASTRA] })
+  await s.set({ agent: 'codex', order: {}, machine: s.desktop.machineId })
+  s.platform.clock.advance(30 * 60_000)
+  for (let i = 0; i < 2; i++) await s.codexBeat(s.desktop)
+  const run = await s.write(PICK)
+  const words = `${ONLY} Edit the message to choose another model.`
+  assert.equal(run.queuedReason, words)
+  for (let i = 0; i < 3; i++) await s.codexBeat(s.desktop)
+  await s.settled()
+  assert.equal((await s.run(run.id)).queuedReason, words)
 })
