@@ -172,7 +172,6 @@ export const issueTargets = ({ platform: { db, clock }, records, machines, runs 
           await runs.answer(workspace, runId, { startedBy: person, text, requestId: key, writtenBy: writerOf(actor) }, {
             still,
             async done(tx, touched) {
-              for (const one of touched) if (one.before === null) await requireNew(tx, actor, one.id)
               await actor.done(tx, [...touched])
             },
           })
