@@ -4,7 +4,7 @@ import type { What } from './decide.ts'
 import { ASK_FOR_PART, SHORTENED } from './askText.ts'
 import { shownQuestion } from './questions.ts'
 import { withItsEnd } from './rounds.ts'
-import { endInChat, endLine, GO_ON, isKnownEnd } from './whyEnded.ts'
+import { endInChat, endLine, GO_ON, isKnownEnd, PERSON_GOES_ON } from './whyEnded.ts'
 import { oneLine, quoted } from './names.ts'
 import { isRefused, refusedBecause, workSays } from './workText.ts'
 
@@ -34,10 +34,11 @@ const says = ({ name, what, run, stoppedBy, asksPerson, hears, isAsked, isWork, 
   if (isWish) return run.waits ?? ''
   if (isWork) return workSays(name, what, run, endInChat(run))
   if (isAsked) return askSays(what, run, stoppedBy === 'person', !!isReview)
+  const mayWrite = hears !== 'closed' && hears !== 'other'
   switch (what) {
     case 'done': return 'is done.'
-    case 'failed': return hears === 'other' ? 'failed.' : endInChat(run)
-    case 'stopped': return stoppedBy === 'with_main' ? 'was stopped together with this chat.' : stoppedBy === 'person' || run.stopAsked ? 'was stopped by the person.' : `was stopped by its computer before it was done. Nobody asked for that. ${GO_ON}`
+    case 'failed': return hears === 'other' ? 'failed.' : endInChat(run, mayWrite)
+    case 'stopped': return stoppedBy === 'with_main' ? 'was stopped together with this chat.' : stoppedBy === 'person' || run.stopAsked ? 'was stopped by the person.' : `was stopped by its computer before it was done. Nobody asked for that. ${mayWrite ? GO_ON : PERSON_GOES_ON}`
     case 'lost': return 'has lost contact with its computer. It has not failed: it may go on when the computer is back. You can wait, or start the work again elsewhere, but then it may be done twice.'
     case 'asks':
       if (asksPerson) return 'asks something that only the person can answer. The person sees the question.'
