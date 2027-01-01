@@ -7,7 +7,7 @@ import { setStarter } from '../runs/testing/kept.ts'
 import { HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
-import { everythingOf, giveDeskTo, jobsOf, removeDesk, saidBy, setupBuilt, somebodyElse, theirsAndGone } from './testing/twoPeople.ts'
+import { everythingOf, factoryMember, giveDeskTo, jobsOf, removeDesk, saidBy, setupBuilt, somebodyElse, theirsAndGone } from './testing/twoPeople.ts'
 
 type Action = WorkSpec['action']
 type Answer = { status: number; body: object }
@@ -119,12 +119,12 @@ for (const [name, { action, make, ask, prefix }] of Object.entries(WAYS)) {
     const s = await make()
     const workspace = s.person.accountId
     const request = 'same-request'
-    await s.parts.store.once(workspace, prefix(s) + request, async () => ({ id: 'old-answer', target: { agent: 'claude' } }))
+    await s.parts.store.once(workspace, prefix(s) + request, async () => ({ id: 'old-answer', target: { agent: 'claude' }, ...(action === 'checks' && { machine: s.desk.machineId }) }))
     const first = await ask(s, request)
     assert.equal(first.status, 200)
     assert.match(JSON.stringify(first.body), /old-answer/)
     const before = (await jobsOf(s, action)).length
-    person = somebodyElse()
+    person = await factoryMember(s)
     await giveDeskTo(s, person)
     const second = await ask(s, request)
     assert.equal(second.status, 200, JSON.stringify(second.body))
@@ -132,6 +132,7 @@ for (const [name, { action, make, ask, prefix }] of Object.entries(WAYS)) {
     assert.deepEqual(await ask(s, request), second)
     assert.deepEqual((await jobsOf(s, action)).slice(before).map(job => job.person), [person])
     person = undefined
+    await giveDeskTo(s, null)
     assert.deepEqual(await ask(s, request), first)
   })
 }
@@ -286,7 +287,7 @@ test('a job that waits for the person’s own computer names it when that one is
 test('a colleague’s job goes to the colleague’s own computer, and never to the first person’s', async () => {
   const s = await setupBuilds()
   const laptop = await s.computer(s.person, 'Laptop')
-  const colleague = somebodyElse()
+  const colleague = await factoryMember(s)
   await giveDeskTo(s, colleague, laptop.machineId)
   const start = (machineId: typeof laptop.machineId, sessionId: string) => s.settle(s.runs.start(s.person.accountId, {
     sessionId, message: 'Try the checks', machineId, startedBy: colleague,

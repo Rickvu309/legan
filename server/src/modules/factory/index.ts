@@ -1,14 +1,15 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Need } from '../../../../shared/index.ts'
-import type { AccountId, Module } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Module } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type Reader } from '../workspace/index.ts'
 import { createAgentLane } from './agent.ts'
 import { createAgentTests } from './agentTests.ts'
-import { createAttemptReader, createAttempts, createStarts } from './attempts.ts'
+import { attemptFields, createAttemptReader, createAttempts, createStarts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
 import { createCompares } from './compares.ts'
@@ -25,7 +26,7 @@ import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
 import { createStore } from './store.ts'
 import { createVersions, savedVersions } from './versions.ts'
-import { createSuggestionLane } from './suggestions.ts'
+import { COLLECTION, createSuggestionLane } from './suggestions.ts'
 import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './switch.ts'
 import { createWorkGrants } from './workGrants.ts'
 import { createResults } from './results.ts'
@@ -33,18 +34,19 @@ import { createTests } from './tests.ts'
 import { createTries } from './tries.ts'
 import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
-export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]> }
+export type FactoryHandle = { needs(accountId: AccountId, known: Known, reader?: Reader): Promise<Need[]> }
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
-const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
+const FACTS = ['factoryRevisions', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions'] as const
 const KEYED = ['testCases', 'feedback', 'feedbackThemes'] as const
-const EDITED = ['factoryPhases', 'factoryComments'] as const
 
 export const factory: Module<FactoryHandle> = {
   name: 'factory',
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const records = use(workspace)
+    const computers = use(machines)
+    const work = use(runs)
     const store = createStore(platform, records)
     const revisions = createRevisions(platform, store)
     records.policy('requirements', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
@@ -57,22 +59,61 @@ export const factory: Module<FactoryHandle> = {
       serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
-    for (const collection of EDITED) records.policy(collection, { owner: 'factory', reads: 'place', openWhile: factoryOn })
+    records.policy('factoryPhases', { owner: 'factory', reads: 'place', openWhile: factoryOn })
+    records.policy('factoryComments', {
+      owner: 'factory', reads: 'place', openWhile: factoryOn,
+      async refuses(tx, reader, _id, before, next) {
+        if ((before && isDeepStrictEqual(before['on'], next['on'])) || await records.isAlone(tx, reader)) return null
+        const on = next['on'] as { kind?: unknown; id?: unknown } | undefined
+        if (typeof on?.id === 'string' && typeof on.kind === 'string' && Object.hasOwn(COLLECTION, on.kind)) {
+          const collection = COLLECTION[on.kind as keyof typeof COLLECTION]
+          const target = await records.get(reader.workspace, collection, on.id, { tx })
+          if (!target?.deleted && target?.data?.project === next['project']) return null
+        }
+        return { reason: 'not_found', text: 'Nothing is here.' }
+      },
+    })
     records.policy('testRuns', { owner: 'factory', reads: 'place', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'attempt', 'workOrder', 'agentRun'] })
     for (const collection of FACTS) records.policy(collection, { owner: 'factory', reads: 'place', serverOwned: true })
-    records.policy('checkTries', { owner: 'factory', reads: 'owner', serverOwned: true })
+    records.policy('workAttempts', { owner: 'factory', reads: 'place', serverOwned: true, whenRead: attemptFields({ runs: work }) })
+    records.policy('checkTries', {
+      owner: 'factory', reads: 'place', serverOwned: true,
+      async whenRead(tx, reader, rows) {
+        const own = new Map<string, boolean>()
+        const found = new Map()
+        for (const row of rows) {
+          const data = row.data
+          if (!data) continue
+          if (typeof data['machine'] !== 'string') {
+            if (reader.workspace === reader.person) found.set(row, data)
+            continue
+          }
+          const machine = data['machine']
+          if (!own.has(machine)) own.set(machine, !!await computers.ownComputer(tx, reader.workspace, reader.person, machine))
+          if (own.get(machine)) found.set(row, data)
+        }
+        return found
+      },
+    })
     const results = createResults({ platform, records, store })
     records.policy('testResults', { owner: 'factory', reads: 'place', openWhile: factoryOn, takes: results.take })
-    const { requireAccount, requireReader, membershipIn } = use(identity)
+    const signedIn = use(identity)
+    const requireReader: Factory['requireReader'] = async c => {
+      const reader = await signedIn.requireReader(c)
+      if (reader.workspace !== reader.person && !await platform.db.tx(tx => records.mayUseFactory(tx, reader, []))) {
+        throw new HttpError(404, 'not_found', 'Nothing is here.')
+      }
+      return reader
+    }
+    const { membershipIn } = signedIn
     const parts: Omit<Factory, 'starts' | 'holds'> = {
       platform,
-      requireAccount,
       requireReader,
       records,
       files: use(files),
       documents: use(documents),
-      machines: use(machines),
-      runs: use(runs),
+      machines: computers,
+      runs: work,
       store,
       revisions,
       results,
@@ -85,8 +126,8 @@ export const factory: Module<FactoryHandle> = {
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(createWorkGrants(context.machines))
     context.runs.buildGate(context.buildGate)
-    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
-    lanes.push(context.holds.lane)
+    const lanes = [createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createMoves, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createVersions, createAgentLane].map((create): Lane => create(context))
+    lanes.push(createSwitchState({ ...context, requireReader: signedIn.requireReader }), context.holds.lane)
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })

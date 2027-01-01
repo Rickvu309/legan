@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
 import { ownedBy } from '../machines/testing/install.ts'
+import { factoryMember } from './testing/twoPeople.ts'
 import { evidence, HEAD, setupBuilds } from './testing/builds.ts'
 
 const LEFT = 'd'.repeat(40)
@@ -137,10 +138,10 @@ test('another person of the workspace can’t start from my unfinished code on t
   const s = await bench()
   await s.tell(await s.stopped(), { commit: LEFT })
   await s.lend()
-  const lan = await s.someone('lan@example.com')
-  const theirs = await s.computer(s.person, 'Theirs', undefined, lan.accountId)
+  const lan = await factoryMember(s)
+  const theirs = await s.computer(s.person, 'Theirs', undefined, lan)
   const prepared = await s.parts.starts.prepare(s.person.accountId, s.id)
-  const start = (more: { from?: 'unfinished' }) => s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan.accountId, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId }, ...more }, prepared))
+  const start = (more: { from?: 'unfinished' }) => s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId }, ...more }, prepared))
   await assert.rejects(start({ from: 'unfinished' }), { code: 'unfinished_gone' })
   assert.equal((await start({})).builtOn, null)
   await s.platform.outbox.drain()

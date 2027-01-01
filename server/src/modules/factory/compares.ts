@@ -144,7 +144,7 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const id = idOf(row)
-    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
+    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx, background: true })
     await sayLeftOut()
     await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
   }

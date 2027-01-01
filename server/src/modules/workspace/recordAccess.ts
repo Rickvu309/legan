@@ -1,7 +1,7 @@
 import type { roleOf } from './access.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 
-type Places = Parameters<typeof roleOf>[2]
+type Places = Parameters<typeof roleOf>[2] & { factory?: boolean }
 type Subject = { reader: Reader; places: Places }
 type Reach = 'everyone' | 'owner' | 'nobody'
 type Read = Pick<WorkspaceRecord, 'collection' | 'id' | 'data'>
@@ -122,9 +122,11 @@ function reachOf({ collection, id, data }: Read, subject: Subject): Reach {
     if (kind === 'initiative') return 'owner'
     return kind === 'project' ? placedProjectReach(target, subject) : 'nobody'
   }
+  if (collection === 'checkTries') return (places.factory ?? places.role === 'Owner') ? 'everyone' : 'nobody'
   if (FACTORY_PROJECTS.has(collection)) {
     const { project } = projectRecordPlace(data)!
-    return project === null ? 'owner' : strictest('owner', placedProjectReach(project, subject))
+    if (!(places.factory ?? places.role === 'Owner')) return 'nobody'
+    return project === null ? 'owner' : placedProjectReach(project, subject)
   }
   if (collection === 'projects') return places.projects.has(id) ? projectReach(id, subject) : strictest('owner', teamReach(data['team'], subject))
   if (collection === 'savedViews' || collection === 'orgViews') return viewReach(data, subject)
