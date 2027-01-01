@@ -35,6 +35,7 @@ import { filled, isLocal, isUnkept, isWaiting, pictureWords, sentOf, withWaiting
 import { holdEdits } from './openEdits.ts'
 import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
+import { useDesignView } from './DesignView.tsx'
 import './Editor.css'
 
 type EdBlock = { id: string; type: BlockType | 'cell'; chartKind?: ChartBlock['chartKind']; text?: string; html?: string; level?: number; done?: boolean; start?: number; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
@@ -70,6 +71,7 @@ const SLASH: SlashItem[] = [
   { id: 'checklist', label: 'Checklist', icon: 'checkSel', to: { type: 'check' } },
   { id: 'quote', label: 'Quote', icon: 'quote', to: { type: 'quote' } },
   { id: 'code', label: 'Code block', icon: 'edCode', to: { type: 'code' } },
+  { id: 'design', label: 'Design preview', icon: 'edCode' },
   { id: 'callout', label: 'Callout', icon: 'edCallout', to: { type: 'callout' } },
   { id: 'table', label: 'Table', icon: 'iTable' },
   { id: 'picture', label: 'Picture', icon: 'picture' },
@@ -232,18 +234,19 @@ const Editable = memo(function Editable({ b, className, ph, hint, label, reg, re
 type CodeBlockProps = { b: EdBlock; reg: Register; readOnly?: boolean | undefined; on: Handlers; changed: boolean }
 
 const CodeBlock = memo(function CodeBlock({ b, reg, readOnly, on, changed }: CodeBlockProps) {
+  const { label, preview } = useDesignView(b.text || '')
   const lines = (b.text || '').split('\n').length
   return (
-    <div className="ed-code ed-node" data-changed={changed ? '' : undefined}>
+    <div className="ed-code ed-node" data-block={preview ? b.id : undefined} data-changed={changed ? '' : undefined}>
       <div className="ed-code-bar">
-        <span className="ed-code-lang">Plaintext</span>
+        {label}
         <IconButton icon="copy" label="Copy code" size="sm" onClick={() => copyWithToast(b.text || '', 'Code copied')} />
         {!readOnly && <><i className="ed-code-sep" /><IconButton icon="trash" label="Remove code block" size="sm" onClick={() => on.remove(b.id)} /></>}
       </div>
-      <div className="ed-code-body">
+      {preview ?? <div className="ed-code-body">
         <div className="ed-code-gutter" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <div key={i}>{i + 1}</div>)}</div>
         <Editable b={b} plain className="wx-code" label="Code" reg={reg} readOnly={readOnly} on={on} changed={changed} />
-      </div>
+      </div>}
     </div>
   )
 })
@@ -495,11 +498,11 @@ export function Editor({ documentId, initial, pictureVersion, incoming, pressed,
     commit(withField(b.id, { ...b, text }), true)
     focus(b.id, from, { end: to, reveal: start === end })
   }
+  const writable = (b: EdBlock) => TEXTUAL.includes(b.type) && (b.type !== 'code' || !!refs.current[b.id])
   const remove = (id: string) => {
     const i = idx(id)
     const rest = blocks.filter(b => b.id !== id)
     const next: EdBlock[] = rest.length ? rest : [newBlock()]
-    const writable = (b: EdBlock) => TEXTUAL.includes(b.type)
     const near = (fits: (b: EdBlock) => boolean) => next.slice(i).find(fits) ?? next.slice(0, i).findLast(fits)
     const to = near(writable) ?? near(b => b.type === 'table' && !b.chartKind)
     commit(next)
@@ -521,7 +524,12 @@ export function Editor({ documentId, initial, pictureVersion, incoming, pressed,
     setSlash(null)
     if (!item) return
     if (item.to) { replace(b.id, retype(withText(b, ''), item.to)); focus(b.id, 'start') }
-    else if (item.id === 'table') {
+    else if (item.id === 'design') {
+      const text = '<!doctype html><html data-design><head><title>New screen / Default</title>\n<style>body{font:16px system-ui;padding:24px}</style></head>\n<body><h2>New screen</h2><p>Choose Code to edit this design.</p></body></html>'
+      const after = newBlock()
+      commit(blocks.flatMap<EdBlock>(x => x.id === b.id ? [{ id: b.id, type: 'code', text }, after] : [x]))
+      focus(after.id, 'start')
+    } else if (item.id === 'table') {
       const t: EdBlock = { id: b.id, type: 'table', rows: [['', '', ''], ['', '', ''], ['', '', '']] }
       const after = newBlock()
       commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [t, after] : [x])))
@@ -547,7 +555,7 @@ export function Editor({ documentId, initial, pictureVersion, incoming, pressed,
     const here = blocks[i]!
     const blank = here.type === 'p' && !here.text
     const below = blank ? here : blocks[i + 1]
-    const next = below && TEXTUAL.includes(below.type) ? below : newBlock()
+    const next = below && writable(below) ? below : newBlock()
     commit([...blocks.slice(0, blank ? i : i + 1), ...made, ...(next === below ? [] : [next]), ...blocks.slice(blank ? i : i + 1)])
     focus(next.id, 'start')
     made.forEach((block, n) => pictures.start(block.id, picked[n]!))
@@ -555,7 +563,7 @@ export function Editor({ documentId, initial, pictureVersion, incoming, pressed,
 
   const leavePicture = (id: string, way: 'up' | 'down') => {
     const i = idx(id)
-    const to = way === 'up' ? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type)) : blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type))
+    const to = way === 'up' ? blocks.slice(0, i).findLast(writable) : blocks.slice(i + 1).find(writable)
     if (to) placeCaret(refs.current[to.id], way === 'up' ? 'end' : 'start')
   }
 
@@ -647,7 +655,7 @@ export function Editor({ documentId, initial, pictureVersion, incoming, pressed,
       const length = (b.text || '').length
       return { b, sel: { ...at.sel, start: Math.min(at.sel.start, length), end: Math.min(at.sel.end, length) } }
     }
-    const last = blocks.findLast(x => TEXTUAL.includes(x.type))
+    const last = blocks.findLast(writable)
     const end = (last?.text || '').length
     return last ? { b: last, sel: { start: end, end, collapsed: true } } : null
   }
@@ -847,19 +855,19 @@ export function Editor({ documentId, initial, pictureVersion, incoming, pressed,
       if (i > 0) {
         const prev = blocks[i - 1]!
         e.preventDefault()
-        if (TEXTUAL.includes(prev.type)) {
+        if (writable(prev)) {
           const at = (prev.text || '').length
           const joined = prev.type === 'code' ? { ...prev, text: (prev.text as string) + (b.text as string) } : withRuns(prev, concatRuns(blockRuns(prev), blockRuns(b)))
           commit([...blocks.slice(0, i - 1), joined, ...blocks.slice(i + 1)])
           focus(prev.id, at || 'start')
-        } else if (!b.text) remove(b.id)
+        } else if (!b.text && prev.type !== 'code') remove(b.id)
       }
       return
     }
     if (e.key === 'ArrowUp' && sel.collapsed && sel.start === 0 && i > 0) {
-      for (let j = i - 1; j >= 0; j--) if (TEXTUAL.includes(blocks[j]!.type)) { e.preventDefault(); placeCaret(refs.current[blocks[j]!.id], 'end'); break }
+      for (let j = i - 1; j >= 0; j--) if (writable(blocks[j]!)) { e.preventDefault(); placeCaret(refs.current[blocks[j]!.id], 'end'); break }
     } else if (e.key === 'ArrowDown' && sel.collapsed && sel.start === length && i < blocks.length - 1) {
-      for (let j = i + 1; j < blocks.length; j++) if (TEXTUAL.includes(blocks[j]!.type)) { e.preventDefault(); placeCaret(refs.current[blocks[j]!.id], 'start'); break }
+      for (let j = i + 1; j < blocks.length; j++) if (writable(blocks[j]!)) { e.preventDefault(); placeCaret(refs.current[blocks[j]!.id], 'start'); break }
     }
   }
 
