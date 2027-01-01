@@ -6,6 +6,7 @@ import { LATE_MS, stateIn } from './moves.ts'
 import { AWAY, IN_ORDER, IN_TURN, pauseBeforeStop, pauseOwn, STATE, WAITS, type OwnLine, type Sent, type ShowLine } from './ownLine.ts'
 import type { RunRow, RunView, StartInput } from './store.ts'
 
+export type Stops = boolean | 'keeps_messages'
 export type WaitingState = 'waiting' | 'handed' | 'read' | 'unclear' | 'started' | 'refused' | 'stopped'
 export type WaitingMessage = {
   id: string; session: string; person: AccountId; from: string | null; writtenBy: WrittenBy | null; key: string; countsFor: string | null
@@ -103,8 +104,8 @@ async function leaveLine(tx: Tx, platform: Told, accountId: AccountId, session: 
   await tell(tx, platform, accountId, newId('left', platform.clock.now().getTime()), rows)
 }
 
-export async function stopLine(tx: Tx, platform: Told, show: ShowLine, row: Pick<Ended, 'id' | 'account_id' | 'session_id'>): Promise<void> {
-  await endAgents(tx, platform, row, 'chat_stopped')
+export async function stopLine(tx: Tx, platform: Told, show: ShowLine, row: Pick<Ended, 'id' | 'account_id' | 'session_id'>, keepsMessages: boolean): Promise<void> {
+  if (!keepsMessages) await endAgents(tx, platform, row, 'chat_stopped')
   if (await pauseOwn(tx, platform, row.account_id, row.session_id)) await show(tx, row.account_id, row.session_id)
 }
 

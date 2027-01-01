@@ -18,7 +18,7 @@ import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.
 import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { forgetPerson, lineIn } from './ownLine.ts'
-import { lineAfter, stopLine, tellWriters } from './waiting.ts'
+import { lineAfter, stopLine, tellWriters, type Stops } from './waiting.ts'
 import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside } from './insideTurn.ts'
 import { compactEvents } from './compact.ts'
 import { keptCodeOf, type Told } from './unfinished.ts'
@@ -1485,7 +1485,7 @@ export type Store = {
   startMoved(asked: MoveAsked, start: StartMoved): Promise<void>
   buildMoves: BuildMoves<RunView>
   stop(accountId: AccountId, runId: RunId, person: AccountId | null, still?: Still): Promise<RunView | null>
-  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
+  stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => Stops | Promise<Stops>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   waitingForHub(accountId: AccountId, hub: string): Promise<number>
   turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
@@ -3450,15 +3450,15 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null`, [accountId, runId])
   }
 
-  async function endLine(tx: Tx, row: RunRow): Promise<void> {
+  async function endLine(tx: Tx, row: RunRow, keepsMessages: boolean): Promise<void> {
     await records.mutate(row.account_id, ORIGIN, [], { tx })
-    await stopLine(tx, platform, lineIn(records, platform), row)
+    await stopLine(tx, platform, lineIn(records, platform), row, keepsMessages)
   }
 
-  async function stopAsking(tx: Tx, row: RunRow): Promise<void> {
+  async function stopAsking(tx: Tx, row: RunRow, keepsMessages = false): Promise<void> {
     const now = clock.now()
     await tellStopped(tx, row)
-    await endLine(tx, row)
+    await endLine(tx, row, keepsMessages)
     Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now })
     await show(tx, row, true)
     await notice(tx, row, 'inbox-stopped')
@@ -3466,10 +3466,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     logFor(row).info('runs.question_stopped', {})
   }
 
-  async function stopRow(tx: Tx, row: RunRow): Promise<void> {
+  async function stopRow(tx: Tx, row: RunRow, keepsMessages = false): Promise<void> {
     const now = clock.now()
     const wasMoving = stopsMove(row)
-    if (!row.work && !row.turn) await endLine(tx, row)
+    if (!row.work && !row.turn) await endLine(tx, row, keepsMessages)
     if (wasMoving && row.state === 'stopped') return settle(tx, row)
     if (!row.stop_requested_at || wasMoving) await tellStopped(tx, row)
     if (row.state === 'queued') {
@@ -3708,7 +3708,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const going = async (accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]> => (await goingOf(db, accountId, runIds)).map(({ asked }) => asked)
 
-  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>> {
+  async function stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => Stops | Promise<Stops>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>> {
     if (!runIds.length) return []
     const { rows: sessions } = await tx.query<{ id: string }>('select distinct session_id as id from runs_runs where account_id = $1 and id = any($2) and turn is null order by id', [accountId, runIds])
     for (const { id } of sessions) await lockSession(tx, accountId, id)
@@ -3722,8 +3722,9 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (mayStillChange.length) await tx.query(`update runs_runs set chosen = '[]' where id = any($1)`, [mayStillChange.map(({ id }) => id)])
     const done = []
     for (const { asked, runs, row } of together) {
-      const stopped = await stops({ asked, runs })
-      if (stopped) await (row.state === 'waiting_input' && !row.work ? stopAsking(tx, row) : stopRow(tx, row))
+      const answer = await stops({ asked, runs })
+      const stopped = !!answer
+      if (stopped) await (row.state === 'waiting_input' && !row.work ? stopAsking : stopRow)(tx, row, answer === 'keeps_messages')
       done.push({ asked, state: row.state, stopped })
     }
     return done

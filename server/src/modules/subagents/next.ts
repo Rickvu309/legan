@@ -148,10 +148,8 @@ export function createNext({ platform: { db, clock }, store, records, machines, 
       })
     },
 
-    async waiting(tx: Tx, chat: Chat, sessions: readonly string[]): Promise<ReadonlyMap<string, string[]>> {
-      const { goes, over } = await nextMessages(tx, runs, chat, clock.now())
-      const idsOf = (session: string) => [...over.flatMap(one => (one.session === session ? one.messages : [])), ...goes.get(session) ?? []].map(({ id }) => id)
-      return new Map(sessions.map(session => [session, idsOf(session)] as const).filter(([, ids]) => ids.length))
+    async waiting(tx: Tx, { accountId, main }: Chat): Promise<WaitingMessage[]> {
+      return (await line.of(tx, accountId, main)).filter(one => one.state === 'waiting' && toSubagent(one))
     },
 
     stop: (tx: Tx, accountId: AccountId, ids: readonly string[], by: StoppedBy): Promise<string[]> =>
