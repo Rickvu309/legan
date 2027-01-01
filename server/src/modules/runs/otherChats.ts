@@ -158,7 +158,7 @@ export function createOtherChats(records: Pick<WorkspaceHandle, 'list' | 'withOr
       const every = words.map((_, at) => at + 1)
       const chats = [...rows].map(([sessionId, runs]): ChatFound => {
         const seen = runs.filter(run => !shown.hidden.has(run.id))
-        const hit = (run: Row) => (run.id === named ? every : has.get(`${sessionId} ${run.id}`) ?? [])
+        const hit = (run: Row) => (run.id === asText ? every : has.get(`${sessionId} ${run.id}`) ?? [])
         const { title, titleOutside, titleFrom } = about(sessionId, titles.get(sessionId) ?? '', runs, clean, held, shown)
         return {
           sessionId, title, titleOutside, titleFrom, inTitle: has.get(`${sessionId} `) ?? [],
