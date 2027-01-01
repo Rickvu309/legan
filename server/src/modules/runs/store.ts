@@ -951,7 +951,7 @@ export function sentModel(row: Pick<RunRow, 'agent' | 'model' | 'source'>, agent
 const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | null =>
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
-const FACTORY_ACCESS_FROM = [0, 2, 265]
+const FACTORY_ACCESS_FROM = [0, 2, 266]
 const CHECKS_FROM = [0, 2, 14]
 const READS_FROM = [0, 2, 105]
 export const FACTORY_CHARS = 160_000
