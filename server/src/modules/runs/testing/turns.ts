@@ -165,6 +165,7 @@ export function keepsWaitingLikeAnEarlierServer(db: Db): void {
 }
 
 export const LINE_OF_A_CHAT = /from runs_waiting where account_id = \$1 and from_session = \$2 order by n/
+export const CHATS_TO_STOP = /select distinct session_id as id from runs_runs/
 export const HOLDS_TURNS = /from runs_runs where account_id = \$1 and id = any\(\$2\) order by n for update/
 export const TURNS_MAY_CHANGE = /r\.chosen <> '\[\]'/
 export const CHANGES_A_TURN = /^\s*update runs_runs set/

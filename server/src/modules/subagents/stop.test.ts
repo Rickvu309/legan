@@ -103,7 +103,7 @@ test('a deleted chat of one sub-agent stops and forgets that one', async () => {
 
 const stoppedBy = async (s: Bench) => Object.fromEntries((await s.platform.db.query<{ run: string; by: string | null }>('select run_id as run, stopped_by as by from subagents_starts')).rows.map(row => [row.run, row.by]))
 
-test('it is written down who stopped a sub-agent, on its newest start, and with the main chat also for one that had ended', async () => {
+test('older servers still see the wake block on the newest start, even for earlier results', async () => {
   const s = await bench()
   const main = await s.main()
   const chat = await session(s, main.id)
