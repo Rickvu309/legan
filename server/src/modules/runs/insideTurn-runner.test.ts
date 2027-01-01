@@ -5,7 +5,7 @@ import type { RunView } from './index.ts'
 import { NETWORK_MS, realRunner, until } from './testing/realRunner.ts'
 
 const MESSAGES = ['One', 'Two', 'Three', 'Four', 'Five']
-const SOON_MS = 2_000
+const SOON_MS = 500
 
 const AGENT = `
 let count = 0

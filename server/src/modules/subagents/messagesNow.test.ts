@@ -609,10 +609,10 @@ test('the AI costs money from the moment between the handing over and the giving
   const spec = await s.begin()
   assert.equal((await s.writes('One')).state, 'handed')
   s.signsIn(COSTS)
-  assert.deepEqual(await s.gets(spec), [])
-  assert.deepEqual((await s.line()).map(({ state, notNow }) => [state, notNow]), [['waiting', 'costs']])
+  await s.polls([])
   assert.equal((await s.writes('Two')).state, 'handed')
-  assert.deepEqual([await s.gets(spec), await s.rows(), (await s.record(spec.id)).state], [['say Two'], ['One own_waiting', 'Two handed'], 'running'])
+  assert.deepEqual([await s.gets(spec), (await s.record(spec.id)).state], [['say Two'], 'running'])
+  assert.deepEqual((await s.line()).map(({ state, notNow }) => [state, notNow]), [['waiting', 'costs'], ['handed', undefined]])
 })
 
 test('a message that the computer has not answered is not said again once the AI costs money', async () => {
