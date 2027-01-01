@@ -27,14 +27,31 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
   return { outside: rows.some(row => row.outside) || (await outsideNow(asked)).size > 0, usedWeb: rows.some(row => row.used_web) }
 }
 
-export async function filesRead(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, FileId[]>> {
-  if (!runIds.length) return new Map()
-  const { rows } = await q.query<{ run: RunId; files: FileId[] }>(
-    `select f.id as run, array_agg(distinct input ->> 'fileId') as files from runs_runs f join runs_runs e on ${BEFORE} and e.id <> all(f.without) cross join jsonb_array_elements(e.inputs) as input
-     where f.account_id = $1 and f.id = any($2) group by f.id`,
-    [accountId, [...new Set(runIds)]],
-  )
-  return new Map(rows.map(({ run, files }) => [run, files]))
+export type Behind = { files: FileId[]; projects: string[] }
+
+type ReadTurn = { id: RunId; chat: string; without: RunId[]; project: string | null; files: FileId[] }
+
+function behindIn(turns: readonly ReadTurn[], read: ReadonlySet<RunId>): ReadTurn[] {
+  const leftOut = new Map<string, ReadonlySet<RunId>>()
+  return turns.filter(({ id, chat, without }) => {
+    const before = leftOut.get(chat)
+    if (read.has(id)) leftOut.set(chat, new Set(before ? without.filter(one => before.has(one)) : without))
+    return leftOut.get(chat)?.has(id) === false
+  })
+}
+
+export async function behindRead(q: Queryable, accountId: AccountId, lists: readonly (readonly RunId[])[]): Promise<Behind[]> {
+  const asked = [...new Set(lists.flat())]
+  const { rows } = asked.length ? await q.query<ReadTurn>(
+    `select e.id, e.session_id as chat, e.without, e.project_id as project, array(select input ->> 'fileId' from jsonb_array_elements(e.inputs) as input) as files
+     from (select session_id, max(n) as n from runs_runs where account_id = $1 and id = any($2) group by session_id) f
+     join runs_runs e on e.account_id = $1 and e.session_id = f.session_id and e.n <= f.n order by e.n desc`,
+    [accountId, asked],
+  ) : { rows: [] }
+  return lists.map(list => {
+    const turns = list.length ? behindIn(rows, new Set(list)) : []
+    return { files: [...new Set(turns.flatMap(turn => turn.files))], projects: [...new Set(turns.flatMap(turn => turn.project ?? []))] }
+  })
 }
 
 export async function writerOf(q: Queryable, accountId: AccountId, written: WrittenBy | undefined): Promise<WrittenPlace | null> {

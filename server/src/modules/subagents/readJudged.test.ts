@@ -14,12 +14,14 @@ async function readChat() {
   const file = { name: 'plan.txt', body: new TextEncoder().encode('Words'), source: 'export', idempotencyKey: 'plan' } as const
   const ref = await s.files.put(s.me, { ...file, outside: false })
   await s.write('documents', 'PLAN', { title: 'Plan', body: 'x' })
-  await oldChat(s, READ, [['How much?', 'The budget is 700.']], { sources: ['PLAN'], inputs: [{ fileId: ref.id as FileId, path: 'inputs/plan.txt' }] })
+  await s.write('projects', 'WORK', { name: 'Work' })
+  await oldChat(s, READ, [['How much?', 'The budget is 700.']], { projectId: 'WORK', sources: ['PLAN'], inputs: [{ fileId: ref.id as FileId, path: 'inputs/plan.txt' }] })
   const first = await s.main({ sessionId: CHAT, message: 'Go' })
   assert.match((await send(s, first, 'read_chat', { chat: 'chat-budget00' }).told()).text, /700/)
   await s.done(first)
   const marks: Record<string, () => Promise<unknown>> = {
     document: () => s.platform.db.tx(tx => s.records.markInPlace(tx, s.me, 'documents', ['PLAN'])),
+    project: () => s.platform.db.tx(tx => s.records.markInPlace(tx, s.me, 'projects', ['WORK'])),
     file: () => s.files.put(s.me, { ...file, outside: true }),
   }
   return { s, marks }
@@ -32,7 +34,7 @@ async function taken(s: Now) {
   return assert.fail('the computer took no turn')
 }
 
-for (const what of ['document', 'file']) for (const when of ['before', 'after']) test(`a turn has no web when a ${what} of a chat that an earlier turn read is marked ${when} the send`, async () => {
+for (const what of ['document', 'project', 'file']) for (const when of ['before', 'after']) test(`a turn has no web when a ${what} of a chat that an earlier turn read is marked ${when} the send`, async () => {
   const { s, marks } = await readChat()
   if (when === 'before') await marks[what]!()
   const sent = await next(s)
