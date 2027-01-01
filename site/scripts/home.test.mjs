@@ -10,7 +10,7 @@ import { productPage } from './product-pages.mjs'
 import { EVERYTHING, pagesFor, PUBLISHED } from './published.mjs'
 
 const published = { home: true, legal: true }
-const page = (products = PRODUCTS, more = {}) => homePage({ products, published, script: '/home.js', blueprint: '/blueprint.webp', ...more })
+const page = (products = PRODUCTS, more = {}) => homePage({ products, published, script: '/home.js', ...more })
 const change = (key, fields) => PRODUCTS.map(product => (product.key === key ? { ...product, ...fields } : product))
 const words = html => html.replace(/<(style|script|title)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const between = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)))
@@ -19,23 +19,23 @@ test('a new name in the product list reaches every place, and the old one is on 
   const steps = STEPS.map(({ who, text }) => ({ who: who.replace('Office', 'Desk'), text }))
   const html = page(change('task', { name: 'Desk', address: 'https://desk.legan.app' }), { steps })
   assert.doesNotMatch(html.replaceAll('task@in.legan.app', ''), /\b[Tt]ask\b|\bOffice\b|office\.legan/)
-  for (const text of ['<title>Legan · Desk and Factory</title>', '<a href="#desk">Desk</a>', 'id="desk"', 'Legan Desk <span>Beta</span>', '<a class="button" href="https://desk.legan.app">Open Legan Desk</a>', 'Read about Desk', '<strong>Desk or Factory</strong>', 'Desk makes an issue']) assert.ok(html.includes(text), text)
+  for (const text of ['<title>Legan · Desk and Factory</title>', '<strong>Desk</strong>', 'id="desk"', 'Legan Desk <span>Beta</span>', '<a class="btn" href="https://desk.legan.app">Open Legan Desk</a>', 'Read about Desk', '<strong>Desk or Factory</strong>', 'Desk makes an issue']) assert.ok(html.includes(text), text)
 })
 
 test('a chapter whose product left the list stops the build', () => {
   assert.throws(() => page(change('task', { key: 'office' })), /has a chapter for task, which is not in the product list/)
 })
 
-test('the page makes one promise and names every product with its stage, in the order of the list', () => {
+test('the page makes one promise and names every product with its stage, in the order of the tour', () => {
   const html = page(change('bot', { stage: 'In development' }))
   const titles = html.match(/<h1[\s>][\s\S]*?<\/h1>/g)
   assert.equal(titles.length, 1)
   assert.ok(words(titles[0]).trim().split(' ').length <= 8)
   const text = words(html)
-  const places = ['Legan Office Beta', 'Legan Factory Beta', 'Router Beta', 'Bot In development'].map(name => text.indexOf(name))
+  const places = ['Legan Office Beta', 'Legan Bot In development', 'Legan Factory Beta', 'Legan Router Beta'].map(name => text.indexOf(name))
   assert.ok(places.every((at, i) => at > (places[i - 1] ?? 0)), places.join())
   const footer = words(between(html, '<nav aria-label="Products">', '</nav>')).trim()
-  assert.equal(footer, ['Products', ...PRODUCTS.map(({ name }) => name)].join(' '))
+  assert.equal(footer, ['Products', 'Office', 'Bot', 'Factory', 'Router'].join(' '))
 })
 
 test('a product whose address is not open gets no link to it', () => {
@@ -116,17 +116,19 @@ test('the list that is asked on opening day holds every outside address of the h
   assert.deepEqual([...found].sort(), [...OUTSIDE, ...products].sort())
 })
 
-test('every picture of the product says that it is a sample, and nothing old came along', () => {
+test('the three illustrated drafts each link to a full document and have a cover and inside page', () => {
   const html = page()
-  const pictures = [...html.matchAll(/<div class="bar">.*?<\/div>|<figcaption[\s\S]*?<\/figcaption>/g)].map(([text]) => text)
-  assert.equal(pictures.length, 3)
-  for (const picture of pictures) assert.ok(picture.includes('<span>Sample</span>'), picture)
-  assert.doesNotMatch(html, /Minh(%20| )Corp|>(Overview|Guide|Diff)</)
+  const files = [...html.matchAll(/data-pdf="\/([^"]+)"/g)].map(match => match[1])
+  assert.deepEqual(files, ['meeting-brief.pdf', 'client-memo.pdf', 'project-proposal.pdf'])
+  for (const file of files) assert.equal(readFileSync(new URL('../src/gallery/' + file, import.meta.url)).subarray(0, 5).toString(), '%PDF-')
+  assert.equal(html.match(/data-large=/g).length, 6)
+  assert.match(html, /What Legan drafts/)
+  assert.doesNotMatch(html, /What changed this quarter|Where does client data|<div class="window"|class="blueprint"/)
 })
 
 test('the footer and the text name Privacy and Terms only while they are published', () => {
   const shown = legal => pagesFor([{ file: 'index.html', path: '/', html: published => page(PRODUCTS, { published }) }], { ...EVERYTHING, legal })[0].html
-  assert.match(shown(true), /<a href="\/privacy">Privacy<\/a> says what else it stores\./)
+  assert.match(shown(true), /<a href="\/terms">Terms<\/a>/)
   assert.match(shown(true).split('<footer')[1], /<a href="\/privacy">Privacy<\/a>/)
   assert.doesNotMatch(shown(false), /href="\/(privacy|terms)"/)
 })
