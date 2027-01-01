@@ -89,11 +89,11 @@ function Actions({ connection }: { connection: Connection }) {
   if (!rows.length) return <EmptyState variant="inline" title="No recent actions" />
   return <>
     <SettingsRow label="Recent actions" description="The last 100 actions appear here. You can undo changes for 24 hours. Later edits stay." />
-    {rows.map(({ id: target, at, label, link, note, canUndo }) => (
+    {rows.map(({ id: target, at, label, link, note, canUndo }, index) => (
       <SettingsRow key={target} label={label} description={<>
         {link && <a href={hrefTo(link.path)}><bdi className="agent-name">{link.title}</bdi></a>}{' '}
         <span>{time(whenText(at))}</span>{' '}{note}
-      </>} control={canUndo && <Button aria-label={`Undo ${label}. ${link?.title ?? ''} ${time(whenText(at))}. ${at}`} disabled={busy} onClick={() => void undo(target)}>Undo</Button>} />
+      </>} control={canUndo && <Button aria-label={`Undo ${label}. ${link?.title ?? ''} ${time(whenText(at))}. Action ${index + 1}`} disabled={busy} onClick={() => void undo(target)}>Undo</Button>} />
     ))}
   </>
 }

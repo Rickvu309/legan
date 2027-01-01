@@ -301,3 +301,19 @@ for (const mode of ['edit','delete','project']) test('document permission after 
     assert.deepEqual((await get())?.data?.web ?? null,before ?? null)
   }
 })
+
+test('a child keeps its new title and another child keeps its new parent', async t => {
+  const b = await setup(t)
+  await b.put(b.place, [
+    ['issues', 'other', issue('Other')],
+    ['issues', 'left', issue('Left', { parent: 'ONE' })],
+    ['issues', 'right', issue('Right', { parent: 'ONE' })],
+  ])
+  factOf(await b.agent.use('delete', { kind: 'issue', id: 'ONE', revision: 1, request_id: 'gone' }))
+  await b.patch(b.place, 'issues', 'left', { title: 'Later' })
+  await b.patch(b.place, 'issues', 'right', { parent: 'other' })
+  assert.match((await b.undo('gone')).content[0].text, /Kept later changes/)
+  const left = (await b.records.get(b.place, 'issues', 'left'))?.data
+  assert.deepEqual([left?.title, left?.parent], ['Later', 'ONE'])
+  assert.equal((await b.records.get(b.place, 'issues', 'right'))?.data?.parent, 'other')
+})
