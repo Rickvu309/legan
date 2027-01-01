@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AskedResult, WorkSpec } from '../../../../shared/index.ts'
 import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
-import { bench as routerBench, REPO, type Paired } from './testing/router.ts'
+import { bench as routerBench, putWorkOrders, REPO, type Paired } from './testing/router.ts'
 
 const HEAD = 'b'.repeat(40)
 const MAIN = 'c'.repeat(40)
@@ -12,6 +12,7 @@ const compare = (results = [result(1), result(2)], more: object = {}) => ({ acti
 
 async function bench() {
   const s = await routerBench()
+  await putWorkOrders(s, 'portal', [result(1).order, result(2).order, result(3).order])
   const desk = await s.computer('Desk')
   let n = 0
   const ask = (work = compare(), on: Paired = desk, sessionId = `fits-${on.machineId}`) => s.start({ sessionId, requestId: `compare-${++n}`, machineId: on.machineId, work })

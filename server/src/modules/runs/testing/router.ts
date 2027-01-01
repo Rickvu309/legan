@@ -25,6 +25,13 @@ export type Paired = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['pair'
 
 export const bench = async (options: Parameters<typeof setup>[0] = {}) => benchOn(await setup(options))
 
+export async function putWorkOrders(s: Awaited<ReturnType<typeof bench>>, project: string, ids: readonly string[]) {
+  const placed = await s.records.mutate(s.person.accountId, 'server:factory', ids.map(id => ({
+    mutationId: `factory:order:${id}`, op: 'put', collection: 'workOrders', id, data: { project },
+  })))
+  assert.deepEqual(placed.map(order => order.status), ids.map(() => 'applied'))
+}
+
 async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
   const person = await testSignIn(s.app, s.platform)
   s.runs.workGrants(s.machines.grants)
