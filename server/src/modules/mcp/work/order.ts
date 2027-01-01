@@ -108,9 +108,9 @@ export function orderTargets({ factory: { builds, read }, platform: { db }, reco
 
     stop: (asked, call) => call.act(async ({ actorFor, key }) => {
       const { order, before, line, attempt } = await locate(call, asked)
-      if (line) return builds.leaveLine(actorFor(before), order, { requestId: key })
+      if (line) return builds.leaveLine(actorFor({}), order, { requestId: key })
       if (!attempt) throw new ToolRefused('This work order has no build to stop.')
-      return builds.stop(actorFor(before), attempt, { requestId: key })
+      return builds.stop(actorFor({}), attempt, { requestId: key })
     }),
 
     async tell(did, { records: touched }, call) {
