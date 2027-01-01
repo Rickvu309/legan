@@ -53,12 +53,12 @@ export function createGoesOn({ platform: { db, log }, store, records, runs, ai, 
     const { mainRun } = asked.get(run)!
     const [its, view, asker, request] = await Promise.all([runs.chats.asker(db, accountId, run), runs.get(accountId, run), runs.chats.asker(db, accountId, mainRun), requestAt(db, runs.chats, accountId, mainRun)])
     if (!its?.source || !view?.machineId || !asker) throw changed()
-    const { source, account, mark } = its
+    const { source, account, mark, chosen } = its
     const model = view.requestedModel
     const message = (await runs.chats.ownWords(db, accountId, ended.person, { run: request })).join('\n')
     await runs.start(accountId, {
       sessionId: ended.sessionId, requestId: againId(run), message: AFTER_A_RESTART, startedBy: ended.person, writtenBy: { by: 'legan', run: mainRun },
-      kind: 'chat', projectId: ended.projectId, chosen: its.chosen.filter(id => asker.chosen.includes(id)),
+      kind: 'chat', projectId: ended.projectId, sources: chosen, chosen,
       pick: { source, ...(account && { account }), ...(model && { model }), machine: view.machineId }, mark,
     }, {
       still: async tx => {
@@ -66,7 +66,9 @@ export function createGoesOn({ platform: { db, log }, store, records, runs, ai, 
         const family = await read(tx, chat, { tx })
         const usual = await settingOf(records, accountId, { tx })
         if (!family || !usual || !goOnNow(family, now()).includes(run) || !(await records.get(accountId, 'agentSessions', ended.sessionId, { tx }))?.data || (await runs.line.held(tx, accountId, [ended.sessionId])).size) throw changed()
-        await ai.check(tx, accountId, { source, ...(account && { account }), model: ended.model }, { main: asker, usual, message })
+        const [itsNow, askerNow] = [await runs.chats.asker(tx, accountId, run), await runs.chats.asker(tx, accountId, mainRun)]
+        if (!itsNow || !askerNow || chosen.some(id => !itsNow.chosen.includes(id) || !askerNow.chosen.includes(id))) throw changed()
+        await ai.check(tx, accountId, { source, ...(account && { account }), model: ended.model }, { main: askerNow, usual, message })
       },
     })
   }

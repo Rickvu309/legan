@@ -198,6 +198,31 @@ test('a sub-agent that was lost first, and whose computer then restarted, goes o
   assert.equal((await again()).length, 1)
 })
 
+for (const isTakenBack of [true, false]) test(`a document that the person ${isTakenBack ? 'takes back just before the new turn starts is not handed on: the sub-agent does not go on, and the main chat hears the end' : 'still allows is allowed in the new turn too'}`, async () => {
+  const s = await bench()
+  await s.write('documents', 'DOC', { title: 'Offer', blocks: [{ id: 'b1', type: 'paragraph', text: 'Own' }] })
+  const allowed = { sessionId: 'talk', sources: ['DOC'], chosen: ['DOC'] }
+  const first = await s.main(allowed)
+  await s.report(first, [{ type: 'failed', error: 'No.' }])
+  const main = await s.main(allowed)
+  const sub = await s.started(main.id, { documents: ['DOC'] })
+  const spec = await s.works(sub.run)
+  await s.report(spec, [RESTARTED])
+  const { ownWords } = s.runs.chats
+  let times = 0
+  s.runs.chats.ownWords = async (...asked) => {
+    if (!times++ && isTakenBack) await s.platform.db.tx(tx => s.runs.stopTogether(tx, s.me, [first.id], () => true))
+    return ownWords(...asked)
+  }
+  await s.drain()
+  assert.ok(times > 0)
+  const turns = await turnsIn(s.platform.db, s.me, sub.session)
+  assert.deepEqual(turns.map(({ chosen }) => chosen), isTakenBack ? [['DOC']] : [['DOC'], ['DOC']])
+  await s.done(await s.works(main.id))
+  await s.drain()
+  assert.equal((await turnsIn(s.platform.db, s.me, 'talk')).some(({ prompt }) => prompt.includes('failed, because Legan restarted')), isTakenBack)
+})
+
 for (const agent of ['claude', 'codex', 'grok'] as const) test(`a sub-agent of ${agent} resumes its saved conversation, and Legan stands as the writer in its chat`, async () => {
   const s = await bench({ accounts: [signIn(agent)], on: { agent, source: sourceOf(agent) } })
   const first = await s.main({ pick: { agent, chosen: true } })
