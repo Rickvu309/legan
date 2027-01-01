@@ -673,7 +673,7 @@ export function createRunner({
     if (!job.proxy) return { runAgent: run.near?.during(runLocal) ?? runLocal, limited, onLimits: source ? undefined : accounts.hears(agent), agentEnded: error => agentEnded(run, error, source) }
     return {
       onLimits: needsAgentHere(run) ? accounts.hears(agent) : undefined,
-      runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, ...network }),
+      runAgent: proxiedAgent({ api, proxy: job.proxy, signedIn, runLocal, onAway: job.action === 'build' ? files => leftovers.away(run.id, files) : undefined, ...network }),
       limited,
       agentEnded: needsAgentHere(run) ? error => accounts.ended(agent, error) : error => signInRefused(agent, error)
         ? { error: `The ${AGENTS[agent].name} sign-in on the computer with the account has expired. To sign in again, run this on that computer: ${ANYWHERE} account login ${agent}`, reason: 'account_expired' }
@@ -693,11 +693,12 @@ export function createRunner({
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked, notArranged: blocked && sandbox.arrangedState?.()?.problem === blocked ? blocked : null }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
+    if (job.order) leftovers.instead(job.order)
     const does = job.action === 'test' ? testAttempt : build
     return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent(facts) {
-        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, base: facts.base, start: facts.start, branch: facts.branch })
+        if (facts) leftovers.begin(run, facts.dir, { repository: job.repository, key: job.key, attempt: job.attempt, title: job.title, base: facts.base, start: facts.start, branch: facts.branch, order: job.order, apart: !!job.proxy?.address })
         dispatch(run, { type: 'spawned' })
       },
       onEnded(over) {

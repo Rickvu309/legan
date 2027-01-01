@@ -7,7 +7,7 @@ import { botStep, doTurn } from './bot.mjs'
 import { chatStep, doChat, runTools } from './chat.mjs'
 import { askHub, hubOf } from './hub.mjs'
 import { logCall, readTool, setMode } from './state.mjs'
-import { rememberedIn, talk, talkStep } from './talk.mjs'
+import { ASKERS, rememberedIn, talk, talkStep } from './talk.mjs'
 import { doPart, doTeam, partStep, teamStep } from './team.mjs'
 import { doWork, logTo, workStep } from './work.mjs'
 
@@ -86,7 +86,7 @@ function says(result, { out, end }) {
 
 const part = async (step, prompt, _args, report) => says(await doPart(partStep(prompt)), report)
 
-const doTalk = async (step, prompt, _args, report) => step === 'asks'
+const doTalk = async (step, prompt, _args, report) => ASKERS.includes(step)
   ? runTools(args, report, use => talk(step, { prompt, use }))
   : says(await talk(step, { prompt, remembered: rememberedIn(readCalls(calls), valueOf('--resume')) }), report)
 

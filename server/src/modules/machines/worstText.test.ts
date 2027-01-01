@@ -242,6 +242,7 @@ async function setup(t: TestContext) {
     'grant redeem method': v => redeem({ signedIn: [{ agent: 'claude', method: v, fingerprint: HEX, expiresAt: null }] }),
     'grant redeem fingerprint': v => redeem({ signedIn: [{ agent: 'claude', method: 'claude.ai', fingerprint: v, expiresAt: null }] }),
     'grant redeem expiresAt': v => redeem({ signedIn: [{ agent: 'claude', method: 'claude.ai', fingerprint: HEX, expiresAt: v }] }),
+    'grant handover': v => send('POST', '/runner/grants/handover', by(desk), { session: v }),
     'grant beat': v => send('POST', '/runner/grants/beat', by(desk), { session: v }),
     'remove': v => send('DELETE', `/machines/${well(v)}`, person.headers),
     'pause': v => send('PUT', `/machines/${well(v)}/paused`, person.headers, { paused: false }),
