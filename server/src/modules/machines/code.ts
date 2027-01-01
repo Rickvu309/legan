@@ -5,6 +5,7 @@ import type { Computer, WorkFailure } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { mayUseComputerSql } from './audience.ts'
+import { privatePersonSql } from './management.ts'
 import { LEGAN } from './availability.ts'
 import { PERSONAL_PLAN } from './credential.ts'
 import { freshness } from './freshness.ts'
@@ -74,7 +75,7 @@ export function createCodeGrants({ platform, requireMachine, mayBuild }: PartCon
     const closed = await mayBuild(tx, owner)
     if (closed) return { refusal: closed }
     const { rows } = await tx.query<Side>(
-      `select id, coalesce(owner_id, account_id) as owner, name, revoked_at is not null as revoked, paused_at is not null as paused, last_seen_at, proxy->>'address' as address, runner_version, not_taken
+      `select id, ${privatePersonSql('c')} as owner, name, revoked_at is not null as revoked, paused_at is not null as paused, last_seen_at, proxy->>'address' as address, runner_version, not_taken
        from machines_computers c where account_id = $1 and id = any($2) and ${mayUseComputerSql('c', '$3')}`,
       [owner, [callerId, holderId], person],
     )

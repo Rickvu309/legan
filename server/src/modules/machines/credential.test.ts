@@ -31,3 +31,12 @@ test('a plan follows its person and a key or local model follows the computer au
   }
   assert.equal(credentialKind('claude', { method: 'api_key', unreported: true }), 'personal')
 })
+
+test('the Owner can use a kept computer’s key after its plan holder leaves', () => {
+  const audience: ComputerAudienceFacts = { kind: 'workspace', workspace: 'owner', team: null, roles: { owner: 'Owner', teammate: 'Member' } }
+  const computer = { owner: 'owner', planPerson: 'departed', audience }
+  assert.equal(mayUseComputerCredential(computer, 'owner', 'key'), true)
+  for (const person of ['owner', 'teammate', 'departed']) {
+    assert.equal(mayUseComputerCredential(computer, person, 'personal'), false)
+  }
+})

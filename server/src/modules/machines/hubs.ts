@@ -12,6 +12,7 @@ import { movedAsks, shownAsks } from './hub-asks.ts'
 import type { HubFollowers, HubPressing, MachineRef, Part, PartContext } from './parts.ts'
 import { hostAndPort, text, type Report } from './poll.ts'
 import { computerOwner, REVOKED_CHANNEL, sameOwner } from './store.ts'
+import { privatePersonSql } from './management.ts'
 
 export { heldEntry }
 
@@ -159,7 +160,7 @@ const removedNow = (guests: string, heirs: string) => `array(select id from (
 async function standings(db: Queryable, machineIds: readonly MachineId[]): Promise<Map<MachineId, Standing>> {
   const { rows } = await db.query<Standing & { machine_id: MachineId }>(
     `select m.id as machine_id, h.turn, (select jsonb_build_object('request', r.id, 'turn', r.turn) from machines_hub_requests r where r.machine_id = m.id and ${isKept('r')}) as off, h.answering, h.shown is not null as listed, h.report, coalesce(h.removed, '{}') as removed, coalesce(h.limits, '[]') as limits, coalesce(h.let_in, '{}') as let_in,
-       coalesce((select coalesce(c.owner_id, c.account_id) = c.account_id from machines_computers c where c.id = m.id), true) as own, coalesce((
+       coalesce((select ${privatePersonSql('c')} = c.account_id from machines_computers c where c.id = m.id), true) as own, coalesce((
        select jsonb_agg(jsonb_build_object('id', j.id, 'place', j.place, 'go', j.go, 'caller_id', j.caller_id, 'hub_id', j.hub_id, 'state', j.state, 'hash', j.hash, 'address', j.address,
          'caller', caller.name, 'hub', holder.name, 'hub_address', at.report->>'address') order by j.id)
        from machines_hub_joins j
@@ -179,7 +180,7 @@ const standing = async (db: Queryable, machineId: MachineId): Promise<Standing> 
 
 export const NEXT_IN_ORDER = "nextval('machines_hub_order')::int"
 
-const IS_OWN = '(select coalesce(owner_id, account_id) = $2 from machines_computers where id = $1)'
+const IS_OWN = `(select ${privatePersonSql('c')} = $2 from machines_computers c where id = $1)`
 
 const lockHubs = (tx: Tx, machineIds: readonly MachineId[]) => tx.query('select 1 from machines_hubs where machine_id = any($1) order by machine_id for update', [machineIds])
 
@@ -322,7 +323,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     const [callerId, hubId] = [parseId('mach', from), parseId('mach', to)]
     if (!callerId || !hubId) throw notFound()
     const { rows } = await tx.query<{ id: MachineId; owner: AccountId; name: string; os: string; revoked_at: Date | null; paused_at: Date | null; answering: boolean | null; heard: HubReport['callers'] | null }>(
-      `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id and c.last_seen_at is not null
+      `select c.id, ${privatePersonSql('c')} as owner, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id and c.last_seen_at is not null
        where c.account_id = $1 and c.id = any($2) order by c.id for no key update of c`,
       [accountId, [callerId, hubId]],
     )
@@ -402,7 +403,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     const id = parseId('join', asked)
     if (!id) throw gone()
     const { rows: at } = await db.query<Pick<JoinRow, 'account_id' | 'hub_id'> & { person: AccountId }>(
-      'select j.account_id, j.hub_id, coalesce(c.owner_id, c.account_id) as person from machines_hub_joins j join machines_computers c on c.id = j.caller_id where j.caller_id = $1 order by j.id',
+      `select j.account_id, j.hub_id, ${privatePersonSql('c')} as person from machines_hub_joins j join machines_computers c on c.id = j.caller_id where j.caller_id = $1 order by j.id`,
       [machineId],
     )
     const [first] = at
@@ -424,7 +425,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     const callerId = parseId('mach', from)
     if (!callerId) throw notFound()
     await db.tx(tx => pressing(tx, accountId, person, [callerId], async () => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, callerId])
+      const { rowCount } = await tx.query(`select 1 from machines_computers c where account_id = $1 and ${privatePersonSql('c')} = $2 and id = $3 and revoked_at is null for no key update`, [accountId, person, callerId])
       if (!rowCount) throw notFound()
       await endJoins(tx, callerId, ['current', 'next', 'leaving'], 'taken out')
       return { result: null, press: { computer: callerId, hub: null } }
@@ -474,7 +475,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
     const id = parseId('join', asked)
     if (!id) throw gone()
     const { rows: [at] } = await db.query<Pick<JoinRow, 'account_id' | 'caller_id' | 'hub_id'> & { person: AccountId }>(
-      `select j.account_id, j.caller_id, j.hub_id, coalesce(c.owner_id, c.account_id) as person from machines_hub_joins j join machines_computers c on c.id = j.caller_id where j.id = $1 and (j.caller_id = $2 or j.hub_id = $2)`,
+      `select j.account_id, j.caller_id, j.hub_id, ${privatePersonSql('c')} as person from machines_hub_joins j join machines_computers c on c.id = j.caller_id where j.id = $1 and (j.caller_id = $2 or j.hub_id = $2)`,
       [id, machineId],
     )
     if (!at) throw gone()
@@ -571,7 +572,7 @@ export function createHubs({ platform, records, requireReader, requireMachine }:
       await movedAsks(tx, before.machineId, after.machineId)
       const { rows: [earlier] } = await tx.query<{ shown: Shown | null }>(
         `select h.shown from machines_hubs h join machines_computers c on c.id = h.machine_id
-         where h.machine_id = $1 and c.account_id = $2 and coalesce(c.owner_id, c.account_id) = (select coalesce(owner_id, account_id) from machines_computers where id = $3)`,
+         where h.machine_id = $1 and c.account_id = $2 and ${privatePersonSql('c')} = (select ${privatePersonSql('caller')} from machines_computers caller where id = $3)`,
         [before.machineId, after.accountId, after.machineId],
       )
       if (!earlier || (await tx.query('select 1 from machines_hubs where machine_id = $1', [after.machineId])).rowCount) return

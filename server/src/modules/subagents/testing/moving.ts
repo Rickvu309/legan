@@ -11,9 +11,13 @@ export async function laptopFor(s: Bench): Promise<Computer> {
   return laptop
 }
 
-export async function movesTo(s: Bench, spec: RunSpec, to: Computer, from: Computer = s.desk): Promise<RunSpec> {
+export async function asksToMove(s: Bench, spec: RunSpec, to: Computer): Promise<void> {
   const res = await s.app.request(`/api/runs/${spec.id}/move`, { method: 'POST', headers: s.person.headers, body: JSON.stringify({ pick: { source: sourceOf('claude'), machine: to.machineId } }) })
   assert.equal(res.status, 200, await res.text())
+}
+
+export async function movesTo(s: Bench, spec: RunSpec, to: Computer, from: Computer = s.desk): Promise<RunSpec> {
+  await asksToMove(s, spec, to)
   const tells = async (at: Computer, { id, leaseToken }: RunSpec, events: object[]) => {
     const told = await s.call(`/api/runner/runs/${id}/events`, at.token, { leaseToken, events: [{ seq: 1, type: 'started', sessionId: `agent-${id.replace('_', '-')}` }, ...events] })
     assert.equal(told.status, 200, await told.text())

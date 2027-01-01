@@ -25,7 +25,7 @@ export const bringsAny = (made: Made): boolean => hasWords(made) || filesOf(made
 
 const askSays = (what: What, run: Part['run'], isByPerson: boolean, isReview: boolean): string => {
   if (what === 'done') return isReview ? 'has sent its review.' : 'has answered your question.'
-  if (what === 'failed' && isRefused(run.reason)) return `didn’t get your question, because ${refusedBecause(run.reason)}. ${notAgain(run.reason)}`
+  if (what === 'failed' && isRefused(run.reason)) return `didn’t ${run.reason === 'chat_deleted' ? 'answer' : 'get'} your question, because ${refusedBecause(run.reason)}. ${notAgain(run.reason)}`
   if (what === 'failed') return isKnownEnd(run) ? `couldn’t answer. It ${endLine(run)}` : 'couldn’t answer.'
   if (what === 'stopped') return isByPerson ? 'was stopped by the person before it answered. Don’t write to it again now. A new message of the person opens the way again.' : 'was stopped before it answered.'
   return 'can’t answer yet, because its computer is busy or away. You can wait, or read that chat with read_chat.'
