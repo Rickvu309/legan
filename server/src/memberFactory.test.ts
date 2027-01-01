@@ -66,12 +66,17 @@ test('a member given the software factory alone sees it in the session, the work
   assert.equal(await session(member), false)
 })
 
-test('a member with the software factory still gets not found from every other Factory route until those routes ask for it', async () => {
+test('a member with the software factory can make a requirement in an open project', async () => {
   const { owner, member, open } = await kestrel()
   open()
   assert.equal((await change(owner, member, { factory: true })).status, 200)
   assert.equal((await member.ask('GET', { path: '/factory/versions/spec_1' })).status, 404)
-  assert.equal((await member.ask('POST', { path: '/factory/requirements', body: {} })).status, 404)
+  await owner.put('storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })
+  await owner.put('teams', 'office', { name: 'Office', access: 'open', members: [owner.accountId] })
+  await owner.put('projects', 'portal', { name: 'Portal', team: 'office' })
+  const { requirement } = await member.ok<{ requirement: { id: string; project: string } }>('POST', '/factory/requirements', { requestId: 'member-plan', project: 'portal', title: 'Write the plan' })
+  assert.equal(requirement.project, 'portal')
+  assert.ok((await owner.all('requirements')).some(({ id }) => id === requirement.id))
 })
 
 test('admins have the software factory in a listed workspace and become members without it unless the same change turns it on', async () => {

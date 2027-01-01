@@ -1,3 +1,4 @@
+import { recordScope, specScope } from './access.ts'
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Blueprint, BlueprintSection, SpecPin } from '../../../../shared/index.ts'
@@ -39,7 +40,7 @@ export async function createBlueprintIn(factory: Pick<Factory, 'store' | 'record
 }
 
 export function createBlueprints(factory: Factory): Lane {
-  const { requireAccount, requireReader, platform, records, store, revisions } = factory
+  const { requireReader, platform, records, store, revisions } = factory
   const holdEdits = (tx: Tx, accountId: AccountId) => records.mutate(accountId, ORIGIN, [], { tx })
 
   const approve = async (tx: Tx, accountId: AccountId, person: AccountId, id: string, marks: Readonly<Record<string, string>>): Promise<Blueprint> => {
@@ -73,7 +74,7 @@ export function createBlueprints(factory: Factory): Lane {
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const input = createBody.parse(await c.req.json())
-        const blueprint = await store.once(accountId, `blueprint:${records.replayKey(reader, input.requestId)}`, tx => {
+        const blueprint = await store.onceFor(reader, { projects: [input.project], records: [['blueprints', input.parent], ...(input.requirements ?? []).map(id => ['requirements', id] as const)] }, `blueprint:${records.replayKey(reader, input.requestId)}`, tx => {
           const { requestId: _request, ...fields } = input
           return createBlueprintIn(factory, tx, accountId, fields)
         })
@@ -85,15 +86,15 @@ export function createBlueprints(factory: Factory): Lane {
         const accountId = reader.workspace
         const id = idIn(c)
         const input = approveBody.parse(await c.req.json())
-        const blueprint = await store.once(accountId, `approve:${id}:${records.replayKey(reader, input.requestId)}`, tx => approve(tx, accountId, reader.person, id, input.marks))
+        const blueprint = await store.onceFor(reader, recordScope('blueprints', id), `approve:${id}:${records.replayKey(reader, input.requestId)}`, tx => approve(tx, accountId, reader.person, id, input.marks))
         return c.json({ blueprint })
       })
 
       app.get('/factory/revisions/:id/:n', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
         const id = idIn(c)
         const n = Number(c.req.param('n'))
-        const revision = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? await revisions.one(accountId, id, n) : null
+        const revision = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? await store.forAction(reader, specScope(records, reader.workspace, id, true), tx => revisions.one(reader.workspace, id, n, tx)) : null
         if (!revision) throw notFound()
         return c.json({ revision })
       })

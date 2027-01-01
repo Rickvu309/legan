@@ -1,6 +1,6 @@
 export const FACTORY = {
   build: [
-    'evidence-matches-git', 'failed-check-stays-failed', 'missing-command', 'no-sandbox', 'changed-check-is-named', 'no-change', 'fail-then-retry', 'question', 'press-twice',
+    'evidence-matches-git', 'failed-check-stays-failed', 'missing-command', 'no-sandbox', 'changed-check-is-named', 'no-change', 'fail-then-retry', 'question', 'question-keeps-code', 'question-code-gone', 'question-on-pull-request', 'press-twice',
     'two-computers', 'same-order-two-computers', 'expired-account', 'changed-account', 'outdated-agent', 'no-secrets', 'wide-change', 'agent-commits', 'remote-gone', 'repository-removed', 'inputs-stay', 'no-access',
   ],
   stop: [

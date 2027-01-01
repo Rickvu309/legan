@@ -1,3 +1,4 @@
+import { recordScope, requireFactory, type Scope } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
@@ -200,7 +201,7 @@ export function createOrderPresses(factory: Factory) {
       await store.once(accountId, `line:${pressId}:${id}`, async tx => {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        const attempt = await starts.start(tx, accountId, open.who, id, asStart(pick), prepared, { press: pressId })
+        const attempt = await starts.start(tx, accountId, open.who, id, asStart(pick), prepared, { press: pressId, background: true })
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         return attempt.id
       })
@@ -304,12 +305,14 @@ export function createOrderPresses(factory: Factory) {
         const reader = await requireReader(c)
         const accountId = reader.workspace
         const input = pressBody.parse(await c.req.json())
+        const scope: Scope = { projects: [input.project], records: input.orders.map(id => ['workOrders', id]) }
+        await store.forAction(reader, scope, async () => undefined)
         const pick = runs.readPick(input.pick)
         const key = `order-press:${records.replayKey(reader, input.requestId)}`
         return c.json({
           press: await joined(accountId, key, async () => {
             const prepared = await prepareAll(accountId, input)
-            return store.once(accountId, key, tx => press(tx, accountId, reader.person, input, pick, prepared))
+            return store.onceFor(reader, scope, key, tx => press(tx, accountId, reader.person, input, pick, prepared))
           }),
         })
       })
@@ -319,8 +322,8 @@ export function createOrderPresses(factory: Factory) {
         const accountId = reader.workspace
         const project = idIn(c)
         const { requestId: request } = actionBody.parse(await c.req.json())
-        const { stopped, removed, runs: stopping } = await store.once(accountId, `stop-all:${project}:${records.replayKey(reader, request)}`, tx => stopAll(tx, accountId, project), { whileOff: true })
-        for (const run of stopping) await runs.stop(accountId, run)
+        const { stopped, removed, runs: stopping } = await store.onceFor(reader, { projects: [project] }, `stop-all:${project}:${records.replayKey(reader, request)}`, tx => stopAll(tx, accountId, project), { whileOff: true })
+        for (const run of stopping) await runs.stop(accountId, run, { still: tx => requireFactory(records, tx, reader, [project]) })
         return c.json({ stopped, removed })
       })
 
@@ -329,7 +332,7 @@ export function createOrderPresses(factory: Factory) {
         const accountId = reader.workspace
         const id = idIn(c)
         const { requestId: request } = actionBody.parse(await c.req.json())
-        return c.json({ workOrder: await store.once(accountId, `leave-line:${id}:${records.replayKey(reader, request)}`, tx => orders.line(tx, accountId, id, null), { whileOff: true }) })
+        return c.json({ workOrder: await store.onceFor(reader, recordScope('workOrders', id), `leave-line:${id}:${records.replayKey(reader, request)}`, tx => orders.line(tx, accountId, id, null), { whileOff: true }) })
       })
     },
   }

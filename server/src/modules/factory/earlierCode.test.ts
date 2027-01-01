@@ -8,6 +8,7 @@ import { setStarter } from '../runs/testing/kept.ts'
 import type { RunView } from '../runs/index.ts'
 import { builtOnAt, builtOnNow } from './builtOn.ts'
 import { buildPrompt, MAX_PROMPT_CHARS, promptIfFits, type BuildPrompt } from './prompt.ts'
+import { factoryMember } from './testing/twoPeople.ts'
 import { evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
 const STARTS_FROM_CODE = '0.2.220'
@@ -104,7 +105,9 @@ test('a computer with an older Legan starts from the summary, and the attempt sa
 test('a question keeps both instructions, and the answer is in each', async () => {
   const s = await rejected()
   await s.there('two')
-  await s.laptop.report(only(await s.laptop.claim()), [{ seq: 1, type: 'code', how: 'commit', from: 'computer' }, { seq: 2, type: 'question', text: 'Which one?' }])
+  const first = only(await s.laptop.claim())
+  await s.laptop.report(first, [{ seq: 1, type: 'code', how: 'commit', from: 'computer' }])
+  await s.laptop.asks(first, 'Which one?', {}, 2)
   assert.equal((await s.settle(s.call(s.person, 'POST', `/runs/${(await s.attempt(2)).run}/answer`, { requestId: 'a1', text: 'The first.' }))).status, 200)
   const spec = only(await s.laptop.claim())
   for (const text of [spec.prompt, buildOf(spec).code?.prompt ?? '']) assert.match(text, /The person answered:\nThe first\.$/)
@@ -213,11 +216,12 @@ test('when the report of the earlier attempt doesn’t fit, the other instructio
 
 test('a teammate who built on their own computer gets their code on their second one', async () => {
   const s = await rejected()
-  const lan = await s.someone('lan@example.com')
-  await ownedBy(s.platform.db, s.desk.machineId, lan.accountId)
-  const theirs = await s.computer(s.person, 'Theirs', undefined, lan.accountId)
+  const lan = await factoryMember(s)
+  await setStarter(s.platform.db, s.person.accountId, lan, { build: true, order: s.id })
+  await ownedBy(s.platform.db, s.desk.machineId, lan)
+  const theirs = await s.computer(s.person, 'Theirs', undefined, lan)
   const prepared = await s.parts.starts.prepare(s.person.accountId, s.id)
-  await s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan.accountId, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId } }, prepared))
+  await s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId } }, prepared))
   await s.platform.outbox.drain()
   const given = await s.ask(only(await theirs.claim()), theirs)
   assert.equal(given.status, 200, JSON.stringify(given))
@@ -274,9 +278,10 @@ test('a build that already runs gets no permission once its starter may not see 
   const s = await withSecondPerson()
   await s.there('two')
   const spec = only(await s.laptop.claim())
+  await factoryMember(s, s.lan.accountId)
   await s.giveToLan()
   assert.equal((await s.ask(spec)).status, 200)
-  await s.share()
+  assert.equal((await s.call(s.person, 'PATCH', '/members/' + s.lan.accountId, { factory: false })).status, 200)
   const refused = await s.ask(spec)
   assert.deepEqual([refused.status, refused.body.error?.code], [403, 'grant_refused'])
 })

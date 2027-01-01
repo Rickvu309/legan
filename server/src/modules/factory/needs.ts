@@ -1,7 +1,7 @@
 import type { Blueprint, DataOf, FactoryRecordKind, FactorySuggestion, Feedback, FeedbackTheme, GuidanceNote, Need, Requirement, SpecProposal, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
-import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { approvalOf } from './approval.ts'
 import { written } from './blueprints.ts'
 import { comesToNothing } from './fix.ts'
@@ -339,11 +339,16 @@ function perProject<T extends { id: string; project?: string | null }>(list: rea
 
 const recordsIn = <C extends string>(list: readonly WorkspaceRecord<C>[]): (DataOf<C> & { id: string })[] => list.flatMap(({ id, data }) => (data ? [{ ...data, id }] : []))
 
-export const createNeeds = ({ db }: Pick<Platform, 'db'>, records: WorkspaceHandle) => async (accountId: AccountId, { latest, sessions, settings }: Known): Promise<Need[]> => {
-  if (!factoryOn((settings?.data as { value?: unknown } | null)?.value)) return []
+export const createNeeds = ({ db }: Pick<Platform, 'db'>, records: WorkspaceHandle) => async (accountId: AccountId, { latest, sessions, settings }: Known, reader?: Reader): Promise<Need[]> => {
+  if (!reader && !factoryOn((settings?.data as { value?: unknown } | null)?.value)) return []
   const found = await db.tx(async (tx: Tx) => {
     await tx.query('set transaction isolation level repeatable read, read only')
-    const read = async <C extends Collection>(collection: C) => recordsIn(await records.list(accountId, collection, { tx, fields: FIELDS[collection] }))
+    if (reader) {
+      if (!await records.mayUseFactory(tx, reader, [])) return null
+      const preferences = settings ?? await records.get(accountId, 'storeValues', 'settings', { tx })
+      if (!factoryOn(preferences?.data?.['value'])) return null
+    }
+    const read = async <C extends Collection>(collection: C) => recordsIn(await records.list(reader ?? accountId, collection, { tx, fields: FIELDS[collection] }))
     return {
       projects: await read('projects'),
       requirements: perProject(await read('requirements')),
@@ -362,6 +367,7 @@ export const createNeeds = ({ db }: Pick<Platform, 'db'>, records: WorkspaceHand
       themes: perProject(await read('feedbackThemes')),
     }
   })
+  if (!found) return []
   const chats = perProject(recordsIn(sessions) as Chat[])
   const lastRun = new Map(latest.map(run => [run.sessionId, run]))
   return found.projects.flatMap(({ id: project }) => rowsOf({

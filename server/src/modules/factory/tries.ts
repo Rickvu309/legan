@@ -3,11 +3,13 @@ import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import type { CheckTry } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { notFound } from './access.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { requireOn } from './switch.ts'
 
 const askBody = z.object({ requestId, machine: recordId, repository: z.string().min(1).max(200) })
+const resultPlace = z.object({ machine: recordId })
 
 const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopping'])
 
@@ -68,7 +70,21 @@ export function createTries({ requireReader, platform, records, machines, runs, 
         const accountId = reader.workspace
         const asked = askBody.parse(await c.req.json())
         const request = records.replayKey(reader, asked.requestId)
-        return c.json({ tried: await store.once(accountId, `try:${request}`, tx => start(tx, accountId, reader.person, { ...asked, requestId: request })) })
+        const requireComputer = async (tx: Tx, id: string) => {
+          const { machine } = await machines.followed(tx, accountId, reader.person, { machine: id })
+          if (!await machines.ownComputer(tx, accountId, reader.person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+        }
+        return c.json({ tried: await store.onceFor(reader, {
+          async resolve(tx) {
+            await requireComputer(tx, asked.machine)
+            return []
+          },
+          async replay(tx, response) {
+            const prior = resultPlace.safeParse(response)
+            if (!prior.success) throw notFound()
+            if (prior.data.machine !== asked.machine) await requireComputer(tx, prior.data.machine)
+          },
+        }, `try:${request}`, tx => start(tx, accountId, reader.person, { ...asked, requestId: request })) })
       })
     },
   }

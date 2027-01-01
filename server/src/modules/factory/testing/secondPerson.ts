@@ -5,7 +5,7 @@ import type { AccountId } from '../../../platform/index.ts'
 import type { StartInput } from '../../runs/index.ts'
 import { pullRequest } from './deliveries.ts'
 import { setupPresses } from './presses.ts'
-import { somebodyElse } from './twoPeople.ts'
+import { factoryMember } from './twoPeople.ts'
 
 const everyAgent = (fingerprint: string) => ({
   version: '9.0.0',
@@ -23,7 +23,7 @@ export async function people(router: boolean, { delivers = false } = {}) {
   opens(() => true)
   const delivery = delivers ? await s.open() : null
   const workspace: AccountId = s.person.accountId
-  const colleague = somebodyElse()
+  const colleague = await factoryMember(s)
   const theirs = await s.computer(s.person, 'Theirs', undefined, colleague)
   await theirs.claim([], everyAgent('b'))
   const claim = () => s.desk.claim([], everyAgent('a'))
@@ -36,7 +36,7 @@ export async function people(router: boolean, { delivers = false } = {}) {
   }
   let asked = 0
   const next = (what: string) => `${what}-${++asked}`
-  const starts = (more: Partial<StartInput>) => s.runs.start(workspace, { startedBy: colleague, sessionId: next('second'), requestId: next('second'), message: 'Do it.', ...more })
+  const starts = (more: Partial<StartInput>) => s.runs.start(workspace, { startedBy: colleague, sessionId: next('second'), requestId: next('second'), message: 'Do it.', projectId: 'portal', ...more })
   const merge = async () => {
     assert.equal((await s.post(`/factory/deliveries/${delivery}/refresh`)).status, 200)
     const [seen] = await claim()

@@ -1,3 +1,4 @@
+import { recordScope, requireFactory } from './access.ts'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
 import type { GuidanceNote, PullRequest, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
@@ -121,13 +122,11 @@ export function createReviews(factory: Factory): Lane {
     return written
   }
 
-  const stopUnwanted = (accountId: AccountId, { order, attempt, decision }: WorkReview): Promise<void> =>
-    decision === 'accepted' ? stopLater(factory, accountId, { id: attempt, order }) : stopDelivery(factory, accountId, order)
-
   const acceptProposal = async (tx: Tx, accountId: AccountId, proposal: SpecProposal, mark: string): Promise<SpecProposal> => {
     const { kind, of } = proposal
     await records.mutate(accountId, ORIGIN, [], { tx })
     const spec = await store.require(accountId, COLLECTION[kind], of, tx)
+    if (spec.data.project !== proposal.project) throw notFound()
     if (markOf(spec.data) !== mark) throw new HttpError(409, 'spec_changed', `${spec.data.key} changed since you opened this. Read it again, then accept.`)
     const requirements = 'approved' in spec.data ? (await revisions.latest(tx, accountId, of))?.requirements ?? [] : []
     await revisions.freeze(tx, accountId, kind, of, { cause: 'pinned', requirements })
@@ -152,9 +151,15 @@ export function createReviews(factory: Factory): Lane {
         const accountId = reader.workspace
         const attempt = idIn(c)
         const input = reviewBody.parse(await c.req.json())
-        const written = await store.once(accountId, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
-        await stopUnwanted(accountId, written)
-        await stopPresses(factory, accountId, written.order)
+        const written = await store.onceFor(reader, { records: [['workAttempts', attempt], [input.change?.kind === 'blueprint' ? 'blueprints' : 'requirements', input.change?.of]] }, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
+        const { order, attempt: reviewed, decision } = written
+        const still = async (tx: Tx) => {
+          const { data } = await store.require(accountId, 'workOrders', order, tx)
+          await requireFactory(records, tx, reader, [data.project])
+        }
+        if (decision === 'accepted') await stopLater(factory, accountId, { id: reviewed, order }, still)
+        else await stopDelivery(factory, accountId, order, still)
+        await stopPresses(factory, accountId, order, still)
         return c.json({ review: written })
       })
 
@@ -163,7 +168,7 @@ export function createReviews(factory: Factory): Lane {
         const accountId = reader.workspace
         const key = idIn(c)
         const input = acceptBody.parse(await c.req.json())
-        const proposal = await store.once(accountId, `proposal-accept:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'accepted', item => acceptProposal(tx, accountId, item, input.mark)))
+        const proposal = await store.onceFor(reader, recordScope('specProposals', key), `proposal-accept:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'accepted', item => acceptProposal(tx, accountId, item, input.mark)))
         return c.json({ proposal })
       })
 
@@ -172,7 +177,7 @@ export function createReviews(factory: Factory): Lane {
         const accountId = reader.workspace
         const key = idIn(c)
         const input = actionBody.parse(await c.req.json())
-        const proposal = await store.once(accountId, `proposal-dismiss:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'dismissed', async item => ({ ...item, state: 'dismissed', decidedAt: now() })))
+        const proposal = await store.onceFor(reader, recordScope('specProposals', key), `proposal-dismiss:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'dismissed', async item => ({ ...item, state: 'dismissed', decidedAt: now() })))
         return c.json({ proposal })
       })
 
@@ -182,7 +187,7 @@ export function createReviews(factory: Factory): Lane {
           const accountId = reader.workspace
           const key = idIn(c)
           const input = actionBody.parse(await c.req.json())
-          const note = await store.once(accountId, `guidance-${action}:${key}:${records.replayKey(reader, input.requestId)}`, async (tx): Promise<GuidanceNote> => {
+          const note = await store.onceFor(reader, recordScope('guidanceNotes', key), `guidance-${action}:${key}:${records.replayKey(reader, input.requestId)}`, async (tx): Promise<GuidanceNote> => {
             const current = await need(tx, accountId, 'guidanceNotes', key)
             if (current.state === state) return current
             const next: GuidanceNote = { ...current, state, decidedAt: now() }
