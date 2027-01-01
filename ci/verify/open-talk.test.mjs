@@ -16,18 +16,21 @@ import { makeComputer } from './factory/bench.mjs'
 import { askText, togetherText, toldText } from './factory/talk.mjs'
 
 const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_TEST_CONTEXT|LEGAN_|ACCEPTANCE_|STAND_IN_|GIT_)/.test(key)))
-const ARRIVES_MS = 300
 const BOXES = { tea: 415, rice: 7203 }
 const PROGRAMS = {
   claude: {
     command: 'LEGAN_CLAUDE', words: CLAUDE_OPEN,
     args: ({ sessionId, tools }) => [...AGENTS.claude.args({ sessionId, tools }), ...CLAUDE_OPEN.args],
     input: more => openInput({ words: CLAUDE_OPEN, ...more }),
+    asks: stdin => stdin.write(`${JSON.stringify(CLAUDE_OPEN.back('nothing'))}\n`),
+    hasAll: ({ type, response }) => type === 'control_response' && response.request_id === 'back-nothing',
   },
   codex: {
     command: 'LEGAN_CODEX', words: AGENTS.codex.open,
     args: ({ sessionId, tools, cwd }) => AGENTS.codex.args({ opens: true, task: cwd, servers: [], sessionId, tools }),
     input: ({ args, cwd, sessionId, ...more }) => AGENTS.codex.open.create({ cwd, sessionId, version: '0.177.3', profile: AGENTS.codex.open.profileOf(args), onTimeout: () => assert.fail('no answer'), ...more }),
+    asks: () => {},
+    hasAll: ({ result }) => !!result?.turnId,
   },
 }
 
@@ -35,19 +38,31 @@ function programOf(t, agent) {
   const cwd = mkdtempSync(join(tmpdir(), 'legan-open-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const at = makeComputer(cwd, { remotes: join(cwd, 'remotes'), codex: true })
-  const { command, words, args: argsOf, input: inputOf } = PROGRAMS[agent]
-  return async (prompt, { sessionId, tools, queued, onEvent = () => {} } = {}) => {
+  const { command, words, args: argsOf, input: inputOf, asks, hasAll } = PROGRAMS[agent]
+  return async (prompt, { sessionId, tools, queued, onEvent = () => {}, onQueued } = {}) => {
     const args = argsOf({ sessionId, tools, cwd })
     const child = spawn(at.env[command], args, { cwd, env: { ...clean, ...at.env, ...tools?.env }, stdio: ['pipe', 'pipe', 'inherit'] })
-    const [events, states, written] = [[], [], []]
+    const [events, states, written, order] = [[], [], [], []]
     const parse = AGENTS[agent].parser({ cwd })
-    const input = inputOf({ stdin: child.stdin, args, cwd, sessionId, onState: (id, state) => states.push(`${id} ${state}`), onWrite: id => written.push(id) })
+    const input = inputOf({ stdin: child.stdin, args, cwd, sessionId, onState: (id, state) => {
+      states.push(`${id} ${state}`)
+      order.push({ type: `${id} ${state}` })
+    }, onWrite: id => written.push(id) })
+    let isOver = false
     createInterface({ input: child.stdout }).on('line', line => {
+      if (hasAll(JSON.parse(line))) {
+        if (isOver) input.close()
+        else onQueued?.()
+      }
       const said = agent === 'codex' ? input.hear(line) : (input.hear(line), line)
       for (const event of said ? parse(said) : []) {
         events.push(event)
-        onEvent(event, input)
-        if (['done', 'failed', 'question'].includes(event.type) && input.ended() === 'more') setTimeout(input.close, ARRIVES_MS).unref()
+        order.push(event)
+        onEvent(event, input, () => asks(child.stdin))
+        if (['done', 'failed', 'question'].includes(event.type) && input.ended() === 'more') {
+          isOver = true
+          asks(child.stdin)
+        }
       }
     })
     if (queued) input.say({ id: 'queued', text: queued })
@@ -55,7 +70,7 @@ function programOf(t, agent) {
     const [code] = await once(child, 'close')
     const session = events.find(({ type }) => type === 'started').sessionId
     const kept = await words.kept(session, written)
-    return { code, events, states, session, kept, queued: queued && written.at(-1), isKept: !!kept && written.every(id => kept.has(id)), begun: input.begun }
+    return { code, events, states, order, session, kept, queued: queued && written.at(-1), isKept: !!kept && written.every(id => kept.has(id)), begun: input.begun }
   }
 }
 
@@ -91,17 +106,17 @@ for (const agent of Object.keys(PROGRAMS)) {
     const arrives = Promise.withResolvers()
     const tools = await toolsFrom(t, one => AGENTS[agent].tools(one, { servers: [], system: 'linux' }), await shop(t, arrives.promise))
     let isSaid = false
-    const { events, states, isKept } = await programOf(t, agent)(askText('corner'), { tools, onEvent: (event, input) => {
+    const { events, states, order, isKept } = await programOf(t, agent)(askText('corner'), { tools, onQueued: arrives.resolve, onEvent: (event, input, asks) => {
       if (event.type !== 'step' || !event.tool?.endsWith('message_chat') || isSaid) return
       isSaid = true
       input.say({ id: 'now', text: 'Say it in one line' })
-      setTimeout(arrives.resolve, ARRIVES_MS)
+      asks()
     } })
     assert.deepEqual([events.at(-1).type, events.at(-1).text, isKept], ['done', togetherText(BOXES), true])
     assert.deepEqual(states.filter(state => state.endsWith('read')), ['now read'])
-    const first = events.findIndex(({ type, tool }) => type === 'step' && tool?.endsWith('message_chat'))
-    const order = events.slice(first, first + 4).map(({ type, text, tool }) => (type === 'text' ? text : tool ? `${type} ${tool.split(/__|\W/).at(-1)}` : type))
-    assert.deepEqual(order, ['step message_chat', 'stepDone', 'I read: Say it in one line', 'step message_chat'])
+    const first = order.findIndex(({ type, tool }) => type === 'step' && tool?.endsWith('message_chat'))
+    const inOrder = order.slice(first, first + 5).map(({ type, text, tool }) => (type === 'text' ? text : tool ? `${type} ${tool.split(/__|\W/).at(-1)}` : type))
+    assert.deepEqual(inOrder, ['step message_chat', 'stepDone', 'now read', 'I read: Say it in one line', 'step message_chat'])
   })
 
   test(`a part of the stand-in of ${agent} counts until it reads a message, and says it`, async t => {
@@ -137,6 +152,8 @@ test('a part of the stand-in of Claude Code asks its question, or is at the limi
 
 for (const [prompt, end, says] of [
   ['Count. [stand-in:part:milk]', 'an ordinary answer', ['The last carton is empty on Tuesday.', 'I read: And the milk']],
+  ['Count. [stand-in:part:told] the shelf with the sign LEGAN_QUESTION: Which one?', 'an answer that quotes a question', ['I counted the shelf with the sign LEGAN_QUESTION: Which one?.', 'I read: And the milk']],
+  ['[stand-in:repeat] Write LEGAN_QUESTION: on the page', 'an answer of the simple stand-in that quotes a question', ['You said: Write LEGAN_QUESTION: on the page', 'I read: And the milk']],
   ['Count. [stand-in:part:asks]', 'a question', ['I need one thing first.\nLEGAN_QUESTION: Which fridge holds the milk that counts?']],
   ['Count. [stand-in:ask]', 'a question of the simple stand-in', ['I need one thing first.\nLEGAN_QUESTION: Which month should the report focus on?']],
   ['Count. [stand-in:part:limited]', 'a plan limit', [undefined]],

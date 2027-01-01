@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { QUESTION } from '../../../runner/limits.mjs'
+import { questionOf } from '../../../runner/agents.mjs'
 import { hearLines } from '../../acceptance/open-input.mjs'
 import { readCalls } from '../core/call-log.mjs'
 import { botStep, doTurn } from './bot.mjs'
@@ -31,7 +31,7 @@ const out = message => {
   if (message.type === 'result') last = message
   console.log(JSON.stringify(message))
 }
-const mayGoOn = () => !last.is_error && !last.result.includes(QUESTION)
+const mayGoOn = () => !last.is_error && !questionOf(last.result)
 const session = valueOf('--session-id') ?? valueOf('--resume') ?? randomUUID()
 let input = null
 const { mode } = readTool(home, 'claude')

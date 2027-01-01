@@ -109,6 +109,10 @@ press Enter
 see-after Which shelf do you like best? = I counted the lowest shelf.
 open {link}
 see-after Together: = ” is done. Its answer: I counted the lowest shelf.
+fill textbox Reply = {stand-in:team:news} Anything new?
+press Enter
+see-after Anything new? = No news of my sub-agents.
+see-once I counted the lowest shelf.
 note One sub-agent asks, one is at its limit, and the chat answers the one and hears of the other
 go /work?home=work
 click textbox Message Legan
