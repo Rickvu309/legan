@@ -301,8 +301,10 @@ test('Factory is asked beside the session, and once more only when a workspace h
   for (const slug of ['home', 'studio']) {
     const answered = Promise.withResolvers<void>()
     const asked: (string | undefined)[] = []
+    const requests: string[] = []
     const auth = createAuthApi({ slug: () => slug, fetch: async (url, init) => {
       const name = init.headers['x-legan-workspace']
+      requests.push(new URL(url, 'https://example.com').pathname.replace(/^\/api/, ''))
       if (url.endsWith('/factory')) {
         asked.push(name)
         return reply(200, { enabled: name === 'acct_2' })
@@ -318,6 +320,9 @@ test('Factory is asked beside the session, and once more only when a workspace h
     assert.equal((await session).ok, true)
     assert.deepEqual(await factory, { ok: true, status: 200, data: { enabled: slug === 'studio' } })
     assert.deepEqual(asked, slug === 'studio' ? [undefined, 'acct_2'] : [undefined])
+    assert.deepEqual(requests, slug === 'studio'
+      ? ['/auth/session', '/factory', '/auth/workspaces', '/auth/session', '/factory']
+      : ['/auth/session', '/factory'])
   }
 })
 

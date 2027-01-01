@@ -383,10 +383,16 @@ test('H11 each person has settings of their own', async () => {
   assert.deepEqual(await settingsOf(member), saved)
 })
 
-test('H11 only the Owner may enable the factory', async () => {
-  for (const who of everyone) {
-    const state = await who.ok<{ mayEnable: boolean }>('GET', '/factory')
+test('H11 members can read Factory status and only the Owner may enable it', async () => {
+  const headers = { 'x-legan-workspace': owner.accountId }
+  for (const who of [owner, admin, member, colleague]) {
+    const state = await who.ok<{ mayEnable: boolean; mayUse: boolean }>('GET', '/factory', undefined, headers)
+    assert.equal(state.mayUse, who === owner, who.name)
     assert.equal(state.mayEnable, who === owner, who.name)
+  }
+  for (const who of [guest, stranger]) {
+    const answer = await who.ask('GET', { path: '/factory', headers })
+    assert.equal(answer.status, 404, who.name)
   }
 })
 
