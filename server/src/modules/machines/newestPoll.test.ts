@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { MachineId } from '../../platform/index.ts'
 import { createNewestPoll } from './newestPoll.ts'
 import { pollBody } from './poll.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { newId, type MachineId, type Module } from '../../platform/index.ts'
+import { identity } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const DESK = 'mach_desk' as MachineId
 const LAPTOP = 'mach_laptop' as MachineId
@@ -53,4 +57,30 @@ test('only a short mark and a whole number from one say the order of a request',
   const fine = { process: 'f'.repeat(64), number: 1 }
   assert.deepEqual(senderOf({ ...fine, more: 'x' }), fine)
   for (const sender of [undefined, null, 'x', {}, { process: 'a' }, { ...fine, process: 'f'.repeat(65) }, { ...fine, process: 'a b' }, ...[0, -1, 1.5, 2 ** 53, '1'].map(number => ({ ...fine, number }))]) assert.equal(senderOf(sender), undefined)
+})
+
+for (const [what, name] of [['the server can’t listen', 'listen'], ['the computer can’t be saved', 'tx']] as const) test(`requests that fail because ${what} leave nothing behind`, async t => {
+  let handle: MachinesHandle | undefined
+  const probe: Module = { name: 'probe', migrations: NO_MIGRATIONS, start: (_platform, use) => { handle = use(machines); return {} } }
+  const { app, platform } = await testApp([identity, workspace, machines, probe])
+  t.after(() => platform.close())
+  setPollHold(platform, 50)
+  const post = (path: string, body: object, token?: string) => app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
+  const { code } = await handle!.createPairingCode(newId('acct'))
+  const { token } = await (await post('/api/runner/pair', { code, name: 'Desk', os: 'Ubuntu 24.04' })).json() as { token: string }
+  const polls = (number: number) => post('/api/runner/poll', { agents: [], running: [], sender: { process: 'a', number } }, token)
+  const { setTimeout: real } = globalThis
+  const forgets: Array<() => void> = []
+  t.mock.method(globalThis, 'setTimeout', (act: () => void, ms?: number) => {
+    if (ms === 60_000 && /newestPoll/.test(new Error().stack ?? '')) forgets.push(act)
+    return real(act, ms)
+  })
+  const away = t.mock.method(platform.db, name, () => { throw new Error('The database is away.') })
+  for (const number of [5, 6, 7]) assert.equal((await polls(number)).status, 500)
+  assert.ok(away.mock.callCount() >= 1)
+  away.mock.restore()
+  assert.deepEqual(await (await polls(1)).json(), { commands: [], replaced: true })
+  assert.ok(forgets.length > 0)
+  forgets.at(-1)!()
+  assert.deepEqual(await (await polls(1)).json(), { commands: [] })
 })

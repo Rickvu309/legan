@@ -29,6 +29,7 @@ export function createNewestPoll(keptMs = KEPT_MS) {
       computers.set(machineId, processes.set(process, seen))
       clearTimeout(seen.forget)
       for (const older of seen.open) older.abort()
+      seen.open.clear()
       seen.open.add(turn)
       seen.newest = number
       for (const [other, its] of processes) {

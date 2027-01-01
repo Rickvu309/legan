@@ -454,16 +454,24 @@ export const machines: Module<MachinesHandle> = {
       const body = { ...told, ...reportFor(told, os, namesByChoice(told, stored) ? await accounts.openAgents({ workspace: accountId, person: owner }) : notByChoice) }
       const turn = newest.begin(machineId, body.sender)
       if (!turn) return c.json(REPLACED)
+      let over: Promise<unknown> | undefined
+      try {
+        return await serve(c, { machineId, accountId, body, replaced: turn.replaced }, waiting => { over = waiting })
+      } finally {
+        void Promise.allSettled([over]).then(turn.end)
+      }
+    }
+
+    type Asking = { machineId: MachineId; accountId: AccountId; body: Report; replaced: AbortSignal }
+    async function serve(c: Context<Env>, { machineId, accountId, body, replaced }: Asking, waits: (waiting: Promise<unknown>) => void) {
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {
         hub.end()
-        turn.end()
         throw error
       })
       if (!alive) {
         hub.end()
-        turn.end()
         throw unauthorized()
       }
       const revoked = new AbortController()
@@ -491,19 +499,18 @@ export const machines: Module<MachinesHandle> = {
       }
       if ((await asks(!!body.sources?.length)).length || hurriesFor(machineId, body)) nudge.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
-      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal, turn.replaced])
+      const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal, replaced])
       const wait = async (): Promise<RunnerCommand[]> => {
         try {
-          if (turn.replaced.aborted) return []
-          if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running: runIds(body.running), stopping: body.stopping ? runIds(body.stopping) : null, signal, replaced: turn.replaced, closes: body.closes })
+          if (replaced.aborted) return []
+          if (handler) return await handler({ machineId, accountId, agents: body.agents, version: body.version ?? null, running: runIds(body.running), stopping: body.stopping ? runIds(body.stopping) : null, signal, replaced, closes: body.closes })
           if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
           return []
         } catch (error) {
-          if (turn.replaced.aborted) return []
+          if (replaced.aborted) return []
           throw error
         } finally {
           hub.end()
-          turn.end()
           set.delete(revoked)
           if (!set.size) held.delete(machineId)
           lookers.delete(looks)
@@ -515,13 +522,14 @@ export const machines: Module<MachinesHandle> = {
       const { runnerHost } = platform.config
       const hint = { ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
       const answerOf = (commands: RunnerCommand[]) => {
-        if (turn.replaced.aborted) return REPLACED
+        if (replaced.aborted) return REPLACED
         const offered = commands.find(command => command.type === 'run')
         const shared = offered ? !!offered.run.work?.shared : alive !== 'person'
         const mode = !isBehind(body.version ?? null, SHARED_FROM) && (shared || alive !== 'person' || body.sharedComputer) ? { computerMode: shared ? 'shared' : 'personal' } : {}
         return { commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...mode, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...(body.agentsHeld?.length && { agents: AGENT_IDS.filter(body.open) }), ...hub.news() }
       }
-      const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted && !turn.replaced.aborted ? [...commands, ...(await asks(true))] : commands))
+      const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted && !replaced.aborted ? [...commands, ...(await asks(true))] : commands))
+      waits(waiting)
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
       c.header(POLL_BEAT_HEADER, String(beatMs))
