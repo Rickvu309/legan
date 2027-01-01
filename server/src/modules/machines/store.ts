@@ -260,10 +260,10 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
 
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
       return db.tx(async tx => {
-        const { rows } = await tx.query<{ account_id: AccountId; name: string; seen_before: Date | null; planned: boolean }>(
+        const { rows } = await tx.query<{ account_id: AccountId; name: string; seen_before: Date | null; planned: boolean; audience: Scope }>(
           `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10, not_taken = $11
            from (select id as entry, last_seen_at as seen_before from machines_computers where id = $1 for no key update) was
-           where id = entry and revoked_at is null returning account_id, name, seen_before,
+           where id = entry and revoked_at is null returning account_id, name, audience, seen_before,
              exists (select 1 from machines_hub_plans p where p.account_id = machines_computers.account_id and p.person = coalesce(owner_id, machines_computers.account_id)) as planned`,
           [machineId, clock.now(), JSON.stringify([...report.agents, ...report.missing ?? []]), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null, newerNotTaken(report)],
         )
@@ -273,7 +273,7 @@ export function createStore(platform: Platform, mirror: Mirror, lockPlan: (tx: T
         const later = await laterThan(tx, machineId, new Date(clock.now().getTime() - OFFLINE_AFTER_MS))
         if (row.planned || later.length) await lockPlan(tx, machineId)
         await settleLater(tx, later, true)
-        await reported(tx, { accountId: row.account_id, machineId, name: row.name, planned: row.planned }, report, row.seen_before)
+        await reported(tx, { accountId: row.account_id, machineId, name: row.name, planned: row.planned, audience: row.audience }, report, row.seen_before)
         await mirror.reconcile(tx, machineId)
         return true
       })

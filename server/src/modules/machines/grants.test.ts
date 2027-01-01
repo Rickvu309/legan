@@ -160,6 +160,38 @@ test('a build borrows an account only for the person who paired the computer tha
   await granted({ startedBy: colleague })
 })
 
+test('a grant on a shared computer follows the current kind of sign-in', async t => {
+  const bench = await setup(t)
+  const { platform, computers, owner, mac, signIn, issue, granted, poll, connect, open, redeem, beat } = bench
+  const colleague = newId('acct')
+  await membersFor(platform.db, owner.accountId).allowSeveral()
+  await fixtureMember(platform.db, owner.accountId, colleague)
+  await computers.setAudience(owner.accountId, mac.machineId, 'workspace', null)
+  const plan = { startedBy: colleague, caller: mac.machineId, account: signIn }
+  failed(await issue(plan), 'personal_plan', /Admin can add an API key/)
+  await granted({ ...plan, startedBy: owner.accountId })
+
+  const key = claude({ method: 'api_key', plan: null, label: 'API key', fingerprint: null })
+  await poll(mac, { accounts: [key] })
+  const use = { ...plan, account: await connect(mac, key) }
+  const different = await granted(use)
+  assert.equal((await open(different.grant, mac, null)).status, 200)
+  denied(await redeem(different.grant, { address: null, signedIn: [claude()] }, mac), 'personal_plan', /Admin can add an API key/)
+  denied(await redeem(different.grant, { address: null, signedIn: [key] }, mac), 'grant_refused', /ended/)
+  const waiting = await granted(use)
+  const opened = await granted(use)
+  const started = await granted(use)
+  const session = randomUUID()
+  for (const { grant } of [opened, started]) assert.equal((await open(grant, mac, null)).status, 200)
+  assert.equal((await redeem(started.grant, { session, address: null, signedIn: [key] }, mac)).status, 200)
+  assert.equal((await beat(session, mac)).status, 200)
+  await poll(mac, { accounts: [claude()] })
+  denied(await open(waiting.grant, mac, null), 'personal_plan', /Admin can add an API key/)
+  denied(await redeem(opened.grant, { address: null, signedIn: [key] }, mac), 'personal_plan', /Admin can add an API key/)
+  denied(await beat(session, mac), 'personal_plan', /Admin can add an API key/)
+  denied(await beat(session, mac), 'grant_refused', /ended/)
+})
+
 test('a workspace that may not build gets no grant, and one given before is refused, while a run that has started goes on', async t => {
   const { gate, issue, granted, open, redeem, live, beat } = await setup(t)
   const { session } = await live()

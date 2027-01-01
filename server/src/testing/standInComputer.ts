@@ -7,14 +7,14 @@ export const REPO = 'github.com/kestrel/client-portal'
 const AGENTS = [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }]
 const REPOS = [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Tests', command: 'npm test', online: true }] }]
 
-export async function standInComputer({ platform, runs, send }: Two, who: Person, name: string, more: Record<string, unknown> = {}) {
+export async function standInComputer({ platform, runs, send }: Two, who: Person, name: string, more: Record<string, unknown> = {}, method: 'claude.ai' | 'api_key' = 'claude.ai') {
   const { code } = await who.ok<{ code: string }>('POST', '/machines/pairing')
   const json = { 'content-type': 'application/json' }
   const paired = await send('POST', { path: '/runner/pair', headers: json, body: { code, name, os: 'Ubuntu 24.04' } })
   assert.equal(paired.status, 200, paired.text)
   const { machineId, token } = JSON.parse(paired.text) as { machineId: string; token: string }
   const headers = { ...json, authorization: `Bearer ${token}` }
-  const signIn = { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: createHash('sha256').update(who.name).digest('hex'), expiresAt: null }
+  const signIn = { agent: 'claude', method, plan: method === 'claude.ai' ? 'max' : null, label: method === 'claude.ai' ? 'm•••@e•••.com' : 'API key', fingerprint: method === 'claude.ai' ? createHash('sha256').update(who.name).digest('hex') : null, expiresAt: null }
   const busy = new Set<string>()
   const said = new Map<string, number>()
 
