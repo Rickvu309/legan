@@ -133,7 +133,7 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const bound = removed ? { ...asked, only: null } : asked
   const found = bound.source === null ? sourceFor(bound, facts) : null
   if (found?.choose) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'choose', computer: null } }
-  const could = found?.source === null ? facts.places.filter(place => place.agent === bound.agent && place.on && (bound.only === null || place.machine === bound.only)) : []
+  const could = found?.source === null ? facts.places.filter(place => place.agent === bound.agent && place.on && (bound.only === null || place.machine === bound.only) && takesModel(place, bound.model)) : []
   const byChoice = offered(could)
   if (byChoice?.asks && facts.order?.[bound.agent]?.length) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: notInOrder(bound.only, byChoice, facts) }
   if (byChoice) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'only_by_choice', computer: byChoice.machineName, name: byChoice.label, costs: byChoice.costs === true, ...(byChoice.asks && { asks: true, ...(byChoice.state === 'hub_off' && { hubOff: true }) }), ...(byChoice.hub && byChoice.guest && { hub: byChoice.hub, guest: true }) } }
@@ -148,7 +148,8 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const able = inReach.filter(place => takesModel(place, bound.model))
   const ranked = first(able.length ? able : inReach, [bound.prefer, facts.home, bound.code ?? null])
   const ready = ranked.find(place => place.state === 'ready')
-  if (ready && !able.length) return { source: known, label, machine: bound.only, lender: null, because: null, waits: { state: 'no_model', computer: ready.machineName, model: modelLabel(bound.model ?? '') }, ...why }
+  const lacking = able.length ? undefined : ready ?? ranked[0]
+  if (lacking) return { source: known, label, machine: bound.only, lender: null, because: null, waits: { state: 'no_model', computer: lacking.machineName, ...(lacking.custom && { name: lacking.label }), model: modelLabel(bound.model ?? '') }, ...why }
   const chosen = ready
   if (!chosen) {
     const nearest = ranked.find(place => place.state !== 'windows') ?? ranked[0]
@@ -200,7 +201,7 @@ function inOrder(kind: WorkKind, before: Bound, model: string | null, facts: Rul
       ...rest, source: place.source, prefer: set || was.set ? null : prefer, free: true, ...(isBrought && { brought: true as const }), ...(place.account !== undefined && { account: place.account }),
       ...(!stays && { byOrder: { skipped, was, ...(until !== null && { until }), ...(without !== undefined && { without }) } }), ...(stays && without !== undefined && { noneWith: without }),
     },
-    model: place.hub !== undefined ? before.model ?? null : place.custom ? place.custom.model : was.model,
+    model: place.hub !== undefined ? before.model ?? null : place.custom ? place.custom.model ?? before.model ?? null : was.model,
   }
 }
 
@@ -248,6 +249,14 @@ function namedBy({ earlier, setting }: RuleAsk, pick: SourcePick, { places }: Ru
 const nearest = ({ earlier, setting }: RuleAsk, source: string | null): Pick<Bound, 'prefer' | 'set'> =>
   earlier?.machine ? { prefer: earlier.machine } : setting.machine && source !== null && source === setting.source ? { prefer: setting.machine, set: true } : { prefer: null }
 
+function insteadOfAddress(at: SourcePlace | undefined, model: string, { order, places, computers, starter, home }: RuleFacts, { only, repository, near }: Pick<Bound, 'only' | 'repository'> & { near: string | null }): string | null {
+  if (!at?.custom || hasModel(at, model) || order?.[at.agent]?.length) return null
+  const holdsCode = (machine: string) => repository === null || !!computers.find(({ id }) => id === machine)?.repositories.includes(repository)
+  const free = places.filter(place => place.agent === at.agent && place.owner === starter && place.costs === false && !place.custom && !place.guest && place.hub === undefined && place.on && (only === null || place.machine === only) && holdsCode(place.machine) && hasModel(place, model))
+  const ready = free.filter(({ state }) => state === 'ready')
+  return first(ready.length ? ready : free, [near, home])[0]?.source ?? null
+}
+
 export function decide(ask: RuleAsk, given: RuleFacts): Decision {
   const all = visibleFor(ask.kind, given.starter, given)
   const facts = NEVER_WAITS.has(ask.kind) ? all : mine(all)
@@ -273,10 +282,12 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     const chosen = facts.places.find(p => source !== null && p.source === source)
     const lent = !there && source !== null && !chosen?.custom && !isHubKey(source) && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
     if (!there && !lent) return { refused: 'machine_unknown', waits: null }
-    bound = { agent, source, only: pick.machine ?? null, ...nearest(ask, source), repository, lent, ...(account !== undefined && { account }), ...((ask.mark ? ask.mark.brought : brought) && { brought: true }) }
-    picked = ask.mark ? ask.mark.picked ?? null : named
-    model = chosen?.custom && !pick.source ? chosen.custom.model : pick.model ?? chosen?.custom?.model ?? null
-    if (model !== null && namedModel(pick) === model) bound = { ...bound, model }
+    const asked = namedModel(pick)
+    const instead = pick.source || ask.mark || asked === undefined ? null : insteadOfAddress(chosen, asked, facts, { only: pick.machine ?? null, repository, near: ask.earlier?.machine ?? null })
+    bound = { agent, source: instead ?? source, only: pick.machine ?? null, ...nearest(ask, instead ?? source), repository, lent, ...(account !== undefined && { account }), ...((ask.mark ? ask.mark.brought : brought) && { brought: true }) }
+    picked = ask.mark ? ask.mark.picked ?? null : instead !== null ? null : named
+    model = chosen?.custom && !pick.source && asked === undefined ? chosen.custom.model : pick.model ?? chosen?.custom?.model ?? null
+    if (model !== null && asked === model) bound = { ...bound, model }
     reason = ask.byHand ? 'sent_by_hand' : 'picked'
     moves &&= !pick.source && !pick.machine && (earlier?.agent !== agent || !!ask.free)
   } else if (earlier && (!needs || can(earlier.agent, needs))) {
@@ -307,7 +318,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
   if (now?.again && !pick) reason = anew(bound.agent).source === null ? 'default_agent' : 'your_setting'
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
   if (address) {
-    model = address.custom?.model ?? null
+    model = address.custom?.model ?? bound.model ?? null
     const { model: asked, ...rest } = bound
     bound = asked !== undefined && asked === model ? bound : rest
   }

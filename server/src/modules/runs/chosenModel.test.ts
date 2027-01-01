@@ -19,7 +19,7 @@ const NEXT: readonly Next[] = [
   { name: 'its computer reported no list', place: {}, runs: () => true },
   { name: 'an own address with the model', place: { custom: { kind: 'key', model: 'asked' } as SourcePlace['custom'] }, runs: () => true },
   { name: 'an own address with another model', place: { custom: { kind: 'key', model: 'other' } as SourcePlace['custom'] }, runs: () => false },
-  { name: 'an own address that names no model', place: { custom: { kind: 'key', model: null } as SourcePlace['custom'] }, runs: () => false },
+  { name: 'an own address that names no model', place: { custom: { kind: 'key', model: null } as SourcePlace['custom'] }, runs: () => true },
 ]
 
 for (const agent of AGENT_IDS) {
@@ -64,7 +64,7 @@ test('the own default of a program is not a chosen model', () => {
 })
 
 test('a model of Codex is called what the page calls it, and every other by its own name', () => {
-  assert.deepEqual([modelLabel(LUNA), modelLabel('gpt-5-2025-08-07'), modelLabel('mine'), modelLabel('opus'), modelLabel('grok-4')], ['GPT-6 Luna', 'GPT-5', 'mine', 'opus', 'grok-4'])
+  assert.deepEqual([modelLabel(LUNA), modelLabel('gpt-5-2025-08-07'), modelLabel('mine'), modelLabel('opus'), modelLabel('grok-4')], ['GPT-6 Luna', 'GPT-5', 'mine', 'Opus', 'grok-4'])
 })
 
 test('a message waits at its limit when no other account has its model, and says so with the time', async () => {

@@ -67,13 +67,17 @@ export function follow(agent: AgentId, { source, account }: Start, facts: Accoun
   const { rests = new Map<string, string>() } = facts
   const listed = listedIn(agent, facts, model)
   const begins = source === null ? null : listed.find(({ place }) => sameAccount(place, source, account))
-  if (begins === undefined || (begins && !rests.has(begins.place.source))) return null
+  if (begins === undefined || (begins && !begins.lacks && !rests.has(begins.place.source))) return null
   const usable = listed.filter(({ may, lacks }) => may && !lacks).map(({ place }) => place)
-  const all = begins ? [begins.place, ...usable.filter(place => place !== begins.place)] : usable
+  const all = begins && !(begins.lacks && usable.length) ? [begins.place, ...usable.filter(place => place !== begins.place)] : usable
   const at = all.findIndex(place => !rests.has(place.source))
   const skipped = (at < 0 ? all : all.slice(0, at)).map(place => ({ source: place.source, until: rests.get(place.source) ?? '', ...(place.account !== undefined && { account: place.account }) }))
   const place = all[Math.max(at, 0)]
-  if (!place) return null
+  if (begins?.lacks && place === begins.place && !rests.has(place.source)) return null
+  if (!place) {
+    const lacking = listed.find(({ may, lacks }) => may && lacks)
+    return lacking ? { place: lacking.place, skipped: [], until: null } : null
+  }
   const without = at < 0 && listed.some(one => one.may && one.lacks && one !== begins)
   return { place, skipped, ...(without && { without }), until: at < 0 ? skipped.map(({ until }) => until).toSorted((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))[0] ?? null : null }
 }

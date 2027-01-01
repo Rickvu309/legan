@@ -119,8 +119,7 @@ test('a source for Codex runs Codex, with a model name that has a slash, and one
   assert.deepEqual([job?.id, job?.agent, job?.source, job?.model], [run.id, 'codex', 'src-one', codex.model])
   await s.finish(desk, run.id, job?.leaseToken ?? '')
   const other = await s.start({ pick: { source, model: 'open-models/small/v2' } })
-  const [second] = await s.jobs(desk, [codex], signedOut)
-  assert.deepEqual([second?.id, second?.model], [other.id, 'open-models/small/v2'])
+  assert.deepEqual([await s.jobs(desk, [codex], signedOut), other.queuedReason], [[], `“${codex.name}” doesn’t have open-models/small/v2. Edit the message to choose another model.`])
   await s.report(desk, [{ ...codex, agent: 'claude' }], signedOut)
   assert.notEqual((await s.only()).source, source)
 })
@@ -394,7 +393,7 @@ test('a build is not offered on a source whose program can’t build on that com
   }
 })
 
-test('a chat set to an address uses the address’s model, a model picked together with the address counts, and a sign-in keeps the picked one', async () => {
+test('a chat set to an address uses the address’s model for a default, and a model that the person chose goes to a sign-in that has it, or waits at the address that was picked with it', async () => {
   const s = await start()
   const desk = await s.computer('Desk')
   await s.report(desk, [KEY])
@@ -408,9 +407,12 @@ test('a chat set to an address uses the address’s model, a model picked togeth
   const opus = { agent: 'claude', model: 'opus' } as const
   assert.deepEqual(await ran('ses-signin', { pick: opus }), [undefined, 'opus'])
   await s.set({ routes: { chat: { agent: 'claude', source, model: null } } })
-  assert.deepEqual(await ran('ses-own', { pick: opus }), ['src-one', 'big-model'])
-  assert.deepEqual(await ran('ses-own', { pick: opus }), ['src-one', 'big-model'])
-  assert.deepEqual(await ran('ses-both', { pick: { source, model: 'small-model' } }), ['src-one', 'small-model'])
+  const usual = { ...opus, usualModel: true } as const
+  assert.deepEqual(await ran('ses-own', { pick: usual }), ['src-one', 'big-model'])
+  assert.deepEqual(await ran('ses-own', { pick: usual }), ['src-one', 'big-model'])
+  assert.deepEqual(await ran('ses-own', { pick: opus }), [undefined, 'opus'])
+  const both = await s.start({ sessionId: 'ses-both', pick: { source, model: 'small-model' } })
+  assert.equal(both.queuedReason, `“${KEY.name}” doesn’t have small-model. Edit the message to choose another model.`)
 })
 
 test('a build on an address uses the address’s own model, whatever model was saved with the choice', async () => {
@@ -711,9 +713,9 @@ for (const how of ['pick', 'an earlier run', 'a saved setting'] as const) for (c
   })
 }
 
-for (const how of ['an earlier run', 'a saved setting'] as const) for (const router of [true, false]) test(`ROUTER ${router ? 'on' : 'off'}: a pick means the same where ${how} names an address: the same program stays on the address, and another program or the account itself gets the sign-in`, async () => {
+for (const how of ['an earlier run', 'a saved setting'] as const) for (const router of [true, false]) test(`ROUTER ${router ? 'on' : 'off'}: a pick means the same where ${how} names an address: the same program with its default model stays on the address, and another program, another model or the account itself gets the sign-in`, async () => {
   const signIns = { accounts: [account('claude', MARK), account('codex', null)] }
-  for (const [pick, onAddress] of [[{ agent: 'claude', model: 'opus' }, true], [{ agent: 'codex' }, false], [{ source: SIGN_IN, model: 'opus' }, false]] as const) {
+  for (const [pick, onAddress] of [[{ agent: 'claude', model: 'opus', usualModel: true }, true], [{ agent: 'claude', model: 'opus' }, false], [{ agent: 'codex' }, false], [{ source: SIGN_IN, model: 'opus' }, false]] as const) {
     const s = await benchUsing(how)
     await s.report(s.desk, [KEY], signIns)
     s.platform.config.router = router

@@ -14,14 +14,14 @@ type Lists = { laptop: string[]; desktop: string[] | null; studio?: string[] | n
 
 const reports = (models: string[] | null) => [AGENTS[0], { ...AGENTS[1], model: null, ...(models && { models }) }]
 
-export async function modelBench(lists: Lists, { same = false }: { same?: boolean } = {}) {
+export async function modelBench(lists: Lists, { same = false, sources = [] }: { same?: boolean; sources?: object[] } = {}) {
   const s = await orderBench()
   const studio = lists.studio === undefined ? null : await s.pair(s.person.accountId, 'Studio')
   const all: Paired[] = [s.laptop, s.desktop, ...(studio ? [studio] : [])]
   const marks = [MARK, same ? MARK : OTHER, THIRD]
   const left = new Map<Paired, object[]>()
   const now = new Map<Paired, string[] | null>([[s.laptop, lists.laptop], [s.desktop, lists.desktop], ...(studio ? [[studio, lists.studio ?? null] as const] : [])])
-  const codexBeat = async (on: Paired, running: string[] = []) => (await s.poll(on, [account('codex', marks[all.indexOf(on)]!)], running, reports(now.get(on) ?? null), { left: left.get(on) ?? [] })).flatMap(command => (command.type === 'run' ? [command.run] : []))
+  const codexBeat = async (on: Paired, running: string[] = []) => (await s.poll(on, [account('codex', marks[all.indexOf(on)]!)], running, reports(now.get(on) ?? null), { left: left.get(on) ?? [], ...(on === s.laptop && sources.length && { sources }) })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   const beatAll = async () => { for (const on of [...all, ...all]) await codexBeat(on) }
   const limited = async (...of: Paired[]) => {
     const resetsAt = new Date(s.platform.clock.now().getTime() + 3 * 60 * 60_000).toISOString()
