@@ -53,7 +53,7 @@ async function studio(t: TestContext) {
     return tx ? run(tx) : db.tx(run)
   }
   const join = (tx?: Tx) => apply(q => changes.join(q, actor, person, 'Member'), tx)
-  const promote = (tx?: Tx) => apply(q => changes.setRole(q, actor, person, 'Admin'), tx)
+  const promote = (tx?: Tx) => apply(q => changes.setMembership(q, actor, person, { role: 'Admin' }), tx)
   const leave = (tx?: Tx) => apply(q => changes.leave(q, actor, person), tx)
   const changed = async (work: () => Promise<unknown>, people: AccountId[]) => {
     const before = await members.revisions()
@@ -157,12 +157,12 @@ test('the Owner stays and a Member may leave but cannot grant a role', async t =
   await db.tx(async tx => {
     for (const decision of [
       await changes.leave(tx, actor, owner),
-      await changes.setRole(tx, actor, owner, 'Admin'),
-      await changes.setRole(tx, actor, person, 'Owner'),
+      await changes.setMembership(tx, actor, owner, { role: 'Admin' }),
+      await changes.setMembership(tx, actor, person, { role: 'Owner' }),
       await changes.join(tx, actor, other, 'Guest'),
       await changes.join(tx, actor, other, 'Owner'),
       await changes.join(tx, reader, other, 'Member'),
-      await changes.setRole(tx, reader, person, 'Admin'),
+      await changes.setMembership(tx, reader, person, { role: 'Admin' }),
     ]) assert.equal(decision.kind, 'refused')
   })
   assert.deepEqual(await members.revisions(), before)
@@ -219,7 +219,7 @@ test('keeping the same role succeeds without raising a revision or waking a read
   await join()
   assert.deepEqual(await wakes(), [owner])
   const before = await members.revisions()
-  assert.equal((await db.tx(tx => changes.setRole(tx, actor, person, 'Member'))).kind, 'allowed')
+  assert.equal((await db.tx(tx => changes.setMembership(tx, actor, person, { role: 'Member' }))).kind, 'allowed')
   assert.deepEqual(await members.revisions(), before)
   assert.deepEqual(await wakes(), [])
 })

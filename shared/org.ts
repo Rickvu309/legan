@@ -43,6 +43,7 @@ export type Person = {
   email?: string
   title: string
   role: PersonRole
+  factory?: boolean
   teams: string[]
   online: boolean
   lastSeen: string
