@@ -7,7 +7,7 @@ export const hasModel = (place: SourcePlace, model: string): boolean => {
 }
 
 export const knowsModel = (place: SourcePlace | undefined, model: string | null): boolean =>
-  !!place && model !== null && (place.hub !== undefined || (place.models ?? listed(place.agent)?.usualModels ?? []).includes(model))
+  !!place && model !== null && (place.custom ? place.custom.model === model : place.hub !== undefined || (place.models ?? listed(place.agent)?.usualModels ?? []).includes(model))
 
 export const takesModel = (place: SourcePlace, model: string | undefined): boolean => model === undefined || !!place.custom || hasModel(place, model)
 

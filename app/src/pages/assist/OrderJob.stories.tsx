@@ -111,6 +111,16 @@ export const WaitsForModel: Story = {
     await expect(await thread.findByText('No other account has Opus. The work begins when this account is back from its limit, at 4:00 PM. Edit the message to choose another model.')).toBeVisible()
   },
 }
+const ONLY_LAPTOP = 'Only “Laptop” has GPT-6 Luna, and it is offline. Wake it up. If it’s on already, start Legan again there, and the work begins. Edit the message to choose another model.'
+
+export const OnlyOneHasModel: Story = {
+  ...shows('/work', job({ state: 'queued', agent: 'codex', queuedCause: 'chosen_offline', queuedReason: ONLY_LAPTOP, requestedModel: 'gpt-6-luna', choice: { ...CHOICE, modelChosen: true } })),
+  name: 'A job for a model that only a computer that is off has says that the model is the reason',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByText(ONLY_LAPTOP)).toBeVisible()
+  },
+}
 export const WaitsForYes: Story = {
   ...shows('/work', job({ state: 'queued', queuedCause: 'agent_not_ready', queuedReason: NOT_IN_ORDER }), { order: paid(1) }),
   name: 'A job that waits for a yes to a cost opens the order',

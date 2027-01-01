@@ -1,0 +1,26 @@
+import { follow } from './accountOrder.ts'
+import { hasModel, modelLabel } from './chosenModel.ts'
+import type { Held, Placed, RuleFacts, WaitsFor } from './rule.ts'
+
+const OTHER_REASONS: ReadonlySet<WaitsFor['state']> = new Set(['rests', 'no_model', 'choose', 'only_by_choice', 'not_in_order', 'no_place'])
+
+function withoutModel({ bound, picked }: Held, facts: RuleFacts): Held {
+  const { model: _model, byOrder, anySource, source, account, brought, ...rest } = bound
+  if (!byOrder) return { picked, bound: { ...rest, source: anySource ? null : source, ...(account !== undefined && { account }), ...(brought && { brought }) } }
+  const next = follow(bound.agent, byOrder.was, facts)
+  const to = next ? next.place : byOrder.was
+  return { picked, bound: { ...rest, source: to.source, ...(to.account !== undefined && { account: to.account }), ...((next || byOrder.was.brought) && { brought: true }) } }
+}
+
+export function becauseOfModel(placed: Placed, held: Held, facts: RuleFacts, place: (held: Held, facts: RuleFacts) => Placed): Placed {
+  const { bound } = held
+  const { waits } = placed
+  const { model } = bound
+  if (model === undefined || !waits || OTHER_REASONS.has(waits.state)) return placed
+  const other = place(withoutModel(held, facts), facts)
+  const instead = other.waits ? undefined : facts.computers.find(({ id }) => id === other.machine)?.name
+  if (instead === undefined) return placed
+  const has = facts.places.filter(one => one.agent === bound.agent && !one.custom && !one.guest && hasModel(one, model))
+  const isOnly = !waits.hub && new Set(has.map(one => one.machine)).size === 1
+  return { ...placed, waits: { ...waits, model: modelLabel(model), instead, ...(!isOnly && { several: true as const }) } }
+}

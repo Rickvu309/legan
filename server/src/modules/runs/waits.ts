@@ -99,14 +99,27 @@ export const waitsOnWindows = (computer: string, next: string): Said => ({ cause
 
 const EDIT_TO_CHOOSE = 'Edit the message to choose another model.'
 
-export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap, model, several }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
+const choosesModel = ({ kind, unsent, refused }: Pick<Asked, 'kind' | 'unsent' | 'refused'>): string =>
+  refused ? 'Choose another model or another account.' : buildsAgain(kind) ? 'Choose another model, then build again.' : unsent ? 'Choose another model.' : EDIT_TO_CHOOSE
+
+export function saysWaiting(waits: WaitsFor, asked: Asked): Said {
+  const said = saysState(waits, asked)
+  const { instead, model, several, computer } = waits
+  if (instead === undefined) return said
+  const lead = several ? `“${instead}” doesn’t have ${model}` : `Only “${computer}” has ${model}`
+  const at = `“${computer}” is `
+  const why = said.text.startsWith(at) ? `, and ${several ? at : 'it is '}${said.text.slice(at.length)}` : `. ${said.text}`
+  return { cause: said.cause, text: `${lead}${why} ${choosesModel(asked)}` }
+}
+
+function saysState({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, asks, hubOff, gap, model, several }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false, refused = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   const ownChoice = builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'
   const thenBegins = refused && builds && kind !== 'test' ? ' or choose an account, then build again' : kind === 'test' ? ', then run the agent again' : `, and the work begins, or ${ownChoice}`
   if (state === 'no_model') {
     const at = name ? `“${name}”` : `The ${nameOf(agent)} account on “${computer}”`
-    return { cause: 'chosen_not_ready', text: `${at} doesn’t have ${model}. ${refused ? 'Choose another model or another account.' : builds ? 'Choose another model, then build again.' : unsent ? 'Choose another model.' : EDIT_TO_CHOOSE}` }
+    return { cause: 'chosen_not_ready', text: `${at} doesn’t have ${model}. ${choosesModel({ kind, unsent, refused })}` }
   }
   if (gap) return { cause: 'chosen_not_ready', text: saysGap(gap, agent, computer ? `“${computer}”` : 'your computer', !!needsCommand) }
   if (state === 'choose') return {

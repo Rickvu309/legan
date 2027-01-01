@@ -4,6 +4,7 @@ import { isHubKey } from '../machines/index.ts'
 import type { Gap } from '../../platform/holders/holders.ts'
 import type { AnyOf } from './line.ts'
 import { hasModel, modelLabel, namedModel, takesModel } from './chosenModel.ts'
+import { becauseOfModel } from './modelWaits.ts'
 import { follow, holds, isPicked, mayWorkAt, type Mark, type OrderFacts, type PickedAccount } from './accountOrder.ts'
 
 export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; code?: string; hubBecause?: HubBecause; account?: string; brought?: true; picked?: PickedAccount | null; modelChosen?: true }
@@ -25,12 +26,12 @@ export type RuleAsk = {
   mark?: Mark
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared' | 'rests' | 'not_in_order' | 'no_model'; model?: string; several?: true; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; asks?: true; hubOff?: true; gap?: Gap; until?: string }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared' | 'rests' | 'not_in_order' | 'no_model'; model?: string; several?: true; instead?: string; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; asks?: true; hubOff?: true; gap?: Gap; until?: string }
 
 type Was = { source: string | null; model: string | null; prefer: string | null; account?: string; set?: true; brought?: true; again?: true }
 type Moved = ByOrder & { was: Was }
 
-export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; set?: true | undefined; code?: string; hubBecause?: HubBecause; account?: string; free?: true; brought?: true; byOrder?: Moved; noneWith?: string; spread?: true; model?: string }
+export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; set?: true | undefined; code?: string; hubBecause?: HubBecause; account?: string; free?: true; brought?: true; byOrder?: Moved; noneWith?: string; spread?: true; model?: string; anySource?: true }
 
 export type Held = { bound: Bound; picked: PickedAccount | null }
 
@@ -173,7 +174,9 @@ function withinOrder(placed: Placed, { bound: { agent, source, account, only, br
   return { ...(source === null ? { source, label: null } : { source: placed.source, label: placed.label }), machine: only, lender: null, because: null, waits }
 }
 
-export const placeInOrder = (held: Held, facts: RuleFacts): Placed => withinOrder(resting(placeFor(held.bound, facts), held.bound), held, facts)
+const placeHeld = (held: Held, facts: RuleFacts): Placed => withinOrder(resting(placeFor(held.bound, facts), held.bound), held, facts)
+
+export const placeInOrder = (held: Held, facts: RuleFacts): Placed => becauseOfModel(placeHeld(held, facts), held, mine(facts), placeHeld)
 
 const resting = (placed: Placed, { byOrder, only }: Bound): Placed =>
   byOrder?.until === undefined ? placed : { ...placed, machine: only, lender: null, because: null, waits: { state: 'rests', computer: null, until: byOrder.until, ...(byOrder.without !== undefined && { model: byOrder.without, ...(byOrder.skipped.length > 1 && { several: true }) }) } }
@@ -320,5 +323,5 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
   if (ask.byHand && placed.waits?.state === 'no_model') return { refused: 'cannot_start', waits: placed.waits, source: placed.source }
   if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || placed.waits?.state === 'only_by_choice' || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }
   if (placed.waits && NEVER_WAITS.has(kind) && !(reason === 'continues' && ask.machine)) return { refused: 'cannot_start', waits: placed.waits, source: placed.source }
-  return { ...placed, agent: bound.agent, model, reason, picked, bound: { ...bound, source: placed.source, ...(placed.hubBecause && { hubBecause: placed.hubBecause }) } }
+  return { ...placed, agent: bound.agent, model, reason, picked, bound: { ...bound, source: placed.source, ...(bound.source === null && bound.model !== undefined && { anySource: true as const }), ...(placed.hubBecause && { hubBecause: placed.hubBecause }) } }
 }
