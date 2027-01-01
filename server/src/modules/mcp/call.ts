@@ -53,16 +53,17 @@ function partOf({ records, isRestKnown }: PartlyDone): string {
   return `Part of this work was done and stays${names.length ? `: ${names.join(', ')}` : ''}. The rest ${isRestKnown ? 'was not' : 'may not be'} done. To try the rest again, send the same call with the same request_id: what is done is not done twice.`
 }
 
+const offered = (grant: Grant, tool: AgentTool, kind?: unknown): AgentTool | undefined => {
+  if (!isOffered(tool, grant)) return
+  if (!tool.writes || !tool.factoryTarget || isOffered({ ...tool, app: 'factory' }, grant)) return tool
+  return kind === tool.factoryTarget.kind ? undefined : tool.factoryTarget.office
+}
+
 export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Calls {
   const { platform: { config, db, log: notes }, identity, grants, factory, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
   const [pages, cursors] = [createPages(config.edgeSecret?.reveal()), createCursors(config.edgeSecret?.reveal())]
-  const offered = (grant: Grant, tool: AgentTool, kind?: unknown): AgentTool | undefined => {
-    if (!isOffered(tool, grant)) return
-    if (!tool.writes || !tool.factoryTarget || isOffered({ ...tool, app: 'factory' }, grant)) return tool
-    return kind === tool.factoryTarget.kind ? undefined : tool.factoryTarget.office
-  }
   const list: Calls['list'] = grant => tools.flatMap(tool => offered(grant, tool) ?? [])
 
   async function stillOffered(tx: Tx, tool: AgentTool, now: Grant | null): Promise<Grant> {
