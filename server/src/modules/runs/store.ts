@@ -290,6 +290,7 @@ export type RunRow = {
   code_start: WorkCodeStart | null
   build_lease: string | null
   takes_messages: boolean | null
+  messages_stay: boolean | null
   moving: Moving | null
   unfinished: WorkUnfinished | null
   tools_off: ToolsOff | null
@@ -779,6 +780,7 @@ function recordData(row: RunRow): Stored<AgentRun> {
     interrupted: v.interrupted,
     ...(v.moving && { moving: v.moving }),
     ...(row.takes_messages && row.state === 'running' && { takesMessages: true as const }),
+    ...(row.messages_stay && { messagesStay: true as const }),
     lostWhile: v.lostWhile,
     ...(v.writtenBy && { writtenBy: v.writtenBy }),
     sources: v.sources,
@@ -847,11 +849,11 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, chosen, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, on_plan, kind, source, source_label, source_reason, computer_reason, bound, picked_account, ${STARTER}, started_from, tool, turn, ask, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web, given_again, chats, read_runs, other_prompt, code_start, build_lease, unfinished, tools_off, moving, takes_messages, jsonb_path_query_first(quote, '$[*].wrote') as written_by`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, on_plan, kind, source, source_label, source_reason, computer_reason, bound, picked_account, ${STARTER}, started_from, tool, turn, ask, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web, given_again, chats, read_runs, other_prompt, code_start, build_lease, unfinished, tools_off, moving, takes_messages, messages_stay, jsonb_path_query_first(quote, '$[*].wrote') as written_by`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'on_plan', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'picked_account', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web', 'given_again', 'code_start', 'build_lease', 'unfinished', 'tools_off', 'moving', 'takes_messages',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'on_plan', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'picked_account', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web', 'given_again', 'code_start', 'build_lease', 'unfinished', 'tools_off', 'moving', 'takes_messages', 'messages_stay',
 ] as const
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'bound', 'picked_account', 'plan_limit', 'read', 'tokens', 'tests', 'late', 'code_start', 'unfinished', 'tools_off', 'moving'])
@@ -3924,7 +3926,11 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   const startOf = async (tx: Tx, row: RunRow): Promise<string | null> =>
     row.started_from ?? (row.repeats && (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]))?.started_from) ?? null
 
-  const takes = async (tx: Tx, row: RunRow, { agents }: PollRequest): Promise<true | null> => (platform.config.messagesNow && mayTakeMessages(row, agents, await startOf(tx, row)) ? true : null)
+  const takes = async (tx: Tx, row: RunRow, { agents }: PollRequest) => {
+    const opens = platform.config.messagesNow && mayTakeMessages(row, agents, await startOf(tx, row))
+    const stays = opens && agents.some(agent => agent.id === row.agent && agent.takesMessages && agent.messagesStay)
+    return { takes_messages: opens || null, messages_stay: stays || null }
+  }
 
   const laterOf = async (tx: Tx, row: RunRow): Promise<LaterMessage[]> => (row.repeats ? laterIn(tx, row.account_id, { attemptsOf: row.id }) : [])
 
@@ -4263,7 +4269,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         }
         const next = lease()
         const shown = unconfirmed(row)
-        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), takes_messages: await takes(tx, row, poll), ...(own && { sign_in: own.used }) })
+        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...await takes(tx, row, poll), ...(own && { sign_in: own.used }) })
         if (row.takes_messages ? await forgetReasons(tx, row.account_id, row.session_id) : await backInLine(tx, platform, row.id)) await showLine(tx, row)
         if (shown) await save(tx, row)
         else await show(tx, row, false)
@@ -4398,7 +4404,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
           const next = lease()
           const signIn = signInUsed(row, signInOf(row))
           const onPlan = own ? false : signIn && (await machines.account(tx, row.account_id, signIn))?.plan
-          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), takes_messages: await takes(tx, row, poll), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', sign_in: own?.used ?? signIn, on_plan: onPlan ?? null, claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), ...await takes(tx, row, poll), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
           await chooseSession(tx, row, poll.machineId)
           if (row.takes_messages && await forgetReasons(tx, row.account_id, row.session_id)) await showLine(tx, row)
@@ -4557,7 +4563,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const isChanged = !row.work && !row.turn && await heardMessages(tx, platform, row.id, heard)
       const started = heard.find(e => e.type === 'started')
       const isClosed = !!row.takes_messages && !!started && started['opens'] !== true
-      if (isClosed) row.takes_messages = false
+      if (isClosed) Object.assign(row, { takes_messages: false, messages_stay: null })
       if ((isClosed && await backInLine(tx, platform, row.id)) || isChanged) await showLine(tx, row)
       if (isChanged) await search.put(tx, row)
       if (row.last_seq === 0 && !row.ask && conversationGone(row, heard)) {

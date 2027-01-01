@@ -201,6 +201,24 @@ test('a message nobody knows about never starts by itself and holds no other, an
   assert.deepEqual([await s.messages(), await s.states()], [['Go', 'Later', 'One'], []])
 })
 
+test('a handed message stays with the agent when the run says so, even if a later poll changes', async () => {
+  const s = await open({ agents: TAKING.map(agent => ({ ...agent, messagesStay: true })) })
+  const spec = await s.begin()
+  const first = await s.writes('One')
+  const refused = { code: 'already_given', message: 'Legan has already read this message.' }
+  assert.deepEqual((await s.press('remove', first.id)).error, refused)
+  assert.deepEqual((await s.send('Changed', { insteadOf: [first.requestId] })).error, refused)
+  await s.poll(s.desk, { agents: TAKING, running: [spec.id] })
+  assert.equal((await s.record(spec.id)).messagesStay, true)
+  await s.says(spec, s.about(first.id, 'taken'))
+  assert.deepEqual((await s.press('remove', first.id)).error, refused)
+  assert.deepEqual(await s.gets(spec), [])
+  assert.deepEqual(await s.states(), ['handed'])
+  assert.equal((await s.press('remove', (await s.waits('Later')).id)).state, 'removed')
+  await s.says(spec, s.about(first.id, 'late'))
+  assert.equal((await s.press('remove', first.id)).state, 'removed')
+})
+
 test('Remove takes a message back at once while no computer has it', async () => {
   const s = await open()
   const spec = await s.begin()

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { AgentSession, WaitingItem, WaitingText } from '../../../../shared/index.ts'
 import { Button, toast } from '../../design-system/index.ts'
+import { ApiError } from '../../lib/remote/index.ts'
 import { isOwnChat } from '../../lib/rights/rights.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { keepFocus, useKeepFocus } from './keepFocus.ts'
@@ -33,7 +34,11 @@ function intoBox(session: string, back: Back, box: Box): void {
 
 async function takeBack(session: string, { id, requestId, state }: Shown, isEdit = false): Promise<Back | null> {
   const before = getState().waitingTexts?.[requestId]?.insteadOf ?? []
-  const askBack = async () => await hostedRuns()?.waiting?.remove(id).catch(() => null) ?? null
+  let refused = false
+  const askBack = async () => await hostedRuns()?.waiting?.remove(id).catch(error => {
+    refused = error instanceof ApiError && error.code === 'already_given'
+    return null
+  }) ?? null
   forgetEdit(requestId)
   setTaken(requestId, state !== 'handed')
   let back = await askBack()
@@ -53,7 +58,7 @@ async function takeBack(session: string, { id, requestId, state }: Shown, isEdit
   }
   if (back?.state === 'removed') return { ...back, insteadOf: [...before, requestId] }
   setTaken(requestId, false)
-  const late = back?.state === 'read' ? READ : back?.run ? STARTED : null
+  const late = refused || back?.state === 'read' ? READ : back?.run ? STARTED : null
   toast(late ?? FAILED, late ? {} : { tone: 'error', replaceKey: 'waiting-failed' })
   return null
 }
@@ -115,7 +120,8 @@ function Row({ session, item, line, box }: { session: Chat; item: Shown; line: r
   const { words, files, again } = useText(session.id, item)
   const [isAsked, setAsked] = useState(false)
   const takes = useStore(s => takesNow(session, s))
-  const { text, canSend = false, way, canEdit = true, canRemove = true }: Partial<Inside> & { text: string; canSend?: boolean } = insideTurn(isAsked && item.state === 'handed' ? { ...item, leaving: true } : item, session, takes) ?? whyWaits(item, session, line)
+  const stays = useStore(s => item.state === 'handed' && s.agentRuns?.find(run => run.id === item.run)?.messagesStay === true)
+  const { text, canSend = false, way, canEdit = true, canRemove = true }: Partial<Inside> & { text: string; canSend?: boolean } = insideTurn(isAsked && item.state === 'handed' ? { ...item, leaving: true } : item, session, takes, stays) ?? whyWaits(item, session, line)
   const press = (action: () => Promise<void>) => () => {
     if (isAsked) return
     setAsked(true)

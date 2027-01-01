@@ -11,7 +11,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Message = Partial<WaitingItem> & { text: string }
-type Options = { read?: boolean; draft?: string; tooLate?: boolean; takes?: boolean; end?: string }
+type Options = { stays?: boolean; read?: boolean; draft?: string; tooLate?: boolean; takes?: boolean; end?: string }
 type Sent = { requestId: string; message: string; waits?: true; now?: true }
 
 const ID = 'ses-trip'
@@ -39,7 +39,7 @@ let removals = 0
 const change = (next: (chat: AgentSession) => Partial<AgentSession>) => update(s => ({ agentSessions: s.agentSessions.map(one => (one.id === ID ? { ...one, ...next(one) } : one)) }))
 const isRead = () => change(({ activities }) => ({ line: [], activities: [...activities, readNow] }))
 
-function open(messages: readonly Message[] = [], state: RunState = 'running', { read = false, draft = '', tooLate = false, takes = true, end = '' }: Options = {}) {
+function open(messages: readonly Message[] = [], state: RunState = 'running', { stays = false, read = false, draft = '', tooLate = false, takes = true, end = '' }: Options = {}) {
   const line = messages.map(({ text: _text, ...more }, i): WaitingItem => ({ id: `wait-${i}`, requestId: `req-${i}`, at: at(3 + i), state: 'waiting', ...more }))
   const textOf = (id: string): WaitingText => {
     const i = line.findIndex(one => one.id === id)
@@ -81,7 +81,7 @@ function open(messages: readonly Message[] = [], state: RunState = 'running', { 
     setup: () => {
       update(s => ({
         linesUp: true, waitingTexts: {}, takenBack: [], composerDrafts: draft ? { [replyDraftKey(ID)]: draft } : {},
-        agentRuns: [...(s.agentRuns ?? []), { id: 'run-1', session: ID, state, agent: 'claude', model: 'sonnet', requestedModel: null, machine: null, requestedMachine: null, queuedReason: null, queuedCause: null, stopRequested: false, interrupted: false, ...(takes && { takesMessages: true }) } as unknown as NonNullable<typeof s.agentRuns>[number]],
+        agentRuns: [...(s.agentRuns ?? []), { id: 'run-1', session: ID, state, agent: 'claude', model: 'sonnet', requestedModel: null, machine: null, requestedMachine: null, queuedReason: null, queuedCause: null, stopRequested: false, interrupted: false, ...(takes && { takesMessages: true }), ...(stays && { messagesStay: true }) } as unknown as NonNullable<typeof s.agentRuns>[number]],
         agentSessions: [{
           id: ID, title: 'Plan the business trip to Đà Nẵng', issue: null, document: null, project: null, creator: s.session.me, createdAt: at(0), seenAt: at(50), agent: 'claude', sessionId: ID, plan: null, folder: 'work-trip', line,
           runs: [{ id: 'run-1', state, startedAt: at(0), claimedAt: at(0), ...(state !== 'running' && { endedAt: at(9) }), ...(state === 'lost' && { lostAt: at(9) }), agent: 'claude', model: 'sonnet' }],
@@ -121,7 +121,17 @@ export const Waits: Story = {
   },
 }
 
-export const Still: Story = { ...open([HANDED, { text: PRICE }], 'running', { draft: 'And leave out the airport hotel.' }), name: 'Messages during the work, still' }
+export const Still: Story = {
+  ...open([HANDED, { text: PRICE }], 'running', { stays: true, draft: 'And leave out the airport hotel.' }), name: 'Messages during the work, still',
+  play: async ({ canvasElement }) => {
+    const c = await list(canvasElement)
+    await c.findByText(TRAIN)
+    await named(c, `Edit: ${PRICE}`)
+    await named(c, `Remove: ${PRICE}`)
+    await expect(c.queryByRole('button', { name: `Edit: ${TRAIN}` })).toBeNull()
+    await expect(c.queryByRole('button', { name: `Remove: ${TRAIN}` })).toBeNull()
+  },
+}
 
 export const Dark: Story = { ...open([HANDED, { text: PRICE }], 'running', { draft: 'And leave out the airport hotel.' }), name: 'Messages during the work, dark', globals: { theme: 'dark' } }
 
