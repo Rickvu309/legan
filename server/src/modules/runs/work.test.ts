@@ -420,7 +420,7 @@ test('an answer continues the same attempt as a new run with everything in its p
   const next = await answer(s, s.accountId, asked)
   assert.equal((await answer(s, s.accountId, asked)).id, next.id)
   await assert.rejects(answer(s, s.accountId, asked, 'answer-2'), { code: 'session_busy' })
-  assert.equal((await s.runs.stop(s.accountId, asked.id))?.state, 'waiting_input')
+  assert.equal(await s.state(asked), 'waiting_input')
   const spec = only(await s.claim(s.laptop.token))
   assert.deepEqual([spec.id, spec.work, spec.model], [next.id, build(1, s.account), 'haiku'])
   assert.match(spec.prompt, /^Build the reminder job\.[^]*Which time zone\?[^]*In UTC\.$/)

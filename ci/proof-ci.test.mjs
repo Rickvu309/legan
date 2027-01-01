@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, serve, startAtWords, storyIds } from './proof/shoot.mjs'
+import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, serve, shootDrives, startAtWords, storyIds } from './proof/shoot.mjs'
 import { restoreStorybook } from './proof/restore.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, pageOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
@@ -614,4 +614,24 @@ test('the picture server answers a malformed path with 400 and still serves the 
   const page = await fetch(server.origin + '/one')
   assert.equal(page.status, 200)
   assert.equal(await page.text(), 'One')
+})
+
+test('the picture of a drive starts the kind of stack that its steps need, on both sides, and stops both', async () => {
+  for (const [steps, twoAddresses] of [[['sign-in', 'shot home'], false], [['sign-in', 'move on', 'shot home'], true]]) {
+    const did = []
+    const [entry] = await shootDrives([{ target: { steps }, at: 1 }], 'abc1234', tmpdir(), {
+      stackUp: async options => {
+        did.push(options)
+        return { run: options.ref ? 'v-base01' : 'v-head01' }
+      },
+      run: async argv => {
+        did.push(argv)
+        return 0
+      },
+      stackDown: async run => did.push(run),
+    })
+    assert.match(entry.afterError, /did not reach shot home on this commit/)
+    const needs = { twoAddresses, invitations: false }
+    assert.deepEqual(did, [{ build: true, ...needs }, { ref: 'abc1234', ...needs }, ['v-head01', '--base-run', 'v-base01', '--json', ...steps], 'v-base01', 'v-head01'])
+  }
 })

@@ -232,14 +232,16 @@ async function shootPages(targets, sides, out) {
   }
 }
 
-async function shootDrives(targets, base, out) {
-  const { stackDown, stackUp } = await import('../verify/core/stack-control.mjs')
-  const { run } = await import('../verify/drive.mjs')
+export async function shootDrives(targets, base, out, parts = {}) {
+  const { stackDown, stackUp } = { ...await import('../verify/core/stack-control.mjs'), ...parts }
+  const { baseStack, run } = { ...await import('../verify/drive.mjs'), ...parts }
+  const { parseSteps, stackNeeds } = await import('../verify/core/steps.mjs')
+  const steps = targets.flatMap(({ target }) => parseSteps(target.steps))
   const shot = []
-  const head = await stackUp({ build: true })
+  const head = await stackUp({ build: true, ...stackNeeds(steps) })
   let before
   try {
-    before = await stackUp({ ref: base })
+    before = await baseStack(base, steps, stackUp)
     for (const { target, at } of targets) {
       const lines = []
       const io = { out: line => lines.push(line), err: line => console.log(line), env: process.env, cwd: process.cwd() }
