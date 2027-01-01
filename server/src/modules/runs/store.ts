@@ -19,7 +19,7 @@ import { hubRefusal } from './hubUse.ts'
 import { accountOf, isBrought, markOf, type Marked } from './marks.ts'
 import { forgetPerson, lineIn } from './ownLine.ts'
 import { HAS_WAITING, lineAfter, messageOf, pauseLate, stopLine, tellWriterOf, tellWriters, type MayRead, type Stops } from './waiting.ts'
-import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside, type Giving } from './insideTurn.ts'
+import { backInLine, forgetReasons, heardMessages, mayTakeMessages, noList, noListBefore, sayTo, type AddsInside, type CostsOf, type Giving } from './insideTurn.ts'
 import { compactEvents } from './compact.ts'
 import { KEPT_MS, keptCodeOf, type Told } from './unfinished.ts'
 import { awaitingPickup, chosenByHand, DECK_CHECK_NOTE, movedAnswer, removedPlace, savedDraft } from './moveContext.ts'
@@ -2020,7 +2020,7 @@ async function holdWeb(tx: Tx, row: RunRow): Promise<void> {
   await tx.query('update runs_runs set web = false, note = $2 where id = $1', [row.id, row.note])
 }
 
-export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: readonly ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; brings?: Brings }, search: Pick<Search, 'put'>): Store {
+export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; toolsMissing: readonly ToolsMissing[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; addsInside: AddsInside; costsOf: CostsOf; brings?: Brings }, search: Pick<Search, 'put'>): Store {
   const door: Door = accounts
   const mayUseWeb = (reader: Reader, now: Place, earlier: readonly Place[], record: WorkspaceRecord | null | undefined): boolean => records.allowedWeb(reader, webFor(now, earlier, record, records.isOutside))
   const isAllowedInNewChat = (reader: Reader, record: WorkspaceRecord | null | undefined): boolean => mayUseWeb(reader, { issue_id: null, document_id: record?.id ?? null, project_id: null }, [], record)
@@ -2850,6 +2850,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   const giving = (accountId: AccountId): Giving => ({
     adds: rules.addsInside,
     givesLess: (tx, run) => startGivesLess(tx, accountId, run),
+    async costs(tx, run) {
+      const { rows: [turn] } = await tx.query<{ source: string | null }>('select source from runs_runs where account_id = $1 and id = $2', [accountId, run])
+      return await rules.costsOf(tx, accountId, turn?.source ?? null) === true
+    },
     async may(tx, id) {
       const message = await messageOf(tx, accountId, id)
       if (!message?.run || message.from === null || message.writtenBy?.by !== 'agent') return false
