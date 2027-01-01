@@ -390,6 +390,10 @@ const grewOn = number => new Failed('pull_request_moved', `Pull request #${numbe
 const SAID = { open: 'is open', merged: 'is merged', closed: 'is closed' }
 const done = (pullRequest, text = `Pull request #${pullRequest.number} ${SAID[pullRequest.state]}.`) => ({ type: 'done', text, pullRequest })
 
+const displayOf = name => firstPart(name.replace(/\s+/g, ' ').trim(), NAME_MAX).replace(/[`<>]/g, '')
+
+const forShared = work => `${work.body}\n\nLegan opened this pull request from this computer’s GitHub account. Requested by \`${displayOf(work.requestedBy)}\`.`
+
 async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, timeoutMs, log, secrets }) {
   const [, name] = REPOSITORY.exec(work.repository) ?? []
   if (!name) throw new Failed('not_github', `Legan opens pull requests on GitHub only, and this work order uses ${work.repository}.`)
@@ -519,7 +523,7 @@ async function deliverWork(work, { repo, commands, signal, onStep, checkAccess, 
     }
   }
   await checkAccess?.()
-  const refused = await github.open({ ...work, base: target ?? base }).then(() => null, error => error)
+  const refused = await github.open({ ...work, ...(work.shared && { body: forShared(work) }), base: target ?? base }).then(() => null, error => error)
   if (refused instanceof Stopped) throw refused
   const after = await look().catch(error => { throw refused ?? error })
   if (after.step === 'link') return linked(after.pullRequest, !refused)

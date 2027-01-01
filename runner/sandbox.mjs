@@ -5,6 +5,7 @@ import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
 import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, linkAt, openEnv, real, settingOf, toolHomes } from './reach.mjs'
 import { ANYWHERE } from './command.mjs'
+import { SHARED_HOME, sharedEnv } from './shared.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
 const STRICT_PROFILE = '/etc/apparmor.d/bwrap-userns-restrict'
@@ -164,7 +165,8 @@ function aroundMissing(hidden, room) {
   return { args }
 }
 
-function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online }) {
+function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online, shared, sharedFiles }) {
+  if (shared) return sharedLinuxArgs({ folder, temp, ownHome, reads, writes, sharedFiles })
   const system = ['--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', ...(online ? [] : ['--unshare-net']), '--cap-drop', 'ALL', ...systemFolders()]
   const rest = [
     ...hidden.filter(path => existsSync(path)).flatMap(cover), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
@@ -174,6 +176,20 @@ function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online }) {
   const { problem, args } = aroundMissing(hidden, MOST_ARGS - system.length - rest.length)
   if (problem) throw new NotArranged(problem)
   return [...system, ...args, ...rest]
+}
+
+const SHARED_SYSTEM = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64']
+const SHARED_ETC = ['/etc/passwd', '/etc/group', '/etc/nsswitch.conf', '/etc/localtime', '/etc/ld.so.cache', '/etc/ssl/certs', '/etc/pki']
+
+function sharedLinuxArgs({ folder, temp, ownHome, reads, writes, sharedFiles }) {
+  const show = paths => paths.filter(real).flatMap(path => ['--ro-bind', real(path), path])
+  return [
+    '--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', '--unshare-net', '--unshare-uts', '--cap-drop', 'ALL',
+    ...show(SHARED_SYSTEM), ...show(SHARED_ETC), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', '--perms', '0700', '--dir', '/run/legan-user',
+    '--bind', temp, '/tmp', '--symlink', '/tmp', '/var/tmp', '--bind', ownHome, SHARED_HOME,
+    ...sharedFiles.flatMap(([source, target]) => ['--ro-bind', realpathSync(source), target]),
+    ...show(reads), ...writes.flatMap(path => ['--bind', path, path]), '--bind', folder, folder, '--chdir', folder,
+  ]
 }
 
 const SERVICES = [
@@ -204,16 +220,21 @@ export function macProfile({ folder, temp, ownHome, reads, writes, hidden, onlin
   ].join('\n')
 }
 
-export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, ports = null, words = [], names = [], env: given = {} }) {
+export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, ports = null, words = [], names = [], env: given = {}, shared = false, sharedFiles = [] }) {
   const refused = folderProblem()
   if (refused) throw new Error(refused.error)
-  const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online, ports }
+  if (shared && (process.platform !== 'linux' || online)) throw new NotArranged('A shared computer needs a working Linux sandbox without direct internet access.')
+  const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online, ports, shared, sharedFiles }
+  const shell = ['/bin/sh', '-c', command, ...(words.length ? ['sh', ...words] : [])]
+  if (shared) {
+    const env = Object.entries({ ...sharedEnv(names), ...given }).flatMap(([name, value]) => ['--setenv', name, value])
+    return { file: '/usr/bin/bwrap', args: [...linuxArgs(place), '--clearenv', ...env, ...shell], cwd: place.folder, env: {} }
+  }
   const mac = process.platform === 'darwin'
   const closed = closedWithin()
   place.hidden = mac ? [...place.hidden, ...closed.filter(path => !place.hidden.some(known => holds(known, path)))] : closed
   const scratch = mac ? place.temp : '/tmp'
   const env = { ...openEnv(names), ...(mac ? { ...toolHomes(), HOME: place.ownHome } : { HOME: realpathSync(homedir()) }), TMPDIR: scratch, XDG_CACHE_HOME: `${scratch}/cache`, npm_config_cache: `${scratch}/npm`, CI: 'true', ...given }
-  const shell = ['/bin/sh', '-c', command, ...(words.length ? ['sh', ...words] : [])]
   return mac
     ? { file: '/usr/bin/sandbox-exec', args: ['-p', macProfile(place), ...shell], cwd: place.folder, env, helped: true }
     : { file: 'bwrap', args: [...linuxArgs(place), ...shell], cwd: place.folder, env }

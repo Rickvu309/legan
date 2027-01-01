@@ -5,7 +5,8 @@ import { join } from 'node:path'
 function noteOf({ home, repo, version }, commit) {
   const { key, install = null, checks, tools = [], env = [] } = repo
   const decides = [version ?? null, key, commit, install, checks.map(({ command, online = false }) => [command, online]), tools, env]
-  return join(home.work, `tried-${createHash('sha256').update(JSON.stringify(decides)).digest('hex').slice(0, 32)}.json`)
+  if (context.shared) decides.push(context.shared)
+  return join(home.work, `${context.shared ? 'shared-' : ''}tried-${createHash('sha256').update(JSON.stringify(decides)).digest('hex').slice(0, 32)}.json`)
 }
 
 function noted(context, work) {
