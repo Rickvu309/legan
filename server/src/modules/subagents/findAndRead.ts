@@ -9,6 +9,7 @@ import type { Asking } from './ask.ts'
 import { CALL, callIn, FILES } from './calls.ts'
 import type { Consent } from './consent.ts'
 import { createKeys, type Holding } from './keys.ts'
+import type { MoveSuggestions } from './moveSuggestions.ts'
 import { namedOnly } from './namedOnly.ts'
 import { isShut, ONLY_NAMED } from './rights.ts'
 import { START_RULES, type QuestionFor, type ToChat } from './runTools.ts'
@@ -30,9 +31,9 @@ const listed = (tools: readonly Tool[]) => tools.map(one => one.listed)
 const none = () => { throw closed() }
 
 type ToolsRun = Parameters<Parameters<RunsHandle['tools']>[0]>[1]
-type Deps = { platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed'>; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent }
+type Deps = { moves: MoveSuggestions; platform: Platform; records: WorkspaceHandle; work: RunsHandle; store: Pick<Store, 'given' | 'isSubagent' | 'latest' | 'on'>; subagents: Pick<SubagentsHandle, 'start' | 'list' | 'stop'>; questionFor: QuestionFor; asking: Pick<Asking, 'ask' | 'allowed'>; giving: Pick<Working, 'send' | 'takeBack'>; consent: Consent }
 
-export function findAndRead({ platform, records, work, store, subagents, questionFor, asking, giving, consent }: Deps): Pick<ModuleHandle, 'routes'> {
+export function findAndRead({ moves, platform, records, work, store, subagents, questionFor, asking, giving, consent }: Deps): Pick<ModuleHandle, 'routes'> {
   const { db, clock } = platform
   const keys = createKeys(platform)
   const isOpen = (workspace: AccountId, person: AccountId): boolean => person === workspace && store.on(workspace)
@@ -72,7 +73,7 @@ export function findAndRead({ platform, records, work, store, subagents, questio
       return await consent.withdraw(holding, id) ?? giving.takeBack(holding, id)
     },
   })
-  const subagentTools = (holder: () => Holding, signal: AbortSignal) => startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal) }, holder)
+  const subagentTools = (holder: () => Holding, signal: AbortSignal) => [...startTools({ work, subagents, records, given: store.given, db, clock, questionFor, toChat: toChats(signal) }, holder), moves.tool(holder)]
   const [reading, starting] = [listed(readTools(none)), listed(subagentTools(none, platform.shutdown))]
 
   async function mayStart(tx: Tx, { workspace, session, runId }: Pick<Holding, 'workspace' | 'session' | 'runId'>, agent: string): Promise<boolean> {

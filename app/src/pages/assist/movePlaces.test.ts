@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentRun, Computer, SessionActivity } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { mayHaveActed, movePlaces, subagentsLine, whyNoPlace } from './movePlaces.ts'
+import { atComputer, destinationOf, firstDestination, mayHaveActed, movePlaces, suggestedName, subagentsLine, whyNoPlace } from './movePlaces.ts'
 
 const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
   id, name, os: 'Linux', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '1', model: null }], ...more,
@@ -47,3 +47,52 @@ test('one sub-agent or several: they go on where they are, and the answers come 
   assert.equal(subagentsLine(1, 'Office'), '1 sub-agent of this chat still works. It goes on where it is, and this chat gets its answer at Office.')
   assert.equal(subagentsLine(2, 'Office'), '2 sub-agents of this chat still work. They go on where they are, and this chat gets their answers at Office.')
 })
+
+test('the line and the dialog distinguish computers with the same name in the same order', () => {
+  const offer = { id: 'id', run: 'run', computer: 'Desk 1', machine: 'office', agent: 'claude', source: 'claude/mark/one' } as const
+  const twins = [studio, computer('other', 'Desk'), computer('office', 'Desk')]
+  assert.equal(suggestedName(offer, twins), 'Desk (2)')
+  assert.equal(suggestedName(offer, twins), names(twins, both)[0]![0])
+  assert.equal(suggestedName(offer, [studio]), offer.computer)
+})
+
+const plan = { agent: 'codex', value: 'codex/mark/two', label: 'Plan' } as const
+const other = { agent: 'claude', value: 'claude/mark/one', label: 'Other' } as const
+const places = ['office', 'laptop'].map(id => ({ id, name: id, accounts: [other, plan] }))
+const offer = { id: 'offer', run: 'run', machine: 'office', computer: 'Office', source: plan.value, agent: plan.agent, model: 'luna' }
+const inventory = (models: string[]) => ({ computers: places.map(({ id }) => computer(id, id, { agents: [{ id: plan.agent, name: 'Codex', version: '1', model: null, models }] })) })
+
+for (const suggested of [false, true]) {
+  const dialog = suggested ? 'a suggested' : 'an ordinary'
+  for (const field of ['computer', 'account', 'model']) {
+    test(`${dialog} move after changing the ${field} cannot replace a missing computer, account or model`, () => {
+      const start = field === 'account' ? other : plan
+      const initial = firstDestination(places, start.value, suggested ? { ...offer, source: start.value, agent: start.agent, model: '' } : undefined)!
+      const changed = field === 'computer' ? atComputer(places[1], initial.preferred)!
+        : field === 'account' ? atComputer(places[0], plan.value)! : { ...initial, model: 'sol', suggested: false }
+      const ready = inventory(['luna', 'sol'])
+      const remaining = places.filter(one => one.id !== changed.machine)
+      const withoutAccount = places.map(one => one.id === changed.machine ? { ...one, accounts: one.accounts.filter(a => a.value !== changed.source) } : one)
+      assert.ok(destinationOf(places, changed, ready))
+      assert.equal(destinationOf(remaining, changed, ready), null)
+      assert.equal(destinationOf(withoutAccount, changed, ready), null)
+      const withModel = { ...changed, model: 'sol' }
+      assert.deepEqual(destinationOf(places, withModel, ready)?.pick, { machine: changed.machine, source: plan.value, model: 'sol' })
+      assert.equal(destinationOf(places, withModel, inventory(['luna'])), null)
+      assert.equal(destinationOf(places, withModel, inventory([])), null)
+    })
+  }
+
+  test(`${dialog} move uses only the address’s own model before and after choosing it`, () => {
+    const address = { ...other, value: 'asrc_local/1' }
+    const local = [{ id: 'office', name: 'Office', accounts: [other, address] }]
+    const source = { id: 'local', machine: 'office', source: address.value, name: 'Local', agent: address.agent, model: 'local-only', state: 'ready', kind: 'local', host: 'localhost' } as const
+    const choice = firstDestination(local, address.value, suggested ? { ...offer, source: address.value, agent: address.agent, model: '' } : undefined)!
+    for (const model of ['', 'local-only']) {
+      const chosen = destinationOf(local, { ...choice, model }, { aiSources: [{ ...source, machine: 'elsewhere', model: 'wrong' }, source] })
+      assert.deepEqual(chosen?.models, [{ value: source.model, label: source.model }])
+      assert.deepEqual(chosen?.pick, { machine: 'office', source: address.value, ...(model && { model }) })
+    }
+    assert.equal(destinationOf(local, { ...choice, model: 'opus' }, { aiSources: [source] }), null)
+  })
+}
