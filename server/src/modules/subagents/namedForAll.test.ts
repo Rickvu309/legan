@@ -46,6 +46,9 @@ for (const reach of ['ask', 'named'] as const) {
     const { session } = await s.started(main.id, { task: TASK })
     const its = await newest(s, session)
     assert.deepEqual([await reads(s, its), await finds(s, its)], [false, false])
+    const { text } = await send(s, its, 'find_chats', { words: 'much' }).told()
+    assert.match(text, /name (it )?with @ in the request you work on/)
+    assert.doesNotMatch(text, /in this chat/)
   })
 
   test(`${reach}: a name counts for the next task of the same request, and not for a later request`, async () => {

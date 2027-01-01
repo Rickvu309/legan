@@ -205,6 +205,8 @@ export const addGiven = async (q: Queryable, run: string, id: string, kind: stri
 
 export const addRead = async (q: Queryable, run: string, read: string): Promise<void> => void await q.query('update runs_runs set saw_chats = true, read_runs = read_runs || $2::text where id = $1', [run, read])
 
+export const leaveOut = async (q: Queryable, run: string, left: string): Promise<void> => void await q.query('update runs_runs set without = array[$2] where id = $1', [run, left])
+
 export const marksOf = async (q: Queryable, run: string): Promise<Marks> => (await q.query<Marks>(
   `select used_web as used, saw_chats as saw, array(select unnest(read_runs) order by 1) as read, array(select unnest(given) order by 1) as given, coalesce(kinds, '{}') as kinds,
      array(select one->>'run' from jsonb_array_elements(quote) as source(one) where one->'carried' = 'true') as carried from runs_runs where id = $1`, [run])).rows[0]!
